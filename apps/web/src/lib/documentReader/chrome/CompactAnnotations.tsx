@@ -7,7 +7,7 @@ import { ExcerptCaptureError, excerptView } from "@nexus/authored/excerpt";
 // creation retains unsubmitted input until local commit; existing bodies autosave.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
-import { Fact, Field } from "@/components/feedback/Fact";
+import { Field } from "@/components/feedback/Fact";
 import type { Verb } from "@/components/feedback/stage";
 import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
 import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
@@ -29,7 +29,7 @@ import { captureSelection, createHighlight, createReaderAnnotations, type Captur
 import { rejectedSelectionFact, useReaderState, type Decorations, type Mark, type MarkAnchor, type MarkEvent, type SelectionNotice } from "../DocumentReader";
 import type { Reader } from "../runtime";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
-import { AnnotationList, AnnotationQuote, PLACEMENT_COPY } from "./ReaderAnnotation";
+import { AnnotationList, AnnotationQuote } from "./ReaderAnnotation";
 import styles from "./chrome.module.css";
 
 const NO_SUBSCRIPTION = () => () => {};
@@ -59,7 +59,7 @@ export interface CompactReaderChat {
   submit(input: CompactReaderQuestion): boolean;
 }
 
-/** `available` false: this host has no source text (missing or failed); annotations still list. */
+/** Show marks and unplaced passages once their source document has loaded. */
 export function useCompactAnnotations(reader: Reader, mediaId: string, source: SourceLabel, available: boolean, showPlaced = false, chat: CompactReaderChat | null = null) {
   const store = useAuthoredStore();
   const writing = useWritingRuntime();
@@ -211,16 +211,15 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
       </div> : null}
     </Dialog>
   </>;
-  /** Annotations this publication cannot place, or every annotation when its text is unavailable. */
+  /** Annotations this loaded publication cannot place. */
   const unplaced = state.annotations.filter(entry => entry.placement.kind !== "placed");
-  const list = <>
+  const list = doc === null ? null : <>
     {showPlaced && state.annotations.length ? <ResourceOutlineList scope={`capture-highlights:${mediaId}`} ariaLabel="your highlights">
       {state.annotations.map(entry => entry.display ? <PreparedResourcesContext key={entry.ref} value={entry.display.resources}>
         <ResourceOutlineRow resource={entry.display.projection} incoming={null} occurrenceKey={`capture-highlight:${entry.ref}`} occurrenceLabel="highlight" />
       </PreparedResourcesContext> : null)}
     </ResourceOutlineList> : null}
     {!showPlaced && unplaced.length ? <section aria-label="unplaced highlights">
-    {missing ? <Fact line={{ fact: PLACEMENT_COPY.unavailable }} /> : null}
     <AnnotationList annotations={unplaced} />
   </section> : null}
   </>;

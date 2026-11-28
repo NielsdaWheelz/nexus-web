@@ -36,7 +36,8 @@ import { catalogMedia } from "@/lib/catalog/selectors";
 import { groupContributorCredits, selectMediaAuthors } from "@/lib/contributors/credits";
 import { installedApp, remoteReady, remoteAdmission, subscribeAdmission } from "@/lib/native/admission";
 import { localContentAvailable } from "@/lib/offline/localContent";
-import DownloadedEpisode, { useSavedEpisode } from "./DownloadedEpisode";
+import { useOpenReadingCopy } from "@/lib/offline/useOpenReadingCopy";
+import DownloadedEpisode, { useSavedMedia } from "./DownloadedEpisode";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { paneScrollRef, publishPaneScroll } from "@/lib/panes/paneScroll";
@@ -94,8 +95,7 @@ import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { useReaderActivity } from "./activity";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { createMediaAnnotations } from "./annotations";
-import { createReaderAnnotations, locatePassage, type ReaderAnnotation } from "@/lib/documentReader/annotations";
-import { AnnotationList, PLACEMENT_COPY } from "@/lib/documentReader/chrome/ReaderAnnotation";
+import { locatePassage, type ReaderAnnotation } from "@/lib/documentReader/annotations";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useReaderChrome } from "./chrome";
 import HereEnds from "./HereEnds";
@@ -188,7 +188,8 @@ function MediaRoute({ id }: { readonly id: string }) {
   const admission = useSyncExternalStore(subscribeAdmission, remoteAdmission, () => "Ready" as const);
   const admitted = admission === "Ready";
   const catalog = useCatalogState();
-  const saved = useSavedEpisode(id);
+  const saved = useSavedMedia(id);
+  const openReadingCopy = useOpenReadingCopy();
   const view = runtime.searchParams.get("view");
   const [openedOffline, setOpenedOffline] = useState(false);
   const [interacted, setInteracted] = useState(false);
@@ -262,17 +263,20 @@ function MediaRoute({ id }: { readonly id: string }) {
   const viewCurrent = { label: "view current version", commandKey: "ViewCurrentVersion", run: () => switchView("live") };
   // a state page scrolls itself and, on the phone, takes the one chrome clearance.
   const statePage = (content: ReactNode) => <div className={styles.stateScrollport} data-mobile={isMobile} ref={paneScrollRef}>{content}</div>;
-  // a source this device can't open: its fact, then its retained quotes and notes.
-  const unopened = (fact: ReactNode) => statePage(<>{fact}<LocalAnnotations mediaId={id} /></>);
+  const readingCopy = saved.kind === "ReadingCopy" ? saved.item : null;
+  const readCopyButton = readingCopy && <Button onClick={() => openReadingCopy(readingCopy)}>read downloaded copy</Button>;
+  if (readingCopy && (view === "downloaded" || gone || record.status !== "ready" && (!admitted || record.status === "failed"))) {
+    return statePage(<div className={styles.state}><h1>{readingCopy.title}</h1>{readCopyButton}</div>);
+  }
   if (view === "downloaded" && !savedReady) return saved.kind === "Loading" ? <Ruling />
     : saved.kind === "Failed" ? statePage(<Fact line={{ fact: "couldn’t open the downloaded copy." }} speak={speak}
       verbs={[{ label: "retry", commandKey: "RetryDownloadedCopy", run: saved.retry }, viewCurrent]} />)
-    : statePage(<Fact line={{ fact: "this episode isn’t downloaded." }} speak={speak} verbs={[viewCurrent]} />);
-  if (observation.status === "ready" && observation.observation === null) return unopened(
+    : statePage(<Fact line={{ fact: "this item isn’t downloaded." }} speak={speak} verbs={[viewCurrent]} />);
+  if (observation.status === "ready" && observation.observation === null) return statePage(
     <Fact line={{ fact: "this item isn’t available to you." }} speak={speak} />);
   if (record.status === "ready") return <div className={styles.layout}>
-    {savedReady || record.error !== null ? <div className={styles.strip} data-mobile={isMobile}>
-      {savedReady ? <div className={styles.savedSwitch}><Button onClick={() => switchView("downloaded")}>view downloaded copy</Button></div> : null}
+    {savedReady || readingCopy || record.error !== null ? <div className={styles.strip} data-mobile={isMobile}>
+      {savedReady ? <div className={styles.savedSwitch}><Button onClick={() => switchView("downloaded")}>view downloaded copy</Button></div> : readCopyButton}
       {record.error !== null ? <div className={styles.state}><Failed error={record.error} noun="the updated details"
         retry={{ run: record.refetch, busy: record.refreshing }} /></div> : null}
     </div> : null}
@@ -283,28 +287,16 @@ function MediaRoute({ id }: { readonly id: string }) {
     line={{ fact: "couldn’t open the downloaded copy.", reason: "saved files and listening history are kept." }}
     verbs={[{ label: "retry", commandKey: "RetryDownloadedCopy", run: saved.retry }, { label: "manage downloads", href: "/downloads",
       onActivate: (event) => activateTargetLink({ event, runtime, target: { href: "/downloads" } }) }]} />);
-  if (failure !== null && failure.status === 426) return unopened(<Failed error={failure} noun="this item’s details" />);
-  if (gone) return unopened(<Fact line={{ fact: "this item isn’t available to you." }} speak={speak} />);
+  if (failure !== null && failure.status === 426) return statePage(<Failed error={failure} noun="this item’s details" />);
+  if (gone) return statePage(<Fact line={{ fact: "this item isn’t available to you." }} speak={speak} />);
+  if (record.status === "loading" && (admitted || admission === "Checking")) return <ReaderRuling profile={profile} />;
   const summary = catalog.data === null ? null : catalogMedia(catalog.data, id);
-  if (summary !== null) return unopened(<SavedMedia summary={summary} record={record} />);
-  if (catalogOnly) return unopened(
+  if (summary !== null) return statePage(<SavedMedia summary={summary} record={record} />);
+  if (catalogOnly) return statePage(
     <UnavailableSavedMedia error={catalog.data !== null ? { code: "E_CATALOG_COVERAGE" } : catalog.error ?? { code: "E_CATALOG_UNAVAILABLE" }} />);
   return record.status === "failed"
-    ? unopened(<Failed error={record.error} noun="this item’s details" retry={{ run: record.refetch, busy: record.retrying }} />)
+    ? statePage(<Failed error={record.error} noun="this item’s details" retry={{ run: record.refetch, busy: record.retrying }} />)
     : <ReaderRuling profile={profile} />;
-}
-
-/** Writing about a source this device can't open: its quotes and notes stay local and editable. */
-function LocalAnnotations({ mediaId }: { readonly mediaId: string }) {
-  const authored = useAuthoredStore();
-  const [annotations] = useState(() => createReaderAnnotations(authored, mediaId));
-  useEffect(() => { annotations.bind(null); }, [annotations]);
-  const state = useSyncExternalStore(annotations.subscribe, annotations.getState, annotations.getState);
-  if (!state.annotations.length) return null;
-  return <div className={styles.state}>
-    <Fact line={{ fact: PLACEMENT_COPY.unavailable }} />
-    <AnnotationList annotations={state.annotations} />
-  </div>;
 }
 
 function UnavailableSavedMedia({ error }: { readonly error: { readonly code: string } }) {
@@ -1025,10 +1017,6 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
         before={
           <>
             <PostSaveReadFailure state={postSaves} />
-            {documentFailed && annotations.local.annotations.length ? <>
-              <Fact line={{ fact: PLACEMENT_COPY.unavailable }} />
-              <AnnotationList annotations={annotations.local.annotations} />
-            </> : null}
             {transcriptChrome}
           </>
         }

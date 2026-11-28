@@ -20,7 +20,7 @@ import { useCompactAnnotations } from "@/lib/documentReader/chrome/CompactAnnota
 import { locatePassage } from "@/lib/documentReader/annotations";
 import { readerDocument } from "@/lib/documentReader/model";
 import type { ReaderSource } from "@/lib/documentReader/ports";
-import { LocalMutationObservationError, localCall, localContentAvailable, localMutation, readyEpisode, useLocalContent, type LocalItem } from "@/lib/offline/localContent";
+import { LocalMutationObservationError, localCall, localContentAvailable, localMutation, readyDownload, useLocalContent, type LocalItem } from "@/lib/offline/localContent";
 import { useMobileChrome } from "@/lib/mobileShell/chrome";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
@@ -48,10 +48,11 @@ export interface EpisodeManifest {
   readonly capture: Schema<"EpisodeDownloadOut">;
   readonly audio: { readonly byte_count: number; readonly mime: string; readonly duration_ms: number | null };
 }
-export type SavedEpisode =
+type SavedMedia =
   | { readonly kind: "Loading" }
   | { readonly kind: "Absent" }
   | { readonly kind: "Failed"; readonly retry: () => void }
+  | { readonly kind: "ReadingCopy"; readonly item: LocalItem }
   | { readonly kind: "Ready"; readonly manifest: EpisodeManifest; readonly item: LocalItem };
 const componentPath = (id: string, packageId: string, component: string) =>
   `/_nexus/device/episodes/${encodeURIComponent(id)}/${encodeURIComponent(packageId)}/${component}`;
@@ -62,10 +63,10 @@ async function localResponse(path: string, signal: AbortSignal): Promise<Respons
 }
 
 /** Resolve device availability independently of live detail and saved catalog coverage. */
-export function useSavedEpisode(mediaId: string): SavedEpisode {
+export function useSavedMedia(mediaId: string): SavedMedia {
   const { index, error } = useLocalContent();
-  const item = index === null ? null : readyEpisode(index, mediaId);
-  const packageId = item?.package_id ?? null;
+  const item = readyDownload(index, mediaId);
+  const packageId = item?.kind === "podcast_episode" ? item.package_id : null;
   const accountId = index?.account_id ?? null;
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => { setResult(null); setAttempt(value => value + 1); void localCall("hello").catch(() => undefined); }, []);
@@ -82,6 +83,7 @@ export function useSavedEpisode(mediaId: string): SavedEpisode {
   }, [accountId, mediaId, packageId, attempt]);
   if (!localContentAvailable) return { kind: "Absent" };
   if (index === null) return error === null ? { kind: "Loading" } : { kind: "Failed", retry };
+  if (item && item.kind !== "podcast_episode") return { kind: "ReadingCopy", item };
   if (item === null || packageId === null) return { kind: "Absent" };
   if (result?.packageId !== packageId) return { kind: "Loading" };
   if (result.manifest === null) return { kind: "Failed", retry };
@@ -89,7 +91,7 @@ export function useSavedEpisode(mediaId: string): SavedEpisode {
 }
 
 export default function DownloadedEpisode({ saved, onIntent }: {
-  readonly saved: Extract<SavedEpisode, { kind: "Ready" }>;
+  readonly saved: Extract<SavedMedia, { kind: "Ready" }>;
   readonly onIntent: () => void;
 }) {
   const { manifest, item } = saved;
@@ -147,7 +149,6 @@ export default function DownloadedEpisode({ saved, onIntent }: {
     },
   } }), [chrome, viewport, source, id, onIntent, runtime, savedView]), transcriptReady);
   readerRef.current = reader;
-  // without a saved transcript, retained quotes and their notes still list and stay editable.
   const annotations = useCompactAnnotations(reader, id, { kind: "podcast_episode", label: capture.rendition.title }, transcriptReady);
   const document = useReaderState(reader, state => state.document);
   const doc = document.status === "ready" ? document.doc : null;

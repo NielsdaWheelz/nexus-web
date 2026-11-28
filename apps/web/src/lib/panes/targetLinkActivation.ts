@@ -76,6 +76,7 @@ export function activateTargetAnchor(input: {
   event: TargetActivationEvent;
   runtime: TargetLinkActivationRuntime | null;
   anchor: HTMLAnchorElement;
+  onDefault?: () => WorkspaceTargetActivationResult | null | void;
 }): TargetLinkActivationResult {
   const { anchor } = input;
   if (suppressSelectionActivation(input.event)) return "consumed";
@@ -92,5 +93,6 @@ export function activateTargetAnchor(input: {
     event: input.event,
     runtime: input.runtime,
     target: href ? { href, labelHint: anchor.dataset.paneLabelHint || undefined } : null,
+    onDefault: input.onDefault,
   });
 }

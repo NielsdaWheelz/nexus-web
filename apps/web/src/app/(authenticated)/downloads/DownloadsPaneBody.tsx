@@ -13,11 +13,11 @@ import { Ruling } from "@/components/feedback/Ruling";
 import Button from "@/components/ui/Button";
 import ChoiceField from "@/components/ui/ChoiceField";
 import Dialog from "@/components/ui/Dialog";
-import { useWorkGuard } from "@/lib/unsavedWork";
+import { useOpenReadingCopy } from "@/lib/offline/useOpenReadingCopy";
 import ResourceList from "@/components/ui/ResourceList";
 import ResourceRow from "@/components/ui/ResourceRow";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { localCall, localContentAvailable, localMutation, LocalMutationObservationError, useLocalContent, type FailureReason, type LocalItem } from "@/lib/offline/localContent";
+import { localContentAvailable, localMutation, LocalMutationObservationError, useLocalContent, type FailureReason, type LocalItem } from "@/lib/offline/localContent";
 import { useListening } from "@/lib/consumption/listening";
 import { retryNativeListening } from "@/lib/player/nativeEngine";
 import { usePlayerCommands, usePlayerSession } from "@/lib/player/playerRuntime";
@@ -55,7 +55,7 @@ function extras(item: LocalItem): string | null {
 
 export default function DownloadsPaneBody() {
   const { index, error } = useLocalContent();
-  const guard = useWorkGuard();
+  const openReadingCopy = useOpenReadingCopy();
   const [confirmation, setConfirmation] = useState<{ title: string; message: string; label: string; danger: boolean; run: () => void } | null>(null);
   const listening = useListening();
   const { state: player } = usePlayerSession();
@@ -120,7 +120,9 @@ export default function DownloadsPaneBody() {
         const supplemental = extras(item);
         const missing = item.extras !== null && Object.values(item.extras).some(extra => extra.kind === "Failed" && extra.reason !== "Changed" && extra.reason !== "TooLarge" && extra.reason !== "E_MEDIA_NOT_READY");
         return <ResourceRow key={item.media_id} rootProps={{ "data-download-id": item.media_id }}
-          title={item.title} primary={{ kind: "link", href: `/media/${item.media_id}` }}
+          title={item.title} primary={item.state === "Ready" && item.kind !== "podcast_episode"
+            ? { kind: "button", label: `read downloaded copy of ${item.title}`, onActivate: () => { openReadingCopy(item); } }
+            : { kind: "link", href: `/media/${item.media_id}${item.state === "Ready" ? "?view=downloaded" : ""}` }}
           content={{ kind: "Details", body: <>
             <p className={styles.status}>{status(item)}</p>
             {supplemental === null ? null : <p className={styles.status}>{supplemental}</p>}
@@ -131,7 +133,6 @@ export default function DownloadsPaneBody() {
             {item.progress === null ? null : <p className={styles.status}>{item.progress.kind === "Canonical" ? "reading position synced" : item.progress.kind === "Conflict" ? "reading position needs your choice" : "reading position saved on this device"}</p>}
             <div className={styles.actions}>
               {item.state === "Ready" && item.kind === "podcast_episode" && item.package_id !== null ? <Button onClick={() => play(item)}>{playing ? "pause" : "play"}</Button> : null}
-              {item.state === "Ready" && item.kind !== "podcast_episode" ? <Button onClick={() => { if (guard.confirmDocumentExit()) void localCall("open_reader", { media_id: item.media_id }).catch(() => outcome.say({ fact: `couldn’t open “${item.title}”.` })); }}>read downloaded copy</Button> : null}
               {item.state === "Queued" || item.state === "Downloading" ? <Button disabled={busy !== null} onClick={() => void change(item.media_id, "cancel", { media_id: item.media_id }, `couldn’t cancel “${item.title}”.`)}>cancel</Button> : null}
               {item.state === "Failed" ? <Button disabled={busy !== null} onClick={() => void change(item.media_id, "retry", { media_id: item.media_id }, `couldn’t restart “${item.title}”.`)}>{item.failure === "NeedsDownload" ? "download again" : "retry download"}</Button> : null}
               {item.state === "Ready" && missing && item.package_id !== null ? <Button disabled={busy !== null} onClick={() => void change(item.media_id, "retry_extras", { media_id: item.media_id, package_id: item.package_id }, `couldn’t fetch the rest of “${item.title}”.`)}>retry missing content</Button> : null}
