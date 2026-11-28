@@ -63,7 +63,7 @@ export function useReaderChrome(input: {
 
   useResourceInspector({
     scheme: "media",
-    handle: input.gone ? null : id,
+    handle: input.gone || kind === null ? null : id,
     bodies: { contents: input.contents, linkedItems: input.evidence },
   });
   const seed = useMemo(() => mediaSummaryFromDetail(media), [media]);

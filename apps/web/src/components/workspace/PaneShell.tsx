@@ -74,6 +74,9 @@ import {
 } from "@/lib/panes/paneRuntime";
 import { COMPANION_MAX_WIDTH_PX, COMPANION_MIN_WIDTH_PX, paneSecondaryRegionId } from "@/lib/panes/paneSecondaryModel";
 import { activateTargetAnchor, activateTargetLink } from "@/lib/panes/targetLinkActivation";
+import { remoteReady } from "@/lib/native/admission";
+import { currentLocalContent, readyDownload } from "@/lib/offline/localContent";
+import { useOpenReadingCopy } from "@/lib/offline/useOpenReadingCopy";
 import { useRenderEnvironment, useTouchCapable } from "@/lib/renderEnvironment/provider";
 import { useSourceArrival } from "@/lib/reader/sourceArrival";
 import { useShareController } from "@/lib/sharing/controller";
@@ -233,10 +236,17 @@ function PaneView({
     const detail = prepareActionSelect(event, event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null);
     if (detail) principal.onSelect(detail);
   };
-  // Every in-app link inside the pane, its chrome included, goes through the workspace.
+  const openReadingCopy = useOpenReadingCopy();
   const activateAnchor = (event: MouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
     const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-    if (anchor instanceof HTMLAnchorElement) activateTargetAnchor({ event, runtime, anchor });
+    if (!(anchor instanceof HTMLAnchorElement)) return;
+    // The shelf opens a whole document at its saved position. Passage links and
+    // forks retain their workspace destination. Back returns to the original list.
+    const href = anchor.getAttribute("href");
+    const item = href?.startsWith("/media/") && (!remoteReady() || !navigator.onLine)
+      ? readyDownload(currentLocalContent().index, href.slice("/media/".length)) : null;
+    activateTargetAnchor({ event, runtime, anchor, onDefault: item && item.kind !== "podcast_episode"
+      ? () => openReadingCopy(item) ? undefined : { kind: "Cancelled" } : undefined });
   };
   const mobileChrome = useMobileChrome();
   const mobileViewport = useMobileViewport();

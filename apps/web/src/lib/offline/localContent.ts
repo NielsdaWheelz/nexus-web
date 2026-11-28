@@ -385,9 +385,6 @@ export function useLocalContent(): LocalContentState {
   return state;
 }
 
-/** The Ready episode's downloaded acquisition, independent of catalog and remote reads. */
-export function readyEpisode(index: LocalIndex | null, mediaId: string): (LocalItem & { readonly package_id: string }) | null {
-  const item = index?.items.find(candidate => candidate.media_id === mediaId);
-  return item?.kind === "podcast_episode" && item.state === "Ready" && item.package_id !== null
-    ? { ...item, package_id: item.package_id } : null;
+export function readyDownload(index: LocalIndex | null, mediaId: string): LocalItem | null {
+  return index?.items.find(item => item.media_id === mediaId && item.state === "Ready") ?? null;
 }
