@@ -9,7 +9,7 @@ import {canonicalSerialization} from "@nexus/authored/canonical";
 import {readBody} from "@nexus/authored/documents";
 import {isVisible} from "@nexus/authored/merge";
 import type {Intent} from "@nexus/authored/commands";
-import {CommandTooLargeError, type AuthoredQuery, type LinkState, type OutlineChildrenOccurrence, type OutlineIndexItem, type OutlineRange, type PageCredit, type ResourceProjection} from "@nexus/authored/types";
+import type {AuthoredQuery, LinkState, OutlineChildrenOccurrence, OutlineIndexItem, OutlineRange, PageCredit, ResourceProjection} from "@nexus/authored/types";
 import {classifyOutlineOccurrence, enterOutlineOccurrence, type OutlineBranch, type OutlineTarget} from "@/lib/resources/outlineProjection";
 import {localResourceHref, localResourceLabel} from "@/lib/resources/localResource";
 import {pageTitle} from "@nexus/authored/queries";
@@ -27,7 +27,6 @@ import type {WorkGuard} from "@/lib/unsavedWork";
 import {OutlineBinding, type OutlineBindingField} from "./outlineBinding";
 import {canonicalBody, fieldAt, fieldById, outlineEditorSchema, outlineTransactionSource, plainTitle} from "./outlineEditorModel";
 import {OutlinePendingInput, type PendingOutlineField} from "./outlinePending";
-import {TEXT_LIMIT} from "./textAdmission";
 import {OutlineHistory, type Birth, type EditorHistory, type OccurrenceBookmark, type OutlineVisibility} from "./structure";
 import type {LocalCommit, WritingDocument, WritingRuntime} from "./runtime";
 import {projectOutlineWindow, type OutlineWindow} from "./useOutlineWindow";
@@ -60,7 +59,7 @@ export interface BranchRequest {parent_id: string; ref: string; branch: OutlineB
 interface Held {document: WritingDocument; captureBytes: number; release(): void}
 interface ReadingWindow {rows: Map<string, OutlineRow>; before: LinkState | null; after: LinkState | null}
 interface EmbeddedBranch {owner: string; projection: {ref: string; branch: OutlineBranch} | null}
-export interface RootField {label: string; placeholder?: string; initialTitle?: string; inspection?: import("@/components/notes/NoteEditor").NoteInspection | null}
+export interface RootField {label: string; placeholder?: string; inspection?: import("@/components/notes/NoteEditor").NoteInspection | null}
 export interface OutlineRootAttachment {
   handle: TextEditorHandle; visible: boolean; ownsFocus(): boolean; reveal(): void;
 }
@@ -173,10 +172,8 @@ export class OutlineController {
   private rootSelectionBefore: ((document: WritingDocument) => FocusSelection) | null = null;
   private disconnect: (() => void) | null = null;
   private unbindFocus: (() => void) | null = null;
-  private waiting: {row_id: string; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease: () => boolean; resolve(): void; annotation?: true; native?: {ref: string | null; kind: "body" | "title" | "reference"}} | null = null;
+  private waiting: {row_id: string | null; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease: () => boolean; resolve(result?: Promise<void>): void; annotation?: true; native?: {ref: string | null; kind: "body" | "title" | "reference"}} | null = null;
   private deferred = false;
-  private initialTitleApplied = false;
-  private titleEdited = false;
   filter = "";
   private motion: ScrollMotion = "still";
   private publishStructure: (() => void) | null = null;
@@ -360,6 +357,7 @@ export class OutlineController {
     if (!this.active || this.requests.get(request.parent_id) !== request) return () => {};
     const token = {};
     this.reads.set(request.parent_id, {request, token, value});
+    if (value.error !== null) this.tryFocus();
     if (value.error !== null && this.readingEntry?.parent === request.parent_id && this.readingEntry) {this.readingEntry.resolve(); this.readingEntry = null;}
     if (value.error !== null && this.placing?.destination.parent_id === request.parent_id) {
       this.placing = null; this.announce("drop cancelled; the branch could not open");
@@ -517,7 +515,6 @@ export class OutlineController {
     if (this.rootHistoryEntry?.document === document) return this.rootHistoryEntry.history;
     const history = this.history.editor(document, this.origin(this.pending.root_id));
     const entry: EditorHistory = {...history, record: (edit, admission) => {
-      if (this.rootRef.startsWith("page:")) this.titleEdited = true;
       const before = this.rootSelectionBefore;
       history.record(edit, admission, {kind: "text", root: true, row_id: this.pending.root_id, ref: this.rootRef,
         range: edit?.selectionAfter ?? this.selection,
@@ -829,24 +826,6 @@ export class OutlineController {
     this.rebuild();
     if (this.handle?.canReplaceProjection()) {if (this.nativeRangeRefusal()) this.restoreNativeSelection(); this.binding.refresh(); this.pending.resume(); for (const [id, window] of this.proposals) this.resumeAdmission(id, window);}
   }
-  configure(rootField: RootField | undefined): void {
-    this.rootField = rootField;
-    if (this.initialTitleApplied || this.titleEdited || !rootField?.initialTitle || !this.rootRef.startsWith("page:")) return;
-    const document = this.documents.get(this.rootRef)?.document; if (!document) return;
-    this.initialTitleApplied = true;
-    const text = document.doc.getText("title"); if (text.length) return;
-    const editor = this.history.editor(document, this.origin(this.pending.root_id)), release = editor.retain();
-    const baseline = new Y.Doc();
-    Y.applyUpdate(baseline, Y.encodeStateAsUpdate(document.doc));
-    try {
-      editor.admitText(baseline, doc => doc.getText("title").insert(0, rootField.initialTitle!));
-      editor.record({selectionBefore: {anchor: 1, head: 1}, selectionAfter: {anchor: text.length + 1, head: text.length + 1}}, undefined,
-        {kind: "text", root: true, row_id: this.pending.root_id, ref: this.rootRef, range: {anchor: text.length + 1, head: text.length + 1}, resolve: null});
-    } catch (error) {
-      if (!(error instanceof CommandTooLargeError)) throw error;
-      this.refuse(TEXT_LIMIT);
-    } finally {baseline.destroy(); release();}
-  }
   /** IME visibility controls presentation, never DOM focus or input authority. */
   setTouchCommandsVisible(visible: boolean): void {
     if (this.touchCommandsDismissed === !visible) return;
@@ -987,7 +966,7 @@ export class OutlineController {
     if (pending?.pending) return pending.body;
     const row = this.rows.get(row_id), document = row?.ref ? this.documents.get(row.ref)?.document : null;
     if (document) return row?.kind === "title" ? bodyText(document.doc.getText("title").toString()) : readBody(document.doc);
-    return row?.kind === "title" ? bodyText(this.rootField?.initialTitle ?? row.resource?.title ?? "") : emptyBody();
+    return row?.kind === "title" ? bodyText(row.resource?.title ?? "") : emptyBody();
   }
   private field(row_id: string, supplied?: WritingDocument): OutlineBindingField {
     const row = this.rows.get(row_id) ?? this.pending.fields.get(row_id);
@@ -1232,7 +1211,6 @@ export class OutlineController {
         }
         if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return;
         for (const [ref, held] of acquired.splice(0)) this.documents.set(ref, held);
-        this.configure(this.rootField);
         const initial = this.windows.size === 0;
         this.windows.clear(); for (const [id, part] of next) this.windows.set(id, part);
         for (const part of accepted) {
@@ -1303,6 +1281,7 @@ export class OutlineController {
       if (this.active && request && this.requests.get(parent_id) === request && this.versions.get(parent_id) === version) {
         const previous = this.admissionFailures.get(parent_id);
         this.admissionFailures.set(parent_id, {request, error, occurrence: previous?.request === request ? previous.occurrence : {}});
+        this.tryFocus();
         if (this.placing?.destination.parent_id === parent_id) {
           this.placing = null; this.announce("drop cancelled; the branch could not open");
         }
@@ -1689,7 +1668,6 @@ export class OutlineController {
   }
   onEdit = (row_id: string, edit: NoteEdit): void => {
     const row = this.rows.get(row_id); if (!row) throw new Error("edited occurrence is not owned by this outline");
-    this.titleEdited = true;
     if (row.seed && !this.pending.fields.has(row_id)) {
       if (!bodyHasContent(edit.after)) return;
       this.pending.create({row_id, parent_id: row.parent_id, parent_ref: row.parent_ref, after_id: null,
@@ -2087,8 +2065,8 @@ export class OutlineController {
     return row?.ref ? {kind: "text", row_id: row.row_id, ref: row.ref, range: this.selection, resolve: row.kind === "reference" ? null : this.handle?.captureSelection() ?? null} : null;
   }
 
-  focus(row_id: string, selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection) = "end", lease = this.lease()): Promise<void> {
-    if (this.reading && (this.reading.rows.has(row_id) || row_id === this.pending.root_id) && selection !== null) {
+  focus(row_id: string | null, selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection) = "end", lease = this.lease()): Promise<void> {
+    if (row_id !== null && this.reading && (this.reading.rows.has(row_id) || row_id === this.pending.root_id) && selection !== null) {
       this.readingEntry?.resolve();
       return new Promise(resolve => {
         const parent = row_id === this.pending.root_id ? this.pending.root_id : this.reading!.parent;
@@ -2099,8 +2077,16 @@ export class OutlineController {
     this.waiting?.resolve(); return new Promise(resolve => {this.waiting = {row_id, selection, lease, resolve}; this.tryFocus();});
   }
   private tryFocus(): void {
-    const request = this.waiting; if (!request || !this.view) return;
+    const request = this.waiting; if (!request) return;
     if (!request.lease()) {this.waiting = null; request.resolve(); return;}
+    if (!this.view) return;
+    if (request.row_id === null) {
+      const first = [...this.rows.values()].find(row => !row.root && !row.gap && row.kind !== "reference");
+      if (!first) return;
+      this.waiting = null;
+      request.resolve(this.focus(first.row_id, request.selection, request.lease));
+      return;
+    }
     const row = this.rows.get(request.row_id);
     if (request.annotation) {
       const value = this.annotations.get(request.row_id), attachment = value?.attachment;
@@ -2199,7 +2185,13 @@ export class OutlineController {
     this.revealAnchor(binding.binding_id, false); this.notify();
     await this.focus(this.id(this.pending.root_id, binding.binding_id), "end", () => lease() && !signal?.aborted); return true;
   }
-  focusFirst(): void {const row = [...this.rows.values()].find(row => !row.root && !row.gap); if (row) void this.focus(row.row_id, row.kind === "reference" ? null : {anchor: 1, head: 1});}
+  focusFirst(mayFocus?: () => boolean): Promise<void> {
+    const lease = this.lease();
+    const valid = () => lease() && (mayFocus?.() ?? true) && this.branchRead(this.pending.root_id).error === null;
+    // Enter from the title can also select a leading reference. A writing arrival needs a text field.
+    const first = [...this.rows.values()].find(row => !row.root && !row.gap && (row.kind !== "reference" || !mayFocus));
+    return this.focus(first?.row_id ?? null, first?.kind === "reference" ? null : {anchor: 1, head: 1}, valid);
+  }
   attachEmbedded(prefix: string, ref: string, branch: OutlineBranch, owner: string | null): () => void {
     if (!owner) throw new Error("embedded outline must name its containing occurrence");
     const id = `embed:${prefix}`;

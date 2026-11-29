@@ -14,7 +14,8 @@ import type {
   WorkspaceTargetDisposition,
 } from "@/lib/workspace/targetActivation";
 
-export type NexusCommandId = `Nexus.Quick.${"Note" | "Page" | "Chat" | "Library" | "Import" | "Browse"}`;
+export type NexusTextCommandId = `Nexus.Quick.${"Note" | "Page" | "Chat"}`;
+export type NexusCommandId = NexusTextCommandId | `Nexus.Quick.${"Library" | "Import" | "Browse"}`;
 
 
 export type DailyPageLocator = { readonly kind: "Today" } | { readonly kind: "LocalDate"; readonly value: string };
@@ -52,6 +53,7 @@ export type NexusTarget =
   | { readonly kind: "OpenImport"; readonly text: string }
   /** Sends the links, then shows their lines on the import page. */
   | { readonly kind: "ImportLinks"; readonly links: readonly string[] }
+  | { readonly kind: "CreateTitledPage"; readonly title: string }
   | { readonly kind: "CreateLibrary"; readonly nameDraft: string }
   | { readonly kind: "ChooseCreate"; readonly initialDraft: string }
   | { readonly kind: "ChooseBrowse"; readonly query: string }
@@ -163,7 +165,7 @@ export type SubmitFailure =
   | { readonly kind: "Unknown" }
   | { readonly kind: "Refused"; readonly line: Line }
   | { readonly kind: "Transport"; readonly fact: string; readonly error: ApiError }
-  | { readonly kind: "AtRisk" };
+  | { readonly kind: "AtRisk"; readonly retry: () => Promise<unknown>; readonly completion: Promise<unknown> | null };
 
 /** A running submit keeps the failure it is retrying, so its report stands until it settles.
  * `failures` counts this submit's failed attempts, so a report that stands spoken speaks again. */
@@ -187,11 +189,11 @@ export type NexusPage =
       readonly submit: ReplayableSubmitState;
     }
   | {
-      readonly kind: "CaptureToday";
+      readonly kind: "CaptureWriting";
+      readonly destination: { readonly kind: "Today"; readonly localDate: string } | { readonly kind: "Page" };
+      readonly id: string;
       readonly text: string;
-      readonly noteId: string;
-      readonly localDate: string;
-      readonly origin: NexusRootOrigin;
+      readonly origin: NexusImportOrigin;
       readonly activation: NexusTargetActivation;
       readonly submit: ReplayableSubmitState;
     }

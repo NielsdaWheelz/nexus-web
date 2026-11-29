@@ -147,7 +147,7 @@ export default function NotesPaneBody() {
   usePaneChrome({
     primaryAction: { kind: "link", id: "NewPage", label: "new page", icon: <Icon.Add aria-hidden="true" />,
       keepOnNarrowHeader: true, href: "/pages/new",
-      onActivate: event => activateTargetLink({ event, runtime, target: { href: "/pages/new" }, entry: { kind: "ComposePage", title: "" } }) },
+      onActivate: event => activateTargetLink({ event, runtime, target: { href: "/pages/new" }, entry: { kind: "FocusPageField", field: "title" } }) },
     query: { kind: "Collation", collation: {
       words: { label: "filter pages", value: visit.filter, applied: visit.filter,
         onChange: changeFilter, onClear: () => changeFilter(""), standing: false,

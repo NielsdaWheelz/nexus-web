@@ -25,8 +25,13 @@ import { canonicalHref, compareRank, frecency, nameTier } from "./rank";
 
 const RECENT_CAP = 8;
 const COMMAND_IDS = Object.keys(NEXUS_COMMANDS) as NexusCommandId[];
-/** The phone's legend, its order. */
-const PLACES: readonly DestinationId[] = ["today", "librarian", "lectern", "libraries", "podcasts", "notes", "browse", "feeds", "atlas", "oracle"];
+/** The first three phone slots keep their places when the field acquires words. */
+export const TEXT_ACTIONS = [
+  { place: "today", command: "Nexus.Quick.Note", caption: "to today", label: "add this text to today as a note", icon: Icon.Today, add: true },
+  { place: "librarian", command: "Nexus.Quick.Chat", caption: "ask", label: "ask the librarian", icon: Icon.Send, add: false },
+  { place: "notes", command: "Nexus.Quick.Page", caption: "new page", label: "create a new page with this title", icon: Icon.Page, add: true },
+] as const;
+const PLACES: readonly DestinationId[] = [...TEXT_ACTIONS.map(action => action.place), "lectern", "libraries", "podcasts", "browse", "feeds", "atlas", "oracle"];
 const BROWSE_LABELS: Record<BrowseKind, string> = { WebArticle: "articles", Podcast: "podcasts", Video: "videos", Epub: "books" };
 const NO_USAGE: UsageMap = {};
 const UNSCORED = { href: null, evidence: false, frecency: 0, recency: 0 } as const;
@@ -351,17 +356,19 @@ function refreshed(shown: NexusRow, update: NexusRow): NexusRow {
   };
 }
 
-/** Search continuation; lookup keeps its literal search. */
-export function continuations(query: NexusQuery): NexusRow[] {
-  if (!query.text || query.intent.kind !== "Search" && query.intent.kind !== "CommandLookup") return [];
-  const literal = query.intent.kind === "CommandLookup";
+/** Full search interprets ordinary criteria and preserves other intents as literal words. */
+export function searchContinuation(query: NexusQuery): NexusRow {
+  const literal = query.intent.kind !== "Search";
   const searchQuery = literal ? { ...emptySearchQuery(), text: query.text } : query.searchQuery;
-  const search: NexusRow = {
+  return {
     class: "Do", key: "Continuation:SeeAll", localMatch: null, label: literal ? `search for “${query.text}”` : "search all results",
     detail: null,
     icon: Icon.Search, action: nexusSearchAction(searchQuery), learns_selection: true, ...UNSCORED, rank: rank("Navigation", "Substring"),
   };
-  return [search];
+}
+
+export function continuations(query: NexusQuery): NexusRow[] {
+  return query.text && (query.intent.kind === "Search" || query.intent.kind === "CommandLookup") ? [searchContinuation(query)] : [];
 }
 
 /** The blank selection, the phone's panes in strip order, then recents and closed panes.

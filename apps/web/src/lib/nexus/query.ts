@@ -34,10 +34,9 @@ export const NEXUS_COMMANDS: Record<
   "Nexus.Quick.Page": {
     label: "new page", aliases: ["/p"], argumentLabel: "title", icon: Icon.Page,
     keywords: ["page", "new page", "create page", "document"],
-    action: (argument) => ({ kind: "Available", target: {
-      kind: "InternalHref", href: "/pages/new",
-      ...(argument ? { entry: { kind: "ComposePage", title: argument } as const } : {}),
-    } }),
+    action: (title) => ({ kind: "Available", target: title.trim()
+      ? { kind: "CreateTitledPage", title }
+      : { kind: "InternalHref", href: "/pages/new", entry: { kind: "FocusPageField", field: "title" } } }),
   },
   "Nexus.Quick.Chat": {
     label: "ask librarian", aliases: ["/c", "/a"], argumentLabel: "message", icon: Icon.Chat,

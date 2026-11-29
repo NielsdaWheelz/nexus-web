@@ -132,15 +132,15 @@ export default function WorkspaceHost() {
       latestWorkspace().claimPaneFocus(requestedFocus);
       return;
     }
-    if (interactionOwner) return;
     const workspace = latestWorkspace();
     const delivery = workspace.pendingPaneEntryDeliveryByPaneId.get(requestedFocus.paneId);
     const entry = delivery?.visitId === requestedFocus.visitId ? delivery.entry.kind : null;
     if (entry === "FocusReadingBrief") return;
-    if (entry === "EditPageTitle" || entry === "EditNoteBody" || entry === "AppendNote" || entry === "FocusNote") {
+    if (entry === "FocusPageField" || entry === "EditPageTitle" || entry === "EditNoteBody" || entry === "AppendNote" || entry === "FocusNote") {
       workspace.claimPaneFocus(requestedFocus);
       return;
     }
+    if (interactionOwner) return;
     const frame = requestAnimationFrame(() => {
       const workspace = latestWorkspace();
       if (workspace.pendingPaneFocus !== requestedFocus || hasActiveInteractionOwner()) return;
@@ -197,7 +197,7 @@ export default function WorkspaceHost() {
     // Authored entries own their focus while the actual editor becomes ready.
     const entry = delivery?.entry.kind;
     if (
-      (entry === "AppendNote" || entry === "FocusNote" || entry === "EditPageTitle" || entry === "EditNoteBody") &&
+      (entry === "FocusPageField" || entry === "AppendNote" || entry === "FocusNote" || entry === "EditPageTitle" || entry === "EditNoteBody") &&
       delivery?.visitId === workspace.state.panes.find((pane) => pane.id === activeId)?.current_visit.id
     ) {
       pendingFocus.current = null;

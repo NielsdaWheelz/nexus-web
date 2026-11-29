@@ -254,9 +254,9 @@ function createWorkspaceStore(
     const delivery = { activationId: crypto.randomUUID(), paneId, visitId: visit.id, entry };
     const previous = retainedEntry(visit);
     const scope = { kind: "visit" as const, visitId: visit.id, routeKey: resolvePaneRouteModel(visit.href).routeKey };
-    if (entry.kind === "ComposeChat" || entry.kind === "ComposePage") {
+    if (entry.kind === "ComposeChat") {
       memento.write(visit.id, scope.routeKey, PENDING_ENTRY, delivery);
-      if (entry.kind !== "ComposePage") memento.retainWorkOwner({
+      memento.retainWorkOwner({
         id: paneEntryWorkOwnerId(delivery), scope,
         read: () => ({ changed: entry.text !== "", unconfirmed: false, stopsBrowserWork: false }),
         subscribe: () => () => {},
@@ -288,7 +288,8 @@ function createWorkspaceStore(
         data.pendingPaneEntryDeliveryByPaneId,
     );
     for (const [paneId, delivery] of deliveries) {
-      if (visitOf.get(paneId) !== delivery.visitId) deliveries.delete(paneId);
+      if (visitOf.get(paneId) !== delivery.visitId ||
+        delivery.entry.kind === "FocusPageField" && paneId !== next.active_primary_pane_id) deliveries.delete(paneId);
     }
     memento.forget(reachableVisits(next));
     if (sourceArrival !== null) memento.prepareSourceArrival(sourceArrival);

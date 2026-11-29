@@ -12,8 +12,7 @@ import type { DismissRequestReason } from "@/components/ui/ModalFrame";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { truncateText } from "@/lib/display/format";
 import { chatDraftOwnerId } from "@/lib/chat/drafts";
-import { resourceDraftOwnerId } from "@/lib/resourceGraph/useResourceDraft";
-import { matchWorkspaceTargetHref, recentValueForHref, resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
+import { matchWorkspaceTargetHref, recentValueForHref } from "@/lib/panes/paneRouteModel";
 import { useWorkGuard, type WorkOwner } from "@/lib/unsavedWork";
 import { planWorkspaceTarget, type WorkspaceTargetActivationRequest, type WorkspaceTargetActivationResult } from "@/lib/workspace/targetActivation";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
@@ -42,6 +41,7 @@ import {
   type NexusRow,
   type NexusTarget,
   type NexusTargetActivation,
+  type NexusTextCommandId,
   type UsageMap,
 } from "@/lib/nexus/model";
 import { NEXUS_COMMANDS, parseNexusQuery } from "@/lib/nexus/query";
@@ -49,10 +49,11 @@ import { canonicalHref, latchedHref, normalizeQuery } from "@/lib/nexus/rank";
 import { arrivalRows, blankRows, choiceRows, continuations, learnedHref, nexusGroups, syncRows, type ClosedItem } from "@/lib/nexus/rows";
 import { PASSAGE_CAP } from "@/lib/nexus/policy";
 import { useNexusFind } from "@/lib/nexus/useNexusFind";
-import { getWritingRuntime, LocalCommitError } from "@/lib/notes/runtime";
+import { CommandTooLargeError } from "@nexus/authored/types";
+import { getWritingRuntime, isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
 import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
 import { getDestination } from "@/lib/navigation/destinations";
-import { captureToday, dailyDateFor } from "@/lib/notes/api";
+import { captureToday, createTitledPage, dailyDateFor } from "@/lib/notes/api";
 import { useRenderEnvironment, useViewportState } from "@/lib/renderEnvironment/provider";
 import { activateResource } from "@/lib/resources/activation";
 import { matchesShortcut, SHORTCUTS } from "@/lib/shortcuts";
@@ -76,6 +77,7 @@ const CREATE_REFUSALS: Readonly<Record<string, Line>> = {
 const NO_USAGE: UsageMap = {};
 const WITHDRAWN = "that result is no longer listed.";
 
+type WritingCapture = Extract<NexusPage, { kind: "CaptureWriting" }>;
 type Dispatchable = Extract<NexusTarget, { kind: "InternalHref" | "PaneOpen" }> | MaterializedOpenDailyPageTarget;
 /** What leaving the current page means; leaving a draft may first need the user's confirmation. */
 type Exit =
@@ -91,7 +93,6 @@ export function useNexusController() {
   const { say } = useOutcome();
   const interactionLayer = useRef<Layer | null>(null);
   const { accountId, calendarTimeZone } = useAuthenticatedAccount();
-  const captureAttempt = useRef<{ noteId: string; promise: Promise<string>; retry: (() => Promise<unknown>) | null } | null>(null);
   const guard = useWorkGuard();
   const viewport = useViewportState();
   const { platform, displayTimeZone } = useRenderEnvironment();
@@ -128,9 +129,9 @@ export function useNexusController() {
     id: "nexus-authoring", scope: { kind: "surface", id: "nexus-authoring" },
     read() {
       const current = currentPage.current;
-      const submitted = current.kind === "CreateLibrary" || current.kind === "CaptureToday" ? current.submit : null;
+      const submitted = current.kind === "CreateLibrary" || current.kind === "CaptureWriting" ? current.submit : null;
       const text = current.kind === "ChooseCreate" ? current.draft
-        : current.kind === "CreateLibrary" ? current.name : current.kind === "CaptureToday" ? current.text : "";
+        : current.kind === "CreateLibrary" ? current.name : current.kind === "CaptureWriting" ? current.text : "";
       return { changed: text !== "" && submitted?.kind !== "Acknowledged",
         unconfirmed: submitted?.kind === "Running" || (submitted?.kind === "Retryable" && submitted.unconfirmed), stopsBrowserWork: false };
     },
@@ -426,9 +427,9 @@ export function useNexusController() {
     if (current.kind === "Root" || current.kind === "ChooseBrowse" || current.kind === "UseText" || current.kind === "Import") return [];
     if (current.kind === "ChooseCreate" && target !== null) {
       const transferred = target.kind === "CreateLibrary" ? target.nameDraft
+        : target.kind === "CreateTitledPage" ? target.title
         : target.kind === "InternalHref" && target.entry?.kind === "ComposeChat" ? target.entry.text
-          : target.kind === "InternalHref" && target.entry?.kind === "ComposePage" ? target.entry.title
-            : target.kind === "OpenDailyPage" && target.entry.kind === "AppendNote" ? target.entry.initialText : null;
+        : target.kind === "OpenDailyPage" && target.entry.kind === "AppendNote" ? target.entry.initialText : null;
       if (transferred === current.draft) return [];
     }
     return [pageOwner.id];
@@ -448,15 +449,9 @@ export function useNexusController() {
       disposition: activation.disposition, entry: target.entry,
     };
     const ownerIds = [...discardOwnerIds];
-    if (request.entry?.kind === "ComposeChat" || request.entry?.kind === "ComposePage") {
+    if (request.entry?.kind === "ComposeChat") {
       const plan = planWorkspaceTarget(state, request);
-      if (plan.kind !== "CreatedPane") {
-        if (request.entry.kind === "ComposeChat") ownerIds.push(chatDraftOwnerId(accountId, plan.paneId));
-        else if (plan.kind === "Unchanged" || plan.kind === "ActivatedExisting") {
-          const visit = state.panes.find(pane => pane.id === plan.paneId)!.current_visit;
-          ownerIds.push(resourceDraftOwnerId(JSON.stringify([visit.id, resolvePaneRouteModel(visit.href).routeKey]), "Notes.NewPage"));
-        }
-      }
+      if (plan.kind !== "CreatedPane") ownerIds.push(chatDraftOwnerId(accountId, plan.paneId));
     }
     return workspace.activateWorkspaceTarget({ ...request, discardOwnerIds: ownerIds });
   }
@@ -505,6 +500,9 @@ export function useNexusController() {
         setOpen(true);
         admitImport({ links: target.links, files: [], ...(activation.disposition.kind === "Fork" ? { open: "Fork" } as const : {}) });
         return null;
+      case "CreateTitledPage":
+        beginCapture({ kind: "Page" }, target.title, origin ?? rootOrigin(row), activation);
+        return null;
       case "CreateLibrary":
         setPage({ kind: "CreateLibrary", libraryId: crypto.randomUUID(), name: target.nameDraft, activation, submit: { kind: "Ready" }, returnTo: !origin && page.kind === "ChooseCreate" ? page : choiceReturn(row, activation, origin) });
         setOpen(true);
@@ -533,9 +531,7 @@ export function useNexusController() {
       const text = target.entry.kind === "AppendNote" ? target.entry.initialText : "";
       if (text.trim()) {
         if (!guard.confirmLoss({ scopes: [], ownerIds: sourceOwnerIds(target) })) return { kind: "Cancelled" };
-        // Keep the root origin and query for a guarded return.
-        capture({ kind: "CaptureToday", text, noteId: crypto.randomUUID(), localDate, origin: origin ?? rootOrigin(row), activation, submit: { kind: "Running", unconfirmed: false, failures: 0 } });
-        setOpen(true);
+        beginCapture({ kind: "Today", localDate }, text, origin ?? rootOrigin(row), activation);
         return null;
       }
       materialized = { kind: "OpenDailyPage", date: { kind: "LocalDate", value: localDate },
@@ -550,40 +546,57 @@ export function useNexusController() {
     return result;
   }
 
-  /** Quick note with text: one append to today, opened only for a fork (the
-   * launcher keeps the text with Retry, under the same note id, when it fails). */
-  function capture(running: Extract<NexusPage, { kind: "CaptureToday" }> & { readonly submit: Extract<ReplayableSubmitState, { kind: "Running" }> }) {
+  function beginCapture(destination: WritingCapture["destination"], text: string, origin: NexusImportOrigin, activation: NexusTargetActivation) {
+    const id = crypto.randomUUID();
+    const runtime = getWritingRuntime(accountId);
+    capture({ kind: "CaptureWriting", destination, id, text, origin, activation, submit: { kind: "Running", unconfirmed: false, failures: 0 } },
+      () => destination.kind === "Today" ? captureToday(runtime, destination.localDate, id, text) : createTitledPage(runtime, id, text));
+  }
+
+  function resumeCapture(page: WritingCapture, write: () => Promise<unknown>) {
+    if (currentPage.current !== page || !visible.current || ctx.sessionSignal().aborted || page.submit.kind !== "Retryable") return;
+    capture({ ...page, submit: { ...page.submit, kind: "Running" } }, write);
+  }
+
+  function capture(running: WritingCapture & { readonly submit: Extract<ReplayableSubmitState, { kind: "Running" }> }, write: () => Promise<unknown>) {
     void openCreated(running, async () => {
-      if (captureAttempt.current?.noteId !== running.noteId) captureAttempt.current = {noteId:running.noteId,promise:captureToday(getWritingRuntime(accountId),running.localDate,running.noteId,running.text),retry:null};
-      else if (captureAttempt.current.retry) { captureAttempt.current.promise=captureAttempt.current.retry().then(()=>"");captureAttempt.current.retry=null; }
-      await captureAttempt.current.promise;
-      return { target: { href: `/daily/${running.localDate}` }, title: "added to today", openLabel: "open",
-        entry: { kind: "FocusNote", noteBlockId: running.noteId } };
+      await write();
+      if (running.destination.kind === "Today") return {
+        target: { href: `/daily/${running.destination.localDate}` }, title: "added to today", openLabel: "open",
+        entry: { kind: "FocusNote", noteBlockId: running.id },
+      };
+      return {
+        target: { href: `/pages/${running.id}`, labelHint: running.text }, title: "page created", openLabel: "open page",
+        entry: { kind: "FocusPageField", field: "first-line" },
+      };
     }).catch((error: unknown) => {
-        if (currentPage.current !== running || ctx.sessionSignal().aborted) return;
-        if (error instanceof LocalCommitError) {
-          if(captureAttempt.current?.noteId===running.noteId)captureAttempt.current.retry=error.retry;
-          const failures = running.submit.failures + 1;
-          const retryable: Extract<NexusPage, {kind: "CaptureToday"}> = {...running,submit:{kind:"Retryable",failure:{kind:"AtRisk"},unconfirmed:false,failures}};
-          setPage(retryable);
-          void error.completion.then(() => {
-            if (!visible.current || currentPage.current !== retryable || ctx.sessionSignal().aborted || captureAttempt.current?.noteId !== running.noteId) return;
-            captureAttempt.current.promise = Promise.resolve("");
-            captureAttempt.current.retry = null;
-            capture({...retryable, submit: {kind: "Running", unconfirmed: false, failures}});
-          }, () => {});
-          return;
-        }
-        // a capture is a local commit: any other failure is a defect.
-        setDefect({ error });
-      });
+      if (currentPage.current !== running || ctx.sessionSignal().aborted) return;
+      if (running.destination.kind === "Page" && error instanceof CommandTooLargeError) {
+        rootFocus.current = "Search";
+        setQuery(running.origin.query || running.text);
+        setPage({ kind: "Root" });
+        say({ fact: "shorten this page title." });
+        return;
+      }
+      // A prepared command owns its retry. A failed read before admission can repeat the frozen gesture.
+      const failure = error instanceof LocalCommitError ? { kind: "AtRisk" as const, retry: error.retry, completion: error.completion }
+        : isAuthoredStorageFailure(error) ? running.submit.failure?.kind === "AtRisk" ? running.submit.failure
+          : { kind: "AtRisk" as const, retry: write, completion: null } : null;
+      if (failure === null) { setDefect({ error }); return; }
+      const retryable: WritingCapture = { ...running, submit: {
+        kind: "Retryable", failure, failures: running.submit.failures + 1, unconfirmed: false,
+      } };
+      setPage(retryable);
+      const completion = failure.completion;
+      if (completion) void completion.then(() => resumeCapture(retryable, () => completion), () => {});
+    });
   }
 
   function openCreated(
-    running: Extract<NexusPage, { kind: "CreateLibrary" | "CaptureToday" }>,
+    running: Extract<NexusPage, { kind: "CreateLibrary" | "CaptureWriting" }>,
     create: () => Promise<OpenResult>,
   ) {
-    const inPlace = running.kind === "CaptureToday" && running.activation.disposition.kind !== "Fork";
+    const inPlace = running.kind === "CaptureWriting" && running.destination.kind === "Today" && running.activation.disposition.kind !== "Fork";
     let livePage: NexusPage = running;
     setOpen(true);
     setPage(running);
@@ -604,6 +617,10 @@ export function useNexusController() {
         }
         return result;
       },
+    }).then(() => {
+      // A declined or displaced handoff already has an open-page link. Retire only its own visit.
+      if (running.kind === "CaptureWriting" && running.destination.kind === "Page" && livePage !== running &&
+          visible.current && currentPage.current === livePage) performExit({ kind: "Close" });
     });
   }
 
@@ -736,7 +753,7 @@ export function useNexusController() {
       return setPage(page.returnTo);
     }
     const destination = page.kind === "ChooseCreate" || page.kind === "ChooseBrowse" || page.kind === "CreateLibrary" ? page.returnTo
-      : page.kind === "UseText" || page.kind === "CaptureToday" ? { kind: "Root" as const, origin: page.origin } : null;
+      : page.kind === "UseText" || page.kind === "CaptureWriting" ? { kind: "Root" as const, origin: page.origin } : null;
     if (destination?.kind === "UseText") {
       rootFocus.current = page.kind === "ChooseBrowse" ? "Choice:browse…" : "Choice:create…";
       setPage(destination);
@@ -803,8 +820,10 @@ export function useNexusController() {
       : NEXUS_COMMANDS[word].action(argument), activation);
   }
 
-  function askLibrarian() {
-    return runLegend("Nexus.Quick.Chat", { disposition: { kind: panes.some(pane => matchWorkspaceTargetHref(pane.href, "/librarian") !== null) ? "Follow" : "Fork" } });
+  function runTextAction(id: NexusTextCommandId, text: string) {
+    if (!visible.current || currentPage.current.kind !== "Root" || !text.trim()) return;
+    const fork = id === "Nexus.Quick.Chat" && !panes.some(pane => matchWorkspaceTargetHref(pane.href, "/librarian") !== null);
+    return activate(NEXUS_COMMANDS[id].action(text), { disposition: { kind: fork ? "Fork" : "Follow" } });
   }
 
   const keydown = useRef<(event: KeyboardEvent) => void>(() => undefined);
@@ -870,7 +889,7 @@ export function useNexusController() {
     sources: find.sources,
     importing,
     runLegend,
-    askLibrarian,
+    runTextAction,
     recentStatus: { blank: !parsed.text, snapshot: recent.snapshot, readFailure: recent.readFailure, read: recent.read },
     searchProgress: find.progress,
     searchFailures: find.readFailures,
@@ -967,7 +986,11 @@ export function useNexusController() {
       });
     },
     submitLibrary,
-    retryCapture: (intent: OpenIntent) => page.kind === "CaptureToday" && page.submit.kind === "Retryable" && capture({ ...page, activation: intent === "new_pane" ? { disposition: { kind: "Fork" } } : page.activation, submit: { kind: "Running", failure: page.submit.failure, unconfirmed: page.submit.unconfirmed, failures: page.submit.failures } }),
+    retryCapture() {
+      const current = currentPage.current;
+      if (current.kind === "CaptureWriting" && current.submit.kind === "Retryable" && current.submit.failure.kind === "AtRisk")
+        resumeCapture(current, current.submit.failure.retry);
+    },
     markPane,
     closeCurrentPane,
     activateAdjacentPane(input: Parameters<typeof workspace.activateAdjacentPane>[0]) {

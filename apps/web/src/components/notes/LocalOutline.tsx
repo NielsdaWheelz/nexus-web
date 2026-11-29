@@ -47,7 +47,7 @@ export interface LocalOutlineHandle {
   append(): Promise<void>;
   focusRoot(resolve?: (document: WritingDocument) => FocusSelection, mayFocus?: () => boolean): Promise<void>;
   focusNote(ref: string, signal?: AbortSignal): Promise<boolean>;
-  focusFirst(): void;
+  focusFirst(mayFocus?: () => boolean): Promise<void>;
   rootText(): string;
 }
 type Props = {rootRef: string; workPageRef?: string | null; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
@@ -191,7 +191,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
     return () => {frame.scrollport.removeEventListener("scroll", update); resize.disconnect();};
   }, [controller]);
   const editorReady = useCallback((handle: NoteEditorHandle | null) => {controller.setHandle(handle); onReady(handle ? controller : null);}, [controller, onReady]);
-  useLayoutEffect(() => {controller.filter = filter; controller.revealExternal = resources?.reveal ?? null; controller.configure(rootField); controller.refresh();}, [controller, filter, pending.value.revision, rootField, resources?.reveal]);
+  useLayoutEffect(() => {controller.filter = filter; controller.revealExternal = resources?.reveal ?? null; controller.rootField = rootField; controller.refresh();}, [controller, filter, pending.value.revision, rootField, resources?.reveal]);
   const filterText = filter.trim(), disclosure = controller.disclosureKey();
   const setPending = pending.set;
   const remember = useCallback((id: string, scope: OpenOutlineScope) => setPending(value => {
