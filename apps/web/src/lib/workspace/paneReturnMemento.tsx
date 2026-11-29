@@ -846,6 +846,7 @@ export function createPaneReturnMemento(guard: WorkGuard) {
       }
     },
     rekeyVisit(visitId: string, previousRoute: string, routeKey: string): void {
+      for (const port of scrollports.values()) if (port.visitId === visitId && port.routeKey === previousRoute) port.routeKey = routeKey;
       const shell = mementos.get(visitId);
       if (shell?.routeKey === previousRoute) shell.routeKey = routeKey;
       const data = visitData.get(visitId);
@@ -1092,21 +1093,22 @@ export function usePaneReturnScrollport(input: {
 }): void {
   const { memory, paneId, visitId, routeKey } = useScope();
   const { enabled, scrollportRef, contentRef, continuityKey } = input;
-  const previous = useRef<string | null>(null);
+  const registered = useRef<{memory: Memory; paneId: string; continuityKey: string | null; port: Scrollport; release(): void} | null>(null);
   useLayoutEffect(() => {
-    const element = scrollportRef.current;
-    const content = contentRef.current;
-    if (!enabled || !paneId || !element || !content) {
-      previous.current = null;
-      return;
-    }
+    const element = scrollportRef.current, content = contentRef.current, previous = registered.current;
+    // A materialized page keeps its physical port, listeners and input generation. A
+    // different visit, route or DOM owner still releases the previous registration.
+    if (enabled && previous && previous.memory === memory && previous.paneId === paneId && previous.continuityKey === continuityKey &&
+      previous.port.visitId === visitId && previous.port.routeKey === routeKey && previous.port.element === element && previous.port.content === content) return;
+    previous?.release(); registered.current = null;
+    if (!enabled || !paneId || !element || !content) return;
     // An in-place query change (same continuity key) keeps the live scroll.
-    const restore = continuityKey === null || previous.current !== continuityKey;
-    previous.current = continuityKey;
+    const restore = continuityKey === null || previous?.continuityKey !== continuityKey;
     const port: Scrollport = {visitId, routeKey, element, content, inputGeneration: 0,
       motion: "still", observedTop: element.scrollTop, clampedArrival: null};
-    return memory.register(paneId, port, restore);
-  }, [enabled, scrollportRef, contentRef, continuityKey, memory, paneId, visitId, routeKey]);
+    registered.current = {memory, paneId, continuityKey, port, release: memory.register(paneId, port, restore)};
+  });
+  useLayoutEffect(() => () => {registered.current?.release(); registered.current = null;}, []);
 }
 
 const still = (): ScrollMotion => "still";

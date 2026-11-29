@@ -275,7 +275,8 @@ function createWorkspaceStore(
     if (next === data.state && Object.keys(patch).length === 0) return;
     for (const pane of data.state.panes) {
       const current = next.panes.find(value => value.id === pane.id);
-      const departed = current && (current.current_visit.id !== pane.current_visit.id || routeKeyOf(current) !== routeKeyOf(pane));
+      const departed = current && (current.current_visit.id !== pane.current_visit.id ||
+        routeKeyOf(current) !== routeKeyOf(pane) && pane.current_visit.id !== materializedPage?.visitId);
       if ((pane.id === data.state.active_primary_pane_id && next.active_primary_pane_id !== pane.id) ||
         departed) {
         memento.captureDeparture(pane.id);
