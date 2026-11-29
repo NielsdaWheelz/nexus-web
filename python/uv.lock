@@ -3,7 +3,7 @@ revision = 5
 requires-python = ">=3.12.13, <3.13"
 
 [manifest]
-overrides = [{ name = "llm-tools", git = "https://github.com/NielsdaWheelz/llm-tools.git?rev=37b7688381161d398b8094795d43bb7c87ca1885" }]
+overrides = [{ name = "llm-tools", git = "https://github.com/NielsdaWheelz/llm-tools.git?rev=8989f3afdcc640f775bd0cc9e7a0b4c246f10e57" }]
 
 [[package]]
 name = "aiohappyeyeballs"
@@ -609,7 +609,7 @@ dependencies = [
 [[package]]
 name = "llm-tools"
 version = "0.1.0"
-source = { git = "https://github.com/NielsdaWheelz/llm-tools.git?rev=37b7688381161d398b8094795d43bb7c87ca1885#37b7688381161d398b8094795d43bb7c87ca1885" }
+source = { git = "https://github.com/NielsdaWheelz/llm-tools.git?rev=8989f3afdcc640f775bd0cc9e7a0b4c246f10e57#8989f3afdcc640f775bd0cc9e7a0b4c246f10e57" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
@@ -793,7 +793,7 @@ requires-dist = [
     { name = "httpcore", specifier = ">=1.0.9" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "llm-agent-kernel", git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git?rev=9da74e90b8f3843930095825c8354cb3765e1669" },
-    { name = "llm-tools", git = "https://github.com/NielsdaWheelz/llm-tools.git?rev=37b7688381161d398b8094795d43bb7c87ca1885" },
+    { name = "llm-tools", specifier = "==0.1.0" },
     { name = "lxml", specifier = ">=5.0.0" },
     { name = "mcp", specifier = "==2.3.0" },
     { name = "numpy", specifier = ">=2.5.3" },
