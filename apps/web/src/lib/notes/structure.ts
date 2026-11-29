@@ -621,7 +621,8 @@ export class OutlineHistory {
     const reservation = this.reserveChecked({before: args.change.before, after: null, placements_before: args.change.placements_before});
     const {group, eligible} = reservation;
     return this.runtime.admitCheckedWriting(credit, async (store, admit) => {
-      while (!this.closed) {
+      // justify-retry-schedule: each graph read holds the local writer queue. Yield after three superseded observations.
+      for (let observation = 0; observation < 3 && !this.closed; observation++) {
         if (group.released || !args.current()) return refuse(changed);
         const replica = await store.readReplica();
         const births = typeof args.births === "function" ? await args.births(store) : args.births;
@@ -723,7 +724,7 @@ export class OutlineHistory {
         reservation.finish(true);
         return {documents, result: admitted.result, committed, links: relationships};
       }
-      return null;
+      return refuse(changed);
     }).finally(() => reservation.finish(false));
   }
   join(args: {source: WritingDocument; destination: WritingDocument; displayed: {source: DisplayedWriting; destination: DisplayedWriting}; sourceOccurrence: OccurrenceBookmark; change: OutlineChange; current(revision: string): boolean; refused(reason: string): void}): Promise<AdmittedJoin | null> {
