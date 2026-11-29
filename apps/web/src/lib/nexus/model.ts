@@ -150,9 +150,8 @@ export type NexusRootMode = "Blank" | "Typed";
 export interface NexusRootOrigin {
   readonly mode: NexusRootMode;
   readonly control: string;
+  readonly query: string;
 }
-/** The palette as the import page left it; null on the page means it was opened from outside. */
-export type NexusImportOrigin = NexusRootOrigin & { readonly query: string };
 
 export type UseTextPage = { readonly kind: "UseText"; readonly text: string; readonly origin: NexusRootOrigin; readonly activation: NexusTargetActivation };
 export type ChoiceReturn = { readonly kind: "Root"; readonly origin: NexusRootOrigin } | UseTextPage;
@@ -193,12 +192,12 @@ export type NexusPage =
       readonly destination: { readonly kind: "Today"; readonly localDate: string } | { readonly kind: "Page" };
       readonly id: string;
       readonly text: string;
-      readonly origin: NexusImportOrigin;
+      readonly origin: NexusRootOrigin;
       readonly activation: NexusTargetActivation;
       readonly submit: ReplayableSubmitState;
     }
   /** `select` is the link whose line is selected first: what root just sent or re-sent. */
-  | { readonly kind: "Import"; readonly origin: NexusImportOrigin | null; readonly select: string | null };
+  | { readonly kind: "Import"; readonly origin: NexusRootOrigin | null; readonly select: string | null };
 
 export type NexusOpenIntent =
   /** `query` opens root on that text, in search on phones. */

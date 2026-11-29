@@ -21,8 +21,7 @@ import { readerType } from "@/lib/reader/typography";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { usePaneInputLease, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
-import { useLatestWorkspace } from "@/lib/workspace/store";
-import { hasActiveInteractionOwner } from "@/lib/ui/overlay";
+import { useInteractionOwner } from "@/lib/ui/overlay";
 import { NEW_PAGE_IDENTITY, type NewPageIdentity } from "@/lib/panes/pageAuthoring";
 
 export default function PagePaneBody() {
@@ -50,21 +49,19 @@ function PageContent({createdId, pageId}: {createdId: string; pageId: string | n
   const ready = read.data !== null;
   const gone = ready && page === null && !newPage;
   const inputLease = usePaneInputLease();
-  const latestWorkspace = useLatestWorkspace();
+  const interaction = useInteractionOwner();
   const [arrival, setArrival] = useState<{ activation: string; valid(): boolean } | null>(null);
   useEffect(() => {
     if (delivery?.entry.kind !== "FocusPageField") return;
-    const generation = latestWorkspace().foregroundGeneration, valid = inputLease();
-    setArrival({activation: delivery.activationId, valid: () =>
-      latestWorkspace().foregroundGeneration === generation && valid() && !hasActiveInteractionOwner()});
-  }, [delivery, inputLease, latestWorkspace]);
+    setArrival({activation: delivery.activationId, valid: inputLease()});
+  }, [delivery, inputLease]);
   useEffect(() => {
     if (!delivery) return;
     const kind = delivery.entry.kind;
     if (kind === "FocusPageField" && (gone || read.error !== null) ||
       gone && (kind === "EditPageTitle" || kind === "AppendNote" || kind === "FocusNote")) claim(delivery);
   }, [claim, delivery, gone, read.error]);
-  const mayFocus = read.error === null && arrival !== null && arrival.activation === delivery?.activationId ? arrival.valid : null;
+  const mayFocus = interaction === null && read.error === null && arrival !== null && arrival.activation === delivery?.activationId ? arrival.valid : null;
   usePaneReturnReady(ready || read.error !== null);
   // The paper's type stands under every read state, so the ruling, a refusal and the page share one pitch.
   return <div {...readerType(useReaderProfile())}>{!ready
@@ -112,7 +109,7 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
     if (entry.kind === "FocusPageField") {
       if (root.error !== null || (mayFocus !== null && !mayFocus())) { claim(delivery); return; }
       const handle = outline.current;
-      if (!mayFocus || !handle || (entry.field === "title" && !root.rootReady) || !claim(delivery)) return;
+      if (!mayFocus || !handle || !root.rootReady || (entry.field === "first-line" && !root.ready) || !claim(delivery)) return;
       const focus = entry.field === "title" ? handle.focusRoot(undefined, mayFocus) : handle.focusFirst(mayFocus);
       void focus.catch(entryFailed("couldn’t open this page for writing."));
       return;
@@ -138,7 +135,7 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
       }).catch(error => { if (!controller.signal.aborted) entryFailed("couldn’t open that note in this page.")(error); });
       return () => controller.abort();
     }
-  }, [claim, delivery, id, mayFocus, root.rootReady, root.error, entryFailed, say, clearFilter]);
+  }, [claim, delivery, id, mayFocus, root.rootReady, root.ready, root.error, entryFailed, say, clearFilter]);
   if (entryDefect !== null) throw entryDefect.error;
   return <>
     {page !== null && id !== null ? <Inspector pageId={id} label={displayTitle} /> : null}

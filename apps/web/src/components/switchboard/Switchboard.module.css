@@ -68,7 +68,7 @@
 }
 
 /* Only the page yields height; the legend and field stay at the foot. */
-.sheet { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+.sheet { container: switchboard / inline-size; display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
 .sheet.typed { flex-basis: 100dvh; }
 .list { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0; }
 .grid, .group { display: block; }
@@ -129,6 +129,16 @@
 .echo { max-inline-size: 9.5rem; overflow: hidden; padding-inline-start: var(--space-3); color: var(--ink-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .clear { --control-min-size: 3rem; transition: none; }
 .sheet .clear:hover { background: transparent; color: var(--ink-muted); }
+
+/* At enlarged type the go hint takes its own line so the insertion point stays visible. */
+@container switchboard (width < 18rem) {
+  .field { grid-template-columns: 48px minmax(0, 1fr) 48px; block-size: auto; }
+  .field input { block-size: auto; min-block-size: 48px; padding-block: var(--space-2); }
+  .field > :last-child { grid-column: 3; grid-row: 1; }
+  .field .clear { --control-min-size: 48px; }
+  .echo { grid-column: 2 / -1; grid-row: 2; max-inline-size: none; padding-inline: 0 var(--space-2); }
+  .echo:not(:empty) { padding-block-end: var(--space-2); }
+}
 
 :global([data-theme="light"]) .field input, :global([data-theme="elvish"]) .field input { font: var(--name-font); }
 :global([data-theme="light"]) .field input::placeholder, :global([data-theme="elvish"]) .field input::placeholder { font-style: italic; }

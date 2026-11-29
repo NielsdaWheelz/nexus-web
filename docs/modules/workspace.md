@@ -979,19 +979,16 @@ enabled field claims. after shell scrollport registration, the field requests
 anchor reveal without deferred focus, then focuses synchronously with
 `preventScroll`. it neither selects all text nor owns a second focus lifetime.
 
-`ComposeChat {text}` and `ComposePage {title}` are transient authored entries.
-their hrefs are query-free `/librarian` and `/pages/new`; authored seeds
-never enter saved workspace state, title hints or browser history. the launcher
-supplies the exact destination draft owner to the loss decision, using the pure
-target planner and the feature's owner-id helper. refusal preserves source and
-destination. the store registers accepted pending seeds in visit memory before
-source dismissal. retained-history travel and lazy loading keep that ownership;
-the recipient adopts and registers the value before claiming its exact delivery.
-replacement protects both pending delivery and existing input. there is no old
-query-seed reader or persisted recovery path.
-page delivery replaces only the title; it retains body, editor identities and
-live requests. its title owner and body/request owner read the same draft cell,
-so changing a title never discards an attachment or warns about preserved prose.
+`ComposeChat {text}` delivers a transient draft to the librarian. the launcher
+asks before replacing the destination's draft. the store retains the accepted
+text in visit memory until the composer adopts it. browser history carries the
+query-free librarian address.
+
+`FocusPageField` delivers focus. unnamed creation opens the title at
+`/pages/new`. named creation commits a fresh page locally, then opens its
+canonical address at the first writing line. focusing that line creates no
+child. if navigation is declined or attention moves before the commit returns,
+the receipt offers `open page` for the committed id.
 
 `activateWorkspacePane` selects an exact pane or forks its current visit; missing
 panes return null. `goBackPane`/`goForwardPane` require a disposition: `Follow`

@@ -61,6 +61,11 @@ export interface PaneEntryDelivery {
   entry: WorkspacePaneEntry;
 }
 
+/** These destinations claim the workspace's exact focus request when their field is ready. */
+export function isFieldFocusDelivery(delivery: PaneEntryDelivery | null | undefined): boolean {
+  return delivery?.entry.kind === "FocusPageField" || delivery?.entry.kind === "FocusReadingBrief";
+}
+
 type Landed =
   | "Unchanged"
   | "ActivatedExisting"

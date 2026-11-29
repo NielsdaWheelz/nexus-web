@@ -30,7 +30,6 @@ import {
   type ChoiceReturn,
   type NexusAction,
   type NexusCommandId,
-  type NexusImportOrigin,
   type NexusOpenIntent,
   type ReplayableSubmitState,
   type SubmitFailure,
@@ -463,7 +462,7 @@ export function useNexusController() {
     setPage({ kind: "Root" });
   }
 
-  function rootOrigin(row: NexusRow | undefined): NexusImportOrigin {
+  function rootOrigin(row: NexusRow | undefined): NexusRootOrigin {
     return { mode: open ? rootMode : "Blank", control: row?.key ?? "Search", query: open ? query : "" };
   }
 
@@ -472,7 +471,7 @@ export function useNexusController() {
   }
 
   /** The one activation core. */
-  function run(target: NexusTarget, activation: NexusTargetActivation, row?: NexusRow, origin?: NexusImportOrigin): WorkspaceTargetActivationResult | null {
+  function run(target: NexusTarget, activation: NexusTargetActivation, row?: NexusRow, origin?: NexusRootOrigin): WorkspaceTargetActivationResult | null {
     reorder.cancel({ silent: true });
     if (target.kind !== "InternalHref" && target.kind !== "PaneOpen" && target.kind !== "OpenDailyPage" &&
       target.kind !== "Resource" &&
@@ -500,9 +499,12 @@ export function useNexusController() {
         setOpen(true);
         admitImport({ links: target.links, files: [], ...(activation.disposition.kind === "Fork" ? { open: "Fork" } as const : {}) });
         return null;
-      case "CreateTitledPage":
-        beginCapture({ kind: "Page" }, target.title, origin ?? rootOrigin(row), activation);
+      case "CreateTitledPage": {
+        const source = origin ?? rootOrigin(row);
+        const field = currentPage.current.kind === "Root" ? source.query : target.title;
+        beginCapture({ kind: "Page" }, target.title, { ...source, query: field }, activation);
         return null;
+      }
       case "CreateLibrary":
         setPage({ kind: "CreateLibrary", libraryId: crypto.randomUUID(), name: target.nameDraft, activation, submit: { kind: "Ready" }, returnTo: !origin && page.kind === "ChooseCreate" ? page : choiceReturn(row, activation, origin) });
         setOpen(true);
@@ -546,7 +548,7 @@ export function useNexusController() {
     return result;
   }
 
-  function beginCapture(destination: WritingCapture["destination"], text: string, origin: NexusImportOrigin, activation: NexusTargetActivation) {
+  function beginCapture(destination: WritingCapture["destination"], text: string, origin: NexusRootOrigin, activation: NexusTargetActivation) {
     const id = crypto.randomUUID();
     const runtime = getWritingRuntime(accountId);
     capture({ kind: "CaptureWriting", destination, id, text, origin, activation, submit: { kind: "Running", unconfirmed: false, failures: 0 } },
@@ -559,8 +561,36 @@ export function useNexusController() {
   }
 
   function capture(running: WritingCapture & { readonly submit: Extract<ReplayableSubmitState, { kind: "Running" }> }, write: () => Promise<unknown>) {
-    void openCreated(running, async () => {
-      await write();
+    void openCreated(running, async hold => {
+      try {
+        await write();
+      } catch (error) {
+        if (ctx.sessionSignal().aborted) return null;
+        if (running.destination.kind === "Page" && error instanceof CommandTooLargeError) {
+          if (visible.current && currentPage.current === running) {
+            rootFocus.current = "Search";
+            setQuery(running.origin.query);
+            setPage({ kind: "Root" });
+            say({ fact: "shorten this page title." });
+          }
+          return null;
+        }
+        // A prepared command owns its retry. A failed read before admission can repeat the frozen gesture.
+        const previous = running.submit.failure?.kind === "AtRisk" ? running.submit.failure : null;
+        if (!(error instanceof LocalCommitError) && !isAuthoredStorageFailure(error)) throw error;
+        const retry = error instanceof LocalCommitError ? error.retry : previous?.retry ?? write;
+        const completion = error instanceof LocalCommitError ? error.completion : previous?.completion ?? null;
+        let replayed = false;
+        hold({ ...running, submit: {
+          kind: "Retryable", unconfirmed: false, failures: running.submit.failures + 1,
+          failure: { kind: "AtRisk", completion, retry: () => { replayed = true; return retry(); } },
+        } });
+        if (!completion) return null;
+        // The account can recover the same command after this visit ends. Its original attention
+        // check still applies. An explicit capture retry owns a fresh handoff for that receipt.
+        await completion;
+        if (replayed) return null;
+      }
       if (running.destination.kind === "Today") return {
         target: { href: `/daily/${running.destination.localDate}` }, title: "added to today", openLabel: "open",
         entry: { kind: "FocusNote", noteBlockId: running.id },
@@ -569,35 +599,15 @@ export function useNexusController() {
         target: { href: `/pages/${running.id}`, labelHint: running.text }, title: "page created", openLabel: "open page",
         entry: { kind: "FocusPageField", field: "first-line" },
       };
-    }).catch((error: unknown) => {
-      if (currentPage.current !== running || ctx.sessionSignal().aborted) return;
-      if (running.destination.kind === "Page" && error instanceof CommandTooLargeError) {
-        rootFocus.current = "Search";
-        setQuery(running.origin.query || running.text);
-        setPage({ kind: "Root" });
-        say({ fact: "shorten this page title." });
-        return;
-      }
-      // A prepared command owns its retry. A failed read before admission can repeat the frozen gesture.
-      const failure = error instanceof LocalCommitError ? { kind: "AtRisk" as const, retry: error.retry, completion: error.completion }
-        : isAuthoredStorageFailure(error) ? running.submit.failure?.kind === "AtRisk" ? running.submit.failure
-          : { kind: "AtRisk" as const, retry: write, completion: null } : null;
-      if (failure === null) { setDefect({ error }); return; }
-      const retryable: WritingCapture = { ...running, submit: {
-        kind: "Retryable", failure, failures: running.submit.failures + 1, unconfirmed: false,
-      } };
-      setPage(retryable);
-      const completion = failure.completion;
-      if (completion) void completion.then(() => resumeCapture(retryable, () => completion), () => {});
-    });
+    }).catch((error: unknown) => { if (!ctx.sessionSignal().aborted) setDefect({ error }); });
   }
 
   function openCreated(
     running: Extract<NexusPage, { kind: "CreateLibrary" | "CaptureWriting" }>,
-    create: () => Promise<OpenResult>,
+    create: (hold: (waiting: WritingCapture) => void) => Promise<OpenResult | null>,
   ) {
     const inPlace = running.kind === "CaptureWriting" && running.destination.kind === "Today" && running.activation.disposition.kind !== "Fork";
-    let livePage: NexusPage = running;
+    let livePage = running;
     setOpen(true);
     setPage(running);
     const originPaneId = latestWorkspace().state.active_primary_pane_id;
@@ -609,8 +619,12 @@ export function useNexusController() {
       discardOwnerIds: [pageOwner.id],
       onOpened: () => { if (currentPage.current === livePage) finishNavigation(null); },
       create: async () => {
-        const result = await create();
-        if (currentPage.current === running && !ctx.sessionSignal().aborted) {
+        const result = await create(waiting => {
+          if (currentPage.current !== livePage || !visible.current || ctx.sessionSignal().aborted) return;
+          livePage = waiting;
+          setPage(waiting);
+        });
+        if (result && currentPage.current === livePage && !ctx.sessionSignal().aborted) {
           livePage = { ...running, submit: { kind: "Acknowledged" } };
           setPage(livePage);
           if (inPlace) performExit({ kind: "Close" });
@@ -619,7 +633,7 @@ export function useNexusController() {
       },
     }).then(() => {
       // A declined or displaced handoff already has an open-page link. Retire only its own visit.
-      if (running.kind === "CaptureWriting" && running.destination.kind === "Page" && livePage !== running &&
+      if (running.kind === "CaptureWriting" && running.destination.kind === "Page" && livePage.submit.kind === "Acknowledged" &&
           visible.current && currentPage.current === livePage) performExit({ kind: "Close" });
     });
   }

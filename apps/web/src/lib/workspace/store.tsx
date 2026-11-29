@@ -51,6 +51,7 @@ import {
 } from "@/lib/workspace/paneReturnMemento";
 import {
   planWorkspaceTarget,
+  isFieldFocusDelivery,
   paneEntryWorkOwnerId,
   type PaneEntryDelivery,
   type WorkspacePaneEntry,
@@ -96,7 +97,7 @@ interface Data {
   recentlyClosedPanes: readonly ClosedPane[];
   pendingPaneEntryDeliveryByPaneId: ReadonlyMap<string, PaneEntryDelivery>;
   /** A destination owns focus after its initiating overlay has closed.
-   * FocusReadingBrief uses its exact delivery as this request; either claim retires both. */
+   * A field focus delivery shares this request so either claim retires both. */
   pendingPaneFocus: WorkspaceSelection | null;
 }
 export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;
@@ -288,8 +289,7 @@ function createWorkspaceStore(
         data.pendingPaneEntryDeliveryByPaneId,
     );
     for (const [paneId, delivery] of deliveries) {
-      if (visitOf.get(paneId) !== delivery.visitId ||
-        delivery.entry.kind === "FocusPageField" && paneId !== next.active_primary_pane_id) deliveries.delete(paneId);
+      if (visitOf.get(paneId) !== delivery.visitId) deliveries.delete(paneId);
     }
     memento.forget(reachableVisits(next));
     if (sourceArrival !== null) memento.prepareSourceArrival(sourceArrival);
@@ -304,10 +304,10 @@ function createWorkspaceStore(
       (patch.pendingPaneFocus === undefined && foregroundGeneration !== data.foregroundGeneration))) focus = null;
     if (focus) {
       const previous = data.pendingPaneEntryDeliveryByPaneId.get(focus.paneId);
-      if (previous?.entry.kind === "FocusReadingBrief" && focus === previous && deliveries.get(focus.paneId) !== previous) focus = null;
+      if (isFieldFocusDelivery(previous) && focus === previous && deliveries.get(focus.paneId) !== previous) focus = null;
     }
     for (const [paneId, delivery] of deliveries) {
-      if (delivery.entry.kind === "FocusReadingBrief" && focus !== delivery) deliveries.delete(paneId);
+      if (isFieldFocusDelivery(delivery) && focus !== delivery) deliveries.delete(paneId);
     }
     const replaceBrowserEntry = next.active_primary_pane_id === data.state.active_primary_pane_id &&
       visitOf.get(next.active_primary_pane_id) === find(next.active_primary_pane_id)!.current_visit.id;
@@ -490,7 +490,7 @@ function createWorkspaceStore(
       let focus: WorkspaceSelection = { paneId, visitId: visit.id };
       if (entry) {
         const delivery = preparePaneEntry(paneId, visit, entry);
-        if (entry.kind === "FocusReadingBrief") focus = delivery;
+        if (isFieldFocusDelivery(delivery)) focus = delivery;
         deliveries.set(paneId, delivery);
       }
       const previousForeground = find(data.state.active_primary_pane_id);
@@ -504,7 +504,7 @@ function createWorkspaceStore(
     claimPaneFocus(expected: WorkspaceSelection): boolean {
       if (data.pendingPaneFocus !== expected) return false;
       const delivery = data.pendingPaneEntryDeliveryByPaneId.get(expected.paneId);
-      if (delivery?.entry.kind === "FocusReadingBrief" && delivery === expected) {
+      if (delivery === expected && isFieldFocusDelivery(delivery)) {
         const deliveries = new Map(data.pendingPaneEntryDeliveryByPaneId);
         deliveries.delete(delivery.paneId);
         set({ pendingPaneFocus: null, pendingPaneEntryDeliveryByPaneId: deliveries });
@@ -526,14 +526,14 @@ function createWorkspaceStore(
         const entry = options.entry ?? (resolvePaneRouteModel(target).id === "dailyDate" ? { kind: "RevealDailyDate" as const } : null);
         if (entry === null) {
           const previous = data.pendingPaneEntryDeliveryByPaneId.get(paneId);
-          if (previous?.entry.kind === "FocusReadingBrief") commands.claimPaneFocus(previous);
+          if (previous && isFieldFocusDelivery(previous)) commands.claimPaneFocus(previous);
           return "unchanged";
         }
         const deliveries = new Map(data.pendingPaneEntryDeliveryByPaneId);
         const delivery = {activationId: crypto.randomUUID(), paneId, visitId: pane.current_visit.id, entry};
         deliveries.set(paneId, delivery);
         commit(data.state, {pendingPaneEntryDeliveryByPaneId: deliveries,
-          ...(entry.kind === "FocusReadingBrief" ? {pendingPaneFocus: delivery} : {})});
+          ...(isFieldFocusDelivery(delivery) ? {pendingPaneFocus: delivery} : {})});
         return "committed";
       }
       const visit = options.replace
@@ -554,7 +554,7 @@ function createWorkspaceStore(
       else deliveries.delete(paneId);
       const previousForeground = find(data.state.active_primary_pane_id);
       commit(state, { pendingPaneEntryDeliveryByPaneId: deliveries,
-        ...(delivery?.entry.kind === "FocusReadingBrief" ? {pendingPaneFocus: delivery} : {}) }, arrival ? visit.id : null,
+        ...(isFieldFocusDelivery(delivery) ? {pendingPaneFocus: delivery} : {}) }, arrival ? visit.id : null,
         materializing ? { visitId: visit.id, previousRoute: previousRoute.routeKey, routeKey: resolvePaneRouteModel(target).routeKey } : null);
       if (options.activate !== false || materializing && state.active_primary_pane_id === paneId) record(find(paneId), previousForeground);
       else if (options.replace) {
@@ -700,7 +700,7 @@ function createWorkspaceStore(
       const deliveries = data.pendingPaneEntryDeliveryByPaneId;
       const pending = deliveries.get(delivery.paneId);
       if (pending?.activationId !== delivery.activationId) return false;
-      if (pending.entry.kind === "FocusReadingBrief" &&
+      if (isFieldFocusDelivery(pending) &&
         (data.pendingPaneFocus !== pending || data.state.active_primary_pane_id !== pending.paneId ||
           find(pending.paneId)?.current_visit.id !== pending.visitId)) return false;
       const next = new Map(deliveries);
@@ -711,7 +711,7 @@ function createWorkspaceStore(
         memento.forgetWorkOwner(paneEntryWorkOwnerId(delivery));
       }
       set({ pendingPaneEntryDeliveryByPaneId: next,
-        ...(pending.entry.kind === "FocusReadingBrief" ? {pendingPaneFocus: null} : {}) });
+        ...(isFieldFocusDelivery(pending) ? {pendingPaneFocus: null} : {}) });
       return true;
     },
   };
@@ -733,7 +733,7 @@ function createWorkspaceStore(
     if (delivery) deliveries.set(destination.id, delivery);
     commit(state, {
       pendingPaneEntryDeliveryByPaneId: deliveries,
-      pendingPaneFocus: delivery?.entry.kind === "FocusReadingBrief" ? delivery : { paneId: destination.id, visitId: destination.current_visit.id },
+      pendingPaneFocus: isFieldFocusDelivery(delivery) ? delivery : { paneId: destination.id, visitId: destination.current_visit.id },
     }, entry?.kind === "InspectSource" && entry.purpose === "Open" ? destination.current_visit.id : null);
     record(find(destination.id));
     return { kind: "CreatedPane", paneId: destination.id };
@@ -772,7 +772,7 @@ function createWorkspaceStore(
     const previousForeground = find(data.state.active_primary_pane_id);
     commit(next, {
       pendingPaneEntryDeliveryByPaneId: deliveries,
-      pendingPaneFocus: delivery?.entry.kind === "FocusReadingBrief" ? delivery : { paneId: pane.id, visitId: visit.id },
+      pendingPaneFocus: isFieldFocusDelivery(delivery) ? delivery : { paneId: pane.id, visitId: visit.id },
     }, delivery?.entry.kind === "InspectSource" && delivery.entry.purpose === "Open" ? visit.id : null);
     record(find(pane.id), previousForeground);
     return "committed";

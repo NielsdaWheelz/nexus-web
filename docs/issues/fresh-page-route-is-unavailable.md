@@ -11,7 +11,7 @@ observed against `f0748d2b7` plus the popup-sizing change in disposable run
 before navigating. private artifact: `fresh-device-page-new-unavailable.png`.
 that run predates the current route. `PageAccount` now maps the literal
 `new` parameter to a visit-scoped creation id. the register's `New page` link
-also supplies a `ComposePage` entry to focus the title. direct entry after a
+also supplies a `FocusPageField` title entry. direct entry after a
 fresh device identity has no such delivery and requires its own check.
 
 resolve when direct `/pages/new` entry on a fresh authenticated device exposes
