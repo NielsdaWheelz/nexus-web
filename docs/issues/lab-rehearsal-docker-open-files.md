@@ -31,3 +31,9 @@ teardown succeeded. artifacts were reopened and hashed outside scratch. see
 `integration-current-main/map-mounted-8664604a/cleanup-recheck.json` and
 `integration-current-main/android-hosted-1ba95fbf/exact-android.sha256` in the
 private epub state directory.
+
+the 2026-11-29 mobile palette rehearsals reproduced this on macbook with pid
+`80517`. the initial browser and installed-android checks both removed their
+owned runtimes. the checkout guard still found the virtualization process on
+recheck. receipts and independent evidence hashes for these runs are under
+`~/.local/state/nexus-web/mobile-palette-actions-20261129/`.

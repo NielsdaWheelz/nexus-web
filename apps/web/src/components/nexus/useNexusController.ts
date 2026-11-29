@@ -555,11 +555,6 @@ export function useNexusController() {
       () => destination.kind === "Today" ? captureToday(runtime, destination.localDate, id, text) : createTitledPage(runtime, id, text));
   }
 
-  function resumeCapture(page: WritingCapture, write: () => Promise<unknown>) {
-    if (currentPage.current !== page || !visible.current || ctx.sessionSignal().aborted || page.submit.kind !== "Retryable") return;
-    capture({ ...page, submit: { ...page.submit, kind: "Running" } }, write);
-  }
-
   function capture(running: WritingCapture & { readonly submit: Extract<ReplayableSubmitState, { kind: "Running" }> }, write: () => Promise<unknown>) {
     void openCreated(running, async hold => {
       try {
@@ -1002,8 +997,9 @@ export function useNexusController() {
     submitLibrary,
     retryCapture() {
       const current = currentPage.current;
-      if (current.kind === "CaptureWriting" && current.submit.kind === "Retryable" && current.submit.failure.kind === "AtRisk")
-        resumeCapture(current, current.submit.failure.retry);
+      if (!visible.current || ctx.sessionSignal().aborted || current.kind !== "CaptureWriting" ||
+          current.submit.kind !== "Retryable" || current.submit.failure.kind !== "AtRisk") return;
+      capture({ ...current, submit: { ...current.submit, kind: "Running" } }, current.submit.failure.retry);
     },
     markPane,
     closeCurrentPane,
