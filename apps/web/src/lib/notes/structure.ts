@@ -43,14 +43,15 @@ function reversibleBody(document: WritingDocument, state: string, origin: symbol
   } finally {manager.clear(); manager.destroy(); clone.destroy();}
 }
 
-function splitDisplayed(displayed: DisplayedSplit): {suffix: NoteBody; update: Uint8Array | null} {
+/** Cut at the displayed selection. Only observed characters move to the successor. */
+export function splitDisplayed(displayed: DisplayedSplit, first?: NoteBody): {suffix: NoteBody; update: Uint8Array | null} {
   const clone = hydrateNote(displayed.body_state);
   try {
     const inline = bodyInline(clone), from = Math.min(displayed.from, displayed.to), to = Math.max(displayed.from, displayed.to);
     const suffix = parseBody({type: "body", attrs: readBody(clone).body_pm_json.attrs, content: sliceInline(clone, to, inline.length)});
     let update: Uint8Array | null = null;
     clone.on("update", (bytes: Uint8Array) => {update = bytes;});
-    applyBodyEdits(clone, [{kind: "replace", from, to: inline.length, content: []}]);
+    applyBodyEdits(clone, [{kind: "replace", from, to: inline.length, content: first?.body_pm_json.content ?? []}]);
     return {suffix, update};
   } finally {clone.destroy();}
 }
@@ -603,21 +604,17 @@ export class OutlineHistory {
     }, parents: [], edit: {document: args.source, kind: "split", update}, change: args.change,
       current: args.current, refused: args.refused}, credit);
   }
-  /** Several births in one command, for paste: one admission, one batch of positions
-   * per endpoint, one add_link each; `fill` writes an empty note's first line in the
-   * same command. The inverse unlinks each link this command added, puts a revived
+  /** Several births and their displayed source edit share one admission. The
+   * inverse unlinks each link this command added, puts a revived
    * link back where it stood, and deletes each newborn as a single birth's does. */
   async createMany(args: {births: readonly Birth[] | ((store: AuthoredStore) => Promise<readonly Birth[]>); parents: readonly (WritingDocument | null)[];
-    edit?: {document: WritingDocument} & ({kind: "fill"; body: NoteBody} | {kind: "split"; update: Uint8Array | null}); change: OutlineBirthsChange;
+    edit?: {document: WritingDocument; kind: "paste" | "split"; update: Uint8Array | null}; change: OutlineBirthsChange;
     current(): boolean; refused(reason: string): void}, credit = this.origin.credit()): Promise<AdmittedNotes | null> {
-    const edit = args.edit, action = edit?.kind === "split" ? "split" : "paste", origin = Symbol(action);
+    const edit = args.edit, action = edit?.kind ?? "paste", origin = Symbol(action);
     const parents = [...new Set([...args.parents, edit?.document ?? null].filter((doc): doc is WritingDocument => doc !== null))];
     const preludes = parents.flatMap(doc => doc.prelude);
     const captured = edit ? encodeBytes(Y.encodeStateAsUpdate(edit.document.doc)) : null;
-    const applyEdit = (doc: Y.Doc) => {
-      if (edit?.kind === "fill") applyBodyEdits(doc, [{kind: "replace", from: 0, to: 0, content: edit.body.body_pm_json.content ?? []}], origin);
-      else if (edit?.update) Y.applyUpdate(doc, edit.update, origin);
-    };
+    const applyEdit = (doc: Y.Doc) => {if (edit?.update) Y.applyUpdate(doc, edit.update, origin);};
     const refuse = (reason: string): null => {if (!this.closed) args.refused(reason); return null;};
     const capacity = `this ${action} exceeds the local writing limit`;
     const changed = `the outline changed; ${action} again`;

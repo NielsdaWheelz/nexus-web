@@ -136,7 +136,8 @@ export function outlineShortcuts(platform: PlatformKind): readonly {
     {id: "Outline.Edit", title: "Edit the item's text", description: "On a focused item, puts the caret at the end of its text. Tab skips item text, so this is the keyboard's way in.", meta: "F2"},
     {id: "Outline.Browse", title: "Browse items", description: "With items selected, Up and Down step to the neighbouring shown item and stop at the first and last. Shift extends or shrinks the range from its anchor.", meta: "↑ / ↓"},
     {id: "Outline.Copy", title: "Copy or cut items", description: "Copies the selected items as links to the same notes, with indented text for other apps. Cut also removes them from this outline, with undo.", meta: meta ? "⌘C / ⌘X" : "Ctrl+C / Ctrl+X"},
-    {id: "Outline.Paste", title: "Paste items", description: "Links the copied items after the selection, or above an empty item; items already under that parent are skipped. Plain lines become new items, one per line.", meta: meta ? "⌘V" : "Ctrl+V"},
+    {id: "Outline.Paste", title: "paste paragraphs as bullets", description: "each paragraph becomes a bullet. copied outline items link after selected items or above an empty bullet.", meta: meta ? "⌘V" : "Ctrl+V"},
+    {id: "Outline.PasteText", title: "paste into one bullet", description: "keeps the line breaks in the text. with items selected, adds one bullet after them.", meta: meta ? "⌘⇧V" : "Ctrl+Shift+V"},
     {id: "Outline.Clear", title: "Clear item selection", description: "Clears the selection and returns focus to the bullet. Tab then moves on.", meta: "Esc"},
   ];
 }
