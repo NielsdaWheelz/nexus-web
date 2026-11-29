@@ -393,7 +393,7 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         <AsterismMark size="1.25rem" lit={[controller.sources.device === "Idle" || controller.sources.device === "Answered", controller.sources.names === "Idle" || controller.sources.names === "Answered", controller.sources.texts === "Idle" || controller.sources.texts === "Answered"]} />
       </span>
       <input ref={attachField} type="search" role="combobox" aria-label="find anything…" aria-autocomplete="list" aria-haspopup="grid" aria-controls={GRID_ID} aria-expanded="true"
-        aria-describedby={`${ECHO_ID}${lookup ? ` ${NOTICE_ID}-guidance` : ""}`} value={controller.query} placeholder="find anything…" autoComplete="off" enterKeyHint="go"
+        aria-describedby={`${ECHO_ID}${lookup ? ` ${NOTICE_ID}-guidance` : ""}`} value={controller.query} placeholder="find anything…" autoComplete="off" autoCapitalize="off" enterKeyHint="go"
         data-mobile-nexus-search data-nexus-control="Search"
         onChange={event => controller.setQuery(event.currentTarget.value)}
         onPaste={event => { const value = flattenedPaste(event); if (value !== null) controller.setQuery(value); }}
