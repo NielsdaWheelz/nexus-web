@@ -16,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, get_args
 from urllib.parse import unquote, urlparse, urlsplit
+from uuid import UUID
 
 from provider_runtime.agent_runtime.codex_host import (
     CodexHostEndpoint,
@@ -23,7 +24,7 @@ from provider_runtime.agent_runtime.codex_host import (
     CodexHostUnix,
 )
 from provider_runtime.endpoints import normalize_endpoint_overrides
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 TRANSCRIPT_EMBEDDING_SCHEMA_DIMENSIONS = 256
@@ -109,6 +110,17 @@ def parse_codex_host(
         ) from None
 
 
+class QualifiedAntigravityModel(BaseModel):
+    """One model and its verified native configuration values."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    model: Literal["gemini-4-carbon", "gemini-4-neon"]
+    native_model: Annotated[str, Field(pattern=r"^[^\s]+$", max_length=256)]
+    efforts: Annotated[
+        tuple[Annotated[str, Field(pattern=r"^[!-~]{1,64}$")], ...], Field(min_length=1)
+    ]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
@@ -181,6 +193,9 @@ class Settings(BaseSettings):
     codex_native_endpoint: str | None = Field(None, alias="NEXUS_CODEX_NATIVE_ENDPOINT")
     codex_control_token: _Secret = Field(None, alias="NEXUS_CODEX_CONTROL_TOKEN")
     codex_cwd_root: Path = Field(Path("/tmp/codex-daemon-10001/cwds"), alias="NEXUS_CODEX_CWD_ROOT")
+    antigravity_chat_owner: UUID | None = None
+    antigravity_chat_models: tuple[QualifiedAntigravityModel, ...] = ()
+    antigravity_host_manifest: Path | None = None
     memory_client_config_path: Path | None = None
     memory_capture_config_path: Path | None = None
     metadata_enrichment_max_content_words: int = Field(1000, ge=1, le=1000)
@@ -228,6 +243,21 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _codex_host(self) -> "Settings":
         _ = self.codex_host
+        return self
+
+    @model_validator(mode="after")
+    def _antigravity_chat(self) -> "Settings":
+        models = self.antigravity_chat_models
+        if self.antigravity_chat_owner is not None and (
+            not models or self.antigravity_host_manifest is None
+        ):
+            raise ValueError(
+                "ANTIGRAVITY_CHAT_OWNER requires qualified ANTIGRAVITY_CHAT_MODELS and ANTIGRAVITY_HOST_MANIFEST"
+            )
+        if len({row.model for row in models}) != len(models) or any(
+            len(set(row.efforts)) != len(row.efforts) for row in models
+        ):
+            raise ValueError("ANTIGRAVITY_CHAT_MODELS must have unique models and efforts")
         return self
 
     @field_validator("provider_endpoint_overrides", mode="before")

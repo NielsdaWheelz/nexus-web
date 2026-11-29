@@ -19,7 +19,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from nexus.db.models import ChatRun, Message, MessageRetrieval, ResourceEdge, ToolCall
+from nexus.db.models import AgyChatTurn, ChatRun, Message, MessageRetrieval, ResourceEdge, ToolCall
 from nexus.db.session import get_repeatable_read_db
 from nexus.errors import ApiErrorCode, NotFoundError
 from nexus.jobs.queue import DurableExecutionPhase, project_execution_phase
@@ -46,7 +46,7 @@ from nexus.schemas.live_reference import (
     SavedRetrievalTarget,
 )
 from nexus.schemas.resource_items import ResourceItemOut
-from nexus.services.chat import events, references
+from nexus.services.chat import agy, events, references
 from nexus.services.generation.contract import GenerationSpec
 from nexus.services.resource_graph.citations import generated_citation_source_visible_sql
 from nexus.services.resource_graph.liveness import edge_live_sql
@@ -64,6 +64,7 @@ FAILURES = {
     "rate_limited": "assistant_unavailable",
     "runtime_unavailable": "assistant_unavailable",
     "interrupted": "incomplete",
+    "connection_uncertain": "connection_uncertain",
     "context_too_large": "context_too_large",
     "invalid_output": "invalid_output",
     "policy_violation": "operator_defect",
@@ -289,6 +290,12 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
         )
         for message in messages
     }
+    agy_turns = {
+        turn.run_id: turn
+        for turn in db.scalars(
+            select(AgyChatTurn).where(AgyChatTurn.run_id.in_([run.id for run in runs]))
+        )
+    }
     return [
         ChatRunResponse(
             run_id=run.id,
@@ -297,8 +304,19 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
             retry_of_run_id=run.retry_of_run_id,
             execution=executions[run.id],
             can_cancel=run.status not in events.TERMINAL,
-            can_retry=can_retry(run),
-            can_delete=run.status in events.TERMINAL,
+            can_retry=can_retry(run)
+            and (run.id not in agy_turns or agy_turns[run.id].state != "unknown"),
+            can_delete=run.status in events.TERMINAL
+            and (
+                run.id not in agy_turns
+                or agy_turns[run.id].state != "unknown"
+                or agy_turns[run.id].reconciled_at is not None
+            ),
+            needs_reconciliation=(
+                run.id in agy_turns
+                and agy_turns[run.id].state == "unknown"
+                and agy_turns[run.id].reconciled_at is None
+            ),
         )
         for run in runs
     ]
@@ -321,6 +339,12 @@ def _executions(db: Session, runs: list[ChatRun]) -> dict[UUID, Execution]:
             {"keys": list(live)},
         )
     }
+    agy_turns = {
+        turn.run_id: turn
+        for turn in db.scalars(
+            select(AgyChatTurn).where(AgyChatTurn.run_id.in_([run.id for run in live.values()]))
+        )
+    }
     for key, run in live.items():
         job = jobs.get(key)
         if job is None:
@@ -331,7 +355,15 @@ def _executions(db: Session, runs: list[ChatRun]) -> dict[UUID, Execution]:
                 job_status=job.status, attempts=job.attempts, error_code=job.error_code
             )
         out[run.id] = ChatRunExecutionOut(
-            phase=phase, cancel_requested=run.cancel_requested_at is not None
+            phase=phase,
+            cancel_requested=run.cancel_requested_at is not None,
+            permission=agy.pending_permission(agy_turns.get(run.id)),
+            native_activity=agy_turns[run.id].activity if run.id in agy_turns else None,
+            waiting_for_viewer=(
+                (turn := agy_turns.get(run.id)) is not None
+                and turn.state == "prepared"
+                and not agy.attached(turn)
+            ),
         )
     return out
 

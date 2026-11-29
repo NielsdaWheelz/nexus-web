@@ -1,0 +1,15 @@
+[Unit]
+Description=Nexus interactive Antigravity stdio
+
+[Socket]
+ListenStream=/run/nexus-antigravity/agent.sock
+SocketMode=0660
+SocketUser=root
+SocketGroup=10001
+DirectoryMode=0755
+Accept=true
+MaxConnections=1
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

@@ -15,7 +15,7 @@ import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import { useFailedReadRepair } from "@/lib/api/serverState";
-import { cancelTurn, readTurn } from "@/lib/chat/commands";
+import { cancelTurn, chooseTurnPermission, readTurn, reconcileTurn, startFreshTurn } from "@/lib/chat/commands";
 import { emptyLive, foldLive, messageActions, openRunTail, type Live } from "@/lib/chat/runTail";
 import { readFailureOf, type Turn } from "@/lib/chat/wire";
 import { truncateText } from "@/lib/display/format";
@@ -29,6 +29,7 @@ import inspection from "./messageInspection.module.css";
 const FAILURE_REASON = {
   cancelled: "the turn was cancelled.",
   incomplete: "the model stopped before finishing.",
+  connection_uncertain: "connection lost. agy may have acted. check the recorded actions below.",
   assistant_unavailable: "the model wasn’t available.",
   context_too_large: "this turn exceeds the model’s context limit.",
   invalid_output: "the model’s reply was malformed.",
@@ -58,7 +59,17 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
   const message = saved.assistant_message;
   const pending = message.status === "pending";
   const citationCount = message.citations.filter(citation => citationPassages.has(String(citation.ordinal))).length;
+  const isAntigravity = message.trust_trail?.run.run_selection.selection.route === "AntigravityPersonal";
+  const [foreground, setForeground] = useState(true);
   useEffect(() => {
+    if (!isAntigravity) return;
+    const update = () => setForeground(document.visibilityState === "visible");
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [isAntigravity]);
+  useEffect(() => {
+    if (isAntigravity && (!foreground || document.visibilityState !== "visible")) return;
     if (!pending) { setLive(null); return; }
     let active = true;
     setLive(emptyLive(saved.run_id));
@@ -77,7 +88,7 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
         });
       } });
     return () => { active = false; close(); };
-  }, [saved.run_id, pending, reconnect, refresh, onReadTurn]);
+  }, [saved.run_id, pending, reconnect, refresh, onReadTurn, isAntigravity, foreground]);
   const check = useCallback(() => setReconnect(value => value + 1), []);
   useFailedReadRepair(live?.link.kind === "Failed" || live?.link.kind === "Lost", false, check);
   const actions = useMemo(() => messageActions(message, live), [message, live]);
@@ -96,8 +107,40 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
     catch (error) { slips.fail(error, "couldn’t cancel this turn.", { label: "retry", commandKey: `cancel ${saved.run_id}`, run: stop }); }
     finally { setStopping(false); }
   };
-  const phase = live?.execution?.phase ?? saved.execution?.phase;
-  const status = !pending ? null : phase === "Suspended" ? "this turn needs a repair." : stopped ? "stopping this turn." : phase === "Queued" ? "queued" : phase === "Recovering" ? "recovering this turn." : "answering";
+  const execution = live?.execution ?? saved.execution;
+  const phase = execution?.phase;
+  const permission = pending && !stopped ? execution?.permission : null;
+  const [permissionInFlight, setPermissionInFlight] = useState<string | null>(null);
+  const choose = async (id: string, option: string) => {
+    setPermissionInFlight(id);
+    try { await chooseTurnPermission(saved.run_id, id, option); }
+    catch (error) {
+      slips.fail(error, "couldn’t record this permission.", { label: "retry", commandKey: `permission ${id}`, run: () => choose(id, option) });
+    }
+    finally { setPermissionInFlight(null); }
+  };
+  const resolve = async (decision: "release" | "discard" | "fresh") => {
+    try {
+      if (decision === "fresh") {
+        await startFreshTurn(saved.run_id);
+        slips.say({ fact: "your next antigravity message will start a fresh session." });
+      } else {
+        await reconcileTurn(saved.run_id, decision);
+      }
+      onReadTurn(await readTurn(saved.run_id));
+      refresh();
+    } catch (error) {
+      slips.fail(error, "couldn’t update this turn.", { label: "retry", commandKey: `resolve ${saved.run_id}`, run: () => resolve(decision) });
+    }
+  };
+  const status = !pending ? null
+    : stopped ? "stopping this turn."
+    : permission ? "waiting for approval"
+    : phase === "Suspended" ? "this turn needs a repair."
+    : execution?.waiting_for_viewer ? "queued until you return."
+    : phase === "Queued" ? "queued"
+    : phase === "Recovering" ? "recovering this turn."
+    : "answering";
   const text = pending ? live?.text || message.content : message.content;
   const run = message.trust_trail?.run;
   const reason = run?.failure ? FAILURE_REASON[run.failure.code] : null;
@@ -105,7 +148,7 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
     reason: [reason, run?.support_id ? `support id ${run.support_id}.` : null].filter(Boolean).join(" ") || undefined };
   const runningAction = actions.findLast(action => action.status === "running");
   const activity = status === "answering" && runningAction
-    ? [runningAction.activity.verb, runningAction.activity.subject === null ? null : truncateText(runningAction.activity.subject, 80)].filter(Boolean).join(" · ") : status;
+    ? [runningAction.activity.verb, runningAction.activity.subject === null ? null : truncateText(runningAction.activity.subject, 80)].filter(Boolean).join(" · ") : status === "answering" ? execution?.native_activity ?? status : status;
   const shown = run?.run_selection.display_at_dispatch;
   const longQuestion = saved.user_message.content.length > 280 || /\r?\n[ \t]*\r?\n/.test(saved.user_message.content);
   const Question = longQuestion ? "p" : "h2";
@@ -137,13 +180,24 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
       {run?.publication_warning ? <Fact line={{ fact: "couldn’t attach citations.", reason: "the answer is complete." }} /> : null}
       {live?.link.kind === "Failed" ? <Failed error={live.link.error} noun="live updates" retry={{ run: check, busy: false }} /> : live?.link.kind === "Lost" ? <Fact line={{ fact: "live updates stopped." }} verbs={[{ label: "check", commandKey: `check ${saved.run_id}`, run: check }]} /> : null}
       <AssistantTrust messageId={message.id} actions={actions} undone={undone} onUndone={markUndone} />
+      {permission ? <div role="group" aria-label="Antigravity permission">
+        <Fact line={{ fact: permission.action, reason: permission.target ?? undefined }} />
+        {permission.options.map(option => <Button key={option.id} disabled={permissionInFlight === permission.id} onClick={() => void choose(permission.id, option.id)}>{option.label}</Button>)}
+      </div> : null}
+      {saved.needs_reconciliation ? <Fact line={{ fact: "check what happened before continuing." }} verbs={[
+        { label: "continue queued chats", commandKey: `release ${saved.run_id}`, run: () => resolve("release") },
+        { label: "discard queued chats", commandKey: `discard ${saved.run_id}`, run: () => resolve("discard") },
+      ]} /> : null}
+      {!saved.needs_reconciliation && message.status === "error" && run?.run_selection.selection.route === "AntigravityPersonal" ? (
+        <Button onClick={() => void resolve("fresh")}>start a fresh antigravity session</Button>
+      ) : null}
       <div className={styles.foot} role="group" aria-label="answer actions">
         <div className={styles.footLeft}>
           {citationCount > 0 ? <Button className={styles.referenceButton} aria-label={`references · ${citationCount} for this answer`} onClick={event => onRevealReferences(message.id, event.currentTarget, event.detail === 0)}>references · {citationCount}</Button> : null}
           {message.trust_trail ? <Button ref={trigger} className={styles.trailDisclosure} icon={<Icon.Disclose open={details} />} aria-expanded={details} aria-controls={detailsId}
             onClick={event => { onInspect(event.currentTarget); setDetails(!details); }}>
             {pending ? <><span className={styles.live} aria-hidden="true"><span className={styles.dot} data-running={phase === "Running" && !stopped || undefined} /><span className={styles.liveAct}>{activity}</span></span><span className="sr-only">{status}</span></>
-              : <span className={styles.signature}><time className={styles.signatureTime} dateTime={saved.user_message.created_at}>{time}</time>{shown ? ` · ${shown.model_label} · ${shown.reasoning_label}` : null}</span>}
+              : <span className={styles.signature}><time className={styles.signatureTime} dateTime={saved.user_message.created_at}>{time}</time>{shown ? ` · ${run?.run_selection.selection.route === "AntigravityPersonal" ? "antigravity subscription · " : ""}${shown.model_label} · ${shown.reasoning_label}` : null}</span>}
           </Button> : <time className={styles.signature} dateTime={saved.user_message.created_at}>{time}</time>}
         </div>
         <div className={styles.footRight}>

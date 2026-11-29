@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
+from uuid import UUID
 
 from provider_runtime.agent_runtime import (
     AGENT_BACKEND_CONTRACT_REVISION,
@@ -42,16 +43,20 @@ from provider_runtime.registry import api_model_catalog
 from provider_runtime.types import ApiModelFacts, ApiReasoningFacts
 from provider_runtime.types import Present as RuntimePresent
 
-from nexus.config import GenerationApiProvider, Settings
+from nexus.config import GenerationApiProvider, QualifiedAntigravityModel, Settings
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.schemas.llm import (
+    AntigravityPersonalRoute,
+    AntigravityPersonalSelection,
     ChatSeed,
     CodexPersonalRoute,
     CodexPersonalSelection,
     GenerationCatalog,
     GenerationCatalogRoute,
+    GenerationModelDefault,
     GenerationModelRow,
     GenerationReasoningRow,
+    GenerationRoute,
     GenerationSelection,
     Ineligible,
     MeteredApiBilling,
@@ -113,14 +118,20 @@ class ProviderTarget:
 
 
 @dataclass(frozen=True, slots=True)
+class AntigravityTarget:
+    native_model: str
+
+
+@dataclass(frozen=True, slots=True)
 class Row:
     selection: GenerationSelection
+    route: GenerationRoute
     presentation: SelectionPresentation
     readiness: Readiness
     chat_state: SelectionState
     context_window: int | None
     max_output_tokens: int | None
-    target: CodexTarget | ProviderTarget
+    target: CodexTarget | AntigravityTarget | ProviderTarget
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,10 +173,12 @@ class Catalog:
             provider for provider in _PROVIDERS if provider in configured
         )
         self._tools = tools
+        self._agy_owner = settings.antigravity_chat_owner
+        self._agy_models = settings.antigravity_chat_models
         # Worker attempts have separate event loops; the global map owns data only.
         self._refresh_lock = asyncio.Lock()
 
-    async def read(self) -> CatalogSnapshot:
+    async def read(self, *, viewer_id: UUID) -> CatalogSnapshot:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + _READ_SECONDS
         try:
@@ -188,7 +201,13 @@ class Catalog:
                 )
                 _CODEX[self._endpoint] = cached
             codex, readiness, _ = cached
-            return _compose(codex, readiness, self._providers, self._tools)
+            return _compose(
+                codex,
+                readiness,
+                self._providers,
+                self._tools,
+                self._agy_models if viewer_id == self._agy_owner else (),
+            )
         finally:
             self._refresh_lock.release()
 
@@ -319,7 +338,7 @@ class _Model:
     max_output_tokens: int | None
     input_modalities: tuple[Literal["text", "image"], ...]
     reasoning: tuple[AgentReasoningFacts | ApiReasoningFacts, ...]
-    target: CodexTarget | ProviderTarget
+    target: CodexTarget | AntigravityTarget | ProviderTarget
     chat_capable: bool
 
 
@@ -375,6 +394,7 @@ def _compose(
     codex_readiness: Readiness,
     providers: tuple[GenerationApiProvider, ...],
     tools: Toolbox,
+    antigravity: tuple[QualifiedAntigravityModel, ...] = (),
 ) -> CatalogSnapshot:
     now = datetime.now(UTC)
     missing = tools.plans["ChatReadAdditiveWrite"].unavailable()
@@ -389,9 +409,9 @@ def _compose(
         else None
     )
     api = api_model_catalog()
-    sources: list[tuple[GenerationApiProvider | None, Readiness, list[_Model]]] = [
+    sources: list[tuple[GenerationRoute, Readiness, list[_Model]]] = [
         (
-            None,
+            CodexPersonalRoute(),
             codex_readiness,
             []
             if codex is None
@@ -399,17 +419,52 @@ def _compose(
         ),
         *(
             (
-                provider,
+                ProviderApiRoute(provider=provider),
                 Ready(last_checked=now),
                 [_api_model(row) for row in api.models if row.offered and row.provider == provider],
             )
             for provider in providers
         ),
     ]
+    if antigravity:
+        sources.append(
+            (
+                AntigravityPersonalRoute(),
+                Ready(last_checked=now),
+                [
+                    _Model(
+                        key=row.model,
+                        label={
+                            "gemini-4-carbon": "Gemini 4 Carbon",
+                            "gemini-4-neon": "Gemini 4 Neon",
+                        }[row.model],
+                        description="Through your Antigravity subscription.",
+                        context_window=None,
+                        max_output_tokens=None,
+                        input_modalities=("text",),
+                        reasoning=tuple(
+                            AgentReasoningFacts(
+                                key=effort,
+                                label=effort,
+                                native_wire_value=effort,
+                                mode=None,
+                                effort=effort,
+                                effort_order=index,
+                            )
+                            for index, effort in enumerate(row.efforts)
+                        ),
+                        target=AntigravityTarget(native_model=row.native_model),
+                        chat_capable=True,
+                    )
+                    for row in antigravity
+                ],
+            )
+        )
     rows: dict[GenerationSelection, Row] = {}
     routes: list[GenerationCatalogRoute] = []
-    for provider, readiness, models in sources:
-        label, billing, privacy, chain = _disclosure(provider)
+    for route, readiness, models in sources:
+        provider = route.provider if isinstance(route, ProviderApiRoute) else None
+        label, billing, privacy, chain = _disclosure(route)
         model_rows: list[GenerationModelRow] = []
         for model in models:
             state: SelectionState = Selectable()
@@ -422,21 +477,31 @@ def _compose(
                 state = readiness
             elif tool_block is not None:
                 state = tool_block
-            defaults = _chat_defaults(provider, model)
+            defaults = (
+                {model.reasoning[0].key}
+                if isinstance(route, AntigravityPersonalRoute)
+                else _chat_defaults(provider, model)
+            )
             reasoning_rows: list[GenerationReasoningRow] = []
             for reasoning in model.reasoning:
                 mode_label, effort_label, reasoning_label = _reasoning_labels(reasoning)
-                selection: GenerationSelection = (
-                    ProviderApiSelection(
-                        route="ProviderApi", model_ref=model.key, reasoning=reasoning.key
-                    )
-                    if provider
-                    else CodexPersonalSelection(
-                        route="CodexPersonal", model=model.key, reasoning=reasoning.key
-                    )
-                )
+                selection: GenerationSelection
+                match route:
+                    case ProviderApiRoute():
+                        selection = ProviderApiSelection(
+                            route="ProviderApi", model_ref=model.key, reasoning=reasoning.key
+                        )
+                    case CodexPersonalRoute():
+                        selection = CodexPersonalSelection(
+                            route="CodexPersonal", model=model.key, reasoning=reasoning.key
+                        )
+                    case AntigravityPersonalRoute():
+                        selection = AntigravityPersonalSelection(
+                            route="AntigravityPersonal", model=model.key, reasoning=reasoning.key
+                        )
                 rows[selection] = Row(
                     selection=selection,
+                    route=route,
                     presentation=SelectionPresentation(
                         route_label=label,
                         model_label=model.label,
@@ -481,13 +546,17 @@ def _compose(
             )
         routes.append(
             GenerationCatalogRoute(
-                route=ProviderApiRoute(provider=provider) if provider else CodexPersonalRoute(),
+                route=route,
                 label=label,
                 readiness=readiness,
                 billing=billing,
                 privacy=privacy,
                 processor_chain=chain,
-                default_model=chat_model_default(provider),
+                default_model=(
+                    GenerationModelDefault(model_key=models[0].key, mode=None)
+                    if isinstance(route, AntigravityPersonalRoute)
+                    else chat_model_default(provider)
+                ),
                 models=tuple(model_rows),
             )
         )
@@ -554,9 +623,21 @@ def _api_model(row: ApiModelFacts) -> _Model:
 
 
 def _disclosure(
-    provider: GenerationApiProvider | None,
+    route: GenerationRoute,
 ) -> tuple[str, SubscriptionBilling | MeteredApiBilling, PrivacyDisclosure, ProcessorChain]:
-    if provider is None:
+    if isinstance(route, AntigravityPersonalRoute):
+        return (
+            "Antigravity subscription",
+            SubscriptionBilling(label="Antigravity subscription"),
+            PrivacyDisclosure(
+                summary="Uses your Antigravity subscription. Google receives the current question, "
+                "its attachments and the results of the approved tools that Antigravity calls.",
+                retention="Your Antigravity account settings and terms govern Google’s retention.",
+                training="Your Antigravity account settings and terms govern Google’s use for training.",
+            ),
+            ProcessorChain(processors=("Nexus", "Google Antigravity")),
+        )
+    if isinstance(route, CodexPersonalRoute):
         return (
             "Codex",
             SubscriptionBilling(),
@@ -572,6 +653,7 @@ def _disclosure(
             ),
             ProcessorChain(processors=("Nexus", "OpenAI Codex")),
         )
+    provider = route.provider
     label, processor = _PROVIDERS[provider]
     return (
         label,

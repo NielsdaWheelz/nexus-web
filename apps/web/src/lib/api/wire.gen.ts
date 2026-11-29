@@ -1,7 +1,7 @@
 // GENERATED from the FastAPI wire schema by scripts/gen-wire.mjs; do not edit.
 // Regenerate: cd apps/web && bun run gen:wire
 
-export const WIRE_REVISION = 26;
+export const WIRE_REVISION = 27;
 
 export interface paths {
     "/assistant-writes": {
@@ -359,6 +359,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat-runs/{run_id}/permissions/{permission_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose Permission */
+        post: operations["choose_permission_chat_runs__run_id__permissions__permission_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat-runs/{run_id}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reconcile Chat Run */
+        post: operations["reconcile_chat_run_chat_runs__run_id__reconcile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat-runs/{run_id}/retry": {
         parameters: {
             query?: never;
@@ -370,6 +404,23 @@ export interface paths {
         put?: never;
         /** Retry Turn */
         post: operations["retry_turn_chat_runs__run_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat-runs/{run_id}/start-fresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Fresh Antigravity Session */
+        post: operations["start_fresh_antigravity_session_chat_runs__run_id__start_fresh_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3541,6 +3592,26 @@ export interface components {
              */
             media_id: string;
         };
+        /** AntigravityPersonalRoute */
+        AntigravityPersonalRoute: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "AntigravityPersonal";
+        };
+        /** AntigravityPersonalSelection */
+        AntigravityPersonalSelection: {
+            /** Model */
+            model: string;
+            /** Reasoning */
+            reasoning: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            route: "AntigravityPersonal";
+        };
         /**
          * AssistantTrustTrailOut
          * @description An answer's admitted run, current source identities and operational actions.
@@ -3994,7 +4065,33 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "cancelled" | "context_too_large" | "invalid_output" | "incomplete" | "assistant_unavailable" | "operator_defect";
+            code: "cancelled" | "context_too_large" | "invalid_output" | "incomplete" | "connection_uncertain" | "assistant_unavailable" | "operator_defect";
+        };
+        /** ChatPermission */
+        ChatPermission: {
+            /** Action */
+            action: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Options */
+            options: components["schemas"]["ChatPermissionOption"][];
+            /** Target */
+            target: string | null;
+        };
+        /** ChatPermissionOption */
+        ChatPermissionOption: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** ChatPermissionReceipt */
+        ChatPermissionReceipt: {
+            /** Option Id */
+            option_id: string;
         };
         /** ChatPublicationWarning */
         ChatPublicationWarning: {
@@ -4018,7 +4115,7 @@ export interface components {
             content: string;
             expected_deletion_revision: components["schemas"]["OrderRevision"];
             /** Selection */
-            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
+            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["AntigravityPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
         };
         /**
          * ChatRunDoneEventPayload
@@ -4035,7 +4132,12 @@ export interface components {
         ChatRunExecutionOut: {
             /** Cancel Requested */
             cancel_requested: boolean;
+            /** Native Activity */
+            native_activity: string | null;
+            permission: components["schemas"]["ChatPermission"] | null;
             phase: components["schemas"]["DurableExecutionPhase"];
+            /** Waiting For Viewer */
+            waiting_for_viewer: boolean;
         };
         /** ChatRunResponse */
         ChatRunResponse: {
@@ -4047,6 +4149,8 @@ export interface components {
             /** Can Retry */
             can_retry: boolean;
             execution: components["schemas"]["ChatRunExecutionOut"] | null;
+            /** Needs Reconciliation */
+            needs_reconciliation: boolean;
             /** Retry Of Run Id */
             retry_of_run_id: string | null;
             /**
@@ -4060,7 +4164,7 @@ export interface components {
         ChatRunRetryRequest: {
             expected_deletion_revision: components["schemas"]["OrderRevision"];
             /** Selection */
-            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
+            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["AntigravityPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
         };
         /** ChatRunToolCallStartEventOut */
         ChatRunToolCallStartEventOut: {
@@ -4123,7 +4227,7 @@ export interface components {
         ChatSeed: {
             presentation: components["schemas"]["SelectionPresentation"] | null;
             /** Selection */
-            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
+            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["AntigravityPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
             /** State */
             state: components["schemas"]["Selectable"] | components["schemas"]["Ineligible"] | components["schemas"]["OperatorActionRequired"] | components["schemas"]["TemporarilyUnavailable"];
         };
@@ -4910,6 +5014,10 @@ export interface components {
         /** Data[ChatAdmissionReceipt] */
         Data_ChatAdmissionReceipt_: {
             data: components["schemas"]["ChatAdmissionReceipt"];
+        };
+        /** Data[ChatPermissionReceipt] */
+        Data_ChatPermissionReceipt_: {
+            data: components["schemas"]["ChatPermissionReceipt"];
         };
         /** Data[ChatRunResponse] */
         Data_ChatRunResponse_: {
@@ -7324,7 +7432,7 @@ export interface components {
             /** Readiness */
             readiness: components["schemas"]["Ready"] | components["schemas"]["OperatorActionRequired"] | components["schemas"]["TemporarilyUnavailable"];
             /** Route */
-            route: components["schemas"]["CodexPersonalRoute"] | components["schemas"]["ProviderApiRoute"];
+            route: components["schemas"]["CodexPersonalRoute"] | components["schemas"]["AntigravityPersonalRoute"] | components["schemas"]["ProviderApiRoute"];
         };
         /** GenerationModelDefault */
         GenerationModelDefault: {
@@ -11975,6 +12083,14 @@ export interface components {
             /** Subject */
             subject: string;
         };
+        /** ReconcileChatTurn */
+        ReconcileChatTurn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "release" | "discard";
+        };
         /** RecordOut */
         RecordOut: {
             in_hand: components["schemas"]["WorkRecordOut"] | null;
@@ -12192,9 +12308,9 @@ export interface components {
         RememberedChatSelection: {
             revision: components["schemas"]["OrderRevision"];
             /** Route */
-            route: components["schemas"]["CodexPersonalRoute"] | components["schemas"]["ProviderApiRoute"];
+            route: components["schemas"]["CodexPersonalRoute"] | components["schemas"]["AntigravityPersonalRoute"] | components["schemas"]["ProviderApiRoute"];
             /** Selection */
-            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
+            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["AntigravityPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
         };
         /** RemoteChildrenItem */
         RemoteChildrenItem: {
@@ -12580,7 +12696,7 @@ export interface components {
         RunSelectionOut: {
             display_at_dispatch: components["schemas"]["SelectionPresentation"];
             /** Selection */
-            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
+            selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["AntigravityPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
         };
         /** SaveTargetOut */
         SaveTargetOut: {
@@ -13036,6 +13152,11 @@ export interface components {
             section_ids: string[];
             /** Source Generation */
             source_generation: number;
+        };
+        /** SelectChatPermission */
+        SelectChatPermission: {
+            /** Option Id */
+            option_id: string;
         };
         /** Selectable */
         Selectable: {
@@ -13718,9 +13839,9 @@ export interface components {
             /**
              * Label
              * @default Codex subscription
-             * @constant
+             * @enum {string}
              */
-            label: "Codex subscription";
+            label: "Codex subscription" | "Antigravity subscription";
         };
         /** SuggestionItemOut */
         SuggestionItemOut: {
@@ -15829,6 +15950,75 @@ export interface operations {
             };
         };
     };
+    choose_permission_chat_runs__run_id__permissions__permission_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                permission_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectChatPermission"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ChatPermissionReceipt_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconcile_chat_run_chat_runs__run_id__reconcile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReconcileChatTurn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retry_turn_chat_runs__run_id__retry_post: {
         parameters: {
             query?: never;
@@ -15854,6 +16044,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Data_ChatAdmissionReceipt_"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_fresh_antigravity_session_chat_runs__run_id__start_fresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

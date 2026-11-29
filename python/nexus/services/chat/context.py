@@ -130,12 +130,17 @@ def _enriched_block(
 
 
 def assemble(
-    db: Session, *, run: ChatRun, context_budget: int, orientation: str | None
+    db: Session,
+    *,
+    run: ChatRun,
+    context_budget: int,
+    orientation: str | None,
+    interactive: bool = False,
 ) -> Assembly:
     user = db.get_one(Message, run.user_message_id)
-    brief = db.get_one(User, run.owner_user_id).reading_brief
+    brief = None if interactive else db.get_one(User, run.owner_user_id).reading_brief
     instructions = SYSTEM_PROMPT
-    if orientation is not None:
+    if orientation is not None and not interactive:
         instructions += (
             "\n\n" + ORIENTATION_GUIDANCE + "\n\n"
             "shared memory is available throughout the session, across agents and projects. "
@@ -206,6 +211,18 @@ def assemble(
         blocks.insert(-1, block)
         tokens_left -= tokens(block)
         bytes_left -= len(block.encode()) + 2
+    if interactive:
+        if tokens_left < 0 or bytes_left < 0:
+            raise ContextTooLarge("the current turn and attachments exceed the input budget")
+        return Assembly(
+            GenerationIntent(
+                instructions=instructions,
+                input=user.content,
+                attachments=tuple(blocks[:-1]),
+                output=TextOutput(),
+            ),
+            tuple(attached),
+        )
     candidates = db.execute(
         text("""SELECT r.id,r.status,r.retry_of_run_id,r.user_message_id,r.assistant_message_id,
         octet_length(q.content)+octet_length(a.content) AS size

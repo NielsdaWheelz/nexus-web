@@ -12,21 +12,25 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
+from nexus.config import get_settings
+from nexus.db.models import AgyChatTurn, AgySessionBinding
 from nexus.db.retries import retry_serializable
-from nexus.jobs.queue import JobExecutionContext, JobRow, finish_job
+from nexus.jobs.queue import JobExecutionContext, JobRow, finish_job, reschedule_running_job
 from nexus.logging import get_logger, set_flow_id
 from nexus.schemas.chat import ChatRunAssistantTextDeltaEventPayload
-from nexus.services.chat import citations, events, reads
+from nexus.services.chat import agy, citations, events, reads
 from nexus.services.chat import context as chat_context
 from nexus.services.generation.contract import (
     Cancelled,
     Event,
+    Failed,
     GenerationIntent,
     Owner,
     Succeeded,
@@ -97,7 +101,10 @@ async def _execute(
         db.commit()
         return
     events.fence(db, context)
-    if generation_exists(db, kind="chat_run", id=run_id):
+    attempt = db.get(AgyChatTurn, run_id)
+    if (attempt is None or attempt.state != "prepared") and generation_exists(
+        db, kind="chat_run", id=run_id
+    ):
         # An earlier attempt died after starting it; this attempt's start closed it.
         events.finalize_dead(db, run)
         finish_job(db, context=context, result=None)
@@ -106,6 +113,17 @@ async def _execute(
     if run.cancel_requested_at is not None:
         events.finalize(db, run, status="cancelled", content="")
         finish_job(db, context=context, result=None)
+        db.commit()
+        return
+    if attempt is not None and get_settings().antigravity_chat_owner != run.owner_user_id:
+        events.finalize(db, run, status="error", content="", error_code="runtime_unavailable")
+        finish_job(db, context=context, result=None)
+        db.commit()
+        return
+    if attempt is not None and (not agy.attached(attempt) or agy.blocked(db, run.owner_user_id)):
+        run.status = "queued"
+        # A foreground SSE read wakes this exact pending job.
+        reschedule_running_job(db, context=context, at=datetime.max.replace(tzinfo=UTC))
         db.commit()
         return
     run.status = "running"
@@ -117,11 +135,11 @@ async def _execute(
     db.commit()
 
     orientation = None
-    if spec.tool_plan in MEMORY_PLANS:
+    if spec.tool_plan in MEMORY_PLANS and attempt is None:
         from nexus.services.tools.memory import read_orientation, unavailable_orientation
 
         orientation = unavailable_orientation("unavailable")
-        row = (await runtime.catalog.read()).rows.get(spec.selection)
+        row = (await runtime.catalog.read(viewer_id=owner.user_id)).rows.get(spec.selection)
         config = runtime.tools.memory_config
         if (
             row is not None
@@ -207,7 +225,11 @@ def _prepare(
         return None
     try:
         assembly = chat_context.assemble(
-            db, run=run, context_budget=budget, orientation=orientation
+            db,
+            run=run,
+            context_budget=budget,
+            orientation=orientation,
+            interactive=agy.selected(run),
         )
     except chat_context.ContextTooLarge:
         events.finalize(db, run, status="error", content="", error_code="context_too_large")
@@ -228,6 +250,29 @@ def _publish(
     if run is None:  # the completed turn may already have been deleted
         return None
     events.fence(db, context)
+    attempt = db.get(AgyChatTurn, run.id)
+    if attempt is not None:
+        evidence = db.execute(
+            text("SELECT terminal->'evidence' FROM llm_calls WHERE id=:id"),
+            {"id": terminal.generation_id},
+        ).scalar_one()
+        attempt.stop_reason = (evidence or {}).get("stop_reason")
+        attempt.state = (
+            "unknown"
+            if isinstance(terminal, Failed) and terminal.code == "uncertain_effect"
+            else "settled"
+        )
+        if attempt.binding_id is not None:
+            binding = db.get_one(AgySessionBinding, attempt.binding_id)
+            if binding.retired_at is not None:
+                attempt.state = "unknown"
+                terminal = Failed(
+                    terminal.generation_id,
+                    "uncertain_effect",
+                    "The native session retired",
+                    "",
+                    None,
+                )
     degradation: tuple[str, str] | None = None
     # A stop that lands after the model finished does not discard its answer.
     if isinstance(terminal, Cancelled):
@@ -253,7 +298,9 @@ def _publish(
             run,
             status="error",
             content=citations.unpublished(terminal.partial_text),
-            error_code=terminal.code,
+            error_code="connection_uncertain"
+            if attempt is not None and attempt.state == "unknown"
+            else terminal.code,
             support_id=terminal.generation_id.hex[:12],
         )
     finish_job(db, context=context, result=None)

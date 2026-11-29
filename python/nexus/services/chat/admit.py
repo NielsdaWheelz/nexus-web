@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from nexus.db.models import ChatRun, Message
+from nexus.db.models import AgyChatTurn, ChatRun, Message
 from nexus.db.retries import TransactionRestart, integrity_constraint_name, retry_serializable
 from nexus.db.session import (
     get_control_session_factory,
@@ -42,8 +42,9 @@ from nexus.schemas.llm import (
     Ineligible,
     InvalidGenerationSelection,
 )
-from nexus.services.chat import deletion, events, reads, references, selection
+from nexus.services.chat import agy, deletion, events, reads, references, selection
 from nexus.services.generation.catalog import (
+    AntigravityTarget,
     Catalog,
     InvalidSelection,
     Row,
@@ -76,7 +77,7 @@ async def create_chat_run(
     existing = await run_in_threadpool(_existing_run, viewer_id, run_id)
     if existing is not None:
         return await run_in_threadpool(_receipt, viewer_id, existing)
-    row = await _catalog_row(catalog, request.selection)
+    row = await _catalog_row(catalog, viewer_id, request.selection)
 
     def admit() -> list[QuestionAttachment]:
         with get_session_factory()() as db:
@@ -114,12 +115,12 @@ async def retry(
     existing = await run_in_threadpool(_existing_run, viewer_id, run_id)
     if existing is not None:
         return await run_in_threadpool(_receipt, viewer_id, existing)
-    row = await _catalog_row(catalog, selection)
+    row = await _catalog_row(catalog, viewer_id, selection)
 
     def build(db: Session, resolved: Row | ApiError) -> ChatRun:
         deletion.require_revision(db, viewer_id, expected_deletion_revision)
         source = reads.require_run(db, viewer_id=viewer_id, run_id=source_run_id)
-        if not reads.can_retry(source):
+        if not reads.can_retry(source) or agy.unavailable_for_retry(db, source):
             raise ApiError(
                 ApiErrorCode.E_RETRY_NOT_ALLOWED, "Only failed or cancelled turns can be retried"
             )
@@ -214,9 +215,11 @@ def _existing_run(viewer_id: UUID, run_id: UUID) -> UUID | None:
         return run.id
 
 
-async def _catalog_row(catalog: Catalog, selected: GenerationSelection) -> Row | ApiError:
+async def _catalog_row(
+    catalog: Catalog, viewer_id: UUID, selected: GenerationSelection
+) -> Row | ApiError:
     try:
-        return chat_row(await catalog.read(), selected)
+        return chat_row(await catalog.read(viewer_id=viewer_id), selected)
     except InvalidSelection:
         failure = InvalidGenerationSelection(
             field="selection",
@@ -361,6 +364,8 @@ def _insert(
     )
     db.add(run)
     db.flush()
+    if isinstance(row.target, AntigravityTarget):
+        db.add(AgyChatTurn(run_id=run.id, native_model=row.target.native_model))
     projection.refresh(db, "message", [user.id])
     if retry_of_run_id is None:
         record_input_change(db, owners=[f"message:{user.id}"])

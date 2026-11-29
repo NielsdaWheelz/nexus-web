@@ -101,6 +101,7 @@ class GenerationIntent(BaseModel):
     instructions: str
     input: str
     output: GenerationOutput
+    attachments: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _bounded(self) -> Self:
@@ -108,7 +109,7 @@ class GenerationIntent(BaseModel):
             raise ValueError("generation instructions and input must not be blank")
         if len(self.instructions.encode()) > _MAX_INSTRUCTIONS_BYTES:
             raise ValueError(f"instructions exceed {_MAX_INSTRUCTIONS_BYTES} UTF-8 bytes")
-        if len(self.input.encode()) > _MAX_INPUT_BYTES:
+        if sum(len(part.encode()) for part in (self.input, *self.attachments)) > _MAX_INPUT_BYTES:
             raise ValueError(f"input exceeds {_MAX_INPUT_BYTES} UTF-8 bytes")
         return self
 

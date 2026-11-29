@@ -7,11 +7,11 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from nexus.db.models import ChatRun, Message
+from nexus.db.models import AgyChatTurn, ChatRun, Message
 from nexus.db.retries import retry_serializable
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas.chat import ChatRunResponse, TimelineOut, TimelineTurnOut
-from nexus.services.chat import deletion, events, reads
+from nexus.services.chat import agy, deletion, events, reads
 from nexus.services.collection_keyset import (
     KeysetValueKind,
     SortKey,
@@ -98,6 +98,13 @@ def delete_turn(db: Session, *, viewer_id: UUID, run_id: UUID) -> None:
                 ApiErrorCode.E_RESOURCE_CONFLICT,
                 "Cancel this turn and wait for it to settle before deleting it",
             )
+        attempt = db.get(AgyChatTurn, run.id)
+        if attempt is not None and attempt.state == "unknown" and attempt.reconciled_at is None:
+            raise ConflictError(
+                ApiErrorCode.E_RESOURCE_CONFLICT,
+                "Reconcile the Antigravity turn before deleting it",
+            )
+        agy.retire(db, viewer_id)
         ids = [run.user_message_id, run.assistant_message_id]
         cleanup.delete_edges_for_deleted_resources(
             db, refs=[ResourceRef("message", identity) for identity in ids]
@@ -148,7 +155,14 @@ def message_action_facts(
         for identity in (run.user_message_id, run.assistant_message_id):
             if identity in message_ids:
                 result[identity] = MessageActionFacts(
-                    run.id, reads.can_retry(run), run.status in events.TERMINAL
+                    run.id,
+                    reads.can_retry(run) and not agy.unavailable_for_retry(db, run),
+                    run.status in events.TERMINAL
+                    and (
+                        (attempt := db.get(AgyChatTurn, run.id)) is None
+                        or attempt.state != "unknown"
+                        or attempt.reconciled_at is not None
+                    ),
                 )
     return result
 

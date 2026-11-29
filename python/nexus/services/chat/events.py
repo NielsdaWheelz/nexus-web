@@ -13,7 +13,7 @@ from uuid import UUID
 from sqlalchemy import Row, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from nexus.db.models import ChatRun, ChatRunEvent
+from nexus.db.models import AgyChatTurn, ChatRun, ChatRunEvent
 from nexus.jobs.queue import JobExecutionContext, enqueue_job, lock_running_job_claim
 from nexus.schemas.chat import (
     ChatRunAssistantTextDeltaEventPayload,
@@ -152,6 +152,9 @@ def finalize(
             "id": run.assistant_message_id,
         },
     )
+    turn = db.get(AgyChatTurn, run.id)
+    if turn is not None and turn.state == "prepared":
+        turn.state = "settled"
     run.status = status
     run.completed_at = func.now()
     run.updated_at = func.now()
@@ -184,6 +187,11 @@ def enqueue_head(db: Session, viewer_id: UUID) -> None:
         is not None
     ):
         return
+    from nexus.services.chat import agy
+
+    turn = db.get(AgyChatTurn, head)
+    if turn is not None and (not agy.attached(turn) or agy.blocked(db, viewer_id)):
+        return
     enqueue_job(
         db,
         kind="chat_run",
@@ -209,6 +217,18 @@ def finalize_dead(db: Session, run: ChatRun) -> None:
         WHERE owner_kind='chat_run' AND owner_id=:id ORDER BY generation_seq DESC LIMIT 1"""),
         {"id": run.id},
     ).first()
+    turn = db.get(AgyChatTurn, run.id)
+    if turn is not None and turn.state == "possibly_sent":
+        turn.state = "unknown"
+        finalize(
+            db,
+            run,
+            status="error",
+            content="",
+            error_code="connection_uncertain",
+            support_id=generation.id.hex[:12] if generation else None,
+        )
+        return
     stopped = run.cancel_requested_at is not None
     finalize(
         db,

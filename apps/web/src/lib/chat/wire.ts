@@ -24,7 +24,7 @@ export type RejectionCode = Extract<
 >["reason"]["code"];
 export type RunCreateRequest = Schema<"ChatRunCreateRequest">;
 export type Selection =
-  Schema<"CodexPersonalSelection"> | Schema<"ProviderApiSelection">;
+  Schema<"ChatRunCreateRequest">["selection"];
 export type Catalog = ApiJson<"/llm-catalog", "get">["data"];
 export type Execution = Schema<"ChatRunExecutionOut">;
 /** A failed chat call, by what its owner does next. Total over thrown values: nothing here throws. */

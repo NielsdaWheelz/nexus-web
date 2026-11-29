@@ -346,6 +346,15 @@ def _delete(db: Session, *where: ColumnElement[bool], also: frozenset[UUID] = fr
         .returning(ResourceGrant.created_by_user_id, ResourceGrant.grantee_user_id)
     ).all()
     invalidate_annotation_visibility(db, projections)
+    if rows:
+        from nexus.config import get_settings
+        from nexus.services.chat.agy import retire
+
+        owner = get_settings().antigravity_chat_owner
+        if owner is not None and (
+            owner in users or any(row.grantee_user_id is None for row in rows)
+        ):
+            retire(db, owner)
     return len(rows)
 
 

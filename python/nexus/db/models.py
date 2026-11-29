@@ -1129,6 +1129,35 @@ class ChatRun(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
 
 
+class AgySessionBinding(Base):
+    """One native session for the owner’s librarian timeline."""
+
+    __tablename__ = "agy_session_bindings"
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    owner_user_id: Mapped[UUID]
+    host_profile: Mapped[str]
+    cwd: Mapped[str]
+    native_session_id: Mapped[str]
+    retired_at: Mapped[datetime | None]
+
+
+class AgyChatTurn(Base):
+    """Local evidence of submission, delivery intent and native finality."""
+
+    __tablename__ = "agy_chat_turns"
+    run_id: Mapped[UUID] = mapped_column(primary_key=True)
+    binding_id: Mapped[UUID | None]
+    native_model: Mapped[str]
+    request_digest: Mapped[str | None]
+    state: Mapped[str] = mapped_column(server_default=FetchedValue())
+    stop_reason: Mapped[str | None]
+    reconciled_at: Mapped[datetime | None]
+    attached_until: Mapped[datetime | None]
+    attached_stream: Mapped[UUID | None]
+    activity: Mapped[str | None]
+    permissions: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=FetchedValue())
+
+
 class MemoryExport(Base):
     """A terminal turn's frozen delivery, independent of its deletable source rows."""
 
