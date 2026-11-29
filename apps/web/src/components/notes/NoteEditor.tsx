@@ -1191,22 +1191,25 @@ function NoteEditorContent(props: NoteEditorProps) {
       },
       handlePaste(current, event, slice) {
         const field = editingField(current.state);
-        const plain = event.clipboardData?.getData("text/plain") ?? "";
-        let pasted: Slice | null;
+        const plain = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/gu, "\n");
+        let pasted: Slice | null = null;
         try {
           pasted = latest.current.projection ? inlinePaste(slice, field?.kind ?? "body") : oneBlock(slice, schema);
         } catch {
-          warn({ fact: "couldn’t paste that here." });
-          return true;
+          if (field?.kind !== "body" || !plain) {
+            warn({ fact: "couldn’t paste that here." });
+            return true;
+          }
+        }
+        // Some sources offer an unsupported rich fragment, or only their first line as HTML.
+        if (field?.kind === "body" && plain) {
+          const literal = !pasted || plain.includes("\n") &&
+            (field.node.attrs.presentation === "code" || clipboardPlainText(pasted.content) !== plain);
+          if (literal) pasted = plainPaste(current, plain, current.state.selection.$from);
         }
         if (!pasted) {
           warn({ fact: "couldn’t paste these here.", reason: "paste one embedded item at a time." });
           return true;
-        }
-        // Some clipboards supply the complete text with an HTML preview of only its first line.
-        if (field?.kind === "body" && /[\r\n]/u.test(plain) &&
-          (field.node.attrs.presentation === "code" || clipboardPlainText(pasted.content) !== plain.replace(/\r\n?/gu, "\n"))) {
-          pasted = plainPaste(current, plain, current.state.selection.$from);
         }
         if (!pasted.size) return Boolean(event.clipboardData?.types.length);
         const lone =
