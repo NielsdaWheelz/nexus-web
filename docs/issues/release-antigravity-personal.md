@@ -61,3 +61,14 @@ visible only to `nexus-agi`. dry web/android and host containment evidence are
 required before ordinary use. the before-purchase HTTP/Postgres fixture can
 prove effects and receipts without an account, but cannot prove a Google debit,
 the installed Android flow, or Linux containment on the intended host.
+
+the canonical headless lab for `d995e46e8` stopped building the checkout
+worker with `upload-pack: not our ref 4c8b9d1a1b42ff0178c61dfb0ff49ba41cdfe193`.
+that provider pin and kernel pin `9da74e90b8f3843930095825c8354cb3765e1669`
+exist only in local branches. the detached API/worker/Postgres fixture used
+those exact commits through private local Git redirects. the canonical Docker
+build fetches the locked Git references from GitHub. the failed lab never
+reached browser login, the disposable resources were torn down, and no Android
+device was touched. the debug APK build passed. resolve the handoff after
+publishing the reviewed dependency revisions and rerunning the same
+normal-entry browser and owned Android cases against the locked release.
