@@ -12,8 +12,7 @@ from nexus.schemas.chat_selection import (
     ChatSelectionOut,
     RememberedChatSelection,
 )
-from nexus.schemas.llm import CodexPersonalRoute, ProviderApiRoute
-from nexus.services.generation.catalog import ProviderTarget, Row
+from nexus.services.generation.catalog import Row
 
 
 def _decode(row: ChatSelection) -> RememberedChatSelection:
@@ -29,12 +28,7 @@ def read(db: Session, *, user_id: UUID) -> ChatSelectionOut:
 
 
 def remember(db: Session, *, user_id: UUID, admitted: Row) -> None:
-    route = (
-        ProviderApiRoute(provider=admitted.target.provider)
-        if isinstance(admitted.target, ProviderTarget)
-        else CodexPersonalRoute()
-    )
-    choice = ChatSelectionChoice(route=route, selection=admitted.selection)
+    choice = ChatSelectionChoice(route=admitted.route, selection=admitted.selection)
     row = db.scalar(select(ChatSelection).where(ChatSelection.user_id == user_id).with_for_update())
     if row is None:
         db.add(ChatSelection(user_id=user_id, revision=1, choice=choice.model_dump(mode="json")))

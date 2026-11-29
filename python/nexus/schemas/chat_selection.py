@@ -1,17 +1,17 @@
 """Account-wide last accepted chat generation identity."""
 
-from typing import Annotated, Self
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from nexus.schemas.collection_order import OrderRevision
-from nexus.schemas.llm import CodexPersonalRoute, GenerationSelection, ProviderApiRoute
+from nexus.schemas.llm import GenerationRoute, GenerationSelection
 
 
 class ChatSelectionChoice(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    route: Annotated[CodexPersonalRoute | ProviderApiRoute, Field(discriminator="kind")]
+    route: GenerationRoute
     selection: GenerationSelection
 
     @model_validator(mode="after")

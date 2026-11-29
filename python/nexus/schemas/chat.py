@@ -89,6 +89,7 @@ class ChatFailureOut(Out):
         "context_too_large",
         "invalid_output",
         "incomplete",
+        "connection_uncertain",
         "assistant_unavailable",
         "operator_defect",
     ]
@@ -158,11 +159,38 @@ class ChatPublicationWarning(Wire):
     code: Literal["CitationsUnavailable"] = "CitationsUnavailable"
 
 
+class ChatPermissionOption(Wire):
+    id: str
+    label: str
+
+
+class ChatPermission(Wire):
+    id: UUID
+    action: str
+    target: str | None
+    options: list[ChatPermissionOption]
+
+
+class SelectChatPermission(Wire):
+    option_id: str = Field(min_length=1, max_length=1024)
+
+
+class ChatPermissionReceipt(Wire):
+    option_id: str
+
+
+class ReconcileChatTurn(Wire):
+    decision: Literal["release", "discard"]
+
+
 class ChatRunExecutionOut(Wire):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     phase: DurableExecutionPhase
     cancel_requested: bool
+    permission: ChatPermission | None
+    native_activity: str | None
+    waiting_for_viewer: bool
 
 
 class ChatRunResponse(Wire):
@@ -174,6 +202,7 @@ class ChatRunResponse(Wire):
     can_cancel: bool
     can_retry: bool
     can_delete: bool
+    needs_reconciliation: bool
 
 
 class TimelineTurnOut(Wire):

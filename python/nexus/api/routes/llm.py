@@ -21,7 +21,6 @@ async def get_llm_catalog(
 ) -> Data[GenerationCatalog]:
     """Return exact selectable and visible-ineligible generation facts."""
 
-    del viewer
     response.headers["Cache-Control"] = "private, no-store"
-    snapshot = await catalog.read()
+    snapshot = await catalog.read(viewer_id=viewer.user_id)
     return Data(data=snapshot.wire)

@@ -1,4 +1,3 @@
-import type { Schema } from "@/lib/api/wire";
 import type { Catalog, Selection } from "./wire";
 
 // The exact generation a draft will run: chosen from the catalog, never
@@ -6,7 +5,7 @@ import type { Catalog, Selection } from "./wire";
 
 export const CHOICE_UNAVAILABLE = "this choice isn’t available now.";
 
-export type Route = Schema<"CodexPersonalRoute"> | Schema<"ProviderApiRoute">;
+export type Route = CatalogRoute["route"];
 type CatalogRoute = Catalog["routes"][number];
 type CatalogModel = CatalogRoute["models"][number];
 export type ReasoningChoice = CatalogModel["reasoning"][number];
@@ -26,12 +25,10 @@ export type ModelVariant = {
 };
 
 const modelKeyOf = (selection: Selection) =>
-  selection.route === "CodexPersonal" ? selection.model : selection.model_ref;
+  selection.route === "ProviderApi" ? selection.model_ref : selection.model;
 
 export const routeKey = (route: Route) =>
-  route.kind === "CodexPersonal"
-    ? "CodexPersonal"
-    : `ProviderApi:${route.provider}`;
+  route.kind === "ProviderApi" ? `ProviderApi:${route.provider}` : route.kind;
 
 export const selectionKey = (selection: Selection) =>
   JSON.stringify([selection.route, modelKeyOf(selection), selection.reasoning]);
@@ -94,13 +91,9 @@ export function chooseThinking(
     kind: "Selected",
     route,
     selection:
-      route.kind === "CodexPersonal"
-        ? { route: "CodexPersonal", model: modelKey, reasoning: reasoningKey }
-        : {
-            route: "ProviderApi",
-            model_ref: modelKey,
-            reasoning: reasoningKey,
-          },
+      route.kind === "ProviderApi"
+        ? { route: route.kind, model_ref: modelKey, reasoning: reasoningKey }
+        : { route: route.kind, model: modelKey, reasoning: reasoningKey },
   };
 }
 

@@ -198,3 +198,20 @@ export async function cancelTurn(runId: string): Promise<void> {
   await apiFetch(`/api/chat-runs/${runId}/cancel`, { method: "POST" });
   publishChange("Chats");
 }
+
+
+export async function chooseTurnPermission(runId: string, id: string, option_id: string): Promise<void> {
+  await apiFetch(`/api/chat-runs/${encodeURIComponent(runId)}/permissions/${encodeURIComponent(id)}`, {
+    method: "POST", body: JSON.stringify({ option_id }),
+  });
+}
+
+export async function reconcileTurn(runId: string, decision: "release" | "discard"): Promise<void> {
+  await apiFetch(`/api/chat-runs/${encodeURIComponent(runId)}/reconcile`, {
+    method: "POST", body: JSON.stringify({ decision }),
+  });
+}
+
+export async function startFreshTurn(runId: string): Promise<void> {
+  await apiFetch(`/api/chat-runs/${encodeURIComponent(runId)}/start-fresh`, { method: "POST" });
+}

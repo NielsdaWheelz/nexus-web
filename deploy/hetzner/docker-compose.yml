@@ -181,6 +181,8 @@ services:
 
   worker-interactive:
     image: ${WORKER_IMAGE:?set an immutable candidate digest}
+    group_add:
+      - "10002"
     cgroup_parent: system-nexus.slice
     restart: unless-stopped
     mem_reservation: 128m
@@ -207,6 +209,9 @@ services:
         condition: service_started
     volumes:
       - nexus_codex_run:/tmp/codex-daemon-10001
+      # Empty on disabled installations. The agent credential store is never mounted.
+      - /run/nexus-antigravity:/run/nexus-antigravity
+      - /opt/nexus-antigravity:/opt/nexus-antigravity:ro
       - type: bind
         source: ${NEXUS_MEMORY_CLIENT_CONFIG_FILE:?publish the private memory declaration}
         target: /run/secrets/nexus-memory-client.json

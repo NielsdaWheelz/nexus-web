@@ -13,16 +13,19 @@ from nexus.responses import Data
 from nexus.schemas.chat import (
     AttachmentOut,
     ChatAdmissionReceipt,
+    ChatPermissionReceipt,
     ChatRunCreateRequest,
     ChatRunResponse,
     ChatRunRetryRequest,
+    ReconcileChatTurn,
     ResolveLibrarianAttachmentsRequest,
     ResolveLibrarianTurnsRequest,
+    SelectChatPermission,
     TimelineOut,
 )
 from nexus.schemas.chat_selection import ChatSelectionOut
 from nexus.schemas.collection_index import CollectionIndex, parse_index_query
-from nexus.services.chat import admit, reads, references, selection, timeline
+from nexus.services.chat import admit, agy, reads, references, selection, timeline
 from nexus.services.generation.catalog import Catalog
 from nexus.services.tools.run import Toolbox
 
@@ -132,6 +135,28 @@ async def retry_turn(
             tools=tools,
         )
     )
+
+
+@router.post("/chat-runs/{run_id}/permissions/{permission_id}")
+async def choose_permission(
+    run_id: UUID, permission_id: UUID, body: SelectChatPermission, viewer: ViewerDep
+) -> Data[ChatPermissionReceipt]:
+    option_id = await run_in_threadpool(
+        agy.choose, run_id, viewer.user_id, permission_id, body.option_id
+    )
+    return Data(data=ChatPermissionReceipt(option_id=option_id))
+
+
+@router.post("/chat-runs/{run_id}/reconcile", status_code=204)
+async def reconcile_chat_run(run_id: UUID, body: ReconcileChatTurn, viewer: ViewerDep) -> Response:
+    await run_in_threadpool(agy.reconcile, run_id, viewer.user_id, body)
+    return Response(status_code=204)
+
+
+@router.post("/chat-runs/{run_id}/start-fresh", status_code=204)
+async def start_fresh_antigravity_session(run_id: UUID, viewer: ViewerDep) -> Response:
+    await run_in_threadpool(agy.start_fresh, run_id, viewer.user_id)
+    return Response(status_code=204)
 
 
 @router.delete("/chat-runs/{run_id}", status_code=204)

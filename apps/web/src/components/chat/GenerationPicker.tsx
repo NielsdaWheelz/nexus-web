@@ -88,7 +88,7 @@ export default function GenerationPicker({ catalogRead, choice, refused, recallP
     if (section) section.options.unshift(missing);
     else sections.unshift({
       id: route ? routeKey(route) : "unknown provider",
-      label: route?.kind === "ProviderApi" ? route.provider : route?.kind === "CodexPersonal" ? "Codex" : "unknown provider",
+      label: route?.kind === "AntigravityPersonal" ? "Antigravity subscription" : route?.kind === "ProviderApi" ? route.provider : route?.kind === "CodexPersonal" ? "Codex" : "unknown provider",
       reason,
       options: [missing],
     });
