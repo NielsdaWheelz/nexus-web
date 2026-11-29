@@ -485,15 +485,16 @@ last selected item or above the empty one, skipping pairs already linked under
 that parent. in a prose bullet, ctrl-v (cmd-v on mac) splits pasted paragraphs
 into siblings at the caret or text selection. plain text contributes one bullet
 per nonblank line. rich paragraphs keep inline formatting and soft breaks, and
-explicit lists keep their nesting. the first paragraph joins the prefix in the
+html lists keep their nesting. if the html omits lines, the full plain text
+supplies the paste. the first paragraph joins the prefix in the
 current bullet. the last takes the suffix, with the caret before it. one undo
 restores the original text and removes the new bullets.
 
 ctrl-shift-v (cmd-shift-v on mac) keeps the text and its line breaks together.
 with items selected, it inserts one bullet after them. touch-menu paste into a
 note, standalone note editors and code bodies also keep the passage together.
-ordinary paste after selected items accepts an indented outline. plain text
-click or f2 resumes editing; escape returns to the endpoint
+ordinary paste after selected items accepts an indented outline. clicking an
+item’s text or pressing f2 resumes editing. escape returns to the endpoint
 bullet. move up/down takes every selected run, all or nothing, and stops at the
 first or last sibling. a destination whose pair already has a visible link moves
 that link: a drop onto a parent that already links the item gives that link the
