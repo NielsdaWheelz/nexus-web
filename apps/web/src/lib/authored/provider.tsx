@@ -57,8 +57,6 @@ export function useCommitFailed(): boolean {
   const runtime = useMemo(() => getWritingRuntime(accountId), [accountId]);
   return useSyncExternalStore(runtime.subscribe, () => runtime.snapshot().error !== null, () => false);
 }
-/** Words a failed commit holds: the one spelling, whichever owner raises it. */
-export const WORDS_AT_RISK: Line = { fact: "this note isn’t saved yet." };
 const DIFFERENT_ACCOUNT: Line = { fact: "wrong account for this device.", reason: "sign in with the account already open here." };
 const SIGN_IN_FAILED: Line = { fact: "couldn’t sign in." };
 const NOT_OPENED = "couldn’t open your notes on this device.";
@@ -225,7 +223,7 @@ function AccountSlips({ accountId, signIn }: { accountId: string; signIn: Comman
   } };
   return <>
     <Hold id={`authored-writing:${incident.serial}:${stopped ? "stopped" : "failed"}`} attempt={incident.attempt} risk
-      line={stopped ? conditionLine("Stopped", true) : WORDS_AT_RISK} verbs={runtime.hasUncommittedText() ? [first, copyText] : [first]} />
+      line={stopped ? conditionLine("Stopped", true) : { fact: "your changes aren’t saved yet." }} verbs={runtime.hasUncommittedText() ? [first, copyText] : [first]} />
     {manualCopy !== null ? <Dialog open title="copy text" onClose={() => setManualCopy(null)}>
       <p>select the text and copy it before leaving.</p><textarea aria-label="unsaved writing" readOnly value={manualCopy} />
     </Dialog> : null}

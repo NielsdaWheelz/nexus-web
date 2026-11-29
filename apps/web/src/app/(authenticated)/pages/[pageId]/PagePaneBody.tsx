@@ -20,7 +20,8 @@ import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
 import { readerType } from "@/lib/reader/typography";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
-import { usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
+import { usePaneInputLease, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
+import { useInteractionOwner } from "@/lib/ui/overlay";
 import { NEW_PAGE_IDENTITY, type NewPageIdentity } from "@/lib/panes/pageAuthoring";
 
 export default function PagePaneBody() {
@@ -47,27 +48,35 @@ function PageContent({createdId, pageId}: {createdId: string; pageId: string | n
     ? [{kind: "create_page", ref, title: "", local_date: null}] : [], [newPage, page, ref]);
   const ready = read.data !== null;
   const gone = ready && page === null && !newPage;
+  const inputLease = usePaneInputLease();
+  const interaction = useInteractionOwner();
+  const [arrival, setArrival] = useState<{ activation: string; valid(): boolean } | null>(null);
   useEffect(() => {
-    if (!gone || !delivery) return;
+    if (delivery?.entry.kind !== "FocusPageField") return;
+    setArrival({activation: delivery.activationId, valid: inputLease()});
+  }, [delivery, inputLease]);
+  useEffect(() => {
+    if (!delivery) return;
     const kind = delivery.entry.kind;
-    if (kind === "EditPageTitle" || kind === "AppendNote" || kind === "FocusNote" || kind === "ComposePage") claim(delivery);
-  }, [claim, delivery, gone]);
+    if (kind === "FocusPageField" && (gone || read.error !== null) ||
+      gone && (kind === "EditPageTitle" || kind === "AppendNote" || kind === "FocusNote")) claim(delivery);
+  }, [claim, delivery, gone, read.error]);
+  const mayFocus = interaction === null && read.error === null && arrival !== null && arrival.activation === delivery?.activationId ? arrival.valid : null;
   usePaneReturnReady(ready || read.error !== null);
   // The paper's type stands under every read state, so the ruling, a refusal and the page share one pitch.
   return <div {...readerType(useReaderProfile())}>{!ready
     ? read.error === null ? <Ruling /> : <AuthoredReadFailure error={read.error} pending={read.pending} retry={read.retry} noun="this page" />
     : gone ? <Fact line={{fact: "this page is no longer available."}} speak />
-    : <PageEditing rootRef={ref} id={ref.slice("page:".length)} page={page} date={page?.local_date ?? null} newPage={newPage} prelude={prelude} />}</div>;
+    : <PageEditing rootRef={ref} id={ref.slice("page:".length)} page={page} date={page?.local_date ?? null} newPage={newPage} prelude={prelude} mayFocus={mayFocus} />}</div>;
 }
 
-function PageEditing({rootRef, id, page, date, newPage, prelude}: {
+function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
   rootRef: string; id: string; page: ResourceProjection | null;
-  date: string | null; newPage: boolean; prelude: readonly Intent[];
+  date: string | null; newPage: boolean; prelude: readonly Intent[]; mayFocus: (() => boolean) | null;
 }) {
   const pane = requirePaneRuntime(usePaneRuntime(), "PagePaneBody");
   const params = usePaneSearchParams();
   const { delivery, claim } = usePaneEntryDelivery();
-  const [initialTitle, setInitialTitle] = useState(() => newPage ? params.get("title") ?? "" : "");
   const { say } = useOutcome();
   const {query: filter, onQueryChange: setFilter, clearQuery: clearFilter} = usePaneFilterQuery(`open-outline:${rootRef}`);
   const [entryDefect, setEntryDefect] = useState<{ error: unknown } | null>(null);
@@ -77,10 +86,10 @@ function PageEditing({rootRef, id, page, date, newPage, prelude}: {
     else if (!(error instanceof LocalCommitError)) setEntryDefect({ error });
   }, [say]);
   const outline = useRef<LocalOutlineHandle | null>(null);
-  const rootField = useMemo(() => ({label: "page title", initialTitle, placeholder: pageTitle("", date)}), [date, initialTitle]);
+  const rootField = useMemo(() => ({label: "page title", placeholder: pageTitle("", date)}), [date]);
   const root = useLocalOutlineRoot({rootRef, workPageRef: date === null ? rootRef : null, prelude, apiRef: outline, filter, rootField, entering: params.get("via") ?? undefined});
   usePaneReturnReady(root.ready || root.error !== null);
-  const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? initialTitle, date);
+  const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? "", date);
   usePaneChrome({workHistory: root.controller?.history,
     displayTitle,
     header: {kind: "Resource", resource: {status: "Ready", creditGroups: []}},
@@ -95,14 +104,17 @@ function PageEditing({rootRef, id, page, date, newPage, prelude}: {
     if (newPage && page !== null && id !== null) pane.router.replace(`/pages/${id}`, { activate: false });
   }, [id, newPage, page, pane.router]);
   useEffect(() => {
-    if (!delivery || !root.rootReady) return;
+    if (!delivery) return;
     const entry = delivery.entry;
-    if (entry.kind === "ComposePage") {
-      if (!claim(delivery)) return;
-      if (newPage) setInitialTitle(entry.title);
-      void outline.current?.focusRoot().catch(entryFailed("couldn’t open this page’s title."));
+    if (entry.kind === "FocusPageField") {
+      if (root.error !== null || (mayFocus !== null && !mayFocus())) { claim(delivery); return; }
+      const handle = outline.current;
+      if (!mayFocus || !handle || !root.rootReady || (entry.field === "first-line" && !root.ready) || !claim(delivery)) return;
+      const focus = entry.field === "title" ? handle.focusRoot(undefined, mayFocus) : handle.focusFirst(mayFocus);
+      void focus.catch(entryFailed("couldn’t open this page for writing."));
       return;
     }
+    if (!root.rootReady) return;
     if (entry.kind === "EditPageTitle") {
       const handle = outline.current;
       if (!handle) return;
@@ -123,7 +135,7 @@ function PageEditing({rootRef, id, page, date, newPage, prelude}: {
       }).catch(error => { if (!controller.signal.aborted) entryFailed("couldn’t open that note in this page.")(error); });
       return () => controller.abort();
     }
-  }, [claim, delivery, id, newPage, root.rootReady, entryFailed, say, clearFilter]);
+  }, [claim, delivery, id, mayFocus, root.rootReady, root.ready, root.error, entryFailed, say, clearFilter]);
   if (entryDefect !== null) throw entryDefect.error;
   return <>
     {page !== null && id !== null ? <Inspector pageId={id} label={displayTitle} /> : null}

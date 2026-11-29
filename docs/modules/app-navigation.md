@@ -30,9 +30,9 @@ the incoming command once. restored data never dispatches commands.
   but do not displace discovery, listening, and conversation tasks.
 - **desktop rail order is exact and flat:** lectern, libraries, browse,
   podcasts, librarian, notes, atlas, oracle.
-- **mobile places order is exact:** today, librarian, lectern, libraries,
-  podcasts, notes, browse, feeds, atlas, oracle, then import. the thumb index
-  presents signs on a horizontally scrolling rule.
+- **mobile places order is exact:** today, librarian, notes, lectern, libraries,
+  podcasts, browse, feeds, atlas, oracle, import. the places scroll horizontally.
+  account stays at the far edge.
 - **Fixed navigation is not customizable.** Pinning is not part of this
   contract. personalized retrieval belongs in lectern suggestions and
   Nexus, where it can scale without destabilizing spatial memory.
@@ -181,8 +181,9 @@ not consume its band's cap; a latch there reads `usual`. three passages sit
 below, independently capped. arrivals preserve shown positions. an eligible named
 arrival within 200 ms can take the automatic highlight. desktop shows
 `all results for “{text}”` as the last arrow stop. with no chosen row in
-ordinary search it is the enter action, without selection paint. phone retains
-the search sign, then `ask` and `note` for a plain search. its field echoes
+ordinary search it is the enter action, without selection paint. on phones, entering words replaces places with `to today`, `ask`, and `new page`
+in the first three positions and pins `results` at the far edge. clearing the
+field restores the previous place scroll position. the field echoes
 `go · {name}` or `go · all results` for the action go will run.
 typed use-text is absent. both empty name blocks read
 `nothing by that name.` after device and names settle.
@@ -217,9 +218,15 @@ opens today at a new line. this holds for slash, legend, chord and use-text or
 create choices on both surfaces. quick note never learns; today learns under
 `/daily`. other eligible row picks retain learning; legend runs and chords do
 not. empty ask opens the librarian; nonempty ask uses its retained composer.
-the phone's `ask` key follows an existing librarian pane or forks one when none
-is open; both keys take the field's text as typed, including filters.
-page/library/import/browse open existing drafts or choosers without submitting.
+the three phone actions take the entire visible field, including edge spaces,
+filters and slash commands. ask follows an existing librarian pane or opens one
+beside the current pane. a short tap submits once. holding a write action
+cancels it. results applies ordinary search filters and searches other input
+literally.
+
+every named page command commits a distinct page and opens its first writing
+line. unnamed creation opens the title. library, import and browse open drafts
+or choosers.
 `import policy` searches; `/i policy` opens an import draft. literal search
 preserves outer-trimmed text without filter parsing.
 

@@ -15,13 +15,14 @@ import { ExcerptText } from "@/components/resources/ResourceBody";
 import Button from "@/components/ui/Button";
 import MobileSheet from "@/components/ui/MobileSheet";
 import collection from "@/components/ui/Collection.module.css";
-import type { NexusRow } from "@/lib/nexus/model";
+import type { NexusRow, NexusTargetActivation } from "@/lib/nexus/model";
 import { ARRIVAL_ONSET_MS, RESULT_CAP, STAR_GRACE_MS, STAR_ONSET_MS } from "@/lib/nexus/policy";
 import { flattenedPaste, NEXUS_COMMANDS } from "@/lib/nexus/query";
 import { rowPrimaryText } from "@/lib/nexus/rowText";
-import { placeRows, rowName } from "@/lib/nexus/rows";
+import { placeRows, rowName, searchContinuation, TEXT_ACTIONS } from "@/lib/nexus/rows";
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
 import { cx } from "@/lib/ui/cx";
+import { suppressDragReleaseClick } from "@/lib/ui/dragGesture";
 import { getInteractionGeneration, isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import nexus from "@/components/nexus/Nexus.module.css";
@@ -41,32 +42,31 @@ function candidateId(key: string): string {
   return `mobile-nexus-candidate-${encodeURIComponent(key)}`;
 }
 
-/** The release belongs to the hold even when its activation unmounts the origin. */
-function suppressHeldClick(pointerId: number) {
-  const lifetime = new AbortController();
-  const options = { capture: true, signal: lifetime.signal };
-  const release = () => lifetime.abort();
-  window.addEventListener("click", event => {
-    if (event instanceof globalThis.PointerEvent && event.pointerId > 0 && event.pointerId !== pointerId) return;
-    event.preventDefault(); event.stopImmediatePropagation(); release();
-  }, options);
-  window.addEventListener("pointerdown", release, options);
-  window.addEventListener("pointercancel", release, options);
-  window.addEventListener("keydown", release, options);
+function targetActivation(event: TargetActivationEvent): NexusTargetActivation | null {
+  const activation = workspaceTargetActivationIntent(event);
+  if (activation.kind === "Unowned") return null;
+  event.preventDefault();
+  return activation.kind === "Open" ? { disposition: { kind: activation.intent === "new_pane" ? "Fork" : "Follow" } } : null;
 }
 
-/** One stationary touch; scrolling, a second pointer and a change of page retire it. */
-function useBesideHold({ open, query, page }: { open: boolean; query: string; page: NexusController["page"]["kind"] }) {
+/** A stationary hold opens a destination beside. A writing key acts only on a short release. */
+function usePalettePress({ open, query, page }: { open: boolean; query: string; page: NexusController["page"]["kind"] }) {
   const pending = useRef<{
     pointer: number; x: number; y: number; generation: number; element: HTMLElement;
-    timer: ReturnType<typeof setTimeout>; run(): void;
+    kind: "Hold" | "Tap"; began: number; timer: ReturnType<typeof setTimeout> | null; run(): void;
   } | null>(null);
   const touchPress = useRef(false);
-  const cancel = useCallback(() => {
-    if (pending.current) clearTimeout(pending.current.timer);
+  const clear = useCallback(() => {
+    if (pending.current?.timer != null) clearTimeout(pending.current.timer);
     pending.current = null;
   }, []);
+  const cancel = useCallback(() => {
+    // A destination normally follows on its native click. A stale release must consume that click too.
+    if (pending.current?.kind === "Hold") suppressDragReleaseClick(pending.current.pointer);
+    clear();
+  }, [clear]);
   useLayoutEffect(() => {
+    if (!open) return;
     const lifetime = new AbortController();
     const options = { capture: true, signal: lifetime.signal };
     const fresh = (event: Event) => { cancel(); touchPress.current = event instanceof globalThis.PointerEvent && event.pointerType === "touch"; };
@@ -76,34 +76,49 @@ function useBesideHold({ open, query, page }: { open: boolean; query: string; pa
       const press = pending.current;
       if (press && (event.pointerId !== press.pointer || Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLOP_PX)) cancel();
     }, options);
-    window.addEventListener("pointerup", cancel, options);
+    window.addEventListener("pointerup", event => {
+      const press = pending.current;
+      if (!press) return;
+      if (event.pointerId !== press.pointer ||
+          Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLOP_PX ||
+          !press.element.contains(document.elementFromPoint(event.clientX, event.clientY)) ||
+          press.generation !== getInteractionGeneration() || !isTopmostInteractionOwner("Nexus")) { cancel(); return; }
+      const held = event.timeStamp - press.began >= HOLD_MS;
+      if (held && press.timer !== null) { cancel(); press.run(); return; }
+      clear();
+      if (press.kind === "Tap" && !held) press.run();
+    }, options);
     window.addEventListener("pointercancel", cancel, options);
     window.addEventListener("scroll", cancel, options);
     window.addEventListener("blur", cancel, { signal: lifetime.signal });
     return () => { cancel(); lifetime.abort(); };
-  }, [cancel]);
+  }, [open, cancel, clear]);
   useLayoutEffect(cancel, [open, query, page, cancel]);
-  return (run: () => void) => ({
-    onPointerDown(event: PointerEvent<HTMLElement>) {
-      if (event.pointerType !== "touch" || !event.isPrimary || event.button !== 0) return;
-      const { pointerId: pointer, clientX: x, clientY: y, currentTarget: element } = event;
-      const press = { pointer, x, y, element, generation: getInteractionGeneration(), run,
-        timer: setTimeout(() => {
-          if (pending.current !== press) return;
-          cancel();
-          if (!element.isConnected || press.generation !== getInteractionGeneration() || !isTopmostInteractionOwner("Nexus")) return;
-          suppressHeldClick(pointer); run();
-        }, HOLD_MS) };
-      pending.current = press;
-    },
+  function start(event: PointerEvent<HTMLElement>, kind: "Hold" | "Tap", run: () => void) {
+    if (!event.isPrimary || event.button !== 0) return;
+    const { pointerId: pointer, clientX: x, clientY: y, currentTarget: element } = event;
+    if (kind === "Tap") {
+      event.preventDefault(); // keep the field and its candidate until the release is admitted
+      suppressDragReleaseClick(pointer);
+    }
+    const press = { kind, pointer, x, y, element, began: event.timeStamp, generation: getInteractionGeneration(), run,
+      timer: kind === "Hold" && event.pointerType === "touch" ? setTimeout(() => {
+        if (pending.current !== press) return;
+        cancel();
+        if (element.isConnected && press.generation === getInteractionGeneration() && isTopmostInteractionOwner("Nexus")) run();
+      }, HOLD_MS) : null };
+    pending.current = press;
+  }
+  const hold = (run: () => void) => ({
+    onPointerDown(event: PointerEvent<HTMLElement>) { start(event, "Hold", run); },
     onContextMenu(event: MouseEvent<HTMLElement>) {
       event.preventDefault(); event.stopPropagation();
       const press = pending.current;
       cancel();
       if (!isTopmostInteractionOwner("Nexus")) return;
       if (touchPress.current || event.nativeEvent instanceof globalThis.PointerEvent && event.nativeEvent.pointerType === "touch") {
-        if (!press || press.element !== event.currentTarget || press.generation !== getInteractionGeneration() || !press.element.isConnected) return;
-        suppressHeldClick(press.pointer); press.run();
+        if (press?.kind !== "Hold" || press.element !== event.currentTarget || press.generation !== getInteractionGeneration() || !press.element.isConnected) return;
+        press.run();
       } else run();
     },
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -112,6 +127,18 @@ function useBesideHold({ open, query, page }: { open: boolean; query: string; pa
       if (!event.repeat && !event.nativeEvent.isComposing && isTopmostInteractionOwner("Nexus")) run();
     },
   });
+  const tap = (run: (element: HTMLElement) => void) => ({
+    onPointerDown(event: PointerEvent<HTMLElement>) {
+      const element = event.currentTarget;
+      start(event, "Tap", () => run(element));
+    },
+    onClick(event: MouseEvent<HTMLElement>) { if (event.detail === 0 && isTopmostInteractionOwner("Nexus")) run(event.currentTarget); },
+    onContextMenu(event: MouseEvent<HTMLElement>) { event.preventDefault(); },
+    onKeyDown(event: KeyboardEvent<HTMLElement>) {
+      if ((event.key === "Enter" || event.key === " ") && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+    },
+  });
+  return { hold, tap };
 }
 
 export default function SwitchboardTask({ controller }: { controller: NexusController }) {
@@ -119,17 +146,26 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const headingRef = useRef<HTMLHeadingElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
+  const blankStripOffset = useRef(0);
   const importBody = useRef<HTMLElement>(null);
-  const composing = useRef(false);
+  const finishComposition = useRef<(() => void) | null>(null);
+  const attachField = useCallback((field: HTMLInputElement | null) => {
+    inputRef.current = field;
+    // Removing the field can also remove the IME's pending compositionend.
+    if (!field) finishComposition.current?.();
+  }, []);
   const taskPointerId = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   if (!controller.open && expanded) setExpanded(false);
-  const hold = useBesideHold({ open: controller.open, query: controller.query, page: controller.page.kind });
+  const { hold, tap } = usePalettePress({ open: controller.open, query: controller.query, page: controller.page.kind });
   const typed = controller.rootMode === "Typed";
   useLayoutEffect(() => {
     taskPointerId.current = null;
-    if (controller.open && stripRef.current) stripRef.current.scrollLeft = 0;
+    if (!controller.open) blankStripOffset.current = 0;
   }, [controller.open]);
+  useLayoutEffect(() => {
+    if (controller.open && stripRef.current) stripRef.current.scrollLeft = typed ? 0 : blankStripOffset.current;
+  }, [controller.open, controller.page.kind, typed]);
   // A mode's rows compose after the commit that enters it, so restore once they exist.
   // A restore can clamp without a scroll event; the position records where it landed.
   const composed = controller.groups.length > 0;
@@ -176,7 +212,7 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const activeHref = controller.panes.find(pane => pane.current)?.href;
   const section = activeHref ? sectionDestinationIdForHref(activeHref) : null;
   const accountId = isAccountDestinationId(section) ? section : null;
-  const catchword = typed ? controller.continuations[0] ?? null : null;
+  const catchword = typed ? controller.continuations[0] ?? searchContinuation(controller.parsed) : null;
   const search = typed && controller.parsed.intent.kind === "Search";
   const { submitRow } = controller;
   const echo = !typed || !submitRow ? null : submitRow.action.kind === "Unavailable" ? submitRow.action.reason
@@ -186,12 +222,10 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const selection = controller.groups.find(group => group.id === "Continuations")?.rows ?? [];
   const openRows = controller.groups.find(group => group.id === "Open")?.rows ?? [];
   const activate = (row: NexusRow, event: TargetActivationEvent) => {
-    const activation = workspaceTargetActivationIntent(event);
-    if (activation.kind === "Unowned") return;
-    event.preventDefault();
-    if (activation.kind === "Consume") return;
+    const activation = targetActivation(event);
+    if (!activation) return;
     controller.selectRow(row.key);
-    controller.activate(row.action, { disposition: { kind: activation.intent === "new_pane" ? "Fork" : "Follow" } }, row);
+    controller.activate(row.action, activation, row);
   };
   const beside = (row: NexusRow) => {
     controller.selectRow(row.key);
@@ -258,13 +292,14 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
     </div>}</NexusPaneSortable>;
   };
   const activateImport = (event: TargetActivationEvent) => {
-    const activation = workspaceTargetActivationIntent(event);
-    if (activation.kind === "Unowned") return;
-    event.preventDefault();
-    if (activation.kind === "Open") controller.runLegend("Nexus.Quick.Import", { disposition: { kind: activation.intent === "new_pane" ? "Fork" : "Follow" } });
+    const activation = targetActivation(event);
+    if (activation) controller.runLegend("Nexus.Quick.Import", activation);
   };
   const importHold = hold(() => controller.runLegend("Nexus.Quick.Import", { disposition: { kind: "Fork" } }));
-  const catchwordHold = catchword ? hold(() => beside(catchword)) : null;
+  const openResults = (activation: NexusTargetActivation | null) => {
+    if (catchword && activation) controller.activate(catchword.action, activation, catchword);
+  };
+  const catchwordHold = hold(() => openResults({ disposition: { kind: "Fork" } }));
   const bands: { label: string; sideHead: string; rows: NexusRow[] }[] = [];
   for (const item of names) {
     const sideHead = lookup ? "" : typedSideHead(item, controller.list.first);
@@ -304,51 +339,71 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         {typed ? <NexusNotices controller={controller} id={`${NOTICE_ID}-apparatus`} set="Apparatus" returnFocus={() => headingRef.current} /> : null}
       </div>
     </NexusPaneDrag>
-    <div role="group" aria-label="places" className={styles.legend} onFocusCapture={trackFocus}>
-      <div ref={stripRef} className={styles.strip}>
-        {PLACES.map(place => {
+    <div role="group" aria-label={typed ? "use this text" : "places"} className={styles.legend} onFocusCapture={trackFocus}>
+      <div ref={stripRef} className={styles.strip} onScroll={event => { if (!typed) blankStripOffset.current = event.currentTarget.scrollLeft; }}>
+        {typed ? TEXT_ACTIONS.map(action => <button key={action.command} type="button" className={cx(styles.sign, styles.paired, styles.action)}
+          data-nexus-control={`TextAction:${action.command}`} aria-label={action.label}
+          {...tap(element => {
+            const field = inputRef.current;
+            const text = controller.query;
+            if (!field || field.value !== text) return;
+            if (finishComposition.current) {
+              // Only this activation may settle and send the candidate the finger actually pressed.
+              element.focus({ preventScroll: true });
+              if (inputRef.current !== field) return;
+              const settled = !finishComposition.current && field.value === text;
+              field.focus({ preventScroll: true });
+              if (!settled) return;
+            }
+            controller.runTextAction(action.command, text);
+          })}>
+          <span className={styles.actionGlyph} aria-hidden="true"><action.icon size="1.25rem" />
+            {action.add ? <Icon.Add className={styles.add} size="0.75rem" /> : null}</span>
+          <span>{action.caption}</span>
+        </button>) : <>{PLACES.map((place, index) => {
           const gesture = hold(() => beside(place));
-          return <button key={place.key} type="button" className={styles.sign} data-nexus-control={place.key} aria-label={place.label}
+          return <button key={place.key} type="button" className={cx(styles.sign, index < TEXT_ACTIONS.length && styles.paired)} data-nexus-control={place.key} aria-label={place.label}
             {...gesture} onClick={event => activate(place, event)} onKeyDown={event => { gesture.onKeyDown(event); activate(place, event); }}><place.icon size="1.25rem" aria-hidden="true" /></button>;
         })}
         <button type="button" className={cx(styles.sign, styles.importSign)} data-nexus-control="QuickAction:Nexus.Quick.Import"
           aria-label={controller.importing > 0 ? `import, ${controller.importing} importing` : "import"}
-          {...importHold} onClick={activateImport} onKeyDown={event => { importHold.onKeyDown(event); activateImport(event); }}><ImportGlyph size="1.25rem" aria-hidden="true" />{controller.importing > 0 ? <span className={styles.importCount}>{controller.importing}</span> : null}</button>
-        {!typed || catchword && (search || lookup) ? <div className={styles.legendEnd}>
-          {!typed ? <AccountMenu activeId={accountId} placement="above" align="end"
-            renderTrigger={(trigger, mark) => <button {...trigger} className={styles.sign} aria-current={accountId === null ? undefined : "page"}>{mark}</button>}
-            onNavigate={(event, destination) => {
-              const activation = workspaceTargetActivationIntent(event);
-              if (activation.kind === "Unowned") return "unhandled";
-              event.preventDefault();
-              if (activation.kind === "Consume") return "consumed";
-              if (!controller.openTarget({ kind: "InternalHref", href: destination.href, labelHint: destination.label }, activation.intent === "new_pane" ? { disposition: { kind: "Fork" } } : undefined)) return "consumed";
-              return "handled-destination-focus";
-            }} /> : catchword ? <>
-            <button type="button" className={cx(styles.sign, styles.catchword)} data-nexus-control={catchword.key}
-              aria-label={lookup ? catchword.label : `all results for “${controller.parsed.text}”`} data-active={controller.selectedKey === catchword.key || undefined}
-              aria-disabled={catchword.action.kind === "Unavailable" || undefined}
-              {...catchwordHold} onClick={event => activate(catchword, event)}
-              onKeyDown={event => { catchwordHold?.onKeyDown(event); activate(catchword, event); }}><Icon.Search size="1.25rem" aria-hidden="true" /></button>
-            {search ? <><button type="button" className={styles.key} aria-label="ask the librarian" onClick={() => controller.askLibrarian()}>ask</button>
-              <button type="button" className={styles.key} aria-label="save note to today" onClick={() => controller.runLegend("Nexus.Quick.Note", { disposition: { kind: "Follow" } })}>note</button></> : null}
-          </> : null}
-        </div> : null}
+          {...importHold} onClick={activateImport} onKeyDown={event => { importHold.onKeyDown(event); activateImport(event); }}><ImportGlyph size="1.25rem" aria-hidden="true" />{controller.importing > 0 ? <span className={styles.importCount}>{controller.importing}</span> : null}</button></>}
+      </div>
+      <div className={styles.legendEnd}>
+        {catchword ? <button type="button" className={cx(styles.sign, styles.action, styles.catchword)} data-nexus-control={catchword.key}
+          aria-label={search ? "all search results" : "search results for this literal text"} data-active={controller.selectedKey === catchword.key || undefined}
+          aria-disabled={catchword.action.kind === "Unavailable" || undefined}
+          {...catchwordHold} onPointerDown={event => { event.preventDefault(); catchwordHold.onPointerDown(event); }}
+          onClick={event => openResults(targetActivation(event))} onKeyDown={event => { catchwordHold.onKeyDown(event); openResults(targetActivation(event)); }}>
+          <Icon.Search size="1.25rem" aria-hidden="true" /><span>results</span>
+        </button> : <AccountMenu activeId={accountId} placement="above" align="end"
+          renderTrigger={(trigger, mark) => <button {...trigger} className={styles.sign} aria-current={accountId === null ? undefined : "page"}>{mark}</button>}
+          onNavigate={(event, destination) => {
+            const activation = workspaceTargetActivationIntent(event);
+            if (activation.kind === "Unowned") return "unhandled";
+            event.preventDefault();
+            if (activation.kind === "Consume") return "consumed";
+            if (!controller.openTarget({ kind: "InternalHref", href: destination.href, labelHint: destination.label }, activation.intent === "new_pane" ? { disposition: { kind: "Fork" } } : undefined)) return "consumed";
+            return "handled-destination-focus";
+          }} />}
       </div>
     </div>
     <div className={styles.field}>
       <span className={styles.star} aria-hidden="true" style={{ "--star-grace": `${STAR_GRACE_MS}ms`, "--star-onset": `${STAR_ONSET_MS}ms` } as CSSProperties}>
         <AsterismMark size="1.25rem" lit={[controller.sources.device === "Idle" || controller.sources.device === "Answered", controller.sources.names === "Idle" || controller.sources.names === "Answered", controller.sources.texts === "Idle" || controller.sources.texts === "Answered"]} />
       </span>
-      <input ref={inputRef} type="search" role="combobox" aria-label="find anything…" aria-autocomplete="list" aria-haspopup="grid" aria-controls={GRID_ID} aria-expanded="true"
+      <input ref={attachField} type="search" role="combobox" aria-label="find anything…" aria-autocomplete="list" aria-haspopup="grid" aria-controls={GRID_ID} aria-expanded="true"
         aria-describedby={`${ECHO_ID}${lookup ? ` ${NOTICE_ID}-guidance` : ""}`} value={controller.query} placeholder="find anything…" autoComplete="off" enterKeyHint="go"
         data-mobile-nexus-search data-nexus-control="Search"
         onChange={event => controller.setQuery(event.currentTarget.value)}
         onPaste={event => { const value = flattenedPaste(event); if (value !== null) controller.setQuery(value); }}
-        onCompositionStart={() => { composing.current = true; controller.setComposing(true); }}
-        onCompositionEnd={() => { composing.current = false; controller.setComposing(false); }}
+        onCompositionStart={() => {
+          finishComposition.current = () => { finishComposition.current = null; controller.setComposing(false); };
+          controller.setComposing(true);
+        }}
+        onCompositionEnd={() => finishComposition.current?.()}
         onKeyDown={event => {
-          if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229 || event.key === "Process") { event.stopPropagation(); return; }
+          if (finishComposition.current || event.nativeEvent.isComposing || event.keyCode === 229 || event.key === "Process") { event.stopPropagation(); return; }
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); controller.escape(); }
           else if (event.key === "Enter") {
             const activation = workspaceTargetActivationIntent(event, "activate");

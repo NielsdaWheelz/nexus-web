@@ -11,7 +11,7 @@ import {Ruling} from "@/components/feedback/Ruling";
 import type {CommandVerb} from "@/components/feedback/stage";
 import {OutlineEmbeddingOccurrence, useEditorDraft} from "@/lib/notes/editorHost";
 import {useWordsAtRisk, useWritingRuntime} from "@/lib/notes/hooks";
-import {useAuthoredAccountId, WORDS_AT_RISK} from "@/lib/authored/provider";
+import {useAuthoredAccountId} from "@/lib/authored/provider";
 import {OutlineController, OutlineActionRefusal, type BranchRequest, type OutlineSession, type RootField} from "@/lib/notes/outlineController";
 import {OutlinePendingInput} from "@/lib/notes/outlinePending";
 import {OutlineHistory} from "@/lib/notes/structure";
@@ -47,7 +47,7 @@ export interface LocalOutlineHandle {
   append(): Promise<void>;
   focusRoot(resolve?: (document: WritingDocument) => FocusSelection, mayFocus?: () => boolean): Promise<void>;
   focusNote(ref: string, signal?: AbortSignal): Promise<boolean>;
-  focusFirst(): void;
+  focusFirst(mayFocus?: () => boolean): Promise<void>;
   rootText(): string;
 }
 type Props = {rootRef: string; workPageRef?: string | null; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
@@ -191,7 +191,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
     return () => {frame.scrollport.removeEventListener("scroll", update); resize.disconnect();};
   }, [controller]);
   const editorReady = useCallback((handle: NoteEditorHandle | null) => {controller.setHandle(handle); onReady(handle ? controller : null);}, [controller, onReady]);
-  useLayoutEffect(() => {controller.filter = filter; controller.revealExternal = resources?.reveal ?? null; controller.configure(rootField); controller.refresh();}, [controller, filter, pending.value.revision, rootField, resources?.reveal]);
+  useLayoutEffect(() => {controller.filter = filter; controller.revealExternal = resources?.reveal ?? null; controller.rootField = rootField; controller.refresh();}, [controller, filter, pending.value.revision, rootField, resources?.reveal]);
   const filterText = filter.trim(), disclosure = controller.disclosureKey();
   const setPending = pending.set;
   const remember = useCallback((id: string, scope: OpenOutlineScope) => setPending(value => {
@@ -280,7 +280,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
       const next = event.relatedTarget;
       if (!(next instanceof Element && (next.closest(`[data-outline-session="${pending.value.input.root_id}"]`) || next.closest("[data-outline-commands]")))) controller.setFocused(false);
     }}><OutlineDrag controller={controller}>
-      {pendingError !== null ? <Hold id={`outline-pending:${occurrencePrefix}`} attempt={pending.value.input.failures} risk line={WORDS_AT_RISK}
+      {pendingError !== null ? <Hold id={`outline-pending:${occurrencePrefix}`} attempt={pending.value.input.failures} risk line={{fact: "this note isn’t saved yet."}}
         verbs={pendingCopyAvailable ? [retryPending, copyPending] : [retryPending]}/> : null}
       <Dialog open={manualCopy !== null} title="copy text" onClose={() => setManualCopy(null)}>
         <p>select the text and copy it.</p><textarea readOnly value={manualCopy ?? ""} aria-label="pending outline text"/>

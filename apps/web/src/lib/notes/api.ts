@@ -9,7 +9,7 @@ import { formatLocalDateInTimeZone, isLocalDate } from "@/lib/localDate";
 import { prepareLink, deleteResource } from "@/lib/resourceGraph/links";
 import type {OutlineHistory} from "./structure";
 import type { WritingRuntime } from "./runtime";
-import { selectStates } from "./runtime";
+import { PageWritingOrigin, selectStates } from "./runtime";
 export interface NotePageSummary { id: string; title: string }
 export async function deletePage(runtime: WritingRuntime, pageId: string): Promise<void> {
   await deleteResource(runtime, { ref: `page:${pageId}` });
@@ -23,6 +23,10 @@ export async function dailyPage(runtime: WritingRuntime, local_date: string): Pr
   const states = await store.readStates(selectStates({ refs: [ref] }));
   const existing = states.resources.find(resource => resource.ref === ref);
   return { ref, prelude: existing ? isVisible(existing.touch_vv, existing.delete_vv) ? [] : [{ kind: "restore_resource", ref }] : [{ kind: "create_page", ref, title: "", local_date }] };
+}
+export function createTitledPage(runtime: WritingRuntime, id: string, title: string) {
+  const ref = `page:${id}`;
+  return runtime.run({ kind: "create_page", ref, title, local_date: null }, {}, new PageWritingOrigin(ref).credit());
 }
 export async function captureToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string): Promise<string> {
   return capture(runtime, localDate, noteId, text, null);

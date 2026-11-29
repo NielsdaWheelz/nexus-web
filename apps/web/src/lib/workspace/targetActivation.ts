@@ -26,7 +26,7 @@ export type WorkspacePaneEntry =
   | { readonly kind: "FocusLibrarian"; readonly send: boolean }
   | { readonly kind: "FocusLibrarianSearch"; readonly text: string; readonly start: number; readonly end: number; readonly direction: "forward" | "backward" | "none" }
   | { readonly kind: "ComposeChat"; readonly text: string }
-  | { readonly kind: "ComposePage"; readonly title: string }
+  | { readonly kind: "FocusPageField"; readonly field: "title" | "first-line" }
   | { readonly kind: "RevealDailyDate"; readonly focus?: true }
   | { readonly kind: "InspectSource"; readonly target: SourceArrivalTarget; readonly purpose: "Open" | "RestoreVisit" }
   // page or daily pane: a new empty row at the end, focused (a latent day: its draft)
@@ -59,6 +59,11 @@ export interface PaneEntryDelivery {
   paneId: string;
   visitId: string;
   entry: WorkspacePaneEntry;
+}
+
+/** These destinations claim the workspace's exact focus request when their field is ready. */
+export function isFieldFocusDelivery(delivery: PaneEntryDelivery | null | undefined): boolean {
+  return delivery?.entry.kind === "FocusPageField" || delivery?.entry.kind === "FocusReadingBrief";
 }
 
 type Landed =

@@ -72,8 +72,8 @@ function Page({ controller, mobile, scrollRef }: { controller: NexusController; 
           </div>
         </section>
       );
-    case "CaptureToday":
-      return <CaptureToday page={page} controller={controller} mobile={mobile} />;
+    case "CaptureWriting":
+      return <CaptureWriting page={page} controller={controller} mobile={mobile} />;
     case "CreateLibrary":
       return (
         <CreateLibraryPanel
@@ -99,27 +99,28 @@ export default function NexusPages({ controller, mobile, scrollRef }: { controll
   </>;
 }
 
-/** A note whose words are not saved on this device yet: the one interrupt, until it commits. */
-function CaptureToday({ page, controller, mobile }: { mobile: boolean; page: Extract<NexusPage, { kind: "CaptureToday" }>; controller: NexusController }) {
+/** Retain the words and the same local command until the writer acknowledges them. */
+function CaptureWriting({ page, controller, mobile }: { mobile: boolean; page: Extract<NexusPage, { kind: "CaptureWriting" }>; controller: NexusController }) {
   const copy = useCopyFeedback(page.text);
   const { say } = useOutcome();
   const throwLater = useThrowLater();
   const running = page.submit.kind === "Running";
   const failed = page.submit.kind === "Running" || page.submit.kind === "Retryable" ? page.submit : null;
   const atRisk = failed?.failure?.kind === "AtRisk";
-  const retry = () => controller.retryCapture("default");
+  const pageTitle = page.destination.kind === "Page";
+  const retry = controller.retryCapture;
   const copyText = () => void copy.copy(page.text).catch((error: unknown) => {
     if (error instanceof ClipboardWriteUnavailableError) say({ fact: "copying isn’t available here.", reason: "select the text and copy it." });
     else throwLater({ error });
   });
   return (
     <section className={styles.page}>
-      <Header title="add to today" onBack={controller.back} mobile={mobile} />
+      <Header title={pageTitle ? "new page" : "add to today"} onBack={controller.back} mobile={mobile} />
       <p>{page.text}</p>
       <Button aria-busy={running || undefined} aria-disabled={page.submit.kind !== "Retryable" || undefined} onClick={retry}>retry</Button>
-      {atRisk ? <Hold id={page.noteId} attempt={failed?.failures} risk line={{ fact: "this note isn’t saved yet." }} verbs={[
-        { label: "retry", commandKey: `retry capture ${page.noteId}`, run: retry, busy: running },
-        { label: "copy text", commandKey: `copy capture ${page.noteId}`, run: copyText, copied: copy.occurrence ?? undefined },
+      {atRisk ? <Hold id={page.id} attempt={failed?.failures} risk line={{ fact: pageTitle ? "this page isn’t saved yet." : "this note isn’t saved yet." }} verbs={[
+        { label: "retry", commandKey: `retry capture ${page.id}`, run: retry, busy: running },
+        { label: pageTitle ? "copy title" : "copy text", commandKey: `copy capture ${page.id}`, run: copyText, copied: copy.occurrence ?? undefined },
       ]} /> : null}
     </section>
   );

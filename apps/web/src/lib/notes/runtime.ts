@@ -152,7 +152,7 @@ export class WritingRuntime {
     const owner = this.reserve(credit);
     if (highlight_registers !== null) owner.highlight_registers = new Map(highlight_registers);
     const capturesExcerpt = (command: Intent): boolean => command.kind === "batch" ? command.intents.some(capturesExcerpt) : command.kind === "create_highlight" || command.kind === "update_highlight" && command.selection !== null || command.kind === "capture_passage";
-    owner.reject_oversize = capturesExcerpt(frozen);
+    owner.reject_oversize = frozen.kind === "create_page" || capturesExcerpt(frozen);
     owner.intent = frozen;
     owner.selection = inferred;
     if (waiting && foldOrigin !== null && foldOrigin !== undefined && frozen.kind === "edit_title") this.queuedTitle = {owner, origin: foldOrigin};
