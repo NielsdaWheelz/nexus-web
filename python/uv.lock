@@ -683,7 +683,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
     { name = "sqlalchemy", extras = ["asyncio", "postgresql-psycopg"], specifier = ">=2.0.36" },
     { name = "structlog", specifier = ">=24.1.0" },
-    { name = "universal-memory", git = "https://github.com/NielsdaWheelz/universal-memory.git?rev=d211ce5896f251a3915063af4b1b91619243a16b" },
+    { name = "universal-memory", git = "https://github.com/NielsdaWheelz/universal-memory.git?rev=7ba54453969270a5c9514eadd8565b6f2d31c536" },
     { name = "uuid6", specifier = ">=2025.0.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0" },
     { name = "youtube-transcript-api", specifier = ">=1.2.4" },
@@ -1295,7 +1295,7 @@ wheels = [
 [[package]]
 name = "universal-memory"
 version = "0.1.0"
-source = { git = "https://github.com/NielsdaWheelz/universal-memory.git?rev=d211ce5896f251a3915063af4b1b91619243a16b#d211ce5896f251a3915063af4b1b91619243a16b" }
+source = { git = "https://github.com/NielsdaWheelz/universal-memory.git?rev=7ba54453969270a5c9514eadd8565b6f2d31c536#7ba54453969270a5c9514eadd8565b6f2d31c536" }
 dependencies = [
     { name = "llm-tools" },
     { name = "pgvector" },

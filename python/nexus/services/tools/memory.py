@@ -55,6 +55,7 @@ from pydantic import (
 from universal_memory import MemoryError, collect_ready_view, render_nexus_ready_view
 from universal_memory.policy import RESULT_BYTES, canonical_json
 from universal_memory.tools import (
+    MEMORY_OPEN_SPEC,
     MEMORY_READ_SPECS,
     MEMORY_SAVE_NOTE_SPEC,
     MEMORY_VIEW_SPEC,
@@ -391,6 +392,10 @@ def family(config: MemoryClientConfig | None) -> ToolFamily:
     """The memory bindings: available when configured and connected; saves when admitted."""
 
     specs = (*MEMORY_READ_SPECS, MEMORY_SAVE_NOTE_SPEC)
+    revisions = {
+        MEMORY_OPEN_SPEC.id: "nexus-shared-memory-open-v4",
+        MEMORY_VIEW_SPEC.id: "nexus-shared-memory-view-v5",
+    }
     bindings = []
     for spec in specs:
         if config is None:
@@ -404,9 +409,7 @@ def family(config: MemoryClientConfig | None) -> ToolFamily:
                 spec=spec,
                 execute=execute,
                 replay_policy=ReplayPolicy.ReDispatchable,
-                implementation_revision="nexus-shared-memory-view-v5"
-                if spec is MEMORY_VIEW_SPEC
-                else "nexus-shared-memory-v3",
+                implementation_revision=revisions.get(spec.id, "nexus-shared-memory-v3"),
                 policy_epoch=PolicyEpoch("nexus-shared-memory-v1"),
                 policy_inputs={},
             )
