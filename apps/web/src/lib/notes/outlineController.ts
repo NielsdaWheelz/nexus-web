@@ -98,7 +98,7 @@ export class OutlineController {
   private frame: AnchorGeometryFrame | null = null;
   private presentation = true;
   private reading: ReadingWindow & {token: object; parent: string; pending: boolean; rootVisible: boolean} | null = null;
-  private readonly anchorDemands = new Map<object, string>();
+  private readonly anchorDemands = new Set<{parent: string; path: readonly string[]}>();
   private readonly missingAnchors = new Set<string>();
   private nativeSelection: {anchor: Node; anchorOffset: number; head: Node; headOffset: number; rows: readonly string[]} | null = null;
   private readingContinuation: {request: BranchRequest; token: object; direction: "before" | "after"; edge: LinkState; lease(): boolean} | null = null;
@@ -107,7 +107,7 @@ export class OutlineController {
     layoutReady: () => true,
     read: () => this.frame,
     element: id => [...this.mounts.values()].find(mount => mount.dom.dataset.noteBlockId === id)?.dom ?? null,
-    demand: id => {const token = {}; this.anchorDemands.set(token, id); this.demandAnchors(); return () => {if (this.anchorDemands.delete(token)) this.planViewport();};},
+    demand: id => this.demand(this.pending.root_id, id.split("/")),
     refreshRange: () => {
       this.publishLayout();
       const frame = this.frame;
@@ -735,9 +735,9 @@ export class OutlineController {
       if (!request || this.branchRead(parent).error !== null || request.navigation) continue;
       const ranges: OutlineRange[] = [];
       const admitted = this.admittedRequests.get(parent) ?? request;
-      for (const anchor of this.anchorDemands.values()) {
-        let scope = this.pending.root_id;
-        for (const link of anchor.split("/")) {
+      for (const anchor of this.anchorDemands) {
+        let scope = anchor.parent;
+        for (const link of anchor.path) {
           const id = this.id(scope, link);
           if (!this.rows.has(id)) {if (scope === parent) ranges.push({start_rank: null, cursor: null, anchor_link_id: link, limit: 32}); break;}
           scope = id;
@@ -783,16 +783,21 @@ export class OutlineController {
       this.historyLeases.get(ref)?.(); this.historyLeases.delete(ref); held.release(); this.documents.delete(ref);
     }
   }
+  private demand(parent: string, path: readonly string[]): () => void {
+    const anchor = {parent, path};
+    this.anchorDemands.add(anchor); this.demandAnchors();
+    return () => {if (this.anchorDemands.delete(anchor)) this.planViewport();};
+  }
   private demandAnchors(): void {
-    for (const anchor of this.anchorDemands.values()) {
-      const path = anchor.split("/");
-      let parent = this.pending.root_id;
+    for (const anchor of this.anchorDemands) {
+      const path = anchor.path;
+      let parent = anchor.parent;
       for (let index = 0; index < path.length; index++) {
         const link = path[index]!, id = this.id(parent, link), row = this.rows.get(id), request = this.requests.get(parent);
         if (!row && request) {
           const ranges = [...(request.ranges ?? [{start_rank: null, cursor: request.cursor, anchor_link_id: request.anchor, limit: request.limit}])];
           if (!ranges.some(range => range.anchor_link_id === link)) {this.request({...request, ranges: [...ranges, {start_rank: null, cursor: null, anchor_link_id: link, limit: 32}]}); this.notify();}
-          else if (this.admittedRequests.get(parent) === request && !this.windows.get(parent)?.rows.some(item => item.link?.link_id === link)) this.missingAnchors.add(anchor);
+          else if (anchor.parent === this.pending.root_id && this.admittedRequests.get(parent) === request && !this.windows.get(parent)?.rows.some(item => item.link?.link_id === link)) this.missingAnchors.add(path.join("/"));
           break;
         }
         if (!row) break;
@@ -993,9 +998,10 @@ export class OutlineController {
     const protectedRows = new Set([...this.pending.fields.values()].filter(row => row.pending || includePlacements && row.relocating && !this.detached(row.parent_id ?? row.row_id)).map(row => row.row_id));
     for (const id of this.reading?.rows.keys() ?? []) protectedRows.add(id);
     for (const id of this.nativeSelection?.rows ?? []) protectedRows.add(id);
-    for (const anchor of this.anchorDemands.values()) {
-      let parent = this.pending.root_id;
-      for (const link of anchor.split("/")) {
+    for (const anchor of this.anchorDemands) {
+      let parent = anchor.parent;
+      if (parent !== this.pending.root_id) protectedRows.add(parent);
+      for (const link of anchor.path) {
         const id = this.id(parent, link);
         if (!this.rows.has(id)) break;
         protectedRows.add(id); parent = id;
@@ -2749,14 +2755,14 @@ export class OutlineController {
     const body_state = source ? this.binding.bodyState(at.row_id) : null;
     if (!block && !at.seed && (!source || body_state === null)) {this.refuse("the outline changed; paste again"); return;}
     if (!this.admitNew(lines.length - (source ? 1 : 0))) return;
-    const lease = this.lease(), selection = this.selection;
+    const lease = this.lease();
     const bodies = lines.map(line => line.body), last = bodies.length - 1;
     const caret = docFromBody(bodies[last]!).firstChild!.content.size + 1, end = {anchor: caret, head: caret};
     const cut = range && body_state !== null ? splitDisplayed({...range, body_state}, bodies[0]) : null;
     const suffix = cut?.suffix.body_pm_json.content;
     if (suffix?.length) {
       const tail = bodies[last]!.body_pm_json;
-      bodies[last] = parseBody({...tail, content: [...tail.content ?? [], ...suffix]});
+      bodies[last] = parseBody({...tail, content: [...(tail.content ?? []), ...suffix]});
     }
     // Line zero uses the original note, when present. Later anchors name a birth by index.
     const birth = (index: number) => source ? index - 1 : index, anchor = (index: number): string | number => source && index === 0 ? at.ref! : birth(index);
@@ -2770,15 +2776,15 @@ export class OutlineController {
     });
     const admitted = await this.history.createMany({births, parents: [this.writing(at.parent_ref)],
       edit: source && cut ? {kind: "paste", document: source, update: cut.update} : undefined,
-      current: () => this.sameOccurrence(at) && (block || lease() && this.selectionRow === at.row_id && this.selection.anchor === selection.anchor && this.selection.head === selection.head) &&
+      current: () => this.sameOccurrence(at) &&
         (!source || this.binding.document(at.row_id) === source && this.binding.bodyState(at.row_id) === body_state), refused: reason => this.refuse(reason),
       change: {before, after: documents => block ? before : {kind: "text", row_id: rows[last]!, ref: documents[birth(last)]!.ref, range: end, resolve: null},
         placements_after: (documents, links) => born.map(index => {
-        const ref = documents[birth(index)]!.ref, parent = lines[index]!.parent, earlier = previous[index]!;
-        return {row_id: rows[index]!, ref, link: links[birth(index)]!, placement: {row_id: rows[index]!, ref, parent_id: parentRow(index),
-          parent_ref: parent === null ? at.parent_ref : source && parent === 0 ? at.ref! : documents[birth(parent)]!.ref,
-          after_id: earlier >= 0 ? rows[earlier]! : parent === null && block ? at.row_id : null, before_id: null}};
-      })}});
+          const ref = documents[birth(index)]!.ref, parent = lines[index]!.parent, earlier = previous[index]!;
+          return {row_id: rows[index]!, ref, link: links[birth(index)]!, placement: {row_id: rows[index]!, ref, parent_id: parentRow(index),
+            parent_ref: parent === null ? at.parent_ref : source && parent === 0 ? at.ref! : documents[birth(parent)]!.ref,
+            after_id: earlier >= 0 ? rows[earlier]! : parent === null && block ? at.row_id : null, before_id: null}};
+        })}});
     if (!admitted) return;
     if (at.seed) this.consumeSeed(admitted.committed);
     if (source) this.publishWriting([source], admitted.committed);
@@ -2789,7 +2795,19 @@ export class OutlineController {
       for (const index of born) this.transfer(rows[index]!, parentRow(index), links[birth(index)]!.link_id, this.history.typingOrigin());
       this.announce(births.length === 1 ? "added" : `added ${births.length} items`);
       this.changed();
-      if (!block && lease()) void this.focus(rows[last]!, end, lease);
+      if (!block && lease()) {
+        // The last paragraph, or one of its pasted parents, may lie outside the current windows.
+        const path: string[] = [];
+        let parent = at.parent_id!;
+        for (let index: number | null = last; index !== null; index = lines[index]!.parent) {
+          if (source && index === 0) {parent = at.row_id; break;}
+          path.unshift(links[birth(index)]!.link_id);
+        }
+        const release = this.demand(parent, path);
+        void this.focus(rows[last]!, end, lease).then(() => {
+          if (lease() && this.selectionRow === rows[last]) this.view?.dispatch(this.view.state.tr.scrollIntoView());
+        }).finally(release);
+      }
     }, () => {});
   }
   close(): void {
