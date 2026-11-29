@@ -148,7 +148,12 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const stripRef = useRef<HTMLDivElement>(null);
   const blankStripOffset = useRef(0);
   const importBody = useRef<HTMLElement>(null);
-  const composing = useRef(false);
+  const finishComposition = useRef<(() => void) | null>(null);
+  const attachField = useCallback((field: HTMLInputElement | null) => {
+    inputRef.current = field;
+    // Removing the field can also remove the IME's pending compositionend.
+    if (!field) finishComposition.current?.();
+  }, []);
   const taskPointerId = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   if (!controller.open && expanded) setExpanded(false);
@@ -342,10 +347,11 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
             const field = inputRef.current;
             const text = controller.query;
             if (!field || field.value !== text) return;
-            if (composing.current) {
+            if (finishComposition.current) {
               // Only this activation may settle and send the candidate the finger actually pressed.
               element.focus({ preventScroll: true });
-              const settled = !composing.current && field.value === text;
+              if (inputRef.current !== field) return;
+              const settled = !finishComposition.current && field.value === text;
               field.focus({ preventScroll: true });
               if (!settled) return;
             }
@@ -386,15 +392,18 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
       <span className={styles.star} aria-hidden="true" style={{ "--star-grace": `${STAR_GRACE_MS}ms`, "--star-onset": `${STAR_ONSET_MS}ms` } as CSSProperties}>
         <AsterismMark size="1.25rem" lit={[controller.sources.device === "Idle" || controller.sources.device === "Answered", controller.sources.names === "Idle" || controller.sources.names === "Answered", controller.sources.texts === "Idle" || controller.sources.texts === "Answered"]} />
       </span>
-      <input ref={inputRef} type="search" role="combobox" aria-label="find anything…" aria-autocomplete="list" aria-haspopup="grid" aria-controls={GRID_ID} aria-expanded="true"
+      <input ref={attachField} type="search" role="combobox" aria-label="find anything…" aria-autocomplete="list" aria-haspopup="grid" aria-controls={GRID_ID} aria-expanded="true"
         aria-describedby={`${ECHO_ID}${lookup ? ` ${NOTICE_ID}-guidance` : ""}`} value={controller.query} placeholder="find anything…" autoComplete="off" enterKeyHint="go"
         data-mobile-nexus-search data-nexus-control="Search"
         onChange={event => controller.setQuery(event.currentTarget.value)}
         onPaste={event => { const value = flattenedPaste(event); if (value !== null) controller.setQuery(value); }}
-        onCompositionStart={() => { composing.current = true; controller.setComposing(true); }}
-        onCompositionEnd={() => { composing.current = false; controller.setComposing(false); }}
+        onCompositionStart={() => {
+          finishComposition.current = () => { finishComposition.current = null; controller.setComposing(false); };
+          controller.setComposing(true);
+        }}
+        onCompositionEnd={() => finishComposition.current?.()}
         onKeyDown={event => {
-          if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229 || event.key === "Process") { event.stopPropagation(); return; }
+          if (finishComposition.current || event.nativeEvent.isComposing || event.keyCode === 229 || event.key === "Process") { event.stopPropagation(); return; }
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); controller.escape(); }
           else if (event.key === "Enter") {
             const activation = workspaceTargetActivationIntent(event, "activate");
