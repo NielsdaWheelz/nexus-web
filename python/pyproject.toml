@@ -56,7 +56,7 @@ packages = ["nexus"]
 override-dependencies = ["llm-tools==0.1.0"]
 
 [tool.uv.sources]
-universal-memory = { git = "https://github.com/NielsdaWheelz/universal-memory.git", rev = "d211ce5896f251a3915063af4b1b91619243a16b" }
+universal-memory = { git = "https://github.com/NielsdaWheelz/universal-memory.git", rev = "716f506f85ad61fc5b8bee5a3b2adff742b5f5c8" }
 provider-runtime = { git = "https://github.com/NielsdaWheelz/llm-calling.git", rev = "bc9b6ccdde57b15f37ef4969a96e37220eae4c29" }
 llm-agent-kernel = { git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git", rev = "b26c54d71ff807efd9e2844441234e5cc70c1650" }
 llm-tools = { git = "https://github.com/NielsdaWheelz/llm-tools.git", rev = "8989f3afdcc640f775bd0cc9e7a0b4c246f10e57" }
