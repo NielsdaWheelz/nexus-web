@@ -13,6 +13,7 @@ import { useFailedReadRepair } from "@/lib/api/serverState";
 import { publishChange } from "@/lib/api/changes";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import type { CursorSnapshot, Locator } from "@/lib/documentReader/model";
+import type { ProgressView } from "@/lib/documentReader/ports";
 import {
   expectArray, expectBoolean, expectCanonicalRfcUuid, expectExactRecord, expectIsoInstant, expectNonnegativeInteger,
   expectNullableString, expectOneOf, expectRecord, expectString,
@@ -29,21 +30,6 @@ export interface ExtraState {
   readonly kind: "Absent" | "Pending" | "Ready" | "Failed";
   readonly reason: string | null;
 }
-export type LocalProgress =
-  | { readonly kind: "Canonical"; readonly snapshot: CursorSnapshot }
-  | {
-      readonly kind: "Pending" | "ContentChanged" | "SourceUnavailable";
-      readonly baseline: CursorSnapshot;
-      readonly device: Locator;
-      readonly adopt_unresolved: boolean;
-    }
-  | {
-      readonly kind: "Conflict";
-      readonly canonical: CursorSnapshot;
-      readonly device: Locator;
-      readonly adopt_unresolved: boolean;
-    };
-
 export interface LocalItem {
   readonly media_id: string;
   readonly kind: MediaKind;
@@ -56,7 +42,7 @@ export interface LocalItem {
   readonly size_bytes: number;
   readonly saved_at: string | null;
   /** Non-null only for a Ready reading copy. */
-  readonly progress: LocalProgress | null;
+  readonly progress: ProgressView | null;
   /** The publication generation the device pinned when it saved a reading copy: positive for a
    * Ready copy, whose offsets address exactly it; 0 before publication and for episodes. */
   readonly generation: number;
@@ -153,7 +139,7 @@ function decodeExtra(raw: unknown, name: string): ExtraState {
 /** Cursor snapshots and locators are the server's reader types, carried through native.
  * justify-type-assertion: native stores them verbatim from the same-deploy server; the
  * reader port owns their semantics, so only their object shape is checked here. */
-function decodeProgress(raw: unknown, name: string): LocalProgress | null {
+function decodeProgress(raw: unknown, name: string): ProgressView | null {
   if (raw === null) return null;
   const kind = expectOneOf(expectRecord(raw, name).kind, ["Canonical", "Pending", "ContentChanged", "SourceUnavailable", "Conflict"] as const, `${name}.kind`);
   if (kind === "Canonical") {
@@ -163,11 +149,11 @@ function decodeProgress(raw: unknown, name: string): LocalProgress | null {
   if (kind === "Conflict") {
     const value = expectExactRecord(raw, ["kind", "canonical", "device", "adopt_unresolved"], name);
     return { kind, canonical: expectRecord(value.canonical, `${name}.canonical`) as CursorSnapshot,
-      device: expectRecord(value.device, `${name}.device`) as Locator, adopt_unresolved: expectBoolean(value.adopt_unresolved, `${name}.adopt_unresolved`) };
+      device: expectRecord(value.device, `${name}.device`) as Locator, adoptUnresolved: expectBoolean(value.adopt_unresolved, `${name}.adopt_unresolved`) };
   }
   const value = expectExactRecord(raw, ["kind", "baseline", "device", "adopt_unresolved"], name);
   return { kind, baseline: expectRecord(value.baseline, `${name}.baseline`) as CursorSnapshot,
-    device: expectRecord(value.device, `${name}.device`) as Locator, adopt_unresolved: expectBoolean(value.adopt_unresolved, `${name}.adopt_unresolved`) };
+    device: expectRecord(value.device, `${name}.device`) as Locator, adoptUnresolved: expectBoolean(value.adopt_unresolved, `${name}.adopt_unresolved`) };
 }
 
 function decodeItem(raw: unknown, index: number): LocalItem {

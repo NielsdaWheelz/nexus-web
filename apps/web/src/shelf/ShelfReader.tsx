@@ -84,7 +84,7 @@ function shelfProgress(mediaId: string): ReaderProgressPort {
     );
     if (!item?.progress)
       throw new Error("This downloaded copy is no longer on this device");
-    return item.progress.kind === "Canonical" ? item.progress : { ...item.progress, adoptUnresolved: item.progress.adopt_unresolved };
+    return item.progress;
   };
   return {
     load: async () => {
