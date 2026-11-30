@@ -90,6 +90,11 @@ ranking, 182/280 ms on compact hydration and 569/539 ms on full capture. the
 compact preview launched one native process, the full capture four. final timed
 host load was 26–30 on 18 logical cores. these are local synthetic observations.
 
+on an analyzed synthetic catalog with 211 chunks and 36 stored vectors, using the
+existing workspace membership reduced the final rank statement from 101 to 84 ms
+and the sum of rank database calls from 162 to 131 ms (medians of nine trials).
+these times exclude the provider, passage proof and browser.
+
 resolve when title-first and passage-first queries reach an actionable target within
 400 ms on a representative signed-in fixture. preserve the original ordered rank,
 visibility, scope, existing-link identity and complete rich capture. single-user
