@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, type ReactNode, type PointerEvent } from "reac
 import { createPortal } from "react-dom";
 import type { NexusRow } from "@/lib/nexus/model";
 import { rowFacts, rowName } from "@/lib/nexus/rows";
-import { suppressDragReleaseClick, TOUCH_DRAG_CLAIMED } from "@/lib/ui/dragGesture";
+import { suppressPointerReleaseClick, TOUCH_DRAG_CLAIMED } from "@/lib/ui/dragGesture";
 import { useOverlayContainer } from "@/lib/ui/overlay";
 import { NexusRowBody } from "./NexusRow";
 import type { NexusController } from "./useNexusController";
@@ -97,7 +97,7 @@ export function NexusPaneDrag({ controller, scrollport, children }: {
 
 function suppressHeldRelease(port: HTMLElement | null) {
   const held = port?.querySelector<HTMLElement>("[data-drag-pointer]");
-  if (held?.dataset.dragPointer) suppressDragReleaseClick(Number(held.dataset.dragPointer));
+  if (held?.dataset.dragPointer) suppressPointerReleaseClick(Number(held.dataset.dragPointer));
 }
 
 function PaneSensorRetirement({ epoch, scrollport, retired }: { epoch: number; scrollport(): HTMLElement | null; retired: { current: boolean } }) {
