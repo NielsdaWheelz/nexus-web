@@ -90,6 +90,13 @@ the body is the absolute state and the prune is idempotent. the device is `X-Nex
 `callFastAPI` stamp from the server-owned httpOnly `nx_device` cookie, so a
 client cannot name one; without it the api answers 400.
 
+a durable edit restarts the 200ms save debounce. a visibility flush skips the
+wait. hosted workspace writes commit to indexeddb before they enter the serial
+server mirror. the mirror can wait or fail while newer edits commit locally.
+renewed admission flushes the current state. an acknowledged local state only
+retries the mirror. the installed app mirrors its selected state independently while
+its device binding commits and reconciles its own revision.
+
 [`BrowserWorkspace.tsx`](../../apps/web/src/lib/authored/BrowserWorkspace.tsx)
 opens a confirmed local account binding without requiring a credential read.
 first provisioning reads the verified account, reader profile and workspace
