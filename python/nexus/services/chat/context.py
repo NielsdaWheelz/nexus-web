@@ -16,7 +16,6 @@ from nexus.services.chat.retrievals import RetrievalCitation
 from nexus.services.generation.contract import GenerationIntent, TextOutput
 from nexus.services.generation.policy import policy
 from nexus.services.resource_graph.refs import require_ref
-from nexus.services.resource_graph.resolve import PromptBodyTooLarge
 
 SYSTEM_PROMPT = (
     "You are the user's librarian: help them understand their reading and pursue their chosen interests. "
@@ -158,7 +157,7 @@ def assemble(
         - sum(len(block.encode()) + 2 for block in blocks)
     )
     attached: list[RetrievalCitation] = []
-    optional: list[tuple[int, QuestionAttachment, references.CurrentReference]] = []
+    optional: list[tuple[int, QuestionAttachment, references.ReferenceContent]] = []
     for raw in user.attachments:
         attachment = QuestionAttachment.model_validate(raw)
         reference = attachment.reference
@@ -170,13 +169,11 @@ def assemble(
                 byte_limit=max(0, bytes_left),
                 horizon_seq=user.seq,
             )
-        except PromptBodyTooLarge as error:
+        except references.PromptBodyTooLarge as error:
             raise ContextTooLarge("an attachment exceeds the input budget") from error
         uri = escape(reference.resource_ref, {'"': "&quot;"})
-        if not current.source_available:
-            block = f'<resource uri="{uri}">source unavailable</resource>'
-        elif not current.content_available:
-            block = f'<resource uri="{uri}">selected passage unavailable</resource>'
+        if isinstance(current, str):
+            block = f'<resource uri="{uri}">{current}</resource>'
         else:
             ref = require_ref(reference.resource_ref)
             attached.append(

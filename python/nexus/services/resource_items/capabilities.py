@@ -1,7 +1,7 @@
 """What each kind of resource can take part in: one row per scheme.
 
 `resource_graph.refs` owns identity grammar. This table owns link, share, read,
-search, citation, prompt, embed, attach, chat, adjacency, expansion and inspector
+search, citation, embed, chat, expansion and inspector
 policy. Rows list only what differs from the defaults. Change a row, run
 `make generate-resource-capabilities`, and python and the web agree.
 """
@@ -39,7 +39,6 @@ _CONNECTIONS = InspectorPolicy("ResourceConnections", ("LinkedItems",))
 class Capability:
     sharing: ShareMode = "None"
     link_mode: LinkMode = "direct"
-    attachable: bool = True
     embeddable: bool = True
     chat_subject: bool = True
     readable: Literal["none", "scope", "body", "media"] = "body"
@@ -47,14 +46,12 @@ class Capability:
     citable_result_type: str | None = None
     app_search_scope: bool = False
     citation_output_source: bool = False
-    prompt_render: Literal["none", "label", "inline_body", "quote"] = "inline_body"
     expansion: Literal[
         "none",
         "media_owned_reader_children",
         "page_note_blocks",
         "note_block_owned_evidence",
     ] = "none"
-    adjacency_source: bool = True
 
 
 CAPABILITIES: dict[ResourceScheme, Capability] = {
@@ -65,7 +62,6 @@ CAPABILITIES: dict[ResourceScheme, Capability] = {
         citable_result_type="media",
         citation_output_source=True,
         app_search_scope=True,
-        prompt_render="label",
         expansion="media_owned_reader_children",
     ),
     "library": Capability(
@@ -73,7 +69,6 @@ CAPABILITIES: dict[ResourceScheme, Capability] = {
         readable="scope",
         inspector=_CONNECTIONS,
         app_search_scope=True,
-        prompt_render="label",
     ),
     "evidence_span": Capability(
         link_mode="materialize_passage", embeddable=False, citable_result_type="evidence_span"
@@ -84,21 +79,18 @@ CAPABILITIES: dict[ResourceScheme, Capability] = {
     "highlight": Capability(
         sharing="HighlightGrants",
         citable_result_type="highlight",
-        prompt_render="quote",
     ),
     "page": Capability(
         sharing="CopyOnly",
         inspector=_CONNECTIONS,
         citable_result_type="page",
         expansion="page_note_blocks",
-        adjacency_source=True,
     ),
     "note_block": Capability(
         sharing="CopyOnly",
         inspector=_CONNECTIONS,
         citable_result_type="note_block",
         expansion="note_block_owned_evidence",
-        adjacency_source=True,
     ),
     "fragment": Capability(
         link_mode="materialize_passage",
@@ -109,40 +101,35 @@ CAPABILITIES: dict[ResourceScheme, Capability] = {
     "message": Capability(citable_result_type="message", citation_output_source=True),
     "oracle_reading": Capability(sharing="CopyOnly", citation_output_source=True),
     "oracle_passage_anchor": Capability(
-        link_mode="materialize_passage", attachable=False, embeddable=False, chat_subject=False
+        link_mode="materialize_passage", embeddable=False, chat_subject=False
     ),
     "external_snapshot": Capability(
         link_mode="none",
-        attachable=False,
         embeddable=False,
         chat_subject=False,
         readable="none",
-        prompt_render="none",
     ),
     "contributor": Capability(
         sharing="CopyOnly",
         readable="none",
         inspector=_CONNECTIONS,
-        prompt_render="label",
     ),
     "podcast": Capability(
         sharing="CopyOnly",
         readable="none",
         inspector=_CONNECTIONS,
-        prompt_render="label",
     ),
     "feed": Capability(
         sharing="CopyOnly",
         readable="none",
         inspector=_CONNECTIONS,
-        prompt_render="label",
     ),
     "reader_apparatus_item": Capability(
         link_mode="materialize_passage",
         embeddable=False,
         citable_result_type="reader_apparatus_item",
     ),
-    "passage_anchor": Capability(prompt_render="quote"),
+    "passage_anchor": Capability(),
 }
 
 

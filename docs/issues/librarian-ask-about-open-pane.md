@@ -25,8 +25,8 @@ resource as its stated subject: visible in the librarian's composer before or
 as it sends, and removable. it is the librarian's change, not the palette's;
 the palette only passes the pane's resource ref with the words.
 
-related, already on record: `attachable-capability-has-no-reader.md`,
-`passage-attachment-prompt-has-no-source.md`, `mobile-ask-librarian-new-pane.md`.
+related issues include `passage-attachment-prompt-has-no-source.md` and
+`mobile-ask-librarian-new-pane.md`.
 
 ## resolved when
 
