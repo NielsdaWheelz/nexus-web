@@ -11,7 +11,6 @@ import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import { WIRE_HEADER } from "@/lib/api/client";
 import type { Schema } from "@/lib/api/wire";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
-import { assertNever } from "@/lib/assertNever";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { effectiveEpisode, episodeProgress, useListening } from "@/lib/consumption/listening";
 import DocumentReaderView, { useDocumentReader, useReaderState } from "@/lib/documentReader/DocumentReader";
