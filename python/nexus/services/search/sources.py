@@ -76,8 +76,7 @@ _WORKSPACE_CTES = (
 
 
 def _ctes(
-    r: Retrieval | None = None,
-    reading_media_id: UUID | None = None,
+    r: Retrieval,
     *,
     scope_sql: ScopeSQL | None = None,
     reading_media_ids: Sequence[UUID] | None = None,
@@ -88,15 +87,6 @@ def _ctes(
             "WHERE media_id=ANY(CAST(:eligible_reading_ids AS uuid[])))" + _NO_EXACT_PASSAGES,
             {"eligible_reading_ids": list(reading_media_ids)},
         )
-    if reading_media_id is not None:
-        return (
-            _BASE_CTES
-            + f", admitted_media AS (SELECT CAST(:reading_media_id AS uuid) AS media_id WHERE :reading_media_id IN ({requested_media_ids_cte_sql()}))"
-            + _NO_EXACT_PASSAGES,
-            {"reading_media_id": reading_media_id},
-        )
-    if r is None:
-        return _WORKSPACE_CTES, {}
     metadata = _filters("media", r)
     assert metadata is not None
     # Point-read authority contains the workspace closure, including its pieces.
@@ -929,7 +919,6 @@ def _discovery_predicates(
     }
     if family in SEMANTIC:
         params |= _semantic_params(family, ())
-    _, scope_params = _ctes(r)
     where = cell[0] + filters + _message_horizon(family, r)
     if r.exclude_viewer_authored:
         scheme = "highlight" if family == "highlight_annotation" else family
@@ -941,7 +930,7 @@ def _discovery_predicates(
         elif family == "passage_anchor":
             where += """ AND NOT EXISTS(SELECT 1 FROM authored_passages authored
                 WHERE authored.account_id=:viewer_id AND authored.anchor_id=pa.id::text)"""
-    return where, params | scope_params
+    return where, params
 
 
 def _semantic_owner(family: str, where: str) -> str:
