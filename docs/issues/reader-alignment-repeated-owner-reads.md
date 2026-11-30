@@ -1,25 +1,21 @@
 # reader alignment repeats source-owner reads
 
-status: open. origin: resource-reference implementation, 2026-10-16. area: reader map.
+status: open. area: reader map.
 
-resource bodies are batched, but `python/nexus/services/reader_evidence.py` resolves each
-generic far ref and each ordinal citation occurrence through `python/nexus/services/resource_items/evidence.py:resolve_source_target`
-(the location proof is `resource_items/locations.py`). that correctly shares the
-frozen-target contract but repeats attribution, publication identity and source-text
-reads for occurrences sharing an owner. since the resource references re-slice a
-publication that moves during the read marks that occurrence unavailable instead of
-failing the whole map with 409.
+the generic map branch batches compact item admission for canonical refs in the
+requested reading. it still captures and proves placement for each ref. the
+historical branch still admits and resolves each frozen ordinal citation by
+exact edge and side. publication conflicts make that occurrence unavailable.
+the browser issues no per-row fetch.
 
-a historical local database read with 25 connections to the proof epub issued 195 sql
-statements and took 169 ms. the probe counted sqlalchemy statements around
-`list_reader_connections`; it did not measure network latency or claim a capacity
-limit. browser rows make no individual fetches. this is an amplification cost as
-one source accumulates connections, not an observed incorrect target or timeout.
+on a disposable macbook postgres fixture, the ordinary web map with twelve
+generic spans on one owner went from 503 to 338 sql statements. a twelve-row
+frozen-citation case used 247 on both versions. the map outputs matched. the
+remaining costs include repeated owner identity, attribution and bounded word
+reads, and graph hydration projecting historical target bodies that incoming
+map rows do not display.
 
-batch source-target resolution within one reader projection, reusing the existing
-resolver's validation and frozen occurrence identities. do not create a second
-coordinate resolver or cache coordinates across publications.
-
-resolved when the same media's current and historical rows retain correct full
-extents, unavailable states and publication checks while repeated owner reads no
-longer grow with every occurrence. measure statement count on the same fixture.
+resolved when repeated owner reads stop growing per occurrence while current
+and historical rows retain their full extents, unavailable states, publication
+checks and order. reuse the existing resolver and keep historical occurrence
+identity. compare statement counts on the same fixture.
