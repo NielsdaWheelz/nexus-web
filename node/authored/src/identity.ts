@@ -27,8 +27,9 @@ export function dailyId(account_id:string,local_date:string):string {
 }
 export function linkId(account_id:string,a:string,b:string):string { return v5(`link:${linkKey(a,b)}`,account_id); }
 export function normalizeQuote(text:string):string { return text.normalize("NFC").replace(/[\p{White_Space}\u001c-\u001f]+/gu," ").replace(/^ +| +$/gu, ""); }
+/** Hash the writer’s already-normalized tuple verbatim, including on a later replica. */
 export async function passageKey(exact:string,prefix:string,suffix:string):Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify({exact:normalizeQuote(exact),prefix:normalizeQuote(prefix),suffix:normalizeQuote(suffix)}));
+  const bytes = new TextEncoder().encode(JSON.stringify({exact,prefix,suffix}));
   const digest=await crypto.subtle.digest("SHA-256",bytes);
   return [...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,"0")).join("");
 }

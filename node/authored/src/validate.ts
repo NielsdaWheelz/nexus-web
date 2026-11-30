@@ -140,7 +140,7 @@ function selection(value: SelectionCapture, source_ref: string): void {
   literal(value.prefix); literal(value.suffix);
   if (value.passage_ref !== null && (!isResourceRef(value.passage_ref) || !value.passage_ref.startsWith("passage_anchor:"))) throw new TypeError("Invalid selection passage");
 }
-export function validateChange(change: Change): void {
+export function validateChange(change: Change, origin: "fresh" | "accepted_feed"): void {
   if (counter(change.command_seq) < 1n || counter(change.lamport) < 1n) throw new TypeError("Command counters must be positive");
   for (const resource of change.resources) {
     if (!isResourceRef(resource.ref)) throw new TypeError("Invalid resource ref");
@@ -167,11 +167,11 @@ export function validateChange(change: Change): void {
   for (const passage of change.passages) {
     uuid(passage.anchor_id);
     if (!isResourceRef(passage.source_ref)) throw new TypeError("Invalid passage source");
-    for (const text of [passage.normalized_exact, passage.prefix, passage.suffix]) if (typeof text !== "string" || normalizeQuote(text) !== text) throw new TypeError("Passage binding must be normalized");
+    for (const text of [passage.normalized_exact, passage.prefix, passage.suffix]) if (typeof text !== "string" || (origin === "fresh" && normalizeQuote(text) !== text)) throw new TypeError("Passage binding must be normalized");
     validateExcerpt(passage.capture.value.excerpt);
     register(passage.capture); publication(passage.capture.value.publication);
     if (typeof passage.capture.value.quote_exact !== "string") throw new TypeError("Expected literal passage quote");
-    if (normalizeQuote(passage.capture.value.quote_exact) !== passage.normalized_exact) throw new TypeError("Passage quote disagrees with semantic binding");
+    if (origin === "fresh" && normalizeQuote(passage.capture.value.quote_exact) !== passage.normalized_exact) throw new TypeError("Passage quote disagrees with semantic binding");
     if (passage.capture.value.publication?.kind === "x_capture" && passage.capture.value.locator?.type !== "x_capture_offsets") throw new TypeError("Capture publication requires a capture locator");
     // A media passage keys its reading slice; placement must prove that slice's relation to the locator's physical source.
     if (passage.capture.value.locator !== null) {
