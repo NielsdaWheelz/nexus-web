@@ -133,7 +133,6 @@ def registry() -> dict[str, JobDefinition]:
         "authored_text_reindex_job": JobDefinition(
             "background",
             "nexus.services.authored_text_indexing:run_authored_text_reindex_job",
-            lock_owner="nexus.jobs.dead_letters:lock_owner",
             on_dead="nexus.jobs.dead_letters:authored_text_index",
         ),
         "media_unit_build": JobDefinition(
