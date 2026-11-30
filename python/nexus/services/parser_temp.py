@@ -2,20 +2,18 @@
 
 from __future__ import annotations
 
-import errno
+import fcntl
 import hashlib
+import os
 import re
 import shutil
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import text
-
 from nexus.config import get_settings
-from nexus.db.session import get_session_factory
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.jobs.queue import JobExecutionContext, JobResult
 from nexus.storage.client import StorageClient
@@ -44,29 +42,33 @@ def require_source_sha256(value: str) -> str:
 
 
 @contextmanager
-def parser_attempt_directory(attempt_id: UUID) -> Iterator[Path]:
-    """Yield one private run beneath an attempt owner without racing a peer run."""
-    attempt_root = get_settings().parser_temp_root / str(attempt_id)
-    attempt_root.mkdir(parents=True, mode=0o700, exist_ok=True)
-    if attempt_root.is_symlink() or not attempt_root.is_dir():
-        raise RuntimeError("parser attempt root is not a real directory")
-    attempt_root.chmod(0o700)
-    attempt_directory = attempt_root / str(uuid4())
-    attempt_directory.mkdir(mode=0o700)
+def _locked_directory(path: Path, lock: int) -> Iterator[None]:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        yield attempt_directory
+        fcntl.flock(fd, lock)
+        yield
     finally:
-        try:
-            shutil.rmtree(attempt_directory)
-        except FileNotFoundError:
-            pass
-        try:
-            attempt_root.rmdir()
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            if exc.errno != errno.ENOTEMPTY:
+        os.close(fd)
+
+
+@contextmanager
+def parser_attempt_directory(execution_id: UUID | None = None) -> Iterator[Path]:
+    """One queue execution or maintenance invocation owns one private directory."""
+    root = get_settings().parser_temp_root
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = root / str(execution_id or uuid4())
+    with ExitStack() as owner:
+        with _locked_directory(root, fcntl.LOCK_EX):
+            directory.mkdir(mode=0o700)
+            try:
+                owner.enter_context(_locked_directory(directory, fcntl.LOCK_EX))
+            except BaseException:
+                directory.rmdir()
                 raise
+        try:
+            yield directory
+        finally:
+            shutil.rmtree(directory)
 
 
 def stream_storage_object_to_file(
@@ -112,29 +114,28 @@ def stream_storage_object_to_file(
 
 
 def prune_job(*, payload: Mapping[str, Any], context: JobExecutionContext | None) -> JobResult:
-    """Worker startup, in a bounded child: remove the UUID operation roots (an ingest
-    attempt's, a reindex job's) whose job is finished or gone."""
+    """Collect abandoned scratch after a worker or maintenance process dies."""
     root = Path(payload["root"])
+    try:
+        with _locked_directory(root, fcntl.LOCK_SH):
+            candidates = list(root.iterdir())
+    except FileNotFoundError:
+        return {"removed_directories": 0}
+
     removed = 0
-    with get_session_factory()() as db:
-        for path in root.iterdir() if root.exists() else ():
-            try:
-                operation_id = UUID(path.name)
-            except ValueError:
-                continue
-            live = db.execute(
-                text("""SELECT EXISTS (
-                    SELECT 1 FROM media_source_attempts a JOIN background_jobs j ON j.id = a.job_id
-                    WHERE a.id = :id AND j.status IN ('pending', 'failed', 'running', 'held')
-                    UNION ALL
-                    SELECT 1 FROM background_jobs
-                    WHERE id = :id AND kind IN ('media_content_reindex_job', 'authored_text_reindex_job', 'x_capture_content_reindex')
-                      AND status IN ('pending', 'failed', 'running', 'held'))"""),
-                {"id": operation_id},
-            ).scalar_one()
-            if path.is_dir() and not live:
+    for path in candidates:
+        try:
+            UUID(path.name)
+        except ValueError:
+            continue
+        if path.is_symlink() or not path.is_dir():
+            continue
+        try:
+            with _locked_directory(path, fcntl.LOCK_EX | fcntl.LOCK_NB):
                 shutil.rmtree(path)
                 removed += 1
+        except (BlockingIOError, FileNotFoundError):
+            continue
     return {"removed_directories": removed}
 
 

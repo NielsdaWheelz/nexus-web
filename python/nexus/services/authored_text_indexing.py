@@ -187,7 +187,7 @@ def run_authored_text_reindex_job(
         return published
 
     return publish_prepared_index(
-        job_id=context.job_id,
+        execution_id=context.execution_id,
         owner=owner,
         phase="note",
         result=result,

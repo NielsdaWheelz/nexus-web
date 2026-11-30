@@ -9,7 +9,7 @@ checkpoints, permanent refusals and repair authorization. generation owns model
 replay permission; the queue owns scheduling. no transaction spans provider io.
 
 `registry()` is the complete kind table: lane, handler, capacity, periodic
-schedule, retention, parser temporary root and import-light settlement hooks.
+schedule, retention and import-light settlement hooks.
 metadata uses the existing background lane; chat, part discovery and oracle use
 interactive execution. the registry is authoritative rather than a second list
 in this document.
@@ -130,6 +130,11 @@ charged resource failures; missing, malformed or oversized child results and
 unexpected executable exits hold as defects. a typed external signal may recover
 as interruption. graceful worker shutdown reschedules with a failure cooldown;
 claims are never refunded.
+
+parser and index scratch lives in one private directory per queue execution. standalone
+epub maintenance uses a fresh invocation id. entry locks the directory before startup
+can list it. startup skips locked directories. context exit and the supervisor after
+child termination remove only that execution’s files.
 
 heartbeats renew job/heavy leases every five seconds. recognized temporary
 heartbeat outages leave the claim to its lease. a heartbeat defect stops the
