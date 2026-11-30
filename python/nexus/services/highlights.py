@@ -16,7 +16,7 @@ from typing import cast
 from uuid import UUID
 
 from sqlalchemy import select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from nexus.auth.permissions import (
     can_read_media,
@@ -33,7 +33,6 @@ from nexus.schemas.highlights import (
     PdfAnchorOut,
     PdfQuadOut,
     TypedHighlightOut,
-    XCaptureAnchorOut,
 )
 from nexus.services.media_text_scope import (
     highlight_in_reading_scope_sql,
@@ -77,12 +76,6 @@ def annotation_locator(highlight_id: UUID, body_text: str) -> dict[str, object] 
         "text_quote_selector": {"exact": body_text, "prefix": None, "suffix": None},
         "body_sha256": hashlib.sha256(body_text.encode("utf-8")).hexdigest(),
     }
-
-
-def _parent_media_id(highlight: Highlight) -> UUID:
-    if highlight.anchor_media_id is None:
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Not found")
-    return highlight.anchor_media_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,42 +172,6 @@ def recent_highlight_anchor_facts(
     )
 
 
-def _anchor_out(
-    db: Session, highlight: Highlight
-) -> FragmentAnchorOut | XCaptureAnchorOut | PdfAnchorOut:
-    pdf_anchor = highlight.pdf_anchor
-    if highlight.anchor_kind == "pdf_page_geometry" and pdf_anchor is not None:
-        return PdfAnchorOut(
-            media_id=pdf_anchor.media_id,
-            page_number=pdf_anchor.page_number,
-            quads=[
-                PdfQuadOut.model_validate(quad, from_attributes=True)
-                for quad in sorted(highlight.pdf_quads, key=lambda quad: quad.quad_idx)
-            ],
-        )
-    fragment_anchor = highlight.fragment_anchor
-    if highlight.anchor_kind == "fragment_offsets" and fragment_anchor is not None:
-        if highlight.anchor_media_id is None:
-            capture_id = db.scalar(
-                select(Fragment.x_post_capture_id).where(Fragment.id == fragment_anchor.fragment_id)
-            )
-            if capture_id is None:
-                raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Not found")
-            return XCaptureAnchorOut(
-                capture_id=capture_id,
-                fragment_id=fragment_anchor.fragment_id,
-                start_offset=fragment_anchor.start_offset,
-                end_offset=fragment_anchor.end_offset,
-            )
-        return FragmentAnchorOut(
-            media_id=_parent_media_id(highlight),
-            fragment_id=fragment_anchor.fragment_id,
-            start_offset=fragment_anchor.start_offset,
-            end_offset=fragment_anchor.end_offset,
-        )
-    raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Not found")
-
-
 def annotations_changed(
     db: Session, highlight_ids: Iterable[UUID], *, viewer_id: UUID | None = None
 ) -> None:
@@ -281,7 +238,7 @@ def annotations_changed(
 def _highlight_out(
     highlight: Highlight,
     viewer_id: UUID,
-    anchor: FragmentAnchorOut | XCaptureAnchorOut | PdfAnchorOut,
+    anchor: FragmentAnchorOut | PdfAnchorOut,
 ) -> TypedHighlightOut:
     annotation = None
     if highlight.user_id == viewer_id and highlight.annotation_body_pm_json is not None:
@@ -309,7 +266,7 @@ def _highlight_out(
 def _project_anchored(
     db: Session,
     viewer_id: UUID,
-    anchored: list[tuple[Highlight, FragmentAnchorOut | XCaptureAnchorOut | PdfAnchorOut]],
+    anchored: list[tuple[Highlight, FragmentAnchorOut | PdfAnchorOut]],
     reading_media_id: UUID | None = None,
 ) -> list[TypedHighlightOut]:
     projected = [_highlight_out(highlight, viewer_id, anchor) for highlight, anchor in anchored]
@@ -333,12 +290,6 @@ def _project_anchored(
     return projected
 
 
-def project_highlights_with_links(
-    db: Session, viewer_id: UUID, highlights: list[Highlight]
-) -> list[TypedHighlightOut]:
-    return _project_anchored(db, viewer_id, [(item, _anchor_out(db, item)) for item in highlights])
-
-
 def list_highlights_for_media(
     db: Session, viewer_id: UUID, media_id: UUID, mine_only: bool = True
 ) -> list[TypedHighlightOut]:
@@ -357,8 +308,9 @@ def list_highlights_for_media(
     )
 
     if media.kind == "pdf":
-        pdf_rows = db.scalars(
-            select(Highlight)
+        pdf_rows = db.execute(
+            select(Highlight, HighlightPdfAnchor)
+            .options(selectinload(Highlight.pdf_quads))
             .join(HighlightPdfAnchor, Highlight.id == HighlightPdfAnchor.highlight_id)
             .where(
                 HighlightPdfAnchor.media_id == media_id,
@@ -373,7 +325,24 @@ def list_highlights_for_media(
                 Highlight.id,
             )
         ).all()
-        return project_highlights_with_links(db, viewer_id, list(pdf_rows))
+        return _project_anchored(
+            db,
+            viewer_id,
+            [
+                (
+                    item,
+                    PdfAnchorOut(
+                        media_id=anchor.media_id,
+                        page_number=anchor.page_number,
+                        quads=[
+                            PdfQuadOut.model_validate(quad, from_attributes=True)
+                            for quad in item.pdf_quads
+                        ],
+                    ),
+                )
+                for item, anchor in pdf_rows
+            ],
+        )
 
     source_media_id = media_id
     scope = None
@@ -381,7 +350,7 @@ def list_highlights_for_media(
         scope = read_media_text_scope(db, media_id)
         source_media_id = scope.source_media_id
     rows = db.execute(
-        select(Highlight, Fragment.id)
+        select(Highlight, HighlightFragmentAnchor, Fragment.id)
         .join(HighlightFragmentAnchor, Highlight.id == HighlightFragmentAnchor.highlight_id)
         .outerjoin(Fragment, Fragment.id == HighlightFragmentAnchor.fragment_id)
         .where(
@@ -402,10 +371,22 @@ def list_highlights_for_media(
     unresolved = FragmentAnchorOut(
         media_id=media_id, fragment_id=None, start_offset=None, end_offset=None
     )
-    projected = _project_anchored(
+    return _project_anchored(
         db,
         viewer_id,
-        [(item, unresolved if live is None else _anchor_out(db, item)) for item, live in rows],
+        [
+            (
+                item,
+                unresolved
+                if live is None
+                else FragmentAnchorOut(
+                    media_id=source_media_id,
+                    fragment_id=anchor.fragment_id,
+                    start_offset=anchor.start_offset,
+                    end_offset=anchor.end_offset,
+                ),
+            )
+            for item, anchor, live in rows
+        ],
         media_id,
     )
-    return projected
