@@ -1,6 +1,7 @@
 // Browser discovery criteria, shared by full search and the launcher.
 
 import type { ApiJson } from "@/lib/api/wire";
+import type { ContributorHandle } from "@/lib/contributors/credits";
 import { SEARCH_KINDS, disabledKinds, type MediaFormat, type SearchKind } from "./kinds";
 import type { ParsedSearchInput } from "./parseSearchInput";
 
@@ -10,7 +11,7 @@ export interface SearchQuery {
   /** null includes every kind; otherwise a nonempty selection. */
   requestedKinds: ReadonlySet<SearchKind> | null;
   formats: MediaFormat[];
-  authors: string[];
+  authors: readonly ContributorHandle[];
   roles: string[];
   /** "all", or a media or library ref. */
   scope: string;
