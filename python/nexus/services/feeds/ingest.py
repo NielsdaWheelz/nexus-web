@@ -12,6 +12,7 @@ import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from functools import cache
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
@@ -150,6 +151,16 @@ def ingest_entries(
     from nexus.services import feed_articles
     from nexus.services.podcasts import ingest as audio
 
+    @cache
+    def show_authors() -> list[str]:
+        names = db.scalars(
+            text("""SELECT credited_name FROM contributor_credits
+                WHERE podcast_id=:feed AND role='author' AND credited_name<>''
+                ORDER BY ordinal"""),
+            {"feed": feed_id},
+        )
+        return list(names)
+
     article_urls = sorted(
         {
             normalize_url_for_display(entry.entry_url)
@@ -194,9 +205,9 @@ def ingest_entries(
                 entry_id = entry_id or media_id
                 fingerprint, audio_changed = audio.observe(
                     db,
-                    feed_id=feed_id,
                     media_id=media_id,
                     facts=facts,
+                    authors=facts.authors or show_authors(),
                     provider_id=min(
                         stored | set(item), key=lambda a: (_PRIORITY[a.scheme], a.value)
                     ).value,
