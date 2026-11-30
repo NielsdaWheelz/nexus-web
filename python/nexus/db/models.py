@@ -5,13 +5,13 @@ its table except generated ones. The annotation is the python type; an explicit 
 appears only where the annotation cannot imply it (bigint, jsonb, arrays, the enum, closed
 text sets). Beyond that a class states its primary key and marks with
 `server_default=FetchedValue()` each column the database fills when an insert omits it (the
-ORM leaves it out of the INSERT and reads it back). No foreign key, constraint, index, delete
-rule, precision or nullability is restated.
+ORM leaves it out of the INSERT and reads it back). The mapping serves queries and
+flushes against the schema declared in DDL.
 
 Runtime facts: nullable JSONB columns persist python None as SQL NULL (`none_as_null`), never
-the JSON 'null' scalar; numeric columns read as Decimal. No class has a relationship except
-Highlight's three anchors (and the pdf anchor's way back), so a flush inserts unrelated
-classes in class-name order: flush a parent before adding its child.
+the JSON 'null' scalar; numeric columns read as Decimal. The only relationship is
+Highlight.pdf_quads, ordered by quad_idx. Flush a parent before adding its child when
+their classes are unrelated.
 """
 
 from datetime import date, datetime
@@ -762,9 +762,7 @@ class Highlight(Base):
     authored_visible: Mapped[bool] = mapped_column(server_default=FetchedValue())
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
     updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    fragment_anchor: Mapped["HighlightFragmentAnchor | None"] = relationship()
-    pdf_anchor: Mapped["HighlightPdfAnchor | None"] = relationship(back_populates="highlight")
-    pdf_quads: Mapped[list["HighlightPdfQuad"]] = relationship()
+    pdf_quads: Mapped[list["HighlightPdfQuad"]] = relationship(order_by="HighlightPdfQuad.quad_idx")
 
 
 class HighlightFragmentAnchor(Base):
@@ -788,7 +786,6 @@ class HighlightPdfAnchor(Base):
     sort_left: Mapped[Decimal]
     rect_count: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    highlight: Mapped["Highlight"] = relationship(back_populates="pdf_anchor")
 
 
 class HighlightPdfQuad(Base):

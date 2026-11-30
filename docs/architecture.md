@@ -331,12 +331,11 @@ Revisions `0001`-`0306` are squashed into one baseline, `0306_baseline.py`,
 which replays the dumped schema and seed rows beside it; the chain continues
 from there. `python/nexus/db/models.py` maps only the tables the code
 queries through the ORM: each class states its columns, their python types, its
-primary key and which columns the database fills, and no other DDL (no foreign
-key, constraint, index, delete rule or nullability). The only relationships
-are `Highlight`'s three anchor kinds and the pdf anchor's way back, so a flush
-inserts unrelated classes in class-name order and code flushes a parent before
-adding its child. The other live tables are reached only from raw SQL, among
-them **`background_jobs`**, defined in `python/nexus/jobs/`.
+primary key and which columns the database fills. The only relationship,
+`Highlight.pdf_quads`, loads geometry in `quad_idx` order. Code flushes a
+parent before adding its child when their classes are unrelated. The other live
+tables are reached only from raw SQL, among them **`background_jobs`**, defined
+in `python/nexus/jobs/`.
 
 Conventions throughout: UUID `id` PKs (`gen_random_uuid()`), `timestamptz` with
 `now()` defaults, heavy `CHECK`/`UNIQUE`/partial indexes encoding business rules,
