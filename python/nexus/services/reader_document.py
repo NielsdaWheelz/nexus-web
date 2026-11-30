@@ -1182,7 +1182,7 @@ def _capture_units[UnitT: ReaderUnitOut | ReaderSourceUnit](
                c.payload->>'attribution_text' AS attribution_text,
                c.payload->>'parent_source_url' AS parent_source_url,
                c.payload->>'parent_title' AS parent_title,
-               p.logical_post_id,p.edit_history_ids,f.id AS fragment_id,
+               p.edit_history_ids->>0 AS logical_post_id,p.edit_history_ids,f.id AS fragment_id,
                char_length(f.canonical_text) AS char_count,
                CAST(:occurrence_id AS text) AS occurrence_id,
                {source_projection.columns},a.availability,a.checked_at

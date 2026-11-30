@@ -441,9 +441,12 @@ class XPostSource(Base):
 
     __tablename__ = "x_post_sources"
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    logical_post_id: Mapped[str | None]
     edit_history_ids: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
+
+    @property
+    def logical_post_id(self) -> str | None:
+        return self.edit_history_ids[0] if self.edit_history_ids is not None else None
 
 
 class XPostAlias(Base):
