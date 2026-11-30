@@ -189,25 +189,6 @@ def _text_ctes(*, selected_reading: bool = False) -> str:
         )"""
 
 
-def _incomplete_tables(db: Session, reading_id: UUID) -> list[tuple[str, dict[str, Any]]]:
-    """Negative structural facts from the publication's table boundaries."""
-    records = {}
-    rows = incomplete_table_rows_sql("SELECT CAST(:reading AS uuid) AS media_id")
-    for fragment, start, end in db.execute(
-        text(f"SELECT fragment_id,start_offset,end_offset FROM ({rows}) incomplete"),
-        {"reading": reading_id},
-    ):
-        key = f"reading:{reading_id}:incomplete_table:{fragment}:{start}:{end}"
-        records[key] = {
-            "kind": "incomplete_table",
-            "reading_ref": f"media:{reading_id}",
-            "fragment_id": str(fragment),
-            "start_offset": start,
-            "end_offset": end,
-        }
-    return sorted(records.items())
-
-
 def _facts() -> str:
     """Canonical nontext membership and publication facts shared by page and fence."""
     return f"""
@@ -259,33 +240,30 @@ def _facts() -> str:
 
 def _records(db: Session, viewer_id: UUID) -> Iterator[tuple[str, dict[str, Any]]]:
     """Stream complete canonical metadata, including clipped structural facts."""
+    incomplete = incomplete_table_rows_sql(
+        "SELECT media_id FROM readings WHERE is_part AND text_ready"
+    )
     relation = (
         _facts()
-        + """
+        + f"""
         UNION ALL SELECT 'interval:'||interval_key,
             jsonb_build_object('kind','interval','interval_key',interval_key,'reading_ref','media:'||reading_media_id::text,'fragment_id',fragment_id,'fragment_idx',fragment_idx,'start_offset',start_offset,'end_offset',end_offset,'purpose',purpose,'start_cut',start_cut,'end_cut',end_cut) FROM intervals
+        UNION ALL SELECT 'reading:'||reading_media_id::text||':incomplete_table:'||
+            fragment_id::text||':'||start_offset::text||':'||end_offset::text,
+            jsonb_build_object('kind','incomplete_table','reading_ref','media:'||reading_media_id::text,
+                'fragment_id',fragment_id,'start_offset',start_offset,'end_offset',end_offset)
+            FROM ({incomplete}) clipped
     """
     )
     rows = db.execute(
         text(
-            _text_ctes()
-            + f''' SELECT key,state,EXISTS (
-                SELECT 1 FROM readings r WHERE 'reading:'||r.media_id::text=facts.key
-                    AND r.is_part AND r.text_ready
-            ) AS clipped_ready FROM ({relation}) facts ORDER BY key COLLATE "C"'''
+            _text_ctes() + f''' SELECT key,state FROM ({relation}) facts ORDER BY key COLLATE "C"'''
         ),
         {"viewer_id": viewer_id},
         execution_options={"yield_per": 256},
     )
     try:
-        for row in rows:
-            yield row.key, row.state
-            if row.clipped_ready:
-                # These keys extend their reading key, preserving the stream's
-                # byte ordering and the existing digest/page continuation fence.
-                yield from _incomplete_tables(
-                    db, UUID(row.state["reading_ref"].removeprefix("media:"))
-                )
+        yield from rows.tuples()
     finally:
         rows.close()
 

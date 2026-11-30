@@ -8,6 +8,18 @@ unchanged; the earlier per-reference sweep correction also remains intact.
 positive clipped-table and existing-record revocation cases passed in the
 real-postgres fixture; this production corpus emitted no incomplete-table facts.
 
+the setwise clipped-table comparison on a restored 0358 database retained
+28,871 ordered records. 226 eligible readings produced zero incomplete-table
+facts. the full stream took 227 statements before and one after, with no
+measured speedup (7.3–8.7 s before, 7.9–9.0 s after). the first two pages
+ended before the reading keys and used two statements on either version;
+their complete response bytes matched. first page service time was 19.46 s
+before and 19.56 s after. continuation took 12.41 s before and 12.64 s after.
+these isolated database measurements exclude transport and rendering.
+a separate 680-piece synthetic fixture
+produced 340 incomplete-table facts and cut the corresponding first and
+continuation page statement counts from 253 and 680 to two each.
+
 ordinary retained-client observation on that source completed 16 scope-input
 and 7 scope-text requests successfully. there were no errors among 86 completed
 account requests, including no five-second pool refusals. another 24 interval
