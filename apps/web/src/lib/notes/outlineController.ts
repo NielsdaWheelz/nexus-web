@@ -131,11 +131,16 @@ export class OutlineController {
   /** A drop into a parent that opened for it; it lands as the first child once that window is shown, unless the projection moved first. */
   private placing: {rows: readonly string[]; destination: Destination; epoch: number; credit: PageCredit} | null = null;
   private readonly workOwners = new Map<string, readonly string[]>();
-  private blockRange: BlockRange | null = null;
+  private rangeSelection: {range: BlockRange; members: ReadonlySet<string>} | null = null;
+  private readonly emptySelection: ReadonlySet<string> = new Set();
+  private get blockRange(): BlockRange | null {return this.rangeSelection?.range ?? null;}
+  private set blockRange(range: BlockRange | null) {
+    this.rangeSelection = range === null ? null : {range, members: new Set(range.row_ids)};
+  }
   /** The shallowest selected depth: where the selection's one wash starts. Read only on selected rows. */
   private selectionDepth = 0;
   private cutting: InputBookmark = null;
-  get selected(): ReadonlySet<string> {return new Set(this.blockRange?.row_ids ?? []);}
+  get selected(): ReadonlySet<string> {return this.rangeSelection?.members ?? this.emptySelection;}
   announcement = "";
   announcementId = 0;
   platform: PlatformKind = "other";
