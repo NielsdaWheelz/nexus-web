@@ -5,10 +5,12 @@
 import { useDiscoveryOptions } from "@/lib/search/discoveryBoundary";
 import { useEffect, useId, useRef } from "react";
 import { reconcileSearchActive, useSearchOptions, type SearchActive } from "@/lib/ui/searchOptions";
+import { capturesLeaveCommandRoom } from "@nexus/authored/types";
 import { capturePassageLocator } from "@nexus/authored/capture";
 import type { NoteBody } from "@nexus/authored/body";
 import type { TextEditBase } from "@/lib/notes/editorTypes";
 
+import type { Schema } from "@/lib/api/wire";
 import type { ResourceItem } from "@/lib/resources/items";
 import {
   type LinkTarget,
@@ -47,13 +49,14 @@ type State = {
 };
 
 /** Both the inline @ field and the menu choose from this exact settled collection. */
-export function pickedTarget(target: LinkTargetResult): LinkTarget {
+export function pickedTarget(target: Schema<"ResourceTargetSearchResponse">["targets"][number]): LinkTarget {
   if (target.kind === "resource") return {kind: "resource", ref: target.item.ref};
   return {kind: "passage", candidate_ref: target.candidate_ref, passage_target: target.target,
     capture: {...target.capture, locator: target.capture.locator === null ? null : capturePassageLocator(target.capture.locator, target.target.owner_ref)}};
 }
+export const LINK_TOO_LARGE = "this link is too large to save.";
 export function useReferenceQuery(input: {
-  raw: string; source: string | null; excludeRef?: string; remoteSource?: string | null; label: string; enabled: boolean; open: boolean;
+  raw: string; source: string | null; sourceCaptureBytes?: number; excludeRef?: string; remoteSource?: string | null; label: string; enabled: boolean; open: boolean;
   context: string; active: SearchActive; disabled: string | null;
   setActive(value: SearchActive): void; choose(target: LinkTargetResult): void;
 }) {
@@ -65,20 +68,21 @@ export function useReferenceQuery(input: {
   const viewport = useRef<HTMLDivElement>(null);
   const {slots, holding} = useDiscoveryOptions({ key: context, viewport, open: input.open, rows: items,
     id: targetKey, forward: search.fetchAhead });
-  const options = slots.flatMap(slot => slot.row === null ? [] : [{key: slot.id, disabledReason: input.disabled}]);
+  const targetReason = (target: LinkTargetResult) => capturesLeaveCommandRoom((input.sourceCaptureBytes ?? 0) + target.captureBytes) ? null : LINK_TOO_LARGE;
+  const options = slots.flatMap(slot => slot.row === null ? [] : [{key: slot.id, disabledReason: input.disabled ?? targetReason(slot.row)}]);
   const reconciled = reconcileSearchActive({context, admitted, options,
-    initialKey: options[0]?.key ?? null, active: input.active});
+    initialKey: options.find(option => option.disabledReason === null)?.key ?? null, active: input.active});
   const selected = admitted ? reconciled?.key ?? null : null;
   useEffect(() => {
     if (input.active !== reconciled) input.setActive(reconciled);
   }, [input, reconciled]);
   const accept = (key: string) => {
     const target = items.find(item => targetKey(item) === key);
-    if (target && input.disabled === null) input.choose(target);
+    if (target && input.disabled === null && targetReason(target) === null) input.choose(target);
   };
   const bindings = useSearchOptions({listId, label: `link from ${input.label}`, open: input.open, viewport, options,
     activeKey: selected, onActiveChange: key => input.setActive({context, key}), onActivate: accept, onForward: search.fetchAhead});
-  return {search: {...search, items}, slots, holding, bindings, selected, acceptSelected() { if (selected !== null) accept(selected); }};
+  return {search: {...search, items}, slots, holding, bindings, selected, targetReason, acceptSelected() { if (selected !== null) accept(selected); }};
 }
 
 export function useReferenceInput(

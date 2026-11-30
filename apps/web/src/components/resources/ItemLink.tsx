@@ -1,5 +1,6 @@
 "use client";
 
+import {CommandTooLargeError, capturesLeaveCommandRoom, encodedAuthoredBytes} from "@nexus/authored/types";
 import {useEffect, useRef, useState} from "react";
 import {Ruling} from "@/components/feedback/Ruling";
 import {usePaneFreeServerValue} from "@/lib/api/serverState";
@@ -13,11 +14,16 @@ import {dailyPage} from "@/lib/notes/api";
 import {useWritingRuntime} from "@/lib/notes/hooks";
 import {isAuthoredStorageFailure, LocalCommitError} from "@/lib/notes/runtime";
 import {createLink, LinkInputRefusal, prepareTarget, type ItemLinkSource} from "@/lib/resourceGraph/links";
-import {pickedTarget, useReferenceQuery} from "@/lib/resourceGraph/useReferenceInput";
+import {LINK_TOO_LARGE, pickedTarget, useReferenceQuery} from "@/lib/resourceGraph/useReferenceInput";
 import type {LinkTargetResult} from "@/lib/resourceGraph/useLinkTargets";
 import type {ReturnFocusTarget} from "@/lib/ui/overlay";
 import type {SearchActive} from "@/lib/ui/searchOptions";
 import ReferencePicker from "./ReferencePicker";
+
+function refusalLine(error: unknown) {
+  if (error instanceof CommandTooLargeError) return {fact: LINK_TOO_LARGE};
+  return error instanceof LinkInputRefusal ? error.line : null;
+}
 
 async function sourceTarget(source: ItemLinkSource, signal?: AbortSignal) {
   if (source.target) return source.target;
@@ -49,20 +55,24 @@ export default function ItemLink({source, open, onClose, returnFocusTo, returnFo
       try {
         if (source.journalDate) {
           const day = await dailyPage(writing, source.journalDate);
-          return {kind: "ready" as const, ref: day.ref, remote: day.prelude.length ? null : day.ref};
+          return {kind: "ready" as const, ref: day.ref, remote: day.prelude.length ? null : day.ref, captureBytes: 0};
         }
-        const endpoint = await prepareTarget(writing, await sourceTarget(source, signal));
+        const target = await sourceTarget(source, signal);
+        const captureBytes = target.kind === "passage" && target.capture ? encodedAuthoredBytes(target.capture) : 0;
+        if (!capturesLeaveCommandRoom(captureBytes)) throw new CommandTooLargeError();
+        const endpoint = await prepareTarget(writing, target);
         // A fresh local anchor is a valid endpoint before the server has seen
         // it. Only a known remote anchor can scope a server target query.
         const known = await resolveResourceItem(endpoint.ref, signal);
-        return {kind: "ready" as const, ref: endpoint.ref, remote: known.missing ? null : endpoint.ref};
+        return {kind: "ready" as const, ref: endpoint.ref, remote: known.missing ? null : endpoint.ref, captureBytes};
       } catch (error) {
-        if (error instanceof LinkInputRefusal || isAuthoredStorageFailure(error)) return {kind: "refused" as const, error};
+        const line = refusalLine(error);
+        if (line || isAuthoredStorageFailure(error)) return {kind: "refused" as const, line};
         throw error;
       }
     }});
   const resolved = needsIdentity ? identity.status === "ready" && identity.data.kind === "ready" ? identity.data : null
-    : {ref: source.ref, remote: source.ref};
+    : {ref: source.ref, remote: source.ref, captureBytes: 0};
   const field = useRef<HTMLInputElement>(null);
   const [raw, setRaw] = useState("");
   const [active, setActive] = useState<SearchActive>(null);
@@ -101,12 +111,13 @@ export default function ItemLink({source, open, onClose, returnFocusTo, returnFo
       setBusy(false);
     }
   }
-  const query = useReferenceQuery({raw: "@"+raw, source: resolved?.ref ?? null, remoteSource: resolved?.remote ?? null,
+  const query = useReferenceQuery({raw: "@"+raw, source: resolved?.ref ?? null, sourceCaptureBytes: resolved?.captureBytes, remoteSource: resolved?.remote ?? null,
     excludeRef: source.ref, label: source.label, enabled: open && resolved !== null, open, context: raw, active, setActive,
     disabled: frozen || busy ? "saving this link." : null, choose: selected => {void accept(selected);}});
   const error = failure?.error;
+  const line = refusalLine(error);
   const retry = () => {if (failure) void accept(failure.selected);};
-  if (failure && !(error instanceof LinkInputRefusal || frozen || isAuthoredStorageFailure(error) ||
+  if (failure && !(line || frozen || isAuthoredStorageFailure(error) ||
     isApiError(error) && !isSameSystemApiDefect(error))) throw error;
   return <Dialog open={open} title="link to…" onClose={onClose} returnFocusTo={returnFocusTo} returnFocusFallback={returnFocusFallback}
     onDismissRequest={() => running.current ? "blocked" : "accepted"} initialFocus={() => field.current}>
@@ -116,9 +127,9 @@ export default function ItemLink({source, open, onClose, returnFocusTo, returnFo
     {resolved ? <ReferencePicker input={query} returnFocus={() => field.current} />
       : identity.status === "loading" ? <Ruling />
       : identity.status === "failed" ? <Failed error={identity.error} noun="this passage" retry={{run: identity.refetch, busy: identity.retrying}} />
-      : identity.data.kind === "refused" && identity.data.error instanceof LinkInputRefusal ? <Fact line={identity.data.error.line} speak />
+      : identity.data.kind === "refused" && identity.data.line ? <Fact line={identity.data.line} speak />
       : <Fact line={{fact: "couldn’t open this passage on this device."}} verbs={[{label: "retry", commandKey: "RetryLinkSource", run: identity.refetch}]} />}
-    {error instanceof LinkInputRefusal ? <Fact line={error.line} speak />
+    {line ? <Fact line={line} speak />
       : frozen || isAuthoredStorageFailure(error) ? <Fact line={{fact: "couldn’t save this link on this device."}} speak
         verbs={[{label: "retry", commandKey: "RetryItemLink", run: retry, busy}]} />
       : isApiError(error) ? <Failed error={error} noun="this passage" retry={{run: retry, busy}} /> : null}

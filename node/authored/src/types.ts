@@ -4,6 +4,13 @@ import type { FrozenExcerpt, ExcerptView } from "./excerpt.ts";
 export const FORMAT_REVISION = 7;
 export const MAX_PAGE_WORK_AT_MS = 253402300799999;
 export const MAX_COMMAND_BYTES = 2 * 1024 * 1024;
+export function encodedAuthoredBytes(value: Change | PassageCapture): number {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+}
+/** Each materialized endpoint embeds its whole capture in a larger change. */
+export function capturesLeaveCommandRoom(bytes: number): boolean {
+  return bytes < MAX_COMMAND_BYTES;
+}
 // Refs, 512 encoded label bytes, and fixed work facts bound native rank slices.
 export const AUTHORED_INDEX_RANGE = 6_144;
 export class CommandTooLargeError extends TypeError {

@@ -4,7 +4,7 @@ import type { Change, Corpus, FeedChange, HighlightState, LinkState, MergeResult
 import { canonicalSerialization } from "./canonical.ts";
 import { captureRevision, excerptView, excerptTextParts } from "./excerpt.ts";
 import { validateChange, validatePageWorkTime } from "./validate.ts";
-import { MAX_COMMAND_BYTES, CommandTooLargeError } from "./types.ts";
+import { encodedAuthoredBytes, MAX_COMMAND_BYTES, CommandTooLargeError } from "./types.ts";
 import { bodyHasContent } from "./body.ts";
 import { mergeNote, mergeTitle } from "./documents.ts";
 import { isResourceRef, sortedEndpoints, validateLocalDate } from "./identity.ts";
@@ -117,7 +117,7 @@ export function mergeChanges(states:Corpus,changes:readonly Change[]):MergeResul
   const stubs=new Map(states.source_stubs.map(s=>[s.source_ref,s]));
   for(const change of changes) {
     validateChange(change);
-    if(new TextEncoder().encode(JSON.stringify(change)).length>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
+    if(encodedAuthoredBytes(change)>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
     for(const patch of change.resources) resources.set(patch.ref,resourceMerge(resources.get(patch.ref)??null,patch));
     for(const patch of change.links) {
       const [a,b]=sortedEndpoints(patch.endpoint_a,patch.endpoint_b);

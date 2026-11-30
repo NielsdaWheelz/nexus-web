@@ -13,9 +13,9 @@ import { useLocalDiscovery } from "@/lib/search/localDiscovery";
 import { SEARCH_READ_TIMEOUT_MS } from "@/lib/search/policy";
 import type { Schema } from "@/lib/api/wire";
 
-export type LinkTargetResult =
-  | Schema<"ResourceTargetResourceOut">
-  | Schema<"ResourceTargetPassageOut">;
+export type LinkTargetResult = Schema<"ResourceTargetSearchResponse">["targets"][number] & {
+  captureBytes: number;
+};
 
 export const targetKey = (target: LinkTargetResult): string =>
   target.kind === "resource" ? target.item.ref : target.candidate_ref;
@@ -61,7 +61,7 @@ export function useLinkTargets(
   row => localTarget(row) && !remoteKeys.has(row.resource.ref));
   const localTargets: LinkTargetResult[] = (local.data?.rows ?? [])
     .filter(localTarget)
-    .map(({ resource, activation_ref, link }) => ({ kind: "resource", item: authoredItem(resource, activation_ref,
+    .map(({ resource, activation_ref, link }) => ({ kind: "resource", captureBytes: 0, item: authoredItem(resource, activation_ref,
       localResourceHref(resource, { activationRef: activation_ref })), existing_link_id: link?.link_id ?? null }));
   const localKeys = new Set(localTargets.map(targetKey));
   const seen = new Set<string>();
