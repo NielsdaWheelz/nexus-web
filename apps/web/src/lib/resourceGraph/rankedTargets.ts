@@ -1,4 +1,4 @@
-/** Each admitted choice is selectable. Only the terminal frame supplies the next cursor. */
+/** The stream supplies verified targets. Only the terminal frame supplies the next cursor. */
 import { capturePassageLocator } from "@nexus/authored/capture";
 import { validateExcerpt } from "@nexus/authored/excerpt";
 import { ApiError, apiFetch } from "@/lib/api/client";
