@@ -2361,7 +2361,14 @@ def attach_fragment_locators(
     A complete source-bound paragraph uses its corresponding full stored paragraph.
     A stamped source start stays authoritative; an unstamped match must be unique.
     """
-    locator_text_by_key = _apparatus_locator_texts(html_sanitized)
+    body_kinds = {"footnote", "endnote", "bibliography_entry"}
+    stamped_text_keys = {
+        str(item["stable_key"])
+        for item in items
+        if item.get("_complete_source_paragraph")
+        or (item["kind"] not in body_kinds and str(item["stable_key"]) not in accepted_spans)
+    }
+    locator_text_by_key = _apparatus_locator_texts(html_sanitized, stamped_text_keys)
     normalized_text: NormalizedText | None = None
     result: list[dict[str, object]] = []
     for item in items:
@@ -2374,14 +2381,15 @@ def attach_fragment_locators(
         if item.get("extraction_method") == "html_paragraph_note" and span_with_text is None:
             result.append({**item, "locator_status": "missing", "locator": None})
             continue
-        if item["kind"] in {"footnote", "endnote", "bibliography_entry"}:
+        if item["kind"] in body_kinds:
             body_text = str(item.get("body_text") or "")
             if not complete_source_paragraph or normalize_whitespace(
                 locator_text
             ) == normalize_whitespace(body_text):
                 locator_text = body_text
-            span = _unique_text_span(canonical_text, locator_text)
-            if span_with_text is not None:
+            if span_with_text is None:
+                span = _unique_text_span(canonical_text, locator_text)
+            else:
                 start = span_with_text[0]
                 end = start + len(locator_text)
                 span = (
@@ -5296,8 +5304,8 @@ def accepted_apparatus_spans(
     return spans
 
 
-def _apparatus_locator_texts(html_sanitized: str | None) -> dict[str, str]:
-    if not html_sanitized or not html_sanitized.strip():
+def _apparatus_locator_texts(html_sanitized: str | None, keys: set[str]) -> dict[str, str]:
+    if not keys or not html_sanitized or not html_sanitized.strip():
         return {}
     try:
         root = parse_html_document(f"<div>{html_sanitized}</div>")
@@ -5308,7 +5316,7 @@ def _apparatus_locator_texts(html_sanitized: str | None) -> dict[str, str]:
         if not isinstance(element, HtmlElement):
             continue
         stable_key = (element.get("data-reader-apparatus-item-id") or "").strip()
-        if not stable_key:
+        if not stable_key or stable_key not in keys:
             continue
         text_value = generate_canonical_text(serialize_html(element))
         if text_value:
