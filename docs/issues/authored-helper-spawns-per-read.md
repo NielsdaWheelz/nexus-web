@@ -9,9 +9,15 @@ unmeasured. read paths that pay it:
 
 - search: `capture_project` (`services/search/project.py:416-437`) calls
   `capture_source_excerpts` on every result page; the excerpt owner
-  (`services/source_excerpt.py:528`) runs `source_windows` once per distinct
-  fragment (`:447`), then `excerpt_source_selections` (`:638`), `capture_excerpts`
-  (`:729`) and `scope_excerpts`.
+  (`services/source_excerpt.py`) runs `source_windows` for a fragment batch
+  containing a partial native selection. selections that cover the entire native
+  utf-16 stream have no optional context to compute. both paths then run
+  `excerpt_source_selections`, `capture_excerpts` and `scope_excerpts`.
+- for a signed-in ranked picker’s first complete native passage, starts through
+  its first row fell from five to four, including the compact display projection.
+  the omitted child used 100 ms elapsed and 93–94 ms cpu on the mac. in the final
+  warmed pair, the first enabled browser frame took 729 and 633 ms. one enter
+  saved the same full quote, locator and rich excerpt. 400 ms remains unmet.
 - a synthetic seven-selection batch across four reading/fragment pairs on the mac
   spent 653 ms in seven helper calls at `4bcbc43b3` (1,073 ms with call profiling).
   four exact parent-fragment picker requests took 411–560 ms from request to
