@@ -20,8 +20,16 @@ from nexus.services.resource_graph.refs import ResourceRef
 
 
 def statement(viewer_id: UUID, endpoint: ResourceRef):
+    at_source = or_(
+        (ResourceEdge.source_scheme == endpoint.scheme) & (ResourceEdge.source_id == endpoint.id),
+        citation_endpoint_match([endpoint], "source"),
+    )
+    at_target = or_(
+        (ResourceEdge.target_scheme == endpoint.scheme) & (ResourceEdge.target_id == endpoint.id),
+        citation_endpoint_match([endpoint], "target"),
+    )
     return (
-        select(ResourceEdge, ResourceViewState.order_key)
+        select(ResourceEdge, at_source, at_target)
         .outerjoin(
             ResourceViewState,
             (ResourceViewState.edge_id == ResourceEdge.id)
@@ -31,14 +39,7 @@ def statement(viewer_id: UUID, endpoint: ResourceRef):
         )
         .where(
             edge_readable_filter(viewer_id),
-            or_(
-                (ResourceEdge.source_scheme == endpoint.scheme)
-                & (ResourceEdge.source_id == endpoint.id),
-                (ResourceEdge.target_scheme == endpoint.scheme)
-                & (ResourceEdge.target_id == endpoint.id),
-                citation_endpoint_match([endpoint], "source"),
-                citation_endpoint_match([endpoint], "target"),
-            ),
+            or_(at_source, at_target),
             text(edge_live_sql("resource_edges")),
         )
         .order_by(
