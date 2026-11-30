@@ -1,0 +1,7 @@
+# establish which span an oracle passage may retain
+
+the corpus matcher stores a selected chunk id and a copy of its nullable primary evidence-span id. refresh checks the chunk's membership in the work. resource resolution reads the stored span independently. a resolved anchor can therefore present another passage of the same work while its chunk and curated quote point elsewhere.
+
+in a disposable signed-in journey, normal reindexing replaced chunks and spans together. before lazy refresh the resource displayed its curated quote. refresh rebound its new chunk and primary span. the completed folio kept its three original quotes throughout. separately, assigning another live span in the same work made refresh accept the mismatch and resource resolution return that other text. an anchor with a missing chunk and a surviving span still showed the span. those cases required deliberately inconsistent fixture rows. installed occurrence is unknown.
+
+before deriving the span solely from the chunk, establish whether any live disagreement or independently surviving span carries needed history. distinguish both-gone stale caches and legitimate null primary spans. preserve unresolved rows and confirm search admission, resource text, navigation and frozen folio reads across replacement. the owners are `python/nexus/services/oracle/corpus.py`, `python/nexus/services/content_indexing.py` and `python/nexus/services/resource_graph/resolve.py`.
