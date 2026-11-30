@@ -19,6 +19,9 @@ import { invalidatesQuery } from "@nexus/authored/queries";
 export class AuthoredSetupError extends Error {
   constructor(readonly reason: "Persistence" | "SharedWorker" | "PendingUpgrade") { super("authored setup unavailable"); }
 }
+export class AuthoredWorkerStoppedError extends Error {
+  readonly code = "E_AUTHORED_WORKER_STOPPED";
+}
 const retiredAccounts = new Set<string>();
 export function admitAuthoredAccount(accountId: string): void { retiredAccounts.delete(accountId); }
 export function retireAuthoredAccount(accountId: string): void {
@@ -85,15 +88,16 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
   const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
   const evidence = new Set<() => void>();
-  const closedWaiters = new Set<() => void>();
+  const uploadWaiters = new Set<(error?: Error) => void>();
   const statuses = new Set<(status: SyncStatus, detail: string | null, failure: SyncFailure) => void>();
   function failPort(message: string) {
-    terminalFailure = Object.assign(new Error(message), { code: "E_AUTHORED_WORKER_STOPPED" });
+    terminalFailure = new AuthoredWorkerStoppedError(message);
     stoppedAccounts.add(accountId);
     detail = terminalFailure.message; status = "local_error";
     for (const listener of statuses) listener(status, detail, failure);
     for (const pending of waiting.values()) pending.reject(terminalFailure);
     waiting.clear();
+    if (!closed) for (const stop of uploadWaiters) stop(terminalFailure);
   }
   function call<T>(op: string, input: Record<string, unknown> = {}): Promise<T> {
     if (closed) return Promise.reject(new Error("authored store closed"));
@@ -120,7 +124,7 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     } else if (data.kind === "retired") {
       window.removeEventListener("pagehide", close);
       replication?.close();
-      for (const cancel of closedWaiters) cancel(); closedWaiters.clear();
+      for (const cancel of uploadWaiters) cancel(); uploadWaiters.clear();
       queries.clear(); statuses.clear(); evidence.clear();
       retireAuthoredAccount(accountId);
       closed = true;
@@ -157,8 +161,8 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     if (event) return;
     for (const pending of waiting.values()) pending.reject(new Error("authored store closed"));
     waiting.clear();
-    for (const cancel of closedWaiters) cancel();
-    closedWaiters.clear(); queries.clear(); statuses.clear(); evidence.clear();
+    for (const cancel of uploadWaiters) cancel();
+    uploadWaiters.clear(); queries.clear(); statuses.clear(); evidence.clear();
   }
   window.addEventListener("pagehide", close);
   return {
@@ -173,15 +177,16 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     }),
     whenUploaded: (commandSeq, signal) => new Promise<void>((resolve, reject) => {
       let done = false;
-      const finish = (error: unknown | null) => { if (done) return; done = true; queries.delete(check); signal.removeEventListener("abort", aborted); closedWaiters.delete(aborted); if (error !== null) reject(error); else resolve(); };
-      const aborted = () => finish(signal.reason ?? new DOMException("authored store closed", "AbortError"));
+      const finish = (error: unknown | null) => { if (done) return; done = true; queries.delete(check); signal.removeEventListener("abort", aborted); uploadWaiters.delete(stop); if (error !== null) reject(error); else resolve(); };
+      const stop = (error: unknown = signal.reason ?? new DOMException("authored store closed", "AbortError")) => finish(error);
+      const aborted = () => stop();
       const check = () => { void call<boolean>("uploaded", { command_seq: commandSeq }).then(uploaded => {
         if (uploaded) { finish(null); return; }
         const stall = uploadStall({ status, detail, failure }, Date.now());
         if (stall !== null) finish(stall);
       }, finish); };
       if (signal.aborted) { aborted(); return; }
-      queries.add(check); closedWaiters.add(aborted); signal.addEventListener("abort", aborted, { once: true }); check();
+      queries.add(check); uploadWaiters.add(stop); signal.addEventListener("abort", aborted, { once: true }); check();
     }),
     readSnapshot: selection => call("read_snapshot", { selection }),
     readReplica: () => call("replica"),

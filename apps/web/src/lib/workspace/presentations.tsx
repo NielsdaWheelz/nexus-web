@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api/client";
 import { useChangeStamp } from "@/lib/api/changes";
 import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import type { Schema } from "@/lib/api/wire";
+import { remoteWritingDependency } from "@/lib/notes/runtime";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useCatalogState } from "@/lib/catalog/provider";
 import { useRefreshStamp } from "@/lib/consumption/refresh";
@@ -99,8 +100,8 @@ export function WorkspacePresentationsProvider({ accountId, initial = null, chil
   const captureKey = JSON.stringify([accountId, captureLocators, (recent.snapshot?.entries ?? []).filter(entry => entry.target.kind === "x_capture").map(entry => [recentTargetKey(entry.target), entry.used_revision]).sort(), changes, foreground]);
   const captures = usePaneFreeServerValue({ key: captureLocators.length ? `capture-presentations:${accountId}` : null, enabled: observing, stale: captureKey, load: async signal => {
     while (!signal.aborted) {
-      const { command_seq } = await store.readReplica();
-      try { await store.whenUploaded(command_seq, signal); } catch (error) {
+      const { command_seq } = await remoteWritingDependency(store.readReplica(), signal);
+      try { await remoteWritingDependency(store.whenUploaded(command_seq, signal), signal); } catch (error) {
         if (signal.aborted) throw error;
         let unavailable = false;
         const stop = store.sync_status((status, detail) => {
@@ -111,7 +112,7 @@ export function WorkspacePresentationsProvider({ accountId, initial = null, chil
         throw error;
       }
       const facts = await readPresentationFacts(captureLocators, signal, accountId);
-      if ((await store.readReplica()).command_seq === command_seq) return facts;
+      if ((await remoteWritingDependency(store.readReplica(), signal, true)).command_seq === command_seq) return facts;
     }
     throw new DOMException("aborted", "AbortError");
   } });

@@ -98,8 +98,7 @@ function createCommands(accountId: string) {
     try {
       if (command.kind !== "DeleteTurn" && attempt.body === null) {
         attempt.body = await requestWithDeadline({ signal: controller.signal, timeoutMs: 30_000, request: async signal => {
-          const store = await getWritingRuntime(accountId).store;
-          await store.whenUploaded(await attempt.prefix, signal);
+          await getWritingRuntime(accountId).whenUploaded(attempt.prefix, signal);
           const { data } = await requestWithRetry(next => apiFetch<ApiJson<"/me", "get">>("/api/me", { signal: next }), signal);
           return JSON.stringify(command.kind === "Send" ? { ...command.request, expected_deletion_revision: data.chat_deletion_revision }
             : { selection: command.selection, expected_deletion_revision: data.chat_deletion_revision });

@@ -32,6 +32,9 @@ export function syncStatus(facts: SyncFacts): SyncStatus {
   if (!facts.online) return "offline";
   return facts.failure !== null || facts.pending || facts.scope_pending || facts.head === null || BigInt(facts.cursor) < BigInt(facts.head) ? "syncing" : "current";
 }
+export function syncRefusal(message: string, sent: boolean): ApiError {
+  return new ApiError(400, "E_SYNC_REFUSED", message, { sent });
+}
 /** Why a command waiting on upload stops waiting, or null while a retry can still land it.
  * A failure one retry heals never reaches a waiter; lag does, because nothing else ends the wait.
  * The error names what the stall waits on, so a caller's verb can be true, and is unsent: the
@@ -46,7 +49,7 @@ export function uploadStall({ status, detail, failure }: { status: SyncStatus; d
     case "update_required": return new ApiError(426, "E_WIRE_MISMATCH", message, { sent: false });
     case "sync_error":
     case "local_error":
-      return new ApiError(400, "E_SYNC_REFUSED", message, { sent: false });
+      return syncRefusal(message, false);
     case "preparing":
     case "saving":
     case "offline":
