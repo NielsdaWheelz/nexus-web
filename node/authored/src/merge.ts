@@ -110,14 +110,14 @@ function resourceMerge(old:ResourceState|null,patch:ResourcePatch):ResourceState
     }
   }
 }
-export function mergeChanges(states:Corpus,changes:readonly Change[]):MergeResult {
+function mergeStates(states: Corpus, changes: readonly Change[], complete?: Change): Corpus {
   const resources=new Map(states.resources.map(r=>[r.ref,r]));
   const links=new Map(states.links.map(l=>[l.link_id,l]));
   const passages=new Map(states.passages.map(p=>[p.anchor_id,p]));
   const stubs=new Map(states.source_stubs.map(s=>[s.source_ref,s]));
   for(const change of changes) {
     validateChange(change);
-    if(encodedAuthoredBytes(change)>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
+    if(encodedAuthoredBytes(complete ?? change)>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
     for(const patch of change.resources) resources.set(patch.ref,resourceMerge(resources.get(patch.ref)??null,patch));
     for(const patch of change.links) {
       const [a,b]=sortedEndpoints(patch.endpoint_a,patch.endpoint_b);
@@ -154,6 +154,36 @@ export function mergeChanges(states:Corpus,changes:readonly Change[]):MergeResul
     if(passageKeys.has(key)&&passageKeys.get(key)!==p.anchor_id) throw new TypeError("Conflicting passage binding");
     passageKeys.set(key,p.anchor_id);
   }
-  const values=[...resources.values()];
-  return {resources:values,links:[...links.values()],passages:[...passages.values()],source_stubs:[...stubs.values()],projections:[...values.map(projectResource),...[...passages.values()].map(projectPassage)]};
+  return {resources:[...resources.values()], links:[...links.values()], passages:[...passages.values()], source_stubs:[...stubs.values()]};
+}
+
+export function mergeChanges(states: Corpus, changes: readonly Change[]): MergeResult {
+  const merged = mergeStates(states, changes);
+  return {...merged, projections: [...merged.resources.map(projectResource), ...merged.passages.map(projectPassage)]};
+}
+
+/** A single synchronous lowering appends patches to its own change. Every lookup
+ * sees the validated prefix, including whole-command size and cross-row bindings. */
+export function readChangePrefix(base: Corpus, change: Change): () => Corpus {
+  let current = base;
+  let resources = 0, links = 0, passages = 0, stubs = 0;
+  const checked = new WeakSet<ResourceState | PassageState>();
+  return () => {
+    const suffix: Change = {...change, resources: change.resources.slice(resources), links: change.links.slice(links),
+      passages: change.passages.slice(passages), source_stubs: change.source_stubs.slice(stubs)};
+    current = mergeStates(current, [suffix], change);
+    for (const row of current.resources) if (!checked.has(row)) {
+      projectResource(row);
+      checked.add(row);
+    }
+    for (const row of current.passages) if (!checked.has(row)) {
+      projectPassage(row);
+      checked.add(row);
+    }
+    resources = change.resources.length;
+    links = change.links.length;
+    passages = change.passages.length;
+    stubs = change.source_stubs.length;
+    return current;
+  };
 }
