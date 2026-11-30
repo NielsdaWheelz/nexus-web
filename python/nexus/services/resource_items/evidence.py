@@ -1328,6 +1328,7 @@ def _admitted_body(
     viewer_id: UUID,
     evidence: CapturedEvidence,
     reading_media_id: UUID | None = None,
+    whole_article: AdmittedReading | None = None,
 ) -> _AdmittedEvidence | None:
     """Historical words remain frozen, but current scope governs their disclosure."""
     target = evidence.target
@@ -1411,12 +1412,16 @@ def _admitted_body(
     quote = evidence.quote
     if quote is None:
         return None
-    owner_kind = db.scalar(text("SELECT kind FROM media WHERE id=:id"), {"id": owner.id})
+    if whole_article is not None:
+        assert owner.id == whole_article.media_id and viewer_id == whole_article.viewer_id
+        owner_kind = whole_article.kind
+    else:
+        owner_kind = db.scalar(text("SELECT kind FROM media WHERE id=:id"), {"id": owner.id})
     if (
         owner_kind is not None
         and owner_kind != "text_part"
         and reading_media_id in (None, owner.id)
-        and can_read_media(db, viewer_id, owner.id)
+        and (whole_article is not None or can_read_media(db, viewer_id, owner.id))
     ):
         # Whole-source authority admits the saved evidence independently of
         # current fragments. Placement is resolved separately for activation.
@@ -2099,7 +2104,7 @@ def _citation_targets(
     viewer_id: UUID,
     targets: Sequence[CitationSourceTargetKey],
     reading_media_id: UUID | None,
-    whole_article_id: UUID | None = None,
+    whole_article: AdmittedReading | None = None,
 ) -> list[SourceTargetOut | NotFoundError]:
     from nexus.services.resource_graph.citations import citation_source_visible_sql
 
@@ -2130,6 +2135,7 @@ def _citation_targets(
                     viewer_id=viewer_id,
                     evidence=pending,
                     reading_media_id=reading_media_id,
+                    whole_article=whole_article,
                 )
             )
             pending.clear()
@@ -2145,9 +2151,9 @@ def _citation_targets(
             frozen = CitationSnapshot.model_validate(edge.snapshot).evidence
             assert frozen is not None
             if (
-                whole_article_id is not None
+                whole_article is not None
                 and isinstance(frozen.target, CapturedPassageTarget)
-                and frozen.target.owner_ref == f"media:{whole_article_id}"
+                and frozen.target.owner_ref == f"media:{whole_article.media_id}"
                 and frozen.target.field is None
                 and frozen.completion_ref is None
                 and isinstance(frozen.target.locator, WebTextOffsetsLocator)
@@ -2200,7 +2206,7 @@ def resolve_reader_citation_targets(
         viewer_id=reading.viewer_id,
         targets=targets,
         reading_media_id=reading.media_id,
-        whole_article_id=reading.media_id
+        whole_article=reading
         if reading.kind == "web_article" and reading.scope is None and not reading.is_x_thread
         else None,
     )
@@ -2287,9 +2293,12 @@ def _captured_source_targets(
     viewer_id: UUID,
     evidence: Sequence[tuple[CapturedEvidence, UUID | None]],
     reading_media_id: UUID | None,
+    whole_article: AdmittedReading | None = None,
 ) -> list[SourceTargetOut]:
     admissions = [
-        _admitted_evidence(
+        _admitted_body(db, viewer_id=viewer_id, evidence=value, whole_article=whole_article)
+        if whole_article is not None
+        else _admitted_evidence(
             db,
             viewer_id=viewer_id,
             evidence=value,
@@ -2304,7 +2313,11 @@ def _captured_source_targets(
         if capture is not None:
             targets.append(
                 _source_target_from_admitted(
-                    db, viewer_id=viewer_id, evidence=capture, reading_media_id=reading_media_id
+                    db,
+                    viewer_id=viewer_id,
+                    evidence=capture,
+                    reading_media_id=reading_media_id,
+                    whole_article=whole_article,
                 )
             )
             continue
@@ -2335,6 +2348,7 @@ def _source_target_from_admitted(
     viewer_id: UUID,
     evidence: CapturedEvidence,
     reading_media_id: UUID | None = None,
+    whole_article: AdmittedReading | None = None,
 ) -> SourceTargetOut:
     """A bounded current placement proof for already admitted frozen words."""
     from nexus.services.resource_items.routing import (
@@ -2347,7 +2361,10 @@ def _source_target_from_admitted(
     if owner_ref is None:
         return _UNAVAILABLE_SOURCE
     owner = assert_resource_ref(owner_ref)
-    if not ref_visible(db, viewer_id=viewer_id, ref=owner):
+    if whole_article is not None:
+        assert owner == ResourceRef("media", whole_article.media_id)
+        assert viewer_id == whole_article.viewer_id
+    elif not ref_visible(db, viewer_id=viewer_id, ref=owner):
         return _UNAVAILABLE_SOURCE
     activation = (
         captured_passage_activation(captured)
