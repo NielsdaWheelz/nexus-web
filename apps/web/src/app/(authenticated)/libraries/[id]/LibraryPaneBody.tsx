@@ -5,7 +5,8 @@
 // and Leave for a member who is not its owner. The server owns sort and view;
 // type and text narrow the complete view locally.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import styles from "../page.module.css";
 import * as Icon from "@/lib/ui/icons";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import LibrarySources from "@/components/feeds/LibrarySources";
@@ -186,10 +187,20 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   const { refresh: refreshSuggestionFeed } = suggestions;
   const order = useLibraryOrder(id, raw.status === "ready" && raw.source.kind === "live" && raw.fresh && raw.error === null ? raw.data.data.order_revision : null);
   usePaneReturnReady(invalidSelection || identityMissing || needsIdentity && known === null && identityError !== null || (list.status === "ready" || list.status === "failed" || missing) && detail.status !== "loading");
-  const change = useCallback(
-    (changes: ViewChanges) => router.replace(viewHref(`/libraries/${id}`, params, changes)),
-    [id, params, router],
-  );
+  const entriesRegion = useRef<HTMLDivElement>(null);
+  const [replacement, setReplacement] = useState<{ href: string; height: number } | null>(null);
+  const releaseExtent = useCallback(() => setReplacement(null), []);
+  const change = useCallback((changes: ViewChanges) => {
+    const href = viewHref(`/libraries/${id}`, params, changes);
+    const region = entriesRegion.current;
+    const height = region && ("sort" in changes || "projection" in changes || replacement !== null)
+      ? region.getBoundingClientRect().height : null;
+    if (router.replace(href) === "committed" && height !== null) setReplacement({ href, height });
+  }, [id, params, replacement, router]);
+  const reservedHeight = replacement?.href === runtime?.href ? replacement?.height : undefined;
+  useLayoutEffect(() => {
+    if (replacement && (reservedHeight === undefined || list.status === "failed")) releaseExtent();
+  }, [replacement, reservedHeight, list.status, releaseExtent]);
 
   const seeds = useMemo(() => indexItems.map(entry => entry.media_summary), [indexItems]);
   const summaries = useMediaSummaries(seeds, source);
@@ -357,20 +368,25 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
       {readFeedback.announcement}
       <PaneSurface>
         {members.held}
-        <LibrarySources library={library} source={shows} />
-        <PlaybackSourceContext.Provider value={capture}>
-        <CollectionView geometry="UniformIndex"
-          returnScope="Library.Entries"
-          rows={rows}
-          empty={empty}
-          status={list.status === "failed" ? "error" : list.status}
-          ariaLabel={name}
-          anchorKey={`${type ?? ""}:${text}`}
-          collectionBusy={busy}
-          surface={false}
-          order={ordering}
-        />
-        </PlaybackSourceContext.Provider>
+        <div ref={entriesRegion} className={styles.entriesRegion} style={{ minBlockSize: reservedHeight }}>
+          {reservedHeight === undefined || list.status !== "loading" ? <>
+            <LibrarySources library={library} source={shows} />
+            <PlaybackSourceContext.Provider value={capture}>
+            <CollectionView geometry="UniformIndex"
+              returnScope="Library.Entries"
+              onLayoutReady={reservedHeight === undefined ? undefined : releaseExtent}
+              rows={rows}
+              empty={empty}
+              status={list.status === "failed" ? "error" : list.status}
+              ariaLabel={name}
+              anchorKey={`${type ?? ""}:${text}`}
+              collectionBusy={busy}
+              surface={false}
+              order={ordering}
+            />
+            </PlaybackSourceContext.Provider>
+          </> : <div className={styles.openingEntries}><Ruling /></div>}
+        </div>
         {live ? <SuggestionsSection
             destination={suggestionDestination}
             suggestions={suggestions}
