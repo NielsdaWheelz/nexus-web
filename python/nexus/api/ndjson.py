@@ -9,9 +9,13 @@ from starlette.types import Receive, Scope, Send
 
 class NdjsonResponse(StreamingResponse):
     def __init__(
-        self, frames: Iterable[str] | AsyncIterable[str], close: Callable[[], Awaitable[None]]
+        self,
+        frames: Iterable[str] | AsyncIterable[str],
+        close: Callable[[], Awaitable[None]],
+        receive: Receive | None = None,
     ) -> None:
         self.close_frames = close
+        self.receive_disconnect = receive
         super().__init__(
             frames,
             media_type="application/x-ndjson",
@@ -20,7 +24,7 @@ class NdjsonResponse(StreamingResponse):
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
-            await super().__call__(scope, receive, send)
+            await super().__call__(scope, self.receive_disconnect or receive, send)
         finally:
             with CancelScope(shield=True):
                 await self.close_frames()

@@ -73,13 +73,13 @@ export function useLinkTargets(
   });
   const current = admitted && (local.data !== null || list.current);
   const localCanContinue = current && local.data !== null && local.data.next_cursor !== null && local.error === null;
-  const remoteCanContinue = current && list.current && !list.complete && list.failure === null;
+  const remoteCanContinue = current && list.canContinue && list.failure === null;
   return {
     items: current ? items : [],
     current,
     querySettled: query === settled,
     minimum,
-    loading: enabled && !minimum && (!admitted || local.pending || remote && list.status === "loading"),
+    loading: enabled && !minimum && (!admitted || local.pending || remote && (list.status === "loading" || list.running !== null)),
     complete: current && local.data?.next_cursor === null && local.error === null && (!remote || list.complete && list.failure === null),
     localError: local.error,
     localPending: local.pending,

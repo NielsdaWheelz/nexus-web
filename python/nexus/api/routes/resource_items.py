@@ -11,12 +11,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
+from starlette.types import Message
 
 from nexus.api.ndjson import NdjsonResponse
 from nexus.api.search_operation import run_search_operation
 from nexus.auth.middleware import ViewerDep
 from nexus.db.session import RepeatableReadDbSession
-from nexus.errors import ApiError
+from nexus.errors import ApiError, ApiErrorCode
 from nexus.responses import Data
 from nexus.schemas.reader_excerpts import ExcerptMode
 from nexus.schemas.resource_items import (
@@ -66,7 +67,7 @@ async def ranked_resource_targets(
         pickers.TARGET_PAGE + 1
     )
 
-    async def produce() -> None:
+    async def produce() -> bool:
         try:
             page = await run_search_operation(
                 http_request,
@@ -82,6 +83,8 @@ async def ranked_resource_targets(
             frames.put_nowait(TargetPageComplete(next_cursor=page.next_cursor))
         except Exception as exc:
             frames.put_nowait(exc)
+            return isinstance(exc, ApiError) and exc.code == ApiErrorCode.E_CLIENT_DISCONNECT
+        return False
 
     producer = asyncio.create_task(produce())
 
@@ -119,7 +122,14 @@ async def ranked_resource_targets(
                 raise next_frame
             frame = next_frame
 
-    return NdjsonResponse(body(), close)
+    async def receive() -> Message:
+        # The admitted search owns the raw disconnect until it joins. The response
+        # then watches any remaining buffered send, with exactly one ASGI receiver.
+        if await asyncio.shield(producer):
+            return {"type": "http.disconnect"}
+        return await http_request.receive()
+
+    return NdjsonResponse(body(), close, receive)
 
 
 @router.post("/source-targets/resolve")

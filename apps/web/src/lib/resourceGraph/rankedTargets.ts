@@ -1,21 +1,64 @@
-/** A finite page of already admitted choices. Only a complete frame grants a continuation. */
+/** Each admitted choice is selectable. Only the terminal frame supplies the next cursor. */
+import { capturePassageLocator } from "@nexus/authored/capture";
+import { validateExcerpt } from "@nexus/authored/excerpt";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { PartialPageError } from "@/lib/api/useServerList";
 import type { Schema } from "@/lib/api/wire";
-import { isRecord } from "@/lib/validation";
+import { isCanonicalUuid, isRecord } from "@/lib/validation";
+import { parseResourceRef } from "./resourceRef";
 import type { LinkTargetResult } from "./useLinkTargets";
 
-type Frame = LinkTargetResult | Schema<"TargetPageComplete"> | Schema<"TargetPageFailure">;
+type Terminal = Schema<"TargetPageComplete"> | Schema<"TargetPageFailure">;
+type Frame = LinkTargetResult | Terminal;
+
+function resourceRef(value: unknown): boolean {
+  return typeof value === "string" && parseResourceRef(value) !== null;
+}
+
+function decode(line: string): Frame {
+  const frame: Frame = JSON.parse(line);
+  if (isRecord(frame)) {
+    switch (frame.kind) {
+      case "complete":
+        if (frame.next_cursor === null || typeof frame.next_cursor === "string") return frame;
+        break;
+      case "failure":
+        if (Number.isInteger(frame.status) && frame.status >= 400 && frame.status <= 599 &&
+          typeof frame.code === "string" && typeof frame.message === "string" && typeof frame.item_local === "boolean" &&
+          (!frame.item_local || frame.status === 400 && frame.code === "E_INVALID_REQUEST")) return frame;
+        break;
+      case "resource":
+      case "passage": {
+        const {item} = frame;
+        if (!isRecord(item) || item.missing !== false || !resourceRef(item.ref) || !resourceRef(item.action_ref) ||
+          typeof item.label !== "string" || !isRecord(item.preview) || !isRecord(item.preview.body) ||
+          !isRecord(item.activation) || (frame.existing_link_id !== null && !isCanonicalUuid(frame.existing_link_id))) break;
+        if (frame.kind === "resource") return frame;
+        const {capture, target} = frame;
+        if (frame.candidate_ref !== item.ref || !isRecord(target) || target.kind !== "passage" || !resourceRef(target.owner_ref) ||
+          !isRecord(capture) || typeof capture.quote_exact !== "string" || !capture.quote_exact.length) break;
+        validateExcerpt(capture.excerpt);
+        const locator = capturePassageLocator(capture.locator, target.owner_ref);
+        if (JSON.stringify(locator) !== JSON.stringify(capturePassageLocator(target.locator, target.owner_ref))) break;
+        if (locator.type === "x_capture_offsets"
+          ? capture.publication?.kind !== "x_capture" || capture.publication.capture_id !== locator.capture_id
+          : capture.publication !== null) break;
+        return frame;
+      }
+    }
+  }
+  throw new TypeError("Invalid ranked target frame");
+}
 
 export function rankedTargets(request: Schema<"ResourceTargetSearchRequest">, signal: AbortSignal, publish: (rows: readonly LinkTargetResult[]) => void) {
   return apiFetch("/api/resource-items/targets/ranked", {method: "POST", signal, body: JSON.stringify(request)}, async (response, current) => {
     const requestId = response.headers.get("x-request-id") ?? undefined;
-    const invalid = () => new ApiError(502, "E_INVALID_RESPONSE", "Invalid ranked target response", { requestId });
-    const interrupted = () => new PartialPageError(502, "E_UPSTREAM_UNAVAILABLE", "Library matches were interrupted", { requestId });
+    const invalid = () => new ApiError(502, "E_INVALID_RESPONSE", "Invalid ranked target response", {requestId});
+    const interrupted = () => new PartialPageError(0, "E_NETWORK", "Library matches were interrupted", {requestId});
     if (!response.body || !response.headers.get("content-type")?.startsWith("application/x-ndjson")) throw invalid();
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     const items: LinkTargetResult[] = [];
-    let terminal: Schema<"TargetPageComplete"> | undefined;
+    let terminal: Terminal | undefined;
     let buffer = "";
     try {
       for (;;) {
@@ -26,6 +69,10 @@ export function rankedTargets(request: Schema<"ResourceTargetSearchRequest">, si
         if (!current()) throw new DOMException("api account changed", "AbortError");
         if (part.done) {
           if (buffer || !terminal) throw interrupted();
+          if (terminal.kind === "failure") {
+            const Failure = terminal.item_local ? PartialPageError : ApiError;
+            throw new Failure(terminal.status, terminal.code, terminal.message, {requestId});
+          }
           return {items, next_cursor: terminal.next_cursor};
         }
         const lines = (buffer + part.value).split("\n");
@@ -33,27 +80,11 @@ export function rankedTargets(request: Schema<"ResourceTargetSearchRequest">, si
         for (const line of lines) {
           if (terminal) throw invalid();
           let frame: Frame;
-          try { frame = JSON.parse(line); } catch { throw invalid(); }
-          if (!isRecord(frame)) throw invalid();
-          switch (frame.kind) {
-            case "resource":
-            case "passage":
-              if (!isRecord(frame.item) || typeof frame.item.ref !== "string" || frame.item.missing ||
-                (frame.existing_link_id !== null && typeof frame.existing_link_id !== "string") ||
-                (frame.kind === "passage" && (typeof frame.candidate_ref !== "string" || !isRecord(frame.capture) || !isRecord(frame.target)))) throw invalid();
-              items.push(frame);
-              publish([...items]);
-              break;
-            case "complete":
-              if (frame.next_cursor !== null && typeof frame.next_cursor !== "string") throw invalid();
-              terminal = frame;
-              break;
-            case "failure": {
-              if (typeof frame.status !== "number" || typeof frame.message !== "string" || typeof frame.code !== "string" || typeof frame.item_local !== "boolean") throw invalid();
-              const Failure = frame.item_local ? PartialPageError : ApiError;
-              throw new Failure(frame.status, frame.code, frame.message, {requestId});
-            }
-            default: throw invalid();
+          try { frame = decode(line); } catch { throw invalid(); }
+          if (frame.kind === "complete" || frame.kind === "failure") terminal = frame;
+          else {
+            items.push(frame);
+            publish([...items]);
           }
         }
       }

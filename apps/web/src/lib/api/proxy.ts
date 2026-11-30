@@ -278,7 +278,8 @@ export async function proxySession(
   const device = readDeviceId(await cookies());
   mark("device_ready", { device_present: device !== null });
   if (device) headers.set("x-nexus-device", device);
-  if (lane === "Asset" || lane === "Stream") {
+  const streams = lane === "Stream" || path === "/resource-items/targets/ranked";
+  if (lane === "Asset" || streams) {
     headers.set("accept-encoding", "identity");
   }
   if (lane === "Asset") headers.set("x-nexus-wire", String(WIRE_REVISION));
@@ -287,7 +288,7 @@ export async function proxySession(
     path,
     id,
     headers,
-    out: lane === "Asset" ? `${SESSION_OUT} content-length` : SESSION_OUT,
+    out: lane === "Asset" ? `${SESSION_OUT} content-length` : streams ? `${SESSION_OUT} x-accel-buffering` : SESSION_OUT,
     deadlineMs: lane === "Copy" ? LONG_MS : 30_000,
     cutMs: lane === "Stream" ? LONG_MS : undefined,
   });
@@ -302,7 +303,7 @@ export async function proxySession(
   if (lane === "Asset" && cache && live.writes.length === 0) {
     response.headers.set("cache-control", cache);
   }
-  if (lane === "Stream") {
+  if (streams) {
     response.headers.set("cache-control", "private, no-store, no-transform");
   }
   return response;

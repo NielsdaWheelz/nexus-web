@@ -42,6 +42,7 @@ export interface ServerList<T, M = null> {
   readonly fresh: boolean;
   /** Current, and the server has no further rows (I7). */
   readonly complete: boolean;
+  readonly canContinue: boolean;
   /** Metadata from the last admitted page, including an empty page. */
   readonly metadata: M | null;
   readonly running: Op | null;
@@ -387,6 +388,7 @@ function useList<T, M>(
     current: ofKey !== null || verified !== null,
     fresh: ofKey !== null && ofKey.stale === stale,
     complete: verified === null && ofKey !== null && ofKey.cursor === null,
+    canContinue: verified === null && ofKey?.cursor != null,
     metadata: display?.metadata ?? null,
     running,
     failure,
