@@ -9,7 +9,7 @@ css modules, in three spellings of the same intent:
   (`.kicker`), `app/(authenticated)/media/[id]/media.module.css:69`,
   `app/(authenticated)/authors/[handle]/page.module.css:14`,
   `components/nexus/Nexus.module.css` (`.head`, `.sub`),
-  `components/ui/Pill.module.css:3`.
+  `components/imports/Imports.module.css` (`.attentionCount`).
 - `font-variant-caps: all-small-caps`: `components/ui/MachineText.module.css:17`,
   `app/(authenticated)/settings/appearance/page.module.css:231`.
 - raw `em` tracking instead of the `--tracking-*` tokens:
