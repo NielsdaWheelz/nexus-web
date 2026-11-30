@@ -16,6 +16,12 @@ unmeasured. read paths that pay it:
   spent 653 ms in seven helper calls at `4bcbc43b3` (1,073 ms with call profiling).
   four exact parent-fragment picker requests took 411–560 ms from request to
   response over fresh local tls connections. these timings exclude browser paint.
+- the 2026-11-29 mac picker rehearsal reused the authorized item. one contained
+  reading's exact capture dropped from six helper calls to five. the link dialog
+  echoed input at 32 ms, returned the request at 833 ms and first showed the
+  enabled matching result at 861 ms. these are separate intervals from the same
+  input event. the visible result exceeded 400 ms and helper startup remains
+  only part of the elapsed time.
 - librarian figure presentation no longer derives source words or starts the
   helper: `chat/references.py:present_attachments` only enriches annotations and
   bibliography. saved quotes removed `source_display_excerpts`, `reference_texts`
