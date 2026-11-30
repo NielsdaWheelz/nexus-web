@@ -59,6 +59,10 @@ from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 if TYPE_CHECKING:
     from nexus.services.note_bodies import NoteRead
 
+# The index writer emits the same native occurrence in both rows.
+CHUNK_PRIMARY_SPAN_SQL = """s.id=c.primary_evidence_span_id AND s.owner_kind=c.owner_kind
+    AND s.owner_id=c.owner_id AND s.span_text=c.chunk_text AND s.selector=c.summary_locator"""
+
 TIMED_KINDS = ("transcript_time_range", "audio_time_range", "video_time_range")
 # Locator kinds whose offsets name their own words; the others borrow the captured quote.
 _OFFSET_WORDS = (
@@ -72,8 +76,7 @@ _OFFSET_WORDS = (
 
 @dataclass(frozen=True, slots=True)
 class CurrentPassage:
-    """A span, chunk or oracle anchor now: the resource holding its words, the words, and
-    where they land (``None`` when they land nowhere provable)."""
+    """The resource holding an occurrence's words and its current location, when proved."""
 
     owner: ResourceRef
     quote: LocationQuote
@@ -148,10 +151,7 @@ def passage_owner_sql(
 
 
 @dataclass(frozen=True, slots=True)
-class ScopedMediaPassage:
-    owner: ResourceRef
-    quote: LocationQuote
-    locator: dict[str, Any] | None
+class ScopedMediaPassage(CurrentPassage):
     excerpt_scope: dict[str, Any] | None = None
     incomplete_tables: tuple[tuple[int, int], ...] = ()
 
@@ -579,6 +579,33 @@ def _resolve_scoped_media_passage(
     return ScopedMediaPassage(
         ResourceRef("media", owner_id), quote, locator, excerpt_scope, incomplete_tables
     )
+
+
+def presentation_passages(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    refs: Sequence[ResourceRef],
+    reading_media_ids: Mapping[str, UUID] | None,
+    include_excerpts: bool,
+    include_apparatus_quote: bool = True,
+) -> tuple[dict[str, CurrentPassage], dict[str, ScopedMediaPassage]]:
+    """All proved placements for routing, and their reading-scoped media captures."""
+    current = current_passages(
+        db, viewer_id=viewer_id, refs=refs, reading_media_ids=reading_media_ids
+    )
+    media = media_passages(
+        db,
+        viewer_id=viewer_id,
+        refs=refs,
+        reading_media_ids=reading_media_ids,
+        include_excerpts=include_excerpts,
+        include_apparatus_quote=include_apparatus_quote,
+        current_passage_reads=current,
+    )
+    return {
+        uri: p for uri, p in current.items() if p.owner.scheme in ("note_block", "highlight")
+    } | media, media
 
 
 def media_passages(
@@ -1650,7 +1677,8 @@ def current_passages(
 ) -> dict[str, CurrentPassage]:
     """The spans, chunks and oracle anchors among ``refs`` that exist, keyed by uri. A span
     lands where its selector resolves and its words still match; a chunk where its primary
-    span lands, when their words are identical; an oracle anchor (resolved onto a span,
+    span lands, when their words match and an authored primary identifies the same occurrence;
+    an oracle anchor (resolved onto a span,
     else a chunk) where its quote resolves uniquely, while that span or chunk lands.
 
     Per-ref readings select within the separately admitted audience and visibility;
@@ -1681,10 +1709,13 @@ def current_passages(
     chunk_ids = {*ids["content_chunk"], *(a.chunk_id for a in anchors if a.chunk_id)}
     chunks = (
         db.execute(
-            text(
-                "SELECT id, owner_kind, owner_id, chunk_text, primary_evidence_span_id"
-                " FROM content_chunks WHERE id = ANY(:ids)"
-            ),
+            text(f"""
+                SELECT c.id, c.owner_kind, c.owner_id, c.chunk_text,
+                       CASE WHEN c.owner_kind IN ('note_block','highlight')
+                            THEN (SELECT s.id FROM evidence_spans s WHERE {CHUNK_PRIMARY_SPAN_SQL})
+                            ELSE c.primary_evidence_span_id END AS primary_evidence_span_id
+                FROM content_chunks c WHERE c.id = ANY(:ids)
+            """),
             {"ids": list(chunk_ids)},
         ).all()
         if chunk_ids
@@ -1701,7 +1732,9 @@ def current_passages(
                 "SELECT es.id, es.owner_kind, es.owner_id, es.span_text, es.selector,"
                 " es.resolver_kind, m.kind AS media_kind FROM evidence_spans es"
                 " LEFT JOIN media m ON es.owner_kind = 'media' AND m.id = es.owner_id"
-                " WHERE es.id = ANY(:ids)"
+                " WHERE es.id = ANY(:ids) AND (es.owner_kind != 'highlight' OR EXISTS ("
+                " SELECT FROM content_index_states st WHERE st.owner_kind='highlight'"
+                " AND st.owner_id=es.owner_id AND st.lexical_revision=st.revision))"
             ),
             {"ids": list(span_ids)},
         ).all()
@@ -1722,7 +1755,7 @@ def current_passages(
         locator = locator_resolver.locator_from_resolution(
             locator_resolver.evidence_resolution(
                 evidence_span_id=span.id,
-                owner_id=span.owner_id,
+                owner=owner,
                 span_text=span.span_text,
                 selector=span.selector,
                 resolver_kind=span.resolver_kind,
@@ -1817,7 +1850,7 @@ def current_passages(
     return out
 
 
-def captured_quote(passage: CurrentPassage | ScopedMediaPassage) -> CapturedQuote:
+def captured_quote(passage: CurrentPassage) -> CapturedQuote:
     if not isinstance(passage.quote, CapturedQuote):
         raise AssertionError(
             "Full passage capture was not requested"
