@@ -11,7 +11,8 @@ import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, 
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeVector } from "@nexus/authored/merge";
 import { MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type NoteWork } from "@nexus/authored/types";
-import { openAuthoredStore } from "@/lib/authored/client";
+import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
+import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
 /** A shared document receives the originating occurrence on each local Yjs transaction. */
 export class PageWritingOrigin {
@@ -38,9 +39,19 @@ export class LocalCommitError extends Error {
 export function isAuthoredStorageFailure(error: unknown): boolean {
   return error instanceof Error && "code" in error && (error.code === "E_AUTHORED_LOCAL" || error.code === "E_AUTHORED_WORKER_STOPPED");
 }
-export function writingStoreStopped(error:unknown):boolean {
-  if(error instanceof LocalCommitError)return writingStoreStopped(error.cause);
-  return error instanceof Error && "code" in error && error.code === "E_AUTHORED_WORKER_STOPPED";
+function stoppedWorker(error: unknown): AuthoredWorkerStoppedError | null {
+  if (error instanceof LocalCommitError) return stoppedWorker(error.cause);
+  return error instanceof AuthoredWorkerStoppedError ? error : null;
+}
+/** Translate a failed local prerequisite only for its dependent remote operation. */
+export async function remoteWritingDependency<T>(local: Promise<T>, signal: AbortSignal, sent = false): Promise<T> {
+  try { return await local; }
+  catch (error) {
+    if (signal.aborted && error === signal.reason) throw error;
+    const stopped = stoppedWorker(error);
+    if (stopped) throw syncRefusal(stopped.message, sent);
+    throw error;
+  }
 }
 export interface LocalCommit {
   command_seq: string; store_revision: string; change: Change;
@@ -130,7 +141,9 @@ export class WritingRuntime {
     if (this.retired) throw new Error("Writing account is closed");
     return (await (await this.store).readReplica()).command_seq;
   }
-  whenUploaded(commandSeq: string, signal: AbortSignal): Promise<void> { return this.store.then(store => store.whenUploaded(commandSeq, signal)); }
+  whenUploaded(prefix: Promise<string>, signal: AbortSignal): Promise<void> {
+    return remoteWritingDependency(prefix.then(async seq => (await this.store).whenUploaded(seq, signal)), signal);
+  }
   run(intent: Intent, selection: Partial<StateSelection> = {}, credit: PageCredit = null, highlight_registers: ReadonlyMap<string, HighlightRegisters> = new Map()): Promise<LocalCommit> {
     return this.enqueue(intent, { selection, credit, highlight_registers, foldOrigin: null });
   }
