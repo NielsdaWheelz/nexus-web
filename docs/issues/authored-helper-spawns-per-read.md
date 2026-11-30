@@ -30,6 +30,11 @@ unmeasured. read paths that pay it:
   `excerpt_capture_proofs` and table scoping before admission locks.
 - resource items: rows without a stored preview go through `project_excerpts`
   (`services/resource_items/items.py:689`).
+  a signed-in documents-only lexical read on a 27-occurrence mac catalog at
+  `527ea2618` made one `project_excerpts` call for both selected compact
+  passages. five warm calls took 156–207 ms in one run and 234–407 ms in
+  another. this includes process startup and projection. see
+  [the measured launcher journey](small-catalog-lexical-response-latency.md).
 - on an article with one highlight and two citations to one captured post, reusing
   each disclosed passage's text reduced helper launches from 11 to 8 for the media
   map and from 8 to 7 for its capture map. four interleaved mac writer pairs

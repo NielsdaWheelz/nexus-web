@@ -45,3 +45,10 @@ before holding for an unconfigured embedding provider. all three retained
 cases passed with the same source and deadline in an exclusive lab run,
 `20261129-195556-b8c2fae5b888`. the observations isolate delayed preparation
 in the failed run. they do not establish which scheduling change would prevent it.
+
+at `527ea2618`, run `20261129-205754-9019743c2a65` also reached its 45 s
+deadline with generation 2, lexical revision 1, matching bounds and a null
+witness. this time preparation was running on its first attempt. reindex had
+published lexical text and was held for embeddings. a fresh run at the same
+pin satisfied both original 45 s publication windows. the first failure
+occurred before any search request was timed.
