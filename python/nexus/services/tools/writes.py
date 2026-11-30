@@ -429,7 +429,6 @@ def highlight_create(value: HighlightCreateInput, call: Call) -> HighlightCreate
                 fragment_id=fragment.id,
                 start=start,
                 end=end,
-                bounds=bounds,
             )
         ],
     )[0]
