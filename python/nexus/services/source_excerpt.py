@@ -40,9 +40,7 @@ class SourceExcerptFormatLimit(InvalidRequestError):
 
     def __init__(
         self,
-        reason: Literal[
-            "unsupported_structure", "no_native_text", "incomplete_table", "scope_boundary"
-        ],
+        reason: Literal["unsupported_structure", "no_native_text", "incomplete_table"],
     ) -> None:
         super().__init__(
             ApiErrorCode.E_INVALID_REQUEST,
