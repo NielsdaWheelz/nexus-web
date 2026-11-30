@@ -119,7 +119,7 @@ function MediaInfo({ media, pinned, readStatus, children }: {
           fact(
             role.label.toLowerCase(),
             <CreditNames names={role.credits} />,
-            role.role,
+            `credit:${role.role}`,
           ),
         ),
         fact("publisher", sourceEdition !== null || publisherCredited ? null : media.publisher),
