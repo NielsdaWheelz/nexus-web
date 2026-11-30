@@ -153,6 +153,15 @@ facts; it performs no second ranking query. semantic-only facts use the approved
 neighbour windows and cannot displace lexical occurrences. each response owns its
 facts; phases do not share scores, snapshots, caches or cancellation ownership.
 
+after equivalent searchable facts are republished, close lexical matches may
+exchange places within their ranking band. either valid matching passage may
+represent the same owner. eligibility, visibility, scope and result coverage
+still apply. the excerpt quotes the selected passage, its ranges identify the
+matched text, and activation reflects the selected occurrence and its location
+availability. two unchanged runs in
+[#1065](https://github.com/NielsdaWheelz/nexus-web/pull/1065) selected a
+matching chunk and its containing fragment for the same work.
+
 matching named pieces retain private child winners from that same score stream,
 even when ordinary passage discovery prefers their visible source. these facts
 only enrich selected parents. selected presentation keys include canonical ref
