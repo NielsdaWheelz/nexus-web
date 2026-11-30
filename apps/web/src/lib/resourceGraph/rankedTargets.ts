@@ -7,6 +7,7 @@ import type { Schema } from "@/lib/api/wire";
 import { isCanonicalUuid, isRecord } from "@/lib/validation";
 import { RESOURCE_CAPABILITIES } from "@/lib/resources/resourceCapabilities";
 import { parseResourceRef } from "./resourceRef";
+import { encodedAuthoredBytes } from "@nexus/authored/types";
 import type { LinkTargetResult } from "./useLinkTargets";
 
 type Terminal = Schema<"TargetPageComplete"> | Schema<"TargetPageFailure">;
@@ -17,7 +18,7 @@ function resourceRef(value: unknown): boolean {
 }
 
 function decode(line: string): Frame {
-  const frame: Frame = JSON.parse(line);
+  const frame: Schema<"ResourceTargetSearchResponse">["targets"][number] | Terminal = JSON.parse(line);
   if (isRecord(frame)) {
     switch (frame.kind) {
       case "complete":
@@ -36,7 +37,7 @@ function decode(line: string): Frame {
           !isRecord(item.activation) || (frame.existing_link_id !== null && !isCanonicalUuid(frame.existing_link_id))) break;
         const mode = RESOURCE_CAPABILITIES[parseResourceRef(item.ref)!.scheme].link_mode;
         if (frame.kind === "resource") {
-          if (mode === "direct") return frame;
+          if (mode === "direct") return {...frame, captureBytes: 0};
           break;
         }
         if (mode !== "materialize_passage") break;
@@ -53,7 +54,7 @@ function decode(line: string): Frame {
         if (locator.type === "x_capture_offsets"
           ? capture.publication?.kind !== "x_capture" || capture.publication.capture_id !== locator.capture_id
           : capture.publication !== null) break;
-        return frame;
+        return {...frame, captureBytes: encodedAuthoredBytes({...capture, locator})};
       }
     }
   }
