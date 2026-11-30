@@ -98,7 +98,7 @@ export function useLibrarianSearch() {
   const list = useServerList<Row>({
     key: eligible ? readKey : null, stale: "", pageSize: 20, active: active && eligible && settled,
     continuation: () => true, retainPreviousKey: true,
-    retry: "capacity", cursorRecovery: "manual", readPolicy: "search:lexical-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
+    retry: "capacity", readPolicy: "search:lexical-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
     visit: RESULTS, id: row => row.item.ref,
     fetchPage: async (cursor, limit, signal) => {
       const page = await fetchSearchResultPage(query, { phase: "lexical", cursor, limit, signal });
