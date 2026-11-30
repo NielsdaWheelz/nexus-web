@@ -43,7 +43,6 @@ const withoutAuthoredPassage = <Row extends { matching_passage: { item: { author
   row.matching_passage && row.matching_passage.item.authored_by_viewer ? { ...row, matching_passage: null } : row;
 const PREVIEW_SETTLE_MS = { direct: 80, lexical: 120, hybrid: 160 } as const;
 const PREVIEW_PHASE_RANK = { direct: 0, lexical: 1, hybrid: 2 } as const;
-export const TRANSPORT_CODES = ["E_NETWORK", "E_UPSTREAM", "E_UPSTREAM_TIMEOUT"];
 
 /** The server's record, mirrored: one more visit at 100 points joins the mean of the last ten. */
 function applyUses(map: UsageMap, uses: Applied["uses"]): UsageMap {

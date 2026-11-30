@@ -5,7 +5,6 @@ import { useMediaSummaries } from "./MediaSummaryProvider";
 import type { ResourceItem } from "@/lib/resources/items";
 import type { Schema } from "@/lib/api/wire";
 
-export type MediaDuration = Schema<"MediaDurationOut">;
 export type MediaSummary = Schema<"MediaSummaryOut">;
 
 /** A supplied live body joins the existing batched owner; frozen evidence stays captured. */

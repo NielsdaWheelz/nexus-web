@@ -47,11 +47,6 @@ export async function getQuickReads(signal: AbortSignal): Promise<QuickReads> {
   return (await apiFetch<ApiJson<"/lectern/quick-reads", "get">>("/api/lectern/quick-reads", { signal })).data;
 }
 
-/** The uuid half of a suggestion target's `<scheme>:<uuid>` ref. */
-export function suggestionTargetId(target: SuggestionTarget): string {
-  return target.ref.slice(target.ref.indexOf(":") + 1);
-}
-
 export function presentSuggestionItem({ target, rationale }: SuggestionItem): CollectionRowView {
   const resourceRef = assumeCanonicalResourceRef(target.ref);
   if (target.kind === "Media") {

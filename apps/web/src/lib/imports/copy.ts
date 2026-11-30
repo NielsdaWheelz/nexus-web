@@ -688,10 +688,6 @@ export function countText(count: number): string {
   return count > 99 ? "99+" : String(count);
 }
 
-/** An import revision conflict, only when owner evidence establishes it. A generic
- * E_RESOURCE_CONFLICT can instead be an edge busy refusal and proves no revision change. */
-export const CONFLICT_REASON = "this import changed since it was shown.";
-
 /** A modeled ApiError, or the defect rethrown for the screen boundary. */
 function modeled(error: unknown): ApiError {
   if (!isApiError(error) || isSameSystemApiDefect(error)) throw error;
@@ -790,4 +786,3 @@ export function captureErrorLine(error: unknown): Line {
   const transport = transportOf(failure);
   return TRANSPORT_LINES[transport].command(fact);
 }
-

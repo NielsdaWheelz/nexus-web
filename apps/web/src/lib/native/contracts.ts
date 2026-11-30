@@ -16,11 +16,6 @@ export interface DeviceStartup {
     workspace_revision: Schema<'OrderRevision'>;
   }) | null;
 }
-export interface NativeHandoffRequest {
-  code: string;
-  verifier: string;
-  expected_account_id: string | null;
-}
 
 /** Snapshot identifies the usable durably published catalog and the consumption
  * observation revision it covers. Status also reports refresh activity and failure;
