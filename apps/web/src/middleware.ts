@@ -23,6 +23,7 @@ import {
 import { getEnv } from "@/lib/env";
 import { nativeError } from "@/lib/native/server";
 import { appCsp, cspNonce, publicReaderCsp } from "@/lib/security/csp";
+import { WORKSPACE_ENTRY_PATHS } from "@/lib/panes/paths";
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import { AuthUnavailable } from "@/lib/supabase/auth";
 
@@ -57,7 +58,7 @@ export async function middleware(request: NextRequest) {
   // Normal browser startup uses the exact same asset shell as the APK. An
   // expired remote session cannot evict its confirmed local account.
   if ((request.method === "GET" || request.method === "HEAD") &&
-      (pathname === "/" || pathname === "/daily" || pathname === "/share" || resolvePaneRouteModel(`${pathname}${search}`).id !== "unsupported")) {
+      (WORKSPACE_ENTRY_PATHS.includes(pathname) || resolvePaneRouteModel(`${pathname}${search}`).id !== "unsupported")) {
     const response = NextResponse.rewrite(new URL("/workspace-shell", request.url));
     if (!native) for (const write of resolveDevice(request.cookies).writes) response.cookies.set(write.name, write.value, write.options);
     return response;

@@ -13,6 +13,7 @@ import { SCOPE_SQL } from "../../node/authored/src/scope";
 import { nativeQueryPlans } from "./src/lib/authored/nativeQuery";
 import type { AuthoredQuery, CapturedIndexSource } from "../../node/authored/src/types";
 import { DEVICE_PRAGMAS, DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "../../node/authored/src/schema";
+import { PANE_PATHS, WORKSPACE_ENTRY_PATHS } from "./src/lib/panes/paths";
 import { appCsp } from "./src/lib/security/csp";
 import { STATIC_SECURITY_HEADERS } from "./src/lib/security/headers";
 import { BRAND_BG_DARK } from "./src/lib/brand";
@@ -132,6 +133,17 @@ export default defineConfig({
 
 function serviceWorker(assets: string[], policy: string): string {
   const revision = createHash("sha256").update(assets.map(asset => readFileSync(path.join(__dirname, "public", asset))).reduce((hash, value) => hash + createHash("sha256").update(value).digest("hex"), "")).digest("hex");
+  // The cached document also admits the historical bare and unmatched settings paths.
+  // Pane parameter validity remains with the pane model after the document opens.
+  const paths = [
+    ...WORKSPACE_ENTRY_PATHS,
+    ...Object.values(PANE_PATHS).map(path => `/${path}`),
+    "/settings", "/settings/:section",
+  ];
+  const navigation = new RegExp(`^(?:${paths.map(path => path
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\/:[^/]+/g, "/[^/]+")
+  ).join("|")})$`);
   return String.raw`const CACHE=${JSON.stringify("nexus-workspace-" )}+${JSON.stringify(revision)};
 const ASSETS=${JSON.stringify(assets)};
 const POLICY=${JSON.stringify(policy)};
@@ -140,6 +152,6 @@ self.addEventListener("activate",event=>event.waitUntil((async()=>{for(const key
 self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{const cache=await caches.open(CACHE);const ready=(await Promise.all(ASSETS.map(asset=>cache.match(asset)))).every(Boolean);event.ports[0]?.postMessage({ready});})());});
 self.addEventListener("fetch",event=>{const request=event.request,url=new URL(request.url);if(request.method!=="GET"||url.origin!==self.location.origin)return;
 if(ASSETS.includes(url.pathname)){event.respondWith((async()=>{const cache=await caches.open(CACHE);return await cache.match(url.pathname)||fetch(request);})());return;}
-if(request.mode!=="navigate"||!(/^\/(?:$|share$|notes(?:\/[^/]+)?$|highlights\/[^/]+$|pages\/[^/]+$|daily(?:\/[^/]+)?$|search$|downloads$|lectern$|libraries(?:\/[^/]+)?$|browse(?:\/preview)?$|media\/[^/]+$|conversations(?:\/[^/]+)?$|podcasts(?:\/[^/]+)?$|feeds(?:\/[^/]+)?$|authors\/[^/]+$|imports$|stats$|habits$|settings(?:\/[^/]+)?$|atlas$|oracle(?:\/[^/]+)?$)/).test(url.pathname))return;
+if(request.mode!=="navigate"||!${navigation}.test(url.pathname))return;
 event.respondWith((async()=>{const cached=await(await caches.open(CACHE)).match("/_nexus/app/index.html");if(!cached)throw Error("offline workspace shell incomplete");const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));const html=(await cached.text()).replaceAll("__NEXUS_NONCE__",nonce);return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":POLICY.replaceAll("__NEXUS_NONCE__",nonce),"Cache-Control":"no-store"}});})());});`;
 }
