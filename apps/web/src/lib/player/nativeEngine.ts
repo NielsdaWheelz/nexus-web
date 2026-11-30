@@ -344,12 +344,6 @@ export function createNativeEngine(
         console.warn("native_player_op_rejected", { op, error: error.message });
     });
   const key = () => state.source?.descriptor.media_id ?? null;
-  const keyed = (op: string, args: Record<string, unknown> = {}) => {
-    const loaded = key();
-    const subject = state.playbackSubject;
-    if (loaded !== null && subject !== null && responding)
-      send(op, { ...args, key: loaded, expected_load_id: subject });
-  };
   const preference = async (op: string, args: Record<string, unknown>) => {
     const loaded = key();
     const subject = state.playbackSubject;
@@ -489,17 +483,7 @@ export function createNativeEngine(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    async load(descriptor, play, positionMs) {
-      await command("load", { media_id: descriptor.media_id, play, position_ms: positionMs }, LOAD_TIMEOUT_MS);
-    },
     play,
-    retry: play, // listeningSaveFailed pauses the service, so its line's retry resumes it
-    async resumeLoaded(expectedSubject) {
-      const loaded = key();
-      if (loaded === null || state.playbackSubject !== expectedSubject || state.phase === "Ended" || state.playbackFailed || state.error !== null)
-        throw new ApiError(409, "E_PLAYBACK_STALE", PLAYER_CHANGED);
-      await command("play", { key: loaded, expected_load_id: expectedSubject });
-    },
     async pause() {
       await command("cancelPlayback");
       const loaded = key();
@@ -509,10 +493,10 @@ export function createNativeEngine(
     seekAndPlay: (mediaId, positionMs) => command("seekAndPlay", { key: mediaId, expected_load_id: state.playbackSubject, position_ms: positionMs }).then(() => {}),
     seekTo({ positionMs, expectedSubject }) {
       const subject = expectedSubject ?? state.playbackSubject;
-      if (subject === null || subject !== state.playbackSubject) return;
-      keyed("seek", { position_ms: Math.max(0, Math.round(positionMs)) });
+      const loaded = key();
+      if (responding && loaded !== null && subject !== null && subject === state.playbackSubject)
+        send("seek", { key: loaded, expected_load_id: subject, position_ms: Math.max(0, Math.round(positionMs)) });
     },
-    skipBy: (deltaMs) => keyed("skip", { delta_ms: deltaMs }),
     setRate: (value) => preference("rate", { value }),
     setShortenPauses: (on) => preference("sessionShortenPauses", { on }),
     async prepareProgressFence(mediaId) {

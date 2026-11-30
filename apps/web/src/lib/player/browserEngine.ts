@@ -441,7 +441,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
     });
   };
 
-  const engine: Engine = {
+  const engine: Extract<Engine, { readonly queue: null }> = {
     supportsSilenceSkipping: false,
     state: () => state,
     subscribe(listener) {
@@ -610,7 +610,6 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       audio.currentTime = metadataPositionMs / 1000;
       sync();
     },
-    skipBy: (deltaMs) => engine.seekTo({ positionMs: ms(audio.currentTime) + deltaMs }),
     async setRate(rate) {
       audio.defaultPlaybackRate = rate;
       audio.playbackRate = rate;
