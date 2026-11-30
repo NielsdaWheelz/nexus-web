@@ -71,9 +71,8 @@ internal class RecentTargets(directory: File) {
             }
             "daily_date" -> {
                 val date = target.getString("local_date")
-                require(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(date))
                 val parsed = try { java.time.LocalDate.parse(date) } catch (_: java.time.DateTimeException) { throw IllegalArgumentException("invalid recent date") }
-                require(date.substring(0, 4).toInt() >= 100 && parsed.toString() == date)
+                require(parsed.year in 1..9999 && parsed.toString() == date)
                 "/daily/$date"
             }
             "preview" -> {
