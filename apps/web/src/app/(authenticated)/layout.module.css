@@ -14,25 +14,9 @@
   overflow: hidden;
 }
 
-.rail {
-  width: var(--navbar-width);
-  height: 100%;
-  flex-shrink: 0;
-  border-right: 1px solid var(--edge-subtle);
-  background: var(--surface-2);
-}
-
-.rail[data-collapsed] {
-  width: var(--navbar-collapsed-width);
-}
-
 @media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
   .main {
     width: 100%;
-  }
-
-  .rail {
-    display: none;
   }
 }
 

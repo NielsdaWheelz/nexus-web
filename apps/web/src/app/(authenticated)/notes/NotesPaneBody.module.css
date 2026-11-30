@@ -32,4 +32,3 @@
   color: var(--ink-muted);
   font: var(--list-head-font);
 }
-.footer { display: flex; justify-content: center; margin-block-start: var(--space-3); }
