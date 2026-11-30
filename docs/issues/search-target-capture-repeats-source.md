@@ -1,26 +1,35 @@
-status: open
-area: resource target search / captured evidence
+# ranked target search repeats native passage capture
 
-`search/pickers.py:_targets` calls `capture_materializable_item` separately for each
-admitted passage. the evidence owner currently calls `capture_source_excerpts` with
-one item at a time. several indexed
-chunks from the same admitted reading/fragment therefore parse and project the
-same source repeatedly within one target-search request. internal grouping in
-`source_excerpts` cannot combine those separate calls. this is a confirmed call
-path, not an observed endpoint timeout; source-window capacity qualification
-so far exercised one actual chunk per large source.
+status: open · area: resource target search / captured evidence
 
-impact: target search can multiply full-source scans and subprocess startup by
-the number of otherwise small candidates, despite bounded resulting excerpts.
+mac rehearsal at `808b592ff` (2026-11-29), through the ordinary typed link
+picker. two titles and one unique exact passage returned in rank order.
+repeated and private passages were absent. the first enabled row reached a
+frame opportunity 1.65 s and 1.61 s after the last key, against the 400 ms
+budget. the two browser trials spent about 202 ms in debounce, 1.38–1.43 s
+on the request, and 10–27 ms from response to the frame opportunity.
 
-proposed fix: add request-scoped batch capture at the existing evidence owner.
-read current candidate words/locations, batch rich `SourceExcerptRequest`s,
-then attach the returned frozen excerpts in input order. preserve each reading
-identity and the existing before/after publication fences across the complete
-batch. keep the single-target entry as a thin one-item call if still useful;
-no cache or session lifecycle is needed.
+in a separate instrumented trial, ranking took 187 ms, initial item hydration
+128 ms, and three serial native capture calls 776 ms. the latter includes
+694 ms in source excerpt work. 93 sql calls took 417 ms in total across the
+profiled stages. embedding took 8 ms with the deterministic local provider.
+the 15-media fixture establishes the delay and its cause locally. real
+provider cost and representative workload timings remain unmeasured.
 
-acceptance: actual target search returns several frozen captures from distinct
-indexed chunks in one large admitted fragment, with exact selected words and
-current publication fences, using one native-source scan/projection for that
-reading/fragment group. verify through canonical lab and normal public APIs.
+source-derived constraint. `search/pickers.py:_targets` already filters
+candidate presence and exact reading before capture. exact words, locator and
+owner established by evidence resolution can also drive uniqueness and anchor
+identity. rich capture changes the excerpt, but can refuse format, scope,
+canonical correspondence or capacity. the picker currently skips only
+not-found. a traversed candidate's refusal can therefore precede owner
+visibility, ambiguity, exclusion or deduplication. a candidate beyond the
+accepted prefix cannot affect the answer. the existing batch excerpt helper
+raises by phase; running it eagerly or dropping ineligible passages early
+would change error precedence.
+
+resolve with a ranked mounted journey that reaches a first usable row within
+400 ms while preserving eligibility, order, bounded continuation and rich
+exact targets for offline linking. shared capture work needs per-candidate
+outcomes consumed in rank order, or an explicit decision to change refusal
+precedence. verify refusals before and beyond the paging boundary, same-owner
+duplicates and exclusions, and exact reading-scoped rich linking.
