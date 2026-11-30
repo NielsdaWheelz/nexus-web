@@ -54,9 +54,7 @@ _COLUMNS = (
     "owner_ref",
     "family",
     "admission_key",
-    "source_revision",
     "name",
-    "discovery_name",
     *TEXT_FIELDS,
 )
 _FAMILIES = (
@@ -86,8 +84,6 @@ def _source(
     fields: dict[str, str],
     owner: str | None = None,
     name: str = "NULL::text",
-    discovery_name: str = "NULL::text",
-    revision: str = "NULL::bigint",
     admission: str | None = None,
     key: str | None = None,
     where: str = "TRUE",
@@ -108,9 +104,7 @@ def _source(
         f"{owner or ref} AS owner_ref",
         f"'{family}'::text AS family",
         f"{admission or key} AS admission_key",
-        f"{revision} AS source_revision",
         f"{name} AS name",
-        f"{discovery_name} AS discovery_name",
         *(f"{fields.get(field, 'NULL::text')} AS {field}" for field in TEXT_FIELDS),
     ]
     return "SELECT " + ", ".join(columns) + f" FROM {relation} WHERE {where} /*identity_filter*/"
@@ -272,7 +266,6 @@ _SOURCES = {
         "content_chunks c JOIN content_index_states s ON s.owner_kind=c.owner_kind AND s.owner_id=c.owner_id",
         identity="c.id",
         owner="c.owner_kind || ':' || c.owner_id::text",
-        revision="s.lexical_revision",
         admission="'content_chunk:' || c.owner_id::text || ':' || s.lexical_revision::text",
         fields={"body": "c.chunk_text"},
         where=f"{_CHUNK_WHERE} AND s.lexical_revision IS NOT NULL",
@@ -309,7 +302,6 @@ _PUBLISHED_CONTENT_CHUNKS = _source(
     "content_chunks c",
     identity="c.id",
     owner="c.owner_kind || ':' || c.owner_id::text",
-    revision="CAST(:published_revision AS bigint)",
     admission="'content_chunk:' || c.owner_id::text || ':' || CAST(:published_revision AS text)",
     fields={"body": "c.chunk_text"},
     where=f"{_CHUNK_WHERE} AND c.owner_id=CAST(:published_owner_id AS uuid) AND c.owner_kind=:published_owner_kind",

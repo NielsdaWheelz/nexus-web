@@ -342,9 +342,9 @@ else:
             revision=canonical[0]["revision"]
             assert revision is not None, "replacement lacks lexical readiness"
             admission=f"content_chunk:{a}:{revision}"
-            scalar=db.execute(text("""SELECT ref,body,source_revision,admission_key FROM keyword_occurrences
+            scalar=db.execute(text("""SELECT ref,body,admission_key FROM keyword_occurrences
                 WHERE family='content_chunk' AND owner_ref=:owner"""),{"owner":"media:"+str(a)}).mappings().all()
-            assert len(scalar)==len(canonical) and {r["ref"]:(r["body"],r["source_revision"],r["admission_key"]) for r in scalar}=={r["ref"]:(r["body"],revision,admission) for r in canonical}, "published chunks differ from canonical text or revision"
+            assert len(scalar)==len(canonical) and {r["ref"]:(r["body"],r["admission_key"]) for r in scalar}=={r["ref"]:(r["body"],admission) for r in canonical}, "published chunks differ from canonical text or revision"
             native=set(db.scalars(text("""SELECT ref FROM keyword_occurrences
                 WHERE search_id @@@ paradedb.term('admission_key',CAST(:admission AS text))"""),{"admission":admission}))
             assert native=={r["ref"] for r in canonical}, "native admission missed current canonical chunks"

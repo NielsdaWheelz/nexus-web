@@ -1100,14 +1100,14 @@ def discovery_eligible(
             branches.append(f"""SELECT DISTINCT '{family}'::text AS family,
                 '{family}:' || m.id::text || {revision} AS admission_key,
                 NULL::text AS doc_key,NULL::text AS ref,'media:' || m.id::text AS owner_ref,
-                NULL::text AS name,NULL::text AS discovery_name,0 AS name_tier,
+                NULL::text AS name,0 AS name_tier,
                 m.id AS reading_media_id,NULL::bigint AS native_search_id
                 FROM media m JOIN admitted_media admitted ON admitted.media_id=m.id {state}
                 WHERE m.kind<>'text_part' {where}""")
             if family == "fragment":
                 branches.append(f"""SELECT DISTINCT 'fragment'::text AS family,
                     p.admission_key,p.doc_key,p.ref,'media:' || m.id::text AS owner_ref,
-                    NULL::text AS name,NULL::text AS discovery_name,0 AS name_tier,
+                    NULL::text AS name,0 AS name_tier,
                     m.id AS reading_media_id,p.search_id AS native_search_id
                     FROM ({x_capture_scope_rows_sql(_ADMITTED)}) selected
                     JOIN search_readable_captures readable ON readable.capture_id=selected.capture_id
@@ -1118,7 +1118,7 @@ def discovery_eligible(
             if family == "content_chunk":
                 branches.append(f"""SELECT DISTINCT 'content_chunk'::text AS family,
                     p.admission_key,p.doc_key,p.ref,'media:' || m.id::text AS owner_ref,
-                    NULL::text AS name,NULL::text AS discovery_name,0 AS name_tier,
+                    NULL::text AS name,0 AS name_tier,
                     m.id AS reading_media_id,p.search_id AS native_search_id
                     FROM ({fragment_reading_chunks_sql(_ADMITTED, readable_captures=_READABLE_CAPTURES)}) selected
                     JOIN content_chunks cc ON cc.id=selected.chunk_id AND cc.owner_kind='fragment'
@@ -1158,7 +1158,7 @@ def discovery_eligible(
                           AND NOT EXISTS (SELECT 1 FROM media_parts root_part
                               WHERE root_part.media_id=root.media_id))))"""
             branches.append(f"""SELECT '{family}'::text AS family,p.admission_key,p.doc_key,p.ref,
-                'media:' || m.id::text AS owner_ref,NULL::text AS name,NULL::text AS discovery_name,
+                'media:' || m.id::text AS owner_ref,NULL::text AS name,
                 0 AS name_tier,m.id AS reading_media_id,p.search_id AS native_search_id
                 FROM {source} WHERE {condition} {where}""")
             continue
@@ -1185,12 +1185,12 @@ def discovery_eligible(
             source = f"SELECT anchor.*,reading.reading_media_id FROM ({source}) anchor JOIN ({saved}) reading ON reading.id=anchor.id"
             reading = "s.reading_media_id"
         branches.append(
-            f"SELECT '{family}'::text AS family,{admission} AS admission_key,{key} AS doc_key,{ref} AS ref,{ref} AS owner_ref,{name} AS name,NULL::text AS discovery_name,{tier} AS name_tier,{reading} AS reading_media_id,NULL::bigint AS native_search_id FROM ({source}) s"
+            f"SELECT '{family}'::text AS family,{admission} AS admission_key,{key} AS doc_key,{ref} AS ref,{ref} AS owner_ref,{name} AS name,{tier} AS name_tier,{reading} AS reading_media_id,NULL::bigint AS native_search_id FROM ({source}) s"
         )
     relation = (
         " UNION ALL ".join(branches)
         if branches
-        else "SELECT NULL::text AS family,NULL::text AS admission_key,NULL::text AS doc_key,NULL::text AS ref,NULL::text AS owner_ref,NULL::text AS name,NULL::text AS discovery_name,0 AS name_tier,NULL::uuid AS reading_media_id,NULL::bigint AS native_search_id WHERE FALSE"
+        else "SELECT NULL::text AS family,NULL::text AS admission_key,NULL::text AS doc_key,NULL::text AS ref,NULL::text AS owner_ref,NULL::text AS name,0 AS name_tier,NULL::uuid AS reading_media_id,NULL::bigint AS native_search_id WHERE FALSE"
     )
     # Scope cells refer to the existing once-materialized library relations.
     return ctes + ", eligible AS MATERIALIZED (" + relation + ")", params

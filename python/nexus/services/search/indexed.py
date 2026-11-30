@@ -162,7 +162,7 @@ def statement(
         + f""",
         name_matches AS MATERIALIZED (
             SELECT doc_key FROM eligible WHERE doc_key IS NOT NULL
-                AND (name ILIKE :contains OR discovery_name ILIKE :contains)),
+                AND name ILIKE :contains),
         hits AS MATERIALIZED (
             SELECT search_id,admission_key,pdb.score(search_id) AS score
             FROM {TABLE}
@@ -428,11 +428,10 @@ def _witness(
     if hit.name_tier:
         # this anchors the existing raw-name admission only; it neither parses the
         # query nor manufactures positive emphasis for stopword/name-only hits.
-        for name in ("name", "discovery_name"):
-            value = row[name]
-            found = re.search(re.escape(terms), value, re.IGNORECASE) if value else None
-            if found:
-                return _literal_match(value, anchor=found.start()), None
+        value = row["name"]
+        found = re.search(re.escape(terms), value, re.IGNORECASE) if value else None
+        if found:
+            return _literal_match(value, anchor=found.start()), None
     # negative-only hits need no invented positive span. missing native evidence
     # stays absent, with the canonical selected resource and body still intact.
     return None, None
@@ -496,7 +495,7 @@ def present(
             SELECT paradedb.boolean(should=>COALESCE(array_agg(query
                 ORDER BY branch,segment_order,word_order) FILTER (WHERE NOT negative),
                 ARRAY[paradedb.empty()]),minimum_should_match=>1) AS query FROM parsed_terms)
-            SELECT p.doc_key,p.name,p.discovery_name,{columns} FROM {TABLE} p
+            SELECT p.doc_key,p.name,{columns} FROM {TABLE} p
             WHERE p.search_id @@@ paradedb.boolean(
                 must=>ARRAY[paradedb.term_set(ARRAY(
                     SELECT paradedb.term('doc_key',k) FROM unnest(CAST(:selected_keys AS text[])) selected(k)))],
