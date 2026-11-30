@@ -1,4 +1,4 @@
-"""contributor dto contracts: provider credit input and contributor reads."""
+"""Contributor search, detail and works responses."""
 
 from __future__ import annotations
 
@@ -8,26 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.media_summary import MediaSummaryOut
-from nexus.services.contributor_taxonomy import (
-    MAX_CONTRIBUTOR_NAME_CODE_POINTS,
-    MAX_RAW_ROLE_LENGTH,
-    ContributorRole,
-)
+from nexus.services.contributor_taxonomy import ContributorRole
 from nexus.services.sealed_handles import DiscoveryTargetHandle
 
 
 class _Out(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class ContributorCreditIn(BaseModel):
-    """A typed provider credit: snake keys, strict; ordinal and source are server-owned."""
-
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-
-    credited_name: str = Field(min_length=1, max_length=MAX_CONTRIBUTOR_NAME_CODE_POINTS)
-    role: ContributorRole
-    raw_role: str | None = Field(default=None, max_length=MAX_RAW_ROLE_LENGTH)
 
 
 class ContributorWorkExampleOut(_Out):
