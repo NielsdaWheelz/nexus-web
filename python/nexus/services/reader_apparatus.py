@@ -68,9 +68,9 @@ from nexus.services.epub_read import bind_epub_fragment_link
 from nexus.services.html_tree import inner_html, parse_html_document
 from nexus.services.media_text_scope import (
     MediaTextScope,
-    read_media_text_scope,
     text_scope_rows_sql,
 )
+from nexus.services.reader_document import AdmittedReading, admit_reading
 from nexus.services.reader_locations import (
     locator_is_current_for_media,
     locator_json,
@@ -264,30 +264,16 @@ def read_note_regions(db: Session, media_id: UUID) -> list[NoteRegion]:
         return list(iter_publication_note_regions((dict(row) for row in rows), groups))
 
 
-def _read_state(db: Session, *, viewer_id: UUID, media_id: UUID) -> _ApparatusState:
-    if not can_read_media(db, viewer_id, media_id):
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    media = (
-        db.execute(
-            text("SELECT kind, processing_status, page_count FROM media WHERE id = :media_id"),
-            {"media_id": media_id},
-        )
-        .mappings()
-        .fetchone()
-    )
-    if media is None:
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    scope = read_media_text_scope(db, media_id) if str(media["kind"]) == "text_part" else None
-    source_id = scope.source_media_id if scope is not None else media_id
-    if str(media["kind"]) not in SUPPORTED_MEDIA_KINDS and scope is None:
-        return _ApparatusState(None, "unsupported", str(media["kind"]), None)
-    if not is_document_status_ready(str(media["processing_status"])):
+def _read_state(db: Session, reading: AdmittedReading) -> _ApparatusState:
+    if reading.kind not in SUPPORTED_MEDIA_KINDS and reading.scope is None:
+        return _ApparatusState(None, "unsupported", reading.kind, None)
+    if not is_document_status_ready(reading.processing_status):
         raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
 
     state = (
         db.execute(
             text("SELECT id, status FROM reader_apparatus_states WHERE media_id = :media_id"),
-            {"media_id": source_id},
+            {"media_id": reading.source_media_id},
         )
         .mappings()
         .fetchone()
@@ -299,18 +285,18 @@ def _read_state(db: Session, *, viewer_id: UUID, media_id: UUID) -> _ApparatusSt
     return _ApparatusState(
         id=state["id"],
         status=cast(ReaderApparatusStatus, state["status"]),
-        media_kind=scope.source_format if scope is not None else str(media["kind"]),
-        scope=scope,
-        page_count=int(media["page_count"]) if media["page_count"] is not None else None,
+        media_kind=reading.scope.source_format if reading.scope is not None else reading.kind,
+        scope=reading.scope,
+        page_count=reading.page_count,
     )
 
 
 @contextmanager
 def read_media_apparatus(
-    db: Session, viewer_id: UUID, media_id: UUID
+    db: Session, reading: AdmittedReading
 ) -> Iterator[ReaderApparatusResponse]:
-    """Borrow the caller's snapshot for the ordered owner rows."""
-    state = _read_state(db, viewer_id=viewer_id, media_id=media_id)
+    """Borrow the caller's admitted snapshot for the ordered owner rows."""
+    state = _read_state(db, reading)
     with closing(_media_apparatus(db, state=state)) as items:
         yield ReaderApparatusResponse(status=state.status, items=items)
 
@@ -431,7 +417,7 @@ def get_reader_apparatus_detail(
     expected_identity: str,
 ) -> ReaderApparatusDetailOut:
     """Read one owner's ordered complete targets in a read-only publication snapshot."""
-    state = _read_state(db, viewer_id=viewer_id, media_id=media_id)
+    state = _read_state(db, admit_reading(db, viewer_id=viewer_id, media_id=media_id))
     generation = read_publication_generation(db, media_id=media_id)
     if generation is None:
         raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Reader publication changed")

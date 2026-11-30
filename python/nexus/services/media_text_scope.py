@@ -48,6 +48,8 @@ class FragmentInterval:
     end_offset: int
     start_cut: DomCut
     end_cut: DomCut
+    slice_start_offset: int
+    slice_char_count: int
 
     def clip(self, html: str, canonical: str) -> ReaderTextSlice:
         return clip_reader_fragment(
@@ -410,14 +412,25 @@ def _resolve_scope(
             if bounds is not None and row.idx == bounds.end.fragment_idx
             else DomCut((), "after")
         )
-        interval = FragmentInterval(row.id, row.idx, start, end, start_cut, end_cut)
-        intervals.append(interval)
-        clipped = (
-            row.html_sanitized
-            if bounds is None
-            else interval.clip(row.html_sanitized, row.canonical_text).html_sanitized
+        clipped_html = row.html_sanitized
+        slice_start, slice_length = start, end - start
+        if bounds is not None:
+            clipped = clip_reader_fragment(
+                html_sanitized=row.html_sanitized,
+                canonical_text=row.canonical_text,
+                start_offset=start,
+                end_offset=end,
+                start_cut=start_cut,
+                end_cut=end_cut,
+            )
+            clipped_html = clipped.html_sanitized
+            slice_start, slice_length = clipped.source_start_offset, len(clipped.canonical_text)
+        intervals.append(
+            FragmentInterval(
+                row.id, row.idx, start, end, start_cut, end_cut, slice_start, slice_length
+            )
         )
-        assets.update(html_asset_urls(clipped))
+        assets.update(html_asset_urls(clipped_html))
     scope = MediaTextScope(
         reading_media_id,
         generation,

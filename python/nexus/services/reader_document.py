@@ -26,6 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import can_read_media
+from nexus.db.models import ProcessingStatus
 from nexus.errors import ApiError, ApiErrorCode, NotFoundError
 from nexus.schemas.document_embeds import DocumentEmbedOut
 from nexus.schemas.reader import (
@@ -97,6 +98,47 @@ _UNIT_ROWS_SQL = """
     WHERE f.media_id = :media_id
     ORDER BY f.t_start_ms ASC NULLS LAST, f.idx ASC
 """
+
+
+@dataclass(frozen=True, slots=True)
+class AdmittedReading:
+    """One viewer's reading admitted inside the caller's stable snapshot."""
+
+    viewer_id: UUID
+    media_id: UUID
+    kind: str
+    processing_status: ProcessingStatus
+    page_count: int | None
+    is_x_thread: bool
+    scope: MediaTextScope | None
+
+    @property
+    def source_media_id(self) -> UUID:
+        return self.scope.source_media_id if self.scope is not None else self.media_id
+
+
+def admit_reading(db: Session, *, viewer_id: UUID, media_id: UUID) -> AdmittedReading:
+    if not can_read_media(db, viewer_id, media_id):
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    media = db.execute(
+        text("""
+            SELECT kind, page_count, processing_status,
+                   EXISTS (SELECT 1 FROM x_thread_sources x WHERE x.media_id=m.id) AS is_x_thread
+            FROM media m WHERE id=:media_id
+        """),
+        {"media_id": media_id},
+    ).one_or_none()
+    if media is None:
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    return AdmittedReading(
+        viewer_id,
+        media_id,
+        media.kind,
+        ProcessingStatus(media.processing_status),
+        media.page_count,
+        media.is_x_thread,
+        read_media_text_scope(db, media_id) if media.kind == "text_part" else None,
+    )
 
 
 @dataclass

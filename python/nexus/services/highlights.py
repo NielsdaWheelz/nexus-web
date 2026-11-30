@@ -24,8 +24,7 @@ from nexus.auth.permissions import (
     highlight_visibility_filter,
     visible_media_ids_cte_sql,
 )
-from nexus.db.models import Fragment, Highlight, HighlightFragmentAnchor, HighlightPdfAnchor, Media
-from nexus.errors import ApiErrorCode, NotFoundError
+from nexus.db.models import Fragment, Highlight, HighlightFragmentAnchor, HighlightPdfAnchor
 from nexus.schemas.highlights import (
     HIGHLIGHT_COLORS,
     FragmentAnchorOut,
@@ -34,11 +33,8 @@ from nexus.schemas.highlights import (
     PdfQuadOut,
     TypedHighlightOut,
 )
-from nexus.services.media_text_scope import (
-    highlight_in_reading_scope_sql,
-    read_media_text_scope,
-    text_scope_rows_sql,
-)
+from nexus.services.media_text_scope import highlight_in_reading_scope_sql, text_scope_rows_sql
+from nexus.services.reader_document import AdmittedReading
 from nexus.services.resource_grants import invalidate_annotation_visibility
 
 
@@ -290,24 +286,16 @@ def _project_anchored(
     return projected
 
 
-def list_highlights_for_media(
-    db: Session, viewer_id: UUID, media_id: UUID, mine_only: bool = True
-) -> list[TypedHighlightOut]:
-    """PDF media yield geometry anchors; every other kind yields fragment anchors.
+def list_highlights_for_media(db: Session, reading: AdmittedReading) -> list[TypedHighlightOut]:
+    """Project visible PDF geometry or fragment anchors in the admitted snapshot.
 
     Missing fragment caches stay locator-less; repair belongs to the preceding
     writable phase, never this snapshot.
     """
-    media = db.get(Media, media_id)
-    if media is None or not can_read_media(db, viewer_id, media_id):
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Not found")
-    visible = (
-        (Highlight.user_id == viewer_id) & Highlight.authored_visible
-        if mine_only
-        else highlight_visibility_filter(viewer_id)
-    )
+    viewer_id, media_id = reading.viewer_id, reading.media_id
+    visible = highlight_visibility_filter(viewer_id)
 
-    if media.kind == "pdf":
+    if reading.kind == "pdf":
         pdf_rows = db.execute(
             select(Highlight, HighlightPdfAnchor)
             .options(selectinload(Highlight.pdf_quads))
@@ -344,11 +332,7 @@ def list_highlights_for_media(
             ],
         )
 
-    source_media_id = media_id
-    scope = None
-    if media.kind == "text_part":
-        scope = read_media_text_scope(db, media_id)
-        source_media_id = scope.source_media_id
+    source_media_id = reading.source_media_id
     rows = db.execute(
         select(Highlight, HighlightFragmentAnchor, Fragment.id)
         .join(HighlightFragmentAnchor, Highlight.id == HighlightFragmentAnchor.highlight_id)
@@ -356,7 +340,7 @@ def list_highlights_for_media(
         .where(
             Highlight.anchor_media_id == source_media_id,
             text(highlight_in_reading_scope_sql("highlights.id", f"'{media_id}'::uuid"))
-            if scope is not None
+            if reading.scope is not None
             else text("TRUE"),
             Highlight.anchor_kind == "fragment_offsets",
             visible,
