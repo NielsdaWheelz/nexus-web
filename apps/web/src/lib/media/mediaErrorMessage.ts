@@ -40,7 +40,7 @@ export function mediaSourceLine(processingStatus: MediaDetail["processing_status
     if (!isSafeFailureCode(lastErrorCode))
       // justify-defect: last_error_code is same-system source state.
       throw new Error(`Unsupported media source error code: ${lastErrorCode}`);
-    return { fact, reason: `${FAILURE_COPY[lastErrorCode].reason}.` };
+    return { fact, reason: `${FAILURE_COPY[lastErrorCode].label}.` };
   }
   if (processingStatus !== "failed") return null;
   // A failure with no recorded code says only what the catalog says of a stopped import.
@@ -48,6 +48,5 @@ export function mediaSourceLine(processingStatus: MediaDetail["processing_status
   if (!isSafeFailureCode(code))
     // justify-defect: last_error_code is same-system source state.
     throw new Error(`Unsupported media source error code: ${code}`);
-  const { title, explanation } = FAILURE_COPY[code];
-  return explanation === null ? { fact: title } : { fact: title, reason: explanation };
+  return FAILURE_COPY[code].line;
 }

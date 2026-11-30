@@ -231,7 +231,7 @@ function PostSaveAction({ post, captureId, hostMediaId, state }: {
   }
   const importHref = acquisition === null ? null : `/imports?${encodeImportsUrl({ selected: `media:${acquisition.media_id}` })}`;
   const sourceFailure = acquisition?.obligation.classification === "NeedsAttention" && acquisition.obligation.failure_code !== null
-    ? importFailureCopy(acquisition.obligation.failure_code) : null;
+    ? importFailureCopy(acquisition.obligation.failure_code).line : null;
   return <>
     {savedMediaId !== null ? self ? null : <ButtonLink href={`/media/${savedMediaId}?post_revision=${post.source_revision_id}`}>open saved post</ButtonLink>
       : item?.kind === "unavailable" || item?.kind === "conflict" ? null
@@ -240,8 +240,7 @@ function PostSaveAction({ post, captureId, hostMediaId, state }: {
     {item?.kind === "unavailable" ? <div data-post-feedback=""><Fact line={{ fact: "this copy is no longer available." }} /></div> : null}
     {item?.kind === "conflict" ? <div data-post-feedback=""><Fact line={{ fact: "this post has conflicting saves." }} /></div> : null}
     {acquisition !== null && importHref !== null ? <div data-post-feedback=""><Fact speak={speak}
-      line={sourceFailure === null ? { fact: `${obligationStatusLine(acquisition.obligation)}.` }
-        : { fact: sourceFailure.title, reason: sourceFailure.explanation ?? undefined }}
+      line={sourceFailure ?? { fact: `${obligationStatusLine(acquisition.obligation)}.` }}
       verbs={[{ label: "view import", href: importHref, onActivate: event => activateTargetLink({
         event, runtime, target: { href: importHref, secondaryActivation: { surfaceId: "import-detail" } },
       }) }]} /></div> : null}

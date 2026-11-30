@@ -94,7 +94,7 @@ function refusalView(line: IntakeLine, refusal: LineRefusal): Said {
     case "Ambiguous": return { two: CAPTURE_REFUSAL.E_SOURCE_TARGET_AMBIGUOUS, tone: "Danger", verb: ALL_IMPORTS };
     case "Deleting": return { two: CAPTURE_REFUSAL.E_MEDIA_DELETING, tone: "Neutral", verb: null };
     case "Declared": return { two: CAPTURE_REFUSAL[refusal.code], tone: "Danger", verb: null };
-    case "Verification": return { two: `${FAILURE_COPY[refusal.code].reason}.`, tone: "Danger", verb: null };
+    case "Verification": return { two: `${FAILURE_COPY[refusal.code].label}.`, tone: "Danger", verb: null };
     case "FileChanged": return { two: "the file changed since the first try.", tone: "Danger", verb: null };
     case "Undeclared": return { two: "couldn’t import this.", tone: "Warning", verb: RETRY };
     case "Handoff": return { two: transportLine(refusal.transport, "couldn’t import this."), tone: "Warning", verb: transportVerb(refusal.transport) };
@@ -136,7 +136,7 @@ function acceptedView(line: IntakeLine, stage: Extract<LineStage, { kind: "Accep
     }
     case "Failed":
       if (truth.code === "E_SOURCE_ACCESS_DENIED" && line.source.kind === "Link")
-        return { one, two: FAILURE_COPY.E_SOURCE_ACCESS_DENIED.reason, tone: "Danger",
+        return { one, two: FAILURE_COPY.E_SOURCE_ACCESS_DENIED.label, tone: "Danger",
           verb: { kind: "OpenOriginal", label: "open original", href: line.source.url } };
       return { one, two: truth.reason === null ? IMPORT_WORDS.unreadable : `${IMPORT_WORDS.unreadable} · ${truth.reason}`, tone: "Danger",
         verb: { kind: "SeeWhy", label: "see why",
