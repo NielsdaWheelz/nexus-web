@@ -479,6 +479,16 @@ class MediaSourceAttempt(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
 
 
+class MediaSourceDestination(Base):
+    """Current media for a superseded execution or an accepted user URL join."""
+
+    __tablename__ = "media_source_supersessions"
+    source_attempt_id: Mapped[UUID] = mapped_column(primary_key=True)
+    media_id: Mapped[UUID]
+    created_by_user_id: Mapped[UUID | None]
+    is_url_join: Mapped[bool]
+
+
 class XPostSource(Base):
     """Logical post identity, separate from immutable captured evidence."""
 
