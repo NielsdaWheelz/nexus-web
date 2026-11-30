@@ -480,18 +480,13 @@ remote names retain unicode casefold. cross-source unicode equivalence is not
 promised. ordinary full-search/picker `search` retains its existing cursor.
 server preview excludes viewer-authored projections before its limits.
 
-palette exact refs and the at-most-eight-row local preview use
-`localSearch.useLocalSourceAdmission` to resolve captured passages' authored
-note/page/highlight sources. source proof must be at least the resource result's
-store revision before projection. one explicit admitted href supplies both
-`LocalMatch` and `authoredItem`; rendering an item never reconstructs a route.
-a removed source makes primary navigation unavailable while the retained
-excerpt remains readable. selected-reading and x-capture routes retain their
-existing authority. the existing local feedback owner handles failure/retry.
-this is a bounded palette projection, not a corpus-wide source scan.
-full search and raw links retain their
-[source-liveness gap](../issues/local-passage-links-assume-source-live.md);
-they do not inherit this palette admission guarantee.
+local passage projections prove the availability of an authored note, page or
+highlight source in the same store revision as the capture. full search,
+palette preview, exact refs and outline rows use that proof to admit the source
+route. a removed source keeps its occurrence and readable excerpt, with no
+primary route to the removed resource. selected readings and historical x
+captures retain their own authority. the proof is query metadata. the
+durable capture, source reference and synced state keep their original shape.
 
 local capture candidates resolve their scoped frozen excerpt before consuming an
 admission slot. preview and held-ref admission use the same resolution as ordinary
