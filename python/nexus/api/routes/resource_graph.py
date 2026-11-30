@@ -17,7 +17,7 @@ from nexus.schemas.resource_graph import (
     RemoteChildrenOut,
     RemoteChildrenRequest,
 )
-from nexus.services.resource_graph import connections, links
+from nexus.services.resource_graph import connections, edges
 from nexus.services.suggestion_changes import record_input_change
 
 ViewerDep = Annotated[Viewer, Depends(get_viewer)]
@@ -49,7 +49,7 @@ def query_remote_children(
 @router.delete("/resource-graph/facts/{edge_id}", status_code=204)
 def remove_fact(edge_id: UUID, viewer: ViewerDep, db: DbSession) -> Response:
     """Idempotent: an absent fact is 204 again. Only discovery and assistant facts."""
-    if links.remove_machine_fact(db, viewer_id=viewer.user_id, edge_id=edge_id):
+    if edges.remove_machine_fact(db, viewer_id=viewer.user_id, edge_id=edge_id):
         record_input_change(db, owners=(f"link:{edge_id}",))
     db.commit()
     return Response(status_code=204)

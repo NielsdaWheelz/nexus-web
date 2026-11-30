@@ -738,22 +738,6 @@ def server_command(
     )
     values = states.model_dump(mode="json")
     values["links"] = list({row["link_id"]: row for row in values["links"] + incident}.values())
-    values["passages"] = list(
-        db.scalars(
-            text(
-                "SELECT state FROM authored_passages WHERE account_id=:a "
-                "AND state->>'source_ref'=ANY(:refs)"
-            ),
-            {
-                "a": account_id,
-                "refs": [
-                    intent["source_ref"]
-                    for intent in intents
-                    if intent["kind"] == "capture_passage"
-                ],
-            },
-        )
-    )
     values["source_stubs"] = list(
         db.scalars(
             text(

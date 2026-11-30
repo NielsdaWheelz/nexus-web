@@ -2,8 +2,8 @@
 
 status: open · found 2026-11-12 by reading at `125f1ab87`; not run · area: backend / resource items
 
-`passage_anchors.py:3-5` says an anchor survives its owner's deletion. the read does
-not honour that for media owners: the row is dropped unless `media_passages`
+the authored store retains passage words after owner deletion. for media owners
+the server read drops the row unless `media_passages`
 resolves it (`python/nexus/services/resource_items/items.py:564-588`), and
 resolution returns nothing once the source's metadata is gone
 (`services/resource_items/locations.py:396-398`). the item is then missing and reads

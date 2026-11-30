@@ -12,8 +12,9 @@ for server reads; a relational authored row is never another write authority.
 `node/authored` owns immutable user-link endpoint bindings, causal membership and
 fractional endpoint order. device sqlite owns local commands and queries. python
 `services/authored` owns account-head serialization, the feed and relational
-materialization. `resource_graph/edges.py` still owns derived fact shapes;
-ordinary link materialization delegates to the authored semantic owner.
+materialization. devices capture passage endpoints and submit authored link changes.
+`resource_graph/edges.py` owns derived facts and removes machine connections.
+the fact-removal route advances the link’s suggestion clock only when its transaction deletes the fact.
 
 `refs.py` parses canonical `<scheme>:<uuid>` identities. `resolve.py` and
 `resource_items/items.py` supply viewer-scoped domain/prompt reads.
