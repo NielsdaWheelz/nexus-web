@@ -26,7 +26,6 @@ from typing import Any, Literal, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID, uuid4
 
-from pydantic import JsonValue
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import RowMapping
@@ -40,12 +39,7 @@ from nexus.schemas.reader_apparatus import (
     NoteGroupRegion,
     NoteRegion,
     NotesGroup,
-    ReaderApparatusConfidence,
-    ReaderApparatusEdgeOut,
-    ReaderApparatusItemKind,
-    ReaderApparatusItemOut,
-    ReaderApparatusLocatorStatus,
-    ReaderApparatusRelation,
+    ReaderApparatusItem,
     ReaderApparatusStatus,
 )
 from nexus.schemas.reader_document_map import (
@@ -99,14 +93,15 @@ from nexus.services.search import projection
 SUPPORTED_MEDIA_KINDS = frozenset({"web_article", "epub", "pdf"})
 _UPSERT_MAX_ROWS = 128
 _UPSERT_MAX_BYTES = 512 * 1024
-_OWNER_ITEMS_CTE = """
+
+
+def _owner_items_cte(*, ordered_targets: bool) -> str:
+    # The shared edge set is materialized. Summaries need only the endpoint ids.
+    order_fields = ", edge.sort_key, edge.stable_key" if ordered_targets else ""
+    return f"""
     WITH forward_edges AS (
-        SELECT edge.id, edge.from_item_id, edge.to_item_id
+        SELECT edge.from_item_id, edge.to_item_id{order_fields}
         FROM reader_apparatus_edges edge
-        JOIN reader_apparatus_items source
-          ON source.id = edge.from_item_id AND source.state_id = edge.state_id
-        JOIN reader_apparatus_items target
-          ON target.id = edge.to_item_id AND target.state_id = edge.state_id
         WHERE edge.state_id = :state_id AND edge.relation IN (
             'points_to_note', 'points_to_endnote', 'points_to_sidenote',
             'points_to_margin_note', 'cites_bibliography_entry'
@@ -119,35 +114,7 @@ _OWNER_ITEMS_CTE = """
             OR item.id NOT IN (SELECT to_item_id FROM forward_edges)
         )
     )
-"""
-
-
-@dataclass(slots=True)
-class ReaderApparatusItem:
-    """One validated summary or selected target; only detail contains copied HTML."""
-
-    id: UUID
-    resource_ref: str
-    stable_key: str
-    kind: ReaderApparatusItemKind
-    label: str | None
-    body_text: str | None
-    body_html_sanitized: str | None
-    locator: RetrievalLocator | None
-    locator_status: ReaderApparatusLocatorStatus
-    confidence: ReaderApparatusConfidence
-    source_ref: dict[str, JsonValue]
-    sort_key: str
-
-
-@dataclass(frozen=True, slots=True)
-class ReaderApparatusEdge:
-    from_stable_key: str
-    to_stable_key: str
-    to_item_id: UUID
-    to_resource_ref: str
-    relation: ReaderApparatusRelation
-    sort_key: str
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,11 +394,11 @@ def _media_apparatus(db: Session, *, state: _ApparatusState) -> Generator[Reader
         return
     with db.execute(
         text(
-            _OWNER_ITEMS_CTE
+            _owner_items_cte(ordered_targets=False)
             + """
             SELECT item.id, item.stable_key, item.kind, item.label,
                    left(item.body_text, 601) AS body_text, NULL AS body_html_sanitized,
-                   item.locator, item.locator_status, item.confidence, item.extraction_method,
+                   item.locator, item.locator_status, item.confidence,
                    jsonb_build_object('marker_id', item.source_ref->'marker_id') AS source_ref,
                    item.sort_key
             FROM reader_apparatus_items item JOIN owners ON owners.id = item.id
@@ -451,93 +418,8 @@ def _media_apparatus(db: Session, *, state: _ApparatusState) -> Generator[Reader
 
 
 def _item_from_row(row: RowMapping) -> ReaderApparatusItem:
-    item = ReaderApparatusItemOut(
-        id=row["id"],
-        resource_ref=f"reader_apparatus_item:{row['id']}",
-        stable_key=str(row["stable_key"]),
-        kind=row["kind"],
-        label=row["label"],
-        body_text=row["body_text"],
-        body_html_sanitized=row["body_html_sanitized"],
-        locator=cast(
-            RetrievalLocator | None,
-            retrieval_locator_json(_object_dict(row["locator"]) or None),
-        ),
-        locator_status=row["locator_status"],
-        confidence=row["confidence"],
-        extraction_method=str(row["extraction_method"]),
-        source_ref=dict(row["source_ref"] or {}),
-        sort_key=str(row["sort_key"]),
-    )
-    return ReaderApparatusItem(
-        id=item.id,
-        resource_ref=item.resource_ref,
-        stable_key=item.stable_key,
-        kind=item.kind,
-        label=item.label,
-        body_text=item.body_text,
-        body_html_sanitized=item.body_html_sanitized,
-        locator=item.locator,
-        locator_status=item.locator_status,
-        confidence=item.confidence,
-        source_ref=item.source_ref,
-        sort_key=item.sort_key,
-    )
-
-
-def _read_edges(
-    db: Session, *, state_id: UUID, from_item_id: UUID | None = None
-) -> list[ReaderApparatusEdge]:
-    edges: list[ReaderApparatusEdge] = []
-    edge_rows = db.execute(
-        text(
-            _OWNER_ITEMS_CTE
-            + """
-            SELECT edge.stable_key, edge.to_item_id,
-                   source.stable_key AS from_stable_key,
-                   target.stable_key AS to_stable_key,
-                   edge.relation, edge.confidence, edge.extraction_method,
-                   edge.source_ref, edge.sort_key
-            FROM reader_apparatus_edges edge
-            JOIN forward_edges forward_edge ON forward_edge.id = edge.id
-            JOIN reader_apparatus_items source
-              ON source.id = edge.from_item_id AND source.state_id = edge.state_id
-            JOIN reader_apparatus_items target
-              ON target.id = edge.to_item_id AND target.state_id = edge.state_id
-            WHERE edge.state_id = :state_id
-            """
-            + (" AND edge.from_item_id = :from_item_id" if from_item_id is not None else "")
-            + """
-            ORDER BY edge.sort_key, edge.stable_key
-            """
-        ),
-        {"state_id": state_id, "from_item_id": from_item_id},
-        execution_options={"yield_per": 128},
-    ).mappings()
-    for row in edge_rows:
-        edge = ReaderApparatusEdgeOut(
-            stable_key=str(row["stable_key"]),
-            from_stable_key=str(row["from_stable_key"]),
-            to_stable_key=str(row["to_stable_key"]),
-            relation=row["relation"],
-            confidence=row["confidence"],
-            extraction_method=str(row["extraction_method"]),
-            source_ref=dict(row["source_ref"] or {}),
-            sort_key=str(row["sort_key"]),
-        )
-        edges.append(
-            ReaderApparatusEdge(
-                from_stable_key=edge.from_stable_key,
-                to_stable_key=edge.to_stable_key,
-                to_item_id=row["to_item_id"],
-                to_resource_ref=f"reader_apparatus_item:{row['to_item_id']}",
-                relation=edge.relation,
-                sort_key=edge.sort_key,
-            )
-        )
-    edge_rows.close()
-    edges.sort(key=lambda edge: edge.sort_key)
-    return edges
+    locator = retrieval_locator_json(_object_dict(row["locator"]) or None)
+    return ReaderApparatusItem.model_validate({**row, "locator": locator})
 
 
 def get_reader_apparatus_detail(
@@ -561,35 +443,37 @@ def get_reader_apparatus_detail(
 
         if read_reader_document(db, viewer_id, media_id).identity != expected_identity:
             raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Reader publication changed")
-    if state.id is None or state.status not in ("ready", "partial"):
+    if (
+        state.id is None
+        or state.status not in ("ready", "partial")
+        or (state.scope is not None and item_id not in state.scope.permitted_apparatus)
+    ):
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Source reference not found")
-    owner_kind = db.scalar(
+    owner = db.execute(
         text(
-            _OWNER_ITEMS_CTE
+            _owner_items_cte(ordered_targets=True)
             + """
-            SELECT item.kind FROM reader_apparatus_items item
-            JOIN owners ON owners.id = item.id WHERE item.id = :item_id
+            SELECT item.kind, ARRAY(
+                SELECT to_item_id FROM forward_edges WHERE from_item_id = item.id
+                ORDER BY sort_key COLLATE "C", stable_key
+            ) AS target_ids
+            FROM reader_apparatus_items item JOIN owners ON owners.id = item.id
+            WHERE item.id = :item_id
         """
         ),
         {"state_id": state.id, "item_id": item_id},
-    )
-    if owner_kind is None or (
-        state.scope is not None and item_id not in state.scope.permitted_apparatus
-    ):
+    ).one_or_none()
+    if owner is None:
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Source reference not found")
-    target_ids = list(
-        dict.fromkeys(
-            edge.to_item_id for edge in _read_edges(db, state_id=state.id, from_item_id=item_id)
-        )
-    )
-    if not target_ids and not str(owner_kind).endswith("_ref"):
+    target_ids = list(dict.fromkeys(owner.target_ids))
+    if not target_ids and not owner.kind.endswith("_ref"):
         target_ids = [item_id]
     if state.scope is not None:
         target_ids = [id for id in target_ids if id in state.scope.permitted_apparatus]
     target_rows = db.execute(
         text("""
             SELECT id, stable_key, kind, label, body_text, body_html_sanitized,
-                   locator, locator_status, confidence, extraction_method,
+                   locator, locator_status, confidence,
                    jsonb_build_object(
                        'format', source_ref->'format',
                        'package_href', source_ref->'package_href',
@@ -704,7 +588,7 @@ def read_scoped_apparatus_bodies(db: Session, scope: MediaTextScope) -> list[Rea
     rows = db.execute(
         text("""
         SELECT id,stable_key,kind,label,body_text,body_html_sanitized,locator,locator_status,
-               confidence,extraction_method,source_ref,sort_key
+               confidence,source_ref,sort_key
         FROM reader_apparatus_items WHERE state_id=:state AND id=ANY(:ids)
         ORDER BY sort_key,stable_key
     """),
