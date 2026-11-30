@@ -253,8 +253,8 @@ def create_library(db: Session, viewer_id: UUID, body: CreateLibraryRequest) -> 
             record_input_change(
                 db, owners=(f"library:{body.id}", *(f"media:{media_id}" for media_id in media_ids))
             )
-            projection.refresh(db, "library", [body.id])
             projection.refresh_viewer_contributors(db, [viewer_id])
+        projection.refresh(db, "library", [body.id])
         return access(db, viewer_id, body.id, lock=False).out(viewer_id)
 
     return retry_serializable(db, "create_library", attempt)
