@@ -275,11 +275,11 @@ def _post_identity(db: Session, *, revision_id: str, post: XSourcePost | None) -
             db.flush()
             db.delete(loser)
     else:
-        source = XPostSource(id=new_uuid7(), logical_post_id=None, edit_history_ids=None)
+        source = XPostSource(id=new_uuid7(), edit_history_ids=None)
         db.add(source)
         db.flush()
     if history is not None:
-        source.logical_post_id, source.edit_history_ids = history[0], list(history)
+        source.edit_history_ids = list(history)
     existing = {alias.revision_id for alias in aliases}
     for revision in revisions:
         if revision not in existing:
