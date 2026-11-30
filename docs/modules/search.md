@@ -563,6 +563,10 @@ explicit empty `kinds=` is invalid. reasons block inclusion, not removal of a
 selected kind. reset clears words and dimensions while preserving the view.
 unsupported passage kinds retain their explicit empty fact.
 
+`author:<handle>` and the `authors` url list use contributor handles. the picker
+finds display names and aliases. an invalid author operator stays in the search
+text. an invalid handle in the url offers the existing search reset.
+
 `SearchPaneBody` owns draft, caret, composition, last-written text and author
 labels above keyed results. its standing collation field settles after 200ms;
 completed operators lift into words without losing the caret. kind, format and

@@ -1,6 +1,7 @@
 // SearchQuery <-> its canonical url params (I1): kinds in SEARCH_KINDS order,
 // omitted for every kind; an explicit empty kinds value is invalid. list values dedupe in order.
 
+import { isContributorHandle } from "@/lib/contributors/credits";
 import {
   SEARCH_KINDS,
   MEDIA_FORMATS,
@@ -40,6 +41,8 @@ export function searchQueryFromParams(params: URLSearchParams): SearchQuery | nu
   if (view !== "resources" && view !== "passages") return null;
   const tokens = list(raw);
   const formats = list(params.get("formats"));
+  const authors = list(params.get("authors"));
+  if (!authors.every(isContributorHandle)) return null;
   const isKind = (token: string): token is SearchKind => SEARCH_KINDS.some((kind) => kind === token);
   const isFormat = (token: string): token is MediaFormat => MEDIA_FORMATS.some((format) => format === token);
   if ((raw !== null && tokens.length === 0) || !tokens.every(isKind) || !formats.every(isFormat)) return null;
@@ -52,7 +55,7 @@ export function searchQueryFromParams(params: URLSearchParams): SearchQuery | nu
     view,
     requestedKinds: kinds?.size === SEARCH_KINDS.length ? null : kinds,
     formats,
-    authors: list(params.get("authors")),
+    authors,
     roles: list(params.get("roles")),
     scope: params.get("scope") ?? "all",
   };

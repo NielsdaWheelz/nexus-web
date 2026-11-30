@@ -2,7 +2,7 @@
 // outside double quotes; a token `kind|format|author|role|in:<value>` whose value
 // is valid becomes a chip, anything else stays text. Pure and total.
 
-import { CONTRIBUTOR_ROLES } from "@/lib/contributors/credits";
+import { CONTRIBUTOR_ROLES, isContributorHandle, type ContributorHandle } from "@/lib/contributors/credits";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { resourceSchemeIsAppSearchScope } from "@/lib/resources/resourceCapabilities";
 import {
@@ -15,7 +15,7 @@ import {
 export type SearchChip =
   | { dim: "kind"; value: SearchKind }
   | { dim: "format"; value: MediaFormat }
-  | { dim: "author"; value: string }
+  | { dim: "author"; value: ContributorHandle }
   | { dim: "role"; value: string }
   | { dim: "scope"; value: string };
 
@@ -58,7 +58,7 @@ function chipFor(operator: string, raw: string): SearchChip | null {
       return format && { dim: "format", value: format };
     }
     case "author":
-      return { dim: "author", value };
+      return isContributorHandle(value) ? { dim: "author", value } : null;
     case "role": {
       const role = value.toLowerCase();
       return CONTRIBUTOR_ROLES.has(role) ? { dim: "role", value: role } : null;

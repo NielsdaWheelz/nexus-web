@@ -69,8 +69,10 @@ export function groupContributorCredits(
   });
 }
 
+export type ContributorHandle = string & { readonly __contributorHandle: unique symbol };
+
 /** The handle grammar, for contributor route identities. */
-export function isContributorHandle(value: string): boolean {
+export function isContributorHandle(value: string): value is ContributorHandle {
   return (
     value.length >= 3 &&
     value.length <= 80 &&
