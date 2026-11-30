@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import ConfigDict, Field, field_validator
 
 from nexus.jobs.queue import DurableExecutionPhase
-from nexus.schemas.consumption import Closed
+from nexus.schemas.closed import Closed
 from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.services.resource_graph.refs import ResourceRef, parse_resource_ref
 

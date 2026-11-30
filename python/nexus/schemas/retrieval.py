@@ -11,7 +11,6 @@ from uuid import UUID
 
 from pydantic import (
     AfterValidator,
-    BaseModel,
     ConfigDict,
     Field,
     FiniteFloat,
@@ -20,6 +19,8 @@ from pydantic import (
     model_validator,
     with_config,
 )
+
+from nexus.schemas.closed import Closed
 
 LocationPrecision = Literal["exact", "approximate", "page", "time"]
 
@@ -47,15 +48,13 @@ type TextQuoteSelector = Annotated[
 ]
 
 
-class XCaptureOffsetsLocator(BaseModel):
+class XCaptureOffsetsLocator(Closed):
     type: Literal["x_capture_offsets"]
     capture_id: UUID
     fragment_id: UUID
     start_offset: int = Field(ge=0)
     end_offset: int = Field(ge=0)
     text_quote_selector: TextQuoteSelector | None = None
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_offsets(self) -> XCaptureOffsetsLocator:
@@ -64,7 +63,7 @@ class XCaptureOffsetsLocator(BaseModel):
         return self
 
 
-class WebTextOffsetsLocator(BaseModel):
+class WebTextOffsetsLocator(Closed):
     type: Literal["web_text_offsets"]
     media_id: UUID | str
     fragment_id: UUID | str
@@ -73,8 +72,6 @@ class WebTextOffsetsLocator(BaseModel):
     media_kind: str | None = None
     text_quote_selector: TextQuoteSelector | None = None
 
-    model_config = ConfigDict(extra="forbid")
-
     @model_validator(mode="after")
     def validate_offsets(self) -> WebTextOffsetsLocator:
         if self.end_offset <= self.start_offset:
@@ -82,7 +79,7 @@ class WebTextOffsetsLocator(BaseModel):
         return self
 
 
-class EpubFragmentOffsetsLocator(BaseModel):
+class EpubFragmentOffsetsLocator(Closed):
     type: Literal["epub_fragment_offsets"]
     media_id: UUID | str
     section_id: UUID | str | None = None
@@ -92,8 +89,6 @@ class EpubFragmentOffsetsLocator(BaseModel):
     media_kind: str | None = None
     text_quote_selector: TextQuoteSelector | None = None
 
-    model_config = ConfigDict(extra="forbid")
-
     @model_validator(mode="after")
     def validate_offsets(self) -> EpubFragmentOffsetsLocator:
         if self.end_offset <= self.start_offset:
@@ -101,15 +96,13 @@ class EpubFragmentOffsetsLocator(BaseModel):
         return self
 
 
-class NoteBlockOffsetsLocator(BaseModel):
+class NoteBlockOffsetsLocator(Closed):
     type: Literal["note_block_offsets"]
     block_id: UUID | str
     start_offset: int = Field(ge=0)
     end_offset: int = Field(ge=0)
     text_quote_selector: TextQuoteSelector | None = None
     body_version: int | None = Field(default=None, ge=1)
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_offsets(self) -> NoteBlockOffsetsLocator:
@@ -118,15 +111,13 @@ class NoteBlockOffsetsLocator(BaseModel):
         return self
 
 
-class HighlightAnnotationOffsetsLocator(BaseModel):
+class HighlightAnnotationOffsetsLocator(Closed):
     type: Literal["highlight_annotation_offsets"]
     highlight_id: UUID
     start_offset: int = Field(ge=0)
     end_offset: int = Field(ge=0)
     text_quote_selector: TextQuoteSelector
     body_sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_offsets(self) -> HighlightAnnotationOffsetsLocator:
@@ -137,7 +128,7 @@ class HighlightAnnotationOffsetsLocator(BaseModel):
         return self
 
 
-class PdfGeometryQuad(BaseModel):
+class PdfGeometryQuad(Closed):
     x1: FiniteFloat
     y1: FiniteFloat
     x2: FiniteFloat
@@ -147,17 +138,14 @@ class PdfGeometryQuad(BaseModel):
     x4: FiniteFloat
     y4: FiniteFloat
 
-    model_config = ConfigDict(extra="forbid")
 
-
-class PdfPageLocator(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class PdfPageLocator(Closed):
     type: Literal["pdf_page"] = "pdf_page"
     media_id: UUID | str
     page_number: int = Field(ge=1)
 
 
-class PdfPageGeometryLocator(BaseModel):
+class PdfPageGeometryLocator(Closed):
     type: Literal["pdf_page_geometry"]
     media_id: UUID | str
     page_number: int = Field(ge=1)
@@ -168,17 +156,13 @@ class PdfPageGeometryLocator(BaseModel):
     text_quote_selector: TextQuoteSelector | None = None
     projection: Literal["proportional_text_offsets"] | None = None
 
-    model_config = ConfigDict(extra="forbid")
 
-
-class TranscriptTimeRangeLocator(BaseModel):
+class TranscriptTimeRangeLocator(Closed):
     type: Literal["transcript_time_range"]
     media_id: UUID | str
     t_start_ms: int = Field(ge=0)
     t_end_ms: int = Field(ge=0)
     text_quote_selector: TextQuoteSelector | None = None
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_time_range(self) -> TranscriptTimeRangeLocator:
@@ -187,13 +171,11 @@ class TranscriptTimeRangeLocator(BaseModel):
         return self
 
 
-class PlaybackTimeRangeLocator(BaseModel):
+class PlaybackTimeRangeLocator(Closed):
     type: Literal["audio_time_range", "video_time_range"]
     media_id: UUID | str
     t_start_ms: int = Field(ge=0)
     t_end_ms: int = Field(ge=0)
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_time_range(self) -> PlaybackTimeRangeLocator:
@@ -202,7 +184,7 @@ class PlaybackTimeRangeLocator(BaseModel):
         return self
 
 
-class MessageOffsetsLocator(BaseModel):
+class MessageOffsetsLocator(Closed):
     """Codepoint offsets in one message, which owns itself in the account timeline."""
 
     type: Literal["message_offsets"]
@@ -212,8 +194,6 @@ class MessageOffsetsLocator(BaseModel):
     message_seq: int | None = Field(default=None, ge=1)
     text_quote_selector: TextQuoteSelector | None = None
 
-    model_config = ConfigDict(extra="forbid")
-
     @model_validator(mode="after")
     def validate_offsets(self) -> MessageOffsetsLocator:
         if self.end_offset <= self.start_offset:
@@ -221,14 +201,12 @@ class MessageOffsetsLocator(BaseModel):
         return self
 
 
-class ExternalUrlLocator(BaseModel):
+class ExternalUrlLocator(Closed):
     type: Literal["external_url"]
     url: str
     title: str | None = None
     display_url: str | None = None
     accessed_at: str | None = None
-
-    model_config = ConfigDict(extra="forbid")
 
 
 MediaRetrievalLocator = Annotated[

@@ -9,6 +9,8 @@ its wire types are generated from FastAPI's OpenAPI schema, so tsc catches drift
   FastAPI uses as the response model, and returns that model. `Data[XOut]`
   (`nexus/responses.py`) is `{"data": X}`; `DataPage[XOut, PageOut]` is
   `{"data": [X], "page": P}`; any other shape is its own model.
+- `nexus.schemas.closed.Closed` rejects undeclared fields. models declare
+  scalar strictness, field constraints and serialization locally.
 - typing a route keeps its JSON byte for byte. check it against the old route
   before merging.
 - every wire key is snake_case: the python field name. no wire model sets an
