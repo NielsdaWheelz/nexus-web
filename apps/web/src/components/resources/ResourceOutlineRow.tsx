@@ -138,7 +138,7 @@ export default function ResourceOutlineRow({item, resourceRef, resource, ...shar
   if(item!==undefined&&shared.historical)return <RemoteRow {...shared} item={item}/>;
   if(item!==undefined)return item.authored_by_viewer&&hasAuthoredContent(item.ref)?<LocalRow {...shared} authoredByViewer subject={item.ref}/>:<RemoteRow {...shared} item={item}/>;
   // a link's projection can be a source stub.
-  if(resource!==undefined)return resource.authored_by_viewer?<AuthoredRow {...shared} subject={resource.ref} resource={resource} answered status={null}/>:<ReferenceRow {...shared} subject={resource.ref}/>;
+  if(resource!==undefined)return resource.authored_by_viewer?<AuthoredRow {...shared} subject={resource.ref} resource={resource} answered excerptAlreadyRead={false} status={null}/>:<ReferenceRow {...shared} subject={resource.ref}/>;
   return <LocalRow {...shared} subject={resourceRef!}/>;
 }
 
@@ -168,7 +168,8 @@ export function ResourceOutlineSourceRow({item, identity, children, ...props}: S
 }
 
 function LocalRow(props:Shared&{subject:string}){
-  const read=useAuthoredQuery(props.readingRef && /^(highlight|passage_anchor):/u.test(props.subject) ? {kind:"excerpt",ref:props.subject,reading_ref:props.readingRef} : {kind:"resource",ref:props.subject});
+  const readingRef=props.readingRef && /^(highlight|passage_anchor):/u.test(props.subject) ? props.readingRef : null;
+  const read=useAuthoredQuery(readingRef === null ? {kind:"resource",ref:props.subject} : {kind:"excerpt",ref:props.subject,reading_ref:readingRef});
   const resource=read.data?.rows[0]?.resource??null;
   const [ownedRef,setOwnedRef]=useState<string|null>(null);
   useLayoutEffect(()=>{if(resource?.authored_by_viewer)setOwnedRef(props.subject);},[resource?.authored_by_viewer,props.subject]);
@@ -176,7 +177,7 @@ function LocalRow(props:Shared&{subject:string}){
   if(read.error!==null&&!isAuthoredStorageFailure(read.error))throw read.error;
   const type=resourceTypeName(resourceType(parseResourceRef(props.subject)!.scheme,null));
   const status=read.data === null ? <AuthoredReadFailure {...read} noun={`this ${type}`}/> : null;
-  if(props.authoredByViewer||resource?.authored_by_viewer||ownedRef===props.subject)return <AuthoredRow {...props} resource={resource} answered={read.data?.scope_available===true} status={status}/>;
+  if(props.authoredByViewer||resource?.authored_by_viewer||ownedRef===props.subject)return <AuthoredRow {...props} resource={resource} answered={read.data?.scope_available===true} excerptAlreadyRead={readingRef !== null} status={status}/>;
   if(read.data)return <ReferenceRow {...props}/>;
   return <Occurrence {...props} presentation={{ref:props.subject,label:null,href:null,highlightId:null,primary:<span data-resource-primary className={styles.pending}/>,status}}/>;
 }
@@ -258,7 +259,7 @@ function ReferenceRow(props: Shared & {subject: string}) {
 }
 
 /** `answered`: the host has proved absence, so a null resource is gone rather than pending. */
-function AuthoredRow({resource, answered, status, ...props}: Shared & {subject: string; resource: ResourceProjection | null; answered: boolean; status: ReactNode}) {
+function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}: Shared & {subject: string; resource: ResourceProjection | null; answered: boolean; excerptAlreadyRead: boolean; status: ReactNode}) {
   const prepared = useContext(PreparedResourcesContext);
   const sourceRef = !props.inSource && resource?.kind === "highlight" ? resource.source_ref : null;
   const heldSource = sourceRef !== null && (prepared?.has(sourceRef) ?? false);
@@ -279,7 +280,8 @@ function AuthoredRow({resource, answered, status, ...props}: Shared & {subject: 
     : resource.excerpt !== null ? <div className={props.inSource ? styles.quotation : styles.reference}>
       {props.inSource ? <SelectedQuote excerpt={resource.excerpt} color={resource.color} href={href} label={label}/> : <>
         {sourceLabel || href ? <PrimaryLink href={href} label={label}>{sourceLabel ? localResourceLabel(sourceLabel) : "highlight"}</PrimaryLink> : null}
-        <FullResourceBody item={authoredItem(resource, props.readingRef ?? null, href)} />
+        {excerptAlreadyRead ? <ReaderExcerpt excerpt={resource.excerpt} color={resource.color} full />
+          : <FullResourceBody item={authoredItem(resource, props.readingRef ?? null, href)} />}
       </>}
     </div>
     : <span data-resource-primary className={factualStyles.named}>{label}</span>;
