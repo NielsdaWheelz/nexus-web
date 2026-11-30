@@ -5,75 +5,55 @@ import {
   useRef,
   type CSSProperties,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@/lib/ui/cx";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
-import { focusableElements, useOverlay, useOverlayContainer, type Layer } from "@/lib/ui/overlay";
+import { focusableElements, useOverlay, useOverlayContainer } from "@/lib/ui/overlay";
 import { useAnchoredPosition, type AnchorState, type MeasuredAnchor } from "@/lib/ui/useAnchoredPosition";
 import styles from "./FloatingActionSurface.module.css";
 
 /**
- * The non-modal action surface for text selections, clicked highlights,
- * composers and action-bar popovers. Escape (and, inside a modal, Back) and a
- * press outside the surface and its anchor element dismiss it. It follows its
- * anchor through scroll, resize and the mobile bottom chrome.
+ * A non-modal reader group follows its anchor through scrolling and reflow.
+ * Escape, Back inside a modal, and a press outside its anchor and surface dismiss it.
  */
 export default function FloatingActionSurface({
-  open,
   id,
   disclosure = false,
-  disclosureTrigger,
-  interactionLayer,
-  skipReturnFocus,
   placement,
   anchor,
   strategy = "anchor",
-  lineRects,
   subscribeAnchor,
   align = "center",
   flip = false,
-  preservePointerSelection = false,
   containsPoint,
-  role,
   label,
   className,
   onDismiss,
   children,
 }: {
-  readonly open: boolean;
   readonly id?: string;
   /** An explicitly opened details surface, in the anchor's logical tab order. */
   readonly disclosure?: boolean;
-  /** The actual control when the positioned anchor includes its whole row. */
-  readonly disclosureTrigger?: HTMLElement | null;
-  readonly interactionLayer?: RefObject<Layer | null>;
-  readonly skipReturnFocus?: () => boolean;
   readonly placement?: "above" | "below";
-  readonly anchor: HTMLElement | DOMRect | MeasuredAnchor | null;
+  readonly anchor: HTMLElement | MeasuredAnchor | null;
   /** "text-selection": above the first selected line, with a caret. */
   readonly strategy?: "anchor" | "text-selection";
-  readonly lineRects?: readonly DOMRect[];
   readonly subscribeAnchor?: (listener: () => void) => () => void;
   readonly align?: "start" | "center" | "end";
   /** Below the anchor, or above it when below does not fit. */
   readonly flip?: boolean;
-  /** A press inside does not collapse the live text selection. */
-  readonly preservePointerSelection?: boolean;
   /** Treat a pointer press on a logical part of the surface as inside. */
   readonly containsPoint?: (event: PointerEvent) => boolean;
-  readonly role?: "group" | "toolbar" | "dialog";
-  readonly label?: string;
+  readonly label: string;
   readonly className?: string;
   /** Back inside a modal reports "escape". */
   readonly onDismiss: (reason: "outside-click" | "escape") => void;
   /** Focusable children can wait for the first visible placement. */
   readonly children: ReactNode | ((placed: boolean, anchorState: AnchorState) => ReactNode);
 }) {
-  const shown = open && anchor !== null;
+  const shown = anchor !== null;
   const mobileViewport = useMobileViewport();
-  const trigger = disclosureTrigger ?? (typeof HTMLElement !== "undefined" && anchor instanceof HTMLElement ? anchor : null);
   const position = useAnchoredPosition<HTMLDivElement>(anchor, {
     enabled: shown,
     align,
@@ -81,7 +61,7 @@ export default function FloatingActionSurface({
     keepAnchorVisible: disclosure,
     gap: 8,
     flip,
-    lines: strategy === "text-selection" ? (lineRects ?? []) : undefined,
+    textSelection: strategy === "text-selection",
     subscribeContentClearance: mobileViewport.subscribeContentBottomClearance,
     subscribeAnchor,
   });
@@ -89,27 +69,19 @@ export default function FloatingActionSurface({
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
   const focused = useRef(false);
-  const { layer } = useOverlay(shown, {
+  useOverlay(shown, {
     kind: "transient",
     containsPoint,
     returnFocus: disclosure,
-    skipReturnFocus,
-    returnFocusTo: () => trigger ? { element: trigger, preventScroll: true } : null,
+    returnFocusTo: () => anchor instanceof HTMLElement ? { element: anchor, preventScroll: true } : null,
     tabContinuation: disclosure ? () => position.ref.current : undefined,
     onDismiss: (reason) =>
       dismiss.current(reason === "outside" || reason === "tab" ? "outside-click" : "escape"),
     inside: () => [
       position.ref.current,
       anchor instanceof HTMLElement ? anchor : null,
-      trigger,
     ],
   });
-
-  useLayoutEffect(() => {
-    if (!interactionLayer) return;
-    interactionLayer.current = shown ? layer : null;
-    return () => { if (interactionLayer.current === layer) interactionLayer.current = null; };
-  }, [interactionLayer, layer, shown]);
 
   useLayoutEffect(() => {
     if (!shown) {
@@ -164,16 +136,13 @@ export default function FloatingActionSurface({
       data-disclosure={disclosure || undefined}
       className={cx(styles.surface, className)}
       style={{ ...position.style, ...caret } as CSSProperties}
-      role={role}
+      role="group"
       aria-label={label}
       data-placement={position.side}
       data-anchor-state={position.anchorState}
       data-caret={position.caretX === null ? undefined : "true"}
       data-positioned={position.placed ? "true" : "false"}
       data-strategy={strategy}
-      onPointerDown={(event) => {
-        if (preservePointerSelection) event.preventDefault();
-      }}
     >
       {typeof children === "function" ? children(position.placed, position.anchorState) : children}
     </div>,

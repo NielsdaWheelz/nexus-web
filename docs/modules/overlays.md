@@ -419,11 +419,10 @@ the same stability check as commands. a disabled row's options stay focusable,
 nothing. in the sheet, native radios choose on arrows and stay open, Enter on a
 radio does nothing, and a disabled group's reason describes its fieldset.
 
-**FloatingActionSurface**: nonmodal selection actions, desktop passage composers,
-clicked-highlight choosers and action-bar popovers. ordinary text-selection
-placement keeps its first/last visible line and edge policy. escape, an outside
-press and, inside a modal, back dismiss it. opted-in `preservePointerSelection`
-keeps a live range when pressed. the separate mobile passage band freezes its
+**FloatingActionSurface** hosts the desktop passage composer, overlapping-highlight
+chooser and reading options. selection placement uses the first or last visible
+line and its edge policy. escape, an outside press and, inside a modal, back
+dismiss the group. the separate mobile passage band freezes its
 subject before focus transfer and retains native button activation.
 
 **useHoverPreview**: mouse or pen hover, or keyboard focus while focus is
@@ -525,11 +524,9 @@ topmost room.
 ## non-modal disclosure
 
 `FloatingActionSurface` supports non-modal disclosure using the same overlay
-stack and positioning owner. the compact summary is its geometry anchor and the
-actual disclosure button its focus trigger. escape restores the trigger; the
-kernel's `tabContinuation` continues into/out of the disclosed actions without
-a modal trap. positioning keeps the surface beside the full summary, including
-wrapped controls. the shared
+stack and positioning owner. when shown, the reading options button is its geometry anchor
+and focus trigger. escape restores that button. the kernel’s `tabContinuation`
+continues into and out of the disclosed actions. the shared
 positioning hook reads the browser viewport directly; standalone public and
 shelf readers mount only the existing mobile geometry provider.
 
@@ -541,8 +538,7 @@ line boxes before clipping or visual sorting. ordinary composer placement keeps
 its existing policy: null passage geometry with live bounds pins an unavailable
 draft without a caret. `data-anchor-state` distinguishes visible, offscreen and
 unavailable. `(placed, anchorState)` lets desktop editor focus wait for visible
-placement without a timer or duplicate host state. other element/rect and chat
-strategies retain their contracts.
+placement without a timer or duplicate host state.
 
 positioned interactive surfaces appear by opacity only; their entrance never
 moves or scales available controls or a nested menu's trigger geometry.
@@ -560,8 +556,7 @@ its rich editor consumes escape only for nested controls. explicit navigation
 retires the source interaction before its destination can own focus or escape.
 
 destination presenters close without return focus after handled new-pane
-navigation. `FloatingActionSurface.skipReturnFocus` carries that decision through
-anchored previews; consumed repeated enter leaves the surface open.
+navigation. a consumed repeated enter leaves the surface open.
 `ModalFrame.interactionLayer` publishes its existing layer identity to a create
 owner, including a closed launcher that opens that layer during dispatch. delayed
 landing may retain its own layer; competing layer admission revokes authority.
