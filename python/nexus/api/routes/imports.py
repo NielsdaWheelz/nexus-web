@@ -19,8 +19,8 @@ from nexus.schemas.imports import (
     ImportSummary,
     parse_import_instant,
 )
-from nexus.services.import_dismissals import dismiss_imports
 from nexus.services.imports import (
+    dismiss_imports,
     read_import_detail,
     read_import_history,
     read_import_index,

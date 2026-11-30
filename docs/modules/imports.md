@@ -74,10 +74,10 @@ capability or restriction. metadata uses its owner's existing view.
 `import_dismissals` has database-generated uuid id and creation time, required
 user/media references, an offset-bearing through instant and unique user/media.
 foreign keys do not cascade; media hard deletion explicitly deletes dismissals.
-one serializable retry transaction owns each request. each item independently
-resolves visibility and media identity, including published upload refs; missing,
-invisible, unpublished or already covered imports do nothing. select, then insert
-or update coverage to `max(stored, min(requested, newest raised failure))`.
+one serializable retry transaction joins the requested refs to the visible
+register. for each linked media it caps each request at that row’s newest raised
+failure, then inserts or advances coverage to the greatest capped time. missing,
+invisible, unpublished or already covered imports do nothing.
 malformed bodies alone refuse the request. web commands echo the offered through
 string verbatim, send at most 100 per request and invalidate once afterward.
 
