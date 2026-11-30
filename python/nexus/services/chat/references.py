@@ -292,7 +292,7 @@ def resolve(
             "selected words",
             ((_annotation_voice(db, viewer_id, ref), annotation),) if annotation else (),
         )
-    body = resource.inline_body or resource.body or resource.summary or resource.fetch_hint
+    body = resource.body or resource.summary or resource.fetch_hint
     return CurrentReference(resource.label, body or "", not resource.missing, not resource.missing)
 
 
