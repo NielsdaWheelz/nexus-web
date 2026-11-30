@@ -374,13 +374,13 @@ def ensure_entry(
     lock_media_for_reference(db, target.id)
     if not libraries.lock_library_rows_in_order(db, [library_id]):
         raise NotFoundError(ApiErrorCode.E_LIBRARY_NOT_FOUND, "Library not found")
-    return _ensure_entry_locked(db, library_id, target.id, position=position)
+    return _ensure_entry_locked(db, library_id, target.id, position=position) is not None
 
 
 def _ensure_entry_locked(
     db: Session, library_id: UUID, media_id: UUID, *, position: int | None = None
-) -> bool:
-    """Insert one placement under the caller's complete media/library lock set."""
+) -> tuple[UUID, int] | None:
+    """Return the new entry id and its order revision under the caller's locks."""
     inserted = db.scalar(
         text("""
         INSERT INTO library_entries(library_id,media_id,position)
@@ -394,12 +394,12 @@ def _ensure_entry_locked(
         db, library_id=library_id, media_ids=[media_id], origin="manual"
     )
     if inserted is None:
-        return False
-    libraries.advance_order_revision(db, library_id)
+        return None
+    revision = libraries.advance_order_revision(db, library_id)
     resource_grants.invalidate_annotation_visibility(
         db, resource_grants.library_annotation_visibility(db, library_id, media_ids={media_id})
     )
-    return True
+    return inserted, revision
 
 
 def deliverable_feed_media_ids(
@@ -803,39 +803,24 @@ def validate_acquisition_destinations(
 # Media filing and removal.
 
 
-def _file_media(db: Session, viewer_id: UUID, media_id: UUID, library_ids: Sequence[UUID]) -> bool:
-    """Explicit filing retains the actor's default holding and clears suppression.
-
-    the caller owns the viewer lock; parent, media and complete library locks precede effects.
-    """
+def _file_media(
+    db: Session, viewer_id: UUID, media_id: UUID, default_id: UUID, library_id: UUID
+) -> tuple[UUID, int] | None:
+    """Retain in the default and file the admitted destination under the caller's locks."""
     from nexus.services.media_deletion import clear_user_media_deletion
+    from nexus.services.source_citations import complete_media_citations
 
-    lock_parent_feeds(db, media_id)
-    media_locks.lock_media_rows_in_order(db, [media_id])
-    if not (
-        can_restore_media(db, viewer_id, media_id)
-        or can_read_media(db, viewer_id, media_id, include_tearing_down=True)
-    ):
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
     lock_media_for_reference(db, media_id)
-    default_id = libraries.default_library_id(db, viewer_id)
-    libraries.lock_library_rows_in_order(db, [default_id, *library_ids])
-    for library_id in library_ids:
-        library = libraries.access(db, viewer_id, library_id, lock=False)
-        library.require_add_content(viewer_id)
+    library_ids = [default_id] if library_id == default_id else [default_id, library_id]
     resource_grants.admit_library_captures(
-        db, grantor_id=viewer_id, media_ids=[media_id], library_ids=[default_id, *library_ids]
+        db, grantor_id=viewer_id, media_ids=[media_id], library_ids=library_ids
     )
-    _ensure_entry_locked(db, default_id, media_id)
-    inserted = False
-    for library_id in library_ids:
-        inserted = _ensure_entry_locked(db, library_id, media_id) or inserted
+    inserted = _ensure_entry_locked(db, default_id, media_id)
+    if library_id != default_id:
+        inserted = _ensure_entry_locked(db, library_id, media_id)
     clear_user_media_deletion(db, viewer_id, media_id)
     media_discoveries.mark_manual_save(db, user_id=viewer_id, media_id=media_id)
     advance_acquisition_revision(db, media_id)
-
-    from nexus.services.source_citations import complete_media_citations
-
     complete_media_citations(db, media_ids=[media_id])
     return inserted
 
@@ -951,13 +936,13 @@ def parse_entry_target(ref: str) -> EntryTarget:
 
 def _lock_placement_target(
     db: Session, *, viewer_id: UUID, library_id: UUID, target: EntryTarget
-) -> None:
+) -> UUID:
     libraries.access(db, viewer_id, library_id, lock=False)
     lock_parent_feeds(db, target.id)
     media_locks.lock_media_rows_in_order(db, [target.id])
-    libraries.lock_library_rows_in_order(
-        db, [libraries.default_library_id(db, viewer_id), library_id]
-    )
+    default_id = libraries.default_library_id(db, viewer_id)
+    libraries.lock_library_rows_in_order(db, [default_id, library_id])
+    return default_id
 
 
 def set_item_in_current_transaction(
@@ -971,13 +956,15 @@ def set_item_in_current_transaction(
     expected_removal_revision: int | None,
     allowed_kinds: frozenset[str] | None = None,
 ) -> tuple[LibraryPlacementOut, UUID | None]:
-    """One strict placement intent; return the requested library and new entry ownership.
+    """One strict placement intent within the caller's serializable transaction.
 
     stale guards refuse before desired-state equality. every accepted intent advances
-    the named revision; no-op retention creates no assistant undo ownership.
+    the requested library revision; no-op retention creates no assistant undo ownership.
     """
     users.lock_viewer(db, viewer_id)
-    _lock_placement_target(db, viewer_id=viewer_id, library_id=library_id, target=target)
+    default_id = _lock_placement_target(
+        db, viewer_id=viewer_id, library_id=library_id, target=target
+    )
     library = libraries.access(db, viewer_id, library_id, lock=False)
     if library.is_default and included:
         library.require_add_content(viewer_id)
@@ -1003,23 +990,25 @@ def set_item_in_current_transaction(
         users.require_removal_revision(db, viewer_id, expected_removal_revision)
     elif expected_removal_revision is not None:
         raise InvalidRequestError(message="Exclusion requires a null removal revision")
-    before = entry_id(db, library_id, target)
     if included:
-        _file_media(db, viewer_id, target.id, [] if library.is_default else [library_id])
+        inserted_id, order_revision = _file_media(
+            db, viewer_id, target.id, default_id, library_id
+        ) or (None, expected_order_revision)
     else:
         from nexus.services.feeds import imports
 
         require_feed_unfile_allowed(db, library_id=library_id, media_id=target.id)
         imports.mark_processed(db, library_ids=[library_id], media_id=target.id)
         remove_media_from_library_in_current_transaction(db, viewer_id, target.id, library_id)
-    current = libraries.access(db, viewer_id, library_id, lock=False)
-    if current.order_revision == expected_order_revision:
-        libraries.advance_order_revision(db, library_id)
+        inserted_id = None
+        order_revision = libraries.access(db, viewer_id, library_id, lock=False).order_revision
+    if order_revision == expected_order_revision:
+        order_revision = libraries.advance_order_revision(db, library_id)
     placement = LibraryPlacementOut(
         library_id=library.id,
         name=library.name,
-        order_revision=str(libraries.access(db, viewer_id, library_id, lock=False).order_revision),
-        relation="Direct" if entry_exists(db, library_id, target) else "Absent",
+        order_revision=str(order_revision),
+        relation="Direct" if included else "Absent",
         blocked="FeedSubscription"
         if db.scalar(
             text(f"SELECT {feed_subscription_protected_sql()}"),
@@ -1027,7 +1016,6 @@ def set_item_in_current_transaction(
         )
         else None,
     )
-    inserted_id = entry_id(db, library_id, target) if included and before is None else None
     return placement, inserted_id
 
 
