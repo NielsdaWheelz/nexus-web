@@ -99,28 +99,18 @@ export const IDLE_ENGINE_STATE: EngineState = {
   consumptionRevision: 0,
 };
 
-export interface Engine {
+export type Engine = {
   /** Instance capability, independent of source and transport availability. */
   readonly supportsSilenceSkipping: boolean;
-  readonly queue: NativeQueueOwner | null;
   state(): EngineState;
   subscribe(listener: () => void): () => void;
-  /** Explicit time overrides ordinary resume, including a newer outgoing sample.
-   * Resolves after the outgoing session's last write (bounded at 2 s). */
-  load(descriptor: PlayerDescriptor, play: boolean, positionMs: number | null, explicit?: boolean): Promise<void>;
   /** A resume asks the server unless this device holds a newer sample; `given` (the page's
    * descriptor) stands in for an unanswered ask when it knows a reset the session has not. */
   play(given?: PlayerDescriptor): Promise<void>;
-  /** The press on a place's line: an unsaved sample sends again, a fence reads its place again,
-   * and playback is left alone; a failed playback is a `play`. */
-  retry(): Promise<void>;
-  /** Resumes only this accepted load; queue toggles never reread or reinstall it. */
-  resumeLoaded(expectedSubject: string): Promise<void>;
   pause(): Promise<void>;
   cancelPendingPlayback(): void;
   seekAndPlay(mediaId: string, positionMs: number): Promise<void>;
   seekTo(input: { readonly positionMs: number; readonly expectedSubject?: string }): void;
-  skipBy(deltaMs: number): void;
   /** Pins the episode rate; resolves after application and snapshot publication. */
   setRate(rate: number): Promise<void>;
   /** This load's explicit choice; resolves after application and snapshot publication. */
@@ -132,7 +122,17 @@ export interface Engine {
   reconcileProgressFence(mediaId: string): Promise<void>;
   dismiss(): Promise<void>;
   close(): void;
-}
+} & ({ readonly queue: NativeQueueOwner } | {
+  readonly queue: null;
+  /** Explicit time overrides ordinary resume, including a newer outgoing sample.
+   * Resolves after the outgoing session's last write (bounded at 2 s). */
+  load(descriptor: PlayerDescriptor, play: boolean, positionMs: number | null, explicit?: boolean): Promise<void>;
+  /** The press on a place's line: an unsaved sample sends again, a fence reads its place again,
+   * and playback is left alone; a failed playback is a `play`. */
+  retry(): Promise<void>;
+  /** Resumes only this accepted load; queue toggles never reread or reinstall it. */
+  resumeLoaded(expectedSubject: string): Promise<void>;
+});
 
 export type PlayerState =
   | { readonly kind: "Absent" }
@@ -727,7 +727,7 @@ export function GlobalPlayerProvider({
   }, [retirePending]);
   const activate = useCallback(async (entry: QueueEntry, play: boolean, mine: number, known: PlayerDescriptor | null = null, positionMs: number | null = null, explicit = true) => {
     const target = engineRef.current;
-    if (target === null || mine !== latest.current) return;
+    if (target === null || target.queue !== null || mine !== latest.current) return;
     failedOccurrence.current = null;
     publishQueue({ ...queueViewRef.current, error: null });
     let descriptor: PlayerDescriptor;
@@ -746,7 +746,7 @@ export function GlobalPlayerProvider({
       }
       descriptor = known;
     }
-    if (mine !== latest.current || target !== engineRef.current || (!androidShell && !ownership.current?.owner())) return;
+    if (mine !== latest.current || target !== engineRef.current || !ownership.current?.owner()) return;
     pendingLoad.current = mine;
     publishPreferences(null);
     try { await target.load(descriptor, play, positionMs, explicit); }
@@ -756,7 +756,7 @@ export function GlobalPlayerProvider({
       if (header !== null) loadedOccurrence.current = { queueId: header.queue_id, entryId: entry.id, subject: target.state().playbackSubject };
       ownership.current?.publish();
     }
-  }, [androidShell, outcome, publishPreferences, publishQueue, syncPreferences]);
+  }, [outcome, publishPreferences, publishQueue, syncPreferences]);
 
   /** The player says every press it refused, once; its callers say nothing. The unanswered
    * queue's held line is its own. A defect goes to the boundary. */
@@ -899,7 +899,7 @@ export function GlobalPlayerProvider({
         let header: QueueHeader;
         try {
           header = await target.queue.replace({ state, expected_revision: queueViewRef.current.header?.revision ?? null,
-            known_descriptor: knownDescriptor, is_current: () => mine === latest.current && target === engineRef.current });
+            is_current: () => mine === latest.current && target === engineRef.current });
         } finally { settleNative(target); }
         if (target !== engineRef.current) return;
         void nativeRefresh(target, header);
@@ -933,7 +933,7 @@ export function GlobalPlayerProvider({
           publishQueue({ ...queueViewRef.current, phase: "Saving", error: null });
           let header: QueueHeader;
           try {
-            header = await target.queue.replace({ state, expected_revision: null, known_descriptor: null,
+            header = await target.queue.replace({ state, expected_revision: null,
               is_current: () => target === engineRef.current });
           } finally { settleNative(target); }
           if (target !== engineRef.current) return;
@@ -1119,7 +1119,7 @@ export function GlobalPlayerProvider({
 
   const execute = useCallback(async (command: BrowserPlayerCommand) => {
     const target = engineRef.current;
-    if (target === null) return;
+    if (target === null || target.queue !== null) return;
     if (command.kind === "pause") { retainCurrent(); retirePending(); await enqueueQueueEdit(async () => { await target.pause(); }, false); return; }
     if (command.kind === "seek") {
       const subject = command.expected_subject ?? target.state().playbackSubject;

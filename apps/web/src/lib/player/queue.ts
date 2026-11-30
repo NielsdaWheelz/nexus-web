@@ -99,7 +99,7 @@ export interface NativeQueueOwner {
   unanswered(): number;
   read(): Promise<QueueHeader | null>;
   page(input: { readonly expected_revision: string; readonly offset: number; readonly limit: number }): Promise<QueueEntry[]>;
-  replace(input: { readonly state: QueueState; readonly expected_revision: string | null; readonly known_descriptor: Schema<"PlayerDescriptor"> | null; readonly is_current: () => boolean }): Promise<QueueHeader>;
+  replace(input: { readonly state: QueueState; readonly expected_revision: string | null; readonly is_current: () => boolean }): Promise<QueueHeader>;
   command(input: QueueRequest): Promise<QueueHeader>;
 }
 
