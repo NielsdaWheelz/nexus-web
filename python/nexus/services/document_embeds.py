@@ -63,12 +63,6 @@ class DocumentEmbedTargetAcceptSource:
 
 
 @dataclass(frozen=True, slots=True)
-class DocumentEmbedTargetMaterialized:
-    media_id: UUID
-    kind: Literal["materialized"] = field(default="materialized", init=False)
-
-
-@dataclass(frozen=True, slots=True)
 class DocumentEmbedTargetXQuote:
     revision_id: str
     excerpt_html: str | None
@@ -85,10 +79,7 @@ class DocumentEmbedTargetTerminal:
 
 
 type DocumentEmbedTargetOutcome = (
-    DocumentEmbedTargetAcceptSource
-    | DocumentEmbedTargetMaterialized
-    | DocumentEmbedTargetTerminal
-    | DocumentEmbedTargetXQuote
+    DocumentEmbedTargetAcceptSource | DocumentEmbedTargetTerminal | DocumentEmbedTargetXQuote
 )
 
 
@@ -280,12 +271,6 @@ def replace_document_embed_artifact(
                 if accepted.needs_enqueue:
                     accepted_target_media_ids.add(accepted.media_id)
                     queued_children.append((accepted.media_id, accepted.source_attempt_id))
-        elif isinstance(target, DocumentEmbedTargetMaterialized):
-            target_media_id = target.media_id
-            library_entries.lock_media_for_reference(db, target_media_id)
-            resolution_status, error_code, error_message = _target_resolution(
-                db.get(Media, target_media_id)
-            )
         elif isinstance(target, DocumentEmbedTargetTerminal):
             resolution_status = target.status
             error_code = target.error_code
@@ -462,23 +447,6 @@ def reconcile_document_embed_parent_edges_for_viewer(
         reconcile_document_embed_edges_for_viewer(db, viewer_id=viewer_id, media_id=media_id)
     db.flush()
     return True
-
-
-def resolved_document_embed_target_media_ids(db: Session, *, media_id: UUID) -> list[UUID]:
-    return [
-        target_media_id
-        for target_media_id in db.scalars(
-            select(DocumentEmbed.target_media_id)
-            .where(
-                DocumentEmbed.media_id == media_id,
-                DocumentEmbed.resolution_status == "resolved",
-                DocumentEmbed.target_media_id.is_not(None),
-            )
-            .distinct()
-            .order_by(DocumentEmbed.target_media_id)
-        )
-        if target_media_id is not None
-    ]
 
 
 def list_document_embeds_for_media(
