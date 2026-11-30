@@ -293,7 +293,7 @@ def remove_item_in_txn(db: Session, *, viewer_id: UUID, item_id: UUID) -> None:
 
 
 def lock_viewers_for_media_in_txn(db: Session, *, media_ids: list[UUID]) -> list[UUID]:
-    """Teardown's viewer lock set, acquired before its media lock in a serializable attempt."""
+    """Lock affected viewers before media for serializable teardown or supersession."""
     viewer_ids = list(
         db.scalars(
             text(
@@ -305,6 +305,28 @@ def lock_viewers_for_media_in_txn(db: Session, *, media_ids: list[UUID]) -> list
     for viewer_id in viewer_ids:
         lock_viewer(db, viewer_id)
     return viewer_ids
+
+
+def transfer_media_in_txn(db: Session, *, loser_id: UUID, winner_id: UUID) -> None:
+    """Carry the current pin in its slot. An existing winner keeps its own row and order."""
+    members = db.execute(
+        text("""
+            SELECT old.user_id, old.id, winner.id FROM consumption_queue_items old
+            LEFT JOIN consumption_queue_items winner ON winner.user_id = old.user_id
+                AND winner.media_id = :winner
+            WHERE old.media_id = :loser ORDER BY old.user_id
+        """),
+        {"loser": loser_id, "winner": winner_id},
+    )
+    for viewer_id, item_id, incumbent in members:
+        if incumbent is not None:
+            _delete(db, viewer_id, item_id, _load(db, viewer_id))
+        else:
+            db.execute(
+                text("UPDATE consumption_queue_items SET media_id = :winner WHERE id = :id"),
+                {"winner": winner_id, "id": item_id},
+            )
+        _advance_revision(db, viewer_id)
 
 
 def delete_media_in_txn(db: Session, *, media_id: UUID, locked_viewer_ids: list[UUID]) -> None:

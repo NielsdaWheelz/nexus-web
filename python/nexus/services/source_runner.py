@@ -10,8 +10,8 @@ work together. A run whose exact attempt already succeeded does no acquisition.
 A run that finds its source is another media's transfers current holdings and
 placements, preserving entry identity/position and earliest time, then claims
 the loser for teardown. Winner removal markers remain; loser suppression carries
-unless the viewer independently reads the winner. Publication takes ordered
-media/library locks and never a viewer lock or old destination payload.
+unless the viewer independently reads the winner. A redirect locks affected viewers
+before media and libraries, and transfers their current lectern memberships.
 """
 
 from __future__ import annotations
@@ -434,6 +434,7 @@ def _publish_x(
         mutate=publish,
         discover=lambda db: x_publication_media_ids(db, media_id=media_id, prepared=prepared),
         lock_identities=lambda db: lock_x_publication_identities(db, prepared=prepared),
+        supersession_source=media_id,
     )
 
 
@@ -468,6 +469,7 @@ def _publish_outcome(
         media_ids=tuple(sorted(media_ids)),
         mutate=publish,
         discover=_embed_owners(media_ids),
+        supersession_source=media_id if winner_id != media_id else None,
     )
 
 
@@ -594,12 +596,13 @@ def _supersede(
 ) -> None:
     """Transfer current references, preserving positions, dates and viewer suppression.
 
-    Publication holds ordered media locks; it never acquires a viewer lock. An
+    Publication already holds affected viewer locks and ordered media locks. An
     admission payload records provenance and is never a future filing command.
     Public capture scope freezes before holdings move. Newly authorized private
     readers admit their selected roots for authored use, never unseen context.
     """
     from nexus.auth.permissions import can_read_media, requested_media_ids_cte_sql
+    from nexus.services.consumption import lectern
     from nexus.services.media_parts import require_unpinned_source
 
     media_locks.lock_media_rows_in_order(db, [loser_id, winner_id])
@@ -636,6 +639,7 @@ def _supersede(
     library_entries.transfer_current_media_references(
         db, loser_media_id=loser_id, winner_media_id=winner_id
     )
+    lectern.transfer_media_in_txn(db, loser_id=loser_id, winner_id=winner_id)
     delete_duplicate_document_media(
         db,
         loser_media_id=loser_id,

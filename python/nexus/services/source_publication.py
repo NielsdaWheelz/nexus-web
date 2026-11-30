@@ -1,7 +1,7 @@
 """The fence every write of a source run passes, its progress, and its terminal failure.
 
 I1: a run writes only inside a fresh serializable ``run_source_publication_phase``.
-It locks source identities, media rows ascending, and the attempt.
+A possible redirect locks affected viewers before source identities, ordered media and the attempt.
 it requires this job's nonterminal, latest attempt and a live queue claim.
 I3: a terminal failure writes the attempt's ``error_code`` and the media's
 ``last_error_code`` in one transaction.
@@ -89,6 +89,7 @@ def run_source_publication_phase[T](
     mutate: Callable[[Session, MediaSourceAttempt], T],
     discover: Callable[[Session], Iterable[UUID]] | None = None,
     lock_identities: Callable[[Session], None] | None = None,
+    supersession_source: UUID | None = None,
 ) -> T:
     """One fenced mutation in its own serializable transaction, database work only.
 
@@ -98,6 +99,10 @@ def run_source_publication_phase[T](
     db = session_factory()
 
     def phase() -> T:
+        if supersession_source is not None:
+            from nexus.services.consumption import lectern
+
+            lectern.lock_viewers_for_media_in_txn(db, media_ids=[supersession_source])
         if lock_identities is not None:
             lock_identities(db)
         from nexus.services.media_locks import media_family_ids
