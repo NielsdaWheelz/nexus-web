@@ -1,9 +1,9 @@
 status: open
 area: resource target search / captured evidence
 
-`search/pickers.py:_targets` calls `capture_evidence` separately for every
-materializable candidate (lines 132–137). `resource_items/evidence.py:_capture`
-then calls `source_excerpts` with one request (lines 227–239). several indexed
+`search/pickers.py:_targets` calls `capture_materializable_item` separately for each
+admitted passage. the evidence owner currently calls `capture_source_excerpts` with
+one item at a time. several indexed
 chunks from the same admitted reading/fragment therefore parse and project the
 same source repeatedly within one target-search request. internal grouping in
 `source_excerpts` cannot combine those separate calls. this is a confirmed call

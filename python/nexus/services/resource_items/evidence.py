@@ -899,8 +899,15 @@ def read_evidence(
                 db, viewer_id=viewer_id, ref=ref, stored=stored, reading_media_id=reading_media_id
             )
     item = resource_item_out(db, viewer_id=viewer_id, ref=ref, reading_media_id=reading_media_id)
+    return _item_evidence(db, viewer_id, item, reading_media_id)
+
+
+def _item_evidence(
+    db: Session, viewer_id: UUID, item: ResourceItemOut, reading_media_id: UUID | None
+) -> CapturedEvidence:
     if item.missing:
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Resource not found")
+    ref = assert_resource_ref(item.ref)
     evidence = _capture(db, viewer_id, ref, item, reading_media_id=reading_media_id)
     if (
         ref.scheme not in ("highlight", "passage_anchor")
@@ -966,6 +973,14 @@ def capture_source_excerpts(
             update={"quote": item.quote.model_copy(update={"excerpt": excerpt})}
         )
     return result
+
+
+def capture_materializable_item(
+    db: Session, *, viewer_id: UUID, item: ResourceItemOut, reading_media_id: UUID | None
+) -> CapturedEvidence:
+    """Capture a picker item hydrated for this viewer and reading in the same snapshot."""
+    evidence = _item_evidence(db, viewer_id, item, reading_media_id)
+    return capture_source_excerpts(db, [evidence], retained=[False])[0]
 
 
 def capture_evidence(
