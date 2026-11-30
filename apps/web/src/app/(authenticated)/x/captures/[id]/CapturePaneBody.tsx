@@ -17,7 +17,7 @@ import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import type { ApiJson } from "@/lib/api/wire";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import DocumentReaderView, { useDocumentReader, useReaderState, type Inspection, type Reader } from "@/lib/documentReader/DocumentReader";
-import { locatePassage, placeSelection } from "@/lib/documentReader/annotations";
+import { openSavedPassage, placeSelection, type ActiveInspection } from "@/lib/documentReader/annotations";
 import { readerDocument } from "@/lib/documentReader/model";
 import { serializeReaderDestination, type ReaderDestination } from "@/lib/documentReader/location";
 import { useCompactAnnotations } from "@/lib/documentReader/chrome/CompactAnnotations";
@@ -59,7 +59,7 @@ function CaptureReader({ id }: { readonly id: string }) {
   const readerRef = useRef<Reader | null>(null);
   const evidenceRoot = useRef<HTMLElement>(null);
   const arrivalRef = useRef<ReturnType<typeof useSourceArrival> | null>(null);
-  const [inspection, setInspection] = useState<(Inspection & { readonly activationId: string }) | null>(null);
+  const [inspection, setInspection] = useState<ActiveInspection | null>(null);
   const savedView = useReaderVisit(readerRef);
   const source = useMemo(() => ({
     async load(signal: AbortSignal) {
@@ -154,6 +154,7 @@ function CaptureReader({ id }: { readonly id: string }) {
       if (context.mayFocus()) reader.focusSource();
       return "Applied";
     }
+    if (target.kind === "passage") return openSavedPassage(reader, doc, id, target, context, setInspection);
     let destination: import("@/lib/documentReader/model").ReaderTarget | null = null;
     let paint: Inspection | null = null;
     if (target.kind === "source") {
@@ -174,7 +175,6 @@ function CaptureReader({ id }: { readonly id: string }) {
       }
     }
     if (target.kind === "reader_destination") destination = destinationTarget(target.destination, reader);
-    if (target.kind === "passage") destination = locatePassage(doc, id, target.passage, target.canonical_source_ref)?.target ?? null;
     if (target.kind === "highlight") {
       const row = (await store.query({ kind: "resource", ref: `highlight:${target.highlight_id}` })).rows[0]?.resource;
       const placed = row?.selection ? placeSelection(doc, id, row.selection) : null;
