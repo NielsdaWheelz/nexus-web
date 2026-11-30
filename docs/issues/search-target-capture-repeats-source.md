@@ -65,11 +65,15 @@ with those six proven excerpts supplied in advance in the same snapshot,
 the ordinary ordered picker still took 958/780 ms and 247 sql statements
 to return the same seven rows. an unknown interior-caption selection still
 refused. these backend times exclude query embedding, pool admission, http,
-input debounce and browser rendering. the statement counter recorded totals
-only. item hydration already reads an authorized passage per viewer and
-reading, then capture reads it again for some source kinds. any reuse needs
-the original full scoped quote and locator. the compact preview can omit words
-and authored excerpt structure.
+input debounce and browser rendering. that statement counter recorded totals only.
+
+a later trace found 110 of 265 statements repeated the scoped passage lookup
+for three fragments, four chunks and four spans. capture now uses hydration's
+full proof for that viewer and reading. the same seven-row page took 155
+statements. the compact preview can omit words and authored excerpt structure.
+all 14 paired responses or refusals matched, including a contained reading
+with the same offsets as its source and an immutable x capture. this measures
+backend work. the first enabled frame still needs a mounted timing check.
 
 resolve with a ranked mounted journey that reaches a first usable row within
 400 ms while preserving eligibility, order, bounded continuation and rich

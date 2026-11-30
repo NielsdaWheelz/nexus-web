@@ -226,13 +226,32 @@ def resource_items_out(
     reading_media_ids: Mapping[str, UUID] | None = None,
     excerpt_mode: ExcerptMode = "compact",
 ) -> list[ResourceItemOut]:
+    items, _ = resource_items_with_passages(
+        db,
+        viewer_id=viewer_id,
+        refs=refs,
+        reading_media_ids=reading_media_ids,
+        excerpt_mode=excerpt_mode,
+    )
+    return items
+
+
+def resource_items_with_passages(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    refs: Sequence[ResourceRef],
+    reading_media_ids: Mapping[str, UUID] | None = None,
+    excerpt_mode: ExcerptMode = "compact",
+) -> tuple[list[ResourceItemOut], dict[str, ScopedMediaPassage]]:
     """Batch one reading per canonical ref; absent entries use authorized preference.
 
     A reading chooses presentation, never visibility or an additional audience.
-    Each input occurrence retains its position, including duplicate refs.
+    Each input occurrence retains its position. The passage map belongs to this
+    viewer, per-ref reading and snapshot. Compact authored excerpts may omit structure.
     """
     if not refs:
-        return []
+        return [], {}
     requested = refs
     refs = list(dict.fromkeys(refs))
     resource_refs = [ref.uri for ref in refs if ref.scheme in ("note_block", "page", "highlight")]
@@ -299,7 +318,7 @@ def resource_items_out(
             activation=activations[ref.uri],
             reading_media_id=(reading_media_ids or {}).get(ref.uri),
         )
-    return [out[ref.uri] for ref in requested]
+    return [out[ref.uri] for ref in requested], passages
 
 
 def _resource_item_out(

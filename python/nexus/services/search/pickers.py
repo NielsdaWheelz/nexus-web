@@ -44,6 +44,7 @@ from nexus.services.resource_items.evidence import capture_materializable_item
 from nexus.services.resource_items.items import (
     passage_link_revision,
     resource_items_out,
+    resource_items_with_passages,
     visible_refs,
 )
 from nexus.services.resource_items.locations import current_passages, media_passages
@@ -157,7 +158,7 @@ def _targets(
             for hit in hits
         }
     candidates = [ref for ref in reading_owners if ref.uri not in excluded]
-    items = resource_items_out(
+    items, passages = resource_items_with_passages(
         db,
         viewer_id=viewer_id,
         refs=candidates,
@@ -189,6 +190,7 @@ def _targets(
                     viewer_id=viewer_id,
                     item=item,
                     reading_media_id=reading_owners[ref],
+                    passages=passages,
                     excerpts=excerpts,
                 )
             except NotFoundError:
