@@ -22,7 +22,6 @@ from nexus.auth.permissions import can_read_media
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.schemas.reader_document import ReaderXPostOut
 from nexus.services.capabilities import is_text_document_ready
-from nexus.services.media_document_metrics import load_media_summary_metrics
 from nexus.services.media_text_scope import text_scope_rows_sql
 from nexus.services.pdf_readiness import is_pdf_quote_text_ready
 from nexus.services.reader_navigation import get_media_navigation_for_viewer
@@ -77,12 +76,6 @@ class DocumentRead:
     title: str
     body: str
     char_count: int
-
-
-@dataclass(frozen=True)
-class MediaDocumentSummary:
-    section_count: int | None
-    word_count: int | None
 
 
 @dataclass(frozen=True)
@@ -160,27 +153,6 @@ def get_media_read_map_for_viewer(
         sections=numbered,
         total_sections=len(sections) if total_sections is None else total_sections,
     )
-
-
-def load_media_document_summary(
-    db: Session, viewer_id: UUID, media_id: UUID
-) -> MediaDocumentSummary | None:
-    """The same metrics inspect/read report, for the resource-graph pointer summary."""
-    readable = _readable(db, viewer_id, media_id)
-    if readable is None:
-        return None
-    metrics = load_media_summary_metrics(db, media_id)
-    section_count = metrics.source_section_count
-    if readable.has_x_composition:
-        document = _composition(db, viewer_id, media_id)
-        section_count = None if document is None else len(_composed_sections(db, document))
-    elif readable.kind in ("web_article", "epub"):
-        try:
-            section_count = len(get_media_navigation_for_viewer(db, viewer_id, media_id).sections)
-        except ApiError:
-            # justify-ignore-error: navigation is not ready; the section count is absent.
-            section_count = None
-    return MediaDocumentSummary(section_count=section_count, word_count=metrics.word_count)
 
 
 def load_media_document(db: Session, viewer_id: UUID, media_id: UUID) -> DocumentRead | None:

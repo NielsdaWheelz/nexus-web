@@ -23,17 +23,11 @@ from nexus.services.contributor_credits import (
     media_author_credits_join_sql,
     media_author_names_agg_sql,
 )
-from nexus.services.media_read_map import (
-    READ_DOCUMENT_MAX_CHARS,
-    DocumentTooLarge,
-    load_media_document_summary,
-)
+from nexus.services.media_read_map import READ_DOCUMENT_MAX_CHARS, DocumentTooLarge
 from nexus.services.notes import page_title_sql
 from nexus.services.resource_graph.refs import ResourceRef, ResourceScheme
 from nexus.services.resource_items.items import ref_visible, visible_refs
 from nexus.services.resource_items.locations import captured_quote, media_passages
-
-INLINE_THRESHOLD_CHARS = 1500
 
 
 @dataclass(frozen=True)
@@ -52,7 +46,6 @@ class ResolvedResource:
     uri: str
     label: str
     summary: str
-    inline_body: str | None = None
     fetch_hint: str = ""
     quote: ResolvedQuote | None = None
     missing: bool = False
@@ -80,7 +73,7 @@ def resolve_prompt(
     if not ref_visible(db, viewer_id=viewer_id, ref=ref):
         return ResolvedResource(ref.uri, "(resource unavailable)", "", missing=True)
     if ref.scheme == "media":
-        return _media(db, [ref.id], viewer_id, include_summary=False)[0]
+        return _media(db, [ref.id])[0]
     if ref.scheme == "fragment":
         sql, build = _LOADERS["fragment"]
         row = db.execute(text(sql), {"ids": [ref.id], "identity_only": True}).one()
@@ -217,7 +210,7 @@ def _load_visible(
             continue
         ids = list(group)
         if scheme == "media":
-            found = _media(db, ids, viewer_id, include_summary=True)
+            found = _media(db, ids)
         elif scheme == "library":
             found = _library(db, ids, viewer_id)
         elif scheme == "highlight":
@@ -252,21 +245,18 @@ def _first_line(body: str) -> str:
 
 
 def _read(ref: ResourceRef, label: str, body: str, title: str | None = None) -> ResolvedResource:
-    """A body-bearing scheme: first line as summary, body inlined under the threshold."""
+    """A body-bearing scheme uses its first nonblank line as its summary."""
     return ResolvedResource(
         ref.uri,
         label,
         _first_line(body),
-        inline_body=body if len(body) < INLINE_THRESHOLD_CHARS else None,
         fetch_hint=f'nexus__resource__read("{ref.uri}")',
         body=body,
         title=title,
     )
 
 
-def _media(
-    db: Session, ids: list[UUID], viewer_id: UUID, *, include_summary: bool
-) -> list[ResolvedResource]:
+def _media(db: Session, ids: list[UUID]) -> list[ResolvedResource]:
     rows = db.execute(
         text(f"""
         SELECT m.id, m.title, m.kind, {media_author_names_agg_sql()}
@@ -274,23 +264,16 @@ def _media(
         WHERE m.id = ANY(:ids)
         GROUP BY m.id, m.title, m.kind
         """),
-        {"ids": ids, "viewer_id": viewer_id},
+        {"ids": ids},
     )
     out = []
     for row in rows:
         uri = f"media:{row.id}"
-        kind = row.kind
-        parts = [kind]
-        document = load_media_document_summary(db, viewer_id, row.id) if include_summary else None
-        if document is not None and document.word_count:
-            parts.append(f"~{document.word_count:,} words")
-        if document is not None and document.section_count:
-            parts.append(f"{document.section_count} {'pages' if kind == 'pdf' else 'sections'}")
         out.append(
             ResolvedResource(
                 uri,
                 f"{row.title} by {row.authors}" if row.authors else str(row.title),
-                " · ".join(parts),
+                row.kind,
                 fetch_hint=(
                     f'nexus__resource__inspect("{uri}") to map; '
                     f'nexus__resource__read("{uri}") to read; '
@@ -487,7 +470,6 @@ def _page(ref: ResourceRef, row: Any) -> ResolvedResource:
         ref.uri,
         title,
         title,
-        inline_body=title,
         fetch_hint=f'nexus__resource__read("{ref.uri}")',
         body=title,
         title=title,
@@ -521,7 +503,6 @@ def _apparatus(ref: ResourceRef, row: Any) -> ResolvedResource:
         ref.uri,
         title + (f" in {source}" if source else ""),
         _first_line(row.body) or row.kind,
-        inline_body=row.body if row.body and len(row.body) < INLINE_THRESHOLD_CHARS else None,
         fetch_hint=f'nexus__resource__read("{ref.uri}")',
         body=row.body,
         title=title,
