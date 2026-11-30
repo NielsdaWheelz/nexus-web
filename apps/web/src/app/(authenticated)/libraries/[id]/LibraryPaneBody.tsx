@@ -6,6 +6,7 @@
 // type and text narrow the complete view locally.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import styles from "../page.module.css";
 import * as Icon from "@/lib/ui/icons";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import LibrarySources from "@/components/feeds/LibrarySources";
@@ -186,10 +187,22 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   const { refresh: refreshSuggestionFeed } = suggestions;
   const order = useLibraryOrder(id, raw.status === "ready" && raw.source.kind === "live" && raw.fresh && raw.error === null ? raw.data.data.order_revision : null);
   usePaneReturnReady(invalidSelection || identityMissing || needsIdentity && known === null && identityError !== null || (list.status === "ready" || list.status === "failed" || missing) && detail.status !== "loading");
-  const change = useCallback(
-    (changes: ViewChanges) => router.replace(viewHref(`/libraries/${id}`, params, changes)),
-    [id, params, router],
-  );
+  const entriesRegion = useRef<HTMLDivElement>(null);
+  const replacement = useRef<{ href: string; height: number } | null>(null);
+  const change = useCallback((changes: ViewChanges) => {
+    const href = viewHref(`/libraries/${id}`, params, changes);
+    const previous = replacement.current;
+    const region = entriesRegion.current;
+    if (region && ("sort" in changes || "projection" in changes || previous !== null))
+      replacement.current = { href, height: region.getBoundingClientRect().height };
+    if (router.replace(href) !== "committed") replacement.current = previous;
+  }, [id, params, router]);
+  const reserved = replacement.current;
+  const loadingHeight = list.status === "loading" && reserved !== null && reserved.href === runtime?.href
+    ? reserved.height : undefined;
+  useLayoutEffect(() => {
+    if (loadingHeight === undefined) replacement.current = null;
+  }, [loadingHeight, runtime?.href, list.status]);
 
   const seeds = useMemo(() => indexItems.map(entry => entry.media_summary), [indexItems]);
   const summaries = useMediaSummaries(seeds, source);
@@ -357,20 +370,24 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
       {readFeedback.announcement}
       <PaneSurface>
         {members.held}
-        <LibrarySources library={library} source={shows} />
-        <PlaybackSourceContext.Provider value={capture}>
-        <CollectionView geometry="UniformIndex"
-          returnScope="Library.Entries"
-          rows={rows}
-          empty={empty}
-          status={list.status === "failed" ? "error" : list.status}
-          ariaLabel={name}
-          anchorKey={`${type ?? ""}:${text}`}
-          collectionBusy={busy}
-          surface={false}
-          order={ordering}
-        />
-        </PlaybackSourceContext.Provider>
+        <div ref={entriesRegion} className={styles.entriesRegion} style={{ minBlockSize: loadingHeight }}>
+          {loadingHeight === undefined ? <>
+            <LibrarySources library={library} source={shows} />
+            <PlaybackSourceContext.Provider value={capture}>
+            <CollectionView geometry="UniformIndex"
+              returnScope="Library.Entries"
+              rows={rows}
+              empty={empty}
+              status={list.status === "failed" ? "error" : list.status}
+              ariaLabel={name}
+              anchorKey={`${type ?? ""}:${text}`}
+              collectionBusy={busy}
+              surface={false}
+              order={ordering}
+            />
+            </PlaybackSourceContext.Provider>
+          </> : <div className={styles.openingEntries}><Ruling /></div>}
+        </div>
         {live ? <SuggestionsSection
             destination={suggestionDestination}
             suggestions={suggestions}
