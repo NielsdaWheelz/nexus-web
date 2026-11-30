@@ -6,7 +6,6 @@ account head lock linearizes causal merge, projections, acceptance and feed.
 """
 
 import base64
-import hashlib
 import json
 from collections.abc import Iterator
 from datetime import date
@@ -33,6 +32,7 @@ from nexus.schemas.authored import (
     UploadChanges,
 )
 from nexus.services.authored import helper
+from nexus.services.passage_anchors import compute_anchor_key
 from nexus.services.resource_graph.refs import require_ref
 from nexus.services.resource_items.versions import evidence_revision
 
@@ -537,6 +537,24 @@ def _persist_unchecked(
                     {"a": account_id, "k": str(value[key]), "v": _json(value), "b": merge_bytes},
                 )
                 continue
+            if name == "passages":
+                semantic_key = compute_anchor_key(
+                    exact=value["normalized_exact"], prefix=value["prefix"], suffix=value["suffix"]
+                )
+                db.execute(
+                    text(
+                        "INSERT INTO authored_passages(account_id,anchor_id,state,semantic_key) "
+                        "VALUES (:a,:id,CAST(:state AS jsonb),:key) ON CONFLICT(account_id,anchor_id) "
+                        "DO UPDATE SET state=excluded.state,semantic_key=excluded.semantic_key"
+                    ),
+                    {
+                        "a": account_id,
+                        "id": value["anchor_id"],
+                        "state": _json(value),
+                        "key": semantic_key,
+                    },
+                )
+                continue
             db.execute(
                 text(
                     f"INSERT INTO {table}(account_id,{key},state) "
@@ -545,22 +563,6 @@ def _persist_unchecked(
                 ),
                 {"a": account_id, "k": str(value[key]), "v": _json(value)},
             )
-            if name == "passages":
-                semantic_key = hashlib.sha256(
-                    _json(
-                        {
-                            "exact": value["normalized_exact"],
-                            "prefix": value["prefix"],
-                            "suffix": value["suffix"],
-                        }
-                    ).encode()
-                ).hexdigest()
-                db.execute(
-                    text(
-                        "UPDATE authored_passages SET semantic_key=:s WHERE account_id=:a AND anchor_id=:id"
-                    ),
-                    {"a": account_id, "id": str(value[key]), "s": semantic_key},
-                )
     for projection in result.projections:
         db.execute(
             text("UPDATE authored_resources SET visible=:v WHERE account_id=:a AND ref=:r"),
