@@ -610,9 +610,7 @@ def fetch_x_source(*, carrier: XCarrierLookup) -> XAcquiredSource:
     capture.lookup(saved_ids, "check_saved_members", _POST_FIELDS)
     capture.resolve_edits(saved_ids)
     if requested.conversation_id is not None:
-        _hydrate_ancestors(
-            capture, author_id=author.id, conversation_id=requested.conversation_id
-        )
+        _hydrate_ancestors(capture, author_id=author.id, conversation_id=requested.conversation_id)
     # Re-select before each completion/context batch: a response can change aliases
     # and membership. Required completion always precedes optional exact context.
     while True:
