@@ -22,28 +22,6 @@ from nexus.services.contributor_taxonomy import ContributorRole
 _Owner = Literal["media_id", "podcast_id"]
 
 
-def current_media_contributor_rows_sql() -> str:
-    """``(media_id, handle, display_name, role)``, direct plus parent-podcast credits.
-
-    No visibility rule: the consumer joins an already viewer-visible media relation.
-    """
-    return """
-        SELECT DISTINCT targets.media_id, c.handle, c.display_name, targets.role
-        FROM (
-            SELECT cc.media_id, cc.contributor_id, cc.role
-            FROM contributor_credits cc
-            WHERE cc.media_id IS NOT NULL
-            UNION ALL
-            SELECT pe.media_id, cc.contributor_id, cc.role
-            FROM contributor_credits cc
-            JOIN feed_entries entry ON entry.feed_id = cc.podcast_id
-            JOIN podcast_episodes pe ON pe.media_id = entry.id
-            WHERE cc.podcast_id IS NOT NULL
-        ) targets
-        JOIN contributors c ON c.id = targets.contributor_id
-    """
-
-
 def contributor_fts_text_sql() -> str:
     """``(contributor_id, search_text)``: display name, aliases, visible credited names.
 
