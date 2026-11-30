@@ -1,11 +1,10 @@
 """The Share overlay's routes: a resource's sharing snapshot, granting it, and revoking a grant."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
@@ -18,7 +17,6 @@ from nexus.services import resource_grants, resource_sharing
 from nexus.services.resource_graph import refs
 
 router = APIRouter(tags=["resource-shares"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 def _ref(raw: str) -> refs.ResourceRef:

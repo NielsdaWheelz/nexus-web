@@ -1,18 +1,16 @@
 """Podcast-specific directory episode resolution and playback defaults."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas import podcast as wire
 from nexus.services.podcasts import catalog, settings
 
 router = APIRouter(tags=["podcasts"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/podcast-episodes/resolve")

@@ -6,10 +6,10 @@ before the ``media`` router.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Query, Response
 
 from nexus.api.deps import DeviceId
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas import playback_sessions as queue_wire
@@ -29,7 +29,7 @@ router = APIRouter(tags=["media"])
 @router.get("/media/{media_id}/episode-download")
 def get_episode_download(
     media_id: UUID,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
     response: Response,
 ) -> Data[EpisodeDownloadOut]:
@@ -43,7 +43,7 @@ def get_episode_download(
 )
 def get_episode_download_transcript(
     media_id: UUID,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
     source_key: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
     sha256: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
@@ -58,7 +58,7 @@ def get_episode_download_transcript(
 @router.get("/media/{media_id}/player")
 def get_player(
     media_id: UUID,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
     response: Response,
 ) -> Data[PlayerActivationOut]:
@@ -68,7 +68,7 @@ def get_player(
 
 @router.put("/media/{media_id}/listening-state")
 def put_listening_state(
-    media_id: UUID, body: ListeningIn, viewer: Annotated[Viewer, Depends(get_viewer)]
+    media_id: UUID, body: ListeningIn, viewer: ViewerDep
 ) -> Data[EpisodeConsumptionObservation]:
     return Data(data=state.record_listening(viewer.user_id, media_id, body))
 
@@ -76,7 +76,7 @@ def put_listening_state(
 @router.post("/playback/snapshot")
 def capture_playback_snapshot(
     body: queue_wire.PlaybackSnapshotRequest,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[queue_wire.PlaybackSnapshotOut]:
     return Data(data=playback_snapshot.capture(db, viewer.user_id, body))
@@ -85,7 +85,7 @@ def capture_playback_snapshot(
 @router.get("/me/playback-session")
 def get_playback_session(
     device_id: DeviceId,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
     response: Response,
 ) -> Data[queue_wire.BrowserSessionOut | None]:
@@ -97,7 +97,7 @@ def get_playback_session(
 def put_playback_session(
     body: queue_wire.PutPlaybackSessionRequest,
     device_id: DeviceId,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     response: Response,
 ) -> Data[queue_wire.BrowserSessionOut]:
     response.headers["Cache-Control"] = "no-store"

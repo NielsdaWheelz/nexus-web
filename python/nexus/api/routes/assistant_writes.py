@@ -1,11 +1,10 @@
 """The account's assistant writes: the history page and the one undo."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Request, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
@@ -18,7 +17,7 @@ router = APIRouter(tags=["assistant-writes"])
 
 @router.get("/assistant-writes")
 def list_assistant_writes(
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
     request: Request,
 ) -> Data[CollectionIndex[AssistantWriteOut]]:
@@ -36,9 +35,7 @@ def list_assistant_writes(
 
 
 @router.post("/assistant-writes/{tool_call_id}/undo", status_code=204)
-def undo_assistant_write(
-    tool_call_id: UUID, viewer: Annotated[Viewer, Depends(get_viewer)], db: DbSession
-) -> Response:
+def undo_assistant_write(tool_call_id: UUID, viewer: ViewerDep, db: DbSession) -> Response:
     """Idempotent: an undone write answers 204 again."""
 
     assistant_writes.undo(db, viewer_id=viewer.user_id, tool_call_id=tool_call_id)

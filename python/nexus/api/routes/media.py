@@ -1,11 +1,10 @@
 """Media routes. Transport only: validate, call one service, envelope."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.logging import get_request_id
 from nexus.responses import Data
@@ -30,8 +29,6 @@ from nexus.schemas.metadata_enrichment import (
 from nexus.services import media, media_deletion, metadata_operations
 
 router = APIRouter(tags=["media"])
-
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/media/summaries/resolve")

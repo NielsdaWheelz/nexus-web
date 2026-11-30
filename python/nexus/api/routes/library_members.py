@@ -3,12 +3,11 @@ libraries router, whose uuid `{library_id}` would refuse the static
 `/libraries/invites…` paths.
 """
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Request, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.collection_index import CollectionIndex, parse_index_query
@@ -23,7 +22,6 @@ from nexus.schemas.library_members import (
 from nexus.services import library_members
 
 router = APIRouter(tags=["libraries"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.get("/libraries/invites")

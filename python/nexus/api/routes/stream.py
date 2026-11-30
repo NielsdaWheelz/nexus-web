@@ -12,13 +12,13 @@ from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.listen import Listener, open_listener
 from nexus.db.session import get_repeatable_read_db, get_session_factory
 from nexus.errors import ApiError, ApiErrorCode
@@ -28,7 +28,6 @@ from nexus.services.chat import events as chat_events
 from nexus.services.chat import reads as chat_reads
 
 router = APIRouter(tags=["streaming"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 KEEPALIVE_SECONDS = 15.0
 _GONE = frozenset({ApiErrorCode.E_NOT_FOUND, ApiErrorCode.E_MEDIA_NOT_FOUND})
 type Advisory = tuple[str, dict[str, Any]]

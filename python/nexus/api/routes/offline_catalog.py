@@ -1,10 +1,8 @@
 """Authenticated complete catalog export; no arbitrary account, scope or paging input."""
 
-from typing import Annotated
+from fastapi import APIRouter, Request, Response
 
-from fastapi import APIRouter, Depends, Request, Response
-
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
@@ -12,7 +10,6 @@ from nexus.schemas.offline_catalog import OfflineCatalogOut
 from nexus.services.offline_catalog import read_catalog
 
 router = APIRouter(tags=["offline-catalog"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.get("/offline-catalog")

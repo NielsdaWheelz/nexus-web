@@ -5,15 +5,14 @@ before the media router (see mount_api_routes).
 """
 
 from tempfile import TemporaryFile
-from typing import Annotated
 from uuid import UUID
 
 from anyio import CapacityLimiter, to_thread
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from fastapi.responses import Response
 from starlette.types import Receive, Scope, Send
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import get_session_factory
 from nexus.services import epub_assets
 from nexus.services.image_validation import ValidatedImage, fetch_validated_image
@@ -109,14 +108,12 @@ class _EpubAssetResponse(Response):
 
 
 @router.get("/media/image")
-async def get_proxied_image(url: str, viewer: Annotated[Viewer, Depends(get_viewer)]) -> Response:
+async def get_proxied_image(url: str, viewer: ViewerDep) -> Response:
     """Proxy one external image behind SSRF validation; the browser caches it for a day."""
     return _ProxiedImageResponse(url)
 
 
 @router.get("/media/{media_id}/assets/{asset_key:path}")
-async def get_epub_asset(
-    media_id: UUID, asset_key: str, viewer: Annotated[Viewer, Depends(get_viewer)]
-) -> Response:
+async def get_epub_asset(media_id: UUID, asset_key: str, viewer: ViewerDep) -> Response:
     """Serve one private EPUB image asset; the service owns every policy decision."""
     return _EpubAssetResponse(viewer_id=viewer.user_id, media_id=media_id, asset_key=asset_key)
