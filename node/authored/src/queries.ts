@@ -86,6 +86,9 @@ const readable = (passageProjection = "p.projection_json") => `WITH readable AS 
   UNION ALL
   SELECT 'passage_anchor:'||p.anchor_id AS ref,${passageProjection} AS projection_json FROM passages p
 )`;
+const RESOLVE_LIMIT = 100;
+// Unbound slots are NULL. The worker prepares a fresh statement; the native store clears used bindings.
+const RESOLVE_SQL = `${readable(PASSAGE_PROJECTION_SQL)} SELECT projection_json,NULL AS link_json FROM readable WHERE ref IN (${Array(RESOLVE_LIMIT).fill("?").join(",")}) ORDER BY ref`;
 /** Rebuild one FTS row from canonical presented content, on either SQLite host. */
 export const PAGE_TITLE_SQL = `COALESCE(NULLIF(title,''),${DAILY_TITLE_SQL},'untitled page')`;
 const PAGE_WORK_AT_SQL = "json_extract(projection_json,'$.last_work_at_ms')";
@@ -793,8 +796,8 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
     case "resource": return { sql: `${readable(PASSAGE_PROJECTION_SQL)} SELECT projection_json,NULL AS link_json FROM readable WHERE ref=?`, params: [query.ref] };
     case "source_alias": return { sql: SCOPE_SQL.scope_source_alias, params: [query.ref] };
     case "resolve": {
-      if (query.refs.length > 100) throw new TypeError("At most 100 references may be resolved");
-      return { sql: `${readable(PASSAGE_PROJECTION_SQL)} SELECT projection_json,NULL AS link_json FROM readable WHERE ref IN (${query.refs.map(() => "?").join(",") || "NULL"}) ORDER BY ref`, params: query.refs };
+      if (query.refs.length > RESOLVE_LIMIT) throw new TypeError("At most 100 references may be resolved");
+      return { sql: RESOLVE_SQL, params: query.refs };
     }
     case "daily": return { sql: "SELECT json_set(projection_json,'$.authored_by_viewer',json('true')) AS projection_json,NULL AS link_json FROM resources WHERE local_date=? AND visible=1", params: [query.local_date] };
     case "annotations": return { sql: "SELECT json_set(projection_json,'$.authored_by_viewer',json('true')) AS projection_json,NULL AS link_json FROM resources WHERE kind='highlight' AND visible=1 AND source_ref=? AND ref>? ORDER BY ref LIMIT ?", params: [query.source_ref, query.cursor ?? "", limit] };
