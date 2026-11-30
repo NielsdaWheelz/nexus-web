@@ -721,20 +721,14 @@ def relations(value: RelationsListInput, call: Call) -> RelationsListSuccess:
                 edge_id=item.edge_id,
                 kind=item.kind,
                 machine_authorship=authors.get(item.edge_id),
-                rationale=item.snapshot.rationale[:150]
-                if item.snapshot and item.snapshot.rationale
-                else None,
-                source_label=item.source.label[:150] if item.source.label else None,
-                source_uri=item.source.ref,
-                target_label=item.target.label[:150] if item.target.label else None,
-                target_uri=item.target.ref,
+                rationale=item.rationale[:150] if item.rationale else None,
+                source_label=item.source_label[:150] if item.source_label else None,
+                source_uri=item.source.uri,
+                target_label=item.target_label[:150] if item.target_label else None,
+                target_uri=item.target.uri,
             )
             for item in items
-            if all(
-                message_admitted(call, _parse(uri))
-                for uri in (item.source.ref, item.target.ref)
-                if uri is not None
-            )
+            if message_admitted(call, item.source) and message_admitted(call, item.target)
         ]
         citation = _cite(call, capability(ref.scheme).citable_result_type, str(ref.id), value.uri)
         return RelationsListSuccess(

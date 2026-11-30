@@ -51,11 +51,11 @@ and committed through the same local authored transaction.
 
 ## machine facts and read projections
 
-`ConnectionOut` retains exact edge id, direction, kind, origin, snapshot,
-source/target/other and ordering facts. `other` is opposite the query endpoint.
-server reads honor semantic visibility for authored roots and incident links.
-local authored adjacency remains authoritative online; separately available
-machine facts never replace it with stale server-authored rows.
+the outline's `ResolvedConnectionOut` gives the selected edge and its opposite
+display item. the assistant's one-hop relation tool reads both admitted endpoint
+labels and refs. each directed fact's own incidence determines direction when
+both directions were requested, with the source winning a tie. local authored
+adjacency remains authoritative online.
 
 `CitationOut` retains edge id, source-local ordinal and captured item. its disclosure
 identity, literal quotation, source attribution and historical context come from

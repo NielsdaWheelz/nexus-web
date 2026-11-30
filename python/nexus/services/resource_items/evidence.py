@@ -1603,17 +1603,6 @@ def admit_evidence(
     return _scope_admissions([(admitted.original, admitted.scope, admitted.incomplete_tables)])[0]
 
 
-def admit_citation_snapshot(
-    db: Session, *, viewer_id: UUID, snapshot: CitationSnapshot
-) -> CitationSnapshot:
-    """A connection's raw snapshot obeys the same evidence disclosure as its item."""
-    if snapshot.evidence is None:
-        return snapshot
-    return snapshot.model_copy(
-        update={"evidence": admit_evidence(db, viewer_id=viewer_id, evidence=snapshot.evidence)}
-    )
-
-
 def publisher_prompt_evidence(
     db: Session, *, viewer_id: UUID, edge_id: UUID, snapshot: dict
 ) -> str | None:
