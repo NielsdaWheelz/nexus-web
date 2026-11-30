@@ -35,3 +35,12 @@ a prior processed receipt.
 keep open for the historical large-feed workload, deadline margins and
 concurrent unrelated writes. the paired measurements do not isolate the
 cause of the historical 30–35 s responses.
+
+a later exclusive mac lab at `7abe4fb9a` reconstructed the 120-observation,
+two-member case with already-acquired articles. the authenticated request
+took 95 ms, with 86 ms in the transaction body. annotation visibility was the
+largest timed owner at 30 ms, including two zero-row queries for distinct
+viewers. eligibility took 14 ms across both gates. the earlier 1.64 s sample
+did not recur under these conditions. the timing difference has no confirmed
+cause, and the later run did not measure lock waiting in a concurrent writer
+scenario.
