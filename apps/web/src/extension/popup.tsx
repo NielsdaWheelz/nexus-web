@@ -10,7 +10,7 @@ import { Fact } from "@/components/feedback/Fact";
 import { DestinationTrigger } from "@/components/libraries/DestinationChooser";
 import LibraryChooser, { type ChooserRow } from "@/components/libraries/LibraryChooser";
 import Button from "@/components/ui/Button";
-import { selectMediaAuthors, creditName } from "@/lib/contributors/credits";
+import { mediaAuthorNames } from "@/lib/contributors/credits";
 import { MEDIA_REMOVAL_CONFIRMATION } from "@/lib/media/removalCopy";
 import { VIEW_PORT, type ItemCommand, type ViewCommand, type ViewMessage, type ViewState } from "@/extension/capture";
 import styles from "./popup.module.css";
@@ -134,7 +134,7 @@ function Receipt({ op, signedIn }: { op: NonNullable<ViewState["operation"]>; si
   const canonical = op.item?.has_readable_copy ? op.item.summary : null;
   const removalPreview = op.removal_preview;
   const title = canonical?.title ?? op.preview.title ?? op.item?.summary.title ?? op.host;
-  const authors = canonical === null ? op.preview.byline : selectMediaAuthors(canonical.contributors).map(creditName).filter(value => value !== null).map(value => value.label).join(", ");
+  const authors = canonical === null ? op.preview.byline : mediaAuthorNames(canonical.contributors).map(value => value.label).join(", ");
   const line = status(op);
   const preparation = op.phase !== "saved" ? null : op.item?.source_attempt?.status === "failed"
     ? `couldn’t prepare this copy.${op.item.has_readable_copy ? " your previous readable copy is kept." : ""}`

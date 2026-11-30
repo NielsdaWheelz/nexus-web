@@ -54,6 +54,16 @@ export function creditName(credit: ContributorCredit): PaneHeaderCredit | null {
   return href ? { label, href } : { label };
 }
 
+/** Person and role identify a credit; discovery text has no actionable identity. */
+export function contributorCreditKey(credit: ContributorCredit, position: number): string | number {
+  const href = creditName(credit)?.href;
+  return href ? `${credit.role}:${href}` : position;
+}
+
+export function mediaAuthorNames(credits: readonly ContributorCredit[]): readonly PaneHeaderCredit[] {
+  return selectMediaAuthors(credits).flatMap(credit => creditName(credit) ?? []);
+}
+
 /** Credits grouped under role labels, in byline order. */
 export function groupContributorCredits(
   credits: readonly ContributorCredit[],

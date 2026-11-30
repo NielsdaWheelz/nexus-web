@@ -125,7 +125,7 @@ function Credits({
           )}
           {credits.map((credit, creditIndex) => (
             <span
-              key={`${credit.label}-${creditIndex}`}
+              key={credit.href ?? creditIndex}
               className={styles.group}
             >
               {creditIndex > 0 ? (

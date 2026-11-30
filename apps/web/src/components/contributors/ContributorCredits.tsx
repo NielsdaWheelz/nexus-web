@@ -6,10 +6,12 @@
 
 import { Fragment } from "react";
 import {
+  contributorCreditKey,
   creditName,
   groupContributorCredits,
   type ContributorCredit,
 } from "@/lib/contributors/credits";
+import type { PaneHeaderCredit } from "@/lib/panes/paneHeaderModel";
 import { cx } from "@/lib/ui/cx";
 import styles from "./ContributorCredits.module.css";
 
@@ -71,9 +73,7 @@ export function ContributorCreditList({
   return (
     <span className={cx(styles.list, className)}>
       {visible.map((credit, index) => (
-        <Fragment
-          key={`${credit.contributor_handle ?? credit.credited_name}-${credit.role}-${index}`}
-        >
+        <Fragment key={contributorCreditKey(credit, index)}>
           {index > 0 ? ", " : null}
           <ContributorName credit={credit} />
         </Fragment>
@@ -88,6 +88,21 @@ export function ContributorCreditList({
       ) : null}
     </span>
   );
+}
+
+/** Plain role-group names share punctuation and links across the feed and media facts. */
+export function CreditNames({ names, linkClassName }: {
+  readonly names: readonly PaneHeaderCredit[];
+  readonly linkClassName?: string;
+}) {
+  return names.map((name, index) => (
+    <Fragment key={name.href ?? index}>
+      {index > 0 ? ", " : null}
+      {name.href
+        ? <a dir="auto" className={linkClassName} href={name.href}>{name.label}</a>
+        : <span dir="auto">{name.label}</span>}
+    </Fragment>
+  ));
 }
 
 /** A wrapping byline grouped under role labels, authors first (podcast detail). */
@@ -106,18 +121,7 @@ export function ContributorRoleGroups({
         <div key={group.role}>
           <span className={styles.eyebrow}>{group.label}</span>
           <div className={styles.names}>
-            {group.credits.map((credit, index) => (
-              <Fragment key={`${credit.label}-${index}`}>
-                {index > 0 ? ", " : null}
-                {credit.href ? (
-                  <a dir="auto" className={styles.link} href={credit.href}>
-                    {credit.label}
-                  </a>
-                ) : (
-                  <span dir="auto">{credit.label}</span>
-                )}
-              </Fragment>
-            ))}
+            <CreditNames names={group.credits} linkClassName={styles.link} />
           </div>
         </div>
       ))}
