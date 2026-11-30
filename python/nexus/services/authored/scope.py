@@ -139,11 +139,9 @@ def _ctes() -> str:
         )"""
 
 
-def _text_ctes(*, selected_reading: bool = False) -> str:
-    # Text pages expand only their authorized reading. Metadata needs every
-    # reading's intervals; the revision uses their publication dependencies.
-    # Resolve body bounds first, then read each required fragment's length once.
-    selection = " AND media_id=:reading" if selected_reading else ""
+def _text_ctes(selection: str) -> str:
+    # Expand only readings selected for this page. Resolve body bounds before
+    # reading each required fragment's length once.
     bounds = text_scope_bounds_sql(
         "SELECT media_id FROM readings WHERE text_ready AND source_kind IN ('epub','web_article')"
         + selection
@@ -238,7 +236,9 @@ def _facts() -> str:
     """
 
 
-def _records(db: Session, viewer_id: UUID) -> Iterator[tuple[str, dict[str, Any]]]:
+def _records(
+    db: Session, viewer_id: UUID, after: str | None
+) -> Iterator[tuple[str, dict[str, Any]]]:
     """Stream complete canonical metadata, including clipped structural facts."""
     incomplete = incomplete_table_rows_sql(
         "SELECT media_id FROM readings WHERE is_part AND text_ready"
@@ -255,11 +255,21 @@ def _records(db: Session, viewer_id: UUID) -> Iterator[tuple[str, dict[str, Any]
             FROM ({incomplete}) clipped
     """
     )
+    # Every interval for this reading sorts before "interval:<uuid>;".
+    # Binding bytes preserves Python order even for NULs and lone surrogates.
+    remaining = ""
+    boundary = ""
+    params: dict[str, object] = {"viewer_id": viewer_id}
+    if after is not None:
+        remaining = " AND convert_to('interval:'||media_id::text||';','UTF8') > :after"
+        boundary = " WHERE convert_to(key,'UTF8') > :after"
+        params["after"] = after.encode("utf-8", "surrogatepass")
     rows = db.execute(
         text(
-            _text_ctes() + f''' SELECT key,state FROM ({relation}) facts ORDER BY key COLLATE "C"'''
+            _text_ctes(remaining)
+            + f''' SELECT key,state FROM ({relation}) facts{boundary} ORDER BY key COLLATE "C"'''
         ),
-        {"viewer_id": viewer_id},
+        params,
         execution_options={"yield_per": 256},
     )
     try:
@@ -345,9 +355,7 @@ def inputs(db: Session, viewer_id: UUID, request: ScopeInputsRequest) -> ScopeIn
     size = 0
     last = None
     more = False
-    for key, state in _records(db, viewer_id):
-        if after is not None and key <= after:
-            continue
+    for key, state in _records(db, viewer_id, after):
         record_size = len(_json(state).encode())
         if record_size > PAGE_BYTES:
             raise InvalidRequestError(
@@ -398,7 +406,7 @@ def source_text(db: Session, viewer_id: UUID, request: ScopeTextRequest) -> Scop
     next_cursor = None
     rows = db.execute(
         text(
-            _text_ctes(selected_reading=True)
+            _text_ctes(" AND media_id=:reading")
             + """
             SELECT * FROM (
                 SELECT owned.interval_key,owned.fragment_id,owned.fragment_idx,owned.start_offset,owned.end_offset
