@@ -93,8 +93,7 @@ class FeedPage:
 
 @dataclass(frozen=True, slots=True)
 class FeedLinks:
-    requested_url: str
-    choices: list[tuple[str, str]]
+    titles_by_url: dict[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,18 +156,17 @@ def fetch_page(
         document = etree.HTML(result.content, base_url=base)
         if document is None:
             raise FeedPageRejected()
-        choices = list(
-            dict.fromkeys(
-                (str(node.get("title") or "feed"), urljoin(node.base or base, node.get("href")))
-                for node in document.xpath("//link[@href]")
-                if "alternate" in str(node.get("rel") or "").lower().split()
-                and str(node.get("type") or "").lower()
-                in ("application/rss+xml", "application/atom+xml")
-            )
-        )
-        if not choices:
+        document_base = urljoin(base, document.base or "")
+        titles_by_url: dict[str, str] = {}
+        for node in document.xpath("//link[@href]"):
+            if "alternate" in str(node.get("rel") or "").lower().split() and str(
+                node.get("type") or ""
+            ).lower() in ("application/rss+xml", "application/atom+xml"):
+                href = urljoin(document_base, node.get("href"))
+                titles_by_url.setdefault(href, str(node.get("title") or "feed"))
+        if not titles_by_url:
             raise FeedPageRejected()
-        return FeedLinks(url, choices)
+        return FeedLinks(titles_by_url)
     links = [
         urljoin(node.base or base, node.get("href"))
         for node in root.xpath(

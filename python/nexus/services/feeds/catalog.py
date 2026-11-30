@@ -61,14 +61,14 @@ def resolve_url(
 ) -> ResolvedFeed | wire.FeedChooseUrlOut | wire.FeedChooseKindOut:
     page = fetch_page(url, kind=selected_kind)
     if isinstance(page, FeedLinks):
-        if len(page.choices) != 1:
+        if len(page.titles_by_url) > 1:
             return wire.FeedChooseUrlOut(
                 choices=[
-                    wire.FeedUrlChoiceOut(title=title, url=href) for title, href in page.choices
+                    wire.FeedUrlChoiceOut(title=title, url=href)
+                    for href, title in page.titles_by_url.items()
                 ]
             )
-        url = page.choices[0][1]
-        page = fetch_page(url, kind=selected_kind)
+        page = fetch_page(next(iter(page.titles_by_url)), kind=selected_kind)
     if isinstance(page, BlockedFeedPage):
         raise InvalidRequestError(ApiErrorCode.E_SSRF_BLOCKED, "Feed address cannot be fetched")
     if not isinstance(page, FeedPage):
