@@ -24,6 +24,7 @@ from typing import Any, assert_never, cast
 from uuid import UUID
 
 import regex
+from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -36,7 +37,6 @@ from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.highlight_color import HighlightColor
 from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.schemas.reader_excerpts import (
-    ExcerptBody,
     ExcerptMode,
     ExcerptPreview,
     ExcerptProjection,
@@ -185,6 +185,12 @@ def passage_link_revision(
     ).hexdigest()
 
 
+class _HydratedPassageBody(PassageResourceBodyOut):
+    """Keep the disclosed view's marker text with this occurrence until serialization."""
+
+    marker_text: str = Field(exclude=True)
+
+
 def passage_body(
     projection: ExcerptProjection,
     color: HighlightColor | None = None,
@@ -192,8 +198,14 @@ def passage_body(
     reading_ref: str | None = None,
     captured: bool = True,
     link_revision: str | None = None,
-) -> PassageResourceBodyOut:
-    return PassageResourceBodyOut(
+) -> _HydratedPassageBody:
+    if projection.view.kind == "table_summary":
+        marker_text = "table excerpt"
+    else:
+        assert projection.text_parts is not None
+        marker_text = projection.text_parts.exact
+    return _HydratedPassageBody(
+        marker_text=marker_text,
         excerpt=projection.view,
         capture_revision=projection.capture_revision if captured else None,
         reading_ref=reading_ref,
@@ -850,29 +862,22 @@ for _scheme, _table, _body_column in (
               AND h.annotation_body_pm_json IS NOT NULL AND cis.lexical_revision=cis.revision))"""
 
 
-def preview_texts(items: Sequence[ResourceItemOut]) -> list[str]:
-    """Plain text for many items; passage bodies share one helper call."""
-    previews: list[str | ExcerptBody] = []
-    for item in items:
-        body = item.preview.body
-        match body.kind:
-            case "media":
-                previews.append(body.media_summary.title)
-            case "passage":
-                previews.append(
-                    "table excerpt" if body.excerpt.kind == "table_summary" else body.excerpt.body
-                )
-            case "prose":
-                previews.append(body.excerpt.text)
-            case "named":
-                previews.append(body.title)
-            case "reference":
-                previews.append(body.label.text if body.label else "")
-            case "images":
-                previews.append(" ".join(alt.text for alt in body.alts if alt is not None))
-            case _ as unreachable:
-                assert_never(unreachable)
-    parts = iter(text_parts([preview for preview in previews if isinstance(preview, ExcerptBody)]))
-    return [
-        next(parts).exact if isinstance(preview, ExcerptBody) else preview for preview in previews
-    ]
+def preview_text(item: ResourceItemOut) -> str:
+    """Literal text of a live or frozen item hydrated for this viewer."""
+    body = item.preview.body
+    match body.kind:
+        case "media":
+            return body.media_summary.title
+        case "passage":
+            assert isinstance(body, _HydratedPassageBody)
+            return body.marker_text
+        case "prose":
+            return body.excerpt.text
+        case "named":
+            return body.title
+        case "reference":
+            return body.label.text if body.label else ""
+        case "images":
+            return " ".join(alt.text for alt in body.alts if alt is not None)
+        case _ as unreachable:
+            assert_never(unreachable)

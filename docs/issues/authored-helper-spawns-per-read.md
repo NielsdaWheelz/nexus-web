@@ -30,8 +30,12 @@ unmeasured. read paths that pay it:
   `excerpt_capture_proofs` and table scoping before admission locks.
 - resource items: rows without a stored preview go through `project_excerpts`
   (`services/resource_items/items.py:689`).
-- the reader document map is recorded separately:
-  [document map](document-map-recomputes-passage-text.md).
+- on an article with one highlight and two citations to one captured post, reusing
+  each disclosed passage's text reduced helper launches from 11 to 8 for the media
+  map and from 8 to 7 for its capture map. four interleaved mac writer pairs
+  took 1229–1616 ms before and 1041–1224 ms after for the media map. capture
+  writer times overlapped. the media map still scopes and projects the same
+  citations through the document and connection readers.
 
 impact: search, generic resource-item excerpt hydration and reader-map work still
 pay process startup. the chat presentation cost is removed; this does not prove
