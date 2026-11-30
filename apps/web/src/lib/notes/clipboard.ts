@@ -4,7 +4,7 @@
 import { DOMParser as PMParser, Fragment, type Mark, type Node as PMNode, type Schema } from "prosemirror-model";
 import { bodyFromNode, bodyText, noteBodySchema, parseBody, type NoteBody } from "@nexus/authored/body";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
-import { RESOURCE_CLIPBOARD_TYPE } from "@/lib/ui/copyText";
+export const RESOURCE_CLIPBOARD_TYPE = "application/x-nexus-reference+json";
 export const OUTLINE_CLIPBOARD = "application/x-nexus-authored-outline+json";
 /** A note item's `ref` is null only when it arrives from a foreign format: it is then a line to be born. */
 export type ClipItem = {kind:"note";ref:string|null;body:NoteBody;parent:number|null}|{kind:"resource";ref:string;label:string;parent:number|null};

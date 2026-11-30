@@ -20,7 +20,6 @@ import {outlineFoldCommand, outlineHistoryCommand, outlineStructuralCommand, use
 import {ACROSS_FIELDS, planRange, rangeSelection, rangeReasonMessage, type BlockRange, type Destination, type InputBookmark, type RangePlan, type RangeReason, type RangeSnapshot, type RangeCommand, type SelectionRow} from "./outlineSelection";
 import rowStyles from "@/components/notes/OutlineEditorRow.module.css";
 import {isTextEntryTarget} from "@/lib/ui/eventTarget";
-import {RESOURCE_CLIPBOARD_TYPE} from "@/lib/ui/copyText";
 import {ownsOverlayFocus} from "@/lib/ui/overlay";
 import {LinkInputRefusal, type LinkTarget} from "@/lib/resourceGraph/links";
 import type {ResourceItem} from "@/lib/resources/items";
@@ -36,7 +35,7 @@ import type {OutlinePresentationAllowance} from "./outlinePresentationAllowance"
 import {continuationLink, mergeOutlineWindows, provesEmptyOutline, OutlineViewport, type BranchPart} from "./outlineViewport";
 import type {AnchorGeometry, AnchorGeometryFrame, AnchorPosition} from "@/lib/workspace/paneReturnMemento";
 import type {ScrollMotion} from "@/lib/collections/scrollMotion";
-import {clipboardPlainText, OUTLINE_CLIPBOARD, plainClipboardBody, readOutlineClipboard, writeOutlineClipboard, type ClipItem} from "./clipboard";
+import {clipboardPlainText, OUTLINE_CLIPBOARD, RESOURCE_CLIPBOARD_TYPE, plainClipboardBody, readOutlineClipboard, writeOutlineClipboard, type ClipItem} from "./clipboard";
 
 interface ChildProof {descriptor: string; store_revision: string; available: boolean | null}
 export interface OutlineRow {
