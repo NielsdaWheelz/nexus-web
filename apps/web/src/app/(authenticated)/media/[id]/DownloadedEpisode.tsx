@@ -66,7 +66,7 @@ async function localResponse(path: string, signal: AbortSignal): Promise<Respons
 export function useSavedMedia(mediaId: string): SavedMedia {
   const { index, error } = useLocalContent();
   const item = readyDownload(index, mediaId);
-  const packageId = item?.kind === "podcast_episode" ? item.package_id : null;
+  const packageId = item?.package_id ?? null;
   const accountId = index?.account_id ?? null;
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => { setResult(null); setAttempt(value => value + 1); void localCall("hello").catch(() => undefined); }, []);
@@ -84,7 +84,7 @@ export function useSavedMedia(mediaId: string): SavedMedia {
   if (!localContentAvailable) return { kind: "Absent" };
   if (index === null) return error === null ? { kind: "Loading" } : { kind: "Failed", retry };
   if (item && item.kind !== "podcast_episode") return { kind: "ReadingCopy", item };
-  if (item === null || packageId === null) return { kind: "Absent" };
+  if (item === null) return { kind: "Absent" };
   if (result?.packageId !== packageId) return { kind: "Loading" };
   if (result.manifest === null) return { kind: "Failed", retry };
   return { kind: "Ready", manifest: result.manifest, item };
