@@ -51,6 +51,10 @@ class FragmentInterval:
     slice_start_offset: int
     slice_char_count: int
 
+    def contains_caret(self, source_offset: int) -> bool:
+        """A caret can sit at either end of the displayed text."""
+        return 0 <= source_offset - self.slice_start_offset <= self.slice_char_count
+
     def clip(self, html: str, canonical: str) -> ReaderTextSlice:
         return clip_reader_fragment(
             html_sanitized=html,
