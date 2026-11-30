@@ -17,7 +17,6 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from nexus.errors import NotFoundError
 from nexus.schemas.document_embeds import DocumentEmbedOut
 from nexus.schemas.highlights import FragmentAnchorOut, TypedHighlightOut
 from nexus.schemas.reader_document_map import (
@@ -52,8 +51,8 @@ from nexus.services.reader_locations import (
 from nexus.services.resource_graph.connections import IncidentConnection
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 from nexus.services.resource_items.evidence import (
+    resolve_reader_citation_targets,
     resolve_resource_source_targets,
-    resolve_source_target,
 )
 from nexus.services.resource_items.items import (
     excerpt,
@@ -289,6 +288,19 @@ def build_reader_evidence(
 
     roots.update(connected_apparatus)
 
+    citation_targets = resolve_reader_citation_targets(
+        db,
+        viewer_id=viewer_id,
+        targets=[
+            CitationSourceTargetKey(
+                edge_id=connection.edge_id,
+                side="target" if connection.incoming else "source",
+            )
+            for connection in connections
+            if connection.origin == "citation" and connection.ordinal is not None
+        ],
+        reading_media_id=media_id,
+    )
     first_facts: dict[str, int] = {}
     for index, connection in enumerate(connections):
         ref = connection.other.ref
@@ -298,21 +310,7 @@ def build_reader_evidence(
         root = roots.get(key)
         if root is None:
             item = connection.other if cited else items[ref]
-            target = targets.get(ref)
-            if cited:
-                try:
-                    target = resolve_source_target(
-                        db,
-                        viewer_id=viewer_id,
-                        target=CitationSourceTargetKey(
-                            edge_id=connection.edge_id,
-                            side="target" if connection.incoming else "source",
-                        ),
-                        reading_media_id=media_id,
-                    )
-                except NotFoundError:
-                    # justify-ignore-error: a retired occurrence retains no guessed location.
-                    target = None
+            target = citation_targets.get(connection.edge_id) if cited else targets.get(ref)
             root = ReaderEvidenceRootOut(
                 ref=ref,
                 content=ReaderEvidenceResourceOut(item=item),
