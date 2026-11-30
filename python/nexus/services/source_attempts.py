@@ -219,21 +219,15 @@ def rehome_supersessions(db: Session, *, loser_media_id: UUID, winner_media_id: 
 # --- recovery policy -----------------------------------------------------------
 
 
-def source_repairable_sql(media_alias: str) -> str:
-    """Boolean SQL: the media's latest in-flight attempt has an exact job needing repair."""
-    return f"""EXISTS(
-    SELECT 1
-    FROM media_source_attempts latest
-    JOIN background_jobs job ON job.id = latest.job_id AND job.status IN ('dead', 'held')
-    WHERE latest.media_id = {media_alias}.id
-      AND latest.status IN ('accepted', 'queued', 'running')
-      AND latest.id = (
-          SELECT id FROM media_source_attempts
-          WHERE media_id = {media_alias}.id
-          ORDER BY {st.LATEST_ORDER_SQL}
-          LIMIT 1
-      )
-)"""
+def latest_attempt_observation_sql(media_id_sql: str) -> str:
+    """The current attempt and whether its exact in-flight job has stopped."""
+    return f"""SELECT id, status, error_code, source_type, job_id, source_payload,
+        attempt.status IN ('accepted', 'queued', 'running') AND COALESCE((
+            SELECT job.status IN ('dead', 'held') FROM background_jobs job
+            WHERE job.id = attempt.job_id
+        ), false) AS repairable
+        FROM media_source_attempts attempt WHERE attempt.media_id = {media_id_sql}
+        ORDER BY {st.LATEST_ORDER_SQL} LIMIT 1"""
 
 
 @dataclass(frozen=True, slots=True)
