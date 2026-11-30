@@ -35,7 +35,7 @@ from nexus.schemas.library import (
     RenameLibraryRequest,
 )
 from nexus.services import media_locks, resource_grants
-from nexus.services.collection_keyset import KeysetValueKind, SortKey, order_by_sql
+from nexus.services.collection_order import SortKey, order_by_sql
 from nexus.services.search import projection
 
 _COLUMNS = "l.id, l.name, l.owner_user_id, l.is_default, l.system_key, l.order_revision, m.role"
@@ -465,10 +465,10 @@ def join_system_library(db: Session, *, system_key: str, user_id: UUID) -> bool:
 # All precedes named libraries, then names use the canonical stable order.
 _PRESENTED = "CASE WHEN l.is_default THEN 'All' ELSE l.name END"
 INDEX_PLAN = (
-    SortKey("named", "asc", KeysetValueKind.Int),
-    SortKey("name_key", "asc", KeysetValueKind.Text),
-    SortKey("presented_name", "asc", KeysetValueKind.Text),
-    SortKey("id", "asc", KeysetValueKind.Uuid),
+    SortKey("named", "asc"),
+    SortKey("name_key", "asc"),
+    SortKey("presented_name", "asc"),
+    SortKey("id", "asc"),
 )
 
 

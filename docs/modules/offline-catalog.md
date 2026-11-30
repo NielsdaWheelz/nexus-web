@@ -116,9 +116,7 @@ read, no relevant (unfiltered saved membership) local delivery is pending, and
 every part's stamped `consumption_revision` covers the highest relevant observed
 revision, all checked against current facts at commit. a promoted connected group
 stays live. each complete live index or aggregate carries its snapshot's stamp;
-library heading/entries/subscriptions share one capture. source detail uses bounded
-keyset pages; its first page carries the header and complete catalogue counts.
-refresh replaces the loaded prefix; source paging is not a frozen archive snapshot.
+library heading/entries/subscriptions share one capture. source entries return their complete ordered index with the source detail and catalogue counts.
 `PaneChrome.displayTitle` belongs to the shown body, so an independently refreshed
 workspace title cannot put a new heading above a saved group. navigation labels
 retain their existing best-known presentation policy.

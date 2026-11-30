@@ -21,11 +21,7 @@ from nexus.db.models import TranscriptState
 from nexus.schemas import offline_catalog as wire
 from nexus.schemas.feed import FeedEntryCountsOut
 from nexus.services import libraries, library_entries, library_listing, media
-from nexus.services.collection_keyset import (
-    KeysetValueKind,
-    SortKey,
-    order_by_sql,
-)
+from nexus.services.collection_order import SortKey, order_by_sql
 from nexus.services.consumption import lectern, observation
 from nexus.services.feeds import entries, queries
 from nexus.services.podcasts import episodes
@@ -121,7 +117,7 @@ def read_catalog(db: Session, viewer_id: UUID) -> wire.OfflineCatalogOut:
         db,
         f"SELECT * FROM ({entries.entry_rows_sql()}) entries WHERE feed_id=ANY(:source_ids)",
         {
-            name: [*entries.entry_order_plan(name), SortKey("feed_id", "asc", KeysetValueKind.Uuid)]
+            name: [*entries.entry_order_plan(name), SortKey("feed_id", "asc")]
             for name in ("newest", "oldest", "duration_asc", "duration_desc")
         },
         {**params, "source_ids": source_ids},

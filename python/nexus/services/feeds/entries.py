@@ -9,7 +9,7 @@ from nexus.auth.permissions import requested_media_ids_cte_sql
 from nexus.db.models import TranscriptState
 from nexus.schemas import feed as wire
 from nexus.services import media
-from nexus.services.collection_keyset import KeysetValueKind, SortKey, order_by_sql
+from nexus.services.collection_order import SortKey, order_by_sql
 from nexus.services.consumption import projection
 from nexus.services.reading_time import reading_time_rows_sql
 
@@ -53,18 +53,17 @@ def entry_counts(db: Session, viewer_id: UUID, feed_id: UUID) -> wire.FeedEntryC
 def entry_order_plan(sort: wire.EntrySort) -> list[SortKey]:
     direction = "asc" if sort == "oldest" else "desc"
     publication = [
-        SortKey("published_missing", "asc", KeysetValueKind.Int),
-        SortKey("publication_order", direction, KeysetValueKind.DateTimeOrNull),
-        SortKey("media_id", direction, KeysetValueKind.Uuid),
+        SortKey("published_missing", "asc"),
+        SortKey("publication_order", direction),
+        SortKey("media_id", direction),
     ]
     if sort in ("newest", "oldest"):
         return publication
     return [
-        SortKey("duration_missing", "asc", KeysetValueKind.Int),
+        SortKey("duration_missing", "asc"),
         SortKey(
             "duration_sort",
             "asc" if sort == "duration_asc" else "desc",
-            KeysetValueKind.FloatOrNull,
         ),
         *publication,
     ]

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from nexus.auth.permissions import requested_media_ids_cte_sql
 from nexus.errors import ApiErrorCode, NotFoundError
 from nexus.schemas import podcast as wire
-from nexus.services.collection_keyset import order_by_sql
+from nexus.services.collection_order import order_by_sql
 from nexus.services.consumption import projection
 
 _TRANSCRIBABLE = (
