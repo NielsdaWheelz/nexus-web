@@ -1,0 +1,7 @@
+# retired keyword fields require an index rebuild that changes ranks
+
+`keyword_occurrences.url` and `subject_title` are still indexed and queried. all 821,696 occurrences in the november 30 schema-0349 backup, restored through 0356, held null in both fields. the last url publisher was the web-result family, removed in 0340. the current pg_search 0.26.2 index occupied 383,819,776 bytes.
+
+on an isolated pg15 index, publish 1,000 documents with repeated titles and terms across fields, update three batches, then remove every seventh document. compare ordered native ids, scores, and per-field snippet positions across two stock reads, an identical-schema rebuild and a rebuild without the empty fields. on the phrase `"red atlas"`, both stock reads agreed. the identical-schema rebuild moved 188 of 632 positions, including strictly scored pairs. membership and every native snippet position survived. all 12 probes agreed between equally rebuilt schemas. the first single-term stock read also differed from its own repeat, so comparison needs a same-schema control.
+
+retiring the two indexed fields requires a release decision about that observable reordering, or a method that preserves the ranking of the existing postings. measure rebuild resources and stopped-service time on representative retained data. the separate unindexed columns `discovery_name` and `source_revision` have no such dependency.
