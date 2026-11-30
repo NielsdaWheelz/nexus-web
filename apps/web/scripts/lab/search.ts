@@ -39,7 +39,7 @@ from nexus.services.search import discovery, projection
 from nexus.services.reader_publication import read_publication_generation, replace_reader_publication
 from nexus.services.reader_text_slice import section_witness_key
 from nexus.services.section_preparation import prepare_media_parts
-from nexus.services.reader_document import read_reader_document
+from nexus.services.reader_document import admit_reading, read_reader_document
 from nexus.services.reader_navigation import read_media_navigation_proof
 from nexus.services.media import get_media_for_viewer, media_observations
 from nexus.services import authored, highlights, library_entries, library_members, libraries
@@ -241,7 +241,8 @@ if mode == "seed":
                          publication={"kind":"reader","generation":generation})
         db.commit()
     with factory() as db:
-        saved=next(h for h in highlights.list_highlights_for_media(db,viewer,source,mine_only=False) if h.id==crossing_highlight)
+        reading = admit_reading(db,viewer_id=viewer,media_id=source)
+        saved=next(h for h in highlights.list_highlights_for_media(db,reading) if h.id==crossing_highlight)
         assert neighbour in saved.suffix and saved.exact=="small section.", "source highlight lacks crossing context"
     print("seed_stage=prepare_parts", file=sys.stderr, flush=True)
     with factory() as db:
