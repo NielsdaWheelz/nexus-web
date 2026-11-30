@@ -387,6 +387,7 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
     fork.current.retract();
     fork.current.retract = fact === null ? () => {} : fork.current.outcome.say({ fact });
   }, []);
+  const [openingActivation] = useState(() => runtime.paneEntryDelivery?.activationId);
   const savedView = useReaderVisit(readerRef);
   const entry = useMemo(() => ({ fresh: null, cold: null, view: savedView }), [savedView]);
   const chrome = useMobileChrome();
@@ -721,7 +722,9 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
         const target = sourcePoint ?? (destination !== null ? destinationTarget(destination, reader) : null);
         if (!target) return "Unavailable";
         if (!context.restored) {
-          const outcome = await reader.inspect({ target, signal: context.signal });
+          const outcome = await reader.inspect({ target, signal: context.signal,
+            opening: destination !== null && context.purpose === "Open" && context.activationId === openingActivation,
+          });
           switch (outcome.kind) {
             case "Unavailable": {
               if (target.kind !== "pdf_find") return "FailureHandled";

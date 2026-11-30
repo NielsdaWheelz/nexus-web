@@ -41,7 +41,7 @@ export interface Navigator {
   inspect(input: {
     readonly target: ReaderTarget | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
     readonly signal?: AbortSignal;
-  }): Promise<NavOutcome>;
+  }, kind?: "inspect" | "entry"): Promise<NavOutcome>;
   /** A fresh entry (deep link): exploring from the start, origin = the saved cursor. */
   enter(target: ReaderTarget, saved: Locator | null): Promise<NavOutcome>;
   restore(placement: Placement, state: NavSnapshot, signal?: AbortSignal): Promise<NavOutcome>;
@@ -230,9 +230,9 @@ export function createNavigator(
 
   return {
     state: () => state,
-    async inspect({ target, signal }) {
+    async inspect({ target, signal }, kind = "inspect") {
       if (signal?.aborted) return { kind: "Cancelled" };
-      const req = begin("inspect", "Open");
+      const req = begin(kind, "Open");
       if (req === null) return { kind: "Unavailable", reason: "CaptureUnavailable" };
       req.inspectionSignal = signal ?? null;
       // The signal owns this request, never whichever request is current later.
