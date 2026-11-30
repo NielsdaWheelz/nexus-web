@@ -5,13 +5,9 @@ import type { CreditName } from "@/lib/contributors/credits";
 import { getDestination } from "@/lib/navigation/destinations";
 import type { PaneRouteHeaderContract } from "@/lib/panes/paneRouteModel";
 
-export type PaneHeaderCreditGroup =
-  | { readonly kind: "Authors"; readonly credits: readonly CreditName[] }
-  | {
-      readonly kind: "Role";
-      readonly label: string;
-      readonly credits: readonly CreditName[];
-    };
+export type PaneHeaderByline =
+  | { readonly kind: "Authors"; readonly authors: readonly CreditName[] }
+  | { readonly kind: "Source"; readonly label: string; readonly href: string };
 
 /** The one support fact a section header carries beside its title. */
 export type PaneHeaderMeta =
@@ -23,8 +19,7 @@ export type PaneHeaderMeta =
 export type PaneResourceHeaderPublication =
   | {
       readonly status: "Ready";
-      /** At most one Authors group; no group is empty. */
-      readonly creditGroups: readonly PaneHeaderCreditGroup[];
+      readonly byline?: PaneHeaderByline;
     }
   | { readonly status: "Unavailable" }
   | { readonly status: "Failed" };

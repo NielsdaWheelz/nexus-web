@@ -98,9 +98,6 @@ export function useReaderChrome(input: {
       },
     ];
   }, [editable, profile.theme, readable, setTheme]);
-  const authors = summary
-    ? creditNamesForRole(summary.contributors, "author")
-    : undefined;
   usePaneChrome(
     useMemo(
       () => ({
@@ -110,7 +107,7 @@ export function useReaderChrome(input: {
               kind: "Resource" as const,
               resource: {
                 status: "Ready" as const,
-                creditGroups: authors?.length ? [{ kind: "Authors" as const, credits: authors }] : [],
+                byline: { kind: "Authors" as const, authors: creditNamesForRole(summary.contributors, "author") },
               },
             },
         resourceActions: summary === null ? undefined : {
@@ -125,7 +122,7 @@ export function useReaderChrome(input: {
         resourceRef: canonicalResourceRef({ scheme: "media", id }),
         menuActions,
       }),
-      [authors, summary, documentFailed, find, id, input.gone, isMobile, navigation, media, menuActions, readable],
+      [summary, documentFailed, find, id, input.gone, isMobile, navigation, media, menuActions, readable],
     ),
   );
   // a pdf's own width is the pane's minimum; the map rail sits beside the body.

@@ -309,11 +309,10 @@ function UnavailableSavedMedia({ error }: { readonly error: { readonly code: str
 
 function SavedMedia({ summary, record }: { readonly summary: MediaSummary; readonly record: ServerValue<MediaDetail> }) {
   const speak = useActiveRegion();
-  const authors = creditNamesForRole(summary.contributors, "author");
   usePaneChrome({
     displayTitle: summary.title,
     resourceRef: canonicalResourceRef({ scheme: "media", id: summary.media_id }),
-    header: { kind: "Resource", resource: { status: "Ready", creditGroups: authors.length ? [{ kind: "Authors", credits: authors }] : [] } },
+    header: { kind: "Resource", resource: { status: "Ready", byline: { kind: "Authors", authors: creditNamesForRole(summary.contributors, "author") } } },
   });
   usePaneReturnReady(true);
   const subject = { kind: "Stored" as const, summary };

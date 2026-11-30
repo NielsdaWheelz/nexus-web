@@ -198,7 +198,7 @@ export default function DownloadedEpisode({ saved, onIntent }: {
   const retryListening = () => void retryNativeListening(id).catch(() =>
     say({ fact: "couldn’t resume listening sync." }, [{ label: "retry", commandKey: "RetryListeningSync", run: retryListening }]));
   usePaneChrome({ displayTitle: capture.rendition.title, resourceRef: canonicalResourceRef({ scheme: "media", id }),
-    header: { kind: "Resource", resource: { status: "Ready", creditGroups: [] } } });
+    header: { kind: "Resource", resource: { status: "Ready" } } });
   usePaneReturnReady(!transcriptReady || document.status === "ready" || document.status === "failed");
   const artworkReady = item.extras?.artwork.kind === "Ready";
   useEffect(() => {
