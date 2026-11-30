@@ -58,6 +58,7 @@ from nexus.schemas.resource_items import (
     SourceAttributionOut,
 )
 from nexus.schemas.retrieval import retrieval_locator_json
+from nexus.services.authored.process import session_runner
 from nexus.services.contributor_credits import (
     load_contributor_credits_for_media,
     load_contributor_credits_for_podcasts,
@@ -773,7 +774,8 @@ def _presented_rows(
         )
         requests.append({**captured, "mode": excerpt_mode, "scope": scope})
         subjects.append(row)
-    for row, projection in zip(subjects, project_excerpts(requests), strict=True):
+    run = session_runner(db)
+    for row, projection in zip(subjects, project_excerpts(requests, run=run), strict=True):
         if (
             not row["captured"]
             and row.get("preview_omitted_after")
@@ -795,7 +797,9 @@ def _presented_rows(
         and row["excerpt_projection"].view.kind == "content"
     ]
     for row, parts in zip(
-        bounded, text_parts([row["excerpt_projection"].view.body for row in bounded]), strict=True
+        bounded,
+        text_parts([row["excerpt_projection"].view.body for row in bounded], run=run),
+        strict=True,
     ):
         row["excerpt_projection"] = row["excerpt_projection"].model_copy(
             update={"text_parts": parts}
