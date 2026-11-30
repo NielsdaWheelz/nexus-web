@@ -49,6 +49,16 @@ class FragmentInterval:
     start_cut: DomCut
     end_cut: DomCut
 
+    def clip(self, html: str, canonical: str) -> ReaderTextSlice:
+        return clip_reader_fragment(
+            html_sanitized=html,
+            canonical_text=canonical,
+            start_offset=self.start_offset,
+            end_offset=self.end_offset,
+            start_cut=self.start_cut,
+            end_cut=self.end_cut,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class MediaTextScope:
@@ -268,14 +278,7 @@ def read_scope_fragment(
     """),
         {"id": interval.fragment_id, "source": scope.source_media_id},
     ).one()
-    return clip_reader_fragment(
-        html_sanitized=row.html_sanitized,
-        canonical_text=row.canonical_text,
-        start_offset=interval.start_offset,
-        end_offset=interval.end_offset,
-        start_cut=interval.start_cut,
-        end_cut=interval.end_cut,
-    )
+    return interval.clip(row.html_sanitized, row.canonical_text)
 
 
 def html_asset_urls(html: str) -> frozenset[str]:
@@ -412,14 +415,7 @@ def _resolve_scope(
         clipped = (
             row.html_sanitized
             if bounds is None
-            else clip_reader_fragment(
-                html_sanitized=row.html_sanitized,
-                canonical_text=row.canonical_text,
-                start_offset=start,
-                end_offset=end,
-                start_cut=start_cut,
-                end_cut=end_cut,
-            ).html_sanitized
+            else interval.clip(row.html_sanitized, row.canonical_text).html_sanitized
         )
         assets.update(html_asset_urls(clipped))
     scope = MediaTextScope(
