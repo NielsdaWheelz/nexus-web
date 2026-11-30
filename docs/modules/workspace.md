@@ -806,7 +806,10 @@ focus move takes precedence.
 
 The durable state is the store's `pane.secondary`
 (`{id, groupId, activeSurfaceId, widthPx, visibility}`), persisted; the runtime
-fact `secondaryPane` is that record unchanged. A command acts only on a surface
+fact `secondaryPane` is that record unchanged. a control patches the primary pane and
+companion id it was rendered for. a delayed drag is ignored while a different
+companion occupies that pane.
+A command acts only on a surface
 the pane publishes now. Restoring a workspace and publishing a Companion never
 change durable visibility or the remembered tab: while the remembered tab is
 unpublished (reader contents before its read lands) the companion shows the
