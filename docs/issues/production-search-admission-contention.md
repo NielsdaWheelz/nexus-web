@@ -45,3 +45,11 @@ the additional main-side live holder and emulated query-plan measurements remain
 in `.nexus-local/pr866-e219-doc-contract-before.private/e219/docs/issues/production-search-admission-contention.md`.
 their failed/censored outcomes remain historical; they do not impose the retired
 occupancy or quiet-period acceptance on the integrated candidate.
+
+a separate disposable run at `0e2f9d03f`, with three unused declarations
+removed, returned 503 on the third signed lexical search. request
+`4c8c213f-03b5-4e54-8e34-a3f1abff41a9` completed in 77.61 ms with
+`E_DATABASE_BUSY` and `admission_busy` cleanup. the first two searches and
+the python scope checks passed. the same candidate passed all three retained
+cases in the exclusive run `20261129-203015-a9425ae1ee0c`. this local
+observation leaves mixed-load production qualification open.

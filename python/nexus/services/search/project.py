@@ -66,15 +66,6 @@ def _ref(scheme: str, resource_id: UUID) -> ResourceRef:
     return ResourceRef(cast("ResourceScheme", scheme), resource_id)
 
 
-def _truncate(snippet: str) -> str:
-    """At most ~300 plain characters, ending at a nearby word boundary."""
-    if len(snippet) <= MAX_SNIPPET:
-        return snippet
-    cut = snippet[:MAX_SNIPPET]
-    space = cut.rfind(" ")
-    return (cut[:space] if space > MAX_SNIPPET // 2 else cut) + "..."
-
-
 def snippet(text: str, terms: str) -> str:
     """Plain excerpt only; emphasis is an independent public search projection."""
     phrase = " ".join(terms.lower().split())

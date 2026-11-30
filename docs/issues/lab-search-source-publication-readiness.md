@@ -35,3 +35,13 @@ jobs. diagnostic capture failures remain notes on the original assertion. the
 f73a4bf21 in `20261027-174235-aa5c53966f5e`, with canonical cleanup. the failure
 capture branch was not triggered; the earlier incident's cause remains unknown.
 obtain its job-state evidence before proposing a queue or publisher fix.
+
+at `0e2f9d03f`, run `20261129-194902-3d6a28de1317` captured the failure.
+generation 2, lexical revision 1 and section bounds matched. the witness was
+null. preparation was pending with zero attempts at the 45-second deadline.
+after preparation became due, the background worker settled suggestion refresh,
+connection discovery and media reindex. reindex had published lexical text
+before holding for an unconfigured embedding provider. all three retained
+cases passed with the same source and deadline in an exclusive lab run,
+`20261129-195556-b8c2fae5b888`. the observations isolate delayed preparation
+in the failed run. they do not establish which scheduling change would prevent it.

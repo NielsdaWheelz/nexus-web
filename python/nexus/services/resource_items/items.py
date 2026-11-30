@@ -797,23 +797,6 @@ _NOTE_PARTS_SQL = """
 """
 
 
-def note_display_texts(
-    db: Session, *, viewer_id: UUID, note_ids: Sequence[UUID]
-) -> dict[UUID, str]:
-    """Literal note text for a search-centered excerpt; canonical offsets remain body_text."""
-    if not note_ids:
-        return {}
-    return {
-        id_: words
-        for id_, words in db.execute(
-            text(
-                f"SELECT n.id, COALESCE(parts.prose, '') FROM note_blocks n LEFT JOIN LATERAL ({_NOTE_PARTS_SQL}) parts ON TRUE WHERE n.id=ANY(:ids) AND n.user_id=:viewer_id AND n.authored_visible"
-            ),
-            {"ids": list(note_ids), "viewer_id": viewer_id},
-        )
-    }
-
-
 _PASSAGE_LIVE = ref_live_sql("'passage_anchor'", "pa.id")
 # A body consisting of exactly one resource embed presents that resource standalone.
 _SOLE_EMBED = """jsonb_array_length(COALESCE(n.body_pm_json->'content', '[]'::jsonb)) = 1
