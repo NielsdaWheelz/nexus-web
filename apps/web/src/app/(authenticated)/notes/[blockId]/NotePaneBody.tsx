@@ -2,8 +2,7 @@
 /** A note's canonical body and relationships always read the device corpus. Source
  * arrivals inspect exact canonical text; whole-note arrival admits the loaded
  * resource locally. Neither arrival edits or replaces writing. */
-import { matchScopeQuote, normalizeScopeText } from "@nexus/authored/scope";
-import {bodyPassageRange} from "@/lib/notes/inspection";
+import { matchScopeQuote, normalizeScopeText, sourcePassageRange } from "@nexus/authored/scope";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
 import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
@@ -64,7 +63,7 @@ export default function NotePaneBody() {
           normalized_start_offset: 0, edits: normalized.edits, start_cut: false, end_cut: false }],
         passage.normalized_exact, passage.prefix, passage.suffix);
         if (!match) return "Unavailable";
-        range = bodyPassageRange(text, match.start_offset, match.end_offset, passage.normalized_exact);
+        range = sourcePassageRange(text, match.start_offset, match.end_offset, passage.normalized_exact);
         if (!range) return "Unavailable";
       } else {
         if (arrival.kind !== "source") return "Unavailable";

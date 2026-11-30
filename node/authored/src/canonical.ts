@@ -1,4 +1,6 @@
 /** Canonical token policy shared by the DOM and frozen-tree adapters. */
+import { normalizeUnicode15 } from "./unicode15.ts";
+
 export interface CanonicalToken<Span> { ch: string; spans: Span[] }
 export const CANONICAL_BLOCKS = new Set("p li ul ol h1 h2 h3 h4 h5 h6 blockquote pre div section article header footer nav aside figure figcaption table tr td th".split(" "));
 export function isCanonicalWhitespace(cp: string): boolean { return cp !== "\uFEFF" && /[\s \u001c-\u001f]/u.test(cp); }
@@ -15,7 +17,7 @@ function codepointLength(text: string): number {
 function* normalizedSources(text: string, normalized: string): Generator<{ch:string; indices:number[]}> {
   let sourceIndex=0, normalizedUtf16=0;
   for (const segment of new Intl.Segmenter(undefined,{granularity:"grapheme"}).segment(text)) {
-    const output=segment.segment.normalize("NFC");
+    const output=normalizeUnicode15(segment.segment,"NFC");
     if (normalized.slice(normalizedUtf16,normalizedUtf16+output.length)!==output) throw new Error("Canonical NFC grapheme boundary drifted");
     normalizedUtf16+=output.length;
     if (output===segment.segment) {
@@ -24,7 +26,7 @@ function* normalizedSources(text: string, normalized: string): Generator<{ch:str
     }
     const queues=new Map<string,{indices:number[];next:number}>();
     for (const ch of segment.segment) {
-      for (const decomposed of ch.normalize("NFD")) {
+      for (const decomposed of normalizeUnicode15(ch,"NFD")) {
         const queue=queues.get(decomposed);
         if (queue) queue.indices.push(sourceIndex);
         else queues.set(decomposed,{indices:[sourceIndex],next:0});
@@ -33,7 +35,7 @@ function* normalizedSources(text: string, normalized: string): Generator<{ch:str
     }
     for (const ch of output) {
       const indices:number[]=[];
-      for (const decomposed of ch.normalize("NFD")) {
+      for (const decomposed of normalizeUnicode15(ch,"NFD")) {
         const queue=queues.get(decomposed), index=queue?.indices[queue.next];
         if (!queue || index===undefined) throw new Error("Canonical NFC provenance decomposition drifted.");
         indices.push(index); queue.next++;
@@ -72,7 +74,7 @@ function* canonicalCharacters(text: string): Generator<{ch:string; index:number|
  * Changed NFC needs only its current complete grapheme's numeric source queues.
  */
 export function* canonicalProjection<Span>(text: string, source: (index:number)=>Span[], unique:(spans:Span[])=>Span[]): Generator<CanonicalToken<Span>> {
-  const normalized=text.normalize("NFC");
+  const normalized=normalizeUnicode15(text,"NFC");
   if (normalized===text) {
     for (const item of canonicalCharacters(normalized)) yield {ch:item.ch,spans:item.index===null?[]:source(item.index)};
     return;

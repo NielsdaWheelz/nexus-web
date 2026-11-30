@@ -4,11 +4,11 @@
  * properties because even assigned characters' casing properties can change.
  */
 import { CASED_15, CASE_IGNORABLE_15, UNASSIGNED_15 } from "./filterUnicode15.gen.ts";
+import { normalizeUnicode15 } from "./unicode15.ts";
 
 export function foldFilterText(value: string): string {
   if (!/[\u0080-\u{10ffff}]/u.test(value)) return value.toLowerCase();
-  const normalized = value.split(UNASSIGNED_15)
-    .map((part, index) => index % 2 === 0 ? part.normalize("NFC") : part).join("");
+  const normalized = normalizeUnicode15(value, "NFC");
   const characters = Array.from(normalized);
   return characters.map((character, index) => {
     if (UNASSIGNED_15.test(character)) return character;
