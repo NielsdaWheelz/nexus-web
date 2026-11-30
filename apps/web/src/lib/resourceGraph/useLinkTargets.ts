@@ -44,8 +44,7 @@ export function useLinkTargets(
     stale,
     // The endpoint fixes its page size; no limit parameter is supported.
     pageSize: 10, readPolicy: "search:target-picker-prefix", retry: "capacity",
-    cursorRecovery: "manual",
-    prefixTimeoutMs: pages => SEARCH_READ_TIMEOUT_MS.hybrid * (pages ?? 101),
+    prefixTimeoutMs: pages => SEARCH_READ_TIMEOUT_MS.hybrid * pages,
     active: active && admitted,
     continuation: item => isRemoteTarget(item) && !localKeys.has(targetKey(item)),
     id: targetKey,

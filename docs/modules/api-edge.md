@@ -124,21 +124,15 @@ server components: callFastAPI ────────────────�
   `useSettled(value, ms)` is a typed query
   once it held still: a search reads by its settled text and shows results
   only for that text.
-  `useServerList`/`usePaneFreeServerList` hold server-ordered lists the same
-  way for genuinely paged domains (architecture §8.12); finite saved indexes use
-  complete values. paged readers expose only the requested key’s rows and metadata
-  from the first render and automatically exhausting active collections quietly.
-  same-key refresh retains its usable snapshot; a different key exposes loading
-  until its own snapshot exists. `requestedKey` names that requested scope, even
-  before a response; initial-wait feedback uses it to retire abandoned queries. private exact-key visit snapshots remain valid. strict
-  refresh supersedes; periodic `revalidate()`, which has no passive mode here,
-  waits behind admitted reads and coalesces observations. these hooks serve server-owned domains. authored
-  resources, adjacency, search and references always query the durable local owner.
-  installed catalog loaders are explicit local reads, separate from `apiFetch`.
-  values, lists and retained snapshots identify their live/catalog source; a
-  complete saved result stages a complete live reread before promotion. local
-  coverage misses do not suppress admitted remote work. native admission gates
-  remote reads and retries; catalog failures do not change session admission.
+  `useServerList` and `usePaneFreeServerList` read discovery pages on demand.
+  refresh replaces the admitted prefix together. a failed continuation keeps its
+  rows for explicit recovery. only callers that request it keep the prior
+  account-owned prefix visible during query replacement. last-page metadata
+  belongs to the shown prefix. each caller owns its presentability rule.
+  authored resources, adjacency, search and references query the durable local
+  owner. installed catalog loaders supply complete values with source attribution.
+  a saved value stages a complete live reread before promotion. native admission
+  gates remote reads and retries.
   see [installed catalog](offline-catalog.md) and
   [device startup](device-startup.md) for local access and apk-update recovery.
 - `stream.ts`: `openStream({path: "/api/stream/…", after?, decode, isTerminal,

@@ -178,7 +178,7 @@ function SearchResults({ query, accountId, shown, inputRef, commit, collation }:
     stale: visit.adopted?.key === lexicalGeneration.key ? selectedStamp("lexical") : lexicalGeneration.stamp,
     pageSize: 20, retainPreviousKey: true, active: enabled, visit: LEXICAL_VISIT,
     continuation: row => !row.item.authored_by_viewer,
-    retry: "capacity", cursorRecovery: "manual", readPolicy: "search:lexical-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
+    retry: "capacity", readPolicy: "search:lexical-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
     id: row => row.item.ref,
     fetchPage: async (cursor, limit, signal) => {
       const page = await fetchSearchResultPage(query, { phase: "lexical", limit, cursor, signal });
@@ -190,7 +190,7 @@ function SearchResults({ query, accountId, shown, inputRef, commit, collation }:
     stale: visit.adopted?.key === hybridGeneration.key ? selectedStamp("hybrid") : hybridGeneration.stamp,
     pageSize: 20, retainPreviousKey: true, active: hybridWanted, visit: HYBRID_VISIT,
     continuation: row => !row.item.authored_by_viewer,
-    retry: "capacity", cursorRecovery: "manual", readPolicy: "search:hybrid-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
+    retry: "capacity", readPolicy: "search:hybrid-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
     id: row => row.item.ref,
     fetchPage: async (cursor, limit, signal) => {
       const page = await fetchSearchResultPage(query, { phase: "hybrid", limit, cursor, signal });

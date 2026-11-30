@@ -166,7 +166,6 @@ function BrowseSourceSection({ queryKey, text, section, scoped, quiet, onStatus 
     pageSize: 20,
     active,
     continuation: item => item.resolution.kind !== "InNexusMedia" || summaries.resolve(item.resolution.media_summary) !== null,
-    cursorRecovery: "manual",
     id: (item) => item.kind === "OwnedMedia" ? item.resolution.action_ref : item.target,
     fetchPage: (cursor, limit, signal) => fetchBrowsePage({ q: text, ...section, cursor, limit, signal }),
   });
