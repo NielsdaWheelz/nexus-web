@@ -21,3 +21,17 @@ resolve by measuring and reducing the owning transaction's query work while
 preserving exact member visibility, admission fences and atomic publication.
 prove large-show admission and responsive unrelated writes through product
 endpoints without exhausted busy errors or unknown outcomes.
+
+the destination now batches its existing point-read authority once per
+tested member per gate. partial selection and the strict pre-insert recheck
+remain. paired authenticated local canonical admissions with two members and
+already-acquired entries measured 20 to 6 eligibility statements for 5
+observations and 480 to 6 for 120, including membership reads. the 120-entry
+transport sample went from 5.77 s to 1.64 s. it deferred network traversal and
+kept private-source gaps, placement order, receipts and exact replay. a
+separate post-fetch delivery check covered finite and ongoing placement with
+a prior processed receipt.
+
+keep open for the historical large-feed workload, deadline margins and
+concurrent unrelated writes. the paired measurements do not isolate the
+cause of the historical 30–35 s responses.

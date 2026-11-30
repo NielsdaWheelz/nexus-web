@@ -405,15 +405,23 @@ def _ensure_entry_locked(
 def deliverable_feed_media_ids(
     db: Session, *, library_id: UUID, media_ids: Sequence[UUID]
 ) -> list[UUID]:
-    """A source addition cannot create access to a private canonical article."""
+    """Keep the requested media every destination member can already read."""
+    eligible = list(dict.fromkeys(media_ids))
+    if not eligible:
+        return []
     viewers = list(
         db.scalars(text("SELECT user_id FROM memberships WHERE library_id=:id"), {"id": library_id})
     )
-    return [
-        media_id
-        for media_id in dict.fromkeys(media_ids)
-        if all(can_read_media(db, viewer, media_id) for viewer in viewers)
-    ]
+    readable = text(f"""
+        SELECT media_id FROM ({requested_media_ids_cte_sql()}) readable
+        WHERE media_id = ANY(:media_ids)
+    """)
+    for viewer in viewers:
+        admitted = set(db.scalars(readable, {"viewer_id": viewer, "media_ids": eligible}))
+        eligible = [media_id for media_id in eligible if media_id in admitted]
+        if not eligible:
+            break
+    return eligible
 
 
 def add_feed_media_locked(
