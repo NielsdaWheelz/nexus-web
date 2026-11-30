@@ -524,7 +524,7 @@ topmost room.
 ## non-modal disclosure
 
 `FloatingActionSurface` supports non-modal disclosure using the same overlay
-stack and positioning owner. the reading options button is its geometry anchor
+stack and positioning owner. when shown, the reading options button is its geometry anchor
 and focus trigger. escape restores that button. the kernel’s `tabContinuation`
 continues into and out of the disclosed actions. the shared
 positioning hook reads the browser viewport directly; standalone public and
