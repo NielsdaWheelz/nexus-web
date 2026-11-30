@@ -58,29 +58,6 @@ Surface = Literal["lectern", "library", "default_library", "daily", "browse"]
 
 
 @dataclass(frozen=True, slots=True)
-class SuggestionsSelection:
-    library_id: UUID | None
-
-
-@dataclass(frozen=True, slots=True)
-class BrowseSelection:
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class QuickReadSelection:
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class DailySelection:
-    window: daily_selection.DailyWindow
-
-
-Selection = SuggestionsSelection | QuickReadSelection | DailySelection | BrowseSelection
-
-
-@dataclass(frozen=True, slots=True)
 class _Candidate:
     scheme: Literal["media", "podcast", "feed"]
     id: UUID
@@ -99,8 +76,8 @@ def build_quick_reads(db: Session, *, viewer_id: UUID) -> QuickReadsOut:
     return QuickReadsOut(
         items=[
             SuggestionItemOut(target=item.target, rationale=None)
-            for item in _hydrate(
-                db, viewer_id, select_refs(db, viewer_id=viewer_id, selection=QuickReadSelection())
+            for item in hydrate_suggestion_targets(
+                db, viewer_id, _quick_refs(db, viewer_id=viewer_id)
             )
         ]
     )
@@ -172,8 +149,12 @@ def _quick_refs(db: Session, *, viewer_id: UUID) -> list[ResourceRef]:
     return [ResourceRef("media", row["media_id"]) for row in rows[:5]]
 
 
-def suggestion_surface(db: Session, *, viewer_id: UUID, library_id: UUID | None) -> Surface | None:
+def suggestion_surface(
+    db: Session, *, viewer_id: UUID, library_id: UUID | None, mode: Mode
+) -> Surface | None:
     """Authorize a destination before inspecting its publication or candidates."""
+    if mode in ("daily", "browse"):
+        return mode
     if library_id is None:
         return "lectern"
     context = libraries.access(db, viewer_id, library_id, lock=False)
@@ -182,25 +163,21 @@ def suggestion_surface(db: Session, *, viewer_id: UUID, library_id: UUID | None)
     return "default_library" if context.is_default else "library"
 
 
-def select_refs(db: Session, *, viewer_id: UUID, selection: Selection) -> list[ResourceRef]:
-    """Closed mode policy over shared facts, evidence, diversity and presentation."""
-    if isinstance(selection, QuickReadSelection):
-        return _quick_refs(db, viewer_id=viewer_id)
-    params: dict[str, object]
-    if isinstance(selection, DailySelection):
-        surface: Surface = "daily"
-        params = daily_selection.bindings(selection.window)
-    elif isinstance(selection, BrowseSelection):
-        surface = "browse"
-        params = {}
-    else:
-        authorized = suggestion_surface(db, viewer_id=viewer_id, library_id=selection.library_id)
-        if authorized is None:
-            return []
-        surface = authorized
-        params = {"library_id": selection.library_id}
+def rank_suggestion_refs(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    surface: Surface,
+    library_id: UUID | None,
+    edition: daily_selection.DailyWindow | None,
+    intent: tuple[selection_context.IntentAnchor, ...],
+) -> list[ResourceRef]:
+    """Rank the authorized surface within the same snapshot as its committed intent."""
+    params: dict[str, object] = (
+        daily_selection.bindings(edition) if edition is not None else {"library_id": library_id}
+    )
     limit = 80
-    candidates = _candidates(db, viewer_id, surface, params)
+    candidates = _candidates(db, viewer_id, surface, params, intent)
     if surface in ("lectern", "browse"):
         return [ResourceRef(c.scheme, c.id) for c in _rotate(candidates, limit=80)]
     ordered = sorted(
@@ -254,20 +231,15 @@ def _eligible_media_sql(surface: Surface) -> str:
 _ELIGIBLE_FEED_SQL = "s.feed_id NOT IN (SELECT feed_id FROM held WHERE feed_id IS NOT NULL)"
 
 
-def hydrate_current_suggestions(
+def eligible_suggestion_refs(
     db: Session,
     *,
     viewer_id: UUID,
     library_id: UUID | None,
+    surface: Surface | None,
     refs: Sequence[ResourceRef],
-    mode: Mode = "suggestions",
-) -> list[SuggestionTargetOut]:
-    """Revalidate only supplied identities; no ranking, graph or embedding acquisition."""
-    surface = (
-        mode
-        if mode in ("daily", "browse")
-        else suggestion_surface(db, viewer_id=viewer_id, library_id=library_id)
-    )
+) -> list[ResourceRef]:
+    """Current membership for this authorized surface, preserving the supplied order."""
     if surface is None or not refs:
         return []
     params = {
@@ -302,13 +274,13 @@ def hydrate_current_suggestions(
                 SELECT 'media' AS scheme, m.id FROM media m
                 JOIN ({visible_media_ids_cte_sql()}) visible ON visible.media_id = m.id
                 {engagement}
-                WHERE m.id = ANY(:media_ids) AND {"true" if mode == "daily" else _eligible_media_sql(surface)}
+                WHERE m.id = ANY(:media_ids) AND {"true" if surface == "daily" else _eligible_media_sql(surface)}
                 {shows if surface == "library" else ""}
             """),
             params,
         )
     }
-    return _hydrate(db, viewer_id, [ref for ref in refs if ref in eligible])
+    return [ref for ref in refs if ref in eligible]
 
 
 def _targets_sql(surface: Surface) -> str:
@@ -413,17 +385,19 @@ _TARGET_FIELDS = (
 @dataclass(frozen=True)
 class _SnapshotFacts:
     anchors: tuple[ResourceRef, ...]
-    intent: tuple[selection_context.IntentAnchor, ...]
     targets: list[RowMapping]
     visible_media: list[UUID]
     visible_podcasts: list[UUID]
 
 
 def _snapshot_facts(
-    db: Session, viewer_id: UUID, surface: Surface, params: dict[str, object]
+    db: Session,
+    viewer_id: UUID,
+    surface: Surface,
+    params: dict[str, object],
+    intent: tuple[selection_context.IntentAnchor, ...],
 ) -> _SnapshotFacts:
     """Capture complete canonical facts once inside this caller's RR; never retain across reads."""
-    intent = selection_context.recent_intent(db, viewer_id=viewer_id)
     library = surface in ("library", "default_library")
     held = (
         f"""held AS MATERIALIZED ({
@@ -484,7 +458,6 @@ def _snapshot_facts(
     )
     return _SnapshotFacts(
         anchors,
-        intent,
         [row for row in rows if row["row_kind"] == "target"],
         [row["target_id"] for row in rows if row["row_kind"] == "visible_media"],
         [row["target_id"] for row in rows if row["row_kind"] == "visible_podcast"],
@@ -496,6 +469,7 @@ def _candidates(
     viewer_id: UUID,
     surface: Surface,
     params: dict[str, object],
+    intent: tuple[selection_context.IntentAnchor, ...],
 ) -> list[_Candidate]:
     """Rank each target's strongest evidence within its family.
 
@@ -508,7 +482,7 @@ def _candidates(
         if library
         else ""
     )
-    facts = _snapshot_facts(db, viewer_id, surface, params)
+    facts = _snapshot_facts(db, viewer_id, surface, params, intent)
     anchors = facts.anchors
     targets = (
         "SELECT * FROM unnest("
@@ -536,7 +510,7 @@ def _candidates(
                 db,
                 viewer_id=viewer_id,
                 anchors=anchors,
-                intent=facts.intent,
+                intent=intent,
                 media_ids=[
                     row["target_id"] for row in facts.targets if row["target_scheme"] == "media"
                 ],
@@ -931,7 +905,7 @@ def _take(
     return True
 
 
-def _hydrate(
+def hydrate_suggestion_targets(
     db: Session, viewer_id: UUID, picked: Sequence[ResourceRef]
 ) -> list[SuggestionTargetOut]:
     media = media_service.hydrate_compact_media_targets(
