@@ -771,8 +771,9 @@ def _select(
     author = nodes[key].author_id
     selected = {key}
     neighbors: dict[str, list[str]] = {}
+    previous = set(prior.primary_post_ids)
     for identity, node in nodes.items():
-        if node.prior_post_ids.intersection(prior.primary_post_ids):
+        if not previous.isdisjoint(node.prior_post_ids):
             selected.add(identity)
         parent = aliases.get(node.parent or "")
         if parent is not None and node.author_id == nodes[parent].author_id == author:
