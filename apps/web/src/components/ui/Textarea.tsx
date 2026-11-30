@@ -10,7 +10,6 @@ import styles from "./Field.module.css";
  */
 export default function Textarea({
   bare = false,
-  size = "md",
   autoGrow,
   className,
   rows,
@@ -18,7 +17,6 @@ export default function Textarea({
   ...rest
 }: ComponentProps<"textarea"> & {
   bare?: boolean;
-  size?: "sm" | "md" | "lg";
   autoGrow?: { minRows: number; maxRows: number };
 }) {
   const element = useRef<HTMLTextAreaElement | null>(null);
@@ -57,7 +55,7 @@ export default function Textarea({
       className={cx(
         styles.field,
         styles.textarea,
-        styles[size],
+        styles.md,
         bare ? styles.bare : styles.boxed,
         autoGrow && styles.autoGrow,
         className,
