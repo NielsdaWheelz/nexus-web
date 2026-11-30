@@ -246,6 +246,7 @@ def _extract_with_pymupdf(
                     # document-wide loop must not hold page-local snapshots.
                     del snapshot
                     del page
+                    fitz.TOOLS.store_shrink(100)
             normalized_page = normalize_pdf_text(page_text)
             if normalized_page:
                 if nonempty_page_count:
