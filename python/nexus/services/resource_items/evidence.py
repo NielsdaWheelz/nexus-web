@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -92,6 +92,9 @@ from nexus.services.resource_items.locations import (
     source_identities,
 )
 from nexus.services.x_source import x_primary_post_captures_sql
+
+if TYPE_CHECKING:
+    from nexus.services.reader_document import AdmittedReading
 
 _LOCATOR = TypeAdapter(RetrievalLocator)
 # Schemes a source-target key opens whole: they have no extent inside a source.
@@ -2147,46 +2150,130 @@ def resolve_source_target(
                 ),
             )
         case CitationSourceTargetKey():
-            from nexus.services.resource_graph.citations import citation_source_visible_sql
-
-            row = db.execute(
-                text(
-                    "SELECT snapshot, source_scheme || ':' || source_id AS source,"
-                    " target_scheme || ':' || target_id AS target"
-                    " FROM resource_edges"
-                    " WHERE id = :id AND origin = 'citation' AND ordinal IS NOT NULL"
-                    f" AND {edge_live_sql('resource_edges')}"
-                    f" AND {citation_source_visible_sql('resource_edges')}"
-                ),
-                {"id": target.edge_id, "viewer_id": viewer_id},
-            ).first()
-            if row is None:
-                raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Citation not found")
-            if target.side == "source":
-                return _citation_source_target(
-                    db,
-                    viewer_id=viewer_id,
-                    edge_id=target.edge_id,
-                    source_ref=assert_resource_ref(row.source),
-                    reading_media_id=reading_media_id,
-                )
-            if row.snapshot is None:
-                # A message citation froze nothing: its target opens as it is now.
-                return resolve_source_target(
-                    db,
-                    viewer_id=viewer_id,
-                    target=ResourceSourceTargetKey(resource_ref=row.target, field=None),
-                    reading_media_id=reading_media_id,
-                )
-            snapshot = CitationSnapshot.model_validate(row.snapshot)
-            assert snapshot.evidence is not None
-            return _captured_source_target(
-                db,
-                viewer_id=viewer_id,
-                evidence=snapshot.evidence,
-                reading_media_id=reading_media_id,
-                citation_edge_id=target.edge_id,
+            (result,) = _citation_targets(
+                db, viewer_id=viewer_id, targets=[target], reading_media_id=reading_media_id
             )
+            if isinstance(result, NotFoundError):
+                raise result
+            return result
+
+
+def _citation_targets(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    targets: Sequence[CitationSourceTargetKey],
+    reading_media_id: UUID | None,
+    whole_article_id: UUID | None = None,
+) -> list[SourceTargetOut | NotFoundError]:
+    from nexus.services.resource_graph.citations import citation_source_visible_sql
+
+    if not targets:
+        return []
+    edges = {
+        row.id: row
+        for row in db.execute(
+            text(
+                "SELECT id, snapshot, source_scheme || ':' || source_id AS source,"
+                " target_scheme || ':' || target_id AS target"
+                " FROM resource_edges"
+                " WHERE id = ANY(:ids) AND origin = 'citation' AND ordinal IS NOT NULL"
+                f" AND {edge_live_sql('resource_edges')}"
+                f" AND {citation_source_visible_sql('resource_edges')}"
+            ),
+            {"ids": [target.edge_id for target in targets], "viewer_id": viewer_id},
+        )
+    }
+    results: list[SourceTargetOut | NotFoundError] = []
+    pending: list[tuple[CapturedEvidence, UUID | None]] = []
+
+    def place_pending() -> None:
+        if pending:
+            results.extend(
+                _captured_source_targets(
+                    db,
+                    viewer_id=viewer_id,
+                    evidence=pending,
+                    reading_media_id=reading_media_id,
+                )
+            )
+            pending.clear()
+
+    for target in targets:
+        edge = edges.get(target.edge_id)
+        if edge is None:
+            place_pending()
+            results.append(NotFoundError(ApiErrorCode.E_NOT_FOUND, "Citation not found"))
+            continue
+        frozen = None
+        if target.side == "target" and edge.snapshot is not None:
+            frozen = CitationSnapshot.model_validate(edge.snapshot).evidence
+            assert frozen is not None
+            if (
+                whole_article_id is not None
+                and isinstance(frozen.target, CapturedPassageTarget)
+                and frozen.target.owner_ref == f"media:{whole_article_id}"
+                and frozen.target.field is None
+                and frozen.completion_ref is None
+                and isinstance(frozen.target.locator, WebTextOffsetsLocator)
+            ):
+                pending.append((frozen, edge.id))
+                continue
+        # Other occurrences can raise placement refusals particular to their
+        # source kind. Finish the preceding article run before resolving them.
+        place_pending()
+        try:
+            if target.side == "source":
+                result = _citation_source_target(
+                    db,
+                    viewer_id=viewer_id,
+                    edge_id=edge.id,
+                    source_ref=assert_resource_ref(edge.source),
+                    reading_media_id=reading_media_id,
+                )
+            elif frozen is None:
+                # A message citation froze nothing.
+                result = resolve_source_target(
+                    db,
+                    viewer_id=viewer_id,
+                    target=ResourceSourceTargetKey(resource_ref=edge.target, field=None),
+                    reading_media_id=reading_media_id,
+                )
+            else:
+                result = _captured_source_targets(
+                    db,
+                    viewer_id=viewer_id,
+                    evidence=[(frozen, edge.id)],
+                    reading_media_id=reading_media_id,
+                )[0]
+        except NotFoundError as error:
+            result = error
+        results.append(result)
+    place_pending()
+    return results
+
+
+def resolve_reader_citation_targets(
+    db: Session,
+    *,
+    reading: AdmittedReading,
+    targets: Sequence[CitationSourceTargetKey],
+) -> dict[UUID, SourceTargetOut]:
+    """Resolve ordered map occurrences inside its one read-only snapshot."""
+    results = _citation_targets(
+        db,
+        viewer_id=reading.viewer_id,
+        targets=targets,
+        reading_media_id=reading.media_id,
+        whole_article_id=reading.media_id
+        if reading.kind == "web_article" and reading.scope is None and not reading.is_x_thread
+        else None,
+    )
+    return {
+        target.edge_id: result
+        for target, result in zip(targets, results, strict=True)
+        if not isinstance(result, NotFoundError)
+    }
 
 
 def _resource_source_items(
@@ -2254,56 +2341,64 @@ def _resource_source_target(
             source_activation=source.activation if source else None,
             location=UnavailableSourceLocationOut(reason="location_unavailable"),
         )
-    return _captured_source_target(
-        db, viewer_id=viewer_id, evidence=evidence, reading_media_id=reading_media_id
-    )
+    return _captured_source_targets(
+        db, viewer_id=viewer_id, evidence=[(evidence, None)], reading_media_id=reading_media_id
+    )[0]
 
 
-def _captured_source_target(
+def _captured_source_targets(
     db: Session,
     *,
     viewer_id: UUID,
-    evidence: CapturedEvidence,
+    evidence: Sequence[tuple[CapturedEvidence, UUID | None]],
     reading_media_id: UUID | None,
-    citation_edge_id: UUID | None = None,
-) -> SourceTargetOut:
-    admitted = _admitted_evidence(
-        db,
-        viewer_id=viewer_id,
-        evidence=evidence,
-        project_completion=True,
-        reading_media_id=None if citation_edge_id is not None else reading_media_id,
+) -> list[SourceTargetOut]:
+    admissions = [
+        _admitted_evidence(
+            db,
+            viewer_id=viewer_id,
+            evidence=value,
+            project_completion=True,
+            reading_media_id=None if edge_id is not None else reading_media_id,
+        )
+        for value, edge_id in evidence
+    ]
+    projected = _scope_admissions(
+        [
+            (admitted.projected, admitted.scope, admitted.incomplete_tables)
+            if admitted is not None
+            else None
+            for admitted in admissions
+        ]
     )
-    if admitted is None:
+    targets = []
+    for (value, edge_id), admitted, capture in zip(evidence, admissions, projected, strict=True):
+        if capture is not None:
+            targets.append(
+                _source_target_from_admitted(
+                    db, viewer_id=viewer_id, evidence=capture, reading_media_id=reading_media_id
+                )
+            )
+            continue
         reference = (
-            _citation_reference(db, edge_id=citation_edge_id)
-            if citation_edge_id is not None
+            _citation_reference(db, edge_id=edge_id)
+            if admitted is None and edge_id is not None
             else None
         )
-        if reference is not None:
-            return SourceTargetOut(
+        targets.append(
+            SourceTargetOut(
                 source_activation=ResourceActivationOut(
                     field=None,
-                    resource_ref=evidence.source.ref or "",
+                    resource_ref=value.source.ref or "",
                     kind="external",
                     href=reference[0],
                 ),
                 location=WholeSourceLocationOut(),
             )
-        return _UNAVAILABLE_SOURCE
-    projected = _scope_admissions(
-        [(admitted.projected, admitted.scope, admitted.incomplete_tables)]
-    )[0]
-    return (
-        _source_target_from_admitted(
-            db,
-            viewer_id=viewer_id,
-            evidence=projected,
-            reading_media_id=reading_media_id,
+            if reference is not None
+            else _UNAVAILABLE_SOURCE
         )
-        if projected is not None
-        else _UNAVAILABLE_SOURCE
-    )
+    return targets
 
 
 def _source_target_from_admitted(
