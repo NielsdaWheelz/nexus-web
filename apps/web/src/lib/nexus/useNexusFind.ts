@@ -25,8 +25,9 @@ import { SEARCH_READ_TIMEOUT_MS } from "@/lib/search/policy";
 import { searchProgress, type SearchProgress } from "@/lib/search/progress";
 import { fetchSearchPreview } from "@/lib/search/searchApi";
 import { searchQueryToParams } from "@/lib/search/searchParams";
-import { WRITING_REF, localResult, useLocalSourceAdmission, localSearchApplies, localSearchScopes, useLocalSearchPreview, type LocalMatch } from "@/lib/search/localSearch";
+import { WRITING_REF, localResult, localSearchApplies, localSearchScopes, useLocalSearchPreview, type LocalMatch } from "@/lib/search/localSearch";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
+import { localResourceHref } from "@/lib/resources/localResource";
 import type { NexusSource, UsageMap } from "./model";
 import type { NexusQuery } from "./query";
 import { canonicalHref, normalizeQuery } from "./rank";
@@ -94,16 +95,15 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
   const localRef = referenceRef !== null && WRITING_REF.test(referenceRef) ? referenceRef : null;
   const localRead = useAuthoredQuery(open && !composing && localRef ? { kind: "resource", ref: localRef } : null);
   const localRow = localRead.data?.rows[0]?.resource ?? null;
-  const localSource = useLocalSourceAdmission(localRead.data);
   // stable while its row is unchanged; the launcher merges rows on identity.
-  const localReference = useMemo(() => localRow?.authored_by_viewer && localSource.admission !== null
-    ? localResult(localRow, "", localSource.admission.href(localRow, null, null)) : null, [localRow, localSource.admission]);
+  const localReference = useMemo(() => localRow?.authored_by_viewer
+    ? localResult(localRow, "", localResourceHref(localRow)) : null, [localRow]);
   const local = useLocalSearchPreview(open && !composing && query.intent.kind === "Search" && localSearchApplies(query.searchQuery) ? query.searchQuery.text.trim() : null, query.searchQuery.requestedKinds, query.searchQuery.scope);
   const scopes = localSearchScopes(query.searchQuery.scope);
   const families: SearchFamily[] | null = query.searchQuery.requestedKinds === null ? null : [...query.searchQuery.requestedKinds].sort();
   const retainedLocal = useAuthoredQuery(open && !composing && query.intent.kind === "Search" && retainedLocalTargets.length && scopes !== null && localSearchApplies(query.searchQuery)
     ? { kind: "search_admission", text: query.searchQuery.text.trim(), targets: [...retainedLocalTargets], scopes, families } : null);
-  const localValidationReady = query.intent.kind === "Resource" ? localRead.data !== null && localSource.admission !== null
+  const localValidationReady = query.intent.kind === "Resource" ? localRead.data !== null
     : retainedLocal.data !== null && (local.storeRevision === null || BigInt(retainedLocal.data.store_revision) >= BigInt(local.storeRevision));
   const missingLocal = useMemo(() => {
     if (local.scopeAvailable === false) return new Set(retainedLocalTargets.map(target => target.ref));
@@ -193,7 +193,7 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
   }, [local.pending, local.error, local.matches, preview]);
   const remoteBusy = identityKey !== null && best?.phase !== "hybrid" && ((best?.phase !== "lexical" && !directSettled) || (wantsLexical && !lexicalSettled) || (wantsHybrid && !hybridSettled))
     || (open && !composing && referenceRef !== null && !localRow?.authored_by_viewer && reference.status === "loading");
-  const pending = remoteBusy || local.pending || retainedLocal.pending || localRead.pending || localSource.read.pending;
+  const pending = remoteBusy || local.pending || retainedLocal.pending || localRead.pending;
   const [incidents,setIncidents] = useState<ReadonlyMap<NexusSource,{identity: string; error: ApiError}>>(() => new Map());
   const readFailures = new Map<NexusSource,{identity: string; error: ApiError}>();
   const retrying = new Set<NexusSource>();
@@ -256,8 +256,8 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
     : failures.has("Lexical") || failures.has("Hybrid") ? "Failed" : "Waiting";
   const deviceAsked = open && !composing && (localRef !== null || query.intent.kind === "Search" && localSearchApplies(query.searchQuery));
   const device = !deviceAsked ? "Idle"
-    : local.error || retainedLocal.error || localRead.error || localSource.read.error ? "Failed"
-    : local.pending || retainedLocal.pending || localRead.pending || localSource.read.pending ? "Waiting" : "Answered";
+    : local.error || retainedLocal.error || localRead.error ? "Failed"
+    : local.pending || retainedLocal.pending || localRead.pending ? "Waiting" : "Answered";
 
   return {
     sources: { device, names, texts } as const,
@@ -274,13 +274,12 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
     localReferenceMissing: localRef !== null && localRead.data !== null && !localRow?.authored_by_viewer && reference.status === "ready" && reference.data.authored_by_viewer,
     readFailures,
     localFailures: [
-      {key: "reference-source", error: localSource.read.error, occurrence: localSource.read.occurrence, pending: localSource.read.pending, retry: localSource.read.retry},
       {key: "reference", error: localRead.error, occurrence: localRead.occurrence, pending: localRead.pending, retry: localRead.retry},
       {key: "preview", error: local.error, occurrence: local.occurrence, pending: local.pending, retry: local.retry},
       {key: "admission", error: retainedLocal.error, occurrence: retainedLocal.occurrence, pending: retainedLocal.pending, retry: retainedLocal.retry},
     ],
     progress: presentation,
-    retrySearch: () => { if (local.error) local.retry(); if (retainedLocal.error) retainedLocal.retry(); if (localRead.error) localRead.retry(); if (localSource.read.error) localSource.read.retry(); for (const source of failures) retry(source); },
+    retrySearch: () => { if (local.error) local.retry(); if (retainedLocal.error) retainedLocal.retry(); if (localRead.error) localRead.retry(); for (const source of failures) retry(source); },
     retryRelated: () => retry("Hybrid"),
     busy: pending,
     pending,
