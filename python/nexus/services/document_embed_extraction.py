@@ -26,23 +26,49 @@ _MAX_TITLE_LENGTH = 300
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentEmbedTargetAcceptSource:
+    provider_id: str
+    canonical_url: str
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentEmbedTargetXQuote:
+    provider_id: str
+    canonical_url: str
+    excerpt_html: str | None
+    attribution_text: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentEmbedTargetTerminal:
+    status: Literal["unsupported", "failed"]
+    error_code: str | None
+    error_message: str | None
+
+
+type DocumentEmbedTargetOutcome = (
+    DocumentEmbedTargetAcceptSource | DocumentEmbedTargetTerminal | DocumentEmbedTargetXQuote
+)
+
+
+@dataclass(frozen=True, slots=True)
 class DetectedDocumentEmbed:
     ordinal: int
     occurrence_key: str
     provider: DocumentEmbedProvider
     embed_kind: DocumentEmbedKind
     source_shape: DocumentEmbedSourceShape
-    resolution_status: Literal["pending", "unsupported", "failed"]
+    target: DocumentEmbedTargetOutcome
     placeholder_text: str
-    source_url: str | None = None
-    canonical_source_url: str | None = None
-    provider_target_ref: str | None = None
     title: str | None = None
-    authored_text: str | None = None
-    error_code: str | None = None
-    error_message: str | None = None
-    excerpt_html: str | None = None
-    attribution_text: str | None = None
+
+    @property
+    def provider_target_ref(self) -> str | None:
+        return (
+            None
+            if isinstance(self.target, DocumentEmbedTargetTerminal)
+            else self.target.provider_id
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,13 +129,13 @@ def _detect_iframe(element: HtmlElement, base_url: str, ordinal: int) -> Detecte
             provider="unknown",
             embed_kind="unknown",
             source_shape="iframe",
-            resolution_status="failed",
             placeholder_text="Embedded content unavailable",
-            error_code="missing_src" if not absolute_url else "unsafe_url",
-            error_message=(
+            target=DocumentEmbedTargetTerminal(
+                "failed",
+                "missing_src" if not absolute_url else "unsafe_url",
                 "Iframe embed did not include a source URL."
                 if not absolute_url
-                else "Iframe embed source URL is unsafe."
+                else "Iframe embed source URL is unsafe.",
             ),
         )
 
@@ -122,7 +148,7 @@ def _detect_iframe(element: HtmlElement, base_url: str, ordinal: int) -> Detecte
             provider="generic",
             embed_kind="unknown",
             source_shape="iframe",
-            resolution_status="unsupported",
+            target=DocumentEmbedTargetTerminal("unsupported", None, None),
             placeholder_text=f"Unsupported embedded content: {hostname}",
         )
     title = _clip(normalize_whitespace(element.get("title") or ""), _MAX_TITLE_LENGTH) or None
@@ -132,13 +158,10 @@ def _detect_iframe(element: HtmlElement, base_url: str, ordinal: int) -> Detecte
         provider="youtube",
         embed_kind="video",
         source_shape="iframe",
-        resolution_status="pending",
+        target=DocumentEmbedTargetAcceptSource(youtube.provider_video_id, youtube.watch_url),
         placeholder_text=_clip(
             f"Embedded video: {title or 'YouTube video'}", _MAX_PLACEHOLDER_TEXT_LENGTH
         ),
-        source_url=youtube.watch_url,
-        canonical_source_url=youtube.watch_url,
-        provider_target_ref=youtube.provider_video_id,
         title=title,
     )
 
@@ -185,14 +208,13 @@ def _detect_x_blockquote(
         provider="x",
         embed_kind="post",
         source_shape="blockquote",
-        resolution_status="pending",
         placeholder_text="",
-        source_url=identity.canonical_url,
-        canonical_source_url=identity.canonical_url,
-        provider_target_ref=identity.provider_id,
-        title=None,
-        excerpt_html=inner_html(excerpt) or None,
-        attribution_text=" ".join(text.strip() for text in attribution if text.strip()) or None,
+        target=DocumentEmbedTargetXQuote(
+            identity.provider_id,
+            identity.canonical_url,
+            inner_html(excerpt) or None,
+            " ".join(text.strip() for text in attribution if text.strip()) or None,
+        ),
     )
 
 
@@ -204,11 +226,8 @@ def _replace_with_placeholder(element: HtmlElement, embed: DetectedDocumentEmbed
     figure.set("data-nexus-document-embed-id", embed.occurrence_key)
     figure.set("data-nexus-document-embed-kind", f"{embed.provider}_{embed.embed_kind}")
     caption = Element("figcaption")
-    if embed.provider == "x":
-        if embed.canonical_source_url is None:
-            # justify-defect: X detection accepts only exact canonical post permalinks.
-            raise ValueError("X embed has no canonical source URL")
-        link = Element("a", href=embed.canonical_source_url)
+    if isinstance(embed.target, DocumentEmbedTargetXQuote):
+        link = Element("a", href=embed.target.canonical_url)
         link.text = "open on x"
         caption.append(link)
     else:

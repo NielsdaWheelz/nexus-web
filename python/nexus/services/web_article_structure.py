@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as dataclass_replace
-from typing import assert_never, cast
+from typing import cast
 from urllib.parse import unquote, urldefrag
 from uuid import UUID
 
@@ -28,13 +28,6 @@ from nexus.services.document_embed_extraction import (
     DetectedDocumentEmbed,
     extract_document_embeds,
     occurrence_key,
-)
-from nexus.services.document_embeds import (
-    DocumentEmbedArtifactOccurrence,
-    DocumentEmbedTargetAcceptSource,
-    DocumentEmbedTargetOutcome,
-    DocumentEmbedTargetTerminal,
-    DocumentEmbedTargetXQuote,
 )
 from nexus.services.html_apparatus import (
     collect_html_apparatus_targets,
@@ -212,54 +205,6 @@ def prepare_web_article_fragment(
     )
 
 
-def document_embed_artifact_occurrences(
-    *,
-    fragment_id: UUID,
-    document_embeds: list[WebArticleDocumentEmbed],
-) -> list[DocumentEmbedArtifactOccurrence]:
-    return [
-        DocumentEmbedArtifactOccurrence(
-            fragment_id=fragment_id,
-            ordinal=item.detected.ordinal,
-            occurrence_key=item.detected.occurrence_key,
-            provider=item.detected.provider,
-            embed_kind=item.detected.embed_kind,
-            source_shape=item.detected.source_shape,
-            source_url=item.detected.source_url,
-            canonical_source_url=item.detected.canonical_source_url,
-            provider_target_ref=item.detected.provider_target_ref,
-            title=item.detected.title,
-            authored_text=item.detected.authored_text,
-            placeholder_text=item.detected.placeholder_text,
-            canonical_start_offset=item.canonical_start_offset,
-            canonical_end_offset=item.canonical_end_offset,
-            target=_document_embed_target(item.detected),
-        )
-        for item in document_embeds
-    ]
-
-
-def _document_embed_target(detected: DetectedDocumentEmbed) -> DocumentEmbedTargetOutcome:
-    match detected.resolution_status:
-        case "pending":
-            if detected.provider == "x" and detected.embed_kind == "post":
-                assert detected.provider_target_ref is not None
-                return DocumentEmbedTargetXQuote(
-                    detected.provider_target_ref, detected.excerpt_html, detected.attribution_text
-                )
-            # Pending extraction is the accepted-source branch; the extraction
-            # boundary always supplies its canonical URL.
-            return DocumentEmbedTargetAcceptSource(detected.canonical_source_url or "")
-        case "unsupported" | "failed" as status:
-            return DocumentEmbedTargetTerminal(
-                status=status,
-                error_code=detected.error_code,
-                error_message=detected.error_message,
-            )
-        case unreachable:
-            assert_never(unreachable)
-
-
 def _bind_document_embeds(
     structure: CanonicalStructure, detected_embeds: list[DetectedDocumentEmbed]
 ) -> list[WebArticleDocumentEmbed]:
@@ -306,8 +251,7 @@ def _merge_source_only_embeds(
 
 
 def _embed_identity(embed: DetectedDocumentEmbed) -> tuple[str, str, str]:
-    target = embed.provider_target_ref or embed.canonical_source_url or embed.source_url
-    return (embed.provider, embed.embed_kind, target or embed.occurrence_key)
+    return (embed.provider, embed.embed_kind, embed.provider_target_ref or embed.occurrence_key)
 
 
 def add_heading_anchors(html_sanitized: str, *, fragment_idx: int) -> str:
