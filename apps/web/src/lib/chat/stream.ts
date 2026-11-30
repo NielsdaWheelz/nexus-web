@@ -1,7 +1,3 @@
-// Live streams: one GET under /api/stream/ through
-// the bff, resumed from the last accepted cursor after any cut (a network drop,
-// the bff's planned cut before the platform's function limit). The server's
-// committed chat events are the truth: a reconnect replays what was missed.
 import { installedApp, remoteAdmission, remoteReady, subscribeAdmission } from "@/lib/native/admission";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 import {
@@ -14,38 +10,20 @@ import {
   isSameSystemApiDefect,
   readResponse,
   WIRE_HEADER,
-  type ApiPath,
-} from "./client";
-import { WIRE_REVISION } from "./wire.gen";
+} from "@/lib/api/client";
+import { WIRE_REVISION } from "@/lib/api/wire.gen";
+import type { ChatEvent } from "./runTail";
 
 const MAX_EVENT_CHARS = 256 * 1024;
 const PLANNED_CUT_RESUME_MS = 250;
 
-export interface StreamOptions<E, P = unknown> {
-  /** A route under /api/stream/. */
-  readonly path: ApiPath;
-  /** Resume after this event id (cursor streams). */
-  readonly after?: string;
-  /** `data` is the payload for `type`, validated by the same deploy before emission. */
-  readonly decode: (type: string, data: P, id: string) => E;
-  readonly isTerminal: (event: E) => boolean;
-  readonly onEvent: (event: E) => void;
-  /**
-   * Once, final: a refusal, a bad event, a throwing consumer, or reconnects
-   * spent. Installed admission failures pause this owner; hosted 401 also starts sign-in.
-   */
-  readonly onError: (error: Error) => void;
-  /** Installed owners may show the real failure while the same cursor waits for admission. */
-  readonly onSuspended: (error: ApiError) => void;
-  /** Once, final: the terminal event arrived. */
-  readonly onComplete?: () => void;
-  /** Before each wait after a failed connection (not after a planned cut). */
-  readonly onReconnect?: (attempt: number) => void;
-  readonly signal?: AbortSignal;
-  /** Consecutive failed connections before onError; a delivered event resets the count. */
-  readonly maxReconnects?: number;
-  readonly maxBackoffMs?: number;
-}
+const EVENT_TYPES = {
+  assistant_text_delta: true,
+  tool_call_start: true,
+  tool_result: true,
+  done: true,
+  ExecutionAdvisory: true,
+} satisfies Record<ChatEvent["type"], true>;
 
 /** A failure no reconnect can mend. */
 class Fatal extends Error {
@@ -62,59 +40,44 @@ const jittered = (ms: number) =>
     setTimeout(resolve, ms * (0.75 + Math.random() * 0.5)),
   );
 
-/**
- * Opens one stream. Hosted 401 and every other 4xx but 429,
- * a non-event-stream answer, a malformed or oversized event and a throwing
- * decode or onEvent, and same-system api defects are final. Network failures,
- * modeled 5xx and 429 back off and reconnect; exhaustion retains the last
- * attempt's error. A clean end after an event (the planned cut) resumes at once; one
- * without an event counts as a failure. The cursor advances only after decode
- * and onEvent returned (I6). The returned function stops it; nothing fires
- * after a stop.
- */
-export function openStream<E, P = unknown>(
-  options: StreamOptions<E, P>,
-): () => void {
+/** Follow one pending run. Deliver committed events in order and reread the turn
+ * once it ends or the stream fails. The caller closes the tail on unmount. */
+export function openRunTail(runId: string, on: { event(event: ChatEvent): void; end(): void }): () => void {
   const account = captureApiAccount();
   const stop = new AbortController();
-  const signal = stop.signal;
-  const abort = () => stop.abort(options.signal?.reason);
-  if (options.signal?.aborted) abort();
-  else options.signal?.addEventListener("abort", abort, { once: true });
-  const close = () => {
-    options.signal?.removeEventListener("abort", abort);
-    stop.abort();
-  };
-  const maxReconnects = options.maxReconnects ?? 8;
-  const maxBackoffMs = options.maxBackoffMs ?? 30_000;
-  let cursor = options.after ?? "";
-  let terminal = false;
+  const { signal } = stop;
+  const close = () => stop.abort();
+  const active = () => !signal.aborted && isCurrentApiAccount(account);
+  const path = `/api/stream/chat-runs/${encodeURIComponent(runId)}/events`;
+  let cursor = "0";
   let failures = 0;
+  let suspended = false;
 
-  let suspended: ApiError | null = null;
+  const lost = (error: Error) => {
+    console.error("Chat run stream ended without its terminal event:", error);
+    on.end();
+  };
 
   // Admission waits retain this stream's cursor and owner. They spend no
   // reconnect budget and submit no application command.
   const admitted = () => new Promise<void>(resolve => {
     if (remoteReady() || signal.aborted) return resolve();
-    const show = () => {
+    const checkAdmission = () => {
       const admission = remoteAdmission();
-      if (admission === "Checking" || admission === "Ready") return;
-      if (suspended === null) {
-        suspended = admissionRefusal();
-        options.onSuspended(suspended);
+      if (!suspended && admission !== "Checking" && admission !== "Ready") {
+        suspended = true;
+        admissionRefusal(); // An unavailable installed session asks its native owner to check.
       }
     };
     const done = () => { unsubscribe(); signal.removeEventListener("abort", done); resolve(); };
-    const unsubscribe = subscribeAdmission(() => { if (remoteReady()) done(); else show(); });
+    const unsubscribe = subscribeAdmission(() => { if (remoteReady()) done(); else checkAdmission(); });
     signal.addEventListener("abort", done, { once: true });
-    show();
+    checkAdmission();
   });
 
-  // One connection; null after delivery, otherwise the detected empty-stream failure.
-  const connect = async (): Promise<ApiError | null> => {
-    const query = cursor ? `?after=${encodeURIComponent(cursor)}` : "";
-    const response = await fetch(`${options.path}${query}`, {
+  // A healthy cut resumes from the last delivered cursor. An empty stream spends a retry.
+  const connect = async (): Promise<"done" | "cut" | ApiError> => {
+    const response = await fetch(`${path}?after=${encodeURIComponent(cursor)}`, {
       headers: {
         Accept: "text/event-stream",
         [WIRE_HEADER]: String(WIRE_REVISION),
@@ -136,15 +99,17 @@ export function openStream<E, P = unknown>(
     }
     const requestId = response.headers.get("x-request-id") ?? undefined;
     let delivered = false;
+    let terminal = false;
     try {
       await readEvents(response.body, (id, type, data) => {
-        if (signal.aborted || !isCurrentApiAccount(account)) return true;
+        if (!active()) return true;
         try {
-          // justify-type-assertion: the same deploy validated this event's public payload.
-          const event = options.decode(type, data as P, id);
-          suspended = null;
-          options.onEvent(event);
-          terminal = options.isTerminal(event);
+          if (!Object.hasOwn(EVENT_TYPES, type)) throw new Error(`Unknown chat event type: ${type}`);
+          // justify-type-assertion: the same deploy validates each public payload before emission.
+          const event = { seq: Number(id || 0), type, data } as ChatEvent;
+          suspended = false;
+          on.event(event);
+          terminal = event.type === "done";
         } catch (error) {
           throw new Fatal(asError(error));
         }
@@ -159,7 +124,8 @@ export function openStream<E, P = unknown>(
       }
       throw error;
     }
-    return delivered ? null : new ApiError(0, "E_NETWORK", "Stream lost", { requestId });
+    if (terminal) return "done";
+    return delivered ? "cut" : new ApiError(0, "E_NETWORK", "Stream lost", { requestId });
   };
 
   const run = async (): Promise<void> => {
@@ -167,45 +133,41 @@ export function openStream<E, P = unknown>(
       let failure: ApiError;
       try {
         await admitted();
-        if (signal.aborted || !isCurrentApiAccount(account)) return;
-        const empty = await connect();
-        if (signal.aborted || !isCurrentApiAccount(account)) return;
-        if (terminal) return options.onComplete?.();
-        if (empty === null) {
+        if (!active()) return;
+        const result = await connect();
+        if (!active()) return;
+        if (result === "done") return on.end();
+        if (result === "cut") {
           await jittered(PLANNED_CUT_RESUME_MS);
           continue;
         }
-        failure = empty;
+        failure = result;
       } catch (error) {
-        if (signal.aborted || !isCurrentApiAccount(account)) return;
+        if (!active()) return;
         if (error instanceof Fatal) {
           const reason = error.reason;
+          handleUnauthenticatedApiError(reason);
           if (installedApp && isApiError(reason) && (reason.status === 401 || reason.status === 426)) {
-            handleUnauthenticatedApiError(reason);
-            suspended = reason;
-            options.onSuspended(reason);
+            suspended = true;
             continue;
           }
-          handleUnauthenticatedApiError(reason);
-          return options.onError(reason);
+          return lost(reason);
         }
         if (!isApiError(error) && !(error instanceof TypeError)) {
-          return options.onError(asError(error));
+          return lost(asError(error));
         }
         failure = isApiError(error) ? error : new ApiError(0, "E_NETWORK", "Stream lost");
         if (installedApp && failure.status === 0) {
           observeApiFailure(failure, account);
-          suspended = failure;
-          options.onSuspended(failure);
+          suspended = true;
           continue;
         }
       }
-      if (failures >= maxReconnects) {
-        return options.onError(failure);
+      if (failures >= 8) {
+        return lost(failure);
       }
       failures += 1;
-      options.onReconnect?.(failures);
-      await jittered(Math.min(1000 * 2 ** (failures - 1), maxBackoffMs));
+      await jittered(Math.min(1000 * 2 ** (failures - 1), 8_000));
     }
   };
   // a final callback closes any connection still open

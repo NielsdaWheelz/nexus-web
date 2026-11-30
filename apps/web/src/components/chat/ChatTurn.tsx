@@ -16,7 +16,8 @@ import {directLinkSource} from "@/lib/resourceGraph/links";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { cancelTurn, chooseTurnPermission, readTurn, reconcileTurn, startFreshTurn } from "@/lib/chat/commands";
-import { emptyLive, foldLive, messageActions, openRunTail, type Live } from "@/lib/chat/runTail";
+import { openRunTail } from "@/lib/chat/stream";
+import { emptyLive, foldLive, messageActions, type Live } from "@/lib/chat/runTail";
 import { readFailureOf, type Turn } from "@/lib/chat/wire";
 import { truncateText } from "@/lib/display/format";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
@@ -73,7 +74,7 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
     if (!pending) { setLive(null); return; }
     let active = true;
     setLive(emptyLive(saved.run_id));
-    const close = openRunTail(saved.run_id, 0, { event: event => { if (active) setLive(previous => foldLive(previous ?? emptyLive(saved.run_id), event)); },
+    const close = openRunTail(saved.run_id, { event: event => { if (active) setLive(previous => foldLive(previous ?? emptyLive(saved.run_id), event)); },
       end: () => {
         void readTurn(saved.run_id).then(current => {
           if (!active) return;
