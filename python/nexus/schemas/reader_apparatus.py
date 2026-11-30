@@ -1,4 +1,4 @@
-"""Reader apparatus item, edge and read-model shapes."""
+"""Reader apparatus item and note-region shapes."""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -23,13 +23,6 @@ ReaderApparatusItemKind = Literal[
     "sidenote",
     "margin_note",
     "reference_section",
-]
-ReaderApparatusRelation = Literal[
-    "points_to_note",
-    "points_to_endnote",
-    "points_to_sidenote",
-    "points_to_margin_note",
-    "cites_bibliography_entry",
 ]
 ReaderApparatusConfidence = Literal["exact", "strong", "probable"]
 ReaderApparatusLocatorStatus = Literal["exact", "container", "missing"]
@@ -88,9 +81,10 @@ class NoteGroupRegion(BaseModel):
 type NoteRegion = Annotated[NoteBodyRegion | NoteGroupRegion, Field(discriminator="kind")]
 
 
-class ReaderApparatusItemOut(BaseModel):
+class ReaderApparatusItem(BaseModel):
+    """A validated summary or selected body; detail and share reads bind HTML in memory."""
+
     id: UUID
-    resource_ref: str
     stable_key: str
     kind: ReaderApparatusItemKind
     label: str | None
@@ -99,27 +93,17 @@ class ReaderApparatusItemOut(BaseModel):
     locator: RetrievalLocator | None
     locator_status: ReaderApparatusLocatorStatus
     confidence: ReaderApparatusConfidence
-    extraction_method: str
     source_ref: dict[str, JsonValue]
     sort_key: str
 
     model_config = ConfigDict(extra="forbid")
 
+    @property
+    def resource_ref(self) -> str:
+        return f"reader_apparatus_item:{self.id}"
+
     @model_validator(mode="after")
-    def validate_locator_status(self) -> "ReaderApparatusItemOut":
+    def validate_locator_status(self) -> "ReaderApparatusItem":
         if (self.locator is None) != (self.locator_status == "missing"):
             raise ValueError("locator_status is missing exactly when locator is null")
         return self
-
-
-class ReaderApparatusEdgeOut(BaseModel):
-    stable_key: str
-    from_stable_key: str
-    to_stable_key: str
-    relation: ReaderApparatusRelation
-    confidence: ReaderApparatusConfidence
-    extraction_method: str
-    source_ref: dict[str, JsonValue]
-    sort_key: str
-
-    model_config = ConfigDict(extra="forbid")
