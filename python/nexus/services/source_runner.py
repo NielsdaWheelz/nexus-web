@@ -198,13 +198,10 @@ def _run(
                     session_factory, media_id, acquired, fence, actor_id, request_id
                 )
                 return source_outcome_to_job_result(outcome)
-            if isinstance(acquired, PreparedBrowserArticle | PreparedArticleSource):
+            if isinstance(
+                acquired, PreparedBrowserArticle | PreparedArticleSource | PreparedNativeArticle
+            ):
                 outcome = _publish_article(session_factory, media_id, acquired, fence, request_id)
-                return source_outcome_to_job_result(outcome)
-            if isinstance(acquired, PreparedNativeArticle):
-                outcome = _publish_native_article(
-                    session_factory, media_id, acquired, fence, request_id
-                )
                 return source_outcome_to_job_result(outcome)
             _publish_outcome(session_factory, media_id, acquired, fence, request_id)
             return source_outcome_to_job_result(acquired)
@@ -291,7 +288,7 @@ def _publish_file(
 def _publish_article(
     session_factory: sessionmaker[Session],
     media_id: UUID,
-    prepared: PreparedBrowserArticle | PreparedArticleSource,
+    prepared: PreparedBrowserArticle | PreparedArticleSource | PreparedNativeArticle,
     fence: SourcePublicationFence,
     request_id: str | None,
 ) -> SourceRunOutcome:
@@ -331,6 +328,15 @@ def _publish_article(
                 and "feed_id" not in attempt.source_payload
                 and "daily_edition_id" not in attempt.source_payload,
             )
+        elif isinstance(prepared, PreparedNativeArticle):
+            outcome = publish_prepared_native_article(
+                db,
+                media_id=media_id,
+                attempt=attempt,
+                prepared=prepared,
+                locked_target_ids=frozenset(children),
+                request_id=request_id,
+            )
         else:
             outcome = publish_prepared_browser_article(
                 db,
@@ -346,46 +352,9 @@ def _publish_article(
 
     return run_source_publication_phase(
         session_factory=session_factory,
-        label="publish_prepared_article",
-        fence=fence,
-        media_ids=(media_id,),
-        mutate=publish,
-        discover=discover,
-    )
-
-
-def _publish_native_article(
-    session_factory: sessionmaker[Session],
-    media_id: UUID,
-    prepared: PreparedNativeArticle,
-    fence: SourcePublicationFence,
-    request_id: str | None,
-) -> SourceRunOutcome:
-    children: set[UUID] = set()
-
-    def discover(db: Session) -> set[UUID]:
-        children.clear()
-        children.update(
-            article_publication_media_ids(db, media_id=media_id, prepared=prepared.fragment)
-        )
-        return children | set(_embed_owners({media_id})(db))
-
-    def publish(db: Session, attempt: MediaSourceAttempt) -> SourceRunOutcome:
-        outcome = publish_prepared_native_article(
-            db,
-            media_id=media_id,
-            attempt=attempt,
-            prepared=prepared,
-            locked_target_ids=frozenset(children),
-            request_id=request_id,
-        )
-        _settle(db, attempt, media_id, outcome, request_id)
-        record_input_change(db, owners=(f"media:{ident}" for ident in {media_id, *children}))
-        return outcome
-
-    return run_source_publication_phase(
-        session_factory=session_factory,
-        label="publish_native_article",
+        label="publish_native_article"
+        if isinstance(prepared, PreparedNativeArticle)
+        else "publish_prepared_article",
         fence=fence,
         media_ids=(media_id,),
         mutate=publish,
