@@ -9,8 +9,8 @@ land now is ``locations``'s proof.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping, Sequence
-from dataclasses import dataclass
+from collections.abc import MutableMapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -1315,13 +1315,20 @@ def _precision(locator: dict[str, Any]) -> LocationPrecision:
     return "approximate" if locator.get("projection") == "proportional_text_offsets" else "exact"
 
 
+@dataclass(frozen=True, slots=True)
+class _AdmittedEvidence:
+    evidence: CapturedEvidence
+    scope: dict[str, Any]
+    incomplete_tables: tuple[tuple[int, int], ...] = ()
+
+
 def _admitted_body(
     db: Session,
     *,
     viewer_id: UUID,
     evidence: CapturedEvidence,
     reading_media_id: UUID | None = None,
-) -> tuple[CapturedEvidence, dict[str, Any], tuple[tuple[int, int], ...]] | None:
+) -> _AdmittedEvidence | None:
     """Historical words remain frozen, but current scope governs their disclosure."""
     target = evidence.target
     if target.field == "annotation":
@@ -1332,7 +1339,7 @@ def _admitted_body(
             ),
             {"id": owner.id, "viewer": viewer_id},
         )
-        return (evidence, {"kind": "capture"}, ()) if allowed else None
+        return _AdmittedEvidence(evidence, {"kind": "capture"}) if allowed else None
     owner_ref = target.owner_ref or evidence.source.ref
     if not isinstance(target, CapturedPassageTarget):
         if owner_ref and owner_ref.startswith("fragment:"):
@@ -1358,7 +1365,7 @@ def _admitted_body(
                 or not can_read_media(db, viewer_id, owner_id)
             ):
                 return None
-        return evidence, {"kind": "capture"}, ()
+        return _AdmittedEvidence(evidence, {"kind": "capture"})
     if target.locator.type == "x_capture_offsets":
         from nexus.services.media_text_scope import x_capture_scope_rows_sql
         from nexus.services.x_source import readable_x_capture_ids_sql
@@ -1397,9 +1404,9 @@ def _admitted_body(
             )
         ):
             return None
-        return evidence, {"kind": "capture"}, ()
+        return _AdmittedEvidence(evidence, {"kind": "capture"})
     if not target.owner_ref.startswith("media:"):
-        return evidence, {"kind": "capture"}, ()
+        return _AdmittedEvidence(evidence, {"kind": "capture"})
     owner = assert_resource_ref(target.owner_ref)
     quote = evidence.quote
     if quote is None:
@@ -1413,7 +1420,7 @@ def _admitted_body(
     ):
         # Whole-source authority admits the saved evidence independently of
         # current fragments. Placement is resolved separately for activation.
-        return evidence, {"kind": "capture"}, ()
+        return _AdmittedEvidence(evidence, {"kind": "capture"})
     from nexus.services.media_text_scope import passage_scope_rows_sql
 
     reading = reading_media_id or owner.id
@@ -1456,7 +1463,7 @@ def _admitted_body(
             "suffix": quote.suffix[:suffix_limit] if quote.suffix and suffix_limit else None,
         }
     )
-    return (
+    return _AdmittedEvidence(
         evidence.model_copy(
             update={
                 "quote": quote,
@@ -1468,14 +1475,6 @@ def _admitted_body(
         if contains_table(quote.excerpt)
         else (),
     )
-
-
-@dataclass(frozen=True, slots=True)
-class _AdmittedEvidence:
-    original: CapturedEvidence
-    projected: CapturedEvidence
-    scope: dict[str, Any]
-    incomplete_tables: tuple[tuple[int, int], ...]
 
 
 def _admitted_evidence(
@@ -1498,102 +1497,91 @@ def _admitted_evidence(
         evidence=evidence.model_copy(update={"completion_ref": None}),
         reading_media_id=reading_media_id,
     )
-    if body is None:
-        return None
-    original, scope, incomplete = body
-    projected = original
-    if evidence.completion_ref is not None:
-        capture_id = db.scalar(
-            text("""
-            SELECT capture.id FROM fragments f
-            JOIN x_post_captures capture ON capture.id=f.x_post_capture_id
-            JOIN x_post_capture_admissions admission ON admission.capture_id=capture.id
-            WHERE f.id=:fragment_id AND admission.user_id=:viewer_id
-              AND capture.payload->>'kind'='complete_post'
+    if body is None or evidence.completion_ref is None:
+        return body
+    completion = assert_resource_ref(evidence.completion_ref)
+    capture_id = db.scalar(
+        text("""
+        SELECT capture.id FROM fragments f
+        JOIN x_post_captures capture ON capture.id=f.x_post_capture_id
+        JOIN x_post_capture_admissions admission ON admission.capture_id=capture.id
+        WHERE f.id=:fragment_id AND admission.user_id=:viewer_id
+          AND capture.payload->>'kind'='complete_post'
         """),
-            {
-                "fragment_id": assert_resource_ref(evidence.completion_ref).id,
-                "viewer_id": viewer_id,
-            },
+        {"fragment_id": completion.id, "viewer_id": viewer_id},
+    )
+    if capture_id is None:
+        return body
+    original = body.evidence
+    external = (original.target.owner_ref or "").startswith("external_snapshot:")
+    if external:
+        from nexus.services.x_source import readable_x_capture_ids_sql
+
+        if not db.scalar(
+            text(f"SELECT :capture IN ({readable_x_capture_ids_sql()})"),
+            {"capture": capture_id, "viewer_id": viewer_id},
+        ):
+            return body
+    original = original.model_copy(update={"completion_ref": evidence.completion_ref})
+    if not project_completion:
+        return replace(body, evidence=original)
+    chosen = body
+    if external:
+        from nexus.services.source_citations import x_capture_evidence
+
+        observation = _admitted_body(
+            db,
+            viewer_id=viewer_id,
+            evidence=x_capture_evidence(db, capture_id=capture_id),
+            reading_media_id=reading_media_id,
         )
-        if capture_id is not None:
-            external = (original.target.owner_ref or "").startswith("external_snapshot:")
-            if external:
-                from nexus.services.x_source import readable_x_capture_ids_sql
-
-                if not db.scalar(
-                    text(f"SELECT :capture IN ({readable_x_capture_ids_sql()})"),
-                    {"capture": capture_id, "viewer_id": viewer_id},
-                ):
-                    return _AdmittedEvidence(original, projected, scope, incomplete)
-            original = original.model_copy(update={"completion_ref": evidence.completion_ref})
-            if not project_completion:
-                return _AdmittedEvidence(original, original, scope, incomplete)
-            target, quote = original.target, original.quote
-            if external:
-                from nexus.services.source_citations import x_capture_evidence
-
-                observation = x_capture_evidence(db, capture_id=capture_id)
-                admitted_observation = _admitted_body(
-                    db,
-                    viewer_id=viewer_id,
-                    evidence=observation,
-                    reading_media_id=reading_media_id,
-                )
-                if admitted_observation is None:
-                    return _AdmittedEvidence(original, projected, scope, incomplete)
-                observation, scope, incomplete = admitted_observation
-                target, quote = observation.target, observation.quote
-                attribution = observation.source
-            else:
-                attribution = reader_source(
-                    db, viewer_id, assert_resource_ref(evidence.completion_ref)
-                )
-            source = original.source.model_dump()
-            for field, value in attribution.model_dump().items():
-                if field != "ref" and source[field] is None:
-                    source[field] = value
-            projected = original.model_copy(
-                update={
-                    "source": CapturedSource.model_validate(source),
-                    "target": target,
-                    "quote": quote,
-                }
-            )
-    return _AdmittedEvidence(original, projected, scope, incomplete)
+        if observation is None:
+            return body
+        chosen = observation
+        attribution = observation.evidence.source
+    else:
+        attribution = reader_source(db, viewer_id, completion)
+    source = original.source.model_dump()
+    for field, value in attribution.model_dump().items():
+        if field != "ref" and source[field] is None:
+            source[field] = value
+    return replace(
+        chosen,
+        evidence=original.model_copy(
+            update={
+                "source": CapturedSource.model_validate(source),
+                "target": chosen.evidence.target,
+                "quote": chosen.evidence.quote,
+            }
+        ),
+    )
 
 
 def _scope_admissions(
-    admissions: Sequence[
-        tuple[CapturedEvidence, dict[str, Any], tuple[tuple[int, int], ...]] | None
-    ],
+    admissions: Sequence[_AdmittedEvidence | None],
 ) -> list[CapturedEvidence | None]:
-    quoted = [value for value in admissions if value is not None and value[0].quote is not None]
+    quoted = [
+        value for value in admissions if value is not None and value.evidence.quote is not None
+    ]
     frozen = iter(
         scope_excerpts(
             [
-                {"excerpt": quote.excerpt.model_dump(mode="json"), "scope": value[1]}
+                {"excerpt": quote.excerpt.model_dump(mode="json"), "scope": value.scope}
                 for value in quoted
-                if (quote := value[0].quote) is not None
+                if (quote := value.evidence.quote) is not None
             ],
-            incomplete_tables=[value[2] for value in quoted],
+            incomplete_tables=[value.incomplete_tables for value in quoted],
         )
     )
-    output: list[CapturedEvidence | None] = []
+    output = []
     for value in admissions:
         if value is None:
             output.append(None)
-        elif value[0].quote is None:
-            output.append(value[0])
+        elif value.evidence.quote is None:
+            output.append(value.evidence)
         else:
             excerpt = next(frozen)
-            output.append(
-                None
-                if excerpt is None
-                else value[0].model_copy(
-                    update={"quote": value[0].quote.model_copy(update={"excerpt": excerpt})}
-                )
-            )
+            output.append(_with_excerpt(value.evidence, excerpt) if excerpt is not None else None)
     return output
 
 
@@ -1614,7 +1602,7 @@ def admit_evidence(
     )
     if admitted is None:
         return None
-    return _scope_admissions([(admitted.original, admitted.scope, admitted.incomplete_tables)])[0]
+    return _scope_admissions([admitted])[0]
 
 
 def publisher_prompt_evidence(
@@ -1626,8 +1614,8 @@ def publisher_prompt_evidence(
         admission = _admitted_evidence(
             db, viewer_id=viewer_id, evidence=evidence, project_completion=True
         )
-        if admission is not None and admission.projected.quote is not None:
-            quote = admission.projected.quote
+        if admission is not None and admission.evidence.quote is not None:
+            quote = admission.evidence.quote
             if quote.exact:
                 return (
                     ("[…] " if quote.excerpt.truncated_before else "")
@@ -1656,12 +1644,11 @@ def _citation_reference(db: Session, *, edge_id: UUID) -> tuple[str, str | None]
     return canonical_x_post_url(row.revision), row.title
 
 
-def evidence_items(
+def captured_citation_items(
     db: Session,
     *,
     viewer_id: UUID,
-    occurrences: Sequence[tuple[ResourceRef, CapturedEvidence, SourceTargetKey]],
-    reading_media_ids: Mapping[str, UUID] | None = None,
+    occurrences: Sequence[tuple[ResourceRef, CapturedEvidence, UUID]],
 ) -> list[ResourceItemOut]:
     """Each occurrence as an item of its frozen words and attribution; the current state
     of the cited ref's owner decides only whether the location still opens (I6)."""
@@ -1671,16 +1658,10 @@ def evidence_items(
             viewer_id=viewer_id,
             evidence=evidence,
             project_completion=True,
-            reading_media_id=reading_media_ids.get(ref.uri) if reading_media_ids else None,
         )
-        for ref, evidence, _ in occurrences
+        for _, evidence, _ in occurrences
     ]
-    admitted = _scope_admissions(
-        [
-            (value.projected, value.scope, value.incomplete_tables) if value is not None else None
-            for value in admissions
-        ]
-    )
+    admitted = _scope_admissions(admissions)
     targets = [
         _source_target_from_admitted(db, viewer_id=viewer_id, evidence=value)
         if value is not None
@@ -1694,7 +1675,7 @@ def evidence_items(
                     "source_ref": original.source.ref,
                     "capture": {
                         "kind": "evidence",
-                        "value": admission.projected.model_dump(mode="json"),
+                        "value": admission.evidence.model_dump(mode="json"),
                     },
                     "mode": "full",
                     "scope": admission.scope,
@@ -1707,52 +1688,24 @@ def evidence_items(
         )
     )
     out = []
-    for (ref, evidence, key), value, resolved in zip(occurrences, admitted, targets, strict=True):
+    for (ref, _, edge_id), value, resolved in zip(occurrences, admitted, targets, strict=True):
         if value is None or resolved.source_activation is None:
             if value is not None and value.quote is not None:
                 next(projected)
-            reference = (
-                _citation_reference(db, edge_id=key.edge_id)
-                if isinstance(key, CitationSourceTargetKey)
-                else None
+            reference = _citation_reference(db, edge_id=edge_id)
+            title = (
+                (reference[1] or reference[0]) if reference is not None else "source unavailable"
             )
-            if reference is not None:
-                url, title = reference
-                out.append(
-                    ResourceItemOut(
-                        authored_by_viewer=False,
-                        ref=ref.uri,
-                        action_ref=ref.uri,
-                        label=title or url,
-                        missing=False,
-                        preview=ResourcePreviewOut(
-                            body=NamedResourceBodyOut(
-                                title=title or url,
-                                image_url=None,
-                                media_kind=None,
-                                contributors=None,
-                            ),
-                            source=None,
-                        ),
-                        activation=ResourceActivationOut(
-                            field=None,
-                            resource_ref=ref.uri,
-                            kind="external",
-                            href=url,
-                        ),
-                    )
-                )
-                continue
             out.append(
                 ResourceItemOut(
                     authored_by_viewer=False,
                     ref=ref.uri,
                     action_ref=ref.uri,
-                    label="source unavailable",
-                    missing=True,
+                    label=title,
+                    missing=reference is None,
                     preview=ResourcePreviewOut(
                         body=NamedResourceBodyOut(
-                            title="source unavailable",
+                            title=title,
                             image_url=None,
                             media_kind=None,
                             contributors=None,
@@ -1762,9 +1715,9 @@ def evidence_items(
                     activation=ResourceActivationOut(
                         field=None,
                         resource_ref=ref.uri,
-                        kind="none",
-                        href=None,
-                        unavailable_reason="source_unavailable",
+                        kind="external" if reference is not None else "none",
+                        href=reference[0] if reference is not None else None,
+                        unavailable_reason="source_unavailable" if reference is None else None,
                     ),
                 )
             )
@@ -1774,7 +1727,7 @@ def evidence_items(
         attribution = SourceAttributionOut(
             **frozen.model_dump(), activation=resolved.source_activation
         )
-        activation = _occurrence_activation(ref.uri, key, evidence, resolved.source_activation)
+        source = resolved.source_activation
         if isinstance(resolved.location, UnavailableSourceLocationOut):
             activation = ResourceActivationOut(
                 field=None,
@@ -1783,12 +1736,26 @@ def evidence_items(
                 href=None,
                 unavailable_reason="location_unavailable",
             )
+        elif evidence.target.field == "annotation":
+            owner = require_ref(evidence.target.owner_ref or "")
+            activation = ResourceActivationOut(
+                field="annotation",
+                resource_ref=owner.uri,
+                kind="route",
+                href=f"/highlights/{owner.id}#annotation",
+            )
+        elif source.kind == "external":
+            activation = source.model_copy(update={"resource_ref": ref.uri})
+        else:
+            href = source.href.split("#", 1)[0] + f"#citation-{edge_id}" if source.href else None
+            activation = ResourceActivationOut(
+                field=None,
+                resource_ref=ref.uri,
+                kind=source.kind,
+                href=href,
+            )
         quote = evidence.quote
-        reference = (
-            _citation_reference(db, edge_id=key.edge_id)
-            if isinstance(key, CitationSourceTargetKey)
-            else None
-        )
+        reference = _citation_reference(db, edge_id=edge_id)
         display_title = frozen.title or (reference[0] if reference is not None else "Source")
         projection = next(projected) if quote else None
         body = (
@@ -1817,49 +1784,6 @@ def evidence_items(
             )
         )
     return out
-
-
-def _occurrence_activation(
-    ref: str,
-    key: SourceTargetKey,
-    evidence: CapturedEvidence,
-    source: ResourceActivationOut | None,
-) -> ResourceActivationOut:
-    """The owner's route with the occurrence as its fragment (I5): ``#citation-``; an
-    outside source opens as itself."""
-    if evidence.target.field == "annotation":
-        owner = require_ref(evidence.target.owner_ref or "")
-        return ResourceActivationOut(
-            field="annotation",
-            resource_ref=owner.uri,
-            kind="route",
-            href=f"/highlights/{owner.id}#annotation",
-        )
-    if source is None or source.kind == "none":
-        return ResourceActivationOut(
-            field=None,
-            resource_ref=ref,
-            kind="none",
-            href=None,
-            unavailable_reason="source_unavailable",
-        )
-    if evidence.target.kind == "unavailable":
-        return ResourceActivationOut(
-            field=None,
-            resource_ref=ref,
-            kind="none",
-            href=None,
-            unavailable_reason="location_unavailable",
-        )
-    if source.kind == "external" or isinstance(key, ResourceSourceTargetKey):
-        return source.model_copy(update={"resource_ref": ref})
-    match key:
-        case CitationSourceTargetKey():
-            fragment = f"citation-{'source-' if key.side == 'source' else ''}{key.edge_id}"
-        case XPostSourceTargetKey() | LiveReferenceSourceTargetKey():
-            raise ValueError("a logical post or live reference cannot name captured evidence")
-    href = source.href.split("#", 1)[0] + "#" + fragment if source.href else None
-    return ResourceActivationOut(field=None, resource_ref=ref, kind=source.kind, href=href)
 
 
 def _capture_destination(
@@ -2374,14 +2298,7 @@ def _captured_source_targets(
         )
         for value, edge_id in evidence
     ]
-    projected = _scope_admissions(
-        [
-            (admitted.projected, admitted.scope, admitted.incomplete_tables)
-            if admitted is not None
-            else None
-            for admitted in admissions
-        ]
-    )
+    projected = _scope_admissions(admissions)
     targets = []
     for (value, edge_id), admitted, capture in zip(evidence, admissions, projected, strict=True):
         if capture is not None:

@@ -40,7 +40,7 @@ from nexus.schemas.resource_graph import (
     RemoveFactMutation,
     ResolvedConnectionOut,
 )
-from nexus.schemas.resource_items import CitationSourceTargetKey, ResourceItemOut
+from nexus.schemas.resource_items import ResourceItemOut
 from nexus.services.reader_excerpts import text_parts
 from nexus.services.resource_graph import order
 from nexus.services.resource_graph.citations import citation_endpoint_match, edge_readable_filter
@@ -52,7 +52,7 @@ from nexus.services.resource_items.capabilities import (
     capability,
     expand_owned_child_refs,
 )
-from nexus.services.resource_items.evidence import evidence_items
+from nexus.services.resource_items.evidence import captured_citation_items
 from nexus.services.resource_items.items import resource_items_out, visible_refs
 from nexus.services.tools import assistant_writes
 
@@ -287,9 +287,7 @@ def _outline_others(
         if not incoming and edge.origin == "citation" and edge.snapshot is not None:
             evidence = CitationSnapshot.model_validate(edge.snapshot).evidence
             assert evidence is not None
-            captures.append(
-                (ref, evidence, CitationSourceTargetKey(edge_id=edge.id, side="target"))
-            )
+            captures.append((ref, evidence, edge.id))
             captured_ids.append(edge.id)
         else:
             refs[ref.uri] = ref
@@ -299,7 +297,9 @@ def _outline_others(
     }
     captured = dict(
         zip(
-            captured_ids, evidence_items(db, viewer_id=viewer_id, occurrences=captures), strict=True
+            captured_ids,
+            captured_citation_items(db, viewer_id=viewer_id, occurrences=captures),
+            strict=True,
         )
     )
     items = []
@@ -354,14 +354,15 @@ def list_relations(db: Session, *, viewer_id: UUID, query: RelationQuery) -> lis
         rationales[edge.id] = snapshot.rationale
         if edge.origin == "citation":
             assert snapshot.evidence is not None
-            captures.append(
-                (target, snapshot.evidence, CitationSourceTargetKey(edge_id=edge.id, side="target"))
-            )
+            captures.append((target, snapshot.evidence, edge.id))
             captured_ids.append(edge.id)
     captured_labels = dict(
         zip(
             captured_ids,
-            (item.label for item in evidence_items(db, viewer_id=viewer_id, occurrences=captures)),
+            (
+                item.label
+                for item in captured_citation_items(db, viewer_id=viewer_id, occurrences=captures)
+            ),
             strict=True,
         )
     )
