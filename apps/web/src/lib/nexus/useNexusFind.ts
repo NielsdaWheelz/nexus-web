@@ -194,10 +194,12 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
   const localArrivals = useMemo(() => {
     if (retainedLocalTargets.length === 0) return localShown;
     if (!localValidationReady) return EMPTY_LOCAL;
-    const shown = new Set(localShown.map(match => match.resource.ref));
-    // Refresh the source proof on an already visible passage even if it fell outside the preview.
-    const held = localSearchMatches(retainedLocal.data, query.searchQuery.requestedKinds, query.searchQuery.text) ?? [];
-    return [...localShown, ...held.filter(match => match.resource.local_source_available !== undefined && !shown.has(match.resource.ref))];
+    const arrivals = new Map(localShown.map(match => [match.resource.ref, match] as const));
+    // Current held proof wins even if the previous preview still includes the passage.
+    for (const match of localSearchMatches(retainedLocal.data, query.searchQuery.requestedKinds, query.searchQuery.text) ?? []) {
+      if (match.resource.local_source_available !== undefined) arrivals.set(match.resource.ref, match);
+    }
+    return [...arrivals.values()];
   }, [retainedLocalTargets.length, localValidationReady, localShown, retainedLocal.data, query.searchQuery.requestedKinds, query.searchQuery.text]);
   const remoteBusy = identityKey !== null && best?.phase !== "hybrid" && ((best?.phase !== "lexical" && !directSettled) || (wantsLexical && !lexicalSettled) || (wantsHybrid && !hybridSettled))
     || (open && !composing && referenceRef !== null && !localRow?.authored_by_viewer && reference.status === "loading");
