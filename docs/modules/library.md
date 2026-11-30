@@ -105,6 +105,7 @@ can require a new review. podcast removal retains its separate scoped contract.
 | `PATCH /libraries/{id}` | name plus expected predecessor; already desired succeeds |
 | `DELETE /libraries/{id}` | owner only; idempotent. retain eligible media, fence acquisition and clear podcast rules/imports/runs explicitly |
 
+creation publishes the library's searchable name in the same transaction, including empty libraries.
 create retry returns the same owner's extant row; another owner's id conflicts.
 deleted libraries cannot be recreated by stale create-and-file. empty-create
 receipts last only while their row exists. no generic replay ledger exists.
