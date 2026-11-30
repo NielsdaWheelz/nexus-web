@@ -17,7 +17,7 @@ A row matches when its doc matches, its label contains q, or it is a semantic ne
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 from uuid import UUID
@@ -564,115 +564,83 @@ def _filters(family: str, r: Retrieval) -> str | None:
     return kinds + exists
 
 
-def _saved_passages(
-    db: Session,
-    r: Retrieval,
-) -> list[tuple[RowMapping, UUID | None]]:
-    """Read quote/id-ordered batches; live scope admission precedes the result limit.
-
-    Family reach only narrows SQL candidates. Current placement and owner choice
-    belong to media_passages, including historical unresolved whole-source quotes.
-    """
-    cell = scope_predicate("passage_anchor", r.scopes, r.frozen)
-    filters = _filters("passage_anchor", r)
-    if cell is None or filters is None or not r.terms:
-        return []
-    ctes, scope_params = _ctes(r)
-    escaped = escape_like(r.terms)
-    params = (
-        scope_params
-        | cell[1]
-        | {
-            "viewer_id": r.viewer_id,
-            "q": r.terms,
-            "prefix": f"{escaped}%",
-            "contains": f"%{escaped}%",
-            "batch": min(r.k, 100),
-            "kinds": list(r.content_kinds),
-            "roles": list(r.roles),
-            "contributor_ids": r.contributor_ids,
-        }
+def _admitted_saved_passages(
+    db: Session, r: Retrieval, rows: Sequence[RowMapping], ctes: str, params: dict[str, Any]
+) -> Iterator[tuple[RowMapping, UUID | None]]:
+    """Choose one reading per media passage, with exact frozen references as the last resort."""
+    media = [row for row in rows if row["owner_scheme"] == "media"]
+    if not media:
+        yield from ((row, None) for row in rows)
+        return
+    refs = [ResourceRef("passage_anchor", row["id"]) for row in media]
+    requested = list(
+        db.scalars(
+            text(f"""{ctes} SELECT candidate.media_id FROM admitted_media candidate
+            LEFT JOIN media_parts part ON part.media_id=candidate.media_id
+            WHERE COALESCE(part.source_media_id,candidate.media_id)=ANY(:sources)"""),
+            params | {"sources": list({row["source_media_id"] for row in media})},
+        )
     )
-    where = cell[0] + filters
-    relation = SOURCES["passage_anchor"].replace("{where}", where)
-    lexical = f"(s.doc @@ {TSQ} OR s.label ILIKE :contains)"
-    relevance = f"ts_rank_cd(s.doc,{TSQ},32)"
-    score = f"""CAST(((CASE WHEN lower(s.label)=lower(:q) THEN 3
-        WHEN s.label ILIKE :prefix THEN 2 WHEN s.label ILIKE :contains THEN 1 ELSE 0 END)
-        + CASE WHEN s.doc @@ {TSQ} THEN 0.5+{relevance}/2 ELSE 0 END)/4 AS float8)"""
-    position = "score"
-    cursor: tuple[float, str, str] | None = None
-    accepted: list[tuple[RowMapping, UUID | None]] = []
-    while len(accepted) < r.k:
-        after = ""
-        if cursor is not None:
-            params |= dict(zip(("after_score", "after_label", "after_id"), cursor, strict=True))
-            after = f"""AND (-{position},sort_label COLLATE "C",id::text COLLATE "C")>
-                (-CAST(:after_score AS float8),CAST(:after_label AS text) COLLATE "C",
-                 CAST(:after_id AS text) COLLATE "C")"""
-        rows = list(
-            db.execute(
-                text(f"""{ctes}, ranked AS (
-                    SELECT s.*,{score} AS score,CAST({relevance} AS float8) AS relevance,
-                        {lexical} AS lexical,s.label AS sort_label
-                    FROM ({relation}) s WHERE {lexical})
-                    SELECT *,{position} AS position_score FROM ranked WHERE TRUE {after}
-                    ORDER BY {position} DESC,sort_label COLLATE "C",id::text COLLATE "C"
-                    LIMIT :batch"""),
-                params,
-            ).mappings()
-        )
-        if not rows:
-            break
-        media = [row for row in rows if row["owner_scheme"] == "media"]
-        refs = [ResourceRef("passage_anchor", row["id"]) for row in media]
-        requested = (
-            list(
-                db.scalars(
-                    text(f"""{ctes} SELECT candidate.media_id FROM admitted_media candidate
-                    LEFT JOIN media_parts part ON part.media_id=candidate.media_id
-                    WHERE COALESCE(part.source_media_id,candidate.media_id)=ANY(:sources)"""),
-                    params | {"sources": list({row["source_media_id"] for row in media})},
-                )
-            )
-            if media
-            else []
-        )
-        scoped = (
-            media_passages(
-                db, viewer_id=r.viewer_id, refs=refs, admitted_reading_media_ids=requested
-            )
-            if refs
-            else {}
-        )
-        exact = (
-            set(
+    scoped = media_passages(
+        db, viewer_id=r.viewer_id, refs=refs, admitted_reading_media_ids=requested
+    )
+    if r.frozen:
+        missing = [ref for ref in refs if ref.uri not in scoped]
+        if missing:
+            exact = set(
                 db.scalars(
                     text(f"""{ctes} SELECT id FROM frozen_passages
                     WHERE scheme='passage_anchor' AND id=ANY(:ids)"""),
-                    params | {"ids": [ref.id for ref in refs]},
+                    params | {"ids": [ref.id for ref in missing]},
                 )
             )
-            if refs
-            else set()
+            if fallback := [ref for ref in missing if ref.id in exact]:
+                scoped.update(media_passages(db, viewer_id=r.viewer_id, refs=fallback))
+    for row in rows:
+        if row["owner_scheme"] != "media":
+            yield row, None
+        elif passage := scoped.get(f"passage_anchor:{row['id']}"):
+            yield row, passage.owner.id
+
+
+def _rank_saved_passages(
+    db: Session, r: Retrieval, where: str, ctes: str, params: dict[str, Any]
+) -> list[Hit]:
+    """Refill quote/id-ordered batches until live placement admits the requested window."""
+    relation = SOURCES["passage_anchor"].replace("{where}", where)
+    score = f"""CAST(((CASE WHEN lower(s.label)=lower(:q) THEN 3
+        WHEN s.label ILIKE :prefix THEN 2 WHEN s.label ILIKE :contains THEN 1 ELSE 0 END)
+        + CASE WHEN s.doc @@ {TSQ} THEN 0.5+ts_rank_cd(s.doc,{TSQ},32)/2 ELSE 0 END)/4 AS float8)"""
+    batch = min(r.k, 100)
+    params = params | {"batch": batch}
+    accepted = []
+    after = ""
+    while len(accepted) < r.k:
+        rows = (
+            db.execute(
+                text(f"""{ctes}, ranked AS (
+                SELECT s.id,s.label,s.owner_scheme,s.source_media_id,{score} AS score
+                FROM ({relation}) s WHERE s.doc @@ {TSQ} OR s.label ILIKE :contains)
+                SELECT * FROM ranked WHERE TRUE {after}
+                ORDER BY score DESC,label COLLATE "C",id::text COLLATE "C" LIMIT :batch"""),
+                params,
+            )
+            .mappings()
+            .all()
         )
-        fallback = [ref for ref in refs if ref.id in exact and ref.uri not in scoped]
-        if fallback:
-            scoped.update(media_passages(db, viewer_id=r.viewer_id, refs=fallback))
-        for row in rows:
-            if row["owner_scheme"] == "media":
-                passage = scoped.get(f"passage_anchor:{row['id']}")
-                if passage is None:
-                    continue
-                owner = passage.owner.id
-            else:
-                owner = None
-            accepted.append((row, owner))
+        for row, owner in _admitted_saved_passages(db, r, rows, ctes, params):
+            accepted.append(Hit("passage_anchor", row["id"], row["label"], row["score"], owner))
             if len(accepted) == r.k:
-                break
-        cursor = (rows[-1]["position_score"], rows[-1]["sort_label"], str(rows[-1]["id"]))
-        if len(rows) < params["batch"]:
+                return accepted
+        if len(rows) < batch:
             break
+        last = rows[-1]
+        params.update(
+            after_score=last["score"], after_label=last["label"], after_id=str(last["id"])
+        )
+        after = """AND (-score,label COLLATE "C",id::text COLLATE "C")>
+            (-CAST(:after_score AS float8),CAST(:after_label AS text) COLLATE "C",
+             CAST(:after_id AS text) COLLATE "C")"""
     return accepted
 
 
@@ -747,13 +715,10 @@ def _rank(
         filters = _filters(family, r)
         if cell is None or filters is None or not (r.terms or family in LISTABLE):
             continue
-        if family == "passage_anchor":
-            windows[index] = [
-                Hit("passage_anchor", row["id"], row["label"], row["score"], owner)
-                for row, owner in _saved_passages(db, r)
-            ]
-            continue
         where = cell[0] + filters + _STRICT_ADMISSION.get(family, "") + _message_horizon(family, r)
+        if family == "passage_anchor":
+            windows[index] = _rank_saved_passages(db, r, where, ctes, params)
+            continue
         if reading_media_ids is not None:
             where += " AND m.id=ANY(CAST(:eligible_reading_ids AS uuid[]))"
         active.append((index, family, where))
@@ -1020,55 +985,6 @@ def discovery_neighbours(db: Session, r: Retrieval, family: str) -> list[tuple[U
     return [(chunk_id, cosine) for chunk_id, cosine in near if cosine >= 0.5]
 
 
-def _saved_readings(
-    db: Session, r: Retrieval, where: str, params: dict[str, Any], ctes: str
-) -> str:
-    """Resolve saved passage admission before native scoring or prefix selection."""
-    source = SOURCES["passage_anchor"].replace("{where}", where)
-    rows = db.execute(
-        text(f"{ctes} SELECT s.id,s.owner_scheme,s.source_media_id FROM ({source}) s"), params
-    ).all()
-    media = [row for row in rows if row.owner_scheme == "media"]
-    requested = (
-        list(
-            db.scalars(
-                text(f"""{ctes} SELECT candidate.media_id FROM admitted_media candidate
-        LEFT JOIN media_parts part ON part.media_id=candidate.media_id
-        WHERE COALESCE(part.source_media_id,candidate.media_id)=ANY(:sources)"""),
-                params | {"sources": list({row.source_media_id for row in media})},
-            )
-        )
-        if media
-        else []
-    )
-    refs = [ResourceRef("passage_anchor", row.id) for row in media]
-    scoped = (
-        media_passages(db, viewer_id=r.viewer_id, refs=refs, admitted_reading_media_ids=requested)
-        if refs
-        else {}
-    )
-    exact_ids = set(
-        db.scalars(
-            text(f"{ctes} SELECT id FROM frozen_passages WHERE scheme='passage_anchor'"), params
-        )
-    )
-    exact_refs = [ref for ref in refs if ref.id in exact_ids and ref.uri not in scoped]
-    if exact_refs:
-        scoped.update(media_passages(db, viewer_id=r.viewer_id, refs=exact_refs))
-    admitted = [
-        {
-            "id": str(row.id),
-            "reading_media_id": str(scoped[f"passage_anchor:{row.id}"].owner.id)
-            if row.owner_scheme == "media"
-            else None,
-        }
-        for row in rows
-        if row.owner_scheme != "media" or f"passage_anchor:{row.id}" in scoped
-    ]
-    params["saved_readings"] = json.dumps(admitted)
-    return "SELECT DISTINCT id,reading_media_id FROM jsonb_to_recordset(CAST(:saved_readings AS jsonb)) r(id uuid,reading_media_id uuid)"
-
-
 def discovery_eligible(
     db: Session, r: Retrieval, families: Sequence[str]
 ) -> tuple[str, dict[str, object]]:
@@ -1181,8 +1097,22 @@ def discovery_eligible(
         reading = "s.reading_media_id" if family == "highlight" else "NULL::uuid"
         source = SOURCES[family].replace("{where}", where)
         if family == "passage_anchor":
-            saved = _saved_readings(db, r, where, params, ctes)
-            source = f"SELECT anchor.*,reading.reading_media_id FROM ({source}) anchor JOIN ({saved}) reading ON reading.id=anchor.id"
+            rows = (
+                db.execute(
+                    text(f"{ctes} SELECT s.id,s.owner_scheme,s.source_media_id FROM ({source}) s"),
+                    params,
+                )
+                .mappings()
+                .all()
+            )
+            params["saved_readings"] = json.dumps(
+                [
+                    {"id": str(row["id"]), "reading_media_id": str(owner) if owner else None}
+                    for row, owner in _admitted_saved_passages(db, r, rows, ctes, params)
+                ]
+            )
+            source = """SELECT id,reading_media_id FROM jsonb_to_recordset(CAST(:saved_readings AS jsonb))
+                r(id uuid,reading_media_id uuid)"""
             reading = "s.reading_media_id"
         branches.append(
             f"SELECT '{family}'::text AS family,{admission} AS admission_key,{key} AS doc_key,{ref} AS ref,{ref} AS owner_ref,{name} AS name,{tier} AS name_tier,{reading} AS reading_media_id,NULL::bigint AS native_search_id FROM ({source}) s"
