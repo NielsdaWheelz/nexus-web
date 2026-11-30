@@ -44,9 +44,8 @@ it owns sessions, retries and when to invalidate.
   writes on the caller's transaction (apply). prepare rejects a bound handle that
   is missing, combined with a key, or not credited on that media, and, for
   `metadata_enrichment`, a duplicate identity within a role.
-- I7 works page under the keyset guarantee (architecture §8.12): a credit
-  change moves rows across an open continuation without failing it; the tab
-  that made it rereads (the media query revision).
+- I7 each works read returns the complete visible index in the chosen order.
+  credit changes invalidate the observing tab’s media query revision.
 
 identity selection: a bound handle names its person; else an existing exact key
 wins; else the earliest-created owner of a resolving alias wins unless it already
@@ -60,23 +59,19 @@ is recorded for whoever won. people are never merged or split.
 `sort` then `direction` entries and the server rejects anything else with
 `E_INVALID_REQUEST` (the pane shows "Invalid works view" + Reset view).
 
-| query, excluding pagination | order |
+| query | order |
 | --- | --- |
 | no `sort` or `direction` | original publication, oldest first |
 | `sort=published&direction=desc` | original publication, newest first |
 | `sort=title&direction=asc` / `desc` | title a–z / z–a |
 
 publication orders sort by `(date_missing asc, date, title, href)`, so undated
-works stay last both ways. cursors bind viewer, handle and view (`AuthorWorks`,
-architecture §8.12): a cursor issued for another binding is 400
-`E_INVALID_CURSOR`. podcast works carry role facts and no date ("Publication date
+works stay last both ways. podcast works carry role facts and no date ("Publication date
 unknown"); catalogue works carry their author credits and no action ref. each
 gutenberg work carries its sealed source target; its title opens that target's
 preview pane and its shared media icons admit explicit membership. the landing
 href remains source provenance and occurrence identity, never an import URL. the
-pane drains every page while active (`useServerList`), so its count and filter
-cover all works; a failed continuation keeps the rows and offers Retry, a
-rejected cursor Refresh list.
+pane counts and filters the complete works index.
 
 ## publication
 

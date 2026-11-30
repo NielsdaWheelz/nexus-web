@@ -1,7 +1,10 @@
 """Paired turn order, bounded rich reads and terminal-pair deletion."""
 
+import base64
+import hashlib
+import json
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import select, text
@@ -9,15 +12,9 @@ from sqlalchemy.orm import Session
 
 from nexus.db.models import AgyChatTurn, ChatRun, Message
 from nexus.db.retries import retry_serializable
-from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
+from nexus.errors import ApiErrorCode, ConflictError, NotFoundError
 from nexus.schemas.chat import ChatRunResponse, TimelineOut, TimelineTurnOut
 from nexus.services.chat import agy, deletion, events, reads
-from nexus.services.collection_keyset import (
-    KeysetValueKind,
-    SortKey,
-    decode_keyset_cursor,
-    encode_keyset_cursor,
-)
 from nexus.services.generation.ledger import lock_generation_owner
 from nexus.services.media_read_map import READ_DOCUMENT_MAX_CHARS
 from nexus.services.resource_graph import cleanup
@@ -178,7 +175,36 @@ class MessageReadRefusal:
     code: Literal["missing", "invalid_cursor"]
 
 
-_MESSAGE_CURSOR = (SortKey("offset", "asc", KeysetValueKind.Int),)
+def _cursor_payload(message: Message, offset: int) -> dict[str, object]:
+    identity = {
+        "after": [offset],
+        "binding": {
+            "list": "LibrarianMessage",
+            "viewer": str(message.owner_user_id),
+            "uri": f"message:{message.id}",
+            "updated_at": message.updated_at.isoformat(),
+        },
+        "plan": [["offset", "asc", "int"]],
+    }
+    canonical = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    return {"after": [offset], "binding": hashlib.sha256(canonical).hexdigest()}
+
+
+def _cursor_offset(message: Message, cursor: str) -> int | None:
+    if len(cursor) > 16_384:
+        return None
+    padded = cursor + "=" * (-len(cursor) % 4)
+    try:
+        body = json.loads(base64.b64decode(padded, altchars=b"-_", validate=True))
+    except (ValueError, RecursionError):
+        return None
+    match body:
+        case {"after": [int() as offset]} if type(offset) is int and 0 <= offset < len(
+            message.content
+        ):
+            if body == _cursor_payload(message, offset):
+                return offset
+    return None
 
 
 def read_message_page(
@@ -196,28 +222,15 @@ def read_message_page(
     )
     if message is None or ref.scheme != "message":
         return MessageReadRefusal("missing")
-    binding = {
-        "list": "LibrarianMessage",
-        "viewer": viewer_id,
-        "uri": ref.uri,
-        "updated_at": message.updated_at.isoformat(),
-    }
-    offset = 0
-    if cursor is not None:
-        try:
-            values = decode_keyset_cursor(cursor, binding, _MESSAGE_CURSOR)
-        except InvalidRequestError:
-            return MessageReadRefusal("invalid_cursor")
-        offset = cast(int, values[0])
-        if offset < 0 or offset >= len(message.content):
-            return MessageReadRefusal("invalid_cursor")
+    offset = 0 if cursor is None else _cursor_offset(message, cursor)
+    if offset is None:
+        return MessageReadRefusal("invalid_cursor")
     header = f"message:{message.id} role={message.role} status={message.status}\n"
     end = min(len(message.content), offset + READ_DOCUMENT_MAX_CHARS - len(header))
-    continuation = (
-        encode_keyset_cursor(binding, _MESSAGE_CURSOR, {"offset": end})
-        if end < len(message.content)
-        else None
-    )
+    continuation = None
+    if end < len(message.content):
+        raw = json.dumps(_cursor_payload(message, end), separators=(",", ":")).encode()
+        continuation = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
     return MessageReadPage(header + message.content[offset:end], continuation)
 
 

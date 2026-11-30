@@ -1560,8 +1560,7 @@ with open works and four factual records. work and year selections live in the
 url; there are no periods or filters. don’t count and restore correct exact
 sittings in place without changing observations. accepted writes publish
 `Consumption` (§8.12); the active pane rereads on changes, activation, page return
-and account midnight, without polling. the record uses `useServerValue`;
-sittings exhaust one keyset `useServerList`, ending at a `null` cursor.
+and account midnight, without polling. the record and complete sittings index each use `useServerValue`.
 finished text documents read their end record independently of lectern membership
 and without following position-save invalidations. the full contract is
 [`modules/consumption-activity.md`](modules/consumption-activity.md).
@@ -1737,18 +1736,13 @@ intent wins. deleted anchors choose the next surviving row. media-summary
 membership retains only additions, releases removals and preserves unchanged
 references; complete seeded rows remain usable while summaries refresh.
 
-truly paged capabilities retain `CollectionPage`, `keyset_page` and
-`useServerList`: discovery/search, members/invitations, imports/history and chat
-message tools. a total order derives the cursor's null-safe predicate and
-`ORDER BY`; cursors bind viewer, domain scope and view. a page walk includes
-unchanged sort identities once; movement across the cursor can omit/repeat a
-row until refresh. each admitted page publishes immediately and automatic
-traversal follows that surface's existing activity policy; scroll admits no
-work. same-query refresh retains its prefix; complete walks normally stay complete.
-the imports register instead preserves its admitted page bound, requiring load more
-for further pages. continuation failure offers retry, and one invalid cursor may
-restart its logical operation. authored outline
-branches alone use explicit `usePagePrefix` expansion.
+complete collection indexes and offline ranks share their domain’s ordered
+sql columns and directions. browse, search and resource pickers use
+`useServerList` for paged reads. each endpoint owns its cursor and order.
+each admitted page publishes immediately. a same-query refresh publishes
+its replacement prefix after reading it in full. rows can move between requests and reappear or go
+missing until refresh. the librarian’s bounded message read binds its next
+character offset to the viewer, message and stored update time.
 
 complete and paged reads share one foreground wait/outcome narrator. preparation,
 returns, passive refresh and continuation stay silent; local filters announce

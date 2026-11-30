@@ -97,11 +97,9 @@ works and exclusions use plain uuids.
   cursor, coverage, full-read estimate, sittings, days and completion. inaccessible
   works are 404. epub, article and pdf units require a ready reader publication;
   pdfs use pages and episodes use timed chapters.
-- `GET /consumption/sittings?cursor&limit` reads all-time effective sittings
-  together with active exclusions, newest first. limit is one to 200, default
-  fifty. keyset order is `(started_at, ended_at, media_id, modality, device_id)`;
-  a cursor freezes `as_of` and is bound to its viewer. excluded rows retain their
-  original time and exclusion id but have no progress interval.
+- `GET /consumption/sittings` returns all effective sittings and active
+  exclusions in one index, newest first. excluded rows retain their original
+  time and exclusion id and omit the progress interval.
 - every read uses one repeatable-read snapshot and one `as_of`; there is no
   stored figure, rollup or cache. wire absence is `null`.
 - writers publish `Consumption`. the active pane rereads on changes, activation,

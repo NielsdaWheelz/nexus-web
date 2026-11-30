@@ -34,7 +34,6 @@ import { admissionRefusal, isApiError, ApiError } from "@/lib/api/client";
 import { modeledApiError, useFailedReadRepair, useReadOwner, useThrowLater, useVisitSnapshot } from "@/lib/api/serverState";
 import { requestWithRetry, type ReadPolicy } from "@/lib/api/retry";
 import { useUnauthenticatedApiHandler } from "@/lib/auth/UnauthenticatedApiBoundary";
-import type { PaneFilterRowsStatus } from "@/lib/panes/paneFilterRows";
 import type { PaneVisitDataKey } from "@/lib/workspace/paneReturnMemento";
 
 export interface ListPage<T, M = null> {
@@ -518,31 +517,4 @@ function useList<T, M>(
     fetchAhead: () => { if (discovery && !continuationNeedsAction) more(); },
     continuationNeedsAction,
   };
-}
-
-/** A list's own query (`"sort=…&…"`) plus the page keys. */
-export function pageQuery(
-  query: string,
-  cursor: string | null,
-  limit: number,
-): URLSearchParams {
-  const params = new URLSearchParams(query);
-  params.set("limit", String(limit));
-  if (cursor !== null) params.set("cursor", cursor);
-  return params;
-}
-
-/** The filter bar's status: `loadedCount` rows shown of the list, `visibleCount` matching. */
-export function listRowStatus(
-  list: ServerList<unknown, unknown>,
-  loadedCount: number,
-  visibleCount: number,
-  unit: { readonly singular: string; readonly plural: string },
-): PaneFilterRowsStatus {
-  if (list.status === "failed" || list.failure?.op === "More") {
-    return { kind: "Failed", visibleCount, loadedCount, unit };
-  }
-  return list.complete
-    ? { kind: "Complete", visibleCount, totalCount: loadedCount, unit }
-    : { kind: "Partial", visibleCount, loadedCount, unit };
 }

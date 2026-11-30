@@ -29,7 +29,7 @@ Binding owner decisions for every new or changed line.
   local queries remain authoritative online. server relational authored rows are
   projections, never independent writers. ordinary notes and highlight annotations autosave locally; the annotation creation composer saves explicitly.
   `WorkGuard` protects uncommitted writing, never already committed pending sync.
-  `useServerValue`, `useServerList`, `usePagePrefix` and `apiFetch` remain for
+  `useServerValue`, `useServerList` and `apiFetch` remain for
   server-owned domains. no memory fifo, persistent corpus fallback, activity or
   global recovery inventory. a tucked feedback tab projects mounted unresolved
   facts only; it owns no commands, drafts or history.
