@@ -41,7 +41,7 @@ function Sections({ reader }: { readonly reader: Reader }) {
   );
   const current = useReaderState(reader, (state) =>
     state.document.status === "ready" && state.viewport
-      ? state.document.structure.sectionAt(state.viewport.primary) : null,
+      ? state.document.structure.sectionAt(state.viewport.primary)?.section ?? null : null,
   );
   const transcript = ready?.doc.kind === "text" && ready.doc.format === "transcript";
   const order = useMemo<readonly PlacedSection[]>(() => ready?.doc.kind === "text"

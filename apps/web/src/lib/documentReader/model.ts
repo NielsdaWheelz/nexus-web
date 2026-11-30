@@ -92,6 +92,7 @@ export type TextDocument = {
   readonly transcriptCoverage: "full" | "partial" | null;
   readonly units: readonly TextUnit[];
   readonly ranges: readonly SourceRange[];
+  positionOf(point: TextPoint): number;
   readonly xCapture: Schema<"ReaderXCaptureOut"> | null;
   readonly xArticleContent: Schema<"XArticleContent"> | null;
   readonly length: number;
@@ -166,7 +167,7 @@ export interface Structure {
   /** Codepoints, or pages for a pdf. */
   readonly length: number;
   fraction(point: ReaderPoint): number;
-  sectionAt(point: ReaderPoint): Section | null;
+  sectionAt(point: ReaderPoint): LocatedSection<Section | TranscriptChapter> | null;
   unit(id: string): TextUnit | undefined;
 }
 
@@ -267,6 +268,7 @@ export function readerDocument(out: ReaderDocumentOut, navigationKey: string | n
     title: out.title,
     units,
     ranges,
+    positionOf: readingPositions(ranges),
     transcriptNavigation,
     transcriptCoverage: out.kind === "transcript" ? out.transcript_coverage : null,
     xCapture: out.x_capture,
@@ -288,6 +290,22 @@ export function readerDocument(out: ReaderDocumentOut, navigationKey: string | n
   };
 }
 
+/** A unit can resume after an embedded child. Address its latest eligible interval. */
+function readingPositions(ranges: readonly SourceRange[]): (point: TextPoint) => number {
+  const last = new Map<string, SourceRange>();
+  const previous = new Map<SourceRange, SourceRange>();
+  for (const range of ranges) {
+    const prior = last.get(range.unit);
+    if (prior) previous.set(range, prior);
+    last.set(range.unit, range);
+  }
+  return point => {
+    let range = last.get(point.unit);
+    while (range && range.start > point.offset) range = previous.get(range);
+    return range ? range.position + Math.min(point.offset, range.end) - range.start : 0;
+  };
+}
+
 /** Half-open source coverage; publication order breaks overlaps. */
 export function transcriptUnitAtTime(units: readonly TextUnit[], ms: number): TextUnit | null {
   return units.findLast((unit) => unit.time !== null && unit.time.startMs <= ms && ms < unit.time.endMs) ?? null;
@@ -303,16 +321,28 @@ export function transcriptChapterAtPoint(doc: TextDocument, point: TextPoint): T
   return chapters.length === 1 ? chapters[0] : null;
 }
 
-/** Prepare ordinary text's last-start index once; equal starts retain source order. */
+interface LocatedSection<T> {
+  readonly section: T;
+  readonly extent: readonly [number, number] | null;
+}
+
+/** The last start at or before the point and the first strictly later boundary. */
 export function textSectionLookup<T extends { readonly at: TextPoint | null }>(
-  sections: readonly T[], offset: (point: TextPoint) => number,
-): (point: TextPoint) => T | null {
+  sections: readonly T[], offset: (point: TextPoint) => number, length: number,
+): (point: TextPoint) => LocatedSection<T> | null {
   const ordered = sections.flatMap(section => section.at === null ? [] : [{ section, at: offset(section.at) }])
     .sort((a, b) => a.at - b.at);
   if (ordered.length === 0) return () => null;
   return point => {
     const at = offset(point);
-    return ordered.findLast(entry => entry.at <= at)?.section ?? null;
+    let low = 0, high = ordered.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (ordered[mid]!.at <= at) low = mid + 1;
+      else high = mid;
+    }
+    const current = ordered[low - 1];
+    return current ? { section: current.section, extent: [current.at, ordered[low]?.at ?? length] } : null;
   };
 }
 
@@ -331,17 +361,18 @@ export function structureOf(
     };
   }
   const units = new Map(doc.units.map((unit) => [unit.id, unit]));
-  const offset = (p: TextPoint) => {
-    const range = doc.ranges.findLast((range) => range.unit === p.unit && range.start <= p.offset);
-    return range ? range.position + Math.min(p.offset, range.end) - range.start : 0;
-  };
   const sectionAt = doc.transcriptNavigation === null
-    ? textSectionLookup(doc.sections, offset)
-    : (point: TextPoint) => transcriptChapterAtPoint(doc, point);
+    ? textSectionLookup(doc.sections, doc.positionOf, doc.length)
+    : (point: TextPoint): LocatedSection<TranscriptChapter> | null => {
+        const section = transcriptChapterAtPoint(doc, point);
+        if (!section) return null;
+        const exact = section.searchExtent;
+        return { section, extent: exact ? [doc.positionOf(exact.start), doc.positionOf(exact.end)] : null };
+      };
   return {
     length: doc.length,
     fraction: (p) =>
-      p.kind === "text" && doc.length > 0 ? offset(p) / doc.length : 0,
+      p.kind === "text" && doc.length > 0 ? doc.positionOf(p) / doc.length : 0,
     sectionAt: (p) => p.kind === "text" ? sectionAt(p) : null,
     unit: (id) => units.get(id),
   };
