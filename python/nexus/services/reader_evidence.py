@@ -300,6 +300,9 @@ def build_reader_evidence(
             if connection.origin == "citation" and connection.ordinal is not None
         ],
         reading_media_id=media_id,
+        whole_article_id=media_id
+        if media_kind == "web_article" and canonical_media_id == media_id
+        else None,
     )
     first_facts: dict[str, int] = {}
     for index, connection in enumerate(connections):

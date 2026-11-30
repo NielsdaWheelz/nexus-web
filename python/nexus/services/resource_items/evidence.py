@@ -14,12 +14,12 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import can_read_media
-from nexus.errors import ApiError, ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
+from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas.authored import SelectionCapture
 from nexus.schemas.resource_evidence import (
     CapturedEvidence,
@@ -2161,6 +2161,7 @@ def _citation_targets(
     viewer_id: UUID,
     targets: Sequence[CitationSourceTargetKey],
     reading_media_id: UUID | None,
+    whole_article_id: UUID | None = None,
 ) -> list[SourceTargetOut | NotFoundError]:
     from nexus.services.resource_graph.citations import citation_source_visible_sql
 
@@ -2180,50 +2181,73 @@ def _citation_targets(
             {"ids": [target.edge_id for target in targets], "viewer_id": viewer_id},
         )
     }
-    results: dict[int, SourceTargetOut | NotFoundError] = {}
-    captured: dict[int, tuple[CapturedEvidence, UUID | None]] = {}
-    for index, target in enumerate(targets):
+    results: list[SourceTargetOut | NotFoundError] = []
+    pending: list[tuple[CapturedEvidence, UUID | None]] = []
+
+    def place_pending() -> None:
+        if pending:
+            results.extend(
+                _captured_source_targets(
+                    db,
+                    viewer_id=viewer_id,
+                    evidence=pending,
+                    reading_media_id=reading_media_id,
+                )
+            )
+            pending.clear()
+
+    for target in targets:
         edge = edges.get(target.edge_id)
         if edge is None:
-            results[index] = NotFoundError(ApiErrorCode.E_NOT_FOUND, "Citation not found")
+            place_pending()
+            results.append(NotFoundError(ApiErrorCode.E_NOT_FOUND, "Citation not found"))
             continue
+        frozen = None
+        if target.side == "target" and edge.snapshot is not None:
+            frozen = CitationSnapshot.model_validate(edge.snapshot).evidence
+            assert frozen is not None
+            if (
+                whole_article_id is not None
+                and isinstance(frozen.target, CapturedPassageTarget)
+                and frozen.target.owner_ref == f"media:{whole_article_id}"
+                and frozen.target.field is None
+                and frozen.completion_ref is None
+                and isinstance(frozen.target.locator, WebTextOffsetsLocator)
+            ):
+                pending.append((frozen, edge.id))
+                continue
+        # Other occurrences can raise placement refusals particular to their
+        # source kind. Finish the preceding article run before resolving them.
+        place_pending()
         try:
             if target.side == "source":
-                results[index] = _citation_source_target(
+                result = _citation_source_target(
                     db,
                     viewer_id=viewer_id,
                     edge_id=edge.id,
                     source_ref=assert_resource_ref(edge.source),
                     reading_media_id=reading_media_id,
                 )
-            elif edge.snapshot is None:
+            elif frozen is None:
                 # A message citation froze nothing.
-                results[index] = resolve_source_target(
+                result = resolve_source_target(
                     db,
                     viewer_id=viewer_id,
                     target=ResourceSourceTargetKey(resource_ref=edge.target, field=None),
                     reading_media_id=reading_media_id,
                 )
             else:
-                evidence = CitationSnapshot.model_validate(edge.snapshot).evidence
-                assert evidence is not None
-                captured[index] = (evidence, edge.id)
-        except NotFoundError as error:
-            results[index] = error
-    if captured:
-        results.update(
-            zip(
-                captured,
-                _captured_source_targets(
+                result = _captured_source_targets(
                     db,
                     viewer_id=viewer_id,
-                    evidence=list(captured.values()),
+                    evidence=[(frozen, edge.id)],
                     reading_media_id=reading_media_id,
-                ),
-                strict=True,
-            )
-        )
-    return [results[index] for index in range(len(targets))]
+                )[0]
+        except NotFoundError as error:
+            result = error
+        results.append(result)
+    place_pending()
+    return results
 
 
 def resolve_reader_citation_targets(
@@ -2232,25 +2256,16 @@ def resolve_reader_citation_targets(
     viewer_id: UUID,
     targets: Sequence[CitationSourceTargetKey],
     reading_media_id: UUID,
+    whole_article_id: UUID | None,
 ) -> dict[UUID, SourceTargetOut]:
     """Resolve ordered map occurrences inside its one read-only snapshot."""
-    try:
-        results = _citation_targets(
-            db, viewer_id=viewer_id, targets=targets, reading_media_id=reading_media_id
-        )
-    except (ApiError, ValidationError):
-        # Combined admissions can discover later bad evidence first. Preserve
-        # singular refusal order and omit per-occurrence 404s as the map always did.
-        results = []
-        for target in targets:
-            try:
-                results.append(
-                    resolve_source_target(
-                        db, viewer_id=viewer_id, target=target, reading_media_id=reading_media_id
-                    )
-                )
-            except NotFoundError as error:
-                results.append(error)
+    results = _citation_targets(
+        db,
+        viewer_id=viewer_id,
+        targets=targets,
+        reading_media_id=reading_media_id,
+        whole_article_id=whole_article_id,
+    )
     return {
         target.edge_id: result
         for target, result in zip(targets, results, strict=True)
