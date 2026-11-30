@@ -444,7 +444,14 @@ def _source_windows(
                 continue
             selected.append(index)
             selections.append((native_start, native_end))
-        windows = helper.source_windows(events, selections) if selections else []
+        # A whole native selection has no optional context on either side.
+        if all(start == 0 and end == cursor for start, end in selections):
+            windows = [
+                {"start": 0, "end": cursor, "truncated_before": False, "truncated_after": False}
+                for _ in selections
+            ]
+        else:
+            windows = helper.source_windows(events, selections)
     converted_windows = convert_points(
         [window[side] for window in windows for side in ("start", "end")], False
     )
