@@ -35,288 +35,231 @@ import { formatLocalDateInTimeZone, shiftLocalDate } from "@/lib/localDate";
 /** What one recorded failure code means to a reader; offers come from the server. */
 interface FailureCopy {
   /** The ordinary row/history label, without a terminal period. */
-  readonly reason: string;
-  /** The complete feedback fact. */
-  readonly title: string;
-  /** An optional factual reason; fact and reason compose to at most 14 lowercase words. */
-  readonly explanation: string | null;
+  readonly label: string;
+  /** The feedback fact and optional reason compose to at most 14 lowercase words. */
+  readonly line: Line;
 }
 
 export const FAILURE_COPY: Readonly<Record<SafeFailureCode, FailureCopy>> = {
   E_PART_SOURCE_PINNED: {
-    reason: "pieces refer to this text",
-    title: "couldn’t replace this source.",
-    explanation: "pieces refer to its saved text.",
+    label: "pieces refer to this text",
+    line: { fact: "couldn’t replace this source.", reason: "pieces refer to its saved text." },
   },
   E_ARCHIVE_UNSAFE: {
-    reason: "this epub can’t be opened safely",
-    title: "this epub can’t be opened safely.",
-    explanation: null,
+    label: "this epub can’t be opened safely",
+    line: { fact: "this epub can’t be opened safely." },
   },
   E_CAPTURE_TOO_LARGE: {
-    reason: "the page is too large",
-    title: "this capture exceeds the size limit.",
-    explanation: null,
+    label: "the page is too large",
+    line: { fact: "this capture exceeds the size limit." },
   },
   E_EMBEDDING_NOT_CONFIGURED: {
-    reason: "related matches are unavailable",
-    title: "text search is ready; related matches are unavailable.",
-    explanation: "the embedding provider is not configured.",
+    label: "related matches are unavailable",
+    line: { fact: "text search is ready; related matches are unavailable.", reason: "the embedding provider is not configured." },
   },
   E_EMBEDDING_PROVIDER_UNAVAILABLE: {
-    reason: "the search provider is unavailable",
-    title: "related matches aren’t available.",
-    explanation: null,
+    label: "the search provider is unavailable",
+    line: { fact: "related matches aren’t available." },
   },
   E_FILE_TOO_LARGE: {
-    reason: IMPORT_WORDS.tooBig,
-    title: "this file exceeds the import limit.",
-    explanation: null,
+    label: IMPORT_WORDS.tooBig,
+    line: { fact: "this file exceeds the import limit." },
   },
   E_FORBIDDEN: {
-    reason: "the site refused nexus",
-    title: "couldn’t process this source.",
-    explanation: null,
+    label: "the site refused nexus",
+    line: { fact: "couldn’t process this source." },
   },
   E_INGEST_FAILED: {
-    reason: "nexus couldn’t import it",
-    title: "couldn’t import this source.",
-    explanation: null,
+    label: "nexus couldn’t import it",
+    line: { fact: "couldn’t import this source." },
   },
   E_INGEST_TIMEOUT: {
-    reason: "it took too long",
-    title: "this import took too long.",
-    explanation: null,
+    label: "it took too long",
+    line: { fact: "this import took too long." },
   },
   E_INTERNAL: {
-    reason: "the fault is in nexus",
-    title: "couldn’t process this source.",
-    explanation: null,
+    label: "the fault is in nexus",
+    line: { fact: "couldn’t process this source." },
   },
   E_INVALID_CONTENT_TYPE: {
-    reason: "not an article, pdf or epub",
-    title: "nexus can’t use this source’s content type.",
-    explanation: null,
+    label: "not an article, pdf or epub",
+    line: { fact: "nexus can’t use this source’s content type." },
   },
   E_INVALID_FILE_TYPE: {
-    reason: "its contents aren’t pdf or epub",
-    title: "nexus couldn’t read that file.",
-    explanation: null,
+    label: "its contents aren’t pdf or epub",
+    line: { fact: "nexus couldn’t read that file." },
   },
   E_INVALID_KIND: {
-    reason: "nexus doesn’t import this kind",
-    title: "nexus can’t import this kind of source.",
-    explanation: null,
+    label: "nexus doesn’t import this kind",
+    line: { fact: "nexus can’t import this kind of source." },
   },
   E_INVALID_REQUEST: {
-    reason: IMPORT_WORDS.refused,
-    title: "couldn’t import this source.",
-    explanation: null,
+    label: IMPORT_WORDS.refused,
+    line: { fact: "couldn’t import this source." },
   },
   E_MEDIA_NOT_FOUND: {
-    reason: "removed while importing",
-    title: "this source isn’t available.",
-    explanation: null,
+    label: "removed while importing",
+    line: { fact: "this source isn’t available." },
   },
   E_MEDIA_NOT_READY: {
-    reason: "not ready for that yet",
-    title: "this source wasn’t ready for that step.",
-    explanation: null,
+    label: "not ready for that yet",
+    line: { fact: "this source wasn’t ready for that step." },
   },
   E_OWNER_REQUIRED: {
-    reason: "only its importer can do this",
-    title: "only this source’s creator can do that.",
-    explanation: null,
+    label: "only its importer can do this",
+    line: { fact: "only this source’s creator can do that." },
   },
   E_PDF_PASSWORD_REQUIRED: {
-    reason: "the pdf is password-protected",
-    title: "this pdf is password-protected.",
-    explanation: null,
+    label: "the pdf is password-protected",
+    line: { fact: "this pdf is password-protected." },
   },
   E_PDF_TEXT_UNAVAILABLE: {
-    reason: "no selectable text",
-    title: "this pdf has no selectable text.",
-    explanation: "search and quoting need text recognition.",
+    label: "no selectable text",
+    line: { fact: "this pdf has no selectable text.", reason: "search and quoting need text recognition." },
   },
   E_PODCAST_PROVIDER_UNAVAILABLE: {
-    reason: "the podcast provider is unavailable",
-    title: "the podcast source isn’t available.",
-    explanation: null,
+    label: "the podcast provider is unavailable",
+    line: { fact: "the podcast source isn’t available." },
   },
   E_REPAIR_NOT_ALLOWED: {
-    reason: "repair is no longer offered",
-    title: "couldn’t repair this source.",
-    explanation: null,
+    label: "repair is no longer offered",
+    line: { fact: "couldn’t repair this source." },
   },
   E_RESOURCE_CONFLICT: {
-    reason: "it conflicts with what’s there now",
-    title: "couldn’t update this import.",
-    explanation: null,
+    label: "it conflicts with what’s there now",
+    line: { fact: "couldn’t update this import." },
   },
   E_RESOURCE_LIMIT: {
-    reason: "too large for nexus to process",
-    title: "processing reached a resource limit.",
-    explanation: null,
+    label: "too large for nexus to process",
+    line: { fact: "processing reached a resource limit." },
   },
   E_RETRY_INVALID_STATE: {
-    reason: "retry no longer applies",
-    title: "couldn’t retry this source.",
-    explanation: "its state didn’t allow it.",
+    label: "retry no longer applies",
+    line: { fact: "couldn’t retry this source.", reason: "its state didn’t allow it." },
   },
   E_RETRY_NOT_ALLOWED: {
-    reason: "retry isn’t offered",
-    title: "couldn’t retry this source.",
-    explanation: null,
+    label: "retry isn’t offered",
+    line: { fact: "couldn’t retry this source." },
   },
   E_SANITIZATION_FAILED: {
-    reason: "unsafe to display",
-    title: "nexus couldn’t prepare this content for reading.",
-    explanation: null,
+    label: "unsafe to display",
+    line: { fact: "nexus couldn’t prepare this content for reading." },
   },
   E_SELECTION_CHANGED: {
-    reason: "another copy became the kept one",
-    title: "couldn’t update this source.",
-    explanation: null,
+    label: "another copy became the kept one",
+    line: { fact: "couldn’t update this source." },
   },
   E_SIGN_UPLOAD_FAILED: {
-    reason: "the upload couldn’t be prepared",
-    title: "couldn’t prepare this upload.",
-    explanation: null,
+    label: "the upload couldn’t be prepared",
+    line: { fact: "couldn’t prepare this upload." },
   },
   E_SOURCE_ACCESS_DENIED: {
-    reason: "this page blocked the import",
-    title: "the source refused access.",
-    explanation: null,
+    label: "this page blocked the import",
+    line: { fact: "the source refused access." },
   },
   E_SOURCE_FETCH_FAILED: {
-    reason: "the download failed",
-    title: "couldn’t fetch this source.",
-    explanation: null,
+    label: "the download failed",
+    line: { fact: "couldn’t fetch this source." },
   },
   E_SOURCE_GONE: {
-    reason: "nothing is at this address",
-    title: "this source isn’t available.",
-    explanation: null,
+    label: "nothing is at this address",
+    line: { fact: "this source isn’t available." },
   },
   E_SOURCE_INTEGRITY: {
-    reason: IMPORT_WORDS.integrity,
-    title: "the stored file didn’t match this import.",
-    explanation: null,
+    label: IMPORT_WORDS.integrity,
+    line: { fact: "the stored file didn’t match this import." },
   },
   E_SOURCE_NOT_READABLE: {
-    reason: "no readable text in it",
-    title: "no readable content was found.",
-    explanation: null,
+    label: "no readable text in it",
+    line: { fact: "no readable content was found." },
   },
   E_FEED_PRIVATE_SOURCE: {
-    reason: "this source cannot authorize the matching article",
-    title: "the article is unavailable to this source’s readers.",
-    explanation: null,
+    label: "this source cannot authorize the matching article",
+    line: { fact: "the article is unavailable to this source’s readers." },
   },
   E_SOURCE_POSITION_UNMAPPABLE: {
-    reason: "a reading spot has no clear match",
-    title: "couldn’t refresh this source.",
-    explanation: null,
+    label: "a reading spot has no clear match",
+    line: { fact: "couldn’t refresh this source." },
   },
   E_SOURCE_TOO_LARGE: {
-    reason: "the document is too large",
-    title: "this source exceeds the processing limit.",
-    explanation: null,
+    label: "the document is too large",
+    line: { fact: "this source exceeds the processing limit." },
   },
   E_SSRF_BLOCKED: {
-    reason: "nexus doesn’t fetch private addresses",
-    title: "nexus can’t fetch this address.",
-    explanation: null,
+    label: "nexus doesn’t fetch private addresses",
+    line: { fact: "nexus can’t fetch this address." },
   },
   E_STORAGE_ERROR: {
-    reason: "storage failed",
-    title: "couldn’t process this source.",
-    explanation: null,
+    label: "storage failed",
+    line: { fact: "couldn’t process this source." },
   },
   E_STORAGE_MISSING: {
-    reason: "the stored file is missing",
-    title: "the source file isn’t available.",
-    explanation: null,
+    label: "the stored file is missing",
+    line: { fact: "the source file isn’t available." },
   },
   E_TRANSCRIPTION_FAILED: {
-    reason: "no transcript came back",
-    title: "couldn’t transcribe this recording.",
-    explanation: null,
+    label: "no transcript came back",
+    line: { fact: "couldn’t transcribe this recording." },
   },
   E_TRANSCRIPTION_TIMEOUT: {
-    reason: "transcribing took too long",
-    title: "transcribing this recording took too long.",
-    explanation: null,
+    label: "transcribing took too long",
+    line: { fact: "transcribing this recording took too long." },
   },
   E_TRANSCRIPT_UNAVAILABLE: {
-    reason: "no transcript available",
-    title: "no transcript is available.",
-    explanation: "search and quoting need a transcript.",
+    label: "no transcript available",
+    line: { fact: "no transcript is available.", reason: "search and quoting need a transcript." },
   },
   E_UPLOAD_CAPABILITY_EXPIRED: {
-    reason: IMPORT_WORDS.timedOut,
-    title: "this upload link expired.",
-    explanation: null,
+    label: IMPORT_WORDS.timedOut,
+    line: { fact: "this upload link expired." },
   },
   E_WORKER_HANDLER_FAILED: {
-    reason: "processing stopped",
-    title: "couldn’t process this source.",
-    explanation: null,
+    label: "processing stopped",
+    line: { fact: "couldn’t process this source." },
   },
   E_WORKER_INTERRUPTED: {
-    reason: "processing was interrupted",
-    title: "processing was interrupted.",
-    explanation: null,
+    label: "processing was interrupted",
+    line: { fact: "processing was interrupted." },
   },
   E_X_POST_UNAVAILABLE: {
-    reason: "the post is gone or private",
-    title: "this post isn’t available.",
-    explanation: null,
+    label: "the post is gone or private",
+    line: { fact: "this post isn’t available." },
   },
   E_X_ARTICLE_BODY_UNAVAILABLE: {
-    reason: "x didn’t share the full article",
-    title: "couldn’t read this article from x.",
-    explanation: null,
+    label: "x didn’t share the full article",
+    line: { fact: "couldn’t read this article from x." },
   },
   E_X_ARTICLE_IDENTITY_CHANGED: {
-    reason: "the post now points to a different article",
-    title: "couldn’t import this article.",
-    explanation: null,
+    label: "the post now points to a different article",
+    line: { fact: "couldn’t import this article." },
   },
   E_X_IDENTITY_CONFLICT: {
-    reason: "imported threads overlap",
-    title: "couldn’t import this x source.",
-    explanation: null,
+    label: "imported threads overlap",
+    line: { fact: "couldn’t import this x source." },
   },
   E_X_SOURCE_CONFLICT: {
-    reason: "x’s posts didn’t fit together",
-    title: "couldn’t refresh from x.",
-    explanation: null,
+    label: "x’s posts didn’t fit together",
+    line: { fact: "couldn’t refresh from x." },
   },
   E_X_PROVIDER_AUTH_REJECTED: {
-    reason: "x refused nexus’s credentials",
-    title: "x imports aren’t available.",
-    explanation: null,
+    label: "x refused nexus’s credentials",
+    line: { fact: "x imports aren’t available." },
   },
   E_X_PROVIDER_CREDITS_DEPLETED: {
-    reason: "nexus’s x allowance is used up",
-    title: "the x import allowance is used up.",
-    explanation: null,
+    label: "nexus’s x allowance is used up",
+    line: { fact: "the x import allowance is used up." },
   },
   E_X_PROVIDER_RATE_LIMITED: {
-    reason: "x is limiting imports",
-    title: "x is limiting imports.",
-    explanation: null,
+    label: "x is limiting imports",
+    line: { fact: "x is limiting imports." },
   },
   E_X_PROVIDER_TIMEOUT: {
-    reason: "x took too long to answer",
-    title: "x didn’t answer in time.",
-    explanation: null,
+    label: "x took too long to answer",
+    line: { fact: "x didn’t answer in time." },
   },
   E_X_PROVIDER_UNAVAILABLE: {
-    reason: "x is unavailable",
-    title: "x imports aren’t available.",
-    explanation: null,
+    label: "x is unavailable",
+    line: { fact: "x imports aren’t available." },
   },
 };
 
@@ -326,8 +269,8 @@ export function isSafeFailureCode(raw: string): raw is SafeFailureCode {
 
 export function importFailureCopy(code: ImportFailureCode): FailureCopy {
   if (isSafeFailureCode(code)) return FAILURE_COPY[code];
-  const reason = METADATA_FAILURE_COPY[code];
-  return { reason, title: "metadata operation failed.", explanation: reason };
+  const label = METADATA_FAILURE_COPY[code];
+  return { label, line: { fact: "metadata operation failed.", reason: label } };
 }
 
 /** Names and running phrases for source facts and recorded events. */
@@ -417,13 +360,13 @@ export function importLine(item: ImportItem, display: Display): { text: string; 
       if (source.failure_code === "E_UPLOAD_CAPABILITY_EXPIRED") return said(IMPORT_WORDS.timedOut);
       const failed = item.classification === "NeedsAttention";
       if (failed && item.media_id === null) return said(source.failure_code === null
-        ? UPLOAD_REJECTED_LABEL : FAILURE_COPY[source.failure_code].reason);
+        ? UPLOAD_REJECTED_LABEL : FAILURE_COPY[source.failure_code].label);
       if (item.media_kind === "podcast_episode") {
         if (!failed) return said(IMPORT_WORDS.transcription);
         const code = source.failure_code;
         if (code === "E_TRANSCRIPTION_FAILED" || code === "E_TRANSCRIPTION_TIMEOUT" || code === "E_TRANSCRIPT_UNAVAILABLE")
-          return said(FAILURE_COPY[code].reason);
-        const reason = code === null ? null : FAILURE_COPY[code].reason;
+          return said(FAILURE_COPY[code].label);
+        const reason = code === null ? null : FAILURE_COPY[code].label;
         return said(reason === null ? "couldn’t transcribe" : `couldn’t transcribe · ${reason}`);
       }
       if (failed) {
@@ -489,7 +432,7 @@ export function obligationStatusLine(slot: ImportObligation): string {
         slot.failure_code === "E_TRANSCRIPTION_TIMEOUT" ||
         slot.failure_code === "E_TRANSCRIPT_UNAVAILABLE"
       )
-        return FAILURE_COPY[slot.failure_code].reason;
+        return FAILURE_COPY[slot.failure_code].label;
       return stageFailed(slot.stage);
     case "Complete":
       return "complete";
@@ -516,13 +459,13 @@ export function reasonLine(item: ImportItem): string | null {
     case "E_TRANSCRIPT_UNAVAILABLE":
       return null;
     case "E_SOURCE_POSITION_UNMAPPABLE":
-      return item.can_read ? null : importFailureCopy(code).reason;
+      return item.can_read ? null : importFailureCopy(code).label;
     case "E_UPLOAD_CAPABILITY_EXPIRED":
       return item.media_id === null && speaking(item)?.stage === "Upload"
         ? null
-        : importFailureCopy(code).reason;
+        : importFailureCopy(code).label;
     default:
-      return importFailureCopy(code).reason;
+      return importFailureCopy(code).label;
   }
 }
 
@@ -608,7 +551,7 @@ export function eventLine(entry: HistoryEntry): string {
   const facts = entry.facts;
   const reason =
     entry.failure_code !== null
-      ? ` ${importFailureCopy(entry.failure_code).reason}.`
+      ? ` ${importFailureCopy(entry.failure_code).label}.`
       : "";
   switch (facts.kind) {
     case "MetadataOperation":
@@ -620,7 +563,7 @@ export function eventLine(entry: HistoryEntry): string {
         ? `${label}. this attempt succeeded.`
         : facts.outcome === "InFlight"
           ? `${label}. this attempt was still running.`
-          : `${label}. this attempt failed${facts.outcome_code === null ? "" : `: ${FAILURE_COPY[facts.outcome_code].reason}`}.`;
+          : `${label}. this attempt failed${facts.outcome_code === null ? "" : `: ${FAILURE_COPY[facts.outcome_code].label}`}.`;
     case "SourceFailed":
     case "IndexFailed": {
       const outcome = facts.terminal ? " no automatic retry is scheduled." : " automatic recovery continues.";

@@ -66,7 +66,7 @@ function obligationFact(item: ImportItem, key: "source" | "search", at: (value: 
   switch (slot.classification) {
     case "NeedsAttention": return slot.failure_code === null
       ? key === "source" ? "this source couldn’t be read. no automatic retry." : "search preparation stopped. no automatic retry."
-      : `${importFailureCopy(slot.failure_code).reason}. no automatic retry.`;
+      : `${importFailureCopy(slot.failure_code).label}. no automatic retry.`;
     case "Complete": throw new Error("Settled obligation has no standing fact");
     case "Active": break;
     default: return assertNever(slot.classification);
@@ -201,7 +201,7 @@ function PendingCapture({ capture }: { readonly capture: Schema<"PendingCapture"
   switch (capture.state) {
     case "AwaitingBytes": label = "waiting for the upload."; break;
     case "CapabilityExpired": label = "upload timed out."; break;
-    case "VerificationFailed": label = capture.failure_code === null ? UPLOAD_REJECTED_LABEL : importFailureCopy(capture.failure_code).reason; break;
+    case "VerificationFailed": label = capture.failure_code === null ? UPLOAD_REJECTED_LABEL : importFailureCopy(capture.failure_code).label; break;
     default: return assertNever(capture.state);
   }
   return <div><p>{label} · <Moment value={capture.accepted_at} /></p>
