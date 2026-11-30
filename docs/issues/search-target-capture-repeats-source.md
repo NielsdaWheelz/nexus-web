@@ -1,19 +1,30 @@
 # ranked link picker exceeds the first-result budget
 
-on `73058c5fc`, all six signed-in mac chromium trials exceeded 400 ms from the
-last input event to the first frame with a visible, enabled result.
+at `4ca85c428`, the signed-in mac chromium picker met 400 ms for an article
+title in three trials. the native passage missed in all three. each trial
+reopened the library's link dialog. the clock ran from the input event to the
+first animation frame with a visible enabled option.
 
 | first ranked offer | trial 1 | trial 2 | trial 3 |
 | --- | ---: | ---: | ---: |
-| article title | 561 ms | 437 ms | 464 ms |
-| native passage | 918 ms | 778 ms | 669 ms |
+| article title | 319 ms | 283 ms | 288 ms |
+| native passage | 566 ms | 521 ms | 486 ms |
 
-the first enabled option matched the first streamed offer every time. the
-passage was the same 67-scalar article fragment on all three searches, with
-its full rich capture. the fixture contained 15 visible articles and one
-private article. the backend used release node 22.23.2 and the deterministic
-local embedding provider. another lab ran on the same mac. the fixture and
-host load differed from earlier runs, which prevents a causal comparison.
+each first option matched the first streamed offer. all passage captures matched
+the earlier 67-scalar rich capture under the new fragment id. keyboard selection
+persisted the link through reload. the fixture used 15 visible articles, one
+private article, release node 22.23.2 and a local deterministic embedding provider.
+the shared host and separate runs preclude attributing the lower times to the
+process change. [earlier mounted trials](https://github.com/NielsdaWheelz/nexus-web/blob/fb789a9ccc4bab4c964c1d677c6d5557f6ef18a7/docs/issues/search-target-capture-repeats-source.md)
+
+in a separate passage trial on the same fixture, ranking took 147 ms, compact
+hydration 102 ms and rich capture 171 ms. four serial native waits accounted for
+221 ms within hydration and capture. source windowing took 1 ms and rich tree
+construction 0.1 ms. the six ordinary trials spent 52–55 ms before fetch.
+
+the final rank statement took 83 ms on the passage request. three separate
+postgres replays of the same statement on the freshly seeded corpus took a
+median 54 ms to plan and 6 ms to execute. the fixture had no stored vectors.
 
 resolve when both searches meet 400 ms through the ordinary signed-in picker.
 preserve rank, visibility, reading scope, existing-link identity and full
