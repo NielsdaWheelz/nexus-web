@@ -25,7 +25,7 @@ import { SEARCH_READ_TIMEOUT_MS } from "@/lib/search/policy";
 import { searchProgress, type SearchProgress } from "@/lib/search/progress";
 import { fetchSearchPreview } from "@/lib/search/searchApi";
 import { searchQueryToParams } from "@/lib/search/searchParams";
-import { WRITING_REF, localResult, localSearchApplies, localSearchScopes, useLocalSearchPreview, type LocalMatch } from "@/lib/search/localSearch";
+import { WRITING_REF, localResult, localSearchApplies, localSearchMatches, localSearchScopes, useLocalSearchPreview, type LocalMatch } from "@/lib/search/localSearch";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { localResourceHref } from "@/lib/resources/localResource";
 import type { NexusSource, UsageMap } from "./model";
@@ -191,6 +191,14 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
     const remote = new Set([...preview?.resources ?? [], ...preview?.saved ?? [], ...preview?.passages ?? []].map(row => row.item.ref));
     return local.matches.filter(match => match.resource.authored_by_viewer || !remote.has(match.resource.ref));
   }, [local.pending, local.error, local.matches, preview]);
+  const localArrivals = useMemo(() => {
+    if (retainedLocalTargets.length === 0) return localShown;
+    if (!localValidationReady) return EMPTY_LOCAL;
+    const shown = new Set(localShown.map(match => match.resource.ref));
+    // Refresh the source proof on an already visible passage even if it fell outside the preview.
+    const held = localSearchMatches(retainedLocal.data, query.searchQuery.requestedKinds, query.searchQuery.text) ?? [];
+    return [...localShown, ...held.filter(match => match.resource.local_source_available !== undefined && !shown.has(match.resource.ref))];
+  }, [retainedLocalTargets.length, localValidationReady, localShown, retainedLocal.data, query.searchQuery.requestedKinds, query.searchQuery.text]);
   const remoteBusy = identityKey !== null && best?.phase !== "hybrid" && ((best?.phase !== "lexical" && !directSettled) || (wantsLexical && !lexicalSettled) || (wantsHybrid && !hybridSettled))
     || (open && !composing && referenceRef !== null && !localRow?.authored_by_viewer && reference.status === "loading");
   const pending = remoteBusy || local.pending || retainedLocal.pending || localRead.pending;
@@ -267,7 +275,7 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
     referenceFailed: localReference === null && referenceRef !== null && reference.status === "failed",
     local: localShown,
     // Admit new matches only after the held rows are checked at the preview's revision.
-    localArrivals: retainedLocalTargets.length === 0 || localValidationReady ? localShown : EMPTY_LOCAL,
+    localArrivals,
     missingLocal,
     localValidationReady,
     localReference,

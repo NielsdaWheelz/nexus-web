@@ -61,7 +61,7 @@ export function localSearchApplies(query: SearchQuery): boolean {
 }
 
 export interface LocalMatch {
-  readonly resource: ResourceProjection;
+  readonly resource: QueryResult["rows"][number]["resource"];
   readonly readingRef: ResourceRef | null;
   /** Its discovery family, for the row's type and the kind filter. */
   readonly kind: SearchKind;
@@ -109,7 +109,7 @@ export function localMatch(resource: ResourceProjection, kind: SearchKind, text:
     excerpt: { text: slice, marks: kept, before: start > 0, after: end < body.length } };
 }
 
-function searchMatches(result: QueryResult | null, kinds: SearchQuery["requestedKinds"], text: string | null): LocalMatch[] | null {
+export function localSearchMatches(result: QueryResult | null, kinds: SearchQuery["requestedKinds"], text: string | null): LocalMatch[] | null {
   return result?.rows.flatMap(({ resource, match_text, activation_ref, matched_field, activation_field }) => {
     const kind = kindOf(resource);
     return kind !== null && (kinds === null || kinds.has(kind)) ? [localMatch(resource, kind, text ?? "", {
@@ -135,7 +135,7 @@ export function useLocalSearchPreview(text: string | null, kinds: SearchQuery["r
   const query: Extract<AuthoredQuery, {kind: "search_preview"}> | null = text === null || scopes === null ? null
     : {kind: "search_preview", text, limit: 8, scopes, families};
   const result = useAuthoredQuery(query);
-  const matches = useMemo(() => searchMatches(result.data, kinds, text), [result.data, kinds, text]);
+  const matches = useMemo(() => localSearchMatches(result.data, kinds, text), [result.data, kinds, text]);
   if (text !== null && scopes === null) return {matches: [], storeRevision: null, complete: true, pending: false, occurrence: null, scopeAvailable: false, error: null, retry: result.retry};
   return {matches, storeRevision: result.data?.store_revision ?? null, complete: result.data !== null, pending: result.pending, occurrence: result.occurrence,
     scopeAvailable: result.error !== null || result.data === null ? null : result.data.scope_available, error: result.error, retry: result.retry};
@@ -153,7 +153,7 @@ export function useLocalSearch(text: string | null, kinds: SearchQuery["requeste
   };
   const prefix = useLocalDiscovery(query, active, ({ resource }) =>
     eligible(resource) && (resource.authored_by_viewer || !remoteRefs.has(resource.ref)));
-  const matches = useMemo(() => searchMatches(prefix.data, kinds, text), [prefix.data, kinds, text]);
+  const matches = useMemo(() => localSearchMatches(prefix.data, kinds, text), [prefix.data, kinds, text]);
   return {
     ...prefix, matches,
     complete: prefix.data?.next_cursor === null,
