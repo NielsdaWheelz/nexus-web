@@ -265,7 +265,7 @@ def acquire(
                     ),
                 )
             return prepare_x_source(
-                acquired=x_client.fetch_x_source(carrier=carrier, scope="author_thread"),
+                acquired=x_client.fetch_x_source(carrier=carrier),
                 prior=prior,
             )
         case st.X_ARTICLE:

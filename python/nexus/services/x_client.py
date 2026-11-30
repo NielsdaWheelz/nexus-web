@@ -14,6 +14,7 @@ The provider has no qualified truncation signal, so completeness remains unknown
 
 from __future__ import annotations
 
+import heapq
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -39,7 +40,6 @@ from nexus.schemas.x_source import (
     XSourceCoverage,
     XSourcePost,
     XSourceReference,
-    XSourceScope,
     XSourceUrl,
     XUnavailableObservation,
 )
@@ -536,7 +536,7 @@ def fetch_article(*, post_id: str, expected_article_id: str) -> XArticleText:
     )
 
 
-def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquiredSource:
+def fetch_x_source(*, carrier: XCarrierLookup) -> XAcquiredSource:
     """Continue the same bounded capture. Omitted prior evidence is never deletion."""
     settings = get_settings()
     capture = carrier._capture
@@ -553,13 +553,9 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
     author = capture.normalize(requested).content.author
     exhausted = None
     post_limited = False
-    if (
-        scope == "author_thread"
-        and requested.conversation_id is None
-        and isinstance(requested.post, _Post)
-    ):
+    if requested.conversation_id is None and isinstance(requested.post, _Post):
         raise _protocol_failure("missing_conversation")
-    if scope == "author_thread" and requested.conversation_id is not None:
+    if requested.conversation_id is not None:
         params = {
             **_POST_FIELDS,
             "query": f"conversation_id:{requested.conversation_id} from:{author.username}",
@@ -606,26 +602,23 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
             tokens.add(token)
             params["next_token"] = token
         _hydrate_ancestors(capture, author_id=author.id, conversation_id=requested.conversation_id)
-    if scope == "author_thread":
-        saved_ids = {
-            item.post.source_revision_id
-            for item in prior.posts
-            if item.post_id in prior.primary_post_ids
-        }
-        capture.lookup(saved_ids, "check_saved_members", _POST_FIELDS)
-        capture.resolve_edits(saved_ids)
-        if requested.conversation_id is not None:
-            _hydrate_ancestors(
-                capture, author_id=author.id, conversation_id=requested.conversation_id
-            )
+    saved_ids = {
+        item.post.source_revision_id
+        for item in prior.posts
+        if item.post_id in prior.primary_post_ids
+    }
+    capture.lookup(saved_ids, "check_saved_members", _POST_FIELDS)
+    capture.resolve_edits(saved_ids)
+    if requested.conversation_id is not None:
+        _hydrate_ancestors(capture, author_id=author.id, conversation_id=requested.conversation_id)
     # Re-select before each completion/context batch: a response can change aliases
     # and membership. Required completion always precedes optional exact context.
     while True:
         nodes, aliases = capture.graph()
-        selected = _select(nodes, aliases, requested_revision_id, prior, scope)
+        selected = _select(nodes, aliases, requested_revision_id, prior)
         capture.resolve_edits({nodes[key].revision_id for key in selected})
         nodes, aliases = capture.graph()
-        selected = _select(nodes, aliases, requested_revision_id, prior, scope)
+        selected = _select(nodes, aliases, requested_revision_id, prior)
         if _complete_expansions(capture, {nodes[key].revision_id for key in selected}):
             continue
         direct = set()
@@ -648,7 +641,7 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
             # justify-ignore-error: optional context failure retains complete primaries.
             break
     nodes, aliases = capture.graph()
-    selected = _select(nodes, aliases, requested_revision_id, prior, scope)
+    selected = _select(nodes, aliases, requested_revision_id, prior)
     ordered = _order(nodes, aliases, selected)
     new_posts = []
     for key in sorted(selected, key=lambda key: nodes[key].order):
@@ -666,8 +659,7 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
     unresolved = {
         node.parent
         for node in nodes.values()
-        if scope == "author_thread"
-        and node.author_id == author.id
+        if node.author_id == author.id
         and node.conversation_id == requested.conversation_id
         and node.parent is not None
         and node.parent not in aliases
@@ -686,11 +678,7 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
             for key in selected
         )
     )
-    root = (
-        _root(nodes, aliases, selected, requested_revision_id, prior)
-        if scope == "author_thread"
-        else None
-    )
+    root = _root(nodes, aliases, selected, requested_revision_id, prior)
     limits: list[Literal["post_limit", "operation_limit"]] = []
     if post_limited:
         limits.append("post_limit")
@@ -701,7 +689,7 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
         article_ids[carrier.source_revision_id] = carrier.article_id
     return XAcquiredSource(
         article_ids=article_ids,
-        scope=scope,
+        scope="author_thread",
         requested_revision_id=requested_revision_id,
         author=author,
         primary_revision_ids=tuple(nodes[key].revision_id for key in ordered),
@@ -776,44 +764,46 @@ def _select(
     aliases: Mapping[str, str],
     requested: str,
     prior: XPriorSource,
-    scope: XSourceScope,
 ) -> set[str]:
     key = aliases[requested]
+    author = nodes[key].author_id
     selected = {key}
-    if scope == "post":
-        return selected
-    selected.update(
-        identity
-        for identity, node in nodes.items()
-        if node.prior_post_ids.intersection(prior.primary_post_ids)
-    )
-    changed = True
-    while changed:
-        changed = False
-        for identity, node in nodes.items():
-            parent = aliases.get(node.parent or "")
-            if (
-                parent is None
-                or nodes[parent].author_id != node.author_id
-                or node.author_id != nodes[key].author_id
-            ):
-                continue
-            if (identity in selected) != (parent in selected):
-                selected.update((identity, parent))
-                changed = True
+    neighbors: dict[str, list[str]] = {}
+    previous = set(prior.primary_post_ids)
+    for identity, node in nodes.items():
+        if not previous.isdisjoint(node.prior_post_ids):
+            selected.add(identity)
+        parent = aliases.get(node.parent or "")
+        if parent is not None and node.author_id == nodes[parent].author_id == author:
+            neighbors.setdefault(identity, []).append(parent)
+            neighbors.setdefault(parent, []).append(identity)
+    pending = list(selected)
+    while pending:
+        for neighbor in neighbors.get(pending.pop(), ()):
+            if neighbor not in selected:
+                selected.add(neighbor)
+                pending.append(neighbor)
     return selected
 
 
 def _order(nodes: Mapping[str, _Node], aliases: Mapping[str, str], selected: set[str]) -> list[str]:
+    children: dict[str, list[str]] = {}
+    ready = []
+    for key in selected:
+        parent = aliases.get(nodes[key].parent or "")
+        if parent in selected:
+            children.setdefault(parent, []).append(key)
+        else:
+            ready.append((nodes[key].order, key))
+    heapq.heapify(ready)
     ordered = []
-    pending = set(selected)
-    while pending:
-        ready = [key for key in pending if aliases.get(nodes[key].parent or "") not in pending]
-        if not ready:
-            raise _protocol_failure("cyclic_reply_graph")
-        key = min(ready, key=lambda identity: nodes[identity].order)
+    while ready:
+        _, key = heapq.heappop(ready)
         ordered.append(key)
-        pending.remove(key)
+        for child in children.get(key, ()):
+            heapq.heappush(ready, (nodes[child].order, child))
+    if len(ordered) != len(selected):
+        raise _protocol_failure("cyclic_reply_graph")
     return ordered
 
 
