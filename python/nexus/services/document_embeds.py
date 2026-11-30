@@ -9,8 +9,8 @@ credits and first prose paragraph. They never enter the parent's canonical text.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from typing import Literal, assert_never, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal, assert_never, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -47,6 +47,11 @@ from nexus.schemas.document_embeds import (
 from nexus.schemas.x_source import XArticleContent
 from nexus.services import library_entries
 from nexus.services.canonicalize import generate_canonical_text
+from nexus.services.document_embed_extraction import (
+    DocumentEmbedTargetAcceptSource,
+    DocumentEmbedTargetTerminal,
+    DocumentEmbedTargetXQuote,
+)
 from nexus.services.html_tree import inner_html, parse_html_document
 from nexus.services.playback_source import derive_playback_source
 from nexus.services.resource_graph.edges import EdgeCreate, replace_edges_for_origin
@@ -55,51 +60,8 @@ from nexus.services.resource_items.items import excerpt
 from nexus.services.x_capture_job_hooks import retrieval
 from nexus.services.x_source import readable_x_capture_ids_sql, x_article_content_facts
 
-
-@dataclass(frozen=True, slots=True)
-class DocumentEmbedTargetAcceptSource:
-    canonical_url: str
-    kind: Literal["accept_source"] = field(default="accept_source", init=False)
-
-
-@dataclass(frozen=True, slots=True)
-class DocumentEmbedTargetXQuote:
-    revision_id: str
-    excerpt_html: str | None
-    attribution_text: str | None
-    kind: Literal["x_quote"] = field(default="x_quote", init=False)
-
-
-@dataclass(frozen=True, slots=True)
-class DocumentEmbedTargetTerminal:
-    status: Literal["unsupported", "failed"]
-    error_code: str | None
-    error_message: str | None
-    kind: Literal["terminal"] = field(default="terminal", init=False)
-
-
-type DocumentEmbedTargetOutcome = (
-    DocumentEmbedTargetAcceptSource | DocumentEmbedTargetTerminal | DocumentEmbedTargetXQuote
-)
-
-
-@dataclass(frozen=True, slots=True)
-class DocumentEmbedArtifactOccurrence:
-    fragment_id: UUID
-    ordinal: int
-    occurrence_key: str
-    provider: DocumentEmbedProvider
-    embed_kind: DocumentEmbedKind
-    source_shape: DocumentEmbedSourceShape
-    source_url: str | None
-    canonical_source_url: str | None
-    provider_target_ref: str | None
-    title: str | None
-    authored_text: str | None
-    placeholder_text: str
-    canonical_start_offset: int | None
-    canonical_end_offset: int | None
-    target: DocumentEmbedTargetOutcome
+if TYPE_CHECKING:
+    from nexus.services.web_article_structure import WebArticleDocumentEmbed
 
 
 class DocumentEmbedLockSetChanged(Exception):
@@ -144,7 +106,8 @@ def replace_document_embed_artifact(
     source_attempt_id: UUID,
     parent_source_url: str | None,
     parent_title: str | None,
-    occurrences: Sequence[DocumentEmbedArtifactOccurrence],
+    fragment_id: UUID,
+    occurrences: Sequence[WebArticleDocumentEmbed],
     locked_existing_target_media_ids: frozenset[UUID],
 ) -> list[tuple[UUID, UUID]]:
     """Replace one media's embed rows, accepting each pending child source.
@@ -170,7 +133,8 @@ def replace_document_embed_artifact(
         error_code: str | None = None
         error_message: str | None = None
         diagnostics: dict[str, object] = {}
-        target = occurrence.target
+        embed = occurrence.detected
+        target = embed.target
         if isinstance(target, DocumentEmbedTargetXQuote):
             from urllib.parse import urljoin
 
@@ -180,11 +144,10 @@ def replace_document_embed_artifact(
             from nexus.services.html_tree import serialize_html
             from nexus.services.resource_grants import media_audience_account_ids
             from nexus.services.web_article_structure import prepare_web_article_fragment
-            from nexus.services.x_identity import canonical_x_post_url
             from nexus.services.x_ingest import publish_excerpt_capture
             from nexus.services.x_source import admit_x_captures_for_accounts
 
-            source_url = canonical_x_post_url(target.revision_id)
+            source_url = target.canonical_url
             parent = db.get(Media, media_id)
             assert parent is not None
             if target.excerpt_html:
@@ -211,7 +174,7 @@ def replace_document_embed_artifact(
                 if prepared_excerpt.canonical_text or images:
                     capture = publish_excerpt_capture(
                         db,
-                        revision_id=target.revision_id,
+                        revision_id=target.provider_id,
                         payload=XArticleExcerptCapture(
                             kind="article_excerpt",
                             attribution_text=target.attribution_text,
@@ -236,7 +199,7 @@ def replace_document_embed_artifact(
                     "media_id": str(media_id),
                     "occurrence_id": str(occurrence_id),
                     "parent_source_attempt_id": str(source_attempt_id),
-                    "requested_revision_id": target.revision_id,
+                    "requested_revision_id": target.provider_id,
                 },
             ).id
             diagnostics["occurrence_id"] = str(occurrence_id)
@@ -244,11 +207,12 @@ def replace_document_embed_artifact(
         elif isinstance(target, DocumentEmbedTargetAcceptSource):
             from nexus.services.media_source_ingest import accept_embedded_source
 
+            source_url = target.canonical_url
             try:
                 accepted = accept_embedded_source(
                     db=db,
                     viewer_id=owner_user_id,
-                    url=target.canonical_url,
+                    url=source_url,
                     library_ids=library_ids,
                     retaining_media_id=media_id,
                 )
@@ -272,6 +236,7 @@ def replace_document_embed_artifact(
                     accepted_target_media_ids.add(accepted.media_id)
                     queued_children.append((accepted.media_id, accepted.source_attempt_id))
         elif isinstance(target, DocumentEmbedTargetTerminal):
+            source_url = None
             resolution_status = target.status
             error_code = target.error_code
             error_message = target.error_message
@@ -284,31 +249,27 @@ def replace_document_embed_artifact(
                 if "occurrence_id" in diagnostics
                 else new_embed_id(),
                 media_id=media_id,
-                fragment_id=occurrence.fragment_id,
+                fragment_id=fragment_id,
                 source_attempt_id=source_attempt_id,
-                ordinal=occurrence.ordinal,
-                occurrence_key=occurrence.occurrence_key,
-                provider=occurrence.provider,
-                embed_kind=occurrence.embed_kind,
-                source_shape=occurrence.source_shape,
+                ordinal=embed.ordinal,
+                occurrence_key=embed.occurrence_key,
+                provider=embed.provider,
+                embed_kind=embed.embed_kind,
+                source_shape=embed.source_shape,
                 resolution_status=resolution_status,
-                source_url=occurrence.source_url,
-                canonical_source_url=occurrence.canonical_source_url,
-                provider_target_ref=(
-                    occurrence.provider_target_ref.removeprefix("post:")
-                    if occurrence.provider == "x" and occurrence.provider_target_ref is not None
-                    else occurrence.provider_target_ref
-                ),
+                source_url=source_url,
+                canonical_source_url=source_url,
+                provider_target_ref=embed.provider_target_ref,
                 target_media_id=target_media_id,
                 target_x_post_capture_id=target_capture_id,
                 capture_job_id=capture_job_id,
                 citation_id=None,
-                title=occurrence.title,
-                authored_text=None if occurrence.provider == "x" else occurrence.authored_text,
-                placeholder_text=occurrence.placeholder_text,
+                title=embed.title,
+                authored_text=None,
+                placeholder_text=embed.placeholder_text,
                 canonical_start_offset=occurrence.canonical_start_offset,
                 canonical_end_offset=occurrence.canonical_end_offset,
-                document_order_key=f"{occurrence.ordinal:06d}",
+                document_order_key=f"{embed.ordinal:06d}",
                 error_code=error_code,
                 error_message=error_message,
                 diagnostics=diagnostics,

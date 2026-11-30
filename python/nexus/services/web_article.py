@@ -37,6 +37,10 @@ from nexus.schemas.publication_dates import (
 from nexus.services import contributor_taxonomy as taxonomy
 from nexus.services import document_embeds as embeds
 from nexus.services import html_apparatus as apparatus
+from nexus.services.document_embed_extraction import (
+    DocumentEmbedTargetTerminal,
+    DocumentEmbedTargetXQuote,
+)
 from nexus.services.fragment_tables import insert_fragment_tables
 from nexus.services.media_source_ingest import reusable_embedded_source_media_ids
 from nexus.services.net.safe_fetch import SafeFetchFailed, safe_stream, source_fetch_error
@@ -49,7 +53,6 @@ from nexus.services.source_publication import SourcePublicationFence, run_source
 from nexus.services.url_normalize import normalize_url_for_display
 from nexus.services.web_article_structure import (
     WebArticlePreparedFragment,
-    document_embed_artifact_occurrences,
     prepare_web_article_fragment,
 )
 
@@ -141,17 +144,17 @@ def article_publication_media_ids(
     lock_x_capture_revisions(
         db,
         revisions={
-            item.detected.provider_target_ref
+            item.detected.target.provider_id
             for item in prepared.document_embeds
-            if item.detected.provider == "x" and item.detected.provider_target_ref is not None
+            if isinstance(item.detected.target, DocumentEmbedTargetXQuote)
         },
     )
     known = reusable_embedded_source_media_ids(
         db,
         urls=[
-            item.detected.canonical_source_url
+            item.detected.target.canonical_url
             for item in prepared.document_embeds
-            if item.detected.resolution_status == "pending" and item.detected.canonical_source_url
+            if not isinstance(item.detected.target, DocumentEmbedTargetTerminal)
         ],
     )
     known.update(
@@ -207,9 +210,8 @@ def publish_prepared_article(
                 parent_title=article.metadata.title.strip() or None
                 if article.metadata is not None
                 else None,
-                occurrences=document_embed_artifact_occurrences(
-                    fragment_id=fragment_id, document_embeds=prepared.document_embeds
-                ),
+                fragment_id=fragment_id,
+                occurrences=prepared.document_embeds,
                 locked_existing_target_media_ids=locked_target_ids,
             )
             for _child_media_id, child_attempt_id in queued:
