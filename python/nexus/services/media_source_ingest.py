@@ -456,19 +456,18 @@ def read_source_attempt(
     media_id = source.media_id
     if not can_read_media(db, viewer_id, media_id):
         raise NotFoundError(ApiErrorCode.E_IMPORT_NOT_FOUND, "Source import not found.")
-    latest = sa.latest_attempt(db, media_id, lock=False)
+    latest = db.execute(
+        text(
+            f"SELECT status, repairable FROM ({sa.latest_attempt_observation_sql(':id')}) attempt"
+        ),
+        {"id": media_id},
+    ).one_or_none()
     assert latest is not None  # every source destination has an admitted attempt
     return SourceAttemptOut(
         import_ref=format_import_ref(MediaImportRef(media_id=media_id)),
         media_id=media_id,
         source_attempt_id=source_attempt_id,
-        settled=latest.status not in st.IN_FLIGHT
-        or bool(
-            db.scalar(
-                text(f"SELECT {sa.source_repairable_sql('m')} FROM media m WHERE m.id = :id"),
-                {"id": media_id},
-            )
-        ),
+        settled=latest.status not in st.IN_FLIGHT or latest.repairable,
     )
 
 
