@@ -10,7 +10,7 @@ import { normalizeQuote, passageId, passageKey } from "@nexus/authored/identity"
 import type { AuthoredStore, HighlightColor, Locator, PassageState, QueryResult, SelectionCapture, SelectionLocation, ResourceProjection } from "@nexus/authored/types";
 import type { PreparedResource, PreparedResources } from "@/lib/resources/preparedResources";
 import type { LocalCommit, WritingRuntime } from "@/lib/notes/runtime";
-import { ScopeQuoteScanner, normalizeScopeText } from "@nexus/authored/scope";
+import { ScopeQuoteScanner, normalizeScopeText, sourcePassageRange } from "@nexus/authored/scope";
 import type { DraftAnchor, Inspection, Mark, MarkAnchor } from "./DocumentReader";
 import { readingPublicationIdentity, type ReaderDocument, type ReaderTarget, type TextDocument, type TextUnit } from "./model";
 
@@ -259,8 +259,9 @@ export function locatePassage(doc: ReaderDocument, mediaId: string, passage: Pas
   const match = scanner.result;
   if (!match) return null;
   const unit = units.find(unit => unit.id === match.fragment_id)!;
-  if (normalizeQuote(chars(unit.text).slice(match.start_offset, match.end_offset).join("")) !== passage.normalized_exact) return null;
-  const anchor = { kind: "text" as const, unit: unit.id, start: match.start_offset, end: match.end_offset };
+  const range = sourcePassageRange(unit.text, match.start_offset, match.end_offset, passage.normalized_exact);
+  if (!range) return null;
+  const anchor = { kind: "text" as const, unit: unit.id, start: range.startOffset, end: range.endOffset };
   return { target: { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end },
     inspection: { identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" } };
 }

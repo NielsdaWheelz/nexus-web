@@ -7,8 +7,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import ReaderExcerpt from "@/components/resources/ReaderExcerpt";
 import type {ExcerptView} from "@nexus/authored/excerpt";
 import {normalizeQuote} from "@nexus/authored/identity";
-import {bodyPassageRange} from "@/lib/notes/inspection";
-import {matchScopeQuote, normalizeScopeText} from "@nexus/authored/scope";
+import {matchScopeQuote, normalizeScopeText, sourcePassageRange} from "@nexus/authored/scope";
 import {Fact} from "@/components/feedback/Fact";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {Ruling} from "@/components/feedback/Ruling";
@@ -51,7 +50,7 @@ export default function HighlightPaneBody() {
       const normalized = normalizeScopeText(text);
       const match = matchScopeQuote([{fragment_id: id, start_offset: 0, normalized_text: normalized.normalized_text, normalized_start_offset: 0, edits: normalized.edits, start_cut: false, end_cut: false}], target.passage.normalized_exact, target.passage.prefix, target.passage.suffix);
       if (!match) return "Unavailable";
-      range = bodyPassageRange(text, match.start_offset, match.end_offset, target.passage.normalized_exact);
+      range = sourcePassageRange(text, match.start_offset, match.end_offset, target.passage.normalized_exact);
       if (!range) return "Unavailable";
     } else if (target.kind === "source") {
       const location = target.source.location;
@@ -77,7 +76,7 @@ export default function HighlightPaneBody() {
         else {
           const selector = locator.text_quote_selector, normalized = normalizeScopeText(text);
           const match = matchScopeQuote([{fragment_id: id, start_offset: 0, normalized_text: normalized.normalized_text, normalized_start_offset: 0, edits: normalized.edits, start_cut: false, end_cut: false}], normalizeQuote(selector.exact), normalizeQuote(selector.prefix ?? ""), normalizeQuote(selector.suffix ?? ""));
-          range = match ? bodyPassageRange(text, match.start_offset, match.end_offset, normalizeQuote(selector.exact)) : null;
+          range = match ? sourcePassageRange(text, match.start_offset, match.end_offset, normalizeQuote(selector.exact)) : null;
           if (!range) {setUnresolved(selector.exact); return "Unavailable";}
 
         }
