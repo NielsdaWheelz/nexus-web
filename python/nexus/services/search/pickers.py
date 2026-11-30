@@ -43,7 +43,6 @@ from nexus.services.resource_items.capabilities import capability
 from nexus.services.resource_items.evidence import capture_materializable_item
 from nexus.services.resource_items.items import (
     passage_link_revision,
-    resource_items_out,
     resource_items_with_passages,
     visible_refs,
 )
@@ -232,9 +231,9 @@ def _targets(
             ):
                 continue
             if owner_ref not in owner_missing:
-                owner_missing[owner_ref] = resource_items_out(
+                owner_missing[owner_ref] = not visible_refs(
                     db, viewer_id=viewer_id, refs=[owner_ref]
-                )[0].missing
+                )
             if owner_missing[owner_ref]:
                 continue
             identity = _passage_identity(db, viewer_id, owner_ref, quote)
