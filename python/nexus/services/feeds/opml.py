@@ -12,9 +12,10 @@ from uuid import UUID
 
 import lxml.etree as etree
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from nexus.db.retries import retry_serializable
+from nexus.db.retries import integrity_constraint_name, retry_serializable
 from nexus.db.session import get_session_factory, transaction
 from nexus.errors import ApiError, ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.jobs.queue import (
@@ -204,7 +205,12 @@ def create(db: Session, viewer_id: UUID, body: wire.OpmlImportCreateRequest) -> 
         _enqueue_next(db, batch_id=body.id)
         return get_import(db, viewer_id, body.id)
 
-    return retry_serializable(db, "create_feed_opml", attempt)
+    try:
+        return retry_serializable(db, "create_feed_opml", attempt)
+    except IntegrityError as exc:
+        if integrity_constraint_name(exc) != "feed_opml_import_items_id_key":
+            raise
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "OPML import id is taken") from exc
 
 
 def get_import(db: Session, viewer_id: UUID, batch_id: UUID) -> wire.OpmlImportOut:
