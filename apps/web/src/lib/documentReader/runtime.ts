@@ -114,6 +114,8 @@ export interface Reader {
   /** Resolve a saved quote through the mounted pdf owner, without changing find. */
   locatePdfPassage(passage: PassageState, signal: AbortSignal): Promise<number | null>;
   inspect(input: {
+    /** The portable destination delivered with the first mount of this reader. */
+    readonly opening?: boolean;
     readonly target: ReaderTarget | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
     readonly signal?: AbortSignal;
   }): Promise<NavOutcome>;
@@ -565,8 +567,12 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     },
     inspect(input) {
       if (input.signal?.aborted) return Promise.resolve({ kind: "Cancelled" });
+      const progress = state.progress;
+      const firstEntry = input.opening && inputCount === 0 && state.viewRestoration?.snapshot === null &&
+        progress?.kind === "Ready" && progress.observation === null && progress.handoff === null &&
+        progress.view.kind === "Canonical" && progress.view.snapshot.state === "Empty" && progress.view.snapshot.revision === 0;
       navigate(input.signal ?? null);
-      return navigator.inspect(input);
+      return navigator.inspect(input, firstEntry ? "entry" : "inspect");
     },
     returnToSpot() {
       navigate();

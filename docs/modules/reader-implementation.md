@@ -374,7 +374,9 @@ first origin is kept across later jumps), position, roll back on failure. the
 status strip says *place held · section, page n or nn%*, with a direct *return*
 and *read from here* in an anchored disclosure. continuing inspection needs no
 command. a fresh deep link without an origin says *inspecting this passage* and
-offers *reading options* with explicit adoption; it never claims a saved departure.
+offers *reading options* with explicit adoption. a hosted portable destination opens this way
+when the original activation finds a never-read cursor (empty revision zero), no retained
+reader view, and no intervening reading or navigation input.
 choosing a transcript
 segment's time stamp is reading from there (`readFrom`): the cursor moves and the
 player seeks and resumes. a click on the text itself only selects (words, marks).
