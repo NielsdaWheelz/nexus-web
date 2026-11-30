@@ -567,21 +567,31 @@ def _candidates(
                 UNION SELECT target_scheme, target_id FROM edges
             ''')
         }),
+            anchor_endpoints AS MATERIALIZED (
+                SELECT o.scheme, o.id, a.scheme AS anchor_scheme, a.id AS anchor_id, a.rank
+                FROM owners o
+                JOIN anchors a ON o.owner_scheme = a.scheme AND o.owner_id = a.id
+            ),
+            anchor_edges AS MATERIALIZED (
+                SELECT e.id, e.origin, e.created_at, e.kind, a.rank,
+                       a.anchor_scheme, a.anchor_id, p.far_scheme, p.far_id
+                FROM edges e
+                CROSS JOIN LATERAL (VALUES
+                    (e.source_scheme, e.source_id, e.target_scheme, e.target_id),
+                    (e.target_scheme, e.target_id, e.source_scheme, e.source_id)
+                ) AS p(near_scheme, near_id, far_scheme, far_id)
+                JOIN anchor_endpoints a ON a.scheme = p.near_scheme AND a.id = p.near_id
+            ),
             edge_connections AS (
-                SELECT p.target_scheme, p.target_id, a.rank AS anchor_rank, NULL::uuid AS author_id,
+                SELECT far.owner_scheme AS target_scheme, far.owner_id AS target_id,
+                       e.rank AS anchor_rank, NULL::uuid AS author_id,
                        ROW_NUMBER() OVER (ORDER BY array_position(:origins, e.origin),
                            e.created_at DESC,
                            array_position(ARRAY['context', 'supports', 'contradicts'], e.kind),
-                           e.id, a.rank) AS strength
-                FROM edges e
-                JOIN owners s ON s.scheme = e.source_scheme AND s.id = e.source_id
-                JOIN owners t ON t.scheme = e.target_scheme AND t.id = e.target_id
-                CROSS JOIN LATERAL (VALUES
-                    (s.owner_scheme, s.owner_id, t.owner_scheme, t.owner_id),
-                    (t.owner_scheme, t.owner_id, s.owner_scheme, s.owner_id)
-                ) AS p(anchor_scheme, anchor_id, target_scheme, target_id)
-                JOIN anchors a ON a.scheme = p.anchor_scheme AND a.id = p.anchor_id
-                WHERE (p.target_scheme, p.target_id) <> (p.anchor_scheme, p.anchor_id)
+                           e.id, e.rank) AS strength
+                FROM anchor_edges e
+                JOIN owners far ON far.scheme = e.far_scheme AND far.id = e.far_id
+                WHERE (far.owner_scheme, far.owner_id) <> (e.anchor_scheme, e.anchor_id)
             ),
             source_connections AS (
                 SELECT p.target_scheme,p.target_id,a.rank AS anchor_rank,NULL::uuid AS author_id,
