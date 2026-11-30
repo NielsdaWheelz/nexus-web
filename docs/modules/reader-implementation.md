@@ -818,6 +818,11 @@ retire the request at its owner; map refresh and inspector remount cannot replay
 completed request. row revelation scrolls only the sidebar; arrival focus keeps
 the existing permission fence.
 
+each server map marker takes its preview from the exact view disclosed for that
+occurrence. citation occurrences retain their edge ids even when they cite the
+same resource. passage hydration supplies the selected text or table summary.
+the marker builder consumes these hydrated items before wire serialization.
+
 filter identity uses the document-map count keys: `highlights`, `citations`,
 `links`, `machine_links`, in that order. `evidence/model.ts` owns the typed labels
 `highlights`, `citations`, `links`, `librarian links`. the first three draw
