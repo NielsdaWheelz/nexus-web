@@ -228,11 +228,6 @@ def scope_from_uri(scope: str) -> SearchScope:
         ) from None
 
 
-def hash_query(q: str) -> str:
-    """Privacy-safe query fingerprint used by citation records."""
-    return hashlib.sha256(q.strip().lower().encode("utf-8")).hexdigest()[:16]
-
-
 def encode_cursor(payload: dict[str, Any]) -> str:
     """An opaque page position: unpadded base64url of compact, key-sorted JSON."""
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
