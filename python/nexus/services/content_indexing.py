@@ -834,6 +834,82 @@ class _Work:
     lexical_ready: bool
 
 
+def publish_prepared_index[Witness](
+    *,
+    job_id: UUID,
+    owner: IndexOwner,
+    phase: Literal["media", "note", "x_capture"],
+    result: dict[str, object],
+    blocks_for_publication: Callable[[], Sequence[IndexableBlock]] | None,
+    publish_text: Callable[
+        [Session, Sequence[IndexableBlock], Iterable[Chunk]], ContentIndexResult | None
+    ],
+    fence_lexical: Callable[[Session], Witness | None],
+    publish_vectors: Callable[[Session, Witness, Iterable[tuple[UUID, bytes]]], ContentIndexResult],
+) -> queue.JobResult:
+    """Advance a prepared index. The producer owns its fences and transactional effects.
+
+    A missing block builder means the lexical publication already exists. Snapshot
+    its exact chunk ids under the producer's fence, then embed outside the transaction.
+    The same fence protects vector publication. Each transaction attempt gets a fresh
+    spool iterator.
+    """
+    superseded = result | {"status": "superseded"}
+    with parser_attempt_directory(job_id) as directory:
+        chunks = directory / "chunks.jsonl"
+        embeddings = directory / "embeddings.jsonl"
+        try:
+            if blocks_for_publication is not None:
+                blocks = blocks_for_publication()
+                spool_chunks(blocks, chunks)
+                published = index_phase(
+                    f"publish_{phase}_text",
+                    lambda db: publish_text(db, blocks, read_spool(chunks)),
+                )
+                if published is None:
+                    return superseded
+                if published.status != "indexing":
+                    return result | {
+                        "status": published.status,
+                        "chunk_count": published.chunk_count,
+                    }
+
+            # The text transaction consumed its spool. The snapshot replaces it.
+            def snapshot(db: Session) -> bool:
+                if fence_lexical(db) is None:
+                    return False
+                snapshot_published_chunks(db, owner, chunks)
+                return True
+
+            if not index_phase(f"snapshot_{phase}_chunks", snapshot):
+                return superseded
+            spool_embeddings(chunks, embeddings)
+        except CredentialMissing as error:
+            raise queue.JobFailure(
+                ApiErrorCode.E_EMBEDDING_NOT_CONFIGURED.value,
+                "No embedding provider credential is configured.",
+                "hold",
+                result_payload=result | {"status": "embedding_not_configured"},
+            ) from error
+        except EnvelopeExceeded:
+            return queue.TerminalJobFailure(
+                result_payload=result | {"status": "too_large"},
+                error_code=ApiErrorCode.E_SOURCE_TOO_LARGE.value,
+                error_message="Document content exceeds the bounded indexing envelope.",
+            )
+
+        def finish(db: Session) -> ContentIndexResult | None:
+            witness = fence_lexical(db)
+            if witness is None:
+                return None
+            return publish_vectors(db, witness, read_embeddings(embeddings))
+
+        published = index_phase(f"publish_{phase}_embeddings", finish)
+    if published is None:
+        return superseded
+    return result | {"status": published.status, "chunk_count": published.chunk_count}
+
+
 def run_media_reindex_job(
     *, payload: Mapping[str, Any], context: queue.JobExecutionContext
 ) -> queue.JobResult:
@@ -910,105 +986,69 @@ def run_media_reindex_job(
         return result
     if isinstance(work, ContentIndexResult):
         return result | {"status": work.status, "chunk_count": work.chunk_count}
-    with parser_attempt_directory(context.job_id) as directory:
-        text_spool = directory / "text.jsonl"
-        chunks_spool = directory / "published-chunks.jsonl"
-        embedding_spool = directory / "embeddings.jsonl"
-        try:
-            if not work.lexical_ready:
-                spool_chunks(work.blocks, text_spool)
 
-                def publish_text(db: Session) -> ContentIndexResult | None:
-                    state = fence(db)
-                    if state is None:
-                        return None
-                    check_sections(db)
-                    if state.lexical_revision == revision and state.section_bounds_key == frozen:
-                        count = db.scalar(
-                            text(
-                                "SELECT count(*) FROM content_chunks"
-                                " WHERE owner_kind='media' AND owner_id=:id"
-                            ),
-                            {"id": media_id},
-                        )
-                        return ContentIndexResult(owner, "indexing", count)
-                    published = publish_text_index(
-                        db,
-                        owner=owner,
-                        source_kind=work.source_kind,
-                        blocks=work.blocks,
-                        chunks=read_spool(text_spool),
-                        reason=reason,
-                    )
-                    db.execute(
-                        text(
-                            "UPDATE content_index_states SET section_bounds_key = :key"
-                            " WHERE owner_kind = 'media' AND owner_id = :id RETURNING id"
-                        ),
-                        {"key": frozen, "id": media_id},
-                    ).one()
-                    queue.record_job_checkpoint(db, context=context)
-                    if published.status != "indexing":
-                        record(db, IndexSucceeded)
-                    record_input_change(db, owners=(f"media:{media_id}",))
-                    return published
-
-                published = index_phase("publish_media_text", publish_text)
-                if published is None:
-                    return result
-                if published.status != "indexing":
-                    return result | {
-                        "status": published.status,
-                        "chunk_count": published.chunk_count,
-                    }
-
-            def snapshot(db: Session) -> bool:
-                state = fence(db)
-                if state is None:
-                    return False
-                check_sections(db)
-                if state.lexical_revision != revision or state.section_bounds_key != frozen:
-                    return False
-                snapshot_published_chunks(db, owner, chunks_spool)
-                return True
-
-            if not index_phase("snapshot_media_chunks", snapshot):
-                return result
-            spool_embeddings(chunks_spool, embedding_spool)
-        except CredentialMissing as error:
-            raise queue.JobFailure(
-                ApiErrorCode.E_EMBEDDING_NOT_CONFIGURED.value,
-                "No embedding provider credential is configured.",
-                "hold",
-                result_payload=result | {"status": "embedding_not_configured"},
-            ) from error
-        except EnvelopeExceeded:
-            return queue.TerminalJobFailure(
-                result_payload=result | {"status": "too_large"},
-                error_code=ApiErrorCode.E_SOURCE_TOO_LARGE.value,
-                error_message="Document content exceeds the bounded indexing envelope.",
+    def publish_text(
+        db: Session, blocks: Sequence[IndexableBlock], chunks: Iterable[Chunk]
+    ) -> ContentIndexResult | None:
+        state = fence(db)
+        if state is None:
+            return None
+        check_sections(db)
+        if state.lexical_revision == revision and state.section_bounds_key == frozen:
+            count = db.scalar(
+                text(
+                    "SELECT count(*) FROM content_chunks WHERE owner_kind='media' AND owner_id=:id"
+                ),
+                {"id": media_id},
             )
-
-        def publish(db: Session) -> ContentIndexResult | None:
-            state = fence(db)
-            if state is None:
-                return None
-            check_sections(db)
-            if state.lexical_revision != revision or state.section_bounds_key != frozen:
-                return None
-            published = publish_embeddings(
-                db,
-                owner=owner,
-                embeddings=read_embeddings(embedding_spool),
-                reason=reason,
-            )
+            return ContentIndexResult(owner, "indexing", count)
+        published = publish_text_index(
+            db,
+            owner=owner,
+            source_kind=work.source_kind,
+            blocks=blocks,
+            chunks=chunks,
+            reason=reason,
+        )
+        db.execute(
+            text(
+                "UPDATE content_index_states SET section_bounds_key = :key"
+                " WHERE owner_kind = 'media' AND owner_id = :id RETURNING id"
+            ),
+            {"key": frozen, "id": media_id},
+        ).one()
+        queue.record_job_checkpoint(db, context=context)
+        if published.status != "indexing":
             record(db, IndexSucceeded)
-            return published
+        record_input_change(db, owners=(f"media:{media_id}",))
+        return published
 
-        published = index_phase("publish_media_embeddings", publish)
-    if published is None:
-        return result
-    return result | {"status": published.status, "chunk_count": published.chunk_count}
+    def fence_lexical(db: Session) -> Row[Any] | None:
+        state = fence(db)
+        if state is None:
+            return None
+        check_sections(db)
+        if state.lexical_revision != revision or state.section_bounds_key != frozen:
+            return None
+        return state
+
+    def publish_vectors(
+        db: Session, _state: Row[Any], embeddings: Iterable[tuple[UUID, bytes]]
+    ) -> ContentIndexResult:
+        published = publish_embeddings(db, owner=owner, embeddings=embeddings, reason=reason)
+        record(db, IndexSucceeded)
+        return published
+
+    return publish_prepared_index(
+        job_id=context.job_id,
+        owner=owner,
+        phase="media",
+        result=result,
+        blocks_for_publication=None if work.lexical_ready else lambda: work.blocks,
+        publish_text=publish_text,
+        fence_lexical=fence_lexical,
+        publish_vectors=publish_vectors,
+    )
 
 
 def index_phase[T](label: str, operation: Callable[[Session], T]) -> T:
