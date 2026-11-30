@@ -23,7 +23,6 @@ from sqlalchemy.orm import Session
 from nexus.schemas.reader import ReaderTextOffsets
 from nexus.schemas.resource_items import ResourceItemOut
 from nexus.schemas.search import SearchMatchOut, SearchMatchRangeOut
-from nexus.services.content_indexing import reading_chunks_sql
 from nexus.services.media_text_scope import apparatus_scope_rows_sql
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 from nexus.services.resource_items.items import excerpt_window, resource_items_out
@@ -37,6 +36,7 @@ from nexus.services.search.sources import (
     discovery_eligible,
     discovery_semantic_children,
     discovery_semantic_hits,
+    search_reading_chunks_sql,
 )
 
 
@@ -222,7 +222,7 @@ def statement(
         readings = "SELECT media_id FROM named_parts"
         if "content_chunk" in families:
             children.append(
-                f"SELECT 'content_chunk'::text AS family,chunk_id AS id,reading_media_id FROM ({reading_chunks_sql(readings)}) admitted"
+                f"SELECT 'content_chunk'::text AS family,chunk_id AS id,reading_media_id FROM ({search_reading_chunks_sql(readings)}) admitted"
             )
         if "reader_apparatus_item" in families:
             children.append(

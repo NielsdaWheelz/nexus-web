@@ -3,7 +3,7 @@
 import { bindingQueries, changedResourceRefs, excerptQuery, invalidatesQuery, searchQuery, sourceAliasQuery, pageTitle, foldedFields, type CompiledQuery } from "@nexus/authored/queries";
 import { decodeBytes } from "@nexus/authored/documents";
 import { validateBindings } from "@nexus/authored/identity";
-import { isLocalFeedEcho, mergeChanges } from "@nexus/authored/merge";
+import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
 import { FORMAT_REVISION, type AuthoredStore, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
 import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationInterval, ScopeRawChunk, ScopeNormalizationObservation, NormalizedScopeChunk } from "@nexus/authored/scope";
 import { decodeOutlineWindow, selectionFor } from "./persistence";
@@ -237,8 +237,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         const changes = entries.filter(entry => BigInt(entry.server_seq) > BigInt(current.server_cursor));
         const incoming = changes.filter(entry => !isLocalFeedEcho(entry, current)).map(entry => entry.change);
         const states = await changeStates(incoming);
-        await validateBindings(accountId, states, incoming);
-        const merged = mergeChanges(states, incoming);
+        const merged = await mergeAcceptedFeed(accountId, states, incoming);
         const result = await call<ReplicaState | { kind: "stale" }>("apply_remote", {
           expected_store_revision: current.store_revision, expected_server_cursor: current.server_cursor, changes, next_cursor: nextCursor, states: merged,
         }, undefined, merged.projections);

@@ -7,7 +7,7 @@ import { validateChange, validatePageWorkTime } from "./validate.ts";
 import { encodedAuthoredBytes, MAX_COMMAND_BYTES, CommandTooLargeError } from "./types.ts";
 import { bodyHasContent } from "./body.ts";
 import { mergeNote, mergeTitle } from "./documents.ts";
-import { isResourceRef, sortedEndpoints, validateLocalDate } from "./identity.ts";
+import { isResourceRef, sortedEndpoints, validateBindings, validateLocalDate } from "./identity.ts";
 import { mergeWork, projectWork } from "./work.ts";
 
 /** The feed republishes this replica's submitted causal change. Its durable
@@ -110,13 +110,13 @@ function resourceMerge(old:ResourceState|null,patch:ResourcePatch):ResourceState
     }
   }
 }
-function mergeStates(states: Corpus, changes: readonly Change[], complete?: Change): Corpus {
+function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh" | "accepted_feed", complete?: Change): Corpus {
   const resources=new Map(states.resources.map(r=>[r.ref,r]));
   const links=new Map(states.links.map(l=>[l.link_id,l]));
   const passages=new Map(states.passages.map(p=>[p.anchor_id,p]));
   const stubs=new Map(states.source_stubs.map(s=>[s.source_ref,s]));
   for(const change of changes) {
-    validateChange(change);
+    validateChange(change, origin);
     if(encodedAuthoredBytes(complete ?? change)>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
     for(const patch of change.resources) resources.set(patch.ref,resourceMerge(resources.get(patch.ref)??null,patch));
     for(const patch of change.links) {
@@ -158,7 +158,16 @@ function mergeStates(states: Corpus, changes: readonly Change[], complete?: Chan
 }
 
 export function mergeChanges(states: Corpus, changes: readonly Change[]): MergeResult {
-  const merged = mergeStates(states, changes);
+  return project(mergeStates(states, changes, "fresh"));
+}
+
+/** The account feed already admitted each passage under its writer's normalization. */
+export async function mergeAcceptedFeed(accountId: string, states: Corpus, changes: readonly Change[]): Promise<MergeResult> {
+  await validateBindings(accountId, states, changes);
+  return project(mergeStates(states, changes, "accepted_feed"));
+}
+
+function project(merged: Corpus): MergeResult {
   return {...merged, projections: [...merged.resources.map(projectResource), ...merged.passages.map(projectPassage)]};
 }
 
@@ -171,7 +180,7 @@ export function readChangePrefix(base: Corpus, change: Change): () => Corpus {
   return () => {
     const suffix: Change = {...change, resources: change.resources.slice(resources), links: change.links.slice(links),
       passages: change.passages.slice(passages), source_stubs: change.source_stubs.slice(stubs)};
-    current = mergeStates(current, [suffix], change);
+    current = mergeStates(current, [suffix], "fresh", change);
     for (const row of current.resources) if (!checked.has(row)) {
       projectResource(row);
       checked.add(row);
