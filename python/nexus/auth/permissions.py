@@ -221,15 +221,6 @@ def visible_podcast_ids_cte_sql(*, visible_media_sql: str | None = None) -> str:
     """
 
 
-def active_podcast_subscription_exists_sql(podcast_id_expr: str = "p.id") -> str:
-    return f"""EXISTS (
-        SELECT 1 FROM library_feed_subscriptions ps
-        JOIN libraries l ON l.id=ps.library_id AND l.system_key IS NULL
-        JOIN memberships m ON m.library_id=l.id AND m.user_id=:viewer_id
-        WHERE ps.feed_id={podcast_id_expr}
-    )"""
-
-
 def visible_content_credit_rows_sql(
     *, visible_media: str | None = None, visible_podcasts: str | None = None
 ) -> str:
