@@ -482,7 +482,7 @@ def _partitioned(
     return out
 
 
-def reading_chunks_sql(reading_ids_sql: str) -> str:
+def reading_chunks_sql(reading_ids_sql: str, *, readable_captures: str | None = None) -> str:
     """``(reading_media_id, chunk_id)``: current lexical chunks each reading identity
     admits; the one chunk admission for search, reads and similarity.
 
@@ -490,6 +490,7 @@ def reading_chunks_sql(reading_ids_sql: str) -> str:
     admits its own current text index whole. A piece admits the chunks of its source's
     partitioned index lying wholly inside its frozen range, so text beyond its bounds
     never enters; exact partition currency is the reconcile protocol's invariant above.
+    A supplied capture set is the full readable capture relation for this viewer and snapshot.
     Embedding identity (provider/model) stays with vector consumers.
     """
     return f"""
@@ -516,11 +517,13 @@ def reading_chunks_sql(reading_ids_sql: str) -> str:
                 <= bounded.end_offset
         WHERE bounded.reading_media_id <> bounded.source_media_id
         UNION
-        {fragment_reading_chunks_sql(reading_ids_sql)}
+        {fragment_reading_chunks_sql(reading_ids_sql, readable_captures=readable_captures)}
     """
 
 
-def fragment_reading_chunks_sql(reading_ids_sql: str) -> str:
+def fragment_reading_chunks_sql(
+    reading_ids_sql: str, *, readable_captures: str | None = None
+) -> str:
     """Current capture-owned chunk pairs, without traversing media or piece indexes."""
     from nexus.services.x_source import readable_x_capture_ids_sql
 
@@ -532,7 +535,7 @@ def fragment_reading_chunks_sql(reading_ids_sql: str) -> str:
         JOIN content_index_states admitted_state ON admitted_state.owner_kind='fragment'
           AND admitted_state.owner_id=x.fragment_id
           AND admitted_state.lexical_revision=admitted_state.revision
-        WHERE x.capture_id IN ({readable_x_capture_ids_sql()})
+        WHERE x.capture_id IN ({readable_captures if readable_captures is not None else readable_x_capture_ids_sql()})
     """
 
 

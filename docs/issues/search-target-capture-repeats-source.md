@@ -101,6 +101,13 @@ existing workspace membership reduced the final rank statement from 101 to 84 ms
 and the sum of rank database calls from 162 to 131 ms (medians of nine trials).
 these times exclude the provider, passage proof and browser.
 
+at `2f373892f`, a mac rehearsal ran the backend on node 22.23.2. the signed-in
+browser enabled a title in 307 and 384 ms and a passage in 561, 678 and 548 ms. each
+passage needed four helper processes. a later same-snapshot comparison reused
+the existing readable x-capture set during ranking. the final statement shrank
+by 21,590 bytes and its median paired wall time fell by 7.8 ms over 18 pairs.
+the browser samples preceded this sql change and used a local embedding provider.
+
 resolve when title-first and passage-first queries reach an actionable target within
 400 ms on a representative signed-in fixture. preserve the original ordered rank,
 visibility, scope, existing-link identity and complete rich capture. single-user
