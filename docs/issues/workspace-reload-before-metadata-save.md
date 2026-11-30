@@ -6,7 +6,7 @@ lab `20261113-061648-5bf68ae90a13` on `89b3b14ab` observed two Imports panes
 the pre-reload saved binding was not captured. separate material views are legal.
 
 the inferred hazard is stale layout on reload before metadata acknowledgement:
-`useWorkspaceSession.tsx:43-65` debounces local saves by 200ms and starts an async
+workspace metadata waits for 200ms between edits and starts an async
 pagehide flush; `model.ts:97-124` retains saved panes and appends an unmatched
 incoming material view. these owners predate lit rule; causation is unproved.
 
@@ -20,3 +20,9 @@ this narrows the timing evidence; it does not establish the save boundary's caus
 resolve with a controlled save hold: compare immediate reload against reload
 after actual local-binding acknowledgement, checking pane identities, selection
 and collapsed details. do not replace the boundary observation with a sleep.
+
+a later hosted check isolated two other causes of stale local metadata. a held
+server mirror blocked a subsequent local pane edit, and reader-column measurements
+restarted the edit debounce. local and mirror writes now advance independently.
+the matched control reopens the same pane id and size after its local commit.
+the original duplicate-pane sequence still needs its immediate-reload comparison.
