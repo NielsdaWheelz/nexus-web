@@ -397,26 +397,6 @@ class MediaPartCandidate(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
 
 
-class ContentIndexState(Base):
-    """one canonical index and its independently completed structural preparation."""
-
-    __tablename__ = "content_index_states"
-    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
-    status: Mapped[str]
-    status_reason: Mapped[str | None]
-    active_embedding_provider: Mapped[str | None]
-    active_embedding_model: Mapped[str | None]
-    updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    owner_kind: Mapped[Literal["media", "note_block", "fragment", "highlight"]] = mapped_column(
-        Text
-    )
-    owner_id: Mapped[UUID]
-    revision: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    section_witness_key: Mapped[str | None]
-    section_bounds_key: Mapped[str | None]
-
-
 class MediaSourceAttempt(Base):
     """One link of a media's source chain (``services/source_attempts.py``)."""
 
