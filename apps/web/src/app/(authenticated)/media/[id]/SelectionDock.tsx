@@ -467,8 +467,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     {isMobile ? (draft && opening) || verbs.bounds ? <div ref={mobileSurface} className={styles.mobileComposer} role="group" aria-label="passage composer"
       data-selection-composer={opening?.id} onPointerDownCapture={pointerDown} onClickCapture={click} onFocusCapture={focus}>
       {draft && opening ? renderComposer(true, false) : <div className={styles.selectionComposer} data-mobile="true"><div className={styles.selectionDetails}>{refinementControls}</div></div>}
-    </div> : null : draft && opening ? <FloatingActionSurface open anchor={anchor} subscribeAnchor={reader.subscribe}
-      strategy="text-selection" role="group" label="passage annotation" className={styles.composerSurface}
+    </div> : null : draft && opening ? <FloatingActionSurface anchor={anchor} subscribeAnchor={reader.subscribe}
+      strategy="text-selection" label="passage annotation" className={styles.composerSurface}
       containsPoint={(event) => {
         if (!draft.highlightId || !event.isPrimary || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
         const marks = reader.textMarksAt(event.clientX, event.clientY, event.target);
@@ -476,7 +476,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       }} onDismiss={composer.dismiss}>
       {(placed, anchorState) => renderComposer(placed, anchorState === "unavailable")}
     </FloatingActionSurface> : null}
-    {menu ? <FloatingActionSurface open anchor={chooserAnchor} subscribeAnchor={reader.subscribe} role="group" label="choose highlight" onDismiss={verbs.closeMenu}>
+    {menu ? <FloatingActionSurface anchor={chooserAnchor} subscribeAnchor={reader.subscribe} label="choose highlight" onDismiss={verbs.closeMenu}>
       <div className={styles.chooser}>
         <span>choose highlight</span>
         {menu.marks.map((mark) => {

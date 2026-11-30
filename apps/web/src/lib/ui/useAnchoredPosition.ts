@@ -30,8 +30,8 @@ export interface AnchorOptions {
   readonly align?: "start" | "center" | "end";
   readonly gap?: number;
   readonly flip?: boolean;
-  /** A text selection's line boxes: place against its first or last visible line. */
-  readonly lines?: readonly DOMRect[];
+  /** Place against the first or last visible line of a measured passage. */
+  readonly textSelection?: boolean;
   /** Keep clear of the mobile Nexus band and keyboard, not only the safe area. */
   readonly subscribeContentClearance?: (listener: () => void) => () => void;
   /** Clamp details beside their trigger, without covering its direct action. */
@@ -249,8 +249,7 @@ export function useAnchoredPosition<T extends HTMLElement>(
     caretX: number | null;
     anchorState: AnchorState;
   }>({ style: HIDDEN, side: "below", caretX: null, anchorState: "unavailable" });
-  // Lines and alignment are read at measure time: a new array per render is
-  // no reason to resubscribe.
+  // Each measurement reads the current placement options.
   const current = useRef(options);
   current.current = options;
 
@@ -289,7 +288,7 @@ export function useAnchoredPosition<T extends HTMLElement>(
     floating.style.setProperty("--anchored-max-height", `${maxHeight}px`);
     let box = floating.getBoundingClientRect();
     let placement = opts.placement;
-    if (rect !== null && opts.keepAnchorVisible && !opts.lines && placement !== "right") {
+    if (rect !== null && opts.keepAnchorVisible && !opts.textSelection && placement !== "right") {
       const gap = opts.gap ?? 4;
       const above = Math.max(0, Math.min(rect.top - gap, bounds.bottom) - bounds.top);
       const below = Math.max(0, bounds.bottom - Math.max(rect.bottom + gap, bounds.top));
@@ -301,7 +300,7 @@ export function useAnchoredPosition<T extends HTMLElement>(
       floating.style.setProperty("--anchored-max-height", `${maxHeight}px`);
       box = floating.getBoundingClientRect();
     }
-    const lines = measurement?.lines ?? opts.lines;
+    const lines = measurement?.lines;
     const visible = lines?.length
       ? lines.some((line) => clip(line, bounds))
       : rect && clip(rect, bounds);
@@ -310,7 +309,7 @@ export function useAnchoredPosition<T extends HTMLElement>(
       top: bounds.bottom - box.height,
       left: bounds.left + (maxWidth - box.width) / 2,
       side: "edge",
-    } : opts.lines
+    } : opts.textSelection
       ? againstSelection(rect, lines ?? [], box, bounds, getBrowserViewportKind() === "mobile")
       : beside(rect, box, bounds, opts.keepAnchorVisible ? { ...opts, placement, flip: false } : opts);
     const left = clamp(
