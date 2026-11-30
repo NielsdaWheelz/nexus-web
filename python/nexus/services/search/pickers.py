@@ -50,7 +50,7 @@ from nexus.services.search.project import SCHEMES
 from nexus.services.search.query import MIN_QUERY_LENGTH, decode_offset, encode_cursor, is_offset
 from nexus.services.search.semantic import Embedding, embed_text
 from nexus.services.search.service import read_snapshot
-from nexus.services.search.sources import SOURCES, Hit, Retrieval, merge, rank
+from nexus.services.search.sources import SOURCES, Retrieval, merge, rank
 from nexus.services.text_quote import QuoteStatus
 
 TARGET_PAGE = 10
@@ -63,12 +63,6 @@ _PASSAGES = (
 )
 # Every family but the passages and the search-only and browse-only ones names a resource.
 _DIRECT = [f for f in SOURCES if f not in {*_PASSAGES, "gutenberg"}]
-
-
-def _refs(hits: list[Hit]) -> list[ResourceRef]:
-    """The hits' distinct resource refs, in order."""
-    refs = (ResourceRef(cast("ResourceScheme", SCHEMES.get(h.type, h.type)), h.id) for h in hits)
-    return list({ref.uri: ref for ref in refs}.values())
 
 
 def _link(
@@ -137,7 +131,6 @@ def _targets(
         excluded |= {source.uri, identity}
     if embedding_failure is not None:
         raise embedding_failure
-    reading_owners: dict[str, UUID | None] = {}
     if request.reading_media_id is not None:
         if exact is None or capability(exact.scheme).link_mode != "materialize_passage":
             raise InvalidRequestError(
@@ -146,26 +139,35 @@ def _targets(
         if not can_read_media(db, viewer_id, request.reading_media_id):
             return ResourceTargetSearchResponse(targets=[], next_cursor=None)
     if exact is not None:
-        reading_owners[exact.uri] = request.reading_media_id
-        candidates = [exact]
+        reading_owners = {exact: request.reading_media_id}
         needed = 1
     elif len(q) < MIN_QUERY_LENGTH:
         return ResourceTargetSearchResponse(targets=[], next_cursor=None)
     else:
         needed = offset + TARGET_PAGE + 1
         r = Retrieval(viewer_id, q, 2 * needed + len(excluded), embedding=embedding)
-        hits = merge(rank(db, r, families=(*_DIRECT, *_PASSAGES)))
-        candidates = _refs(hits[: r.k])
-        reading_owners = {_refs([hit])[0].uri: hit.reading_media_id for hit in hits[: r.k]}
-    candidates = [ref for ref in candidates if ref.uri not in excluded]
+        hits = merge(rank(db, r, families=(*_DIRECT, *_PASSAGES)))[: r.k]
+        reading_owners = {
+            ResourceRef(
+                cast("ResourceScheme", SCHEMES.get(hit.type, hit.type)), hit.id
+            ): hit.reading_media_id
+            for hit in hits
+        }
+    candidates = [ref for ref in reading_owners if ref.uri not in excluded]
     items = resource_items_out(
         db,
         viewer_id=viewer_id,
         refs=candidates,
         reading_media_ids={
-            uri: owner for uri, owner in reading_owners.items() if owner is not None
+            ref.uri: owner for ref, owner in reading_owners.items() if owner is not None
         },
     )
+    # Direct media already passed the standalone summary gate in this snapshot.
+    owner_missing = {
+        ref: item.missing
+        for ref, item in zip(candidates, items, strict=True)
+        if ref.scheme == "media" and reading_owners[ref] is None
+    }
     admitted: dict[str, ResourceTargetOut] = {}
     for ref, item in zip(candidates, items, strict=True):
         if item.missing:
@@ -178,7 +180,7 @@ def _targets(
         if capability(ref.scheme).link_mode == "materialize_passage":
             try:
                 captured = capture_materializable_item(
-                    db, viewer_id=viewer_id, item=item, reading_media_id=reading_owners.get(ref.uri)
+                    db, viewer_id=viewer_id, item=item, reading_media_id=reading_owners[ref]
                 )
             except NotFoundError:
                 continue
@@ -196,8 +198,13 @@ def _targets(
                 )
             ):
                 continue
-            owner = resource_items_out(db, viewer_id=viewer_id, refs=[owner_ref])[0]
-            identity = None if owner.missing else _passage_identity(db, viewer_id, owner_ref, quote)
+            if owner_ref not in owner_missing:
+                owner_missing[owner_ref] = resource_items_out(
+                    db, viewer_id=viewer_id, refs=[owner_ref]
+                )[0].missing
+            if owner_missing[owner_ref]:
+                continue
+            identity = _passage_identity(db, viewer_id, owner_ref, quote)
             if identity is None:
                 continue
             key, anchor = identity
