@@ -52,8 +52,9 @@ link commands and their outputs are in [resource graph](resource-graph.md).
 
 ## reader inventory
 
-`reader_connections.py` reads bidirectional adjacency, including source-owned
-citations through proved primary x presentation membership. reader inventory,
+`services/resource_graph/connections.py` reads live bidirectional facts for one
+exact endpoint in its authored order, including source-owned citations through
+proved primary x presentation membership. reader inventory,
 counts and child probes share that membership in the document map's snapshot;
 the map has no independent links-version field. `reader_evidence.py` merges far
 refs with native highlights and source references, retaining distinct citations
