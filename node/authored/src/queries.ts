@@ -814,14 +814,14 @@ type SearchText = { literal: string; lexical: string; activation_ref: string | n
 type PassageMembership = { activation_ref: string | null } | false;
 
 /** Active published source identity only; this proves no reading permission. */
-export async function sourceAliasQuery(read: QueryRead, query: Extract<AuthoredQuery, {kind: "source_alias"}>): Promise<Omit<QueryResult, "store_revision">> {
+export async function sourceAliasQuery(read: QueryRead, query: Extract<AuthoredQuery, {kind: "source_alias"}>): Promise<Omit<QueryResult<"source_alias">, "store_revision">> {
   const rows = await read(compileQuery(query));
-  return {rows: [], next_cursor: null, previous_cursor: null, binding_id: null, canonical_source_ref: rows[0] ? String(rows[0].canonical_source_ref) : null, positions: [], children: [], scope_available: true, daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: null};
+  return {canonical_source_ref: rows[0] ? String(rows[0].canonical_source_ref) : null};
 }
 
 /** Exact capture identity is loaded first. Reading aliases prove admission only, never substitute a capture. */
-export async function excerptQuery(read: QueryRead, query: Extract<AuthoredQuery,{kind:"excerpt"}>): Promise<Omit<QueryResult,"store_revision">> {
-  const result: Omit<QueryResult,"store_revision"> = {rows:[],next_cursor:null,previous_cursor:null,binding_id:null,canonical_source_ref:null,positions:[],children:[],scope_available:true,daily_index:null,page_register:null,register_label:null,outline_filter:null,work_index:null,habits:null,mentions:null,habit_days:null,latest_habit_date:null,outline_windows:null};
+export async function excerptQuery(read: QueryRead, query: Extract<AuthoredQuery,{kind:"excerpt"}>): Promise<Pick<QueryResult, "rows" | "scope_available">> {
+  const result = {rows: [], scope_available: true};
   const rows = await read({sql:EXCERPT_ROW_SQL,params:[query.ref]});
   if (!rows.length) return result;
   const row = rows[0]!, resource: QueryRow["resource"] = JSON.parse(String(row.projection_json));
@@ -917,8 +917,8 @@ export async function excerptQuery(read: QueryRead, query: Extract<AuthoredQuery
  * Only positive bounded quote windows cross the storage boundary; source text and
  * derived scope inputs never replace the canonical authored projection. */
 export async function searchQuery(read: QueryRead, query: Extract<AuthoredQuery, {kind: "search" | "search_preview" | "search_admission"}>,
-  score: (text: string, expression: string) => Promise<number | null>): Promise<Omit<QueryResult, "store_revision">> {
-  const result: Omit<QueryResult, "store_revision"> = {rows: [], next_cursor: null, previous_cursor: null, binding_id: null, canonical_source_ref: null, positions: [], children: [], scope_available: true, daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: null};
+  score: (text: string, expression: string) => Promise<number | null>): Promise<Pick<QueryResult, "rows" | "scope_available" | "next_cursor">> {
+  const result: Pick<QueryResult, "rows" | "scope_available" | "next_cursor"> = {rows: [], scope_available: true, next_cursor: null};
   const preview = query.kind !== "search";
   const admission = query.kind === "search_admission";
   if (query.kind === "search_preview" && !Number.isFinite(query.limit)
@@ -1177,7 +1177,7 @@ export async function searchQuery(read: QueryRead, query: Extract<AuthoredQuery,
 }
 
 /** Host transactions load permanent same-key bindings before validating identity. */
-export function bindingQueries(change: import("./types.ts").Change): { query: AuthoredQuery; selector: "refs" | "link_ids" | "anchor_ids" }[] {
+export function bindingQueries(change: import("./types.ts").Change): { query: Extract<AuthoredQuery, {kind: "binding"}>; selector: "refs" | "link_ids" | "anchor_ids" }[] {
   return [
     ...change.resources.flatMap(resource => resource.kind === "page" && resource.local_date !== null ? [{ query: { kind: "binding" as const, key: { kind: "daily" as const, local_date: resource.local_date } }, selector: "refs" as const }] : []),
     ...change.links.map(link => ({ query: { kind: "binding" as const, key: { kind: "link" as const, endpoint_a: link.endpoint_a, endpoint_b: link.endpoint_b } }, selector: "link_ids" as const })),

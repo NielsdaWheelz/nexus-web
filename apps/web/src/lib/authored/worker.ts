@@ -6,7 +6,7 @@
  * An already admitted SQL commit finishes before the next queued preparation read.
  * This needs no cross-port ordering assumption or durable mutation ledger. */
 import { changedResourceRefs } from "@nexus/authored/queries";
-import { FORMAT_REVISION, type CommitFrame, type AuthoredQuery, type StateSelection } from "@nexus/authored/types";
+import { FORMAT_REVISION, indexValue, type CommitFrame, type AuthoredQuery, type StateSelection } from "@nexus/authored/types";
 import { ApiError, readResponse } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { isAbortError } from "@/lib/errors";
@@ -147,7 +147,7 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
         throw new Error("captured index order has retired");
       }
       const result = await persistence.query(query);
-      const captured = query.kind === "work_pending" || query.kind === "work_completed" ? result.work_index : result[query.kind];
+      const captured = indexValue(query, result);
       if (kind === "release" || kind === "retain" && captured?.kind !== "retained") orders.delete(token);
       return result;
     }

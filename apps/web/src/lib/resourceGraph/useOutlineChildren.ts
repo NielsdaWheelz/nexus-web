@@ -63,7 +63,7 @@ export function useOutlineChildren(scope:string,descriptors:ReadonlyMap<string,O
     for(let offset=0;offset<occurrences.length;offset+=100){
       const chunk=occurrences.slice(offset,offset+100),query={kind:"outline_children" as const,occurrences:chunk.map(({refs,excluded_link_ids})=>({refs,excluded_link_ids}))};
       let revision:bigint|null=null;
-      const receive=(result:Awaited<ReturnType<typeof store.query>>)=>{
+      const receive=(result:import("@nexus/authored/types").QueryResult<"outline_children">)=>{
         if(!active||revision!==null&&BigInt(result.store_revision)<revision)return;
         revision=BigInt(result.store_revision);
         if(result.children.length!==chunk.length)throw Error("Local child proof cardinality mismatch");

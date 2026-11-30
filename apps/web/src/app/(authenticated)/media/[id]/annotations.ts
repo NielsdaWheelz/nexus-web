@@ -103,7 +103,7 @@ function mergeRemoteRoots(occurrences: readonly EvidenceRoot[]): EvidenceRoot[] 
   return [...roots.values()];
 }
 
-async function readAll(store: AuthoredStore, query: (cursor: string | null) => AuthoredQuery): Promise<QueryResult["rows"]> {
+async function readAll(store: AuthoredStore, query: (cursor: string | null) => Extract<AuthoredQuery, {kind: "adjacency" | "backlinks"}>): Promise<QueryResult["rows"]> {
   const rows: QueryResult["rows"] = [];
   for (let cursor: string | null = null; ;) {
     const page: QueryResult = await store.query(query(cursor));

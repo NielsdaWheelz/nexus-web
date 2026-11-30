@@ -17,18 +17,18 @@ export function useWordsAtRisk(refs: readonly string[]): boolean {
   const read = () => { const writing = runtime.snapshot(); return writing.error !== null && writing.error_refs.some(ref => refs.includes(ref)); };
   return useSyncExternalStore(runtime.subscribe, read, () => false);
 }
-export function useAuthoredQuery(query: AuthoredQuery | null) {
+export function useAuthoredQuery<K extends AuthoredQuery["kind"]>(query: (AuthoredQuery & {kind: K}) | null) {
   const accountId = useAuthoredAccountId();
   const store = useAuthoredStore();
   const key = JSON.stringify(query);
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<{ key: string; accountId: string; data: QueryResult | null; error: unknown | null; occurrence: object | null; pending: boolean }>({ key, accountId, data: null, error: null, occurrence: null, pending: query !== null });
+  const [state, setState] = useState<{ key: string; accountId: string; data: QueryResult<K> | null; error: unknown | null; occurrence: object | null; pending: boolean }>({ key, accountId, data: null, error: null, occurrence: null, pending: query !== null });
   useEffect(() => {
     if (query === null) { setState({ key, accountId, data: null, error: null, occurrence: null, pending: false }); return; }
     setState(old => old.key === key && old.accountId === accountId ? {...old, pending: true} : {key, accountId, data: null, error: null, occurrence: null, pending: true});
     let retired = false;
     let latestRevision: bigint | null = null;
-    const receive = (data:QueryResult) => {
+    const receive = (data:QueryResult<K>) => {
       const revision=BigInt(data.store_revision);
       if(retired || latestRevision!==null && revision<latestRevision)return;
       latestRevision=revision;
@@ -204,7 +204,7 @@ export function useAuthoredContinuation(query: CursorQuery | null) {
     }
     owner.current = {key, more, retry: () => { if (failedCursor) void more(); else refresh(); }};
     publish(true);
-    const unsubscribe = store.subscribe(first, receive, error => {
+    const unsubscribe = store.subscribe<CursorQuery["kind"]>(first, receive, error => {
       if (!live) return;
       generation++; active = null; replaying = false; failedCursor = false; publish(false, error);
     });

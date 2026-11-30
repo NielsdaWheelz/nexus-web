@@ -10,7 +10,7 @@ import type {WritingRuntime} from "./runtime";
 export interface OutlineWindow {
   readonly ref: string;
   readonly branch: OutlineBranch;
-  data: Pick<QueryResult, "store_revision" | "scope_available"> & Pick<OutlineWindowSlice, "total" | "start_rank" | "next_cursor" | "previous_cursor"> & {hasRawRows: boolean};
+  data: Pick<QueryResult<"outline_windows">, "store_revision" | "scope_available"> & Pick<OutlineWindowSlice, "total" | "start_rank" | "next_cursor" | "previous_cursor"> & {hasRawRows: boolean};
   rows: QueryRow[];
   beforeEdge: LinkState | null;
   afterEdge: LinkState | null;
@@ -35,7 +35,7 @@ export function useOutlineWindows(query: OutlineQuery, branch: OutlineBranch, ru
 }
 
 /** Decode the same bounded proof for a reactive read and an explicit destination admission. */
-export function projectOutlineWindow(result: QueryResult, ref: string, branch: OutlineBranch, index: number): OutlineWindow {
+export function projectOutlineWindow(result: QueryResult<"outline_windows">, ref: string, branch: OutlineBranch, index: number): OutlineWindow {
   // justify-service-invariant-check: the closed query owns slice completeness and raw-row alignment.
   const slice = result.outline_windows?.[index];
   if (!slice) throw new Error("outline window slice is missing");

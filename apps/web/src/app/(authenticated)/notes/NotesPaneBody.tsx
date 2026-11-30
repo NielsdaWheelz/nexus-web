@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import type { QueryResult } from "@nexus/authored/types";
 import CollectionRow from "@/components/collections/CollectionRow";
 import CollectionView, { type CollectionViewRowRenderProps } from "@/components/collections/CollectionView";
 import { Fact } from "@/components/feedback/Fact";
@@ -35,11 +34,6 @@ const FIRST: RegisterVisit = { filter: "", order: "worked" };
 const UNIT = {singular: "page", plural: "pages"};
 const shortMonth = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 
-const selectRegister = (result: QueryResult) => result.page_register;
-const register = (result: QueryResult) => {
-  const value = selectRegister(result);
-  return value?.kind === "range" || value?.kind === "locations" ? value : null;
-};
 
 /** Only mounted oversized titles need a read. The ranked row already supplies its link and work date. */
 function LongTitleRow(props: CollectionViewRowRenderProps) {
@@ -63,12 +57,12 @@ export default function NotesPaneBody() {
   const text = visit.filter.trim();
   const source = useMemo(() => ({kind: "page_register" as const, text, order: visit.order}), [text, visit.order]);
   const {read, order, admitted, observation, shownOrder, source: shownSource, revision, held} =
-    useCapturedIndex(source, selectRegister);
+    useCapturedIndex(source);
   const shown = observation?.page_register;
   const description = shown?.kind === "description" ? shown : null;
   const sparse = description !== null && description.total > description.items.length;
   const {items, positions, request, error: rangeError, retry: retryRange} = useRankedAuthoredWindow(
-    shownSource, revision, description, register, held);
+    shownSource, revision, description, held);
   const worked = shownSource.order === "worked";
   const list = useMemo(() => {
     const ordered = sparse ? [...items].sort(([left], [right]) => left - right) : [...(description?.items ?? []).entries()];

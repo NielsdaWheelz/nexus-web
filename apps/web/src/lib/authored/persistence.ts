@@ -30,7 +30,7 @@ export function decodeOutlineWindow(raw: Record<string, unknown>[], rootRef: str
   }
   const meta = raw.find(record => record.part === "meta");
   if (!meta) throw new Error("outline window metadata is missing");
-  const rows: QueryResult["rows"] = [], children: QueryResult["children"] = [];
+  const rows: QueryResult["rows"] = [], children: QueryResult<"outline_children">["children"] = [];
   const proof: OutlineWindowProof = {root: resources.get(rootRef) ?? null, oversized_refs, before: null, after: null, tail: null};
   for (const record of raw) {
     if (record.part === "resource" || record.part === "meta") continue;
@@ -113,23 +113,20 @@ export class Persistence {
     const selection = selectionFor(change);
     for (const binding of bindingQueries(change)) {
       const known = await this.query(binding.query);
-      if (known.binding_id !== null) selection[binding.selector].push(known.binding_id);
+      if (known.binding_id != null) selection[binding.selector].push(known.binding_id);
     }
     return this.states(selection);
   }
-  async query(query: AuthoredQuery): Promise<QueryResult> {
+  async query<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}): Promise<QueryResult<K>>;
+  async query(query: AuthoredQuery): Promise<QueryResult<AuthoredQuery["kind"]>> {
     // The worker keeps this revision fixed across every statement of the query.
     const { provisioning_complete, store_revision } = await this.replica();
     if (!provisioning_complete) throw new Error("authored corpus is still preparing");
     if ("expected_revision" in query || query.kind === "work_row" || query.kind === "register_label" || query.kind === "habit_days" || query.kind === "latest_habit_date") {
-      const result: QueryResult = {store_revision, rows: [], children: [], next_cursor: null, previous_cursor: null,
-        binding_id: null, canonical_source_ref: null, positions: [], scope_available: true, outline_windows: null,
-        daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null};
       const plan = compileQuery(query);
       if ("expected_revision" in query && query.expected_revision !== null && store_revision !== query.expected_revision) {
         const field = query.kind === "work_pending" || query.kind === "work_completed" ? "work_index" : query.kind;
-        result[field] = {kind: "changed"};
-        return result;
+        return {[field]: {kind: "changed"}, store_revision} as QueryResult<typeof query.kind>;
       }
       const rows = await this.db.all(plan.sql, plan.params);
       const [record] = rows;
@@ -137,25 +134,23 @@ export class Persistence {
         query.kind === "work_pending" || query.kind === "work_completed") &&
         (query.at.kind === "retain" || query.at.kind === "release")) {
         const field = query.kind === "work_pending" || query.kind === "work_completed" ? "work_index" : query.kind;
-        if (query.at.kind === "retain") result[field] = {kind: "retained"};
-        return result;
+        return {[field]: query.at.kind === "retain" ? {kind: "retained"} : null, store_revision} as QueryResult<typeof query.kind>;
       }
       if (query.kind === "habit_days") {
-        result.habit_days = rows.map(row => String(row.local_date));
+        return {store_revision, habit_days: rows.map(row => String(row.local_date))};
       } else if (query.kind === "latest_habit_date") {
-        result.latest_habit_date = typeof record?.local_date === "string" ? record.local_date : null;
+        return {store_revision, latest_habit_date: typeof record?.local_date === "string" ? record.local_date : null};
       } else if (query.kind === "register_label") {
-        result.register_label = record ? {label: typeof record.label === "string" ? record.label : null, oversized: Number(record.oversized) === 1} : null;
+        return {store_revision, register_label: record ? {label: typeof record.label === "string" ? record.label : null, oversized: Number(record.oversized) === 1} : null};
       } else if (query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" || query.kind === "daily_index") {
-        result[query.kind] = JSON.parse(String(record!.register));
+        return {[query.kind]: JSON.parse(String(record!.register)), store_revision} as QueryResult<typeof query.kind>;
       } else if (query.kind === "work_pending" || query.kind === "work_completed" || query.kind === "work_row") {
-        result.work_index = JSON.parse(String(record!.register));
+        return {store_revision, work_index: JSON.parse(String(record!.register))};
       } else {
         const total = Number(record!.total), start = query.start;
         const raw: [string,string,number][] = JSON.parse(String(record!.items));
-        result.outline_filter = {kind: "range", start, total, items: raw.map(([link_id,other_ref,matched]) => ({link_id,other_ref,matched: matched === 1}))};
+        return {store_revision, outline_filter: {kind: "range", start, total, items: raw.map(([link_id,other_ref,matched]) => ({link_id,other_ref,matched: matched === 1}))}};
       }
-      return result;
     }
     if (query.kind === "excerpt") {
       const result = await excerptQuery(plan => this.db.all(plan.sql,plan.params),query);
@@ -180,20 +175,16 @@ export class Persistence {
     if (query.kind === "outline_windows") {
       const windows: OutlineWindowSlice[] = [];
       for (const compiled of compileOutlineWindows(query)) windows.push(decodeOutlineWindow(await this.db.all(compiled.sql, compiled.params), query.ref));
-      return {store_revision, rows: [], children: [], page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: windows, daily_index: null,
-        next_cursor: null, previous_cursor: null, binding_id: null, canonical_source_ref: null, positions: [], scope_available: true};
+      return {store_revision, outline_windows: windows, scope_available: true};
     }
     const compiled = compileQuery(query);
     const raw = await this.db.all(compiled.sql, compiled.params);
-    if (query.kind === "outline_children") return {
-      store_revision, rows: [], next_cursor: null,
-      previous_cursor: null, binding_id: null, canonical_source_ref: null, positions: [],
-      children: raw.map(row => row.child_available === null ? null : Number(row.child_available) === 1), scope_available: true, daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: null,
-    };
-    if (query.kind === "binding") return { store_revision, rows: [], children: [], next_cursor: null, previous_cursor: null, positions: [], binding_id: raw[0] ? String(raw[0].binding_id) : null, canonical_source_ref: null, scope_available: true, daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: null };
+    if (query.kind === "outline_children") return {store_revision,
+      children: raw.map(row => row.child_available === null ? null : Number(row.child_available) === 1)};
+    if (query.kind === "binding") return {store_revision, binding_id: raw[0] ? String(raw[0].binding_id) : null};
     if (query.kind === "positions") {
       const positions = raw.map(row => JSON.parse(String(row.position_json)));
-      return { store_revision, rows: [], children: [], positions, next_cursor: query.at.kind === "tie" && positions.length === Math.min(100, query.at.limit) ? String(raw.at(-1)?.cursor_json) : null, previous_cursor: null, binding_id: null, canonical_source_ref: null, scope_available: true, daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: null };
+      return {store_revision, positions, next_cursor: query.at.kind === "tie" && positions.length === Math.min(100, query.at.limit) ? String(raw.at(-1)?.cursor_json) : null};
     }
     const rows = raw.map(row => ({ resource: JSON.parse(String(row.projection_json)), link: row.link_json === null ? null : JSON.parse(String(row.link_json)), match_text: null, activation_ref: null, matched_field: null, activation_field: null }));
     const last = rows.at(-1);
@@ -202,7 +193,7 @@ export class Persistence {
       const cursor = raw.at(-1)?.cursor_json;
       next = typeof cursor === "string" ? cursor : last.resource.ref;
     }
-    return { store_revision, rows, next_cursor: next, previous_cursor: null, binding_id: null, canonical_source_ref: null, positions: [], children: [], scope_available: true, daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: null };
+    return {store_revision, rows, next_cursor: next, scope_available: true};
   }
   async write(states: MergeResult) {
     for (const state of states.resources) {

@@ -89,7 +89,7 @@ export async function preparePositions(runtime: WritingRuntime, ref: string,
       ties.add(position);
       let cursor: string | null = null;
       do {
-        const page = await store.query({kind: "positions", ref, exclude_link_id: item.link_id, at: {kind: "tie", position, cursor, limit: 100}});
+        const page: import("@nexus/authored/types").QueryResult<"positions"> = await store.query({kind: "positions", ref, exclude_link_id: item.link_id, at: {kind: "tie", position, cursor, limit: 100}});
         if (!remember(page.positions)) return {kind: "refusal", reason: "capacity"};
         cursor = page.next_cursor;
       } while (cursor !== null);

@@ -244,7 +244,7 @@ export class OutlineController {
     const report = (error: unknown) => {if (live) failed(error);};
     void this.runtime.store.then(store => {
       if (!live) return;
-      const receive = (head: import("@nexus/authored/types").QueryResult) => {
+      const receive = (head: import("@nexus/authored/types").QueryResult<"outline_filter">) => {
         const incoming = BigInt(head.store_revision);
         if (latest !== null && incoming <= latest) return;
         latest = incoming;

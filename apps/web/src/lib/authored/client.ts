@@ -12,7 +12,7 @@ import { openNativeAuthoredStore } from "./native";
 import { uploadStall } from "./status";
 import { scheduleReplication } from "./schedule";
 import type { SyncStep } from "./sync";
-import { FORMAT_REVISION, type AuthoredStore, type QueryResult, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { FORMAT_REVISION, type AuthoredStore, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
 import { invalidatesQuery } from "@nexus/authored/queries";
 
 /** Existing host admission refusals are recoverable setup conditions. */
@@ -194,7 +194,7 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
         if (!invalidatesQuery(query, corpusChanged, resourceRefs)) return;
         const current = ++generation;
-        void call<QueryResult>("query", { query }).then(value => {
+        void call<Parameters<typeof listener>[0]>("query", { query }).then(value => {
           if (!active || generation !== current) return;
           listener(value);
         }, error => { if (active && generation === current) failed(error); });
