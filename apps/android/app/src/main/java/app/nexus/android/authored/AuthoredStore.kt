@@ -216,7 +216,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         require(frame.getString("replica_id") == current.getString("replica_id"))
         if (sequence <= current.getString("command_seq").toLong()) return@transaction JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", current.getString("store_revision"))
         require(sequence == current.getString("command_seq").toLong() + 1)
-        if (frame.getString("expected_store_revision") != current.getString("store_revision")) return@transaction JSONObject().put("kind", "stale").put("store_revision", current.getString("store_revision")).put("states", states(selection(change)))
+        if (frame.getString("expected_store_revision") != current.getString("store_revision")) return@transaction JSONObject().put("kind", "stale").put("store_revision", current.getString("store_revision"))
         val source = change.toString(); val byteCount = source.toByteArray().size
         require(byteCount <= 2 * 1024 * 1024)
         write(frame.getJSONObject("states"), literalFields)
@@ -582,12 +582,5 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             if (failure == null) failure = error else failure.addSuppressed(error)
         }
         failure?.let { throw it }
-    }
-    companion object {
-        fun selection(change: JSONObject): JSONObject = JSONObject().apply {
-            for ((table, key, selector) in listOf(Triple("resources", "ref", "refs"), Triple("links", "link_id", "link_ids"), Triple("passages", "anchor_id", "anchor_ids"), Triple("source_stubs", "source_ref", "source_refs"))) {
-                val values = change.getJSONArray(table); put(selector, JSONArray().apply { for (index in 0 until values.length()) put(values.getJSONObject(index).getString(key)) })
-            }
-        }
     }
 }

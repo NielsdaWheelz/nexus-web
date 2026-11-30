@@ -372,8 +372,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         const states = await changeStates([frame.change]);
         await validateBindings(accountId, states, [frame.change]);
         const merged = mergeChanges(states, [frame.change]);
-        frame = { ...frame, states: merged };
-        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame, lease }, undefined, merged.projections);
+        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame: {...frame, states: merged}, lease }, undefined, merged.projections);
         sync.facts.pending = true;
         if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), true);
         replication.wake();
