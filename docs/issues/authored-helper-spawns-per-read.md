@@ -12,7 +12,9 @@ unmeasured. read paths that pay it:
   (`services/source_excerpt.py`) runs `source_windows` for a fragment batch
   containing a partial native selection. selections that cover the entire native
   utf-16 stream have no optional context to compute. both paths then run
-  `excerpt_source_selections`, `capture_excerpts` and `scope_excerpts`.
+  `excerpt_source_selections` and `capture_excerpts`. fresh capture now returns
+  its already-admitted tree directly. this removes one node launch per successful
+  batch. projection of saved excerpts still checks the current reading scope.
 - for a signed-in ranked picker’s first complete native passage, starts through
   its first row fell from five to four, including the compact display projection.
   the omitted child used 100 ms elapsed and 93–94 ms cpu on the mac. in the final
