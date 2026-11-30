@@ -117,18 +117,27 @@ export default function TextSurface({
   }, [identity]);
 
   useLayoutEffect(() => {
+    // Keep the captured query when fresh metadata rebuilds this publication's geometry.
+    const find: TextFind = createTextFind(inputs.current.doc, inputs.current.structure, runtime, hit =>
+      finder.current === find && painter.current?.near.has(hit.unit) ? geometry.current!.ranges(hit.unit, hit.start, hit.end) : [],
+    );
+    finder.current = find;
+    return () => { finder.current = null; };
+  }, [identity, runtime]);
+
+  useLayoutEffect(() => {
     const port = scrollport.current!;
     const text = createTextGeometry(port, column.current!, { units, length, ranges });
     const paint = createPainter(port, text, identity);
     geometry.current = text;
     painter.current = paint;
     paint.paint(viewRef.current.decorations, viewRef.current.activePassage, viewRef.current.inspection);
-    const find = createTextFind(inputs.current.doc, inputs.current.structure, text, paint, runtime);
-    finder.current = find;
+    const find = finder.current!;
+    paint.onNear(find.repaint);
     const handle: SurfaceHandle = {
       identity,
       retireReflow,
-      find: find.source,
+      find: find.update(inputs.current.doc, inputs.current.structure),
       textMarksAt,
       measurePassage(passage) {
         return passage.identity === identity && passage.anchor.kind === "text"
@@ -209,7 +218,7 @@ export default function TextSurface({
       placement.current = null;
       geometry.current = null;
       painter.current = null;
-      finder.current = null;
+      find.repaint();
     };
   }, [identity, format, units, length, ranges, measure, runtime, embeds, geometryChanged, retireReflow, captureSelection, textMarksAt]);
 

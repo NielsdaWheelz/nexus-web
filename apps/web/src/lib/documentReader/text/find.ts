@@ -1,6 +1,6 @@
 // Find captures its reading anchor and exact scope once. Navigation can change
 // independently of the text body; replacement chapters invalidate only a captured
-// scope whose identity, interval or extent changed. Painting and geometry survive.
+// scope whose identity, interval or extent changed.
 import {
   findInUnits,
   highlightPainter,
@@ -10,20 +10,17 @@ import {
 } from "@/lib/find/find";
 import type { Reader } from "../DocumentReader";
 import { clock, transcriptChapterAtPoint, type Structure, type TextDocument, type TextPoint, type TranscriptChapter } from "../model";
-import type { TextGeometry } from "./geometry";
-import type { Painter } from "./paint";
 
 export interface TextFind {
-  readonly source: FindSource<TextHit>;
   update(doc: TextDocument, structure: Structure): FindSource<TextHit>;
+  repaint(): void;
 }
 
 export function createTextFind(
   initial: TextDocument,
   initialStructure: Structure,
-  geometry: TextGeometry,
-  painter: Painter,
   reader: Pick<Reader, "inspect" | "getState" | "navigation">,
+  ranges: (hit: TextHit) => readonly AbstractRange[],
 ): TextFind {
   let doc = initial;
   let structure = initialStructure;
@@ -40,10 +37,7 @@ export function createTextFind(
   let extent: readonly [number, number] | null = null;
   let scopeInvalidated = false;
   let last: [readonly FindRow<TextHit>[], number] = [[], -1];
-  const paint = highlightPainter((hit: TextHit) =>
-    painter.near.has(hit.unit) ? geometry.ranges(hit.unit, hit.start, hit.end) : [],
-  );
-  painter.onNear(() => paint(...last));
+  const paint = highlightPainter(ranges);
 
   const makeSource = (): FindSource<TextHit> => ({
     key: doc.identity,
@@ -92,7 +86,7 @@ export function createTextFind(
   });
   let source = makeSource();
   return {
-    get source() { return source; },
+    repaint() { paint(...last); },
     update(nextDoc, nextStructure) {
       const changed = doc !== nextDoc;
       const nextChapter = chapter && nextDoc.transcriptNavigation?.chapters.find((candidate) => candidate.id === chapter!.id);
