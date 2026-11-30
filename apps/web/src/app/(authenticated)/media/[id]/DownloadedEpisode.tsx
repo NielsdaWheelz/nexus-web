@@ -11,13 +11,12 @@ import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import { WIRE_HEADER } from "@/lib/api/client";
 import type { Schema } from "@/lib/api/wire";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
-import { assertNever } from "@/lib/assertNever";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { effectiveEpisode, episodeProgress, useListening } from "@/lib/consumption/listening";
 import DocumentReaderView, { useDocumentReader, useReaderState } from "@/lib/documentReader/DocumentReader";
 import { Contents } from "@/lib/documentReader/chrome/Contents";
 import { useCompactAnnotations } from "@/lib/documentReader/chrome/CompactAnnotations";
-import { locatePassage } from "@/lib/documentReader/annotations";
+import { openSavedPassage, type ActiveInspection } from "@/lib/documentReader/annotations";
 import { readerDocument } from "@/lib/documentReader/model";
 import type { ReaderSource } from "@/lib/documentReader/ports";
 import { LocalMutationObservationError, localCall, localContentAvailable, localMutation, readyDownload, useLocalContent, type LocalItem } from "@/lib/offline/localContent";
@@ -29,7 +28,7 @@ import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { retryNativeListening } from "@/lib/player/nativeEngine";
 import { usePlayerCommands, usePlayerSession } from "@/lib/player/playerRuntime";
 import { useArrivalFailure, useSourceArrival } from "@/lib/reader/sourceArrival";
-import type { Inspection, Reader } from "@/lib/documentReader/DocumentReader";
+import type { Reader } from "@/lib/documentReader/DocumentReader";
 import { useReaderContext } from "@/lib/reader/ReaderContext";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { formatByteCount } from "@/lib/text/formatByteCount";
@@ -153,34 +152,12 @@ export default function DownloadedEpisode({ saved, onIntent }: {
   const document = useReaderState(reader, state => state.document);
   const doc = document.status === "ready" ? document.doc : null;
   const restored = useReaderState(reader, state => state.restored);
-  const [inspection, setInspection] = useState<(Inspection & { activationId: string }) | null>(null);
+  const [inspection, setInspection] = useState<ActiveInspection | null>(null);
   const arrival = useSourceArrival({ ready: restored || !transcriptReady, sourceIdentity: doc?.identity ?? null,
     apply: async (target, context) => {
       if (context.signal.aborted) return "Cancelled";
       if (target.kind === "source") return target.source.location.kind === "resource" ? "Applied" : "Unavailable";
-      if (target.kind === "passage") {
-        const location = doc && locatePassage(doc, id, target.passage, target.canonical_source_ref);
-        if (!location) return "Unavailable";
-        if (!context.restored) {
-          const outcome = await reader.inspect({ target: location.target, signal: context.signal });
-          switch (outcome.kind) {
-            case "Unavailable": return "FailureHandled";
-            case "Cancelled": return "Cancelled";
-            case "Arrived":
-            case "Unchanged": break;
-            default: assertNever(outcome);
-          }
-        }
-        const current = reader.getState().document;
-        if (context.signal.aborted) return "Cancelled";
-        if (current.status !== "ready" || current.doc.identity !== location.inspection.identity) return "Unavailable";
-        setInspection({ ...location.inspection, activationId: context.activationId });
-        context.signal.addEventListener("abort", () => {
-          setInspection(current => current?.activationId === context.activationId ? null : current);
-        }, { once: true });
-        if (context.mayFocus()) reader.focusSource();
-        return "Applied";
-      }
+      if (target.kind === "passage") return openSavedPassage(reader, doc, id, target, context, setInspection);
       if (target.kind !== "reader_destination") return "Unavailable";
       const destination = destinationTarget(target.destination, reader);
       if (destination === null) return "Unavailable";

@@ -56,7 +56,6 @@ import {
   useDocumentReader,
   useReaderState,
   type Decorations,
-  type Inspection,
   type Reader,
 } from "@/lib/documentReader/DocumentReader";
 import type { ReaderOptions } from "@/lib/documentReader/runtime";
@@ -94,7 +93,7 @@ import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { useReaderActivity } from "./activity";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { createMediaAnnotations } from "./annotations";
-import { locatePassage, type ReaderAnnotation } from "@/lib/documentReader/annotations";
+import { openSavedPassage, type ActiveInspection, type ReaderAnnotation } from "@/lib/documentReader/annotations";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useReaderChrome } from "./chrome";
 import HereEnds from "./HereEnds";
@@ -594,7 +593,7 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
   }, [id, media, playAudio, run]);
 
   // The chosen pane alone resolves, positions and paints a source arrival.
-  const [inspection, setInspection] = useState<(Inspection & { activationId: string }) | null>(null);
+  const [inspection, setInspection] = useState<ActiveInspection | null>(null);
   async function deliverEvidence(itemId: string, identity: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
     if (context.restored) return "Applied";
     latestOpenRequest.current?.onResolved(null);
@@ -677,36 +676,7 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
       if (context.signal.aborted) return "Cancelled";
       if (result.kind === "resource") return "Unavailable";
       if (result.kind === "highlight") return deliverHighlight(result.highlight_id, context);
-      if (result.kind === "passage") {
-        if (!doc) return "Unavailable";
-        let location = locatePassage(doc, id, result.passage, result.canonical_source_ref);
-        if (!location && doc.kind === "pdf" && result.passage.source_ref === `media:${id}`) {
-          const page = await reader.locatePdfPassage(result.passage, context.signal);
-          if (page !== null) location = { target: { kind: "point", point: { kind: "pdf", page, y: 0 } },
-            inspection: { identity: doc.identity, anchors: [], pages: [page], precision: "page" } };
-        }
-        if (context.signal.aborted) return "Cancelled";
-        if (!location) return "Unavailable";
-        if (!context.restored) {
-          const outcome = await reader.inspect({ target: location.target, signal: context.signal });
-          switch (outcome.kind) {
-            case "Unavailable": return "FailureHandled";
-            case "Cancelled": return "Cancelled";
-            case "Arrived":
-            case "Unchanged": break;
-            default: assertNever(outcome);
-          }
-        }
-        const current = reader.getState().document;
-        if (context.signal.aborted) return "Cancelled";
-        if (current.status !== "ready" || current.doc.identity !== doc.identity) return "Unavailable";
-        setInspection({ ...location.inspection, activationId: context.activationId });
-        context.signal.addEventListener("abort", () => {
-          setInspection(current => current?.activationId === context.activationId ? null : current);
-        }, { once: true });
-        if (context.mayFocus()) reader.focusSource();
-        return "Applied";
-      }
+      if (result.kind === "passage") return openSavedPassage(reader, doc, id, result, context, setInspection);
       const destination: ReaderDestination | null = result.kind === "reader_destination" ? result.destination : null;
       let sourcePoint: ReturnType<typeof targetOfLiveLocation> = null;
       if (result.kind === "source" && (result.source.location.kind === "point" || result.source.location.kind === "live")) {
