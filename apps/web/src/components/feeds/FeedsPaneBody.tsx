@@ -33,10 +33,8 @@ import {
 } from "@/lib/panes/paneFilterRows";
 import { listFeeds, type FeedRow } from "@/lib/feeds/api";
 
-import { useCatalogRead, useCatalogState, usePromoteLiveGroup } from "@/lib/catalog/provider";
-import { unstamped } from "@/lib/consumption/listening";
-import { isApiError } from "@/lib/api/client";
-import { catalogFeeds, catalogLibraries, catalogLibrary } from "@/lib/catalog/selectors";
+import { useCatalogIndexView, useCatalogRead, useCatalogState, usePromoteLiveGroup, useStampedCatalogRead } from "@/lib/catalog/provider";
+import { type CatalogIndex, catalogFeeds, catalogLibraries, catalogLibrary } from "@/lib/catalog/selectors";
 import { useChangeStamp } from "@/lib/api/changes";
 import { indexRowStatus, indexReading } from "@/lib/panes/indexRows";
 import { useFeedsIndexRead } from "@/lib/panes/indexPaneEntry";
@@ -85,10 +83,8 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
   const query = new URLSearchParams({ kind, sort, filter });
   if (libraryId !== null) query.set("library_id", libraryId);
   const key = query.toString();
-  const savedPodcasts = useCatalogRead(value => {
-    const page = catalogFeeds(value, new URLSearchParams(key));
-    return page === null ? null : { data: page, consumption_revision: value.value.consumption_revision };
-  });
+  const select = useCallback((value: CatalogIndex) => catalogFeeds(value, new URLSearchParams(key)), [key]);
+  const savedPodcasts = useStampedCatalogRead(select);
   const savedLibraries = useCatalogRead(catalogLibraries);
   const { read: descriptor, group } = useFeedsIndexRead();
   const rawList = useServerValue({ ...descriptor, catalog: savedPodcasts, visit: VISIT });
@@ -105,19 +101,7 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
   }, [catalog.raw, libraryId]);
   usePromoteLiveGroup(group, rawList.status === "ready" && rawList.source.kind === "live" && rawList.error === null && rawList.fresh
     ? [rawList.data.consumption_revision] : null, scopedEpisodes);
-  const saved = useMemo(() => {
-    if (catalog.data === null) return null;
-    try {
-      const data = catalogFeeds(catalog.data, new URLSearchParams(key));
-      return data === null ? null : { data: { data, consumption_revision: catalog.data.value.consumption_revision },
-        source: { kind: "catalog" as const, snapshot_id: catalog.data.value.snapshot_id, captured_at: catalog.data.value.captured_at } };
-    } catch (error) { if (isApiError(error)) return null; throw error; }
-  }, [catalog.data, key]);
-  const snapshot: typeof rawList = group.live || saved === null ? rawList : {
-    ...rawList, status: "ready", data: saved.data, source: saved.source, fresh: false, acceptedStale: null, generation: 0,
-    error: rawList.status === "loading" ? null : rawList.error, refreshing: indexReading(rawList),
-  };
-  const list = unstamped(snapshot);
+  const list = useCatalogIndexView(rawList, group.live ? null : catalog.data, select);
   const failure = list.status === "loading" ? null : list.error;
   const catalogFailure = failure === null ? null : catalogLine(failure);
   const busy = indexReading(list);

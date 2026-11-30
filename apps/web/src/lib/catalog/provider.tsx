@@ -15,10 +15,12 @@ import { useRemoteAdmission } from "@/lib/native/admissionHooks";
 import { readCatalogStatus, refreshCatalog, subscribeCatalogStatus } from "@/lib/native/client";
 import type { CatalogStatus } from "@/lib/native/contracts";
 import { isRecord } from "@/lib/validation";
-import { currentListening, liveGroupCovers, observeConsumption, useListening } from "@/lib/consumption/listening";
+import { currentListening, liveGroupCovers, observeConsumption, unstamped, useListening, type StampedRead } from "@/lib/consumption/listening";
 import { useLocalContent } from "@/lib/offline/localContent";
 import { catalogObservations, indexCatalog, projectCatalog, type CatalogIndex, type OfflineCatalog } from "./selectors";
-import type { CatalogRead } from "./types";
+import type { CatalogRead, CatalogSource } from "./types";
+import type { ServerValue } from "@/lib/api/serverState";
+import { indexReading } from "@/lib/panes/indexRows";
 
 interface State { readonly data: CatalogIndex | null; readonly loading: boolean; readonly status: CatalogStatus | null; readonly error: ApiError | null; readonly completed: number; readonly accepting: boolean }
 function createOwner(accountId: string) {
@@ -217,6 +219,10 @@ export function usePromoteLiveGroup(group: ReturnType<typeof useLiveGroup>, revi
   }, [admission, identity, key, listening, promoted, relevant, setPromoted]);
 }
 
+function catalogSource(catalog: CatalogIndex): CatalogSource {
+  return { kind: "catalog", snapshot_id: catalog.value.snapshot_id, captured_at: catalog.value.captured_at };
+}
+
 export function useCatalogRead<T>(selector: (catalog: CatalogIndex) => T | null): CatalogRead<T> | undefined {
   const owner = useContext(Context);
   const state = useCatalogState();
@@ -230,7 +236,35 @@ export function useCatalogRead<T>(selector: (catalog: CatalogIndex) => T | null)
       const data = projectCatalog(raw, currentListening().facts);
       const selected = selection.current(data);
       if (selected === null) throw new ApiError(0, "E_CATALOG_COVERAGE", "not in the saved catalog");
-      return { data: selected, source: { kind: "catalog", snapshot_id: data.value.snapshot_id, captured_at: data.value.captured_at } };
+      return { data: selected, source: catalogSource(data) };
     },
   }, [owner, state.data]);
+}
+
+/** The saved and server indexes each carry the consumption revision of their own read. */
+export function useStampedCatalogRead<T>(select: (catalog: CatalogIndex) => T | null) {
+  return useCatalogRead(catalog => {
+    const data = select(catalog);
+    return data === null ? null : { data, consumption_revision: catalog.value.consumption_revision };
+  });
+}
+
+/** A dated group shows one selection from the current listening-projected catalog.
+ * The pane supplies null when its group is live or the view cannot show saved rows. */
+export function useCatalogIndexView<T>(raw: ServerValue<StampedRead<T>>, catalog: CatalogIndex | null,
+  select: (catalog: CatalogIndex) => T | null): ServerValue<T> {
+  const saved = useMemo(() => {
+    if (catalog === null) return null;
+    try {
+      const data = select(catalog);
+      return data === null ? null : { data, source: catalogSource(catalog) };
+    } catch (error) {
+      if (isApiError(error)) return null;
+      throw error;
+    }
+  }, [catalog, select]);
+  return saved === null ? unstamped(raw) : {
+    ...raw, ...saved, status: "ready", fresh: false, acceptedStale: null, generation: 0,
+    error: raw.status === "loading" ? null : raw.error, refreshing: indexReading(raw),
+  };
 }

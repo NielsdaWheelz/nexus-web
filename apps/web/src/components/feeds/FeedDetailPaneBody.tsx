@@ -45,11 +45,10 @@ import {
 import { listFeedEntries, requestFeedRefresh, type FeedDetail } from "@/lib/feeds/api";
 import { type EntryState } from "@/lib/feeds/api";
 import { publishChange } from "@/lib/api/changes";
-import { useCatalogRead, useCatalogState, usePromoteLiveGroup } from "@/lib/catalog/provider";
-import { unstamped } from "@/lib/consumption/listening";
-import { catalogFeedEntries } from "@/lib/catalog/selectors";
+import { useCatalogIndexView, useCatalogState, usePromoteLiveGroup, useStampedCatalogRead } from "@/lib/catalog/provider";
+import { type CatalogIndex, catalogFeedEntries } from "@/lib/catalog/selectors";
 import { remoteReady } from "@/lib/native/admission";
-import { ApiError, isApiError } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
 import { modeledApiError, useServerValue, useThrowLater, type ServerValue, type Visit } from "@/lib/api/serverState";
 import { indexRowStatus, indexReading } from "@/lib/panes/indexRows";
 import { useFeedEntriesRead } from "@/lib/panes/indexPaneEntry";
@@ -98,31 +97,18 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
   const catalog = useCatalogState();
   const query = new URLSearchParams({ state, sort }).toString();
   const { read: descriptor, group } = useFeedEntriesRead();
-  const savedRead = useCatalogRead(value => {
-    const data = catalogFeedEntries(value, feedId, new URLSearchParams(query));
-    return data === null ? null : { data, consumption_revision: value.value.consumption_revision };
-  });
+  const select = useCallback((value: CatalogIndex) => catalogFeedEntries(value, feedId, new URLSearchParams(query)), [feedId, query]);
+  const savedRead = useStampedCatalogRead(select);
   const raw = useServerValue({ ...descriptor, catalog: savedRead, visit: EPISODES, enabled: observing });
   const readError = raw.status === "loading" ? null : raw.error;
   const denied = readError?.code === "E_FEED_NOT_FOUND" || readError?.status === 403 || readError?.status === 404;
   const showEpisodes = useMemo(() => new Set((catalog.raw === null ? [] : [...catalog.raw.value.episodes, ...catalog.raw.value.articles]).flatMap(row => row.feed_id === feedId ? [row.media_id] : []) ), [catalog.raw, feedId]);
   usePromoteLiveGroup(group, raw.status === "ready" && raw.source.kind === "live" && raw.error === null && raw.fresh
     ? [raw.data.consumption_revision] : null, showEpisodes);
-  const saved = useMemo(() => {
-    if (catalog.data === null) return null;
-    try {
-      const data = catalogFeedEntries(catalog.data, feedId, new URLSearchParams(query));
-      return data === null ? null : { data: { data, consumption_revision: catalog.data.value.consumption_revision },
-        source: { kind: "catalog" as const, snapshot_id: catalog.data.value.snapshot_id, captured_at: catalog.data.value.captured_at } };
-    } catch (error) { if (isApiError(error)) return null; throw error; }
-  }, [catalog.data, feedId, query]);
-  const snapshot: typeof raw = denied && readError !== null
+  const authorized: typeof raw = denied && readError !== null
     ? { status: "failed", error: readError, retrying: indexReading(raw), refetch: raw.refetch, revalidate: raw.revalidate }
-    : group.live || saved === null ? raw : {
-    ...raw, status: "ready", data: saved.data, source: saved.source, fresh: false, acceptedStale: null, generation: 0,
-    error: raw.status === "loading" ? null : raw.error, refreshing: indexReading(raw),
-  };
-  const episodes = unstamped(snapshot);
+    : raw;
+  const episodes = useCatalogIndexView(authorized, !denied && !group.live ? catalog.data : null, select);
   const episodeItems = episodes.status === "ready" ? episodes.data.items : [];
   const source = episodes.status === "ready" ? episodes.source : LIVE_SOURCE;
   const episodeFailure = episodes.status === "loading" ? null : episodes.error;
