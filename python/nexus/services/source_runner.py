@@ -311,7 +311,6 @@ def _publish_article(
                 prepared=prepared.fragment,
                 request_id=request_id,
                 locked_target_ids=frozenset(children),
-                remap_cursors=True,
             )
             outcome = SourceRunOutcome(
                 diagnostics={"status": "success", "fragment_id": str(fragment_id)},

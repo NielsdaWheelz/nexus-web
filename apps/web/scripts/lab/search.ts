@@ -45,7 +45,7 @@ from nexus.services.media import get_media_for_viewer, media_observations
 from nexus.services import authored, highlights, library_entries, library_members, libraries
 from nexus.services.reader_excerpts import text_parts
 from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
-from nexus.services.web_article import replace_article_fragments
+from nexus.services.web_article import replace_article_fragment
 from nexus.services.web_article_structure import prepare_web_article_fragment
 from nexus.schemas.reader_excerpts import ExcerptBody
 from nexus.services.media_parts import create_part
@@ -155,9 +155,8 @@ if mode == "seed":
         return prepare_web_article_fragment(html=html, base_url="https://example.invalid/lab-piece", document_url="https://example.invalid/lab-piece", fragment_idx=0)
 
     def publish_article(db, media_id, html, fragment):
-        [fragment_id] = replace_reader_publication(db, media_id=media_id, expected_kind="web_article", issues=fragment.source_issues,
-                                   replace_projection=lambda media: replace_article_fragments(db, media_id=media.id, fragments=[(fragment, html)]))
-        return fragment_id
+        return replace_reader_publication(db, media_id=media_id, expected_kind="web_article", issues=fragment.source_issues,
+                                   replace_projection=lambda media: replace_article_fragment(db, media_id=media.id, prepared=fragment, source_html=html))
 
     prepared = article(source_html)
     source_body = prepared.canonical_text

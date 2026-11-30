@@ -1,8 +1,7 @@
 """Web articles: fetched through the egress, extracted by the node filter, and published.
 
 ``publish_prepared_article`` publishes fetched pages, feed content, browser captures
-and emails in the source runner's terminal transaction. X reuses its preparation
-and fragment replacement primitives.
+and emails in the source runner's terminal transaction.
 fragment replacement retracts old identities and publishes new ones in the caller's
 publication-locked transaction; preparation and fetches hold no such lock.
 """
@@ -13,7 +12,6 @@ import json
 import re
 import shutil
 import subprocess
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
@@ -177,35 +175,25 @@ def publish_prepared_article(
     prepared: WebArticlePreparedFragment,
     request_id: str | None,
     locked_target_ids: frozenset[UUID],
-    remap_cursors: bool,
 ) -> UUID:
-    """Replace one prepared article inside its caller's fenced, ordered-lock transaction.
+    """Publish one new body and reconcile the previous publication's cursors."""
+    from nexus.services.consumption.reader_cursor import capture_x_cursor_remap, remap_x_cursors
+    from nexus.services.media_deletion import claim_document_teardown_if_unreferenced_locked
 
-    Native articles always reconcile cursors; generic articles retain their existing
-    X-composition rule. The caller owns attempt settlement and index admission.
-    """
-    old_targets = list(
-        db.execute(
-            select(DocumentEmbed.target_media_id, DocumentEmbed.provider).where(
-                DocumentEmbed.media_id == media_id
-            )
-        ).tuples()
-    )
-    remap = (
-        remap_cursors
-        or any(provider == "x" for _target, provider in old_targets)
-        or any(item.detected.provider == "x" for item in prepared.document_embeds)
-    )
+    old_x_targets = db.scalars(
+        text("""SELECT DISTINCT target_media_id FROM document_embeds
+                WHERE media_id=:id AND provider='x' AND target_media_id IS NOT NULL
+                ORDER BY target_media_id"""),
+        {"id": media_id},
+    ).all()
 
-    def project(db: Session, media: Media, attempt: MediaSourceAttempt) -> UUID:
+    def project(media: Media) -> UUID:
         owner = media.created_by_user_id or attempt.created_by_user_id
         if owner is None:
             raise ApiError(ApiErrorCode.E_INTERNAL, "Web article has no owner.")
-        from nexus.services.consumption.reader_cursor import capture_x_cursor_remap, remap_x_cursors
-
-        cursor_plan = capture_x_cursor_remap(db, media_ids=[media.id]) if remap else ()
-        [fragment_id] = replace_article_fragments(
-            db, media_id=media.id, fragments=[(prepared, article.content_html)]
+        cursor_plan = capture_x_cursor_remap(db, media_ids=[media.id])
+        fragment_id = replace_article_fragment(
+            db, media_id=media.id, prepared=prepared, source_html=article.content_html
         )
         if not article.extract_embeds:
             embeds.delete_document_embed_artifacts(db, owner_user_id=owner, media_id=media.id)
@@ -240,19 +228,10 @@ def publish_prepared_article(
             edition = normalize_source_publication_date(metadata.published_time)
             if edition is not None:
                 media.edition_published_date = edition
-        if remap:
-            from nexus.services.media_deletion import claim_document_teardown_if_unreferenced_locked
-
-            db.flush()
-            for target_id in sorted(
-                {
-                    target
-                    for target, provider in old_targets
-                    if target is not None and provider == "x"
-                }
-            ):
-                claim_document_teardown_if_unreferenced_locked(db, target_id)
-            remap_x_cursors(db, snapshots=cursor_plan)
+        db.flush()
+        for target_id in old_x_targets:
+            claim_document_teardown_if_unreferenced_locked(db, target_id)
+        remap_x_cursors(db, snapshots=cursor_plan)
         return fragment_id
 
     published_at, published_on = publisher_publication_fact(
@@ -263,23 +242,14 @@ def publish_prepared_article(
         media_id=media_id,
         expected_kind="web_article",
         issues=prepared.source_issues,
-        replace_projection=lambda media: project(db, media, attempt),
+        replace_projection=project,
         source=ReaderPublicationSource(
             attempt.id, article.content_extent, published_at, published_on
         ),
     )
 
 
-def prepare_article(
-    html: str,
-    *,
-    base_url: str,
-    document_url: str,
-    extract_embeds: bool,
-    embed_source_html: str | None = None,
-    fragment_idx: int = 0,
-    capture_assets: Mapping[str, str] | None = None,
-) -> WebArticlePreparedFragment:
+def prepare_article(article: Article) -> WebArticlePreparedFragment:
     """Prepare one fragment, refusing what cannot be published.
 
     Preparation is a pure function of its input, so any failure would recur: it is the
@@ -288,13 +258,12 @@ def prepare_article(
     """
     try:
         prepared = prepare_web_article_fragment(
-            html=html,
-            base_url=base_url,
-            document_url=document_url,
-            fragment_idx=fragment_idx,
-            extract_embeds=extract_embeds,
-            embed_source_html=embed_source_html,
-            capture_assets=capture_assets,
+            html=article.content_html,
+            base_url=article.base_url,
+            document_url=article.document_url,
+            fragment_idx=0,
+            extract_embeds=article.extract_embeds,
+            embed_source_html=article.source_html,
         )
     # justify-ignore-error: deterministic preparation; the class is logged, the code is terminal.
     except Exception as exc:
@@ -307,16 +276,14 @@ def prepare_article(
     return prepared
 
 
-def replace_article_fragments(
-    db: Session, *, media_id: UUID, fragments: Sequence[tuple[WebArticlePreparedFragment, str]]
-) -> list[UUID]:
-    """Replace fragments, tables and apparatus; flush only. Returns the new fragment ids.
+def replace_article_fragment(
+    db: Session, *, media_id: UUID, prepared: WebArticlePreparedFragment, source_html: str
+) -> UUID:
+    """Retract every old fragment and publish the article's one body, tables and apparatus.
 
-    Each fragment pairs with the HTML it was prepared from, its note-group evidence.
-    Highlights and credits survive and re-anchor by quote. Embed rows lose only their
-    fragment locators: the caller must replace or delete them in the same transaction.
+    Source HTML supplies note-group evidence. Highlights and credits survive for
+    re-anchoring. The caller must replace or delete detached embed locators in this transaction.
     """
-    old_ids = list(db.scalars(select(Fragment.id).where(Fragment.media_id == media_id)))
     embeds.prepare_document_embed_artifacts_for_fragment_replacement(db, media_id=media_id)
     db.execute(
         text(
@@ -324,54 +291,46 @@ def replace_article_fragments(
         ),
         {"id": media_id},
     )
-    db.execute(delete(Fragment).where(Fragment.media_id == media_id))
-    now = datetime.now(UTC)
-    rows = [
-        Fragment(
-            media_id=media_id,
-            idx=idx,
-            html_sanitized=prepared.html_sanitized,
-            canonical_text=prepared.canonical_text,
-            created_at=now,
-        )
-        for idx, (prepared, _html) in enumerate(fragments)
-    ]
-    db.add_all(rows)
+    old_ids = db.scalars(
+        delete(Fragment).where(Fragment.media_id == media_id).returning(Fragment.id)
+    ).all()
+    row = Fragment(
+        media_id=media_id,
+        idx=0,
+        html_sanitized=prepared.html_sanitized,
+        canonical_text=prepared.canonical_text,
+        created_at=datetime.now(UTC),
+    )
+    db.add(row)
     db.flush()
-    items: list[dict[str, object]] = []
-    edges: list[dict[str, object]] = []
-    note_groups: list[apparatus.NotesGroup] = []
-    for row, (prepared, html) in zip(rows, fragments, strict=True):
-        insert_fragment_tables(db, row.id, prepared.structure.tables)
-        spans = apparatus.accepted_apparatus_spans(prepared.structure, prepared.canonical_text)
-        items += apparatus.attach_fragment_locators(
-            media_id=media_id,
-            fragment_id=row.id,
-            media_kind="web_article",
-            canonical_text=prepared.canonical_text,
-            items=prepared.apparatus_items,
-            accepted_spans=spans,
-            html_sanitized=prepared.html_sanitized,
-        )
-        edges += prepared.apparatus_edges
-        note_groups += apparatus.derive_fragment_note_groups(
-            prepared.html_sanitized,
-            prepared.canonical_text,
-            row.id,
-            structure=prepared.structure,
-            accepted_spans=spans,
-            source_html=html,
-        )
+    insert_fragment_tables(db, row.id, prepared.structure.tables)
+    spans = apparatus.accepted_apparatus_spans(prepared.structure, prepared.canonical_text)
+    items = apparatus.attach_fragment_locators(
+        media_id=media_id,
+        fragment_id=row.id,
+        media_kind="web_article",
+        canonical_text=prepared.canonical_text,
+        items=prepared.apparatus_items,
+        accepted_spans=spans,
+        html_sanitized=prepared.html_sanitized,
+    )
+    groups = apparatus.derive_fragment_note_groups(
+        prepared.html_sanitized,
+        prepared.canonical_text,
+        row.id,
+        structure=prepared.structure,
+        accepted_spans=spans,
+        source_html=source_html,
+    )
     replace_media_apparatus(
         db,
         media_id=media_id,
         item_rows=lambda: iter(items),
-        edge_rows=lambda: iter(edges),
-        note_groups=note_groups,
+        edge_rows=lambda: iter(prepared.apparatus_edges),
+        note_groups=groups,
     )
-    new_ids = [row.id for row in rows]
-    projection.refresh(db, "fragment", [*old_ids, *new_ids])
-    return new_ids
+    projection.refresh(db, "fragment", [*old_ids, row.id])
+    return row.id
 
 
 def byline_observation(byline: str) -> taxonomy.ContributorObservationBatch:
