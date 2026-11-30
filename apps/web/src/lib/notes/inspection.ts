@@ -2,7 +2,7 @@ import type { Node as PMNode } from "prosemirror-model";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import {normalizeQuote} from "@nexus/authored/identity";
 import { projectBody } from "@nexus/authored/body";
-import { codepointToUtf16 } from "@/lib/canonicalText/codepoints";
+import { codepointToUtf16 } from "@nexus/authored/codepoints";
 /** Decorations over stored-text codepoint offsets (a passage anchor or a citation). */
 export function inspectionDecorations(
   doc: PMNode,

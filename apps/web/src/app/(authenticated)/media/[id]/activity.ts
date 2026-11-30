@@ -7,7 +7,7 @@
 // with the root: a pane mounts before its document renders, so input is read at the document
 // and kept when it lands inside whatever element the root holds then.
 import { useEffect, useRef, type RefObject } from "react";
-import { codepointLength } from "@/lib/canonicalText/codepoints";
+import { codepointLength } from "@nexus/authored/codepoints";
 import { registerActivityObserver } from "@/lib/consumption/capture";
 import type { Reader } from "@/lib/documentReader/DocumentReader";
 import { unresolvedPosition } from "@/lib/documentReader/progress";
