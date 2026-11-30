@@ -10,7 +10,7 @@
 import { publishChange } from "@/lib/api/changes";
 import { ApiError, apiFetch, isApiError, isRefusal, requestWithDeadline, isSameSystemApiDefect } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
-import { placements, type AcquisitionGuard } from "@/lib/libraries/api";
+import type { AcquisitionGuard } from "@/lib/libraries/api";
 import {
   UploadSessionError,
   publishImportsInvalidation,
@@ -22,9 +22,6 @@ export type UploadPhase = "Preparing" | "Uploading" | "Verifying";
 
 /** apiFetch has no deadline of its own. */
 const ANSWER_MS = 30_000;
-
-/** A URL receipt precedes reads of its current canonical media and availability. */
-export type UrlAcceptance = Pick<Schema<"FromUrlOut">, "media_id" | "source_attempt_id">;
 
 /** Each upload endpoint's declared refusals and what they mean; anything else
     stays a plain ApiError for the generic channel. */
@@ -286,47 +283,6 @@ export async function acceptUrl({ url, guard, id, signal }: {
     method: "POST", body: JSON.stringify({ id, url, ...guard }), signal,
   });
   return data;
-}
-
-/** Accept one link as attempt `id`, then read where it landed and whether it is still there. */
-export async function addMediaFromUrl({
-  url,
-  guard,
-  id,
-  signal,
-  onAccepted,
-}: {
-  url: string;
-  guard: AcquisitionGuard;
-  id: string;
-  signal?: AbortSignal;
-  onAccepted: (receipt: UrlAcceptance) => void;
-}): Promise<UrlAcceptance & { available: boolean }> {
-  const { media_id, source_attempt_id } = await acceptUrl({ url, guard, id, signal });
-  publishChange("Entries");
-  publishImportsInvalidation();
-  onAccepted({ media_id, source_attempt_id });
-  let currentMediaId = media_id;
-  try {
-    const current = await fetchAcceptedSource(source_attempt_id, signal);
-    currentMediaId = current.media_id;
-    return { media_id: currentMediaId, source_attempt_id, available: await mediaAcquisitionAvailable(currentMediaId, signal) };
-  } catch (error) {
-    if (isApiError(error) && error.status === 404) return { media_id: currentMediaId, source_attempt_id, available: false };
-    throw error;
-  }
-}
-
-/** A receipt proves acceptance; current media and placement reads prove availability. */
-export async function mediaAcquisitionAvailable(mediaId: string, signal?: AbortSignal): Promise<boolean> {
-  try {
-    await apiFetch<ApiJson<"/media/{media_id}", "get">>(`/api/media/${mediaId}`, { signal });
-    await placements({ kind: "Media", id: mediaId }, signal);
-    return true;
-  } catch (error) {
-    if (isApiError(error) && error.status === 404) return false;
-    throw error;
-  }
 }
 
 /** Resolve an accepted source through its durable attempt, including after deduplication. */

@@ -14,13 +14,14 @@ import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { isApiError, isSameSystemApiDefect, outcomeUnknown, requestWithDeadline, type ApiError } from "@/lib/api/client";
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
+import { publishChange } from "@/lib/api/changes";
 import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 import { fetchBrowsePreview } from "@/lib/browse/api";
 import { isAbortError } from "@/lib/errors";
 import { publishImportsInvalidation } from "@/lib/imports/api";
 import { useImports } from "@/lib/imports/ImportsProvider";
-import { addMediaFromUrl, fetchAcceptedSource, mediaAcquisitionAvailable, type UrlAcceptance } from "@/lib/imports/ingest";
+import { acceptUrl, fetchAcceptedSource } from "@/lib/imports/ingest";
 import { placements, readAcquisitionGuard, type AcquisitionGuard, type LibraryDestination } from "@/lib/libraries/api";
 import { useLibraryPlacementController } from "@/lib/libraries/placementController";
 import type { MediaSubject } from "@/lib/media/mediaSummary";
@@ -35,7 +36,7 @@ interface MediaContinuation {
   readonly pickerKey: number | null;
   /** Complete means canonical handoff; a domain command owns any remaining placement. */
   readonly phase: "acquiring" | "resolving" | "applying" | "complete" | "unavailable";
-  readonly accepted: UrlAcceptance | null;
+  readonly sourceAttemptId: string | null;
   readonly url: string | null;
   readonly guard: AcquisitionGuard | null;
   readonly finalMediaId: string | null;
@@ -85,7 +86,7 @@ export function useMediaContinuationOwner(ctx: Context) {
     }
     const operation = get(id);
     if (!operation) return;
-    const code = isApiError(error) ? error.code : null;
+    const code = error.code;
     const unavailable = code === "E_NOT_FOUND" || code === "E_IMPORT_NOT_FOUND";
     const failure: ContinuationFailure = write && (operation.failure?.unknown || outcomeUnknown(error))
       ? { line: { fact: `not sure “${operation.subject.title}” was saved.`, reason: UNKNOWN_OUTCOME_REASON }, unknown: true, review: false,
@@ -93,7 +94,7 @@ export function useMediaContinuationOwner(ctx: Context) {
       : unavailable ? UNAVAILABLE(operation)
       : code === "E_RESOURCE_CONFLICT" ? { line: addLine(operation), unknown: false, review: true, error: null }
       : code === "E_FORBIDDEN" || code === "E_LIBRARY_FORBIDDEN" ? { line: addLine(operation, `you can’t add to ${destinationLabel(operation.destination)}.`), unknown: false, review: true, error: null }
-      : { line: operation.accepted === null ? { fact: `couldn’t import “${operation.subject.title}”.` } : addLine(operation), unknown: false, review: false, error };
+      : { line: operation.sourceAttemptId === null ? { fact: `couldn’t import “${operation.subject.title}”.` } : addLine(operation), unknown: false, review: false, error };
     update(id, value => ({ ...value, phase: unavailable && !failure.unknown ? "unavailable" : value.phase, failure }));
     handleUnauthenticatedApiError(error);
   };
@@ -111,10 +112,6 @@ export function useMediaContinuationOwner(ctx: Context) {
     const { ctx } = latest.current;
     const signal = ctx.sessionSignal();
     try {
-      if (!await mediaAcquisitionAvailable(mediaId, signal)) {
-        update(id, value => ({ ...value, phase: "unavailable", failure: UNAVAILABLE(value) }));
-        return;
-      }
       if (operation.destination.kind === "Library") {
         // Admission filed the item. A later removal must survive source deduplication.
         const library = operation.destination.library;
@@ -130,11 +127,18 @@ export function useMediaContinuationOwner(ctx: Context) {
         if (signal.aborted || !ctx.isActive()) return;
       }
       complete(id, mediaId);
-    } catch (error) { fail(id, error); }
+    } catch (error) {
+      if (signal.aborted || !ctx.isActive()) return;
+      // A refresh can redirect even after a settled read. The attempt distinguishes
+      // a new canonical owner from genuine loss of access.
+      if (isApiError(error) && (error.code === "E_MEDIA_NOT_FOUND" || error.code === "E_NOT_FOUND")) {
+        update(id, value => ({ ...value, phase: "resolving", finalMediaId: null, retryRevision: value.retryRevision + 1 }));
+      } else fail(id, error);
+    }
   };
   const acquire = async (id: string) => {
     const operation = get(id);
-    if (!operation || operation.accepted !== null) throw new Error("media acquisition is no longer pending");
+    if (!operation || operation.sourceAttemptId !== null) throw new Error("media acquisition is no longer pending");
     const signal = latest.current.ctx.sessionSignal();
     update(id, value => ({ ...value, phase: "acquiring", failure: value.failure?.unknown ? { ...value.failure, busy: true } : null,
       retryRevision: value.retryRevision + 1 }));
@@ -152,28 +156,22 @@ export function useMediaContinuationOwner(ctx: Context) {
           url = preview.kind === "Epub" ? preview.kind_facts.import_href : preview.source_href;
           update(id, value => ({ ...value, url }));
         }
-        return addMediaFromUrl({ url, guard,
-          id: operation.intentId, signal: requestSignal,
-          onAccepted: accepted => { if (latest.current.ctx.isActive()) update(id, value => ({ ...value, accepted, failure: null })); },
-        });
+        return acceptUrl({ url, guard, id: operation.intentId, signal: requestSignal });
       } });
       if (!latest.current.ctx.isActive()) return;
-      // Record the exact acceptance before beginning any remaining membership.
-      update(id, value => ({ ...value, accepted, phase: "resolving", failure: null }));
-      if (!accepted.available) {
-        update(id, value => ({ ...value, phase: "unavailable", failure: UNAVAILABLE(value) }));
-        return;
-      }
+      update(id, value => ({ ...value, sourceAttemptId: accepted.source_attempt_id, phase: "resolving", failure: null }));
+      publishChange("Entries");
+      publishImportsInvalidation();
     } catch (error) {
       const current = get(id);
-      fail(id, error, current !== null && current.accepted === null && current.guard !== null && current.url !== null);
+      fail(id, error, current !== null && current.sourceAttemptId === null && current.guard !== null && current.url !== null);
     }
   };
   const start = (subject: Extract<MediaSubject, { kind: "External" }>, destination: MediaDestination, pickerKey: number | null) => {
     const held = current.current.find(operation => operation.subject.target === subject.target && operation.phase !== "complete");
     if (held || latest.current.placement.hasPendingExternalCreation(subject.target) || !latest.current.ctx.isActive()) return;
     const operation: MediaContinuation = { intentId: crypto.randomUUID(), subject, destination, pickerKey,
-      phase: "acquiring", accepted: null, url: null, guard: null,
+      phase: "acquiring", sourceAttemptId: null, url: null, guard: null,
       finalMediaId: null, failure: null, retryRevision: 0 };
     current.current = [...current.current.filter(item => item.subject.target !== subject.target), operation];
     setOperations(current.current);
@@ -183,7 +181,7 @@ export function useMediaContinuationOwner(ctx: Context) {
   useLayoutEffect(() => guard.register({ id: "media-continuations", scope: { kind: "account" },
     subscribe(listener) { listeners.current.add(listener); return () => { listeners.current.delete(listener); }; },
     read: () => ({ changed: false,
-      unconfirmed: current.current.some(operation => operation.phase === "acquiring" && operation.accepted === null && (operation.failure === null || operation.failure.unknown)),
+      unconfirmed: current.current.some(operation => operation.phase === "acquiring" && (operation.failure === null || operation.failure.unknown)),
       stopsBrowserWork: current.current.some(operation => operation.phase !== "complete"),
     }),
   }), [guard]);
@@ -210,8 +208,8 @@ export function useMediaContinuationOwner(ctx: Context) {
       const paneId = ctx.workspace().state.active_primary_pane_id;
       const anchor = () => findPaneLandmarkFocusTarget(paneId);
       const options = { anchor, returnFocusFallback: anchor };
-      if (operation.accepted !== null && operation.phase !== "unavailable" && operation.destination.kind === "Library") {
-        placement.openLibraryPlacement([{ kind: "Media", id: operation.finalMediaId ?? operation.accepted.media_id }], options);
+      if (operation.finalMediaId !== null && operation.phase !== "unavailable" && operation.destination.kind === "Library") {
+        placement.openLibraryPlacement([{ kind: "Media", id: operation.finalMediaId }], options);
       } else if (operation.destination.kind === "Library") {
         placement.openExternalLibraryPlacement({ target: operation.subject.target, pending: false,
           choose: (library, key) => start(operation.subject, { kind: "Library", library }, key),
@@ -221,11 +219,8 @@ export function useMediaContinuationOwner(ctx: Context) {
     retry(id: string) {
       const operation = get(id);
       if (!operation || operation.failure === null || operation.failure.review || operation.failure.unknown && operation.failure.busy) return;
-      if (operation.accepted === null) void acquire(id);
-      else {
-        update(id, value => ({ ...value, phase: "resolving", failure: null, retryRevision: value.retryRevision + 1 }));
-        if (operation.finalMediaId !== null) void apply(id, operation.finalMediaId);
-      }
+      if (operation.sourceAttemptId === null) void acquire(id);
+      else update(id, value => ({ ...value, phase: "resolving", finalMediaId: null, failure: null, retryRevision: value.retryRevision + 1 }));
     },
   };
   return {
@@ -254,11 +249,11 @@ function ContinuationObservation({ operation }: { readonly operation: MediaConti
   const { ctx } = useActionRuntime();
   const imports = useImports();
   const { mediaContinuations: owner } = ctx;
-  const attempt = operation.accepted?.source_attempt_id ?? null;
+  const attempt = operation.sourceAttemptId;
   const resolving = operation.phase === "resolving" && operation.failure === null && attempt !== null;
   const source = usePaneFreeServerValue({
-    key: resolving ? `media-continuation:${operation.intentId}:${attempt}` : null,
-    stale: `${imports.observation}:${operation.retryRevision}`,
+    key: resolving ? `media-continuation:${operation.intentId}:${attempt}:${operation.retryRevision}` : null,
+    stale: imports.observation,
     load: signal => {
       if (attempt === null) throw new Error("source continuation has no accepted attempt");
       return fetchAcceptedSource(attempt, signal);
@@ -268,7 +263,7 @@ function ContinuationObservation({ operation }: { readonly operation: MediaConti
     if (!resolving) return;
     if (source.status === "ready") {
       if (source.error !== null) owner.fail(operation.intentId, source.error);
-      else owner.resolve(operation.intentId, source.data);
+      else if (source.fresh) owner.resolve(operation.intentId, source.data);
     } else if (source.status === "failed") owner.fail(operation.intentId, source.error);
     const error = imports.summary.status === "failed" && !imports.summary.retrying ? imports.summary.error
       : imports.summary.status === "ready" && !imports.summary.refreshing ? imports.summary.error : null;
