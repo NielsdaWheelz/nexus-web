@@ -678,7 +678,10 @@ controls map once through `model.ts` before producing a destination, and arrival
 map once into the mounted slice. local inspection retains the local target. hosted targets use `/media/<id>?loc=<compact JSON>` within the
 existing 4096-character href limit. one `loc`, exact fields, publication identity,
 format, unit/anchor/item membership and valid geometry are required; competing
-saved-source selectors fail visibly. invalid targets never become whole-source
+saved-source selectors fail visibly. once a caller admits a unit, that unit alone translates its source offsets. a
+portable occurrence id stays exact even if an earlier x owner fragment has the
+same id. fragment-based lookups still select their first matching occurrence.
+invalid targets never become whole-source
 navigation. cold hrefs and in-app activation use the same source-arrival owner.
 an accepted-source handoff cannot also carry a located arrival; that conflict
 uses the same invalid-arrival path instead of settling and discarding its target.

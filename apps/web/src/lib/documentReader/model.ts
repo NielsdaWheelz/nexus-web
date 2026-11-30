@@ -435,17 +435,30 @@ export function targetOfLocator(
       id: locator.target.anchor_id,
     };
   }
-  const point = localPoint(doc, { unit: unit.id, offset: offset ?? unit.sourceStartOffset });
-  return point ? { kind: "point", point: { kind: "text", ...point } } : null;
+  return localPoint(unit, offset ?? unit.sourceStartOffset);
 }
 
-/** Durable source offsets enter the mounted slice only through this mapping. */
-export function localPoint(doc: ReaderDocument, point: TextPoint): TextPoint | null {
-  if (doc.kind !== "text") return null;
-  const unit = doc.units.find((unit) => unit.id === point.unit || unit.xPost?.owner?.fragment_id === point.unit);
+/** A source fragment may be mounted under an X occurrence id. Document order decides its first occurrence. */
+export function sourceUnit(doc: ReaderDocument, id: string) {
+  return doc.kind === "text" ? doc.units.find(unit => unit.id === id || unit.xPost?.owner?.fragment_id === id) : undefined;
+}
+
+function localOffset(unit: TextUnit, sourceOffset: number): number | null {
+  const offset = sourceOffset - unit.sourceStartOffset;
+  return offset >= 0 && offset <= unit.length ? offset : null;
+}
+
+/** Only the caller's admitted unit determines the coordinate origin. */
+export function localPoint(unit: TextUnit | undefined, sourceOffset: number) {
   if (!unit) return null;
-  const offset = point.offset - unit.sourceStartOffset;
-  return offset >= 0 && offset <= unit.length ? { unit: unit.id, offset } : null;
+  const offset = localOffset(unit, sourceOffset);
+  return offset === null ? null : { kind: "point", point: { kind: "text", unit: unit.id, offset } } as const;
+}
+
+export function localRange(unit: TextUnit | undefined, sourceStart: number, sourceEnd: number) {
+  if (!unit) return null;
+  const start = localOffset(unit, sourceStart), end = localOffset(unit, sourceEnd);
+  return start === null || end === null ? null : { kind: "range", unit: unit.id, start, end } as const;
 }
 
 /** Mounted points leave the reader in canonical source coordinates. */
@@ -473,14 +486,7 @@ export function sourceTarget(doc: ReaderDocument, target: ReaderDestination["tar
 }
 
 export function localTarget(doc: ReaderDocument, target: ReaderDestination["target"]): ReaderDestination["target"] | null {
-  if (target.kind === "point") {
-    const point=localPoint(doc,target.point);
-    return point ? {kind:"point",point:{kind:"text",...point}} : null;
-  }
-  if (target.kind === "range") {
-    const start=localPoint(doc,{unit:target.unit,offset:target.start});
-    const end=localPoint(doc,{unit:target.unit,offset:target.end});
-    return start && end ? {kind:"range",unit:start.unit,start:start.offset,end:end.offset} : null;
-  }
+  if (target.kind === "point") return localPoint(sourceUnit(doc, target.point.unit), target.point.offset);
+  if (target.kind === "range") return localRange(sourceUnit(doc, target.unit), target.start, target.end);
   return target;
 }

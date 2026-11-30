@@ -49,7 +49,7 @@ import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneFreeServerValue, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import type { ApiJson } from "@/lib/api/wire";
-import { localPoint, readingPublicationIdentity } from "@/lib/documentReader/model";
+import { localRange, readingPublicationIdentity, sourceUnit } from "@/lib/documentReader/model";
 import { PositionRibbon } from "@/lib/documentReader/chrome/MapRail";
 import {
   ReaderRuling,
@@ -788,16 +788,14 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
         return deliverEvidence(`reader_apparatus_item:${apparatus_reference_id}`, doc.identity, context);
       }
       if ((locator.type === "web_text_offsets" || locator.type === "epub_fragment_offsets") && doc.kind === "text") {
-        const unit = doc.units.find((unit) => unit.id === locator.fragment_id || unit.xPost?.owner?.fragment_id === locator.fragment_id);
-        if (!unit) return "Unavailable";
-        const start = localPoint(doc, { unit: unit.id, offset: locator.start_offset });
-        const end = localPoint(doc, { unit: unit.id, offset: locator.end_offset });
-        if (start === null || end === null || start.unit !== end.unit) return "Unavailable";
+        const unit = sourceUnit(doc, locator.fragment_id);
+        const range = localRange(unit, locator.start_offset, locator.end_offset);
+        if (!unit || !range) return "Unavailable";
         if (locator.text_quote_selector) {
           // Same quote identity as text_quote.py; a relocation retains its original words.
           const normalized = (value: string) => value.normalize("NFC")
             .replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ").replace(/^ | $/g, "");
-          const selected = Array.from(unit.text).slice(start.offset, end.offset).join("");
+          const selected = Array.from(unit.text).slice(range.start, range.end).join("");
           if (normalized(selected) !== normalized(locator.text_quote_selector.exact)) return "Unavailable";
         }
       }
