@@ -4,12 +4,10 @@
 - error: ``{"error": {"code", "message", "request_id"?, "details"?}}``. The status is the
   code's own (``ApiErrorCode.status``), so a client branches on ``code``.
 
-A typed route returns ``Data[XOut]`` or ``DataPage[XOut, PageOut]``. ``ok``, ``ok_page``
-and ``success_response`` serve the routes not yet typed and leave with the last of them.
+The shared success envelopes are ``Data[XOut]`` or ``DataPage[XOut, PageOut]``.
 The last-resort 500 is the edge middleware's (``nexus.api.edge``).
 """
 
-from collections.abc import Sequence
 from typing import Any
 
 from fastapi import Request
@@ -42,23 +40,6 @@ class DataPage[T, P](BaseModel):
 
     data: list[T]
     page: P
-
-
-def success_response(data: Any) -> dict[str, Any]:
-    return {"data": data}
-
-
-def ok(data: BaseModel | Sequence[BaseModel]) -> dict[str, Any]:
-    if isinstance(data, BaseModel):
-        return {"data": data.model_dump(mode="json")}
-    return {"data": [item.model_dump(mode="json") for item in data]}
-
-
-def ok_page(items: Sequence[BaseModel], page: BaseModel) -> dict[str, Any]:
-    return {
-        "data": [item.model_dump(mode="json") for item in items],
-        "page": page.model_dump(mode="json"),
-    }
 
 
 def error_response(
