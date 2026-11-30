@@ -279,7 +279,7 @@ relationship ids are never targets. a link grants no ownership or edit right.
 exclusion, dedupe and cursors (one bounded pass, see [search](search.md)); a
 selected passage is never replaced by its whole document or a nearby match.
 
-`ConnectionOut.mutation` is `remove_fact` for a removable server-owned fact,
+`ResolvedConnectionOut.mutation` is `remove_fact` for a removable server-owned fact,
 otherwise null. authored user links use the local authored unlink command.
 `creation` holds authorship, `tool_call_id`, `generation_id` and nullable
 `message_id`; it is present only for the viewer's completed `nexus.edge.create`

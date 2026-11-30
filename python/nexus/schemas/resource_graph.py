@@ -2,7 +2,6 @@
 snapshot, connection reads, and machine-fact removal. Refs travel as
 ``<scheme>:<uuid>``."""
 
-from datetime import datetime
 from typing import Literal, get_args
 from uuid import UUID
 
@@ -111,26 +110,6 @@ class RemoveFactMutation(Model):
     """Removal of one discovery or assistant fact by ``DELETE /resource-graph/facts/{id}``."""
 
     kind: Literal["remove_fact"] = "remove_fact"
-
-
-class ConnectionOut(Model):
-    """One fact seen from a queried ref: ``other`` is the far endpoint, an authored link is
-    ``undirected``, and ``mutation`` names the one server command that may remove it; an
-    authored link has none, because only the local authored store unlinks it. A citation
-    has none either: it dies with its source. A message citation carries no snapshot."""
-
-    edge_id: UUID
-    direction: Literal["incoming", "outgoing", "undirected"]
-    kind: EdgeKind
-    origin: EdgeOrigin
-    snapshot: CitationSnapshot | None
-    ordinal: int | None
-    source: ResourceItemOut
-    target: ResourceItemOut
-    other: ResourceItemOut
-    creation: ConnectionCreationOut | None
-    mutation: RemoveFactMutation | None
-    created_at: datetime
 
 
 class ResolvedConnectionOut(Model):

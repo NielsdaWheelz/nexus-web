@@ -1,4 +1,4 @@
-"""Viewer-scoped connection order, visible outline bodies and bounded rich readers.
+"""Viewer-scoped connection order, visible outline bodies and bounded relations.
 
 All three use the same edge ownership and endpoint incidence. An authored link is
 undirected. An ordinal citation displays its admitted frozen evidence; a message
@@ -27,7 +27,6 @@ from nexus.schemas.resource_graph import (
     ConnectionDirection,
     ConnectionFiltersRequest,
     ConnectionIndexOut,
-    ConnectionOut,
     ConnectionQueryRequest,
     ConnectionResolveOut,
     ConnectionResolveRequest,
@@ -45,7 +44,6 @@ from nexus.schemas.resource_items import CitationSourceTargetKey, ResourceItemOu
 from nexus.services.reader_excerpts import text_parts
 from nexus.services.resource_graph import order
 from nexus.services.resource_graph.citations import citation_endpoint_match, edge_readable_filter
-from nexus.services.resource_graph.edges import Pair
 from nexus.services.resource_graph.liveness import AUTHORED_LINK_ORIGINS, edge_live_sql
 from nexus.services.resource_graph.owners import owner_rows_sql
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref, require_ref
@@ -54,7 +52,7 @@ from nexus.services.resource_items.capabilities import (
     capability,
     expand_owned_child_refs,
 )
-from nexus.services.resource_items.evidence import admit_citation_snapshot, evidence_items
+from nexus.services.resource_items.evidence import evidence_items
 from nexus.services.resource_items.items import resource_items_out, visible_refs
 from nexus.services.tools import assistant_writes
 
@@ -315,21 +313,81 @@ def _outline_others(
     return items
 
 
-def list_relations(db: Session, *, viewer_id: UUID, query: RelationQuery) -> list[ConnectionOut]:
-    """The tools' bounded rich read, newest first."""
+@dataclass(frozen=True, slots=True)
+class Relation:
+    edge_id: UUID
+    direction: Literal["incoming", "outgoing", "undirected"]
+    kind: EdgeKind
+    rationale: str | None
+    source: ResourceRef
+    source_label: str
+    target: ResourceRef
+    target_label: str
+
+
+def list_relations(db: Session, *, viewer_id: UUID, query: RelationQuery) -> list[Relation]:
+    """The newest matching facts, with each endpoint's admitted display label."""
     stmt = _connection_statement(db, viewer_id=viewer_id, query=query)
     if stmt is None:
         return []
     rows = db.execute(
         stmt.order_by(ResourceEdge.created_at.desc(), ResourceEdge.id.desc()).limit(query.limit)
     ).all()
-    matched: set[Pair] = set()
-    for edge, source_matches, target_matches in rows:
-        if source_matches:
-            matched.add(cast(Pair, (edge.source_scheme, edge.source_id)))
-        if target_matches:
-            matched.add(cast(Pair, (edge.target_scheme, edge.target_id)))
-    return hydrate_connections(db, viewer_id, [row[0] for row in rows], matched, query.direction)
+    endpoints = [
+        (
+            assert_resource_ref(f"{edge.source_scheme}:{edge.source_id}"),
+            assert_resource_ref(f"{edge.target_scheme}:{edge.target_id}"),
+        )
+        for edge, _, _ in rows
+    ]
+    refs = list(dict.fromkeys(ref for pair in endpoints for ref in pair))
+    labels = {
+        item.ref: item.label for item in resource_items_out(db, viewer_id=viewer_id, refs=refs)
+    }
+    rationales: dict[UUID, str | None] = {}
+    captures = []
+    captured_ids = []
+    for (edge, _, _), (_, target) in zip(rows, endpoints, strict=True):
+        if edge.snapshot is None:
+            continue
+        snapshot = CitationSnapshot.model_validate(edge.snapshot)
+        rationales[edge.id] = snapshot.rationale
+        if edge.origin == "citation":
+            assert snapshot.evidence is not None
+            captures.append(
+                (target, snapshot.evidence, CitationSourceTargetKey(edge_id=edge.id, side="target"))
+            )
+            captured_ids.append(edge.id)
+    captured_labels = dict(
+        zip(
+            captured_ids,
+            (item.label for item in evidence_items(db, viewer_id=viewer_id, occurrences=captures)),
+            strict=True,
+        )
+    )
+    relations = []
+    for (edge, source_matches, target_matches), (source, target) in zip(
+        rows, endpoints, strict=True
+    ):
+        if edge.origin in AUTHORED_LINK_ORIGINS:
+            direction: Literal["incoming", "outgoing", "undirected"] = "undirected"
+        elif query.direction == "both":
+            direction = "incoming" if target_matches and not source_matches else "outgoing"
+        else:
+            direction = query.direction
+        relations.append(
+            Relation(
+                edge_id=edge.id,
+                direction=direction,
+                kind=cast(EdgeKind, edge.kind),
+                rationale=rationales.get(edge.id),
+                source=source,
+                source_label=labels[source.uri],
+                target=target,
+                target_label=captured_labels.get(edge.id, labels[target.uri]),
+            )
+        )
+    return relations
 
 
 def query_remote_children(
@@ -421,102 +479,6 @@ def read_incident_connections(
             )
         )
     return incidents
-
-
-def hydrate_connections(
-    db: Session,
-    viewer_id: UUID,
-    rows: Sequence[ResourceEdge],
-    matched: set[Pair],
-    direction: ConnectionDirection,
-) -> list[ConnectionOut]:
-    """Endpoints, canonical live media bodies and activations, batched for the page."""
-    refs = list(
-        {
-            uri: assert_resource_ref(uri)
-            for row in rows
-            for uri in (
-                f"{row.source_scheme}:{row.source_id}",
-                f"{row.target_scheme}:{row.target_id}",
-            )
-        }.values()
-    )
-    endpoints = {item.ref: item for item in resource_items_out(db, viewer_id=viewer_id, refs=refs)}
-    citation_rows = [row for row in rows if row.origin == "citation"]
-    # Rich relation reads can match multiple refs. Include each citation's primary
-    # presentation membership in the combined direction.
-    membership: dict[UUID, tuple[bool, bool]] = {}
-    if citation_rows:
-        queried = [assert_resource_ref(f"{scheme}:{id_}") for scheme, id_ in matched]
-        for edge_id, source_matches, target_matches in db.execute(
-            select(
-                ResourceEdge.id,
-                citation_endpoint_match(queried, "source"),
-                citation_endpoint_match(queried, "target"),
-            ).where(ResourceEdge.id.in_([row.id for row in citation_rows]))
-        ):
-            membership[edge_id] = (source_matches, target_matches)
-    occurrences = []
-    admitted_snapshots = {}
-    captured_rows = [row for row in citation_rows if row.snapshot is not None]
-    for row in captured_rows:
-        snapshot = CitationSnapshot.model_validate(row.snapshot)
-        admitted_snapshots[row.id] = admit_citation_snapshot(
-            db, viewer_id=viewer_id, snapshot=snapshot
-        )
-        assert snapshot.evidence is not None
-        occurrences.append(
-            (
-                assert_resource_ref(f"{row.target_scheme}:{row.target_id}"),
-                snapshot.evidence,
-                CitationSourceTargetKey(edge_id=row.id, side="target"),
-            )
-        )
-    captured = dict(
-        zip(
-            [row.id for row in captured_rows],
-            evidence_items(db, viewer_id=viewer_id, occurrences=occurrences),
-            strict=True,
-        )
-    )
-    provenance = assistant_writes.edge_provenance(
-        db, viewer_id, [row.id for row in rows if row.origin == "assistant"]
-    )
-    items = []
-    for row in rows:
-        source = f"{row.source_scheme}:{row.source_id}"
-        target = f"{row.target_scheme}:{row.target_id}"
-        incoming = direction == "incoming"
-        authored = row.origin in AUTHORED_LINK_ORIGINS
-        if authored or direction == "both":
-            extra_source, extra_target = membership.get(row.id, (False, False))
-            source_matches = (row.source_scheme, row.source_id) in matched or extra_source
-            target_matches = (row.target_scheme, row.target_id) in matched or extra_target
-            incoming = target_matches and not source_matches
-        source_item = _source_occurrence(endpoints[source], row)
-        creation = provenance.get(row.id) if row.origin == "assistant" else None
-        mutation = RemoveFactMutation() if row.origin in ("discovery", "assistant") else None
-        items.append(
-            ConnectionOut(
-                edge_id=row.id,
-                direction="undirected" if authored else ("incoming" if incoming else "outgoing"),
-                kind=cast(EdgeKind, row.kind),
-                origin=cast(EdgeOrigin, row.origin),
-                snapshot=admitted_snapshots.get(
-                    row.id, CitationSnapshot.model_validate(row.snapshot)
-                )
-                if row.snapshot is not None
-                else None,
-                ordinal=row.ordinal,
-                source=source_item,
-                target=captured.get(row.id, endpoints[target]),
-                other=source_item if incoming else captured.get(row.id, endpoints[target]),
-                creation=creation,
-                mutation=mutation,
-                created_at=row.created_at,
-            )
-        )
-    return items
 
 
 def _source_occurrence(item: ResourceItemOut, edge: ResourceEdge) -> ResourceItemOut:
