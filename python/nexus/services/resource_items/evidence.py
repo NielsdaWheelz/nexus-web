@@ -9,7 +9,7 @@ land now is ``locations``'s proof.
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -83,6 +83,7 @@ from nexus.services.resource_items.items import (
 )
 from nexus.services.resource_items.locations import (
     TIMED_KINDS,
+    ScopedMediaPassage,
     canonical_source_quote,
     captured_quote,
     current_locator,
@@ -909,12 +910,18 @@ def read_evidence(
 
 
 def _item_evidence(
-    db: Session, viewer_id: UUID, item: ResourceItemOut, reading_media_id: UUID | None
+    db: Session,
+    viewer_id: UUID,
+    item: ResourceItemOut,
+    reading_media_id: UUID | None,
+    passages: Mapping[str, ScopedMediaPassage] | None = None,
 ) -> CapturedEvidence:
     if item.missing:
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Resource not found")
     ref = assert_resource_ref(item.ref)
-    evidence = _capture(db, viewer_id, ref, item, reading_media_id=reading_media_id)
+    evidence = _capture(
+        db, viewer_id, ref, item, reading_media_id=reading_media_id, passages=passages
+    )
     if (
         ref.scheme not in ("highlight", "passage_anchor")
         and evidence.quote is not None
@@ -984,10 +991,11 @@ def capture_materializable_item(
     viewer_id: UUID,
     item: ResourceItemOut,
     reading_media_id: UUID | None,
+    passages: Mapping[str, ScopedMediaPassage],
     excerpts: MutableMapping[SourceExcerptRequest, FrozenExcerpt],
 ) -> CapturedEvidence:
     """Freeze this viewer's current evidence, reusing only an identical snapshot request."""
-    evidence = _item_evidence(db, viewer_id, item, reading_media_id)
+    evidence = _item_evidence(db, viewer_id, item, reading_media_id, passages)
     request = _native_source_request(evidence)
     if request is None:
         return evidence
@@ -1138,6 +1146,7 @@ def _capture(
     item: ResourceItemOut,
     *,
     reading_media_id: UUID | None = None,
+    passages: Mapping[str, ScopedMediaPassage] | None = None,
 ) -> CapturedEvidence:
     if ref.scheme == "fragment":
         capture_id = db.scalar(
@@ -1159,12 +1168,14 @@ def _capture(
     quote: CapturedQuote | None = None
     locator: dict[str, Any] | None = None
     owner = ref
-    scoped = media_passages(
-        db,
-        viewer_id=viewer_id,
-        refs=[ref],
-        reading_media_ids={ref.uri: reading_media_id} if reading_media_id is not None else None,
-    ).get(ref.uri)
+    if passages is None:
+        passages = media_passages(
+            db,
+            viewer_id=viewer_id,
+            refs=[ref],
+            reading_media_ids={ref.uri: reading_media_id} if reading_media_id is not None else None,
+        )
+    scoped = passages.get(ref.uri)
     if scoped is not None:
         owner, locator = scoped.owner, scoped.locator
         quote = (
