@@ -217,7 +217,9 @@ selection scope while execution keeps the same catalog command ids.
   `mediaContinuation` retains the destination above row and picker lifetime.
   acquisition freezes the source url, retry id and removal/destination revisions.
   an unanswered write retains the same request for retry. acceptance records
-  its source attempt before any more reads. after source settlement, a library
+  its source attempt before any more reads. the attempt resolves redirects and
+  reading authority. a destination that loses its media id rechecks that attempt.
+  after source settlement, a library
   choice verifies current membership; a removed membership requires review.
   a lectern choice hands the canonical media id to the lectern command owner.
   libraries retarget only their current picker session. account teardown ends the
