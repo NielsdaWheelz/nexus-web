@@ -21,14 +21,13 @@ import { Ruling } from "@/components/feedback/Ruling";
 import LibraryMembers, { useLibraryMembers } from "@/components/libraries/LibraryMembers";
 import PaneSurface from "@/components/ui/PaneSurface";
 import { PlaybackSourceContext, captureSavedView, capturePlaybackSource, type PlaybackSource } from "@/lib/actions/playbackSource";
-import { useCatalogRead, useCatalogState, usePromoteLiveGroup } from "@/lib/catalog/provider";
-import { unstamped } from "@/lib/consumption/listening";
-import { catalogEntries, catalogLibrary } from "@/lib/catalog/selectors";
+import { useCatalogIndexView, useCatalogRead, useCatalogState, usePromoteLiveGroup, useStampedCatalogRead } from "@/lib/catalog/provider";
+import { type CatalogIndex, catalogEntries, catalogLibrary } from "@/lib/catalog/selectors";
 import { LIVE_SOURCE, type ReadSource } from "@/lib/catalog/types";
 import { remoteReady } from "@/lib/native/admission";
 import { type LibraryFeedIndex } from "@/lib/feeds/api";
 import { feedBrowseAction } from "@/lib/feeds/navigation";
-import { ApiError, isApiError } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
 import { publishChange } from "@/lib/api/changes";
 import { useServerValue, type Visit, type ServerValue } from "@/lib/api/serverState";
 import { useObservationDemand } from "@/lib/api/useObservationDemand";
@@ -132,27 +131,13 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
     ? { data: identity.data, source: identity.source } : null);
   const invalidSelection = known !== null && (projection === "unfiled" && !known.data.is_default || sort === "added_desc" && known.data.is_default);
   const admitted = !needsIdentity || known !== null && !invalidSelection;
-  const savedRead = useCatalogRead(value => {
-    const data = catalogEntries(value, id, new URLSearchParams(query));
-    return data === null ? null : { data, consumption_revision: value.value.consumption_revision };
-  });
+  const select = useCallback((value: CatalogIndex) => catalogEntries(value, id, new URLSearchParams(query)), [id, query]);
+  const savedRead = useStampedCatalogRead(select);
   const raw = useServerValue({ ...descriptor, catalog: savedRead, visit: ENTRIES, enabled: observing && admitted });
   const relevantMediaIds = useMemo(() => new Set(catalog.raw?.value.library_media.flatMap(row => row.library_id === id ? [row.media_id] : []) ?? []), [catalog.raw, id]);
   usePromoteLiveGroup(group, admitted && raw.status === "ready" && raw.source.kind === "live" && raw.error === null && raw.fresh
     ? [raw.data.consumption_revision] : null, relevantMediaIds);
-  const saved = useMemo(() => {
-    if (!admitted || catalog.data === null) return null;
-    try {
-      const data = catalogEntries(catalog.data, id, new URLSearchParams(query));
-      return data === null ? null : { data: { data, consumption_revision: catalog.data.value.consumption_revision },
-        source: { kind: "catalog" as const, snapshot_id: catalog.data.value.snapshot_id, captured_at: catalog.data.value.captured_at } };
-    } catch (error) { if (isApiError(error)) return null; throw error; }
-  }, [admitted, catalog.data, id, query]);
-  const snapshot: typeof raw = group.live || saved === null ? raw : {
-    ...raw, status: "ready", data: saved.data, source: saved.source, fresh: false, acceptedStale: null, generation: 0,
-    error: raw.status === "loading" ? null : raw.error, refreshing: indexReading(raw),
-  };
-  const list = unstamped(snapshot);
+  const list = useCatalogIndexView(raw, admitted && !group.live ? catalog.data : null, select);
   const index = list.status === "ready" ? list.data : null;
   const indexItems = useMemo(() => index?.items ?? [], [index]);
   const failure = list.status === "loading" ? null : list.error;

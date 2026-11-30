@@ -98,7 +98,9 @@ complete saved results, then stage a complete live reread before promotion.
 catalog generations never share cursors or summary overlays. complete mounted live
 results of consumption-independent views survive disconnection; new offline
 queries use the saved snapshot. authoritative live errors retain their existing
-meaning. saved summary callers bypass live media-summary resolution.
+meaning. saved summary callers bypass live media-summary resolution. the library and feed
+indexes select dated rows only while the pane can show them. the asynchronous
+saved read uses the same selector and carries the catalog’s consumption revision.
 
 readers see the saved index projected over this device's listening facts
 ([player](player.md), `lib/consumption/listening.ts`) before filtering and sorting:
