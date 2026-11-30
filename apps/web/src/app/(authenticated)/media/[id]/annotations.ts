@@ -78,7 +78,7 @@ function remoteRoots(wire: WireDocumentMap, doc: ReaderDocument | null, mediaId:
       } else {
         const unit = "fragment_id" in locator && doc?.kind === "text" ? doc.units.find(unit => unit.id === locator.fragment_id) : null;
         const mounted = doc !== null && doc.identity === wire.identity && ("fragment_id" in locator
-          ? unit && "end_offset" in locator && localPoint(doc, { unit: unit.id, offset: locator.end_offset }) !== null : true);
+          ? unit && "end_offset" in locator && localPoint(unit, locator.end_offset) !== null : true);
         if (!mounted) resolutions = [{ kind: "Unavailable", reason: "Unanchorable" }];
       }
     }
