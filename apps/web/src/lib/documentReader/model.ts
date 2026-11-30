@@ -175,6 +175,26 @@ export const PDF_ZOOM = { min: 0.5, max: 2, step: 0.25 } as const;
 export const clampZoom = (zoom: number) =>
   Math.min(PDF_ZOOM.max, Math.max(PDF_ZOOM.min, zoom));
 
+/** Published and projected units retain wire order within each parent and embed. */
+export function groupUnits(units: readonly TextUnit[]): {
+  readonly childrenOf: (parent: string | null) => readonly TextUnit[];
+  readonly byEmbed: ReadonlyMap<string, readonly TextUnit[]>;
+} {
+  const byParent = new Map<string | null, TextUnit[]>();
+  const byEmbed = new Map<string, TextUnit[]>();
+  function include<K>(groups: Map<K, TextUnit[]>, key: K, unit: TextUnit) {
+    const group = groups.get(key);
+    if (group) group.push(unit);
+    else groups.set(key, [unit]);
+  }
+  for (const unit of units) {
+    include(byParent, unit.xPost?.parent_unit_id ?? null, unit);
+    const key = unit.xPost?.embed_occurrence_key;
+    if (key != null) include(byEmbed, key, unit);
+  }
+  return { childrenOf: parent => byParent.get(parent) ?? [], byEmbed };
+}
+
 /** The one wire→model mapping, shared by the hosted, shelf and public sources. */
 export function readerDocument(out: ReaderDocumentOut, navigationKey: string | null = null): ReaderDocument {
   if (out.kind === "pdf") {
@@ -214,17 +234,16 @@ export function readerDocument(out: ReaderDocumentOut, navigationKey: string | n
   const units = out.kind === "text_part"
     ? out.units.map((unit) => mapUnit(unit, unit.source_start_offset))
     : out.units.map((unit) => mapUnit(unit, 0));
-  // The wire contains only roots and their direct X context, in stable slot order.
+  const { childrenOf } = groupUnits(units);
   const ranges: SourceRange[] = [];
   let length = 0;
   const append = (unit: TextUnit, start: number, end: number) => {
     if (end > start || unit.length === 0) ranges.push({ unit: unit.id, start, end, position: length });
     length += end - start;
   };
-  const roots = units.filter((unit) => unit.xPost?.parent_unit_id == null);
   const appendUnit = (root: TextUnit) => {
     let offset = 0;
-    for (const child of units.filter((unit) => unit.xPost?.parent_unit_id === root.id)) {
+    for (const child of childrenOf(root.id)) {
       const slot = child.xPost!.insertion_offset ?? root.length;
       if (slot < offset || slot > root.length) throw new Error("source insertion is outside its ordered parent");
       append(root, offset, slot);
@@ -233,7 +252,7 @@ export function readerDocument(out: ReaderDocumentOut, navigationKey: string | n
     }
     append(root, offset, root.length);
   };
-  for (const root of roots) appendUnit(root);
+  for (const root of childrenOf(null)) appendUnit(root);
   type PointOut = Schema<"ReaderPointOut">;
   type TocOut = Schema<"ReaderTocNodeOut">;
   const point = (at: PointOut): TextPoint => ({
