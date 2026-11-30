@@ -64,14 +64,15 @@ from nexus.text import escape_like
 
 TSQ = "websearch_to_tsquery('english', :q)"
 LISTABLE = frozenset({"media", "podcast", "contributor"})  # works and people; passages need text
-_CTES = f"""WITH visible_media AS ({visible_media_ids_cte_sql()}),
+_BASE_CTES = f"""WITH visible_media AS ({visible_media_ids_cte_sql()}),
     visible_podcasts AS ({visible_podcast_ids_cte_sql()}),
     search_readable_captures AS MATERIALIZED ({readable_x_capture_ids_sql()})"""
-_BASE_CTES = _CTES
 _NO_EXACT_PASSAGES = """, frozen_passages AS (
     SELECT NULL::text AS scheme,NULL::uuid AS id WHERE FALSE),
     exact_passage_media AS (SELECT NULL::uuid AS media_id WHERE FALSE)"""
-_CTES = _BASE_CTES + ", admitted_media AS (SELECT media_id FROM visible_media)" + _NO_EXACT_PASSAGES
+_WORKSPACE_CTES = (
+    _BASE_CTES + ", admitted_media AS (SELECT media_id FROM visible_media)" + _NO_EXACT_PASSAGES
+)
 
 
 def _ctes(
@@ -95,15 +96,18 @@ def _ctes(
             {"reading_media_id": reading_media_id},
         )
     if r is None:
-        return _CTES, {}
+        return _WORKSPACE_CTES, {}
+    metadata = _filters("media", r)
+    assert metadata is not None
+    # Point-read authority contains the workspace closure, including its pieces.
+    if r.scopes == (SearchScope("all"),) and r.frozen is None and not metadata:
+        return _WORKSPACE_CTES, {}
     admitted, params = admitted_reading_media_sql(
         r.scopes, r.frozen, library_media=scope_sql.library_media if scope_sql is not None else None
     )
     prefix = _BASE_CTES + (
         "".join(", " + cte for cte in scope_sql.ctes) if scope_sql is not None else ""
     )
-    metadata = _filters("media", r)
-    assert metadata is not None
     eligible = f"SELECT candidate.media_id FROM ({admitted}) candidate JOIN media m ON m.id=candidate.media_id WHERE TRUE {metadata}"
     params["frozen_passages"] = json.dumps(
         [
