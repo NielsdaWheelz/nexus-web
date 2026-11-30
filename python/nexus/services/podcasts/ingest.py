@@ -33,6 +33,7 @@ _FINGERPRINTED = (
 def observe(
     db: Session,
     *,
+    podcast_id: UUID,
     media_id: UUID,
     facts: EpisodeFacts,
     authors: list[str],
@@ -42,7 +43,7 @@ def observe(
 ) -> tuple[str, bool]:
     row = _row(facts, authors)
     if is_new:
-        _insert(db, actor_id, media_id, row, provider_id)
+        _insert(db, actor_id, podcast_id, media_id, row, provider_id)
         dirty = changed = True
     else:
         dirty, changed = _update(db, media_id, row, provider_id)
@@ -90,11 +91,13 @@ def _fingerprint(row: dict[str, Any]) -> str:
 def _insert(
     db: Session,
     viewer_id: UUID | None,
+    podcast_id: UUID,
     media_id: UUID,
     row: dict[str, Any],
     provider_id: str,
 ) -> None:
     params = row | {
+        "podcast_id": podcast_id,
         "media_id": media_id,
         "provider": PROVIDER,
         "provider_id": provider_id,
@@ -120,11 +123,11 @@ def _insert(
     db.execute(
         text("""
             INSERT INTO podcast_episodes (
-                media_id, duration_seconds, description_html,
+                media_id, podcast_id, duration_seconds, description_html,
                 description_text, rss_transcript_url
             )
             VALUES (
-                :media_id, :duration_seconds, :description_html,
+                :media_id, :podcast_id, :duration_seconds, :description_html,
                 :description_text, :rss_transcript_url
             )
         """),

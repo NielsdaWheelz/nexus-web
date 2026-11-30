@@ -205,6 +205,7 @@ def ingest_entries(
                 entry_id = entry_id or media_id
                 fingerprint, audio_changed = audio.observe(
                     db,
+                    podcast_id=feed_id,
                     media_id=media_id,
                     facts=facts,
                     authors=facts.authors or show_authors(),
