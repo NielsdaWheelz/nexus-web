@@ -58,7 +58,7 @@ override-dependencies = [
 ]
 
 [tool.uv.sources]
-universal-memory = { git = "https://github.com/NielsdaWheelz/universal-memory.git", rev = "7ba54453969270a5c9514eadd8565b6f2d31c536" }
+universal-memory = { git = "https://github.com/NielsdaWheelz/universal-memory.git", rev = "a6a27e979d561ba47275c2f0c64ace3da2963ac8" }
 provider-runtime = { git = "https://github.com/NielsdaWheelz/llm-calling.git", rev = "4c8b9d1a1b42ff0178c61dfb0ff49ba41cdfe193" }
 llm-agent-kernel = { git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git", rev = "9da74e90b8f3843930095825c8354cb3765e1669" }
 

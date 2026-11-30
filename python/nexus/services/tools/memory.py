@@ -58,7 +58,9 @@ from universal_memory.tools import (
     MEMORY_OPEN_SPEC,
     MEMORY_READ_SPECS,
     MEMORY_SAVE_NOTE_SPEC,
+    MEMORY_SEARCH_SPEC,
     MEMORY_VIEW_SPEC,
+    MEMORY_ZOOM_SPEC,
     MemoryToolFailure,
 )
 from universal_memory.types import ViewPage
@@ -393,8 +395,10 @@ def family(config: MemoryClientConfig | None) -> ToolFamily:
 
     specs = (*MEMORY_READ_SPECS, MEMORY_SAVE_NOTE_SPEC)
     revisions = {
-        MEMORY_OPEN_SPEC.id: "nexus-shared-memory-open-v4",
-        MEMORY_VIEW_SPEC.id: "nexus-shared-memory-view-v5",
+        MEMORY_OPEN_SPEC.id: "nexus-shared-memory-open-v5",
+        MEMORY_SEARCH_SPEC.id: "nexus-shared-memory-search-v4",
+        MEMORY_VIEW_SPEC.id: "nexus-shared-memory-view-v6",
+        MEMORY_ZOOM_SPEC.id: "nexus-shared-memory-zoom-v4",
     }
     bindings = []
     for spec in specs:
