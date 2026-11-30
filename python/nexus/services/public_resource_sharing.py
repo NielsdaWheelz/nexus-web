@@ -272,13 +272,10 @@ def _open(db: Session, token: str) -> _Share:
     grant = resource_grants.link_grant(db, token)
     if grant is None:
         _gone()
-    subject = (grant.subject_scheme, grant.subject_id)
-    share = _load(db, *subject)
-    if not isinstance(share, _Share):
-        _gone()
-    # Revocation may have committed while _load waited for the subject's family lock.
-    current = resource_grants.link_grant(db, token)
-    if current is None or (current.subject_scheme, current.subject_id) != subject:
+    grant_id, scheme, subject_id = grant
+    share = _load(db, scheme, subject_id)
+    # The grant may have been revoked or moved while _load waited for the family lock.
+    if not isinstance(share, _Share) or resource_grants.link_grant(db, token) != grant:
         _gone()
     if db.scalar(
         text("""
@@ -295,10 +292,10 @@ def _open(db: Session, token: str) -> _Share:
                 )
             )
         """),
-        {"media_id": share.media_id, "grant_id": grant.id},
+        {"media_id": share.media_id, "grant_id": grant_id},
     ):
         _gone()
-    return replace(share, public_grant_id=grant.id)
+    return replace(share, public_grant_id=grant_id)
 
 
 def link_readiness(db: Session, subject: ResourceRef) -> Readiness | None:
