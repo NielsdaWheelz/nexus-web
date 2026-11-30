@@ -36,7 +36,6 @@ from nexus.services.document_embeds import (
     DocumentEmbedTargetTerminal,
     DocumentEmbedTargetXQuote,
 )
-from nexus.services.fragment_blocks import FragmentBlockSpec
 from nexus.services.html_apparatus import (
     collect_html_apparatus_targets,
     extract_html_apparatus,
@@ -83,7 +82,6 @@ class WebArticleDocumentEmbed:
 class WebArticlePreparedFragment:
     html_sanitized: str
     structure: CanonicalStructure
-    fragment_blocks: list[FragmentBlockSpec]
     apparatus_items: list[dict[str, object]]
     apparatus_edges: list[dict[str, object]]
     document_embeds: list[WebArticleDocumentEmbed]
@@ -222,31 +220,15 @@ def prepare_web_article_fragment(
         fragment_idx=fragment_idx,
     )
     structure = canonicalize_structure(html_sanitized)
-    canonical_text = structure.text
-    document_embeds = _bind_document_embeds(structure, detected_embeds)
-    if not canonical_text.strip():
-        return WebArticlePreparedFragment(
-            html_sanitized=html_sanitized,
-            structure=structure,
-            fragment_blocks=[FragmentBlockSpec(0, 0, 0)],
-            apparatus_items=[],
-            apparatus_edges=[],
-            document_embeds=document_embeds,
-            source_issues=source_issues,
-        )
+    if not structure.text.strip():
+        apparatus_items = []
+        apparatus_edges = []
     return WebArticlePreparedFragment(
         html_sanitized=html_sanitized,
         structure=structure,
-        fragment_blocks=[
-            FragmentBlockSpec(block_idx=index, start_offset=start, end_offset=end)
-            for index, (start, end, _text) in enumerate(
-                _line_ranges(canonical_text, all_lines=True)
-            )
-        ]
-        or [FragmentBlockSpec(0, 0, 0)],
         apparatus_items=apparatus_items,
         apparatus_edges=apparatus_edges,
-        document_embeds=document_embeds,
+        document_embeds=_bind_document_embeds(structure, detected_embeds),
         source_issues=source_issues,
     )
 
@@ -408,7 +390,12 @@ def build_web_article_index_blocks(
     }
     stack: list[tuple[int, str]] = []
     blocks: list[WebArticleIndexBlockSpec] = []
-    for start, end, _text_value in _line_ranges(canonical_text):
+    end = 0
+    for line in canonical_text.splitlines(keepends=True):
+        start = end
+        end += len(line)
+        if not line.strip():
+            continue
         heading = heading_by_start.get(start)
         if heading is None:
             blocks.append(
@@ -570,19 +557,6 @@ def _headings(
             parent = ancestor.parent_section_id
         stack = list(reversed(chain))
     return resolved
-
-
-def _line_ranges(canonical_text: str, *, all_lines: bool = False) -> list[tuple[int, int, str]]:
-    """Canonical lines as (start, end, text); blank lines only when `all_lines`."""
-    ranges: list[tuple[int, int, str]] = []
-    cursor = 0
-    for part in canonical_text.splitlines(keepends=True):
-        start = cursor
-        cursor += len(part)
-        text_value = part[:-1] if part.endswith("\n") else part
-        if all_lines or text_value.strip():
-            ranges.append((start, cursor, text_value))
-    return ranges
 
 
 def _slug(value: str) -> str:
