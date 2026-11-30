@@ -116,6 +116,8 @@ byline, excerpt, site_name, published_time`), at most 4 mib; source html is at m
 the web carries the returned `source_attempt_id` in an accepted url's media route. it resolves that acceptance before mounting a reader, then replaces the route with the settled canonical media. identity settles when the latest source is terminal or its exact job is dead: no admitted execution can still move it. this says nothing about content usability. explicit repair, retry or refresh can reopen identity work. waiting and failed reads retain a route to Imports. post-save placement resolves current settled identities, including stopped work; an active source's view-import action opens the in-progress list rather than selecting a provisional media.
 
 
+an upload receipt stores its publication time, original media and original source attempt together. the attempt must belong to that media. historical sessions may share an attempt. a retry or supersession never rewrites a surviving receipt. hard teardown deletes receipts for the removed media.
+
 published upload `current_placements` is the canonical named placement snapshot,
 including removal revision, or null when the media is removed/unavailable. it
 reports current state rather than proving the submitted choices applied. source
