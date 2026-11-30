@@ -201,7 +201,6 @@ export function createPaneReturnMemento(guard: WorkGuard) {
   const refreshes = new Map<string, RefreshSnapshot>();
   const collections = new Map<string, Set<CollectionGeometry>>();
   const anchoring = new Map<HTMLElement, string>();
-  const holds = new Map<string, { readonly element: HTMLElement; readonly top: number; scheduled: boolean }>();
 
   function remember(visitId: string, value: Memento | null) {
     mementos.get(visitId)?.order?.release();
@@ -480,22 +479,6 @@ export function createPaneReturnMemento(guard: WorkGuard) {
       .filter(entry => entry.kind === "Descendant" && port.content.contains(entry.root)).every(entry => entry.ready);
   }
 
-  function applyHold(paneId: string): void {
-    const held = holds.get(paneId);
-    if (held === undefined || held.scheduled) return;
-    held.scheduled = true;
-    queueMicrotask(() => {
-      held.scheduled = false;
-      const port = scrollports.get(paneId);
-      if (holds.get(paneId) !== held || port === undefined || held.element !== port.element ||
-          port.motion !== "still" || unreportedTravel(port) || !positionReady(port)) return;
-      flushSync(() => {
-        if (writeTop(port, held.top)) refreshRanges(port);
-        holds.delete(paneId);
-      });
-    });
-  }
-
   function finish(paneId: string, restoreFocus: boolean): void {
     const restore = pending.get(paneId);
     if (!restore) return;
@@ -516,7 +499,6 @@ export function createPaneReturnMemento(guard: WorkGuard) {
     const port = scrollports.get(paneId);
     if (port) port.clampedArrival = null;
     finish(paneId, false);
-    holds.delete(paneId);
     forgetRefresh(paneId);
   }
 
@@ -659,7 +641,7 @@ export function createPaneReturnMemento(guard: WorkGuard) {
 
   function captureRefresh(paneId: string, published = false): RefreshSnapshot | null {
     const port = scrollports.get(paneId);
-    if (!port || port.motion !== "still" || unreportedTravel(port) || pending.has(paneId) || holds.has(paneId)) return null;
+    if (!port || port.motion !== "still" || unreportedTravel(port) || pending.has(paneId)) return null;
     const captured = refreshes.get(paneId);
     if (captured?.port === port && captured.inputGeneration === port.inputGeneration) return captured;
     forgetRefresh(paneId);
@@ -786,7 +768,6 @@ export function createPaneReturnMemento(guard: WorkGuard) {
       attempt(paneId);
       const snapshot = refreshes.get(paneId);
       if (snapshot?.requested) restoreRefresh(snapshot);
-      applyHold(paneId);
     }
   }
 
@@ -893,7 +874,6 @@ export function createPaneReturnMemento(guard: WorkGuard) {
         const memento = mementos.get(port.visitId);
         requestRestore(paneId, port, memento?.routeKey === port.routeKey ? memento : null);
       }
-      applyHold(paneId);
       return () => {
         stop();
         port.element.removeEventListener("scroll", recordOffset);
@@ -984,7 +964,6 @@ export function createPaneReturnMemento(guard: WorkGuard) {
         if (snapshot?.requested) restoreRefresh(snapshot);
         if (changed || (before === null) !== (next === null)) refreshRanges(port);
       }
-      applyHold(paneId);
     },
     forgetCollection(entry: CollectionGeometry): void {
       entry.releaseOrder?.();
@@ -1010,18 +989,6 @@ export function createPaneReturnMemento(guard: WorkGuard) {
       return inputLease(paneId, port);
     },
 
-    /** Keeps the live offset across a same-path view swap (filters, sort). */
-    hold(paneId: string): (() => void) | null {
-      finish(paneId, false);
-      forgetRefresh(paneId);
-      const port = scrollports.get(paneId);
-      if (port === undefined) return null;
-      port.clampedArrival = null;
-      const held = { element: port.element, top: port.element.scrollTop, scheduled: false };
-      holds.set(paneId, held);
-      return () => { if (holds.get(paneId) === held) applyHold(paneId); };
-    },
-    forgetHold(paneId: string): void { holds.delete(paneId); },
   };
 }
 
@@ -1348,24 +1315,4 @@ export function usePaneVisitDataWriter<T>(
     const scope = committed.current;
     if (scope.paneId !== null) scope.memory.write(scope.visitId, scope.routeKey, scope.name, snapshot);
   }, []);
-}
-
-/** Call before a same-path view swap; the offset returns once `commitToken` changes. */
-export function usePaneScrollRetention(commitToken: unknown): () => void {
-  const { memory, paneId } = useScope();
-  const restore = useRef<(() => void) | null>(null);
-  useLayoutEffect(() => () => { if (paneId !== null) memory.forgetHold(paneId); }, [memory, paneId]);
-  useLayoutEffect(() => {
-    const apply = restore.current;
-    if (!apply) return;
-    apply();
-    const frame = requestAnimationFrame(() => {
-      apply();
-      restore.current = null;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [commitToken]);
-  return useCallback(() => {
-    if (paneId) restore.current = memory.hold(paneId);
-  }, [memory, paneId]);
 }

@@ -79,7 +79,6 @@ import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import {
   definePaneVisitDataKey,
   usePaneReturnReady,
-  usePaneScrollRetention,
 } from "@/lib/workspace/paneReturnMemento";
 
 const ENTRIES = definePaneVisitDataKey<Visit<Awaited<ReturnType<typeof libraryEntriesIndex>>>>("Library.Entries");
@@ -187,14 +186,9 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   const { refresh: refreshSuggestionFeed } = suggestions;
   const order = useLibraryOrder(id, raw.status === "ready" && raw.source.kind === "live" && raw.fresh && raw.error === null ? raw.data.data.order_revision : null);
   usePaneReturnReady(invalidSelection || identityMissing || needsIdentity && known === null && identityError !== null || (list.status === "ready" || list.status === "failed" || missing) && detail.status !== "loading");
-  const scroll = usePaneScrollRetention(indexItems);
   const change = useCallback(
-    (changes: ViewChanges) => {
-      scroll();
-      router.replace(viewHref(`/libraries/${id}`, params, changes), {
-      });
-    },
-    [id, params, router, scroll],
+    (changes: ViewChanges) => router.replace(viewHref(`/libraries/${id}`, params, changes)),
+    [id, params, router],
   );
 
   const seeds = useMemo(() => indexItems.map(entry => entry.media_summary), [indexItems]);
