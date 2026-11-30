@@ -166,6 +166,12 @@ def _targets(
             uri: owner for uri, owner in reading_owners.items() if owner is not None
         },
     )
+    # Direct media already passed the standalone summary gate in this snapshot.
+    owner_missing = {
+        ref: item.missing
+        for ref, item in zip(candidates, items, strict=True)
+        if ref.scheme == "media" and reading_owners.get(ref.uri) is None
+    }
     admitted: dict[str, ResourceTargetOut] = {}
     for ref, item in zip(candidates, items, strict=True):
         if item.missing:
@@ -196,8 +202,13 @@ def _targets(
                 )
             ):
                 continue
-            owner = resource_items_out(db, viewer_id=viewer_id, refs=[owner_ref])[0]
-            identity = None if owner.missing else _passage_identity(db, viewer_id, owner_ref, quote)
+            if owner_ref not in owner_missing:
+                owner_missing[owner_ref] = resource_items_out(
+                    db, viewer_id=viewer_id, refs=[owner_ref]
+                )[0].missing
+            if owner_missing[owner_ref]:
+                continue
+            identity = _passage_identity(db, viewer_id, owner_ref, quote)
             if identity is None:
                 continue
             key, anchor = identity
