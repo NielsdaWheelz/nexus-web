@@ -870,6 +870,8 @@ firefox ports share the stable `/_nexus/authored/worker.js` worker named
 and sqlite synchronous full. a browser web lock spans command preparation through
 uncertain commit settlement; an ephemeral port lease fences a late message from a
 retired or crashed owner. compatible shells reuse one account/format owner.
+a document entering the back/forward cache keeps its port. a discarded document
+releases the port. explicitly releasing the last live lease rejects its pending calls.
 the version-locked vfs patch settles aborted indexeddb transactions before resetting
 its queue and returns sqlite error codes from lock callbacks. a rejected callback
 must never strand asyncify. the connection checks sqlite autocommit before cleanup;

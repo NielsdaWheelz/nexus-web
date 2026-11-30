@@ -118,6 +118,7 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     } else if (data.kind === "evidence_changed") {
       if (terminalFailure === null) for (const listener of evidence) listener();
     } else if (data.kind === "retired") {
+      window.removeEventListener("pagehide", close);
       replication?.close();
       for (const cancel of closedWaiters) cancel(); closedWaiters.clear();
       queries.clear(); statuses.clear(); evidence.clear();
@@ -145,19 +146,21 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
   }
   status = hello.status; detail = hello.detail; failure = hello.failure;
   replication = scheduleReplication(refresh => call<SyncStep>("sync_step", { refresh, online: navigator.onLine }), () => failPort("the local notes store stopped responding. keep this page open and copy unfinished writing before restarting nexus."));
-  const leaving = (event: PageTransitionEvent) => {if (!event.persisted) close();};
-  function close() {
-    window.removeEventListener("pagehide", leaving);
-    if (closed) return;
+  function close(event?: PageTransitionEvent) {
+    if (closed || event?.persisted) return;
+    window.removeEventListener("pagehide", close);
     replication?.close();
     port.postMessage({id: ++sequence, op: "close"});
+    port.close();
     closed = true;
+    // A departing document discards its waiters. Rejecting them wakes its mounted panes.
+    if (event) return;
     for (const pending of waiting.values()) pending.reject(new Error("authored store closed"));
     waiting.clear();
     for (const cancel of closedWaiters) cancel();
-    closedWaiters.clear(); queries.clear(); statuses.clear(); evidence.clear(); port.close();
+    closedWaiters.clear(); queries.clear(); statuses.clear(); evidence.clear();
   }
-  window.addEventListener("pagehide", leaving);
+  window.addEventListener("pagehide", close);
   return {
     withCommand: work => navigator.locks.request(`nexus-authored-command-${accountId}`, async () => {
       if (closed) throw new Error("authored store closed");
