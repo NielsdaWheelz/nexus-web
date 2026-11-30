@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.schemas.reader_excerpts import FrozenExcerpt
 from nexus.services.authored import helper
+from nexus.services.authored.process import RunProcess, session_runner
 from nexus.services.canonicalize import NativeCanonicalTarget, generate_canonical_text
 from nexus.services.html_tree import inner_html, normalize_html5_shape
 from nexus.services.reader_excerpts import scope_excerpts
@@ -252,7 +253,7 @@ def _tree(html: str) -> tuple[dict[str, Any], set[tuple[int, ...]], set[tuple[in
 
 
 def _source_windows(
-    html: str, canonical: str, intervals: list[tuple[int, int]]
+    html: str, canonical: str, intervals: list[tuple[int, int]], run: RunProcess
 ) -> list[tuple[str, str, int, bool, bool] | SourceExcerptFormatLimit]:
     """Scan native source, then materialize only the shared owner's literal window."""
     root = fragment_fromstring(html, create_parent=True)
@@ -451,7 +452,7 @@ def _source_windows(
                 for _ in selections
             ]
         else:
-            windows = helper.source_windows(events, selections)
+            windows = helper.source_windows(events, selections, run=run)
     converted_windows = convert_points(
         [window[side] for window in windows for side in ("start", "end")], False
     )
@@ -570,6 +571,7 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
         }
         for reading in piece_ids
     }
+    run = session_runner(db)
     bounds = []
     groups: dict[tuple[UUID, UUID], list[int]] = {}
     for index, request in enumerate(requests):
@@ -611,6 +613,7 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             source.html_sanitized,
             source.canonical_text,
             [(requests[index].start - base, requests[index].end - base) for index in indices],
+            run,
         )
         for index, value in zip(indices, values, strict=True):
             if isinstance(value, SourceExcerptFormatLimit):
@@ -632,6 +635,7 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             }
             for index in selected
         ],
+        run=run,
     )
     full = []
     unsupported = []
@@ -682,7 +686,7 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             }
         )
         unsupported.append(intervals)
-    bounded = helper.call_items("capture_excerpts", full)
+    bounded = helper.call_items("capture_excerpts", full, run=run)
     for index, value in zip(selected, bounded, strict=True):
         value["truncated_before"] = value["truncated_before"] or windows[index][3]
         value["truncated_after"] = value["truncated_after"] or windows[index][4]
@@ -697,7 +701,8 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
                 },
             }
             for index, value in zip(selected, bounded, strict=True)
-        ]
+        ],
+        run=run,
     )
     outcomes: dict[int, FrozenExcerpt] = {}
     for index, value, intervals in zip(selected, admitted, unsupported, strict=True):

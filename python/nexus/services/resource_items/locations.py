@@ -42,6 +42,7 @@ from nexus.schemas.retrieval import (
     XCaptureOffsetsLocator,
 )
 from nexus.services import locator_resolver, text_quote
+from nexus.services.authored.process import session_runner
 from nexus.services.media_text_scope import (
     apparatus_scope_rows_sql,
     highlight_in_reading_scope_sql,
@@ -1172,6 +1173,7 @@ def media_passages(
             if isinstance((quote := out[uri].quote), CapturedQuote)
         ],
         incomplete_tables=[out[uri].incomplete_tables for uri in subjects],
+        run=session_runner(db),
     )
     for uri, frozen in zip(subjects, scoped_excerpts, strict=True):
         if frozen is None:

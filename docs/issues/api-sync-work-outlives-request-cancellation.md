@@ -36,9 +36,11 @@ request owner in `api/search_operation.py:run_search_operation`. it watches
 the client and the aggregate deadline, cancels the active read and joins it.
 the admitted ranked read owns its repeatable-read snapshot and waits for its
 postgres backend to retire. controlled disconnects verified retirement and
-provider cancellation. a synchronous native helper can delay observation of
-a disconnect. the [picker scheduling issue](ranked-picker-blocks-unrelated-api-reads.md)
-records its separate effect on unrelated requests.
+provider cancellation. during a stopped native passage helper, a signed-in
+profile still completed. disconnect and a shared 3.5-second fixture deadline
+each killed and joined the child, retired the original backend and released
+search admission. the server sent one verified passage before the terminal
+timeout frame.
 
 fix: define cancellation ownership across the request, synchronous handler
 and database session before changing cleanup. preserve one session owner,

@@ -11,6 +11,7 @@ from nexus.schemas.reader_excerpts import (
     FrozenExcerpt,
 )
 from nexus.services.authored import helper
+from nexus.services.authored.process import RunProcess, run_sync
 
 
 def plain_excerpt(
@@ -34,11 +35,13 @@ def plain_excerpt(
     )
 
 
-def project_excerpts(items: Sequence[dict[str, Any]]) -> list[ExcerptProjection]:
+def project_excerpts(
+    items: Sequence[dict[str, Any]], *, run: RunProcess = run_sync
+) -> list[ExcerptProjection]:
     """Bound helper envelopes, retaining input order without a process per row."""
     return [
         ExcerptProjection.model_validate(value)
-        for value in helper.call_items("project_excerpts", list(items))
+        for value in helper.call_items("project_excerpts", list(items), run=run)
     ]
 
 
@@ -69,11 +72,13 @@ def read_captures(db: Any, refs: Sequence[str]) -> dict[str, dict[str, Any]]:
     }
 
 
-def text_parts(bodies: Sequence[ExcerptBody]) -> list[ExcerptTextParts]:
+def text_parts(
+    bodies: Sequence[ExcerptBody], *, run: RunProcess = run_sync
+) -> list[ExcerptTextParts]:
     return [
         ExcerptTextParts.model_validate(value)
         for value in helper.call_items(
-            "excerpt_text_parts", [body.model_dump(mode="json") for body in bodies]
+            "excerpt_text_parts", [body.model_dump(mode="json") for body in bodies], run=run
         )
     ]
 
@@ -107,12 +112,13 @@ def scope_excerpts(
     items: Sequence[dict[str, Any]],
     *,
     incomplete_tables: Sequence[Sequence[tuple[int, int]]] | None = None,
+    run: RunProcess = run_sync,
 ) -> list[FrozenExcerpt | None]:
     if not items:
         return []
     output = [
         None if value is None else FrozenExcerpt.model_validate(value)
-        for value in helper.call_items("scope_excerpts", list(items))
+        for value in helper.call_items("scope_excerpts", list(items), run=run)
     ]
     if incomplete_tables is not None:
         for index, (excerpt, intervals) in enumerate(zip(output, incomplete_tables, strict=True)):
