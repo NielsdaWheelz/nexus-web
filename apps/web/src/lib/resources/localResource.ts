@@ -4,7 +4,7 @@ import { excerptTextParts } from "@nexus/authored/excerpt";
 import type { QueriedResourceProjection, ResourceProjection, ResourceRef } from "@nexus/authored/types";
 import { pageTitle } from "@nexus/authored/queries";
 import { parseBody, type BodyJson } from "@nexus/authored/body";
-import { parseResourceRef, resourceTypeLabel } from "@/lib/resourceGraph/resourceRef";
+import { hasAuthoredContent, parseResourceRef, resourceTypeLabel } from "@/lib/resourceGraph/resourceRef";
 
 const ROUTES: Partial<Record<string, string>> = {
   highlight: "/highlights", page: "/pages", note_block: "/notes", media: "/media",
@@ -24,7 +24,7 @@ export function localResourceHref(resource: QueriedResourceProjection,
   if (own?.scheme === "passage_anchor") {
     if (resource.source_publication?.kind === "x_capture" && (!activationRef || parseResourceRef(activationRef)?.scheme !== "media")) return `/x/captures/${resource.source_publication.capture_id}#passage-${own.id}`;
     const sourceRef = activationRef ?? resource.source_ref;
-    if (sourceRef === resource.source_ref && resource.local_source_available === false) return null;
+    if (sourceRef !== null && sourceRef === resource.source_ref && hasAuthoredContent(sourceRef) && resource.local_source_available !== true) return null;
     const href = sourceRef ? routeFor(sourceRef) : null;
     return href ? `${href}#passage-${own.id}` : null;
   }
