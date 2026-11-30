@@ -135,7 +135,8 @@ class _Share:
         | ReaderPdfDocumentOut
     ):
         if self.part_scope is not None:
-            return build_part_document(db, scope=self.part_scope, title=self.title)
+            document, _ = build_part_document(db, scope=self.part_scope, title=self.title)
+            return document
         return build_reader_document(
             db,
             media_id=self.media_id,
