@@ -10,6 +10,8 @@ import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { isAuthoredStorageFailure } from "@/lib/notes/runtime";
 import { authoredItem } from "@/lib/notes/presentation";
 import { resolveResourceItem, type ResourceItem } from "@/lib/resources/items";
+import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
+import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
@@ -92,6 +94,19 @@ function useFullExcerpt(observed: ResourceItem) {
 
 function LoadedExcerpt({ item, quotation }: { item: ResourceItem; quotation: boolean }) {
   const loaded = useFullExcerpt(item);
+  const source = loaded.query.data?.rows[0]?.resource;
+  const { activation } = loaded.item;
+  let quoted = loaded.item;
+  // Keep the chosen address. Only its canonical local source can withdraw this action.
+  if (quotation && source?.local_source_available === false && activation.kind === "route"
+    && activation.href !== null && activation.field === null && activation.resource_ref === source.ref) {
+    const target = sourceTargetFromHref(activation.href);
+    const owner = resolvePaneRouteModel(activation.href).locator;
+    if (target?.kind === "resource" && target.resource_ref === source.ref
+      && owner?.kind === "resource_ref" && owner.ref === source.source_ref) {
+      quoted = { ...quoted, activation: { ...activation, kind: "none", href: null, unavailable_reason: "source_unavailable" } };
+    }
+  }
   // A storage failure speaks only while nothing full has shown; a defect throws whenever it comes.
   if (loaded.query.error !== null && !isAuthoredStorageFailure(loaded.query.error)) throw loaded.query.error;
   return <>
@@ -103,7 +118,7 @@ function LoadedExcerpt({ item, quotation }: { item: ResourceItem; quotation: boo
       {loaded.recovery?.kind === "Failed" ? <Failed error={loaded.recovery.error} noun="full excerpts" retry={{ run: loaded.retry, busy: loaded.pending }} /> : null}
       {loaded.conflict ? <Fact line={{ fact: "this excerpt has changed." }} verbs={[{ label: "show new version", commandKey: `Excerpt.reload:${item.ref}`, run: loaded.reload, busy: loaded.pending }]} />
       : loaded.absent ? <Fact line={{ fact: "no excerpt here for this reading." }} />
-        : quotation ? <ResourceQuotation item={loaded.item} /> : <ResourceBody body={loaded.item.preview.body} full />}
+        : quotation ? <ResourceQuotation item={quoted} /> : <ResourceBody body={loaded.item.preview.body} full />}
     </>}
   </>;
 }
