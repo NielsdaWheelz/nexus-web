@@ -34,7 +34,6 @@ from nexus.schemas.reader_document_map import (
     ReaderEvidenceSourceReferenceOut,
     ReaderEvidenceUnavailableOut,
 )
-from nexus.schemas.resource_graph import ConnectionOut
 from nexus.schemas.resource_items import (
     CitationSourceTargetKey,
     LocatedSourceLocationOut,
@@ -50,6 +49,7 @@ from nexus.services.reader_locations import (
     order_key_from_locator,
     timed_fragment_offset,
 )
+from nexus.services.resource_graph.connections import IncidentConnection
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 from nexus.services.resource_items.evidence import (
     resolve_resource_source_targets,
@@ -76,7 +76,7 @@ class ReaderEvidenceProjection:
     markers: list[tuple[ReaderMarkerOrder, bytes]]
 
 
-def add_direct_fact(root: ReaderEvidenceRootOut, connection: ConnectionOut) -> None:
+def add_direct_fact(root: ReaderEvidenceRootOut, connection: IncidentConnection) -> None:
     """Keep the first exact edge on the root and expose rationale for machine facts."""
     if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
         root.direct_facts.append(
@@ -84,10 +84,7 @@ def add_direct_fact(root: ReaderEvidenceRootOut, connection: ConnectionOut) -> N
                 edge_id=connection.edge_id,
                 origin=connection.origin,
                 ordinal=connection.ordinal,
-                rationale=connection.snapshot.rationale
-                if connection.origin in ("assistant", "discovery")
-                and connection.snapshot is not None
-                else None,
+                rationale=connection.rationale,
             )
         )
 
@@ -102,7 +99,7 @@ def build_reader_evidence(
     embeds: list[DocumentEmbedOut],
     highlights: list[TypedHighlightOut],
     apparatus: ReaderApparatusResponse,
-    connections: list[ConnectionOut],
+    connections: list[IncidentConnection],
     fragment_indexes: dict[str, int],
     fragment_ranges: dict[str, tuple[int, int]],
     fragment_times: dict[str, tuple[int, int]],
@@ -309,7 +306,7 @@ def build_reader_evidence(
                         viewer_id=viewer_id,
                         target=CitationSourceTargetKey(
                             edge_id=connection.edge_id,
-                            side="source" if connection.direction == "outgoing" else "target",
+                            side="target" if connection.incoming else "source",
                         ),
                         reading_media_id=media_id,
                     )

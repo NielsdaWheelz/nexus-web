@@ -8,6 +8,7 @@ citation has no frozen snapshot. Child existence checks never hydrate their resu
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from itertools import batched
 from typing import Literal, cast
 from unicodedata import normalize
@@ -212,13 +213,13 @@ def index_connections(
         others = _outline_others(db, viewer_id, batch, query.direction)
         quotes = {
             item: other.preview.body.excerpt.body
-            for item, other in enumerate(others)
+            for item, (_, other, _) in enumerate(others)
             if other.preview.body.kind == "passage" and other.preview.body.excerpt.kind == "content"
         }
         exact = dict(
             zip(quotes, (parts.exact for parts in text_parts(list(quotes.values()))), strict=True)
         )
-        for i, ((edge, _, _), other) in enumerate(zip(batch, others, strict=True)):
+        for i, (edge, other, _) in enumerate(others):
             edge_ids.append(edge.id)
             if not other.missing and any(
                 query_text in normalize("NFC", value).lower()
@@ -258,7 +259,7 @@ def resolve_connections(
                 if edge.origin in ("discovery", "assistant") and edge.snapshot is not None
                 else None,
             )
-            for (edge, _, _), other in zip(rows, others, strict=True)
+            for edge, other, _ in others
         ]
     )
 
@@ -266,15 +267,15 @@ def resolve_connections(
 def _outline_others(
     db: Session,
     viewer_id: UUID,
-    rows: Sequence[tuple[ResourceEdge, bool, bool]],
+    rows: Sequence[tuple[ResourceEdge, bool | None, bool | None]],
     direction: ConnectionDirection,
-) -> list[ResourceItemOut]:
+) -> list[tuple[ResourceEdge, ResourceItemOut, bool]]:
     refs = {}
     sides = []
     captures = []
     captured_ids = []
     for edge, source_matches, target_matches in rows:
-        incoming = (
+        incoming = bool(
             target_matches and not source_matches
             if direction == "both" or edge.origin in AUTHORED_LINK_ORIGINS
             else direction == "incoming"
@@ -306,10 +307,11 @@ def _outline_others(
     items = []
     for (edge, _, _), (ref, incoming) in zip(rows, sides, strict=True):
         if edge.id in captured:
-            items.append(captured[edge.id])
+            other = captured[edge.id]
         else:
             item = endpoints[ref]
-            items.append(_source_occurrence(item, edge) if incoming else item)
+            other = _source_occurrence(item, edge) if incoming else item
+        items.append((edge, other, incoming))
     return items
 
 
@@ -383,17 +385,42 @@ def query_remote_children(
     return RemoteChildrenOut(items=items)
 
 
+@dataclass(frozen=True, slots=True)
+class IncidentConnection:
+    edge_id: UUID
+    origin: EdgeOrigin
+    ordinal: int | None
+    rationale: str | None
+    other: ResourceItemOut
+    incoming: bool
+
+
 def read_incident_connections(
     db: Session, *, viewer_id: UUID, endpoint: ResourceRef
-) -> list[ConnectionOut]:
-    """Read all live exact incident facts in the endpoint's order and caller's snapshot."""
-    return hydrate_connections(
-        db,
-        viewer_id,
-        [edge for edge, _ in order.ordered(db, viewer_id, endpoint)],
-        {(endpoint.scheme, endpoint.id)},
-        "both",
-    )
+) -> list[IncidentConnection]:
+    """Read the selected display side of each ordered exact incident fact."""
+    rows = order.ordered(db, viewer_id, endpoint)
+    others = _outline_others(db, viewer_id, rows, "both")
+    incidents = []
+    for edge, other, incoming in others:
+        snapshot = (
+            CitationSnapshot.model_validate(edge.snapshot) if edge.snapshot is not None else None
+        )
+        if edge.origin == "citation" and snapshot is not None:
+            assert snapshot.evidence is not None
+        incidents.append(
+            IncidentConnection(
+                edge_id=edge.id,
+                origin=cast(EdgeOrigin, edge.origin),
+                ordinal=edge.ordinal,
+                rationale=snapshot.rationale
+                if edge.origin in ("assistant", "discovery") and snapshot is not None
+                else None,
+                other=other,
+                incoming=incoming,
+            )
+        )
+    return incidents
 
 
 def hydrate_connections(
@@ -416,8 +443,8 @@ def hydrate_connections(
     )
     endpoints = {item.ref: item for item in resource_items_out(db, viewer_id=viewer_id, refs=refs)}
     citation_rows = [row for row in rows if row.origin == "citation"]
-    # Reader inventory supplies its presentation refs. Resolve additional primary
-    # membership here too, so its direction agrees with paginated connection reads.
+    # Rich relation reads can match multiple refs. Include each citation's primary
+    # presentation membership in the combined direction.
     membership: dict[UUID, tuple[bool, bool]] = {}
     if citation_rows:
         queried = [assert_resource_ref(f"{scheme}:{id_}") for scheme, id_ in matched]
