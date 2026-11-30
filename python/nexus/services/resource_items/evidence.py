@@ -9,7 +9,7 @@ land now is ``locations``'s proof.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from nexus.auth.permissions import can_read_media
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas.authored import SelectionCapture
+from nexus.schemas.reader_excerpts import FrozenExcerpt
 from nexus.schemas.resource_evidence import (
     CapturedEvidence,
     CapturedPassageTarget,
@@ -91,6 +92,7 @@ from nexus.services.resource_items.locations import (
     resolve_quote,
     source_identities,
 )
+from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
 from nexus.services.x_source import x_primary_post_captures_sql
 
 if TYPE_CHECKING:
@@ -935,6 +937,30 @@ def _item_evidence(
     return evidence
 
 
+def _native_source_request(item: CapturedEvidence) -> SourceExcerptRequest | None:
+    target = item.target
+    if (
+        item.quote is None
+        or not isinstance(target, CapturedPassageTarget)
+        or not isinstance(
+            target.locator,
+            (WebTextOffsetsLocator, EpubFragmentOffsetsLocator, XCaptureOffsetsLocator),
+        )
+    ):
+        return None
+    return SourceExcerptRequest(
+        reading_id=require_ref(target.owner_ref).id,
+        fragment_id=UUID(str(target.locator.fragment_id)),
+        start=target.locator.start_offset,
+        end=target.locator.end_offset,
+    )
+
+
+def _with_excerpt(item: CapturedEvidence, excerpt: FrozenExcerpt) -> CapturedEvidence:
+    assert item.quote is not None
+    return item.model_copy(update={"quote": item.quote.model_copy(update={"excerpt": excerpt})})
+
+
 def capture_source_excerpts(
     db: Session,
     evidence: Sequence[CapturedEvidence],
@@ -942,49 +968,34 @@ def capture_source_excerpts(
     retained: Sequence[bool],
 ) -> list[CapturedEvidence]:
     """Materialize only native captures; authored snapshots already own their markup."""
-    from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
-
-    requests = []
-    indices = []
+    requests = {}
     for index, (item, saved) in enumerate(zip(evidence, retained, strict=True)):
-        target = item.target
-        if (
-            saved
-            or item.quote is None
-            or not isinstance(target, CapturedPassageTarget)
-            or not isinstance(
-                target.locator,
-                (WebTextOffsetsLocator, EpubFragmentOffsetsLocator, XCaptureOffsetsLocator),
-            )
-        ):
-            continue
-        owner = require_ref(target.owner_ref)
-        locator = target.locator
-        requests.append(
-            SourceExcerptRequest(
-                reading_id=owner.id,
-                fragment_id=UUID(str(locator.fragment_id)),
-                start=locator.start_offset,
-                end=locator.end_offset,
-            )
-        )
-        indices.append(index)
+        if not saved and (request := _native_source_request(item)) is not None:
+            requests[index] = request
     result = list(evidence)
-    for index, excerpt in zip(indices, source_excerpts(db, requests), strict=True):
-        item = result[index]
-        assert item.quote is not None
-        result[index] = item.model_copy(
-            update={"quote": item.quote.model_copy(update={"excerpt": excerpt})}
-        )
+    for index, excerpt in zip(requests, source_excerpts(db, list(requests.values())), strict=True):
+        result[index] = _with_excerpt(evidence[index], excerpt)
     return result
 
 
 def capture_materializable_item(
-    db: Session, *, viewer_id: UUID, item: ResourceItemOut, reading_media_id: UUID | None
+    db: Session,
+    *,
+    viewer_id: UUID,
+    item: ResourceItemOut,
+    reading_media_id: UUID | None,
+    excerpts: MutableMapping[SourceExcerptRequest, FrozenExcerpt],
 ) -> CapturedEvidence:
-    """Capture a picker item hydrated for this viewer and reading in the same snapshot."""
+    """Freeze this viewer's current evidence, reusing only an identical snapshot request."""
     evidence = _item_evidence(db, viewer_id, item, reading_media_id)
-    return capture_source_excerpts(db, [evidence], retained=[False])[0]
+    request = _native_source_request(evidence)
+    if request is None:
+        return evidence
+    excerpt = excerpts.get(request)
+    if excerpt is None:
+        [excerpt] = source_excerpts(db, [request])
+        excerpts[request] = excerpt
+    return _with_excerpt(evidence, excerpt)
 
 
 def capture_evidence(

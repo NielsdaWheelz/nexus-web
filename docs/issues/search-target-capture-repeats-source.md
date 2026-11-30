@@ -39,6 +39,22 @@ accepted prefix cannot affect the answer. the existing batch excerpt helper
 raises by phase; running it eagerly or dropping ineligible passages early
 would change error precedence.
 
+a paired 15-article mac rehearsal traversed 11 native candidates. six distinct
+full requests produced six rich captures. five repeated across fragment, chunk
+and evidence-span rows. the picker now borrows an already-held excerpt only
+when reading, fragment, selection and bounds match in its single snapshot.
+each candidate still proves its own words and location. native helper starts
+fell from 44 to 24. all eight checked responses or refusals matched the old
+implementation in the same postgres snapshot, including a real structural
+refusal before and beyond a page boundary.
+
+on two signed-in chromium page loads per build, the first enabled option reached
+an animation frame 7.51 and 7.44 s after the final input before, and 5.20 and
+6.50 s after. the same direct media title appeared first, with seven results
+and a deterministic local embedding provider. these measurements on a shared
+mac remain well over 400 ms. different intervals in one fragment still scan
+the source separately.
+
 resolve with a ranked mounted journey that reaches a first usable row within
 400 ms while preserving eligibility, order, bounded continuation and rich
 exact targets for offline linking. shared capture work needs per-candidate
