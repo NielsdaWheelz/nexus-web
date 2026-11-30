@@ -173,7 +173,7 @@ def rank_suggestion_refs(
     intent: tuple[selection_context.IntentAnchor, ...],
 ) -> list[ResourceRef]:
     """Rank the authorized surface within the same snapshot as its committed intent."""
-    params = (
+    params: dict[str, object] = (
         daily_selection.bindings(edition) if edition is not None else {"library_id": library_id}
     )
     limit = 80
