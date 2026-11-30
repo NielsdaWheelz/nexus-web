@@ -34,7 +34,6 @@ from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.schemas.citation import CitationOut
 from nexus.schemas.resource_evidence import CapturedEvidence
 from nexus.schemas.resource_graph import CitationSnapshot
-from nexus.schemas.resource_items import CitationSourceTargetKey
 from nexus.services.resource_graph.liveness import edge_live_sql
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 
@@ -345,7 +344,7 @@ def citation_outs_for_rows(
     db: Session, *, viewer_id: UUID, rows: Sequence[ResourceEdge]
 ) -> list[CitationOut]:
     """Hydrate already authorized evidence-owning rows without changing their order."""
-    from nexus.services.resource_items.evidence import evidence_items
+    from nexus.services.resource_items.evidence import captured_citation_items
 
     occurrences = []
     for row in rows:
@@ -355,10 +354,10 @@ def citation_outs_for_rows(
             (
                 assert_resource_ref(f"{row.target_scheme}:{row.target_id}"),
                 snapshot.evidence,
-                CitationSourceTargetKey(edge_id=row.id, side="target"),
+                row.id,
             )
         )
-    items = evidence_items(db, viewer_id=viewer_id, occurrences=occurrences)
+    items = captured_citation_items(db, viewer_id=viewer_id, occurrences=occurrences)
     return [
         CitationOut(edge_id=row.id, ordinal=cast(int, row.ordinal), item=item)
         for row, item in zip(rows, items, strict=True)
