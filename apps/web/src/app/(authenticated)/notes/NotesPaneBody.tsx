@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import type { QueryResult } from "@nexus/authored/types";
 import CollectionRow from "@/components/collections/CollectionRow";
 import CollectionView, { type CollectionViewRowRenderProps } from "@/components/collections/CollectionView";
 import { Fact } from "@/components/feedback/Fact";
