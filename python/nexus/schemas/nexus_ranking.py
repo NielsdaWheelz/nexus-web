@@ -1,13 +1,13 @@
 """Nexus selection learning and usage map wire models."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
+
+from nexus.schemas.closed import Closed
 
 
-class NexusSelectionRecordRequest(BaseModel):
+class NexusSelectionRecordRequest(Closed):
     query: str | None = Field(max_length=500)
     target_href: str = Field(min_length=1, max_length=2000)
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class NexusUsageOut(BaseModel):

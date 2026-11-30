@@ -225,6 +225,7 @@ class Call:
     tool_id: str
     database: AsyncSession
     grant: EffectiveToolGrant  # llm_tools' web handlers read ``grant.limits``
+    require_grant: Callable[[Session], None] | None = None
     deadline: float | None = None
     message_horizon_seq: int | None = None
     created_refs: list[dict[str, Any]] = field(default_factory=list)
@@ -251,6 +252,8 @@ class Call:
                 raise ToolRefused("chat run is not live")
         if not lock_running_job_claim(self.db, context=self.run.owner.job):
             raise ToolRefused("worker lease is absent or expired")
+        if self.require_grant is not None:
+            self.require_grant(self.db)
         return chat_run
 
 
@@ -270,7 +273,12 @@ def _failure(error_type: str) -> ToolResult:
 
 
 async def run_tool(
-    run: ToolRun, tool_id: str, arguments: dict[str, Any] | ArgumentRefusal
+    run: ToolRun,
+    tool_id: str,
+    arguments: dict[str, Any] | ArgumentRefusal,
+    *,
+    invocation_id: UUID | None = None,
+    require_grant: Callable[[Session], None] | None = None,
 ) -> ToolOutput:
     """Run one model call. ``arguments`` is its JSON object, or why the transport refused it."""
 
@@ -279,7 +287,14 @@ async def run_tool(
         return ToolOutput(None, unavailable, canonical_json_bytes(unavailable).decode())
     binding = run.plan.tools.catalog_view.binding(ToolId(tool_id))
     async with open_async_session() as database:
-        call = Call(run, uuid4(), tool_id, database, run.plan.tools.grant(binding.spec.id))
+        call = Call(
+            run,
+            invocation_id or uuid4(),
+            tool_id,
+            database,
+            run.plan.tools.grant(binding.spec.id),
+            require_grant=require_grant,
+        )
         position = await database.run_sync(
             lambda db: retry_serializable(db, "start_tool_call", lambda: _start(call, arguments))
         )

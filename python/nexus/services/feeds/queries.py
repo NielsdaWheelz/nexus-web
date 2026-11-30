@@ -20,7 +20,7 @@ from nexus.schemas import feed as wire
 from nexus.schemas.collection_index import CollectionIndex
 from nexus.services import libraries, library_entries
 from nexus.services.browse.targets import PodcastIndexPodcastTarget, unseal_target
-from nexus.services.collection_keyset import KeysetValueKind, SortKey, order_by_sql
+from nexus.services.collection_order import SortKey, order_by_sql
 from nexus.services.contributor_credits import load_contributor_credits_for_podcasts
 from nexus.services.podcasts import settings
 
@@ -407,19 +407,17 @@ def read_library_feed(
 def feed_order_plan(sort: SubscriptionSort) -> list[SortKey]:
     if sort == "alpha":
         return [
-            SortKey("title_key", "asc", KeysetValueKind.Text),
-            SortKey("feed_id", "asc", KeysetValueKind.Uuid),
+            SortKey("title_key", "asc"),
+            SortKey("feed_id", "asc"),
         ]
     recency = [
-        SortKey("latest_missing", "asc", KeysetValueKind.Int),
-        SortKey("latest_published_at", "desc", KeysetValueKind.DateTimeOrNull),
-        SortKey("followed_at", "desc", KeysetValueKind.DateTime),
-        SortKey("feed_id", "desc", KeysetValueKind.Uuid),
+        SortKey("latest_missing", "asc"),
+        SortKey("latest_published_at", "desc"),
+        SortKey("followed_at", "desc"),
+        SortKey("feed_id", "desc"),
     ]
     return (
-        [SortKey("unfinished_count", "desc", KeysetValueKind.Int), *recency]
-        if sort == "unfinished_count"
-        else recency
+        [SortKey("unfinished_count", "desc"), *recency] if sort == "unfinished_count" else recency
     )
 
 

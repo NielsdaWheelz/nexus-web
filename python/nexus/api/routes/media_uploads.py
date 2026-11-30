@@ -5,12 +5,11 @@ so ``/media/uploads`` is never read as a media id. Every write's retry rule is
 stated on its service function.
 """
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession
 from nexus.logging import get_request_id
 from nexus.responses import Data
@@ -24,7 +23,6 @@ from nexus.schemas.media_sources import (
 from nexus.services import media_upload_sessions
 
 router = APIRouter(tags=["media"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/media/uploads")

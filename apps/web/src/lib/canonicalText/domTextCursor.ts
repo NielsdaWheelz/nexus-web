@@ -1,4 +1,4 @@
-import { codepointLength } from "./codepoints";
+import { codepointLength } from "@nexus/authored/codepoints";
 
 import { canonicalTokens, CANONICAL_BLOCKS, isCanonicalWhitespace as isWsCp } from "@nexus/authored/canonical";
 

@@ -1,4 +1,4 @@
-"""Imports wire contracts (`docs/modules/imports.md`).
+"""Imports wire contracts.
 
 One import is an unpublished unbound browser capture or local upload session
 (`upload:<session id>`), or a visible media with source or metadata work (`media:<id>`).
@@ -14,10 +14,11 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, Field, field_validator
 
 from nexus.db.models import MediaKind
 from nexus.errors import ApiErrorCode, InvalidRequestError
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_index import CollectionIndex
 from nexus.schemas.feed import OpmlImportSummaryOut
 from nexus.schemas.import_history import HistoryEntry, SafeFailureCode, Stage
@@ -34,36 +35,32 @@ RecoveryRestriction = Literal[
 ]
 
 
-class _Wire(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class RetryUploadOffer(_Wire):
+class RetryUploadOffer(Closed):
     kind: Literal["RetryUpload"] = "RetryUpload"
     input: Literal["ChooseOriginalFile"] = "ChooseOriginalFile"
 
 
-class RetrySourceOffer(_Wire):
+class RetrySourceOffer(Closed):
     kind: Literal["RetrySource"] = "RetrySource"
     expected_attempt_id: UUID
     input: SourceRecoveryInput
 
 
-class RepairSourceOffer(_Wire):
+class RepairSourceOffer(Closed):
     kind: Literal["RepairSource"] = "RepairSource"
     expected_attempt_id: UUID
     expected_job_id: UUID
     input: SourceRecoveryInput
 
 
-class RepairSearchOffer(_Wire):
+class RepairSearchOffer(Closed):
     kind: Literal["RepairSearch"] = "RepairSearch"
     expected_revision: int = Field(ge=0)
     expected_job_id: UUID
     input: Literal["PublishedContent"] = "PublishedContent"
 
 
-class ImportObligation(_Wire):
+class ImportObligation(Closed):
     """One source or search obligation as it stands. `status`, `waiting_reason`, `progress`
     and `next_retry_at` describe Active work, `failure_code` NeedsAttention work; the
     owner's answer is an offer, a restriction, or neither."""
@@ -79,17 +76,17 @@ class ImportObligation(_Wire):
     unavailable_reason: RecoveryRestriction | None
 
 
-class ImportObligations(_Wire):
+class ImportObligations(Closed):
     source: ImportObligation | None
     search: ImportObligation | None
     metadata: MetadataEnrichmentView | None
 
 
-class ImportDismissal(_Wire):
+class ImportDismissal(Closed):
     through: datetime
 
 
-class ImportItem(_Wire):
+class ImportItem(Closed):
     ref: str
     media_id: UUID | None
     title: str
@@ -112,7 +109,7 @@ class ImportItem(_Wire):
     source_issue_count: int
 
 
-class ImportArrival(_Wire):
+class ImportArrival(Closed):
     """An accepted arrival names a media occurrence; its body loads only when visible."""
 
     ref: str
@@ -127,7 +124,7 @@ class ImportIndex(CollectionIndex[ImportItem | ImportArrival]):
     batches: list[OpmlImportSummaryOut]
 
 
-class ImportSummary(_Wire):
+class ImportSummary(Closed):
     observed_at: datetime
     needs_attention_count: int
     active_count: int
@@ -135,12 +132,12 @@ class ImportSummary(_Wire):
     digest: str
 
 
-class RelatedImport(_Wire):
+class RelatedImport(Closed):
     relation: Literal["article", "thread"]
     item: ImportItem
 
 
-class PendingCapture(_Wire):
+class PendingCapture(Closed):
     session_id: UUID
     state: Literal["AwaitingBytes", "VerificationFailed", "CapabilityExpired"]
     accepted_at: datetime
@@ -148,12 +145,12 @@ class PendingCapture(_Wire):
     failure_code: SafeFailureCode | None
 
 
-class OriginalSource(_Wire):
+class OriginalSource(Closed):
     source_url: str
     source_label: str
 
 
-class ImportDetail(_Wire):
+class ImportDetail(Closed):
     item: ImportItem
     source_issues: list[SourceIssue]
     related_imports: list[RelatedImport]
@@ -162,7 +159,7 @@ class ImportDetail(_Wire):
     email_source: EmailProvenance | None
 
 
-class ImportHistory(_Wire):
+class ImportHistory(Closed):
     entries: list[HistoryEntry]
 
 
@@ -183,7 +180,7 @@ def parse_import_instant(value: object, name: str) -> datetime | None:
     return value.astimezone(UTC)
 
 
-class ImportDismissalInput(_Wire):
+class ImportDismissalInput(Closed):
     ref: str
     through: AwareDatetime
 
@@ -193,5 +190,5 @@ class ImportDismissalInput(_Wire):
         return parse_import_instant(value, "through")
 
 
-class DismissImportsRequest(_Wire):
+class DismissImportsRequest(Closed):
     dismissals: list[ImportDismissalInput] = Field(min_length=1, max_length=100)

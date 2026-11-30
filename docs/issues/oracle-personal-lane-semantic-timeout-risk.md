@@ -8,8 +8,8 @@ media excluded in SQL), limit 200. since the 2026-10-10 search reauthor the orde
 operand is a bound constant and the predicate is one EXISTS over a UNION ALL, so
 ivfflat drives it: 4.7 ms on a seeded 200k-embedding corpus (campaign
 `search/explain.txt`; the earlier shape planned a 211 ms seq scan). production scale
-is unmeasured. timeout here fails the job, and repeated failure can leave its
-reading pending (`oracle-dead-jobs-can-lose-publication-replay.md`). the integrated
+is unmeasured. a timeout that escapes preparation goes through worker failure
+handling. a held job displays the repair state on the reading. the integrated
 [browser search qualification](release-search.md) does not measure this caller's
 personal-lane predicate or job deadline.
 

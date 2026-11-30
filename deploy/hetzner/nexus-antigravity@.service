@@ -1,0 +1,44 @@
+[Unit]
+Description=One contained Nexus Antigravity ACP process
+
+[Service]
+Type=exec
+User=nexus-agi
+Group=nexus-agi
+Environment=HOME=/var/lib/nexus-antigravity/home PATH=/usr/bin:/bin LANG=C.UTF-8
+ExecStart=/usr/bin/python3 -I /opt/nexus-antigravity/agy_socket.py /opt/nexus-antigravity/agy /opt/nexus-antigravity/agy.sha256
+WorkingDirectory=/var/lib/nexus-antigravity
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+KillMode=control-group
+TimeoutStopSec=5
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectProc=invisible
+ProcSubset=pid
+ProtectControlGroups=true
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TemporaryFileSystem=/run:mode=0755
+BindReadOnlyPaths=/run/nexus-antigravity/bridge
+BindReadOnlyPaths=-/run/systemd/resolve/stub-resolv.conf
+BindPaths=/run/nexus-antigravity/cwd
+ReadWritePaths=/var/lib/nexus-antigravity/home /run/nexus-antigravity/cwd
+BindReadOnlyPaths=/opt/nexus-antigravity/settings.json:/var/lib/nexus-antigravity/home/.gemini/antigravity-cli/settings.json
+InaccessiblePaths=-/etc/nexus -/srv/nexus -/var/lib/docker -/var/lib/postgresql
+ReadOnlyPaths=/opt/nexus-antigravity
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=127.0.0.53/32
+TasksMax=64
+MemoryMax=512M
+MemorySwapMax=0
+LimitCORE=0

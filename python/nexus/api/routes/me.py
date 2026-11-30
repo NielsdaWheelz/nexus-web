@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from nexus.api.deps import DeviceId
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import Viewer, ViewerDep
 from nexus.config import Settings, get_settings
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
@@ -43,7 +43,7 @@ def _profile(db: Session, viewer: Viewer, settings: Settings) -> UserProfileOut:
 
 @router.get("/me")
 def get_me(
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Data[UserProfileOut]:
@@ -59,7 +59,7 @@ def get_me(
 @router.patch("/me")
 def patch_me(
     body: UpdateProfileRequest,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Data[UserProfileOut]:
@@ -70,7 +70,7 @@ def patch_me(
 
 @router.get("/me/reader-profile")
 def get_reader_profile(
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> Data[ReaderProfileOut]:
     """Get reader profile (per-user defaults). Returns defaults when none exists."""
@@ -80,7 +80,7 @@ def get_reader_profile(
 @router.patch("/me/reader-profile")
 def patch_reader_profile(
     body: ReaderProfilePatch,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> Data[ReaderProfileOut]:
     """Update reader profile (partial)."""
@@ -89,7 +89,7 @@ def patch_reader_profile(
 
 @router.get("/me/nexus-ranking")
 def get_nexus_ranking(
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> Data[NexusUsageMapOut]:
     """The viewer's whole Nexus usage map, read once per palette open."""
@@ -99,7 +99,7 @@ def get_nexus_ranking(
 @router.post("/me/nexus-selections", status_code=204)
 def post_nexus_selection(
     body: NexusSelectionRecordRequest,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> None:
     """Record one accepted internal Nexus selection for the current viewer."""
@@ -108,7 +108,7 @@ def post_nexus_selection(
 
 @router.get("/me/workspace-session")
 def get_workspace_session(
-    device_id: DeviceId, viewer: Annotated[Viewer, Depends(get_viewer)], db: DbSession
+    device_id: DeviceId, viewer: ViewerDep, db: DbSession
 ) -> Data[WorkspaceSessionsOut]:
     """This device's own workspace session and the newest one saved elsewhere."""
     return Data(
@@ -119,7 +119,7 @@ def get_workspace_session(
 @router.post("/me/workspace-presentations")
 def post_workspace_presentations(
     body: WorkspacePresentationsRequest,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[WorkspacePresentationsOut]:
     """Read ordered, visible destination identities without loading their content."""
@@ -134,7 +134,7 @@ def post_workspace_presentations(
 def put_workspace_session(
     device_id: DeviceId,
     state: WorkspaceState,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> None:
     """Replace this device's workspace session (last write wins)."""

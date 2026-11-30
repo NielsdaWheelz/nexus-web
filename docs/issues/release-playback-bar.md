@@ -1,13 +1,5 @@
 # paired playback release
 
-pair api/workers/hosted web, the signed android apk with packaged web assets,
-and the rebuilt/signed firefox xpi from the same merged source. playback adds
-required nullable `MediaSummary.show` and removes audio-preview wire/bridge
-operations. it rides acquisition/feedback's pending wire 18. the observed hosted
-release `e505409d1e6af6d6f96c0741d916e1e453f9b7b1` uses wire 17; recheck the
-release boundary before shipment. hosted identity is not an installed-client
-census. merging this cut deploys nothing.
-
 follow [feedback homes](release-feedback-homes.md),
 [import acquisition](release-import-acquisition.md),
 [closed media kind](release-media-kind-closed.md) and other pending main release

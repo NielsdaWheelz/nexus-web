@@ -4,7 +4,6 @@ Semantic deletion hides rows with authored_visible. Independent notes, anchors a
 canonical links survive revival; sources lose retention only after their last root.
 """
 
-import hashlib
 import json
 from uuid import UUID
 
@@ -169,9 +168,6 @@ def project(
             "prefix": passage.prefix,
             "suffix": passage.suffix,
         }
-        key = hashlib.sha256(
-            json.dumps(quote, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
         locator = passage.capture.value.locator
         hint = None
         if locator is not None:
@@ -217,7 +213,9 @@ def project(
         db.execute(
             text(
                 "INSERT INTO passage_anchors(id,user_id,owner_scheme,owner_id,anchor_key,selector,excerpt_preview) "
-                "VALUES (:id,:a,:scheme,:owner,:key,CAST(:selector AS jsonb),CAST(:preview AS jsonb)) ON CONFLICT(id) "
+                "VALUES (:id,:a,:scheme,:owner,(SELECT semantic_key FROM authored_passages "
+                "WHERE account_id=:a AND anchor_id=CAST(:id AS text)),CAST(:selector AS jsonb),"
+                "CAST(:preview AS jsonb)) ON CONFLICT(id) "
                 "DO UPDATE SET selector=excluded.selector,excerpt_preview=excluded.excerpt_preview"
             ),
             {
@@ -225,7 +223,6 @@ def project(
                 "a": account_id,
                 "scheme": owner.scheme,
                 "owner": owner.id,
-                "key": key,
                 "selector": json.dumps({"quote": quote, "locator_hint": hint}),
                 "preview": json.dumps(passage_previews[f"passage_anchor:{passage.anchor_id}"]),
             },

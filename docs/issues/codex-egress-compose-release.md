@@ -6,9 +6,8 @@ bind and docker confinement already shipped in production `dc12792e0` (schema
 old rollback instructions are obsolete. production retains its encrypted account.
 
 the current endpoint/cwd rollout belongs to
-[shared live codex](release-shared-live-codex.md). deployment and recovery belong
-to [the canonical runbook](../../deployment.md); account administration belongs
-to [the host runbook](../runbooks/codex-personal-agent-host.md).
+[shared live codex](release-shared-live-codex.md). the release coordinator is `deploy/hetzner/release.py`. host enrollment lives in
+`apps/codex_agent/enroll.py`.
 
 the canonical check passed on `dc12792e0`, including host health and isolation.
 the owner-confirmed short ai reply in #796 does not identify its provider route.

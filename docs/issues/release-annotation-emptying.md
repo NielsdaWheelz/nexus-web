@@ -3,7 +3,7 @@
 `clear annotation` is gone: deleting the text empties an annotation, and a blank
 field takes the look of a never-annotated highlight once focus leaves it. web gets
 this at the next web release. the apk owns interface delivery
-([device startup](../modules/device-startup.md)) and packages `apps/web/src`, so an
+(device startup) and packages `apps/web/src`, so an
 installed app keeps the old button until its next build.
 
 mixed versions are safe. the old button is an ordinary body edit, and nothing here

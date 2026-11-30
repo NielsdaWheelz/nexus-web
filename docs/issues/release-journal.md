@@ -20,14 +20,6 @@ explicit owner dispositions are recorded in the release pr.
 
 ## date navigation and compact outline reads
 
-pair the web package, authored shared worker and android apk. the published
-android `0.3.17` used wire `25`. the journal-only rehearsal used wire `26` and
-authored format 6. the integrated release also includes
-[the notes-home format cut](release-notes-home.md). drain pending writing on the
-installed pair before that cut, then verify the integrated pair's reprovisioning,
-offline reopen and new writing on each installed device. close old browser tabs
-and use the existing update admission.
-
 packaged `d046d7575` reached native ready after real sign-in, returned the
 compact outline with the exact explicitly selected body, and refused the
 published wire `25`. replacing predecessor `d77bffa5c` preserved its exact

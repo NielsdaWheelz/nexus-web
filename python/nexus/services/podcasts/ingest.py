@@ -9,7 +9,6 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.services.contributor_credits import load_contributor_credits_for_podcasts
 from nexus.services.contributor_taxonomy import RawCreditEntry, build_observation
 from nexus.services.contributor_writes import MediaTarget
 from nexus.services.contributors import apply_observed_role_slices_in_current_transaction
@@ -34,21 +33,17 @@ _FINGERPRINTED = (
 def observe(
     db: Session,
     *,
-    feed_id: UUID,
+    podcast_id: UUID,
     media_id: UUID,
     facts: EpisodeFacts,
+    authors: list[str],
     provider_id: str,
     is_new: bool,
     actor_id: UUID | None,
 ) -> tuple[str, bool]:
-    authors = [
-        credit.credited_name
-        for credit in load_contributor_credits_for_podcasts(db, [feed_id]).get(feed_id, [])
-        if credit.role == "author" and credit.credited_name
-    ]
     row = _row(facts, authors)
     if is_new:
-        _insert(db, actor_id, media_id, row, provider_id)
+        _insert(db, actor_id, podcast_id, media_id, row, provider_id)
         dirty = changed = True
     else:
         dirty, changed = _update(db, media_id, row, provider_id)
@@ -65,7 +60,7 @@ def observe(
     return _fingerprint(row), changed
 
 
-def _row(episode: EpisodeFacts, show_authors: list[str]) -> dict[str, Any]:
+def _row(episode: EpisodeFacts, authors: list[str]) -> dict[str, Any]:
     published = episode.published_at
     return {
         "title": episode.title,
@@ -83,7 +78,7 @@ def _row(episode: EpisodeFacts, show_authors: list[str]) -> dict[str, Any]:
         "duration_seconds": episode.duration_seconds,
         "language": episode.language,
         "rss_transcript_url": episode.transcript_url,
-        "author_names": episode.authors or show_authors,
+        "author_names": authors,
     }
 
 
@@ -96,11 +91,13 @@ def _fingerprint(row: dict[str, Any]) -> str:
 def _insert(
     db: Session,
     viewer_id: UUID | None,
+    podcast_id: UUID,
     media_id: UUID,
     row: dict[str, Any],
     provider_id: str,
 ) -> None:
     params = row | {
+        "podcast_id": podcast_id,
         "media_id": media_id,
         "provider": PROVIDER,
         "provider_id": provider_id,
@@ -126,11 +123,11 @@ def _insert(
     db.execute(
         text("""
             INSERT INTO podcast_episodes (
-                media_id, duration_seconds, description_html,
+                media_id, podcast_id, duration_seconds, description_html,
                 description_text, rss_transcript_url
             )
             VALUES (
-                :media_id, :duration_seconds, :description_html,
+                :media_id, :podcast_id, :duration_seconds, :description_html,
                 :description_text, :rss_transcript_url
             )
         """),

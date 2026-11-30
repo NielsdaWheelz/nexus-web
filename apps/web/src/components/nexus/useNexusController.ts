@@ -26,6 +26,7 @@ import { useNexusOpenRequests } from "@/lib/nexus/events";
 import { arrive, EMPTY, keystroke, remove, select, selectedKey } from "@/lib/nexus/list";
 import {
   PROGRAMMATIC_NEXUS_TARGET_ACTIVATION,
+  trimLibraryName,
   type MaterializedOpenDailyPageTarget,
   type ChoiceReturn,
   type NexusAction,
@@ -647,8 +648,10 @@ export function useNexusController() {
   }
 
   function submitLibrary(intent: OpenIntent) {
-    if (page.kind !== "CreateLibrary" || page.submit.kind === "Running" || !page.name.trim()) return;
-    const running = { ...page, name: page.name.trim(), activation: intent === "new_pane" ? { disposition: { kind: "Fork" } } as const : page.activation,
+    if (page.kind !== "CreateLibrary" || page.submit.kind === "Running") return;
+    const name = trimLibraryName(page.name);
+    if (!name) return;
+    const running = { ...page, name, activation: intent === "new_pane" ? { disposition: { kind: "Fork" } } as const : page.activation,
       submit: { kind: "Running", failure: page.submit.kind === "Retryable" ? page.submit.failure : undefined,
         unconfirmed: page.submit.kind === "Retryable" && page.submit.unconfirmed,
         failures: page.submit.kind === "Retryable" ? page.submit.failures : 0 } } as const;
@@ -985,6 +988,10 @@ export function useNexusController() {
     setLibraryName(name: string) {
       const current = currentPage.current;
       if (current.kind !== "CreateLibrary" || current.submit.kind === "Running" || name === current.name) return;
+      if (trimLibraryName(name) === trimLibraryName(current.name)) {
+        setPage({ ...current, name });
+        return;
+      }
       if (current.submit.kind === "Retryable" && current.submit.unconfirmed &&
         !guard.confirmLoss({ scopes: [], ownerIds: [pageOwner.id] })) return;
       setPage({

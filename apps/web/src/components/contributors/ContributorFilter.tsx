@@ -76,7 +76,6 @@ export default function ContributorFilter({
     stale: "",
     pageSize: 10,
     active: active && live,
-    cursorRecovery: "manual",
     continuation: item => !selectedHandles.includes(item.handle),
     id: (item) => item.handle,
     fetchPage: (cursor, limit, signal) => searchContributors({ q, cursor, limit, signal }),

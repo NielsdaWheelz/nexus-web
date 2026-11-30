@@ -194,13 +194,6 @@ def lock_owner(db: Session, job: JobRow) -> None:
                 text("SELECT id FROM media WHERE id=:id FOR UPDATE"),
                 {"id": UUID(job.payload["media_id"])},
             )
-        case "authored_text_reindex_job":
-            db.execute(
-                text(
-                    "SELECT owner_id FROM content_index_states WHERE owner_kind=:kind AND owner_id=:id FOR UPDATE"
-                ),
-                {"kind": job.payload["owner_kind"], "id": UUID(job.payload["owner_id"])},
-            )
         case "x_capture_content_reindex":
             db.execute(
                 text(

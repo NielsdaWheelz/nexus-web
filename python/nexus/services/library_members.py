@@ -143,6 +143,11 @@ def remove_member(db: Session, viewer_id: UUID, library_id: UUID, user_id: UUID)
             {"library_id": library_id, "user_id": user_id},
         )
         if removed is not None:
+            from nexus.config import get_settings
+            from nexus.services.chat.agy import retire
+
+            if user_id == get_settings().antigravity_chat_owner:
+                retire(db, user_id)
             delete_suggestion_feeds(db, library_id=library_id, user_id=user_id)
             resource_grants.invalidate_annotation_visibility(db, projections)
             projection.refresh_viewer_contributors(db, [user_id])

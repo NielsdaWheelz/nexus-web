@@ -5,7 +5,7 @@ from typing import Literal, TypedDict
 from uuid import UUID
 
 from nexus.services.contributor_taxonomy import ContributorObservationBatch, ObservedRoleSlices
-from nexus.services.transcripts.request_reason import TranscriptRequestReason
+from nexus.services.transcripts.request_reason import RecordedTranscriptReason
 
 
 class ContributorDiagnostic(TypedDict):
@@ -45,7 +45,7 @@ class SourceRunOutcome:
     reindex_media: bool = True
     additional_reindex_media_ids: tuple[UUID, ...] = ()
     metadata_enrichment: bool | None = None
-    transcript_request_reason: TranscriptRequestReason | None = None
+    transcript_request_reason: RecordedTranscriptReason | None = None
     pdf_has_text: bool | None = None
 
 

@@ -362,7 +362,7 @@ function originLabel(state: ReaderState): string | null {
   const { point } = target;
   if (point.kind === "pdf") return `page ${point.page}`;
   return (
-    structure.sectionAt(point)?.label ??
+    structure.sectionAt(point)?.section.label ??
     `${Math.round(structure.fraction(point) * 100)}%`
   );
 }
@@ -449,7 +449,7 @@ function ReadingOptions({ reader, speak, returnFocus }: { readonly reader: Reade
       <Button aria-expanded={anchor !== null} aria-controls={id} onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}>
         reading options
       </Button>
-      <FloatingActionSurface open={anchor !== null} anchor={anchor} id={id} disclosure role="group" label="reading options" align="start" placement="below" flip onDismiss={() => setAnchor(null)}>
+      <FloatingActionSurface anchor={anchor} id={id} disclosure label="reading options" align="start" placement="below" flip onDismiss={() => setAnchor(null)}>
         <Button aria-busy={positioning || undefined} aria-disabled={positioning || undefined} onClick={(event) => {
           if (positioning) return;
           // reading from here ends exploring, which takes this popover and its trigger: focus

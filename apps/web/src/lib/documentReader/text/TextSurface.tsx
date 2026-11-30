@@ -10,6 +10,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -23,7 +24,7 @@ import { isInteractiveTarget } from "@/lib/ui/eventTarget";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import type { DocumentReaderViewProps } from "../DocumentReader";
 import { ArticleContentNotice } from "../chrome/ArticleContentNotice";
-import { clock, sourceTarget, type Placement, type Structure, type TextDocument, type TextUnit } from "../model";
+import { clock, groupUnits, sourceTarget, type Placement, type Structure, type TextDocument, type TextUnit } from "../model";
 import type { NavOutcome } from "../navigator";
 import type { ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
@@ -52,6 +53,7 @@ export default function TextSurface({
   readonly feedback: RefObject<HTMLDivElement | null>;
 }) {
   const { identity, format, units, length, ranges } = doc;
+  const unitTree = useMemo(() => groupUnits(units), [units]);
   const postContext = useId();
   const inputs = useRef({ doc, structure });
   inputs.current = { doc, structure };
@@ -73,7 +75,7 @@ export default function TextSurface({
     readonly (readonly [string, HTMLElement])[]
   >([]);
   const { profile, decorations, activePassage, isMobile } = view;
-  const embedded = view.renderEmbed !== undefined || doc.embeds.some((embed) => embed.provider === "x") || units.some((unit) => unit.xPost?.embed_occurrence_key !== null && unit.xPost?.embed_occurrence_key !== undefined);
+  const embedded = view.renderEmbed !== undefined || doc.embeds.some((embed) => embed.provider === "x") || unitTree.byEmbed.size > 0;
   // Estimated px per codepoint: one line of the column holds about its width in characters.
   const density =
     (profile.font_size_px * profile.line_height) / profile.column_width_ch;
@@ -117,18 +119,27 @@ export default function TextSurface({
   }, [identity]);
 
   useLayoutEffect(() => {
+    // Keep the captured query when fresh metadata rebuilds this publication's geometry.
+    const find: TextFind = createTextFind(inputs.current.doc, inputs.current.structure, runtime, hit =>
+      finder.current === find && painter.current?.near.has(hit.unit) ? geometry.current!.ranges(hit.unit, hit.start, hit.end) : [],
+    );
+    finder.current = find;
+    return () => { finder.current = null; };
+  }, [identity, runtime]);
+
+  useLayoutEffect(() => {
     const port = scrollport.current!;
     const text = createTextGeometry(port, column.current!, { units, length, ranges });
     const paint = createPainter(port, text, identity);
     geometry.current = text;
     painter.current = paint;
     paint.paint(viewRef.current.decorations, viewRef.current.activePassage, viewRef.current.inspection);
-    const find = createTextFind(inputs.current.doc, inputs.current.structure, text, paint, runtime);
-    finder.current = find;
+    const find = finder.current!;
+    paint.onNear(find.repaint);
     const handle: SurfaceHandle = {
       identity,
       retireReflow,
-      find: find.source,
+      find: find.update(inputs.current.doc, inputs.current.structure),
       textMarksAt,
       measurePassage(passage) {
         return passage.identity === identity && passage.anchor.kind === "text"
@@ -209,7 +220,7 @@ export default function TextSurface({
       placement.current = null;
       geometry.current = null;
       painter.current = null;
-      finder.current = null;
+      find.repaint();
     };
   }, [identity, format, units, length, ranges, measure, runtime, embeds, geometryChanged, retireReflow, captureSelection, textMarksAt]);
 
@@ -253,7 +264,7 @@ export default function TextSurface({
     ].map((placeholder) => {
       const id = placeholder.dataset.nexusDocumentEmbedId!;
       const isX = placeholder.dataset.nexusDocumentEmbedKind?.startsWith("x_") ||
-        units.some((unit) => unit.xPost?.embed_occurrence_key === id);
+        unitTree.byEmbed.has(id);
       if (isX) placeholder.setAttribute("data-reader-x-slot", "");
       const slot = document.createElement("div");
       slot.setAttribute("data-document-embed-ui", "");
@@ -265,7 +276,7 @@ export default function TextSurface({
       for (const [, slot] of slots) { slot.parentElement?.removeAttribute("data-reader-x-slot"); slot.remove(); }
       setEmbeds([]);
     };
-  }, [identity, units, embedded]);
+  }, [identity, unitTree, embedded]);
 
   const apparatusDestination = view.apparatusDestination;
   useLayoutEffect(() => {
@@ -449,7 +460,7 @@ export default function TextSurface({
                 {reference.availability === "unavailable" ? " · post unavailable on x" : reference.availability === "not_captured" ? " · not captured" : null}
               </p>)}
             </div> : null}
-            {units.filter((child) => child.xPost?.parent_unit_id === unit.id && child.xPost.embed_occurrence_key === null).map(renderUnit)}
+            {unitTree.childrenOf(unit.id).filter((child) => child.xPost?.embed_occurrence_key === null).map(renderUnit)}
           </section>
     );
   }
@@ -481,14 +492,14 @@ export default function TextSurface({
         {doc.xArticleContent ? <div className={styles.capture} data-reader-metadata="">
           <ArticleContentNotice content={doc.xArticleContent} />
         </div> : null}
-        {units.filter((unit) => unit.xPost?.parent_unit_id == null).map(renderUnit)}
+        {unitTree.childrenOf(null).map(renderUnit)}
         {doc.embeds.filter((embed) => embed.provider === "x" && embed.locator.unit_id === null && !embeds.some(([id]) => id === embed.occurrence_key))
           .map((embed) => <div key={embed.occurrence_key} className={styles.postMeta}>{renderEmbed(embed.occurrence_key)}</div>)}
         {renderCitations(doc.citationOccurrences.filter(occurrence => occurrence.at === null), doc.title)}
         {view.end ? <section className={styles.end}>{view.end}</section> : null}
         {embeds.map(([id, slot]) => {
           const parent = slot.closest<HTMLElement>("[data-reader-unit]")?.dataset.readerUnit;
-          const children = units.filter((unit) => unit.xPost?.embed_occurrence_key === id && unit.xPost.parent_unit_id === parent);
+          const children = unitTree.byEmbed.get(id)?.filter((unit) => unit.xPost?.parent_unit_id === parent) ?? [];
           return createPortal(<>{children.map(renderUnit)}{renderEmbed(id)}</>, slot, id);
         })}
       </div>

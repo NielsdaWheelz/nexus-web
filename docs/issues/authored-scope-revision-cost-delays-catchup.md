@@ -8,6 +8,24 @@ unchanged; the earlier per-reference sweep correction also remains intact.
 positive clipped-table and existing-record revocation cases passed in the
 real-postgres fixture; this production corpus emitted no incomplete-table facts.
 
+on a restored 0358 database, 226 eligible readings yielded zero incomplete
+table facts. the setwise clipped-table change retained 28,871 records and cut
+the full stream from 227 statements to one. its first two pages ended before
+the reading keys, so both stayed at two statements. the original standalone
+12–20 s timings used postgres's default jit setting. deployment disables jit.
+a separate 680-piece fixture with 340 incomplete facts cut its first and
+continuation pages from 253 and 680 statements to two each.
+
+with deployed postgres settings, the runtime role and read-only repeatable
+read, the same archive's 16 metadata pages now skip readings wholly before
+the cursor. counterbalanced stock sweeps took 32.49 and 31.39 s, and the
+revised sweeps took 13.64 and 15.89 s. all 28,871 records, page responses
+and real cursors matched. the last page fell from 1.76–1.82 s to 0.38–0.41 s.
+the first page still runs the same sql and took 1.64–2.58 s across versions.
+the earlier deployed-settings plan spent 1.48 s expanding intervals,
+including 0.89 s reading fragment lengths and 0.56 s admitting note intervals.
+these measurements exclude transport, rendering and terminal publication.
+
 ordinary retained-client observation on that source completed 16 scope-input
 and 7 scope-text requests successfully. there were no errors among 86 completed
 account requests, including no five-second pool refusals. another 24 interval

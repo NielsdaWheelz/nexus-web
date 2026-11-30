@@ -67,7 +67,7 @@ restoring public search requires working credentials through the normal
 configuration owner and available provider quota. review current target state
 before any metadata retry; the ordinary corrections below already supersede
 some historical failures. current command feedback belongs to the
-[metadata contract](../modules/media-metadata.md).
+metadata contract.
 
 2026-11-05 at released `191ae4461` / schema 0335: ordinary metadata commands
 now complete through the optional-search path and record

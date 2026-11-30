@@ -15,9 +15,10 @@ import hmac
 import re
 import time
 from dataclasses import dataclass
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
@@ -131,3 +132,6 @@ async def get_viewer(request: Request) -> Viewer:
     if viewer is None:
         raise ApiError(ApiErrorCode.E_UNAUTHENTICATED, "Authentication required")
     return viewer
+
+
+ViewerDep = Annotated[Viewer, Depends(get_viewer)]

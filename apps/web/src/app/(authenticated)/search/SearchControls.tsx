@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { flushSync } from "react-dom";
 import { usePaneIsActive } from "@/lib/panes/paneRuntime";
 import ContributorFilter, { useContributorFilterLabels } from "@/components/contributors/ContributorFilter";
-import { CONTRIBUTOR_ROLES, contributorRoleLabel, type ContributorCredit } from "@/lib/contributors/credits";
+import { useThrowLater } from "@/lib/api/serverState";
+import { CONTRIBUTOR_ROLES, contributorRoleLabel, isContributorHandle, type ContributorCredit } from "@/lib/contributors/credits";
 import type { CollationDimension, CollationWords, PaneCollation } from "@/lib/panes/collation";
 import { MEDIA_FORMAT_LABELS, MEDIA_FORMATS, SEARCH_KIND_LABELS, SEARCH_KINDS, disabledKinds } from "@/lib/search/kinds";
 import { settleSearchBox } from "@/lib/search/parseSearchInput";
@@ -24,6 +25,7 @@ export function useSearchCollation({ query, commit, inputRef }: {
   const [composing, setComposing] = useState(false);
   const [authorsOpen, setAuthorsOpen] = useState(false);
   const paneActive = usePaneIsActive();
+  const fail = useThrowLater();
   const written = useRef(query.text);
   const caret = useRef<number | null>(null);
   const { labels, remember } = useContributorFilterLabels(query.authors);
@@ -84,9 +86,10 @@ export function useSearchCollation({ query, commit, inputRef }: {
     {
       kind: "Many", id: "authors", label: "author", rest: "any author", values: query.authors,
       options: query.authors.map(value => ({ value, label: labels[value] ?? value, sign: null, count: null, reason: null })),
-      onChange: values => write({ ...query, authors: [...values] }),
+      onChange: values => write({ ...query, authors: query.authors.filter(handle => values.includes(handle)) }),
       onOpenChange: setAuthorsOpen,
       aside: <ContributorFilter active={paneActive && authorsOpen} selectedHandles={query.authors} onAdd={item => {
+        if (!isContributorHandle(item.handle)) return fail({ error: new Error("selected contributor has an invalid handle") });
         remember(item);
         if (!query.authors.includes(item.handle)) write({ ...query, authors: [...query.authors, item.handle] });
       }} />,

@@ -21,12 +21,9 @@ from nexus.schemas.highlight_color import HighlightColor
 from nexus.schemas.reader import ResolvedHighlightReaderTarget
 from nexus.schemas.retrieval import retrieval_locator_json
 from nexus.services import reader_locations, text_quote
-from nexus.services.media_text_scope import (
-    MediaTextScope,
-    apparatus_scope_rows_sql,
-    text_scope_rows_sql,
-)
+from nexus.services.media_text_scope import apparatus_scope_rows_sql, text_scope_rows_sql
 from nexus.services.reader_publication import ready_publication_rows_sql
+from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.text_quote import QuoteStatus
 
 
@@ -274,31 +271,6 @@ def read_passage_sources(
     return PassageSourceReads(kinds, canonical, ranges, sources, notes, annotations, pdfs, pages)
 
 
-def permitted_note_ranges(db: Session, scope: MediaTextScope) -> dict[UUID, tuple[UUID, int, int]]:
-    """The whole exact source ranges of a piece's permitted notes, each its own slice.
-
-    Only an exact text locator on the piece's source contributes; any other locator adds
-    no words and never widens the body. A note overlapping the body keeps its complete
-    range (the matcher counts an occurrence both slices hold once); one wholly inside the
-    body adds nothing. Ranges are never united or bridged across gaps.
-    """
-    out: dict[UUID, tuple[UUID, int, int]] = {}
-    for item_id, locator in db.execute(
-        text("""
-            SELECT id, locator FROM reader_apparatus_items
-            WHERE id = ANY(:ids) AND locator_status = 'exact'
-              AND locator ->> 'type' IN ('web_text_offsets', 'epub_fragment_offsets')
-              AND locator ->> 'media_id' = :source
-        """),
-        {"ids": list(scope.permitted_apparatus), "source": str(scope.source_media_id)},
-    ):
-        fragment_id = UUID(str(locator["fragment_id"]))
-        start, end = int(locator["start_offset"]), int(locator["end_offset"])
-        if start < end and not scope.contains(fragment_id, start, end):
-            out[item_id] = (fragment_id, start, end)
-    return out
-
-
 def admits_passage(
     reads: PassageSourceReads, owner_id: UUID, fragment_id: UUID, start: int, end: int
 ) -> bool:
@@ -520,15 +492,15 @@ def _resolve_pdf_passage(
 def evidence_resolution(
     *,
     evidence_span_id: UUID,
-    owner_id: UUID,
+    owner: ResourceRef,
     span_text: str,
     selector: dict[str, Any],
     resolver_kind: str,
 ) -> dict[str, Any]:
     """Resolve one read, authorized evidence span into its resolver status and geometry.
 
-    The status is a predicate on the selector alone: text publication inserts each span
-    with ``span_text`` equal to ``selector.text_quote.exact``, and nothing updates it.
+    A native selector addresses its declared source and field. Text publication
+    stores these immutable coordinates together with the exact words.
     """
     raw_quote = selector.get("text_quote")
     stored_quote: dict[str, Any] = raw_quote if isinstance(raw_quote, dict) else {}
@@ -543,7 +515,7 @@ def evidence_resolution(
     start_offset = selector.get("start_offset")
     end_offset = selector.get("end_offset")
 
-    if resolver_kind in ("web", "epub"):
+    if owner.scheme == "media" and resolver_kind in ("web", "epub"):
         fragment_id = selector.get("fragment_id")
         if (
             isinstance(fragment_id, str)
@@ -559,7 +531,7 @@ def evidence_resolution(
                 "end_offset": end_offset,
                 "text_quote": quote,
             }
-    elif resolver_kind == "pdf":
+    elif owner.scheme == "media" and resolver_kind == "pdf":
         page_number = selector.get("page_number")
         raw_geometry = selector.get("geometry")
         geometry: dict[str, Any] = raw_geometry if isinstance(raw_geometry, dict) else {}
@@ -575,7 +547,7 @@ def evidence_resolution(
                 "text_quote": quote,
                 "geometry": {**geometry, "quads": quads} if quads else None,
             }
-    elif resolver_kind == "transcript":
+    elif owner.scheme == "media" and resolver_kind == "transcript":
         t_start_ms = selector.get("t_start_ms")
         t_end_ms = selector.get("t_end_ms")
         if (
@@ -592,11 +564,14 @@ def evidence_resolution(
                 "t_end_ms": t_end_ms,
                 "text_quote": quote,
             }
-    elif resolver_kind in ("note", "highlight_annotation"):
+    elif (owner.scheme, resolver_kind) in (
+        ("note_block", "note"),
+        ("highlight", "highlight_annotation"),
+    ):
         owner_key = "note_block_id" if resolver_kind == "note" else "highlight_id"
         note_block_id = selector.get(owner_key)
         if (
-            isinstance(note_block_id, str)
+            note_block_id == str(owner.id)
             and isinstance(start_offset, int)
             and isinstance(end_offset, int)
             and start_offset >= 0
@@ -613,7 +588,7 @@ def evidence_resolution(
             }
     return {
         "evidence_span_id": span_id,
-        "media_id": str(owner_id),
+        "media_id": str(owner.id),
         "span_text": span_text,
         "resolver": {
             "kind": resolver_kind,

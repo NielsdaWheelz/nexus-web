@@ -43,14 +43,15 @@ function reversibleBody(document: WritingDocument, state: string, origin: symbol
   } finally {manager.clear(); manager.destroy(); clone.destroy();}
 }
 
-function splitDisplayed(displayed: DisplayedSplit): {suffix: NoteBody; update: Uint8Array | null} {
+/** Cut at the displayed selection. Only observed characters move to the successor. */
+export function splitDisplayed(displayed: DisplayedSplit, first?: NoteBody): {suffix: NoteBody; update: Uint8Array | null} {
   const clone = hydrateNote(displayed.body_state);
   try {
     const inline = bodyInline(clone), from = Math.min(displayed.from, displayed.to), to = Math.max(displayed.from, displayed.to);
     const suffix = parseBody({type: "body", attrs: readBody(clone).body_pm_json.attrs, content: sliceInline(clone, to, inline.length)});
     let update: Uint8Array | null = null;
     clone.on("update", (bytes: Uint8Array) => {update = bytes;});
-    applyBodyEdits(clone, [{kind: "replace", from, to: inline.length, content: []}]);
+    applyBodyEdits(clone, [{kind: "replace", from, to: inline.length, content: first?.body_pm_json.content ?? []}]);
     return {suffix, update};
   } finally {clone.destroy();}
 }
@@ -326,7 +327,7 @@ export class OutlineHistory {
     const store = await this.runtime.store;
     const [a, b] = parent_ref < ref ? [parent_ref, ref] : [ref, parent_ref];
     const binding = await store.query({kind: "binding", key: {kind: "link", endpoint_a: a!, endpoint_b: b!}});
-    return binding.binding_id ?? linkId((await store.readReplica()).account_id, parent_ref, ref);
+    return binding.binding_id ?? linkId(this.runtime.accountId, parent_ref, ref);
   }
   private async placement(placement: OutlinePlacement): Promise<{after: string | null; before: string | null}> {
     return {after: placement.after_ref === null ? null : await this.identity(placement.parent_ref, placement.after_ref),
@@ -603,125 +604,127 @@ export class OutlineHistory {
     }, parents: [], edit: {document: args.source, kind: "split", update}, change: args.change,
       current: args.current, refused: args.refused}, credit);
   }
-  /** Several births in one command, for paste: one admission, one batch of positions
-   * per endpoint, one add_link each; `fill` writes an empty note's first line in the
-   * same command. The inverse unlinks each link this command added, puts a revived
+  /** Several births and their displayed source edit share one admission. The
+   * inverse unlinks each link this command added, puts a revived
    * link back where it stood, and deletes each newborn as a single birth's does. */
   async createMany(args: {births: readonly Birth[] | ((store: AuthoredStore) => Promise<readonly Birth[]>); parents: readonly (WritingDocument | null)[];
-    edit?: {document: WritingDocument} & ({kind: "fill"; body: NoteBody} | {kind: "split"; update: Uint8Array | null}); change: OutlineBirthsChange;
+    edit?: {document: WritingDocument; kind: "paste" | "split"; update: Uint8Array | null}; change: OutlineBirthsChange;
     current(): boolean; refused(reason: string): void}, credit = this.origin.credit()): Promise<AdmittedNotes | null> {
-    const edit = args.edit, action = edit?.kind === "split" ? "split" : "paste", origin = Symbol(action);
+    const edit = args.edit, action = edit?.kind ?? "paste", origin = Symbol(action);
     const parents = [...new Set([...args.parents, edit?.document ?? null].filter((doc): doc is WritingDocument => doc !== null))];
     const preludes = parents.flatMap(doc => doc.prelude);
     const captured = edit ? encodeBytes(Y.encodeStateAsUpdate(edit.document.doc)) : null;
-    const applyEdit = (doc: Y.Doc) => {
-      if (edit?.kind === "fill") applyBodyEdits(doc, [{kind: "replace", from: 0, to: 0, content: edit.body.body_pm_json.content ?? []}], origin);
-      else if (edit?.update) Y.applyUpdate(doc, edit.update, origin);
-    };
+    const applyEdit = (doc: Y.Doc) => {if (edit?.update) Y.applyUpdate(doc, edit.update, origin);};
     const refuse = (reason: string): null => {if (!this.closed) args.refused(reason); return null;};
     const capacity = `this ${action} exceeds the local writing limit`;
     const changed = `the outline changed; ${action} again`;
     const reservation = this.reserveChecked({before: args.change.before, after: null, placements_before: args.change.placements_before});
     const {group, eligible} = reservation;
     return this.runtime.admitCheckedWriting(credit, async (store, admit) => {
-      if (this.closed) return null;
-      if (!args.current()) return refuse(changed);
-      const replica = await store.readReplica();
-      const births = typeof args.births === "function" ? await args.births(store) : args.births;
-      if (!births.length) return null;
-      // An initializer alone may exceed the budget, before link and credit costs.
-      const initializers: Extract<Intent, {kind: "create_note"}>[] = [];
-      let initializerBytes = 0;
-      const refs: string[] = [];
-      for (const birth of births) {
-        if (!("body" in birth)) {refs.push(birth.ref); continue;}
-        const initializer = createNoteIntent(`note_block:${crypto.randomUUID()}`, birth.body);
-        initializerBytes += initializer.body_update.length;
-        if (initializerBytes > MAX_COMMAND_BYTES) return refuse(capacity);
-        initializers.push(initializer); refs.push(initializer.ref);
-      }
-      const named = (anchor: string | number) => typeof anchor === "number" ? refs[anchor]! : anchor;
-      const insertions = new Map<string, {link_id: string; after: string | null; before: string | null}[]>();
-      const links: {link_id: string; endpoint_a: string; endpoint_b: string}[] = [];
-      for (const [index, birth] of births.entries()) {
-        const ref = refs[index]!, parent_ref = named(birth.parent), id = await this.identity(parent_ref, ref);
-        const anchor = async (value: string | number | null) => value === null ? null : this.identity(parent_ref, named(value));
-        for (const [endpoint, insertion] of [[parent_ref, {link_id: id, after: await anchor(birth.after), before: await anchor(birth.before)}], [ref, {link_id: id, after: null, before: null}]] as const)
-          insertions.set(endpoint, [...insertions.get(endpoint) ?? [], insertion]);
-        const [a, b] = parent_ref < ref ? [parent_ref, ref] : [ref, parent_ref];
-        links.push({link_id: id, endpoint_a: a, endpoint_b: b});
-      }
-      const graph: GraphIntent[] = [], positions = new Map<string, ReadonlyMap<string, string>>();
-      for (const [endpoint, items] of insertions) {
-        const prepared = await preparePositions(this.runtime, endpoint, items);
-        if (prepared.kind === "refusal") return refuse(prepared.reason === "capacity" ? capacity : "the selected insertion position is no longer available");
-        positions.set(endpoint, prepared.values); graph.push(...prepared.moves);
-      }
-      for (const link of links) graph.push({kind: "add_link", ...link, position_a: positions.get(link.endpoint_a)!.get(link.link_id)!, position_b: positions.get(link.endpoint_b)!.get(link.link_id)!});
-      const ids = links.map(link => link.link_id);
-      const selection = {refs: [...new Set([...parents.map(doc => doc.ref), ...initializers.map(note => note.ref), ...insertions.keys(), ...(credit ? [credit.ref] : [])])],
-        link_ids: [...new Set(graph.flatMap(intent => "link_id" in intent ? [intent.link_id] : []))], anchor_ids: [], source_refs: []};
-      const snapshot = await store.readSnapshot(selection);
-      if (this.closed) return null;
-      if (group.released || !args.current() || replica.store_revision !== snapshot.replica.store_revision || canonicalSerialization(preludes) !== canonicalSerialization(parents.flatMap(doc => doc.prelude)) ||
-        (edit && encodeBytes(Y.encodeStateAsUpdate(edit.document.doc)) !== captured))
-        return refuse(changed);
-      const pasted = new Set(ids);
-      const prior = new Map(snapshot.states.links.filter(link => pasted.has(link.link_id)).map(link => [link.link_id, link]));
-      if ([...prior.values()].some(link => isVisible(link.add_vv, link.remove_vv))) return refuse(changed);
-      const inverseGraph = (redo: boolean, coverage: Coverage, written: ReadonlyMap<string, LinkState>, live: readonly LinkState[]) => births.flatMap((birth, index): GraphIntent[] => {
-        const ref = refs[index]!, id = ids[index]!, observed = coverage.links.get(id);
-        if (!observed) return [];
-        const link: GraphIntent = redo ? {kind: "restore_link", link_id: id} : {kind: "unlink", link_id: id, observed_add: {...observed}};
-        if ("body" in birth) return [redo ? {kind: "restore_resource", ref} : {kind: "delete_resource", ref, observed_touch: {...coverage.resources.get(ref)!}}, link];
-        const before = prior.get(id), after = written.get(id), now = live.find(state => state.link_id === id);
-        return [link, ...before && after && now ? [before.endpoint_a, before.endpoint_b].flatMap((endpoint): GraphIntent[] => {
-          const from = positionAt(redo ? before : after, endpoint), to = positionAt(redo ? after : before, endpoint), stamped = positionAt(now, endpoint);
-          return from && to && stamped && stamped.value === from.value ? [{kind: "restore_position", link_id: id, endpoint_ref: endpoint, expected: stamped.stamp, position: to.value}] : [];
-        }) : []];
-      });
-      const text = edit && captured !== null ? reversibleBody(edit.document, captured, origin, applyEdit) : [[], [], []];
-      const step = reversibleStep(replica.replica_id, credit);
-      try {
-        const forward = step(forwardSeq, [...preludes, ...initializers, ...text[0]!, ...graph], snapshot.states);
-        const added = new Map(forward.change.links.filter(link => Object.keys(link.add_vv).length > 0).map(link => [link.link_id, link]));
-        const dot = {[replica.replica_id]: forward.change.command_seq};
-        const coverage = {links: new Map([...added.keys()].map(id => [id, dot])), resources: new Map(initializers.map(note => [note.ref, dot]))};
-        const undo = step(undoSeq, [...text[1]!, ...inverseGraph(false, coverage, added, forward.states.links)], forward.states);
-        step(redoSeq, [...text[2]!, ...inverseGraph(true, coverage, added, undo.states.links)], undo.states);
-      } catch (error) {if (error instanceof CommandTooLargeError) return refuse(capacity); throw error;}
-      const manager = edit ? new Y.UndoManager(scope(edit.document), {trackedOrigins: new Set([origin]), captureTimeout: 0}) : null;
-      group.cleanup = () => {manager?.clear(); manager?.destroy();};
-      this.hold(group, parents);
-      for (const id of ids) group.coverage.links.set(id, {});
-      const written = new Map<string, LinkState>();
-      const admitted = admit({existing: this.participants(group.documents, origin), notes: initializers.map(initializer => ({initializer, origin})),
-        mutate: () => {if (edit) applyEdit(edit.document.doc);}, prepare: async () => graph}, {...snapshot, selection});
-      const documents = admitted.created;
-      this.hold(group, documents);
-      for (const document of documents) group.coverage.resources.set(document.ref, {});
-      group.apply = (redo, lower) => {
-        const eligible = this.groups();
-        const inverse = this.runtime.admitWriting({credit: this.origin.credit(), existing: this.participants(group.documents, manager ?? origin), notes: [],
-          mutate: () => {if (redo) manager?.redo(); else manager?.undo();},
-          prepare: async () => {
-            await lower;
-            const live = prior.size ? (await store.readStates({refs: [], link_ids: ids, anchor_ids: [], source_refs: []})).links : [];
-            return inverseGraph(redo, group.coverage, written, live);
-          }});
-        return {result: inverse.result, committed: this.track(group, inverse.result, eligible)};
-      };
-      const committed = this.track(group, admitted.result, eligible, receipt => {
-        for (const id of ids) {
-          const patch = receipt.change.links.find(link => link.link_id === id && Object.keys(link.add_vv).length > 0);
-          if (patch) written.set(id, patch); else group.coverage.links.delete(id);
+      // justify-retry-schedule: each graph read holds the local writer queue. Yield after three superseded observations.
+      for (let observation = 0; observation < 3 && !this.closed; observation++) {
+        if (group.released || !args.current()) return refuse(changed);
+        const replica = await store.readReplica();
+        const births = typeof args.births === "function" ? await args.births(store) : args.births;
+        if (!births.length) return null;
+        // An initializer alone may exceed the budget, before link and credit costs.
+        const initializers: Extract<Intent, {kind: "create_note"}>[] = [];
+        let initializerBytes = 0;
+        const refs: string[] = [];
+        for (const birth of births) {
+          if (!("body" in birth)) {refs.push(birth.ref); continue;}
+          const initializer = createNoteIntent(`note_block:${crypto.randomUUID()}`, birth.body);
+          initializerBytes += initializer.body_update.length;
+          if (initializerBytes > MAX_COMMAND_BYTES) return refuse(capacity);
+          initializers.push(initializer); refs.push(initializer.ref);
         }
-      });
-      const relationships = ids.map(id => this.createdLink(committed, () => id));
-      group.after = args.change.after(documents); group.placements_after = args.change.placements_after?.(documents, relationships) ?? [];
-      group.added = group.placements_after;
-      reservation.finish(true);
-      return {documents, result: admitted.result, committed, links: relationships};
+        const named = (anchor: string | number) => typeof anchor === "number" ? refs[anchor]! : anchor;
+        const insertions = new Map<string, {link_id: string; after: string | null; before: string | null}[]>();
+        const links: {link_id: string; endpoint_a: string; endpoint_b: string}[] = [];
+        for (const [index, birth] of births.entries()) {
+          const ref = refs[index]!, parent_ref = named(birth.parent), id = await this.identity(parent_ref, ref);
+          const anchor = async (value: string | number | null) => value === null ? null : this.identity(parent_ref, named(value));
+          for (const [endpoint, insertion] of [[parent_ref, {link_id: id, after: await anchor(birth.after), before: await anchor(birth.before)}], [ref, {link_id: id, after: null, before: null}]] as const)
+            insertions.set(endpoint, [...insertions.get(endpoint) ?? [], insertion]);
+          const [a, b] = parent_ref < ref ? [parent_ref, ref] : [ref, parent_ref];
+          links.push({link_id: id, endpoint_a: a, endpoint_b: b});
+        }
+        const graph: GraphIntent[] = [], positions = new Map<string, ReadonlyMap<string, string>>();
+        for (const [endpoint, items] of insertions) {
+          const prepared = await preparePositions(this.runtime, endpoint, items);
+          if (prepared.kind === "refusal") return refuse(prepared.reason === "capacity" ? capacity : "the selected insertion position is no longer available");
+          positions.set(endpoint, prepared.values); graph.push(...prepared.moves);
+        }
+        for (const link of links) graph.push({kind: "add_link", ...link, position_a: positions.get(link.endpoint_a)!.get(link.link_id)!, position_b: positions.get(link.endpoint_b)!.get(link.link_id)!});
+        const ids = links.map(link => link.link_id);
+        const selection = {refs: [...new Set([...parents.map(doc => doc.ref), ...initializers.map(note => note.ref), ...insertions.keys(), ...(credit ? [credit.ref] : [])])],
+          link_ids: [...new Set(graph.flatMap(intent => "link_id" in intent ? [intent.link_id] : []))], anchor_ids: [], source_refs: []};
+        const snapshot = await store.readSnapshot(selection);
+        if (this.closed) return null;
+        if (group.released || !args.current() || canonicalSerialization(preludes) !== canonicalSerialization(parents.flatMap(doc => doc.prelude)) ||
+          (edit && encodeBytes(Y.encodeStateAsUpdate(edit.document.doc)) !== captured))
+          return refuse(changed);
+        // Sync can advance the account revision while the local command owns its turn.
+        // Read the graph again before sealing any writing against the new snapshot.
+        if (replica.store_revision !== snapshot.replica.store_revision) continue;
+        const pasted = new Set(ids);
+        const prior = new Map(snapshot.states.links.filter(link => pasted.has(link.link_id)).map(link => [link.link_id, link]));
+        if ([...prior.values()].some(link => isVisible(link.add_vv, link.remove_vv))) return refuse(changed);
+        const inverseGraph = (redo: boolean, coverage: Coverage, written: ReadonlyMap<string, LinkState>, live: readonly LinkState[]) => births.flatMap((birth, index): GraphIntent[] => {
+          const ref = refs[index]!, id = ids[index]!, observed = coverage.links.get(id);
+          if (!observed) return [];
+          const link: GraphIntent = redo ? {kind: "restore_link", link_id: id} : {kind: "unlink", link_id: id, observed_add: {...observed}};
+          if ("body" in birth) return [redo ? {kind: "restore_resource", ref} : {kind: "delete_resource", ref, observed_touch: {...coverage.resources.get(ref)!}}, link];
+          const before = prior.get(id), after = written.get(id), now = live.find(state => state.link_id === id);
+          return [link, ...before && after && now ? [before.endpoint_a, before.endpoint_b].flatMap((endpoint): GraphIntent[] => {
+            const from = positionAt(redo ? before : after, endpoint), to = positionAt(redo ? after : before, endpoint), stamped = positionAt(now, endpoint);
+            return from && to && stamped && stamped.value === from.value ? [{kind: "restore_position", link_id: id, endpoint_ref: endpoint, expected: stamped.stamp, position: to.value}] : [];
+          }) : []];
+        });
+        const text = edit && captured !== null ? reversibleBody(edit.document, captured, origin, applyEdit) : [[], [], []];
+        const step = reversibleStep(replica.replica_id, credit);
+        try {
+          const forward = step(forwardSeq, [...preludes, ...initializers, ...text[0]!, ...graph], snapshot.states);
+          const added = new Map(forward.change.links.filter(link => Object.keys(link.add_vv).length > 0).map(link => [link.link_id, link]));
+          const dot = {[replica.replica_id]: forward.change.command_seq};
+          const coverage = {links: new Map([...added.keys()].map(id => [id, dot])), resources: new Map(initializers.map(note => [note.ref, dot]))};
+          const undo = step(undoSeq, [...text[1]!, ...inverseGraph(false, coverage, added, forward.states.links)], forward.states);
+          step(redoSeq, [...text[2]!, ...inverseGraph(true, coverage, added, undo.states.links)], undo.states);
+        } catch (error) {if (error instanceof CommandTooLargeError) return refuse(capacity); throw error;}
+        const manager = edit ? new Y.UndoManager(scope(edit.document), {trackedOrigins: new Set([origin]), captureTimeout: 0}) : null;
+        group.cleanup = () => {manager?.clear(); manager?.destroy();};
+        this.hold(group, parents);
+        for (const id of ids) group.coverage.links.set(id, {});
+        const written = new Map<string, LinkState>();
+        const admitted = admit({existing: this.participants(group.documents, origin), notes: initializers.map(initializer => ({initializer, origin})),
+          mutate: () => {if (edit) applyEdit(edit.document.doc);}, prepare: async () => graph}, {...snapshot, selection});
+        const documents = admitted.created;
+        this.hold(group, documents);
+        for (const document of documents) group.coverage.resources.set(document.ref, {});
+        group.apply = (redo, lower) => {
+          const eligible = this.groups();
+          const inverse = this.runtime.admitWriting({credit: this.origin.credit(), existing: this.participants(group.documents, manager ?? origin), notes: [],
+            mutate: () => {if (redo) manager?.redo(); else manager?.undo();},
+            prepare: async () => {
+              await lower;
+              const live = prior.size ? (await store.readStates({refs: [], link_ids: ids, anchor_ids: [], source_refs: []})).links : [];
+              return inverseGraph(redo, group.coverage, written, live);
+            }});
+          return {result: inverse.result, committed: this.track(group, inverse.result, eligible)};
+        };
+        const committed = this.track(group, admitted.result, eligible, receipt => {
+          for (const id of ids) {
+            const patch = receipt.change.links.find(link => link.link_id === id && Object.keys(link.add_vv).length > 0);
+            if (patch) written.set(id, patch); else group.coverage.links.delete(id);
+          }
+        });
+        const relationships = ids.map(id => this.createdLink(committed, () => id));
+        group.after = args.change.after(documents); group.placements_after = args.change.placements_after?.(documents, relationships) ?? [];
+        group.added = group.placements_after;
+        reservation.finish(true);
+        return {documents, result: admitted.result, committed, links: relationships};
+      }
+      return refuse(changed);
     }).finally(() => reservation.finish(false));
   }
   join(args: {source: WritingDocument; destination: WritingDocument; displayed: {source: DisplayedWriting; destination: DisplayedWriting}; sourceOccurrence: OccurrenceBookmark; change: OutlineChange; current(revision: string): boolean; refused(reason: string): void}): Promise<AdmittedJoin | null> {

@@ -12,7 +12,7 @@ The caller owns the coherent read snapshot.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from sqlalchemy import text
@@ -22,10 +22,10 @@ from nexus.auth.permissions import can_read_media
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.schemas.reader_document import ReaderXPostOut
 from nexus.services.capabilities import is_text_document_ready
-from nexus.services.media_document_metrics import load_media_summary_metrics
 from nexus.services.media_text_scope import text_scope_rows_sql
 from nexus.services.pdf_readiness import is_pdf_quote_text_ready
-from nexus.services.reader_navigation import get_media_navigation_for_viewer
+from nexus.services.reader_navigation import read_media_navigation
+from nexus.services.reader_publication import read_publication_generation
 from nexus.services.transcript_navigation import read_transcript_navigation_source
 
 if TYPE_CHECKING:
@@ -80,12 +80,6 @@ class DocumentRead:
 
 
 @dataclass(frozen=True)
-class MediaDocumentSummary:
-    section_count: int | None
-    word_count: int | None
-
-
-@dataclass(frozen=True)
 class _Readable:
     kind: str
     title: str
@@ -126,17 +120,18 @@ def get_media_read_map_for_viewer(
     readable = _readable(db, viewer_id, media_id)
     if readable is None:
         return None
+    total_sections = None
     if readable.has_x_composition:
         document = _composition(db, viewer_id, media_id)
         if document is None:
             return None
         sections = _composed_sections(db, document)
     elif readable.kind in ("web_article", "epub"):
-        sections = _heading_sections(db, viewer_id, media_id)
+        sections = _heading_sections(db, media_id, readable.kind)
         if sections is None:
             return None
     elif readable.kind == "pdf":
-        sections = _page_sections(db, media_id)
+        sections, total_sections = _page_sections(db, media_id)
     elif readable.kind == "text_part":
         sections = [
             MediaReadMapSection(
@@ -148,35 +143,17 @@ def get_media_read_map_for_viewer(
         ]
     else:
         sections = _transcript_sections(db, media_id)
-    numbered = [replace(section, ordinal=ordinal) for ordinal, section in enumerate(sections, 1)]
+    numbered = [
+        replace(section, ordinal=ordinal)
+        for ordinal, section in enumerate(sections[:_MAX_MAP_SECTIONS], 1)
+    ]
     return MediaReadMap(
         media_id=media_id,
         kind=readable.kind,
         title=readable.title,
-        sections=numbered[:_MAX_MAP_SECTIONS],
-        total_sections=len(numbered),
+        sections=numbered,
+        total_sections=len(sections) if total_sections is None else total_sections,
     )
-
-
-def load_media_document_summary(
-    db: Session, viewer_id: UUID, media_id: UUID
-) -> MediaDocumentSummary | None:
-    """The same metrics inspect/read report, for the resource-graph pointer summary."""
-    readable = _readable(db, viewer_id, media_id)
-    if readable is None:
-        return None
-    metrics = load_media_summary_metrics(db, media_id)
-    section_count = metrics.source_section_count
-    if readable.has_x_composition:
-        document = _composition(db, viewer_id, media_id)
-        section_count = None if document is None else len(_composed_sections(db, document))
-    elif readable.kind in ("web_article", "epub"):
-        try:
-            section_count = len(get_media_navigation_for_viewer(db, viewer_id, media_id).sections)
-        except ApiError:
-            # justify-ignore-error: navigation is not ready; the section count is absent.
-            section_count = None
-    return MediaDocumentSummary(section_count=section_count, word_count=metrics.word_count)
 
 
 def load_media_document(db: Session, viewer_id: UUID, media_id: UUID) -> DocumentRead | None:
@@ -397,10 +374,13 @@ def _pdf_words(db: Session, media_id: UUID, start: int, end: int) -> str | None:
 
 
 def _heading_sections(
-    db: Session, viewer_id: UUID, media_id: UUID
+    db: Session, media_id: UUID, kind: Literal["epub", "web_article"]
 ) -> list[MediaReadMapSection] | None:
+    generation = read_publication_generation(db, media_id=media_id)
+    if generation is None:
+        return None
     try:
-        nav = get_media_navigation_for_viewer(db, viewer_id, media_id)
+        nav = read_media_navigation(db, media_id=media_id, kind=kind, generation=generation)
     except ApiError:
         # justify-ignore-error: navigation is not ready, so there is no map to serve.
         return None
@@ -417,49 +397,55 @@ def _heading_sections(
     ]
 
 
-def _page_sections(db: Session, media_id: UUID) -> list[MediaReadMapSection]:
-    sections: list[MediaReadMapSection] = []
-    group: list[tuple[int, str | None, int, int]] = []
-
-    def flush() -> None:
-        first_page, first_label, group_start, _ = group[0]
-        last_page, last_label, _, group_end = group[-1]
-        first = first_label or str(first_page)
-        last = last_label or str(last_page)
-        sections.append(
-            MediaReadMapSection(
-                label=f"Page {first}" if first_page == last_page else f"Pages {first}-{last}",
-                section_kind="page_range",
-                read_uri=f"page_range:{media_id}:{first_page}-{last_page}",
-                preview=str(
-                    db.scalar(
-                        text(
-                            f"SELECT {_preview_sql('substring(plain_text FROM :start+1 FOR :size)')} FROM media WHERE id=:id"
-                        ),
-                        {"id": media_id, "start": group_start, "size": group_end - group_start},
-                    )
-                    or ""
-                ),
-                page_start=first_page,
-                page_end=last_page,
-            )
-        )
-
-    rows = db.execute(
+def _page_sections(db: Session, media_id: UUID) -> tuple[list[MediaReadMapSection], int]:
+    groups = []
+    first = last = None
+    for row in db.execute(
         text(
             "SELECT page_number, page_label, start_offset, end_offset FROM pdf_page_text_spans"
             " WHERE media_id = :id ORDER BY page_number ASC"
         ),
         {"id": media_id},
+    ):
+        if first is None:
+            first = row
+        last = row
+        if row.end_offset - first.start_offset >= _PAGE_GROUP_CHARS:
+            groups.append((first, row))
+            first = None
+    if first is not None:
+        groups.append((first, last))
+
+    visible = groups[:_MAX_MAP_SECTIONS]
+    if not visible:
+        return [], 0
+    previews = db.scalars(
+        text(f"""
+            SELECT {_preview_sql("substring(m.plain_text FROM span.start + 1 FOR span.size)")}
+            FROM unnest(CAST(:starts AS integer[]), CAST(:sizes AS integer[]))
+                WITH ORDINALITY AS span(start, size, ordinal)
+            LEFT JOIN media m ON m.id=:id
+            ORDER BY span.ordinal
+        """),
+        {
+            "id": media_id,
+            "starts": [start.start_offset for start, _ in visible],
+            "sizes": [end.end_offset - start.start_offset for start, end in visible],
+        },
     )
-    for row in rows:
-        group.append((int(row[0]), str(row[1]) if row[1] else None, int(row[2]), int(row[3])))
-        if group[-1][3] - group[0][2] >= _PAGE_GROUP_CHARS:
-            flush()
-            group = []
-    if group:
-        flush()
-    return sections
+    return [
+        MediaReadMapSection(
+            label=f"Page {start.page_label or start.page_number}"
+            if start.page_number == end.page_number
+            else f"Pages {start.page_label or start.page_number}-{end.page_label or end.page_number}",
+            section_kind="page_range",
+            read_uri=f"page_range:{media_id}:{start.page_number}-{end.page_number}",
+            preview=preview or "",
+            page_start=start.page_number,
+            page_end=end.page_number,
+        )
+        for (start, end), preview in zip(visible, previews, strict=True)
+    ], len(groups)
 
 
 def _transcript_sections(db: Session, media_id: UUID) -> list[MediaReadMapSection]:

@@ -3,12 +3,12 @@
 Transport only, registered before the media router so ``/media/from-url`` is never read
 as a media id. Each write's retry rule is stated on its service function."""
 
-from typing import Annotated, assert_never
+from typing import assert_never
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.logging import get_request_id
 from nexus.responses import Data
@@ -29,7 +29,6 @@ from nexus.schemas.media_sources import (
 from nexus.services import content_indexing, media_source_ingest
 
 router = APIRouter(tags=["media"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/media/from-url", status_code=202)

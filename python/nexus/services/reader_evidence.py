@@ -17,7 +17,6 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from nexus.errors import NotFoundError
 from nexus.schemas.document_embeds import DocumentEmbedOut
 from nexus.schemas.highlights import FragmentAnchorOut, TypedHighlightOut
 from nexus.schemas.reader_document_map import (
@@ -38,12 +37,11 @@ from nexus.schemas.resource_items import (
     CitationSourceTargetKey,
     LocatedSourceLocationOut,
     ResourceItemOut,
-    ResourceSourceTargetKey,
     SourceTargetOut,
     UnavailableSourceLocationOut,
 )
 from nexus.services.reader_apparatus import ReaderApparatusResponse, apparatus_resolution
-from nexus.services.reader_connections import ReaderConnections
+from nexus.services.reader_document import AdmittedReading
 from nexus.services.reader_evidence_markers import build_markers
 from nexus.services.reader_locations import (
     highlight_locator,
@@ -51,8 +49,12 @@ from nexus.services.reader_locations import (
     order_key_from_locator,
     timed_fragment_offset,
 )
+from nexus.services.resource_graph.connections import IncidentConnection
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
-from nexus.services.resource_items.evidence import resolve_source_target
+from nexus.services.resource_items.evidence import (
+    resolve_reader_citation_targets,
+    resolve_resource_source_targets,
+)
 from nexus.services.resource_items.items import (
     excerpt,
     passage_label,
@@ -74,29 +76,41 @@ class ReaderEvidenceProjection:
     markers: list[tuple[ReaderMarkerOrder, bytes]]
 
 
+def add_direct_fact(root: ReaderEvidenceRootOut, connection: IncidentConnection) -> None:
+    """Keep the first exact edge on the root and expose rationale for machine facts."""
+    if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
+        root.direct_facts.append(
+            ReaderDirectFactOut(
+                edge_id=connection.edge_id,
+                origin=connection.origin,
+                ordinal=connection.ordinal,
+                rationale=connection.rationale,
+            )
+        )
+
+
 def build_reader_evidence(
     db: Session,
     *,
-    viewer_id: UUID,
-    media_id: UUID,
-    canonical_media_id: UUID,
-    media_kind: str,
+    reading: AdmittedReading,
     embeds: list[DocumentEmbedOut],
     highlights: list[TypedHighlightOut],
     apparatus: ReaderApparatusResponse,
-    connections: ReaderConnections,
+    connections: list[IncidentConnection],
     fragment_indexes: dict[str, int],
     fragment_ranges: dict[str, tuple[int, int]],
     fragment_times: dict[str, tuple[int, int]],
     total_fragment_chars: int,
-    page_count: int | None,
     pdf_page_heights: dict[int, float],
 ) -> ReaderEvidenceProjection:
     """Merge direct facts by exact far ref after constructing domain-owned roots."""
+    viewer_id, media_id = reading.viewer_id, reading.media_id
+    media_kind = reading.scope.source_format if reading.scope is not None else reading.kind
+    canonical_media_id, page_count = reading.source_media_id, reading.page_count
     highlight_refs = {f"highlight:{highlight.id}" for highlight in highlights}
     direct_refs = {
         connection.other.ref
-        for connection in connections.items
+        for connection in connections
         if not (connection.origin == "citation" and connection.ordinal is not None)
     }
 
@@ -141,7 +155,7 @@ def build_reader_evidence(
                 viewer_id=viewer_id,
                 refs=refs,
                 missing_ref_uris=frozenset(),
-                scoped=passages,
+                passages=passages,
             )
             standalone: list[ReaderEvidenceRootOut] = []
             for item in batch:
@@ -201,20 +215,14 @@ def build_reader_evidence(
             )
 
     generic_refs = direct_refs - highlight_refs - connected_apparatus.keys()
-    targets: dict[str, SourceTargetOut] = {}
+    targets = resolve_resource_source_targets(
+        db,
+        viewer_id=viewer_id,
+        refs=[assert_resource_ref(ref) for ref in sorted(generic_refs)],
+        reading_media_id=media_id,
+    )
     reading_media_ids = {ref: media_id for ref in highlight_refs}
-    for ref in sorted(generic_refs):
-        try:
-            target = resolve_source_target(
-                db,
-                viewer_id=viewer_id,
-                target=ResourceSourceTargetKey(field=None, resource_ref=ref),
-                reading_media_id=media_id,
-            )
-        except NotFoundError:
-            # justify-ignore-error: absence does not prove local ownership; retain membership.
-            continue
-        targets[ref] = target
+    for ref, target in targets.items():
         if (
             target.source_activation is not None
             and target.source_activation.resource_ref == f"media:{media_id}"
@@ -280,8 +288,20 @@ def build_reader_evidence(
 
     roots.update(connected_apparatus)
 
+    citation_targets = resolve_reader_citation_targets(
+        db,
+        reading=reading,
+        targets=[
+            CitationSourceTargetKey(
+                edge_id=connection.edge_id,
+                side="target" if connection.incoming else "source",
+            )
+            for connection in connections
+            if connection.origin == "citation" and connection.ordinal is not None
+        ],
+    )
     first_facts: dict[str, int] = {}
-    for index, connection in enumerate(connections.items):
+    for index, connection in enumerate(connections):
         ref = connection.other.ref
         cited = connection.origin == "citation" and connection.ordinal is not None
         key = str(connection.edge_id) if cited else ref
@@ -289,21 +309,7 @@ def build_reader_evidence(
         root = roots.get(key)
         if root is None:
             item = connection.other if cited else items[ref]
-            target = targets.get(ref)
-            if cited:
-                try:
-                    target = resolve_source_target(
-                        db,
-                        viewer_id=viewer_id,
-                        target=CitationSourceTargetKey(
-                            edge_id=connection.edge_id,
-                            side="source" if connection.direction == "outgoing" else "target",
-                        ),
-                        reading_media_id=media_id,
-                    )
-                except NotFoundError:
-                    # justify-ignore-error: a retired occurrence retains no guessed location.
-                    target = None
+            target = citation_targets.get(connection.edge_id) if cited else targets.get(ref)
             root = ReaderEvidenceRootOut(
                 ref=ref,
                 content=ReaderEvidenceResourceOut(item=item),
@@ -319,18 +325,7 @@ def build_reader_evidence(
                 ),
             )
             roots[key] = root
-        if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
-            root.direct_facts.append(
-                ReaderDirectFactOut(
-                    edge_id=connection.edge_id,
-                    origin=connection.origin,
-                    ordinal=connection.ordinal,
-                    rationale=connection.snapshot.rationale
-                    if connection.origin in ("assistant", "discovery")
-                    and connection.snapshot is not None
-                    else None,
-                )
-            )
+        add_direct_fact(root, connection)
 
     standalone_count = len(packed_roots)
     counts = {"highlights": 0, "citations": standalone_count, "links": 0, "machine_links": 0}

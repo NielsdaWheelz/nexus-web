@@ -21,13 +21,6 @@ owner steps:
   provide its debug-only ca through `nexusAndroidDebugCaFile`; normal android
   certificate verification stays enabled. its auth custom tab is a separate
   browser and needs normal trust for that same issuer. release trust is unchanged.
-- qualify the packaged edge with `node .next/standalone/probe-web.mjs
-  <https-origin> <ca-file>` from `apps/web`, authenticated browser requests and
-  concurrent live streams plus an ordinary reader request. verify h2 negotiation,
-  http/1 rejection and complete owned teardown. no certificate bypass or native
-  trust-policy weakening is part of this cutover.
-- verify actual http2 negotiation on the managed production edge separately;
-  local http/1 rejection does not establish vercel's serving policy.
 
 resolved when the owner provisions the chosen local certificate/trust and the
 canonical runtime passes those checks. no deployed host was changed here.

@@ -24,3 +24,14 @@
     --pane-control-size: var(--size-xl);
   }
 }
+
+.entriesRegion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.openingEntries {
+  position: sticky;
+  inset-block-start: var(--mobile-pane-content-offset);
+}

@@ -37,6 +37,7 @@ from nexus.db.models import (
     MediaFile,
     MediaKind,
     MediaSourceAttempt,
+    MediaSourceDestination,
     MediaTeardownIntent,
     ProcessingStatus,
     XArticleInspection,
@@ -336,19 +337,8 @@ def accept_url_source(
                 raise ConflictError(
                     ApiErrorCode.E_RESOURCE_CONFLICT, "attempt id already saved a captured post"
                 )
-        superseded = db.execute(
-            text(
-                "SELECT media_id, created_by_user_id FROM media_source_supersessions"
-                " WHERE source_attempt_id = :id FOR SHARE"
-            ),
-            {"id": id},
-        ).one_or_none()
-        if superseded is not None:
-            if superseded.created_by_user_id != viewer_id:
-                raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Attempt id is taken.")
-            latest = sa.latest_attempt(db, superseded.media_id, lock=False)
-            assert latest is not None
-            return _from_url_out(db, latest, id).model_copy(update={"source_attempt_id": id})
+        if mapped := _mapped_url_out(db, viewer_id, id):
+            return mapped
         if sent is not None:
             return _from_url_out(db, sent, id)
         result = _accept_url(
@@ -400,21 +390,8 @@ def accept_extension_source(
     def admit() -> FromUrlOut:
         users.lock_viewer(db, viewer_id)
         sa.lock_identity(db, f"attempt:{request.id}")
-        superseded = db.execute(
-            text(
-                "SELECT media_id, created_by_user_id FROM media_source_supersessions "
-                "WHERE source_attempt_id=:id FOR SHARE"
-            ),
-            {"id": request.id},
-        ).one_or_none()
-        if superseded is not None:
-            if superseded.created_by_user_id != viewer_id:
-                raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Attempt id is taken.")
-            latest = sa.latest_attempt(db, superseded.media_id, lock=False)
-            assert latest is not None
-            return _from_url_out(db, latest, request.id).model_copy(
-                update={"source_attempt_id": request.id}
-            )
+        if mapped := _mapped_url_out(db, viewer_id, request.id, extension=True):
+            return mapped
         sent = db.get(MediaSourceAttempt, request.id, with_for_update={"read": True})
         if sent is not None:
             if (
@@ -471,30 +448,26 @@ def read_source_attempt(
     latest source attempt: terminal or stopped at its exact dead job. This says
     nothing about usability; explicit repair, retry or refresh can reopen identity work.
     """
-    media_id = db.scalar(
-        text("SELECT media_id FROM media_source_supersessions WHERE source_attempt_id = :id"),
-        {"id": source_attempt_id},
+    source = db.get(MediaSourceDestination, source_attempt_id) or db.get(
+        MediaSourceAttempt, source_attempt_id
     )
-    if media_id is None:
-        attempt = db.get(MediaSourceAttempt, source_attempt_id)
-        if attempt is None:
-            raise NotFoundError(ApiErrorCode.E_IMPORT_NOT_FOUND, "Source import not found.")
-        media_id = attempt.media_id
+    if source is None:
+        raise NotFoundError(ApiErrorCode.E_IMPORT_NOT_FOUND, "Source import not found.")
+    media_id = source.media_id
     if not can_read_media(db, viewer_id, media_id):
         raise NotFoundError(ApiErrorCode.E_IMPORT_NOT_FOUND, "Source import not found.")
-    latest = sa.latest_attempt(db, media_id, lock=False)
+    latest = db.execute(
+        text(
+            f"SELECT status, repairable FROM ({sa.latest_attempt_observation_sql(':id')}) attempt"
+        ),
+        {"id": media_id},
+    ).one_or_none()
     assert latest is not None  # every source destination has an admitted attempt
     return SourceAttemptOut(
         import_ref=format_import_ref(MediaImportRef(media_id=media_id)),
         media_id=media_id,
         source_attempt_id=source_attempt_id,
-        settled=latest.status not in st.IN_FLIGHT
-        or bool(
-            db.scalar(
-                text(f"SELECT {sa.source_repairable_sql('m')} FROM media m WHERE m.id = :id"),
-                {"id": media_id},
-            )
-        ),
+        settled=latest.status not in st.IN_FLIGHT or latest.repairable,
     )
 
 
@@ -649,7 +622,17 @@ def _accept_url(
     if spec.source_type == st.YOUTUBE_VIDEO:
         _adopt_video_identity(media, spec)
     if latest is not None and latest.status in st.IN_FLIGHT:
-        return _from_url_out(db, latest, id)  # I2: other source families join the run in flight
+        if library_ids is None:
+            return _from_url_out(db, latest, id)
+        db.add(
+            MediaSourceDestination(
+                source_attempt_id=id,
+                media_id=media.id,
+                created_by_user_id=actor_id,
+                is_url_join=True,
+            )
+        )
+        return _url_out(media, id, created=False)
     if spec.source_type == st.X_AUTHOR_THREAD:
         revision_id = spec.provider_target_ref
         inspection = db.get(XArticleInspection, (media.id, revision_id))
@@ -718,11 +701,30 @@ def _from_url_out(db: Session, attempt: MediaSourceAttempt, id: UUID) -> FromUrl
     assert (
         media is not None
     )  # URL-source callers establish their live-media owner before this projection
+    return _url_out(media, attempt.id, created=attempt.id == id and attempt.attempt_no == 1)
+
+
+def _mapped_url_out(
+    db: Session, viewer_id: UUID, id: UUID, *, extension: bool = False
+) -> FromUrlOut | None:
+    destination = db.get(MediaSourceDestination, id, with_for_update={"read": True})
+    if destination is None:
+        return None
+    if destination.created_by_user_id != viewer_id:
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Attempt id is taken.")
+    if extension and destination.is_url_join:
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Attempt intent changed.")
+    media = db.get(Media, destination.media_id)
+    assert media is not None  # the destination has a foreign key to live media
+    return _url_out(media, id, created=False)
+
+
+def _url_out(media: Media, source_attempt_id: UUID, *, created: bool) -> FromUrlOut:
     return FromUrlOut(
         import_ref=format_import_ref(MediaImportRef(media_id=media.id)),
         media_id=media.id,
-        source_attempt_id=attempt.id,
-        created=attempt.id == id and attempt.attempt_no == 1,
+        source_attempt_id=source_attempt_id,
+        created=created,
         processing_status=media.processing_status,
     )
 
@@ -874,22 +876,18 @@ def record_x_article_inspection(
 def enqueue_podcast_episode_transcript_source_attempt(
     *,
     db: Session,
-    media_id: UUID,
+    media: Media,
     viewer_id: UUID,
     request_reason: TranscriptRequestReason,
-    request_id: str | None,
-) -> Literal["created", "idempotent"]:
-    """Bind transcript work in the caller's transaction; an attempt in flight suffices."""
-    media = db.scalar(select(Media).where(Media.id == media_id).with_for_update(key_share=True))
-    if media is None:
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+) -> bool:
+    """Bind a new job for the locked episode. An attempt in flight needs no write."""
     if media.kind != MediaKind.podcast_episode.value:
         raise InvalidRequestError(
             ApiErrorCode.E_INVALID_KIND, "Transcript attempts target podcast episodes."
         )
-    latest = sa.latest_attempt(db, media_id, lock=False)
+    latest = sa.latest_attempt(db, media.id, lock=False)
     if latest is not None and latest.status in st.IN_FLIGHT:
-        return "idempotent"
+        return False
     attempt = sa.create_attempt(
         db,
         id=new_uuid7(),
@@ -903,8 +901,8 @@ def enqueue_podcast_episode_transcript_source_attempt(
         payload={"request_reason": request_reason},
     )
     mark_extracting(db, media)
-    sa.enqueue_attempt(db, attempt, actor_id=viewer_id, request_id=request_id)
-    return "created"
+    sa.enqueue_attempt(db, attempt, actor_id=viewer_id, request_id=None)
+    return True
 
 
 # --- recovery ------------------------------------------------------------------
@@ -1258,7 +1256,7 @@ def accept_x_capture(
             if sent.created_by_user_id != viewer_id or _capture_receipt_id(sent) != capture_id:
                 raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "attempt id is taken")
             return FromXCaptureOut(source_attempt_id=sent.id, media_id=sent.media_id)
-        if sa.superseding_media_id(db, source_attempt_id=id) is not None:
+        if db.get(MediaSourceDestination, id, with_for_update={"read": True}) is not None:
             raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "attempt id is taken")
         capture = require_readable_x_capture(db, viewer_id=viewer_id, capture_id=capture_id)
         lock_x_capture_revisions(db, revisions={capture.source_revision_id})

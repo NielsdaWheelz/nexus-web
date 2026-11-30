@@ -17,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -208,12 +208,45 @@ def extract_html_apparatus(
             html, document_href=document_href, find_target=find_target
         )
 
-    source_ref = {
-        **source_ref,
-        "artifact_digest": hashlib.sha256(html.encode()).hexdigest(),
-    }
+    digest = hashlib.sha256(html.encode()).hexdigest()
+    source_ref = {**source_ref, "artifact_digest": digest}
+    default_document = str(
+        source_ref.get("package_href")
+        or source_ref.get("document_href")
+        or source_ref.get("fragment_idx")
+        or "0"
+    )
+
+    @cache
+    def raw_name_counts() -> Counter[str]:
+        # Identity counts raw attributes across the parsed document, unlike target aliases.
+        counts: Counter[str] = Counter()
+        for element in doc.iter("*"):
+            element_id, name = element.get("id"), element.get("name")
+            if element_id:
+                counts[element_id] += 1
+            if name and name != element_id:
+                counts[name] += 1
+        return counts
+
+    def source_identity(element: HtmlElement, href: str | None = None) -> SourceIdentity:
+        document = href or default_document
+        element_id = _source_element_id(element)
+        if element_id and raw_name_counts()[element_id] == 1:
+            return {"kind": "Authored", "document": document, "element_id": element_id}
+        return {
+            "kind": "Anonymous",
+            "document": document,
+            "digest": digest,
+            "address": element.getroottree().getpath(element),
+        }
+
     _extract_standalone_margin_notes(
-        root, source_kind=source_kind, source_ref=source_ref, items=items
+        root,
+        source_kind=source_kind,
+        source_ref=source_ref,
+        source_identity=source_identity,
+        items=items,
     )
     _materialize_external_targets_in_document(
         targets=targets,
@@ -324,7 +357,7 @@ def extract_html_apparatus(
                 marker_id = previous
         if marker_id:
             marker_source_ref["marker_id"] = marker_id
-        marker_source_ref["identity"] = _source_identity(element, root, document_href, source_ref)
+        marker_source_ref["identity"] = source_identity(element, document_href)
         marker_key = f"{source_kind}:ref:{hashlib.sha256(json.dumps(marker_source_ref['identity'], sort_keys=True).encode()).hexdigest()[:32]}"
 
         target_key = target_item_key_by_id.get(target_id or "")
@@ -402,32 +435,6 @@ def extract_html_apparatus(
             ):
                 item["_empty_return_body"] = True
     return _fragment_html(root), items, edges
-
-
-def _source_identity(
-    element: HtmlElement,
-    root: HtmlElement,
-    document_href: str | None,
-    source_ref: dict[str, object],
-) -> SourceIdentity:
-    document = document_href or str(
-        source_ref.get("package_href")
-        or source_ref.get("document_href")
-        or source_ref.get("fragment_idx")
-        or "0"
-    )
-    element_id = _source_element_id(element)
-    if element_id and len(root.xpath("//*[@id=$value or @name=$value]", value=element_id)) == 1:
-        return {"kind": "Authored", "document": document, "element_id": element_id}
-    return {
-        "kind": "Anonymous",
-        "document": document,
-        "digest": str(
-            source_ref.get("artifact_digest")
-            or hashlib.sha256(serialize_html(root).encode()).hexdigest()
-        ),
-        "address": element.getroottree().getpath(element),
-    }
 
 
 def prepare_apparatus_bodies(
@@ -2361,7 +2368,14 @@ def attach_fragment_locators(
     A complete source-bound paragraph uses its corresponding full stored paragraph.
     A stamped source start stays authoritative; an unstamped match must be unique.
     """
-    locator_text_by_key = _apparatus_locator_texts(html_sanitized)
+    body_kinds = {"footnote", "endnote", "bibliography_entry"}
+    stamped_text_keys = {
+        str(item["stable_key"])
+        for item in items
+        if item.get("_complete_source_paragraph")
+        or (item["kind"] not in body_kinds and str(item["stable_key"]) not in accepted_spans)
+    }
+    locator_text_by_key = _apparatus_locator_texts(html_sanitized, stamped_text_keys)
     normalized_text: NormalizedText | None = None
     result: list[dict[str, object]] = []
     for item in items:
@@ -2374,14 +2388,15 @@ def attach_fragment_locators(
         if item.get("extraction_method") == "html_paragraph_note" and span_with_text is None:
             result.append({**item, "locator_status": "missing", "locator": None})
             continue
-        if item["kind"] in {"footnote", "endnote", "bibliography_entry"}:
+        if item["kind"] in body_kinds:
             body_text = str(item.get("body_text") or "")
             if not complete_source_paragraph or normalize_whitespace(
                 locator_text
             ) == normalize_whitespace(body_text):
                 locator_text = body_text
-            span = _unique_text_span(canonical_text, locator_text)
-            if span_with_text is not None:
+            if span_with_text is None:
+                span = _unique_text_span(canonical_text, locator_text)
+            else:
                 start = span_with_text[0]
                 end = start + len(locator_text)
                 span = (
@@ -2731,6 +2746,7 @@ def _extract_standalone_margin_notes(
     *,
     source_kind: str,
     source_ref: dict[str, object],
+    source_identity: Callable[[HtmlElement], SourceIdentity],
     items: list[dict[str, object]],
 ) -> None:
     """A margin note has no marker, so it can never come out of the marker loop."""
@@ -2745,7 +2761,7 @@ def _extract_standalone_margin_notes(
         note_text = _element_text(element)
         if not note_text and not element.xpath(".//img|.//svg"):
             continue
-        identity = _source_identity(element, root, None, source_ref)
+        identity = source_identity(element)
         token = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:32]
         target_key = f"{source_kind}:margin-note:{token}"
         _stamp(element, target_key, "margin_note", "strong")
@@ -5296,8 +5312,8 @@ def accepted_apparatus_spans(
     return spans
 
 
-def _apparatus_locator_texts(html_sanitized: str | None) -> dict[str, str]:
-    if not html_sanitized or not html_sanitized.strip():
+def _apparatus_locator_texts(html_sanitized: str | None, keys: set[str]) -> dict[str, str]:
+    if not keys or not html_sanitized or not html_sanitized.strip():
         return {}
     try:
         root = parse_html_document(f"<div>{html_sanitized}</div>")
@@ -5308,7 +5324,7 @@ def _apparatus_locator_texts(html_sanitized: str | None) -> dict[str, str]:
         if not isinstance(element, HtmlElement):
             continue
         stable_key = (element.get("data-reader-apparatus-item-id") or "").strip()
-        if not stable_key:
+        if not stable_key or stable_key not in keys:
             continue
         text_value = generate_canonical_text(serialize_html(element))
         if text_value:

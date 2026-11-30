@@ -48,6 +48,22 @@ class FragmentInterval:
     end_offset: int
     start_cut: DomCut
     end_cut: DomCut
+    slice_start_offset: int
+    slice_char_count: int
+
+    def contains_caret(self, source_offset: int) -> bool:
+        """A caret can sit at either end of the displayed text."""
+        return 0 <= source_offset - self.slice_start_offset <= self.slice_char_count
+
+    def clip(self, html: str, canonical: str) -> ReaderTextSlice:
+        return clip_reader_fragment(
+            html_sanitized=html,
+            canonical_text=canonical,
+            start_offset=self.start_offset,
+            end_offset=self.end_offset,
+            start_cut=self.start_cut,
+            end_cut=self.end_cut,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,14 +284,7 @@ def read_scope_fragment(
     """),
         {"id": interval.fragment_id, "source": scope.source_media_id},
     ).one()
-    return clip_reader_fragment(
-        html_sanitized=row.html_sanitized,
-        canonical_text=row.canonical_text,
-        start_offset=interval.start_offset,
-        end_offset=interval.end_offset,
-        start_cut=interval.start_cut,
-        end_cut=interval.end_cut,
-    )
+    return interval.clip(row.html_sanitized, row.canonical_text)
 
 
 def html_asset_urls(html: str) -> frozenset[str]:
@@ -407,21 +416,25 @@ def _resolve_scope(
             if bounds is not None and row.idx == bounds.end.fragment_idx
             else DomCut((), "after")
         )
-        interval = FragmentInterval(row.id, row.idx, start, end, start_cut, end_cut)
-        intervals.append(interval)
-        clipped = (
-            row.html_sanitized
-            if bounds is None
-            else clip_reader_fragment(
+        clipped_html = row.html_sanitized
+        slice_start, slice_length = start, end - start
+        if bounds is not None:
+            clipped = clip_reader_fragment(
                 html_sanitized=row.html_sanitized,
                 canonical_text=row.canonical_text,
                 start_offset=start,
                 end_offset=end,
                 start_cut=start_cut,
                 end_cut=end_cut,
-            ).html_sanitized
+            )
+            clipped_html = clipped.html_sanitized
+            slice_start, slice_length = clipped.source_start_offset, len(clipped.canonical_text)
+        intervals.append(
+            FragmentInterval(
+                row.id, row.idx, start, end, start_cut, end_cut, slice_start, slice_length
+            )
         )
-        assets.update(html_asset_urls(clipped))
+        assets.update(html_asset_urls(clipped_html))
     scope = MediaTextScope(
         reading_media_id,
         generation,

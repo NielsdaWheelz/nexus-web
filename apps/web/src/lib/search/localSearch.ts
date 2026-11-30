@@ -61,7 +61,7 @@ export function localSearchApplies(query: SearchQuery): boolean {
 }
 
 export interface LocalMatch {
-  readonly resource: ResourceProjection;
+  readonly resource: QueryResult["rows"][number]["resource"];
   readonly readingRef: ResourceRef | null;
   /** Its discovery family, for the row's type and the kind filter. */
   readonly kind: SearchKind;
@@ -109,27 +109,14 @@ export function localMatch(resource: ResourceProjection, kind: SearchKind, text:
     excerpt: { text: slice, marks: kept, before: start > 0, after: end < body.length } };
 }
 
-/** A captured passage retains its text after its local source disappears. The exact-ref
- * owner supplies one row; search_preview supplies at most eight (the shared query caps it).
- * Resolve only those local sources, and never publish an older source proof with newer rows. */
-export function useLocalSourceAdmission(result: QueryResult | null) {
-  const refs = [...new Set((result?.rows ?? []).flatMap(({ resource }) =>
-    resource.ref.startsWith("passage_anchor:") && resource.source_ref !== null && /^(note_block|page|highlight):/u.test(resource.source_ref)
-      ? [resource.source_ref] : []))].sort();
-  const read = useAuthoredQuery(refs.length ? { kind: "resolve", refs } : null);
-  const refsKey = JSON.stringify(refs);
-  const admission = useMemo(() => {
-    if (refs.length && (read.data === null || result === null || BigInt(read.data.store_revision) < BigInt(result.store_revision))) return null;
-    const available = new Set(read.data?.rows.map(row => row.resource.ref) ?? []);
-    return { href(resource: ResourceProjection, activationRef: ResourceRef | null, activationField: "annotation" | null): string | null {
-      if (resource.ref.startsWith("passage_anchor:") && resource.source_ref !== null && (activationRef === null || activationRef === resource.source_ref) && refs.includes(resource.source_ref) && !available.has(resource.source_ref)) return null;
-      return resource.kind === "highlight" && activationField === "annotation" ? `/highlights/${resource.ref.split(":")[1]}#annotation`
-        : localResourceHref(resource, { activationRef });
-    } };
-    // The closed query key owns the source set; the row revision owns proof freshness.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refsKey, read.data, result?.store_revision]);
-  return { admission, read };
+export function localSearchMatches(result: QueryResult | null, kinds: SearchQuery["requestedKinds"], text: string | null): LocalMatch[] | null {
+  return result?.rows.flatMap(({ resource, match_text, activation_ref, matched_field, activation_field }) => {
+    const kind = kindOf(resource);
+    return kind !== null && (kinds === null || kinds.has(kind)) ? [localMatch(resource, kind, text ?? "", {
+      matchText: match_text, activationRef: activation_ref, matchedField: matched_field,
+      href: localResourceHref(resource, { activationRef: activation_ref, activationField: activation_field }),
+    })] : [];
+  }) ?? null;
 }
 
 /** Launcher admission is one nonpaged read at one local store revision. */
@@ -148,18 +135,10 @@ export function useLocalSearchPreview(text: string | null, kinds: SearchQuery["r
   const query: Extract<AuthoredQuery, {kind: "search_preview"}> | null = text === null || scopes === null ? null
     : {kind: "search_preview", text, limit: 8, scopes, families};
   const result = useAuthoredQuery(query);
-  const source = useLocalSourceAdmission(result.data);
-  const matches = useMemo(() => {
-    const admission = source.admission;
-    if (result.data === null || admission === null) return null;
-    return result.data.rows.flatMap(({resource, match_text, activation_ref, matched_field, activation_field}) => {
-      const kind = kindOf(resource);
-      return kind !== null && (kinds === null || kinds.has(kind)) ? [localMatch(resource, kind, text ?? "", {matchText: match_text, activationRef: activation_ref, matchedField: matched_field, href: admission.href(resource, activation_ref, activation_field)})] : [];
-    });
-  }, [result.data, kinds, text, source.admission]);
+  const matches = useMemo(() => localSearchMatches(result.data, kinds, text), [result.data, kinds, text]);
   if (text !== null && scopes === null) return {matches: [], storeRevision: null, complete: true, pending: false, occurrence: null, scopeAvailable: false, error: null, retry: result.retry};
-  return {matches, storeRevision: result.data?.store_revision ?? null, complete: result.data !== null && source.admission !== null, pending: result.pending || source.read.pending, occurrence: result.occurrence ?? source.read.occurrence, scopeAvailable: result.error !== null || result.data === null ? null : result.data.scope_available,
-    error: result.error ?? source.read.error, retry: () => { result.retry(); source.read.retry(); }};
+  return {matches, storeRevision: result.data?.store_revision ?? null, complete: result.data !== null, pending: result.pending, occurrence: result.occurrence,
+    scopeAvailable: result.error !== null || result.data === null ? null : result.data.scope_available, error: result.error, retry: result.retry};
 }
 
 /** Local ranking owns its cursor independently of server search. */
@@ -174,10 +153,7 @@ export function useLocalSearch(text: string | null, kinds: SearchQuery["requeste
   };
   const prefix = useLocalDiscovery(query, active, ({ resource }) =>
     eligible(resource) && (resource.authored_by_viewer || !remoteRefs.has(resource.ref)));
-  const matches = useMemo(() => prefix.data === null ? null : prefix.data.rows.flatMap(({ resource, match_text, activation_ref, matched_field, activation_field }) => {
-    const kind = kindOf(resource);
-    return kind !== null && (kinds === null || kinds.has(kind)) ? [localMatch(resource, kind, text ?? "", { matchText: match_text, activationRef: activation_ref, matchedField: matched_field, href: resource.kind === "highlight" && activation_field === "annotation" ? `/highlights/${resource.ref.split(":")[1]}#annotation` : localResourceHref(resource, { activationRef: activation_ref }) })] : [];
-  }), [prefix.data, kinds, text]);
+  const matches = useMemo(() => localSearchMatches(prefix.data, kinds, text), [prefix.data, kinds, text]);
   return {
     ...prefix, matches,
     complete: prefix.data?.next_cursor === null,

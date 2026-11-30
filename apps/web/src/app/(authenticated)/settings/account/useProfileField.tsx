@@ -9,21 +9,23 @@ import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 
 export type Outcome =
   | { readonly kind: "Saved" }
+  | { readonly kind: "Conflict" }
   | { readonly kind: "Refused"; readonly line: Line }
   | { readonly kind: "Unknown" }
   | { readonly kind: "Told" };
 
-type Command = { value: string | null; phase: "Sending" | "Unknown" | "Retrying"; attempt: number };
+type Command<V> = { value: string | null; version: V; phase: "Sending" | "Unknown" | "Retrying"; attempt: number };
 
 /** submitted intent survives edits and refusals until acceptance settles it. */
-export function useProfileField(input: {
+export function useProfileField<V extends string | null>(input: {
   key: "Name" | "Email" | "Zone";
   saved: string | null;
+  version: V;
   normalize(text: string): string | null;
-  save(value: string | null): Promise<Outcome>;
+  save(value: string | null, version: V): Promise<Outcome>;
 }): {
   draft: string | null;
-  phase: "Idle" | Command["phase"];
+  phase: "Idle" | "Refreshing" | Command<V>["phase"];
   refusal: Line | null;
   edit(text: string): void;
   revert(): void;
@@ -31,9 +33,9 @@ export function useProfileField(input: {
   hold: ReactNode;
 } {
   const resendFeedback = useResendFeedback();
-  const draft = useResourceDraft<{ text: string | null; command: Command | null; refusal: Line | null }>(
+  const draft = useResourceDraft<{ text: string | null; command: Command<V> | null; refusal: Line | null; rejected: V | null }>(
     `Settings.Account.${input.key}`,
-    () => ({ text: null, command: null, refusal: null }),
+    () => ({ text: null, command: null, refusal: null, rejected: null }),
     value => ({
       changed: value.text !== null && input.normalize(value.text) !== input.saved,
       unconfirmed: value.command !== null,
@@ -41,22 +43,27 @@ export function useProfileField(input: {
     }),
   );
   const command = draft.value.command;
+  const rejected = draft.value.rejected;
+  const waiting = rejected !== null && input.version !== null && BigInt(input.version) <= BigInt(rejected);
   async function send(value: string | null, retry: boolean) {
     const previous = draft.read().command;
-    if (retry ? previous?.phase !== "Unknown" : previous !== null) return;
-    const running: Command = {
+    if (waiting || (retry ? previous?.phase !== "Unknown" : previous !== null)) return;
+    const running: Command<V> = {
+      version: previous === null ? input.version : previous.version,
       value: previous === null ? value : previous.value,
       phase: previous === null ? "Sending" : "Retrying",
       attempt: previous?.attempt ?? 0,
     };
-    draft.set(value => ({ ...value, command: running, refusal: null }));
-    const result = await input.save(running.value);
+    draft.set(value => ({ ...value, command: running, refusal: null, rejected: null }));
+    const result = await input.save(running.value, running.version);
     if (draft.read().command !== running) return;
     if (result.kind === "Saved") draft.set(value => ({
       text: value.text !== null && input.normalize(value.text) !== running.value ? value.text : null,
       command: null,
       refusal: null,
+      rejected: null,
     }));
+    else if (result.kind === "Conflict") draft.set(value => ({ ...value, command: null, rejected: running.version }));
     else if (result.kind === "Unknown" || previous !== null) draft.set(value => ({
       ...value, command: { ...running, phase: "Unknown", attempt: running.attempt + 1 },
     }));
@@ -69,10 +76,12 @@ export function useProfileField(input: {
   });
   return {
     draft: draft.value.text,
-    phase: command?.phase ?? "Idle",
-    refusal: draft.value.refusal,
-    edit: (text: string) => draft.set(value => ({ ...value, text, refusal: null })),
-    revert: () => draft.set(value => ({ ...value, text: null, refusal: null })),
+    phase: command?.phase ?? (waiting ? "Refreshing" : "Idle"),
+    refusal: rejected !== null && (input.key === "Zone" || draft.value.text !== null && input.normalize(draft.value.text) !== input.saved)
+      ? { fact: waiting ? "that setting changed. loading the saved value." : "that setting changed. review the saved value before trying again.",
+        reason: waiting ? undefined : `currently saved: ${input.saved ?? "none"}` } : draft.value.refusal,
+    edit: (text: string) => draft.set(value => ({ ...value, text, refusal: null, rejected: waiting ? rejected : null })),
+    revert: () => draft.set(value => ({ ...value, text: null, refusal: null, rejected: waiting ? rejected : null })),
     commit: (value: string | null) => { void send(value, false); },
     hold: held === null || command === null ? null : <Hold id={`${draft.owner}:profile`} attempt={command.attempt} {...held} />,
   };

@@ -9,24 +9,25 @@ import time
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Annotated, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Query, Request
+from anyio import CancelScope
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.listen import Listener, open_listener
 from nexus.db.session import get_repeatable_read_db, get_session_factory
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.schemas.chat import EXECUTION_ADVISORY_EVENT_TYPE
+from nexus.services.chat import agy as agy_chat
 from nexus.services.chat import events as chat_events
 from nexus.services.chat import reads as chat_reads
 
 router = APIRouter(tags=["streaming"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 KEEPALIVE_SECONDS = 15.0
 _GONE = frozenset({ApiErrorCode.E_NOT_FOUND, ApiErrorCode.E_MEDIA_NOT_FOUND})
 type Advisory = tuple[str, dict[str, Any]]
@@ -40,8 +41,11 @@ def _frame(event_type: str, payload: Any, seq: int | None = None) -> str:
 class _StreamResponse(StreamingResponse):
     """Own the listener even if headers fail before the frame iterator starts."""
 
-    def __init__(self, frames: AsyncIterator[str], listener: Listener) -> None:
+    def __init__(
+        self, frames: AsyncIterator[str], listener: Listener, detach: Callable[[], None]
+    ) -> None:
         self._listener = listener
+        self._detach = detach
         super().__init__(
             frames,
             media_type="text/event-stream; charset=utf-8",
@@ -52,7 +56,11 @@ class _StreamResponse(StreamingResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            await self._listener.close()
+            with CancelScope(shield=True):
+                try:
+                    await self._listener.close()
+                finally:
+                    await run_in_threadpool(self._detach)
 
 
 @contextmanager
@@ -105,11 +113,15 @@ async def stream_chat_run_events(
     the stream after ownership or visibility is revoked.
     """
 
+    stream_id = uuid4()
+
     def read_after(cursor: int) -> tuple[Sequence[Any], bool]:
         with _snapshot() as db:
             return chat_reads.read_events(db, viewer_id=viewer.user_id, run_id=run_id, after=cursor)
 
     def read_advisory() -> Advisory | None:
+        if subscriber:
+            agy_chat.attach(run_id, viewer.user_id, stream_id)
         with _snapshot() as db:
             chat_reads.require_run(db, viewer_id=viewer.user_id, run_id=run_id)
             advisory = chat_reads.advisory(db, run_id=run_id)
@@ -117,15 +129,23 @@ async def stream_chat_run_events(
             return None
         return EXECUTION_ADVISORY_EVENT_TYPE, advisory.model_dump(mode="json")
 
-    def require() -> None:
+    def require() -> bool:
         with _snapshot() as db:
-            chat_reads.require_run(db, viewer_id=viewer.user_id, run_id=run_id)
+            return agy_chat.selected(
+                chat_reads.require_run(db, viewer_id=viewer.user_id, run_id=run_id)
+            )
 
-    await run_in_threadpool(require)
+    def detach() -> None:
+        if subscriber:
+            agy_chat.detach(run_id, stream_id)
+
+    subscriber = await run_in_threadpool(require)
     listener = await open_listener(chat_events.CHANNEL, str(run_id))
     try:
         return _StreamResponse(
-            _cursor_frames(request, listener, after, read_after, read_advisory), listener
+            _cursor_frames(request, listener, after, read_after, read_advisory),
+            listener,
+            detach,
         )
     except BaseException:
         await listener.close()

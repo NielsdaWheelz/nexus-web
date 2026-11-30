@@ -5,13 +5,13 @@ its table except generated ones. The annotation is the python type; an explicit 
 appears only where the annotation cannot imply it (bigint, jsonb, arrays, the enum, closed
 text sets). Beyond that a class states its primary key and marks with
 `server_default=FetchedValue()` each column the database fills when an insert omits it (the
-ORM leaves it out of the INSERT and reads it back). No foreign key, constraint, index, delete
-rule, precision or nullability is restated.
+ORM leaves it out of the INSERT and reads it back). The mapping serves queries and
+flushes against the schema declared in DDL.
 
 Runtime facts: nullable JSONB columns persist python None as SQL NULL (`none_as_null`), never
-the JSON 'null' scalar; numeric columns read as Decimal. No class has a relationship except
-Highlight's three anchors (and the pdf anchor's way back), so a flush inserts unrelated
-classes in class-name order: flush a parent before adding its child.
+the JSON 'null' scalar; numeric columns read as Decimal. The only relationship is
+Highlight.pdf_quads, ordered by quad_idx. Flush a parent before adding its child when
+their classes are unrelated.
 """
 
 from datetime import date, datetime
@@ -118,6 +118,10 @@ class User(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
     email: Mapped[str | None]
     display_name: Mapped[str | None]
+    display_name_version: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
+    calendar_time_zone_version: Mapped[int] = mapped_column(
+        BigInteger, server_default=FetchedValue()
+    )
     reading_brief: Mapped[str | None]
     reading_brief_version: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
     calendar_time_zone: Mapped[str] = mapped_column(server_default=FetchedValue())
@@ -265,32 +269,6 @@ class PassageAnchor(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
 
 
-class Library(Base):
-    """An access-control group + view over media."""
-
-    __tablename__ = "libraries"
-    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
-    owner_user_id: Mapped[UUID]
-    name: Mapped[str]
-    is_default: Mapped[bool] = mapped_column(server_default=FetchedValue())
-    # a system library's identity ('oracle_corpus'); null for user libraries. it refuses rename,
-    # delete, share and entry edits.
-    system_key: Mapped[str | None]
-    order_revision: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
-class Membership(Base):
-    """User's role in a library."""
-
-    __tablename__ = "memberships"
-    library_id: Mapped[UUID] = mapped_column(primary_key=True)
-    user_id: Mapped[UUID] = mapped_column(primary_key=True)
-    role: Mapped[str]
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
 class MediaUploadSession(Base):
     """Viewer-owned durable intent for one upload: a local PDF/EPUB or a browser capture."""
 
@@ -320,17 +298,6 @@ class MediaUploadSessionDestination(Base):
     __tablename__ = "media_upload_session_destinations"
     upload_session_id: Mapped[UUID] = mapped_column(primary_key=True)
     library_id: Mapped[UUID] = mapped_column(primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
-class ImportDismissal(Base):
-    """A reader has seen this media's import failures through one instant."""
-
-    __tablename__ = "import_dismissals"
-    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
-    user_id: Mapped[UUID]
-    media_id: Mapped[UUID]
-    through: Mapped[datetime]
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
 
 
@@ -430,26 +397,6 @@ class MediaPartCandidate(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
 
 
-class ContentIndexState(Base):
-    """one canonical index and its independently completed structural preparation."""
-
-    __tablename__ = "content_index_states"
-    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
-    status: Mapped[str]
-    status_reason: Mapped[str | None]
-    active_embedding_provider: Mapped[str | None]
-    active_embedding_model: Mapped[str | None]
-    updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    owner_kind: Mapped[Literal["media", "note_block", "fragment", "highlight"]] = mapped_column(
-        Text
-    )
-    owner_id: Mapped[UUID]
-    revision: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    section_witness_key: Mapped[str | None]
-    section_bounds_key: Mapped[str | None]
-
-
 class MediaSourceAttempt(Base):
     """One link of a media's source chain (``services/source_attempts.py``)."""
 
@@ -479,14 +426,27 @@ class MediaSourceAttempt(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
 
 
+class MediaSourceDestination(Base):
+    """Current media for a superseded execution or an accepted user URL join."""
+
+    __tablename__ = "media_source_supersessions"
+    source_attempt_id: Mapped[UUID] = mapped_column(primary_key=True)
+    media_id: Mapped[UUID]
+    created_by_user_id: Mapped[UUID | None]
+    is_url_join: Mapped[bool]
+
+
 class XPostSource(Base):
     """Logical post identity, separate from immutable captured evidence."""
 
     __tablename__ = "x_post_sources"
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    logical_post_id: Mapped[str | None]
     edit_history_ids: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
+
+    @property
+    def logical_post_id(self) -> str | None:
+        return self.edit_history_ids[0] if self.edit_history_ids is not None else None
 
 
 class XPostAlias(Base):
@@ -756,201 +716,6 @@ class DocumentEmbed(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
 
 
-class LibraryEntry(Base):
-    """One physical media placement in a library."""
-
-    __tablename__ = "library_entries"
-    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
-    library_id: Mapped[UUID]
-    media_id: Mapped[UUID]
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    position: Mapped[int] = mapped_column(server_default=FetchedValue())
-
-
-class Feed(Base):
-    """Global podcast metadata from discovery providers."""
-
-    __tablename__ = "feeds"
-    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
-    kind: Mapped[Literal["podcast", "article"]] = mapped_column(Text)
-    provider: Mapped[str | None]
-    provider_podcast_id: Mapped[str | None]
-    title: Mapped[str]
-    feed_url: Mapped[str]
-    website_url: Mapped[str | None]
-    image_url: Mapped[str | None]
-    description: Mapped[str | None]
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-    head_run_id: Mapped[UUID | None]
-    catchup_run_id: Mapped[UUID | None]
-    next_sync_at: Mapped[datetime | None]
-    consecutive_sync_failures: Mapped[int] = mapped_column(server_default=FetchedValue())
-    last_checked_at: Mapped[datetime | None]
-    last_check_had_coverage_gaps: Mapped[bool | None]
-    last_check_error_code: Mapped[str | None]
-    last_check_error_detail: Mapped[str | None]
-    last_catchup_at: Mapped[datetime | None]
-    last_catchup_had_coverage_gaps: Mapped[bool | None]
-    last_catchup_error_code: Mapped[str | None]
-    last_catchup_error_detail: Mapped[str | None]
-
-
-class FeedRun(Base):
-    """A finite import or the show's current recurring traversal owns each run."""
-
-    __tablename__ = "feed_runs"
-    id: Mapped[UUID] = mapped_column(primary_key=True)
-    feed_id: Mapped[UUID]
-    purpose: Mapped[Literal["head", "catchup", "import"]] = mapped_column(Text)
-    attempt_version: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    step_no: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    job_id: Mapped[UUID | None]
-    pending_urls: Mapped[list[str]] = mapped_column(ARRAY(Text))
-    visited_urls: Mapped[list[str]] = mapped_column(ARRAY(Text))
-    had_coverage_gaps: Mapped[bool] = mapped_column(server_default=FetchedValue())
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    started_at: Mapped[datetime | None]
-    completed_at: Mapped[datetime | None]
-    failed_at: Mapped[datetime | None]
-    cancelled_at: Mapped[datetime | None]
-    error_code: Mapped[str | None]
-    error_detail: Mapped[str | None]
-
-
-class LibraryFeedImport(Base):
-    """Retained finite-operation identity and honest first-processing counts."""
-
-    __tablename__ = "library_feed_imports"
-    id: Mapped[UUID] = mapped_column(primary_key=True)
-    library_id: Mapped[UUID]
-    run_id: Mapped[UUID]
-    added_count: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    already_present_count: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
-class LibraryFeedSubscription(Base):
-    """Presence grants ongoing delivery to the library, independent of its creator."""
-
-    __tablename__ = "library_feed_subscriptions"
-    id: Mapped[UUID] = mapped_column(primary_key=True)
-    library_id: Mapped[UUID]
-    feed_id: Mapped[UUID]
-    initial_import_id: Mapped[UUID]
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
-class FeedImportProcessedMedia(Base):
-    """An unfinished import has handled this identity, including later removal intent."""
-
-    __tablename__ = "feed_import_processed_media"
-    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
-    import_id: Mapped[UUID]
-    media_id: Mapped[UUID]
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
-class FeedUrlAlias(Base):
-    __tablename__ = "feed_url_aliases"
-    url: Mapped[str] = mapped_column(primary_key=True)
-    feed_id: Mapped[UUID]
-
-
-class FeedCatalogAccess(Base):
-    __tablename__ = "feed_catalog_access"
-    feed_id: Mapped[UUID] = mapped_column(primary_key=True)
-    user_id: Mapped[UUID] = mapped_column(primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
-class FeedEntry(Base):
-    __tablename__ = "feed_entries"
-    id: Mapped[UUID] = mapped_column(primary_key=True)
-    feed_id: Mapped[UUID]
-    media_id: Mapped[UUID]
-    entry_url: Mapped[str | None]
-    published_at: Mapped[datetime | None]
-    published_on: Mapped[date | None]
-    publication_evidence: Mapped[Literal["publisher", "unverified"]] = mapped_column(Text)
-    publisher_updated_at: Mapped[datetime | None]
-    first_seen_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    source_fingerprint: Mapped[str | None]
-
-
-class FeedEntryIdentity(Base):
-    __tablename__ = "feed_entry_identities"
-    id: Mapped[UUID] = mapped_column(primary_key=True)
-    feed_id: Mapped[UUID]
-    entry_id: Mapped[UUID]
-    scheme: Mapped[str]
-    value: Mapped[str]
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
-class ViewerMediaDiscovery(Base):
-    __tablename__ = "viewer_media_discoveries"
-    user_id: Mapped[UUID] = mapped_column(primary_key=True)
-    media_id: Mapped[UUID] = mapped_column(primary_key=True)
-    first_discovered_at: Mapped[datetime | None]
-    origin: Mapped[Literal["followed_source", "manual", "history", "existing"]] = mapped_column(
-        Text
-    )
-    manually_saved: Mapped[bool]
-    last_manually_saved_at: Mapped[datetime | None]
-
-
-class FeedOpmlImport(Base):
-    __tablename__ = "feed_opml_imports"
-    id: Mapped[UUID] = mapped_column(primary_key=True)
-    user_id: Mapped[UUID]
-    expected_removal_revision: Mapped[int] = mapped_column(BigInteger)
-    attempt_version: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    current_job_id: Mapped[UUID | None]
-    state: Mapped[Literal["pending", "running", "complete", "needs_attention", "cancelled"]] = (
-        mapped_column(Text)
-    )
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
-class FeedOpmlImportItem(Base):
-    __tablename__ = "feed_opml_import_items"
-    batch_id: Mapped[UUID] = mapped_column(primary_key=True)
-    ordinal: Mapped[int] = mapped_column(primary_key=True)
-    id: Mapped[UUID]
-    url: Mapped[str]
-    selected_kind: Mapped[Literal["podcast", "article"] | None] = mapped_column(Text)
-    library_id: Mapped[UUID]
-    subscription_id: Mapped[UUID]
-    initial_import_id: Mapped[UUID]
-    feed_id: Mapped[UUID | None]
-    admitted_subscription_id: Mapped[UUID | None]
-    admitted_import_id: Mapped[UUID | None]
-    state: Mapped[Literal["pending", "subscribed", "already_subscribed", "failed", "cancelled"]] = (
-        mapped_column(Text)
-    )
-    error_code: Mapped[str | None]
-    error_detail: Mapped[str | None]
-    retryable: Mapped[bool]
-
-
-class PodcastPlaybackSettings(Base):
-    """Viewer/show playback defaults survive subscription and membership removal."""
-
-    __tablename__ = "podcast_playback_settings"
-    id: Mapped[UUID] = mapped_column(primary_key=True)
-    user_id: Mapped[UUID]
-    podcast_id: Mapped[UUID]
-    settings_version: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
-    default_playback_speed: Mapped[float | None]
-    pause_shortening_mode: Mapped[str | None]
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
 class Highlight(Base):
     """Projection of one authored highlight and its optional annotation. Selection: ``fragment_offsets`` (half-open over
     canonical_text) or ``pdf_page_geometry``. Kept while deleted, hidden by ``authored_visible``.
@@ -973,9 +738,7 @@ class Highlight(Base):
     authored_visible: Mapped[bool] = mapped_column(server_default=FetchedValue())
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
     updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    fragment_anchor: Mapped["HighlightFragmentAnchor | None"] = relationship()
-    pdf_anchor: Mapped["HighlightPdfAnchor | None"] = relationship(back_populates="highlight")
-    pdf_quads: Mapped[list["HighlightPdfQuad"]] = relationship()
+    pdf_quads: Mapped[list["HighlightPdfQuad"]] = relationship(order_by="HighlightPdfQuad.quad_idx")
 
 
 class HighlightFragmentAnchor(Base):
@@ -999,7 +762,6 @@ class HighlightPdfAnchor(Base):
     sort_left: Mapped[Decimal]
     rect_count: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-    highlight: Mapped["Highlight"] = relationship(back_populates="pdf_anchor")
 
 
 class HighlightPdfQuad(Base):
@@ -1127,6 +889,35 @@ class ChatRun(Base):
     publication_warning_code: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
     updated_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
+
+
+class AgySessionBinding(Base):
+    """One native session for the owner’s librarian timeline."""
+
+    __tablename__ = "agy_session_bindings"
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    owner_user_id: Mapped[UUID]
+    host_profile: Mapped[str]
+    cwd: Mapped[str]
+    native_session_id: Mapped[str]
+    retired_at: Mapped[datetime | None]
+
+
+class AgyChatTurn(Base):
+    """Local evidence of submission, delivery intent and native finality."""
+
+    __tablename__ = "agy_chat_turns"
+    run_id: Mapped[UUID] = mapped_column(primary_key=True)
+    binding_id: Mapped[UUID | None]
+    native_model: Mapped[str]
+    request_digest: Mapped[str | None]
+    state: Mapped[str] = mapped_column(server_default=FetchedValue())
+    stop_reason: Mapped[str | None]
+    reconciled_at: Mapped[datetime | None]
+    attached_until: Mapped[datetime | None]
+    attached_stream: Mapped[UUID | None]
+    activity: Mapped[str | None]
+    permissions: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=FetchedValue())
 
 
 class MemoryExport(Base):

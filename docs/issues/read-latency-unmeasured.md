@@ -15,7 +15,7 @@ resolved when p50, p95 and p99 are recorded for cold lists, media detail,
 or rejected on those measurements.
 
 2026-11-12 librarian scope: roughly 400 ms is an ordinary-interaction design
-target. the [implementation specification](../librarian-responsiveness-spec.md)
+target. the implementation specification
 records scope and accepted tradeoffs. controlled checks distinguish readable
 transcript, details, model readiness and durable admission; whole-app startup
 remains separate. this broader measurement issue remains open beyond librarian.
@@ -43,3 +43,13 @@ were removed and the original pane restored. phone capture bounds and api
 duration are different measurements. the remaining
 [fresh projection cost](librarian-production-pool-contention.md) is recorded;
 other views remain unmeasured.
+
+2026-11-29 anonymous text-part reader, macbook lab. the first public document
+request took 431 ms during apparatus qualification. a paired rehearsal of the
+same granted part returned its first document in 198 ms on the parent and
+193 ms on the candidate. across 13 requests per revision, including fresh
+and reused connections, the maxima were 360 and 263 ms. five traced reads
+per revision each ran 49 sql statements and decoded eight apparatus items,
+with median decoder time of 0.14 and 0.17 ms respectively. the scope is read
+in share readiness, document assembly and public manifest assembly. the busy
+host and small fixture leave production tail latency unmeasured.

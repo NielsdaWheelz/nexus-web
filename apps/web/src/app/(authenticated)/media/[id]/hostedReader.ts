@@ -14,7 +14,7 @@ import type { ApiJson, Schema } from "@/lib/api/wire";
 import { publishChange } from "@/lib/api/changes";
 import type { Inspection, Reader } from "@/lib/documentReader/DocumentReader";
 import type { ReaderViewSnapshot } from "@/lib/documentReader/runtime";
-import { readerDocument, transcriptUnitAtTime, localPoint, readingPublicationIdentity, type CursorSnapshot, type ReaderDocument, type ReaderTarget } from "@/lib/documentReader/model";
+import { readerDocument, transcriptUnitAtTime, localPoint, localRange, sourceUnit, readingPublicationIdentity, type CursorSnapshot, type ReaderDocument, type ReaderTarget } from "@/lib/documentReader/model";
 import type { ReaderProgressPort, ReaderSource } from "@/lib/documentReader/ports";
 import type { SaveFailure } from "@/lib/documentReader/progress";
 import { serializeReaderDestination, type ReaderDestination } from "@/lib/documentReader/location";
@@ -40,17 +40,9 @@ export function destinationTarget(destination: ReaderDestination, reader: Reader
   if (doc.kind !== "text") return null;
   if (target.kind === "time") return doc.format === "transcript" && transcriptUnitAtTime(doc.units, target.ms) !== null ? target : null;
   const unit = doc.units.find((unit) => unit.id === (target.kind === "point" ? target.point.unit : target.unit));
-  if (!unit) return null;
-  if (target.kind === "point") {
-    const point = localPoint(doc,target.point);
-    return point ? {kind:"point",point:{kind:"text",...point}} : null;
-  }
-  if (target.kind === "range") {
-    const start=localPoint(doc,{unit:target.unit,offset:target.start});
-    const end=localPoint(doc,{unit:target.unit,offset:target.end});
-    return start && end ? {kind:"range",unit:start.unit,start:start.offset,end:end.offset} : null;
-  }
-  return target;
+  if (target.kind === "point") return localPoint(unit, target.point.offset);
+  if (target.kind === "range") return localRange(unit, target.start, target.end);
+  return unit ? target : null;
 }
 
 /** Source points name their coordinate owner; the arrival separately fences the full view. */
@@ -61,8 +53,7 @@ export function targetOfSourcePoint(location: Schema<"PointSourceLocationOut">, 
   const unit = units[0];
   const identity = unit.xPost?.owner?.capture_id ?? readingPublicationIdentity(doc);
   if (identity === null || identity !== location.source_identity) return null;
-  const point = localPoint(doc, { unit: unit.id, offset: location.point.offset });
-  return point ? { kind: "point", point: { kind: "text", ...point } } : null;
+  return localPoint(unit, location.point.offset);
 }
 
 /** Reads go through the read layer's retry, so one lost response is no failed read. */
@@ -158,12 +149,8 @@ export function targetOfLocator(
     }
     case "web_text_offsets":
     case "epub_fragment_offsets":
-      if (doc) {
-        const start=localPoint(doc,{unit:String(locator.fragment_id),offset:locator.start_offset});
-        const end=localPoint(doc,{unit:String(locator.fragment_id),offset:locator.end_offset});
-        return start && end ? {kind:"range",unit:start.unit,start:start.offset,end:end.offset} : null;
-      }
-      return {kind:"range",unit:String(locator.fragment_id),start:locator.start_offset,end:locator.end_offset};
+      return doc ? localRange(sourceUnit(doc, locator.fragment_id), locator.start_offset, locator.end_offset)
+        : { kind: "range", unit: locator.fragment_id, start: locator.start_offset, end: locator.end_offset };
     case "pdf_page_geometry":
       return { kind: "quads", page: locator.page_number, quads: locator.quads };
     case "pdf_page":
@@ -183,14 +170,8 @@ export function targetOfLiveLocation(location: Schema<"LiveSourceLocationOut">, 
   const locator = location.locator;
   if (location.source_identity !== null && location.source_identity !== readingPublicationIdentity(doc)) return null;
   switch (locator.kind) {
-    case "WebTextOffsets": case "EpubTextOffsets": case "TranscriptTextOffsets": {
-      if (doc.kind !== "text") return null;
-      const unit = doc.units.find(unit => unit.id === locator.fragment_id || unit.xPost?.owner?.fragment_id === locator.fragment_id);
-      if (!unit) return null;
-      const start = localPoint(doc, { unit: unit.id, offset: locator.start_offset });
-      const end = localPoint(doc, { unit: unit.id, offset: locator.end_offset });
-      return start && end ? { kind: "range", unit: unit.id, start: start.offset, end: end.offset } : null;
-    }
+    case "WebTextOffsets": case "EpubTextOffsets": case "TranscriptTextOffsets":
+      return localRange(sourceUnit(doc, locator.fragment_id), locator.start_offset, locator.end_offset);
     case "PdfPageGeometry": return doc.kind === "pdf" ? { kind: "quads", page: locator.page_number, quads: locator.quads } : null;
     case "PdfPage": return doc.kind === "pdf" ? { kind: "point", point: { kind: "pdf", page: locator.page_number, y: 0 } } : null;
     case "TimeRange": return doc.kind === "text" && doc.format === "transcript" && transcriptUnitAtTime(doc.units, locator.start_ms) !== null ? { kind: "time", ms: locator.start_ms } : null;

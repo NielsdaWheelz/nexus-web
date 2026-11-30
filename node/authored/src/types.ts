@@ -4,6 +4,13 @@ import type { FrozenExcerpt, ExcerptView } from "./excerpt.ts";
 export const FORMAT_REVISION = 7;
 export const MAX_PAGE_WORK_AT_MS = 253402300799999;
 export const MAX_COMMAND_BYTES = 2 * 1024 * 1024;
+export function encodedAuthoredBytes(value: Change | PassageCapture): number {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+}
+/** Each materialized endpoint embeds its whole capture in a larger change. */
+export function capturesLeaveCommandRoom(bytes: number): boolean {
+  return bytes < MAX_COMMAND_BYTES;
+}
 // Refs, 512 encoded label bytes, and fixed work facts bound native rank slices.
 export const AUTHORED_INDEX_RANGE = 6_144;
 export class CommandTooLargeError extends TypeError {
@@ -74,6 +81,8 @@ export interface Change { command_seq: Counter; lamport: Counter; resources: Res
 export interface Corpus { resources: ResourceState[]; links: LinkState[]; passages: PassageState[]; source_stubs: SourceStub[] }
 export type SelectionLocation = Omit<SelectionCapture, "excerpt">;
 export interface ResourceProjection { excerpt: ExcerptView | null; capture_revision: string | null; authored_by_viewer: boolean; ref: ResourceRef; kind: ResourceState["kind"] | "source"; visible: boolean; body_pm_json: import("./body.ts").BodyJson | null; body_text: string | null; title: string | null; local_date: string | null; last_work_at_ms: number | null; source_ref: ResourceRef | null; source_publication: Publication | null; selection: SelectionLocation | null; color: HighlightColor | null; embedded_refs: string[]; work: WorkView | null }
+/** Local read metadata, absent unless this passage names an authored source. */
+export interface QueriedResourceProjection extends ResourceProjection { local_source_available?: boolean }
 export interface MergeResult extends Corpus { projections: ResourceProjection[] }
 export interface FeedChange { server_seq: Counter; replica_id: string; change: Change }
 export interface ReplicaState { account_id: string; replica_id: string; command_seq: Counter; store_revision: Counter; lamport: Counter; server_cursor: Counter; format_revision: number; provisioning_complete: boolean }
@@ -177,11 +186,43 @@ export type AuthoredQuery =
   | { kind: "search_preview"; text: string; limit: number; scopes: import("./scope.ts").SearchScope[]; families: import("./scope.ts").SearchFamily[] | null }
   | { kind: "search_admission"; text: string; targets: {ref: ResourceRef; field: "annotation" | null}[]; scopes: import("./scope.ts").SearchScope[]; families: import("./scope.ts").SearchFamily[] | null }
   | { kind: "resolve"; refs: ResourceRef[] };
-export interface QueryRow { resource: ResourceProjection; link: LinkState | null; match_text: string | null; activation_ref: ResourceRef | null; matched_field: "quote" | "annotation" | null; activation_field: "annotation" | null }
-/** Only source_alias populates canonical_source_ref; provenance grants no reading permission. */
-export interface QueryResult { store_revision: Counter; rows: QueryRow[]; next_cursor: string | null; previous_cursor: string | null; binding_id: string | null; canonical_source_ref: ResourceRef | null; positions: LinkState[]; children: (boolean | null)[]; scope_available: boolean; daily_index: DailyIndexResult | null; outline_windows: OutlineWindowSlice[] | null; page_register: PageRegisterResult | null; register_label: {label: string | null; oversized: boolean} | null; outline_filter: OutlineFilterResult | null; work_index: WorkRegisterResult | null; habits: RankedIndexResult<HabitIndexItem> | CapturedIndexResult<HabitIndexItem> | null; mentions: MentionIndexResult | null; habit_days: LocalDate[] | null; latest_habit_date: LocalDate | null }
-export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change; states: MergeResult }
-export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter; states: Corpus };
+export interface QueryRow { resource: QueriedResourceProjection; link: LinkState | null; match_text: string | null; activation_ref: ResourceRef | null; matched_field: "quote" | "annotation" | null; activation_field: "annotation" | null }
+export type QueryKind = AuthoredQuery["kind"];
+type PageAnswer = {rows: QueryRow[]; next_cursor: string | null; scope_available: boolean};
+type PageKind = "resource" | "adjacency" | "daily" | "annotations" | "backlinks" | "resolve" | "search" | "search_preview" | "search_admission";
+type WorkKind = WorkRegisterSource["kind"] | "work_row";
+type FieldAnswers = {
+  daily_index: DailyIndexResult; page_register: PageRegisterResult | null; mentions: MentionIndexResult | null;
+  habits: RankedIndexResult<HabitIndexItem> | CapturedIndexResult<HabitIndexItem> | null;
+  register_label: {label: string | null; oversized: boolean} | null;
+  outline_filter: OutlineFilterResult; habit_days: LocalDate[]; latest_habit_date: LocalDate | null;
+};
+type Answers = {[K in keyof FieldAnswers]: Record<K, FieldAnswers[K]>} &
+  Record<PageKind, PageAnswer> & Record<WorkKind, {work_index: WorkRegisterResult | null}> & {
+    binding: {binding_id: string | null}; positions: {positions: LinkState[]; next_cursor: string | null};
+    outline_children: {children: (boolean | null)[]}; outline_windows: {outline_windows: OutlineWindowSlice[]; scope_available: boolean};
+    excerpt: Pick<PageAnswer, "rows" | "scope_available">;
+    /** Published source identity grants no permission to read the source. */
+    source_alias: {canonical_source_ref: ResourceRef | null};
+  };
+export type QueryResult<K extends QueryKind = "resource"> = {store_revision: Counter} & Answers[K];
+
+type IndexKind = CapturedIndexSource["kind"] | "daily_index";
+type IndexFields = Pick<FieldAnswers, "daily_index" | "page_register" | "habits" | "mentions"> & {work_index: WorkRegisterResult | null};
+type IndexField<K extends IndexKind> = K extends WorkKind ? "work_index" : K;
+export type IndexRow<K extends IndexKind> = Extract<NonNullable<IndexFields[IndexField<K>]>, {kind: "range"}>["items"][number];
+
+/** A previous worker may include inactive fields. The requested source selects the answer. */
+export function indexValue<K extends IndexKind>(source: {kind: K}, result: QueryResult<IndexKind>):
+  RankedIndexResult<IndexRow<K>> | CapturedIndexResult<IndexRow<K>> | null;
+export function indexValue(source: {kind: IndexKind}, result: Partial<IndexFields>) {
+  const key = source.kind === "work_pending" || source.kind === "work_completed" ? "work_index" : source.kind;
+  const value = result[key];
+  return value?.kind === "placements" || value?.kind === "row" ? null : value ?? null;
+}
+
+export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change }
+export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
 export interface AuthoredStore {
   withCommand<T>(work: () => Promise<T>): Promise<T>;
@@ -189,9 +230,9 @@ export interface AuthoredStore {
   readReplica(): Promise<ReplicaState>;
   readStates(selection: StateSelection): Promise<Corpus>;
   whenUploaded(commandSeq: Counter, signal: AbortSignal): Promise<void>;
-  query(query: AuthoredQuery): Promise<QueryResult>;
+  query<K extends QueryKind>(query: AuthoredQuery & {kind: K}): Promise<QueryResult<K>>;
   /** One initial read and later invalidations share the caller's success/failure owners. */
-  subscribe(query: AuthoredQuery, listener: (result: QueryResult) => void, failed: (error: unknown) => void): () => void;
+  subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void): () => void;
   /** Causal state changed outside this document's own command receipts. The caller owns the initial read. */
   onResourceChange(ref: string, listener: () => void): () => void;
   commit(frame: CommitFrame): Promise<CommitResult>;

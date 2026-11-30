@@ -1,4 +1,4 @@
-// The browser's one door to the api (docs/modules/api-edge.md): every call goes
+// The browser's one door to the api: every call goes
 // to a same-origin /api path, carries this build's wire revision, bypasses the
 // browser http cache, and answers the parsed json or throws ApiError. A request
 // sealed under another revision is refused here, never rewritten. A 426 means
@@ -90,14 +90,6 @@ export async function requestWithDeadline<T>({ request, signal, timeoutMs }: {
 
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
-}
-
-/** A collection view or cursor the server rejected. */
-export function isInvalidViewError(error: unknown): boolean {
-  return (
-    isApiError(error) &&
-    (error.code === "E_INVALID_REQUEST" || error.code === "E_INVALID_CURSOR")
-  );
 }
 
 export type SameSystemApiDefect = ApiError & {
@@ -275,6 +267,7 @@ const CHECK_WAIT_MS = 30_000;
 export async function apiFetch<T>(
   path: ApiPath,
   init: RequestInit = {},
+  readSuccess?: (response: Response, current: () => boolean) => Promise<T>,
 ): Promise<T> {
   const binding = captureApiAccount();
   const command = init.method !== undefined && init.method !== "GET" && init.method !== "HEAD";
@@ -310,7 +303,7 @@ export async function apiFetch<T>(
   try {
     response = await fetch(path, { ...init, cache: "no-store", headers });
     mark("headers", { status: response.status, response_request_id: response.headers.get("x-request-id") });
-    const body = await readResponse<T>(response);
+    const body = response.ok && readSuccess ? await readSuccess(response, () => isCurrentApiAccount(binding)) : await readResponse<T>(response);
     if (!isCurrentApiAccount(binding)) throw new DOMException("api account changed", "AbortError");
     if (binding !== null) observeRemoteSuccess();
     mark("body_complete", { status: response.status });

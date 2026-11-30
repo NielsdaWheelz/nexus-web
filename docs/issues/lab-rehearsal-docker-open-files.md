@@ -19,11 +19,8 @@ and `~/.local/state/nexus-lab/evidence/journal-navigation-implementation/` on
 macbook. the guard cleared older capacity checkouts after docker released
 their handles.
 
-reproduce with a detached macbook nexus lab and inspect the receipt and
-open paths after owned compose/auth teardown. resolved when the owned
-runtime and detached checkout both retire under the existing mount and
-open-file checks while other workloads continue. the open handles do
-not establish a docker ownership leak or a virtualization crash.
+the open handles persisted after container teardown. no docker ownership leak
+or virtualization crash was observed.
 
 the epub integration's hosted map and android rehearsals also reproduced the
 open handles under pid `10140` after their application checks and owned runtime

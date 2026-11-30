@@ -26,6 +26,15 @@ the browser's later walk ended with 140 at `03:02:56.168Z`. preceding pages
 were identical. fixed-corpus verification must await index readiness; this
 observation does not establish an omission in a quiescent corpus.
 
+in [#1065](https://github.com/NielsdaWheelz/nexus-web/pull/1065), two unchanged
+runs and one reduced-write publication returned identical first pages and
+continuations to two signed-in viewers. across 57 page responses, each walk
+returned its 17 or 13 visible resources once. in the reduced-write run, one
+five-result page walk returned later rows in a different order from its own
+earlier unpaged read. both unchanged runs matched their own unpaged order.
+the cause of the same-publication discrepancy remains open. the accepted
+variation in lexical rank concerns separate publications.
+
 current decision: live offset pagination with refresh reconciliation for this
 prototype. stronger result-set retention needs an actual requirement.
 

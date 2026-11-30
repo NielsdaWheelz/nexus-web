@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -34,8 +35,9 @@ from nexus.services.live_references import (
     resolve_location,
 )
 from nexus.services.media import media_summaries
+from nexus.services.notes import page_title_sql
 from nexus.services.resource_graph.refs import ResourceRef, require_ref
-from nexus.services.resource_graph.resolve import PromptBodyTooLarge, resolve_prompt
+from nexus.services.resource_graph.resolve import load_visible_resource
 from nexus.services.resource_items.evidence import (
     PromptEvidenceTooLarge,
     capture_prompt_evidence,
@@ -45,12 +47,14 @@ from nexus.services.resource_items.evidence import (
 from nexus.services.resource_items.items import resource_items_out
 
 
+class PromptBodyTooLarge(ValueError):
+    """A required attachment exceeds the remaining prompt bytes."""
+
+
 @dataclass(frozen=True, slots=True)
-class CurrentReference:
+class ReferenceContent:
     label: str
     body: str
-    source_available: bool
-    content_available: bool
     voice: str = "subject"
     required: tuple[tuple[str, str], ...] = ()
     evidence: CapturedEvidence | None = None
@@ -222,37 +226,41 @@ def _words_visible(
 
 def resolve(
     db: Session, *, viewer_id: UUID, reference: SavedReference, byte_limit: int, horizon_seq: int
-) -> CurrentReference:
+) -> ReferenceContent | Literal["source unavailable", "selected passage unavailable"]:
     ref = require_ref(reference.resource_ref)
     if not _words_visible(db, viewer_id, reference, horizon_seq):
-        return CurrentReference("source unavailable", "", False, False)
+        return "source unavailable"
     if reference.locator is not None or reference.field == "annotation":
-        item = resource_items_out(db, viewer_id=viewer_id, refs=[ref])[0]
         if reference.quote is not None:
-            if len(reference.quote.exact.encode()) > byte_limit:
+            body = reference.quote.exact
+            if len(body.encode()) > byte_limit:
                 raise PromptBodyTooLarge(ref.uri)
-            return CurrentReference(
-                "message passage" if ref.scheme == "message" else item.label,
-                reference.quote.exact,
-                True,
-                True,
-                _annotation_voice(db, viewer_id, ref) if reference.field else "selected words",
+        elif reference.locator is not None:
+            return "selected passage unavailable"
+        else:
+            size = db.scalar(
+                text("SELECT octet_length(annotation_body_text) FROM highlights WHERE id=:id"),
+                {"id": ref.id},
             )
-        if reference.locator is not None:
-            return CurrentReference(item.label, "", True, False)
-        size = db.scalar(
-            text("SELECT octet_length(annotation_body_text) FROM highlights WHERE id=:id"),
-            {"id": ref.id},
+            if size is None:
+                return "selected passage unavailable"
+            if size > byte_limit:
+                raise PromptBodyTooLarge(ref.uri)
+            body = (
+                db.scalar(
+                    text("SELECT annotation_body_text FROM highlights WHERE id=:id"), {"id": ref.id}
+                )
+                or ""
+            )
+        label = (
+            "message passage"
+            if ref.scheme == "message"
+            else resource_items_out(db, viewer_id=viewer_id, refs=[ref])[0].label
         )
-        if size is None:
-            return CurrentReference(item.label, "", True, False)
-        if size > byte_limit:
-            raise PromptBodyTooLarge(ref.uri)
-        body = db.scalar(
-            text("SELECT annotation_body_text FROM highlights WHERE id=:id"), {"id": ref.id}
-        )
-        return CurrentReference(
-            item.label, body or "", True, True, _annotation_voice(db, viewer_id, ref)
+        return ReferenceContent(
+            label,
+            body,
+            _annotation_voice(db, viewer_id, ref) if reference.field else "selected words",
         )
     if ref.scheme in (
         "content_chunk",
@@ -267,33 +275,45 @@ def resolve(
             )
         except NotFoundError:
             # justify-ignore-error: the subject's identity can survive loss of its complete reading extent.
-            return CurrentReference("source unavailable", "", False, False)
+            return "source unavailable"
         except PromptEvidenceTooLarge as error:
             raise PromptBodyTooLarge(ref.uri) from error
-        if evidence.quote is not None:
-            return CurrentReference(
-                evidence.source.location_label or evidence.source.title or ref.uri,
-                evidence.quote.exact,
-                True,
-                True,
-                "selected words",
-                evidence=evidence,
-            )
-    resource = resolve_prompt(
-        db, viewer_id=viewer_id, ref=ref, byte_limit=byte_limit, identity_only=False
-    )
+        # justify-defect: these five evidence readers always freeze their authorized words.
+        assert evidence.quote is not None
+        return ReferenceContent(
+            evidence.source.location_label or evidence.source.title or ref.uri,
+            evidence.quote.exact,
+            "selected words",
+            evidence=evidence,
+        )
+    if ref.scheme in ("podcast", "feed"):
+        title = db.scalar(text("SELECT title FROM feeds WHERE id=:id"), {"id": ref.id})
+        assert title is not None
+        return ReferenceContent(title, "")
+    sql = {
+        "note_block": "SELECT octet_length(body_text)+octet_length(body_pm_json::text) FROM note_blocks WHERE id=:id",
+        "message": "SELECT octet_length(content) FROM messages WHERE id=:id",
+        "highlight": "SELECT octet_length(h.exact)+octet_length(h.prefix)+octet_length(h.suffix)+COALESCE(octet_length(h.annotation_body_text),0)+COALESCE(octet_length(h.annotation_body_pm_json::text),0)+COALESCE(octet_length((r.state #> '{selection,value}')::text),0) FROM highlights h LEFT JOIN authored_resources r ON r.account_id=h.user_id AND r.ref='highlight:' || h.id::text WHERE h.id=:id",
+        "page": f"SELECT octet_length({page_title_sql('p')}) FROM pages p WHERE id=:id",
+        "external_snapshot": "SELECT octet_length(snippet) FROM resource_external_snapshots WHERE id=:id",
+        "passage_anchor": "SELECT octet_length(a.selector::text)+COALESCE(octet_length((p.state #> '{capture,value}')::text),0) FROM passage_anchors a LEFT JOIN authored_passages p ON p.account_id=a.user_id AND p.anchor_id=a.id::text WHERE a.id=:id",
+        "oracle_reading": "SELECT octet_length(question_text)+COALESCE(octet_length(folio_motto),0)+COALESCE(octet_length(folio_motto_gloss),0)+COALESCE(octet_length(argument_text),0)+COALESCE(octet_length(interpretation_text),0) FROM oracle_readings WHERE id=:id",
+    }.get(ref.scheme)
+    if sql is not None:
+        size = db.scalar(text(sql), {"id": ref.id})
+        assert size is not None
+        if size > byte_limit:
+            raise PromptBodyTooLarge(ref.uri)
+    resource = load_visible_resource(db, viewer_id=viewer_id, ref=ref)
     if resource.quote is not None:
         annotation = resource.quote.annotation
-        return CurrentReference(
+        return ReferenceContent(
             resource.label,
             resource.quote.exact,
-            not resource.missing,
-            not resource.missing,
             "selected words",
             ((_annotation_voice(db, viewer_id, ref), annotation),) if annotation else (),
         )
-    body = resource.inline_body or resource.body or resource.summary or resource.fetch_hint
-    return CurrentReference(resource.label, body or "", not resource.missing, not resource.missing)
+    return ReferenceContent(resource.label, resource.body or resource.prompt_fallback)
 
 
 def _annotation_voice(db: Session, viewer_id: UUID, ref: ResourceRef) -> str:
@@ -365,7 +385,7 @@ def surroundings(
     *,
     viewer_id: UUID,
     attachment: QuestionAttachment,
-    primary: CurrentReference,
+    primary: ReferenceContent,
     horizon_seq: int,
 ) -> list[tuple[str, str]]:
     """Optional first-call context, independently authorized for this occurrence."""

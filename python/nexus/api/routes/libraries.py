@@ -5,12 +5,11 @@ The static `/libraries/destinations` and `/libraries/placements/{ref}` register 
 canonical media resource ref, `media:<uuid>`.
 """
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Request, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
@@ -47,7 +46,6 @@ from nexus.services.feeds import (
 )
 
 router = APIRouter(tags=["libraries"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.get("/libraries")

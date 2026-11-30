@@ -9,7 +9,7 @@ does not authorize stopped qualification actions.
 `apps/web/src/lib/imports/ingest.ts` retains the original upload session,
 generation, filing guard and confirmation. after local expiry with missing
 bytes and an unsettled confirmation, retry asks that same confirmation owner
-for its authoritative outcome. the [import contract](../modules/imports.md)
+for its authoritative outcome. the import contract
 owns this behavior; source review is not proof of the exact failure sequence.
 
 resolve with a genuine missing-bytes response after an unanswered confirmation,

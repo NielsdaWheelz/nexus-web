@@ -4,11 +4,12 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from nexus.db.models import MediaKind
 from nexus.db.models import TranscriptCoverage as MediaTranscriptCoverage
 from nexus.db.models import TranscriptState as MediaTranscriptState
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_order import OrderRevision
 from nexus.schemas.consumption import PlayerDescriptor
 from nexus.schemas.contributor_credit import ContributorCreditOut
@@ -28,18 +29,14 @@ from nexus.schemas.x_captures import QuoteRetrieval
 from nexus.schemas.x_source import XArticleContent
 
 
-class ExtensionSourceAttemptOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ExtensionSourceAttemptOut(Closed):
     id: UUID
     status: Literal["accepted", "queued", "running", "succeeded", "failed"]
     error_code: str | None
 
 
-class ExtensionItemOut(BaseModel):
+class ExtensionItemOut(Closed):
     """An authorized saved item, its current source and exact organization guards."""
-
-    model_config = ConfigDict(extra="forbid")
 
     summary: MediaSummaryOut
     has_readable_copy: bool
@@ -48,17 +45,13 @@ class ExtensionItemOut(BaseModel):
     acquisition_revision: OrderRevision
 
 
-class MediaRemovalPreviewOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class MediaRemovalPreviewOut(Closed):
     media_id: UUID
     title: str
     acquisition_revision: OrderRevision
 
 
-class RemoveMediaRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class RemoveMediaRequest(Closed):
     expected_acquisition_revision: OrderRevision
 
 
@@ -96,7 +89,7 @@ class PodcastEpisodeChapterOut(BaseModel):
     image_url: str | None
 
 
-class XSourceContext(BaseModel):
+class XSourceContext(Closed):
     source_attempt_id: UUID
     published_at: datetime
     scope: Literal["author_thread", "post"]
@@ -108,8 +101,6 @@ class XSourceContext(BaseModel):
     unchecked_post_count: int = Field(ge=0)
     unavailable_context_count: int = Field(ge=0)
     uncaptured_context_count: int = Field(ge=0)
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class PartSourceEditionOut(BaseModel):
@@ -196,9 +187,7 @@ class MediaProcessingSnapshotOut(BaseModel):
     quote_retrievals: list[XQuoteProcessingOut]
 
 
-class ResolveMediaObservationsIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ResolveMediaObservationsIn(Closed):
     media_ids: list[UUID] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
@@ -208,21 +197,15 @@ class ResolveMediaObservationsIn(BaseModel):
         return self
 
 
-class MediaObservationOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class MediaObservationOut(Closed):
     processing: MediaProcessingSnapshotOut
     metadata_enrichment: MetadataEnrichmentView
 
 
-class MediaObservationResolutionOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class MediaObservationResolutionOut(Closed):
     media_id: UUID
     observation: MediaObservationOut | None
 
 
-class ResolvedMediaObservationsOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ResolvedMediaObservationsOut(Closed):
     items: list[MediaObservationResolutionOut]

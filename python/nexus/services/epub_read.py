@@ -10,7 +10,6 @@ from lxml.html import HtmlElement, fragment_fromstring
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.errors import ApiErrorCode, NotFoundError
 from nexus.schemas.reader import (
     MediaNavigationOut,
     NavigationTextPointOut,
@@ -77,11 +76,6 @@ def read_epub_navigation_proof(
                     offset=row["end_offset"],
                 ),
             )
-        elif row["end_offset"] is not None:
-            # The structure write owner stores both extent coordinates together.
-            raise NotFoundError(
-                ApiErrorCode.E_NOT_FOUND, "EPUB semantic extent has an unpaired end offset"
-            )
         sections.append(
             ReaderNavigationSectionOut(
                 section_id=row["location_id"],
@@ -116,7 +110,7 @@ def read_epub_navigation_proof(
         db.execute(
             text("""
             SELECT node_id, nav_type, parent_node_id, label, fragment_idx, target_offset,
-                   section_id, resolution
+                   section_id
             FROM epub_toc_nodes WHERE media_id = :mid ORDER BY order_key, node_id
         """),
             {"mid": media_id},
@@ -125,46 +119,30 @@ def read_epub_navigation_proof(
         .all()
     )
     section_targets = {section.section_id: section.target for section in sections}
+    nodes: dict[str, ReaderNavigationTocNodeOut] = {}
+    locations: dict[str, list[ReaderNavigationLocationOut]] = {"landmarks": [], "page_list": []}
     for row in toc_rows:
-        if row["resolution"] not in {
-            "Unresolved",
-            "SourceTarget",
-            "BoundaryMatch",
-            "ExactHeadingRepair",
-        }:
-            raise ValueError("EPUB TOC node has an unknown resolution")
-        if row["resolution"] == "Unresolved":
-            if (
-                row["fragment_idx"] is not None
-                or row["target_offset"] is not None
-                or row["section_id"] is not None
-            ):
-                raise ValueError("Unresolved EPUB TOC node has an effective destination")
-        elif row["fragment_idx"] not in fragment_ids or row["target_offset"] is None:
-            raise ValueError("Resolved EPUB TOC node names no published fragment point")
-        if row["section_id"] is not None:
-            point = section_targets.get(row["section_id"])
-            if (
-                point is None
-                or point.fragment_id != fragment_ids.get(row["fragment_idx"])
-                or (point.offset != row["target_offset"])
-            ):
-                raise ValueError("EPUB TOC section linkage disagrees with its target")
-    nodes = {
-        row["node_id"]: ReaderNavigationTocNodeOut(
-            id=row["node_id"],
-            label=row["label"],
-            target=NavigationTextPointOut(
-                fragment_id=fragment_ids[row["fragment_idx"]], offset=row["target_offset"]
+        target = None
+        if (idx := row["fragment_idx"]) is not None:
+            if idx not in fragment_ids:
+                raise ValueError("Resolved EPUB TOC node names no published fragment point")
+            target = NavigationTextPointOut(
+                fragment_id=fragment_ids[idx], offset=row["target_offset"]
             )
-            if row["target_offset"] is not None
-            else None,
-            section_id=row["section_id"],
-            children=[],
-        )
-        for row in toc_rows
-        if row["nav_type"] == "toc"
-    }
+        if row["section_id"] is not None and section_targets.get(row["section_id"]) != target:
+            raise ValueError("EPUB TOC section linkage disagrees with its target")
+        if row["nav_type"] == "toc":
+            nodes[row["node_id"]] = ReaderNavigationTocNodeOut(
+                id=row["node_id"],
+                label=row["label"],
+                target=target,
+                section_id=row["section_id"],
+                children=[],
+            )
+        else:
+            locations[row["nav_type"]].append(
+                ReaderNavigationLocationOut(id=row["node_id"], label=row["label"], target=target)
+            )
     roots: list[ReaderNavigationTocNodeOut] = []
     for row in toc_rows:
         if row["nav_type"] != "toc":
@@ -197,19 +175,6 @@ def read_epub_navigation_proof(
         else:
             roots.append(node)
 
-    locations: dict[str, list[ReaderNavigationLocationOut]] = {"landmarks": [], "page_list": []}
-    for row in toc_rows:
-        if row["nav_type"] == "toc":
-            continue
-        target = None
-        if row["fragment_idx"] is not None and row["target_offset"] is not None:
-            target = NavigationTextPointOut(
-                fragment_id=fragment_ids[row["fragment_idx"]],
-                offset=row["target_offset"],
-            )
-        locations[row["nav_type"]].append(
-            ReaderNavigationLocationOut(id=row["node_id"], label=row["label"], target=target)
-        )
     navigation = MediaNavigationOut(
         media_id=media_id,
         kind="epub",

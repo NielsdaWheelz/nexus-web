@@ -7,7 +7,8 @@ accepted attempt commits with its job (I11). A media's attempts form a chain ord
 derived id (``successor_id``, I10), so its retry finds its own effect. An explicit new
 browser source instead retains its attempt in the upload receipt. An attempt whose source
 converged on another media keeps that answer in ``media_source_supersessions`` after its
-own media is torn down. actor-owned x_author_thread attempts with frozen capture
+own media is torn down. joining active URL work uses that same destination mapping
+without appending an execution attempt. actor-owned x_author_thread attempts with frozen capture
 input retain their original acceptance after teardown, regardless of outcome. They
 are historical facts, not executable work or reading authority. succeeded x_post attempts with exactly
 {capture_id:<uuid>}, no job and a finish time are synchronous capture acceptance
@@ -203,8 +204,8 @@ def rehome_supersessions(db: Session, *, loser_media_id: UUID, winner_media_id: 
     db.execute(
         text(
             "INSERT INTO media_source_supersessions"
-            " (source_attempt_id, media_id, created_by_user_id)"
-            " SELECT id, :winner, created_by_user_id FROM media_source_attempts"
+            " (source_attempt_id, media_id, created_by_user_id, is_url_join)"
+            " SELECT id, :winner, created_by_user_id, false FROM media_source_attempts"
             " WHERE media_id = :loser ON CONFLICT (source_attempt_id) DO NOTHING"
         ),
         {"loser": loser_media_id, "winner": winner_media_id},
@@ -215,36 +216,18 @@ def rehome_supersessions(db: Session, *, loser_media_id: UUID, winner_media_id: 
     )
 
 
-def superseding_media_id(db: Session, *, source_attempt_id: UUID) -> UUID | None:
-    """The media an accepted attempt's source resolved to once its own was superseded; held
-    shared so a concurrent teardown cannot move it under the caller."""
-    return db.scalar(
-        text(
-            "SELECT media_id FROM media_source_supersessions"
-            " WHERE source_attempt_id = :attempt_id FOR SHARE"
-        ),
-        {"attempt_id": source_attempt_id},
-    )
-
-
 # --- recovery policy -----------------------------------------------------------
 
 
-def source_repairable_sql(media_alias: str) -> str:
-    """Boolean SQL: the media's latest in-flight attempt has an exact job needing repair."""
-    return f"""EXISTS(
-    SELECT 1
-    FROM media_source_attempts latest
-    JOIN background_jobs job ON job.id = latest.job_id AND job.status IN ('dead', 'held')
-    WHERE latest.media_id = {media_alias}.id
-      AND latest.status IN ('accepted', 'queued', 'running')
-      AND latest.id = (
-          SELECT id FROM media_source_attempts
-          WHERE media_id = {media_alias}.id
-          ORDER BY {st.LATEST_ORDER_SQL}
-          LIMIT 1
-      )
-)"""
+def latest_attempt_observation_sql(media_id_sql: str) -> str:
+    """The current attempt and whether its exact in-flight job has stopped."""
+    return f"""SELECT id, status, error_code, source_type, job_id, source_payload,
+        attempt.status IN ('accepted', 'queued', 'running') AND COALESCE((
+            SELECT job.status IN ('dead', 'held') FROM background_jobs job
+            WHERE job.id = attempt.job_id
+        ), false) AS repairable
+        FROM media_source_attempts attempt WHERE attempt.media_id = {media_id_sql}
+        ORDER BY {st.LATEST_ORDER_SQL} LIMIT 1"""
 
 
 @dataclass(frozen=True, slots=True)

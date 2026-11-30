@@ -1,15 +1,15 @@
 """The resource graph's vocabulary and wire: edge kinds and origins, the stored edge
-snapshot, connection reads, machine-fact removal and link endpoints. Refs travel as
+snapshot, connection reads, and machine-fact removal. Refs travel as
 ``<scheme>:<uuid>``."""
 
-from datetime import datetime
-from typing import Annotated, Literal, get_args
+from typing import Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nexus.schemas.assistant_writes import MachineAuthorshipOut
-from nexus.schemas.resource_evidence import CapturedEvidence, CapturedPassageTarget
+from nexus.schemas.closed import Closed
+from nexus.schemas.resource_evidence import CapturedEvidence
 from nexus.schemas.resource_items import ResourceItemOut
 from nexus.services.resource_graph.refs import ResourceScheme
 
@@ -26,10 +26,6 @@ EDGE_KINDS: tuple[EdgeKind, ...] = get_args(EdgeKind)
 ConnectionDirection = Literal["incoming", "outgoing", "both"]
 
 
-class Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
 class CitationSnapshot(BaseModel):
     """Exactly one captured citation evidence or machine relationship rationale.
 
@@ -43,14 +39,14 @@ class CitationSnapshot(BaseModel):
     rationale: str | None = None
 
 
-class ConnectionFiltersRequest(Model):
+class ConnectionFiltersRequest(Closed):
     origins: list[EdgeOrigin] | None = None
     kinds: list[EdgeKind] | None = None
     source_schemes: list[ResourceScheme] | None = None
     target_schemes: list[ResourceScheme] | None = None
 
 
-class ConnectionScope(Model):
+class ConnectionScope(Closed):
     refs: list[str] = Field(min_length=1, max_length=200)
     direction: ConnectionDirection
     rollup: Literal["exact", "owner"] = "exact"
@@ -71,7 +67,7 @@ class ConnectionResolveRequest(ConnectionScope):
         return self
 
 
-class ConnectionIndexOut(Model):
+class ConnectionIndexOut(Closed):
     edge_ids: list[UUID]
     matching_edge_ids: list[UUID] | None
 
@@ -80,25 +76,25 @@ class RelationQuery(ConnectionScope):
     limit: int = Field(default=100, ge=1, le=100)
 
 
-class RemoteChildrenOccurrenceRequest(Model):
+class RemoteChildrenOccurrenceRequest(Closed):
     resource_ref: str
     excluded_edge_ids: list[UUID]
 
 
-class RemoteChildrenRequest(Model):
+class RemoteChildrenRequest(Closed):
     occurrences: list[RemoteChildrenOccurrenceRequest] = Field(min_length=1, max_length=100)
 
 
-class RemoteChildrenItem(Model):
+class RemoteChildrenItem(Closed):
     has_children: bool | None
     local_ref: str | None
 
 
-class RemoteChildrenOut(Model):
+class RemoteChildrenOut(Closed):
     items: list[RemoteChildrenItem]
 
 
-class ConnectionCreationOut(Model):
+class ConnectionCreationOut(Closed):
     """Who created an assistant link: its tool call, and the answer while its turn exists."""
 
     authorship: MachineAuthorshipOut
@@ -107,33 +103,13 @@ class ConnectionCreationOut(Model):
     message_id: UUID | None
 
 
-class RemoveFactMutation(Model):
+class RemoveFactMutation(Closed):
     """Removal of one discovery or assistant fact by ``DELETE /resource-graph/facts/{id}``."""
 
     kind: Literal["remove_fact"] = "remove_fact"
 
 
-class ConnectionOut(Model):
-    """One fact seen from a queried ref: ``other`` is the far endpoint, an authored link is
-    ``undirected``, and ``mutation`` names the one server command that may remove it; an
-    authored link has none, because only the local authored store unlinks it. A citation
-    has none either: it dies with its source. A message citation carries no snapshot."""
-
-    edge_id: UUID
-    direction: Literal["incoming", "outgoing", "undirected"]
-    kind: EdgeKind
-    origin: EdgeOrigin
-    snapshot: CitationSnapshot | None
-    ordinal: int | None
-    source: ResourceItemOut
-    target: ResourceItemOut
-    other: ResourceItemOut
-    creation: ConnectionCreationOut | None
-    mutation: RemoveFactMutation | None
-    created_at: datetime
-
-
-class ResolvedConnectionOut(Model):
+class ResolvedConnectionOut(Closed):
     edge_id: UUID
     origin: EdgeOrigin
     ordinal: int | None
@@ -143,21 +119,5 @@ class ResolvedConnectionOut(Model):
     rationale: str | None
 
 
-class ConnectionResolveOut(Model):
+class ConnectionResolveOut(Closed):
     items: list[ResolvedConnectionOut]
-
-
-class LinkResourceEndpoint(Model):
-    kind: Literal["resource"] = "resource"
-    ref: str
-
-
-class LinkPassageEndpoint(Model):
-    """A transient passage candidate, materialized into a ``passage_anchor`` on confirm."""
-
-    kind: Literal["passage"] = "passage"
-    candidate_ref: str
-    passage_target: CapturedPassageTarget | None
-
-
-LinkEndpoint = Annotated[LinkResourceEndpoint | LinkPassageEndpoint, Field(discriminator="kind")]

@@ -1,4 +1,4 @@
-"""The Imports read model (`docs/modules/imports.md`).
+"""The imports register.
 
 One CTE classifies every import over three independent obligations (source, search,
 metadata) and names the one that speaks for it; the summary, the index and a detail read it
@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import visible_media_ids_cte_sql
 from nexus.db.models import MediaKind
+from nexus.db.retries import retry_serializable
 from nexus.errors import ApiErrorCode, NotFoundError
 from nexus.schemas.collection_index import CollectionIndex
 from nexus.schemas.import_history import (
@@ -302,6 +303,31 @@ def _params(viewer_id: UUID) -> dict[str, object]:
         "attention_states": list(UPLOAD_SESSION_ATTENTION_STATES),
         "transcript_source_type": PODCAST_EPISODE_TRANSCRIPT,
     }
+
+
+def dismiss_imports(
+    db: Session, *, viewer_id: UUID, dismissals: Sequence[tuple[ParsedImportRef, datetime]]
+) -> None:
+    def apply() -> None:
+        db.execute(
+            text(f"""{_CTE}
+                INSERT INTO import_dismissals (user_id, media_id, through)
+                SELECT :viewer_id, i.media_id, max(least(request.through, i.raised_failed_at))
+                FROM imports i
+                JOIN unnest(CAST(:refs AS text[]), CAST(:times AS timestamptz[]))
+                    AS request(ref, through) ON request.ref = i.ref_key
+                WHERE i.media_id IS NOT NULL AND i.raised_failed_at IS NOT NULL
+                    AND (i.dismissed_through IS NULL OR request.through > i.dismissed_through)
+                GROUP BY i.media_id ORDER BY i.media_id
+                ON CONFLICT (user_id, media_id) DO UPDATE SET through = EXCLUDED.through"""),
+            {
+                **_params(viewer_id),
+                "refs": [format_import_ref(ref) for ref, _ in dismissals],
+                "times": [through for _, through in dismissals],
+            },
+        )
+
+    retry_serializable(db, "dismiss_imports", apply)
 
 
 def read_import_summary(db: Session, *, viewer_id: UUID) -> ImportSummary:

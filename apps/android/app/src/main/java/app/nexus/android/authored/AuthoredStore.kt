@@ -216,7 +216,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         require(frame.getString("replica_id") == current.getString("replica_id"))
         if (sequence <= current.getString("command_seq").toLong()) return@transaction JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", current.getString("store_revision"))
         require(sequence == current.getString("command_seq").toLong() + 1)
-        if (frame.getString("expected_store_revision") != current.getString("store_revision")) return@transaction JSONObject().put("kind", "stale").put("store_revision", current.getString("store_revision")).put("states", states(selection(change)))
+        if (frame.getString("expected_store_revision") != current.getString("store_revision")) return@transaction JSONObject().put("kind", "stale").put("store_revision", current.getString("store_revision"))
         val source = change.toString(); val byteCount = source.toByteArray().size
         require(byteCount <= 2 * 1024 * 1024)
         write(frame.getJSONObject("states"), literalFields)
@@ -498,12 +498,6 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             return readPlan(key, *Array(params.length()) { params.opt(it) })
         }
         val result = JSONObject().put("store_revision", replica.getString("store_revision"))
-            .put("rows", JSONArray()).put("children", JSONArray()).put("positions", JSONArray())
-            .put("next_cursor", JSONObject.NULL).put("previous_cursor", JSONObject.NULL)
-            .put("binding_id", JSONObject.NULL).put("canonical_source_ref", JSONObject.NULL)
-            .put("scope_available", true).put("daily_index", JSONObject.NULL).put("outline_windows", JSONObject.NULL)
-            .put("page_register", JSONObject.NULL).put("register_label", JSONObject.NULL).put("outline_filter", JSONObject.NULL)
-            .put("work_index", JSONObject.NULL).put("habits", JSONObject.NULL).put("mentions", JSONObject.NULL).put("habit_days", JSONObject.NULL).put("latest_habit_date", JSONObject.NULL)
         if (kind in listOf("page_register", "outline_filter", "work_pending", "work_completed", "work_row", "habits", "mentions", "daily_index")) {
             val field = if (kind in listOf("work_pending", "work_completed", "work_row")) "work_index" else kind
             if (!query.isNull("expected_revision") && replica.getString("store_revision") != query.getString("expected_revision")) return result.put(field, JSONObject().put("kind", "changed"))
@@ -514,7 +508,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             if (kind in listOf("page_register", "habits", "mentions", "work_pending", "work_completed")) {
                 when (query.getJSONObject("at").getString("kind")) {
                     "retain" -> { read(0); return result.put(field, JSONObject().put("kind", "retained")) }
-                    "release" -> { read(0); return result }
+                    "release" -> { read(0); return result.put(field, JSONObject.NULL) }
                 }
             }
             val record = read(0).getJSONObject(0)
@@ -534,7 +528,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         }
         if (kind == "latest_habit_date") return result.put(kind, read(0).getJSONObject(0).get("local_date"))
         if (kind == "register_label") {
-            val row = read(0).optJSONObject(0) ?: return result
+            val row = read(0).optJSONObject(0) ?: return result.put(kind, JSONObject.NULL)
             return result.put(kind, JSONObject().put("label", row.get("label")).put("oversized", row.getInt("oversized") == 1))
         }
         val records = read(0)
@@ -567,7 +561,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             val record = records.getJSONObject(rowCount - 1)
             cursor = if (record.has("cursor_json")) record.getString("cursor_json") else last.getJSONObject("resource").getString("ref")
         }
-        return result.put("rows", output).put("next_cursor", cursor)
+        return result.put("rows", output).put("next_cursor", cursor).put("scope_available", true)
     }
     fun close() {
         var failure: Throwable? = null
@@ -582,12 +576,5 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             if (failure == null) failure = error else failure.addSuppressed(error)
         }
         failure?.let { throw it }
-    }
-    companion object {
-        fun selection(change: JSONObject): JSONObject = JSONObject().apply {
-            for ((table, key, selector) in listOf(Triple("resources", "ref", "refs"), Triple("links", "link_id", "link_ids"), Triple("passages", "anchor_id", "anchor_ids"), Triple("source_stubs", "source_ref", "source_refs"))) {
-                val values = change.getJSONArray(table); put(selector, JSONArray().apply { for (index in 0 until values.length()) put(values.getJSONObject(index).getString(key)) })
-            }
-        }
     }
 }

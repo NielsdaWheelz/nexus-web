@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { QueryResult, HabitIndexItem } from "@nexus/authored/types";
+import type { HabitIndexItem } from "@nexus/authored/types";
 import { Ruling } from "@/components/feedback/Ruling";
 import PaneSurface from "@/components/ui/PaneSurface";
 import ResourceList from "@/components/ui/ResourceList";
@@ -26,11 +26,6 @@ import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import styles from "./habits.module.css";
 
 const HABITS = {kind: "habits"} as const;
-const selectHabits = (result: QueryResult) => result.habits;
-const habits = (result: QueryResult) => {
-  const value = selectHabits(result);
-  return value?.kind === "range" || value?.kind === "locations" ? value : null;
-};
 
 export default function HabitsPaneBody() {
   const today = useAccountToday();
@@ -47,11 +42,11 @@ export default function HabitsPaneBody() {
     return params;
   }}), [defaultYear]);
   const {state: year, setState: setYear} = usePaneUrlState(codec);
-  const {read, order, admitted, observation, shownOrder, revision, held} = useCapturedIndex(HABITS, selectHabits);
+  const {read, order, admitted, observation, shownOrder, revision, held} = useCapturedIndex(HABITS);
   const value = observation?.habits;
   const description = value?.kind === "description" ? value : null;
   const sparse = description !== null && description.items.length < description.total;
-  const window = useRankedAuthoredWindow(HABITS, revision, description, habits, held);
+  const window = useRankedAuthoredWindow(HABITS, revision, description, held);
   const returnOrder = useMemo(() => shownOrder === null ? undefined : {...shownOrder, prefix: []}, [shownOrder]);
   const {history, error} = useWorkHistory();
   usePaneReturnReady(admitted !== null || read.error !== null || order.error !== null, revision);

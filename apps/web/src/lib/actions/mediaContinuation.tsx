@@ -2,9 +2,8 @@
 
 /**
  * One account's external-media intention, retained independently of its row or
- * picker. URL admission saves; episode resolution establishes catalogue identity.
- * Placement retains its exact guards through response loss. Nothing survives a
- * reload. Podcast subscription is a separate operation. A refusal reports once; a save
+ * picker. URL admission files the item and retains exact guards through response
+ * loss. Nothing survives a reload. A refusal reports once; a save
  * that may have gone through stands until it is retried or resolved. Either way the
  * subject's own lectern or library control then carries its recovery.
  */
@@ -15,33 +14,32 @@ import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { isApiError, isSameSystemApiDefect, outcomeUnknown, requestWithDeadline, type ApiError } from "@/lib/api/client";
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
+import { publishChange } from "@/lib/api/changes";
 import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
-import { fetchBrowsePreview, type BrowsePreview } from "@/lib/browse/api";
+import { fetchBrowsePreview } from "@/lib/browse/api";
 import { isAbortError } from "@/lib/errors";
 import { publishImportsInvalidation } from "@/lib/imports/api";
 import { useImports } from "@/lib/imports/ImportsProvider";
-import { acquirePreviewMedia, fetchAcceptedSource, mediaAcquisitionAvailable, type MediaAcceptance } from "@/lib/imports/ingest";
-import type { Schema } from "@/lib/api/wire";
+import { acceptUrl, fetchAcceptedSource } from "@/lib/imports/ingest";
 import { placements, readAcquisitionGuard, type AcquisitionGuard, type LibraryDestination } from "@/lib/libraries/api";
 import { useLibraryPlacementController } from "@/lib/libraries/placementController";
 import type { MediaSubject } from "@/lib/media/mediaSummary";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 
-export type MediaDestination = { readonly kind: "All" } | { readonly kind: "Lectern" } | { readonly kind: "Library"; readonly library: LibraryDestination };
-export interface MediaContinuation {
+type MediaDestination = { readonly kind: "Lectern" } | { readonly kind: "Library"; readonly library: LibraryDestination };
+interface MediaContinuation {
   readonly intentId: string;
   readonly subject: Extract<MediaSubject, { kind: "External" }>;
   readonly destination: MediaDestination;
   readonly pickerKey: number | null;
   /** Complete means canonical handoff; a domain command owns any remaining placement. */
   readonly phase: "acquiring" | "resolving" | "applying" | "complete" | "unavailable";
-  readonly accepted: MediaAcceptance | null;
-  readonly preview: BrowsePreview | null;
+  readonly sourceAttemptId: string | null;
+  readonly url: string | null;
   readonly guard: AcquisitionGuard | null;
   readonly finalMediaId: string | null;
-  readonly placement: { readonly libraryId: string; readonly body: Schema<"PlaceItemRequest"> } | null;
   readonly failure: ContinuationFailure | null;
   readonly retryRevision: number;
 }
@@ -51,8 +49,8 @@ type ContinuationFailure = { readonly line: Line; readonly error: ApiError | nul
   | { readonly unknown: false; readonly review: boolean }
   | { readonly unknown: true; readonly review: false; readonly busy: boolean }
 );
-type Context = Pick<ActionContext, "sessionSignal" | "isActive" | "lectern" | "reportDefect" | "workspace" | "feeds">;
-const destinationLabel = (destination: MediaDestination) => destination.kind === "Lectern" ? "lectern" : destination.kind === "All" ? "All" : destination.library.name;
+type Context = Pick<ActionContext, "sessionSignal" | "isActive" | "lectern" | "reportDefect" | "workspace">;
+const destinationLabel = (destination: MediaDestination) => destination.kind === "Lectern" ? "lectern" : destination.library.name;
 const addLine = (operation: MediaContinuation, reason?: string): Line =>
   ({ fact: `couldn’t add “${operation.subject.title}” to ${destinationLabel(operation.destination)}.`, reason });
 const UNAVAILABLE = (operation: MediaContinuation): ContinuationFailure =>
@@ -88,7 +86,7 @@ export function useMediaContinuationOwner(ctx: Context) {
     }
     const operation = get(id);
     if (!operation) return;
-    const code = isApiError(error) ? error.code : null;
+    const code = error.code;
     const unavailable = code === "E_NOT_FOUND" || code === "E_IMPORT_NOT_FOUND";
     const failure: ContinuationFailure = write && (operation.failure?.unknown || outcomeUnknown(error))
       ? { line: { fact: `not sure “${operation.subject.title}” was saved.`, reason: UNKNOWN_OUTCOME_REASON }, unknown: true, review: false,
@@ -96,7 +94,7 @@ export function useMediaContinuationOwner(ctx: Context) {
       : unavailable ? UNAVAILABLE(operation)
       : code === "E_RESOURCE_CONFLICT" ? { line: addLine(operation), unknown: false, review: true, error: null }
       : code === "E_FORBIDDEN" || code === "E_LIBRARY_FORBIDDEN" ? { line: addLine(operation, `you can’t add to ${destinationLabel(operation.destination)}.`), unknown: false, review: true, error: null }
-      : { line: operation.accepted === null ? { fact: `couldn’t import “${operation.subject.title}”.` } : addLine(operation), unknown: false, review: false, error };
+      : { line: operation.sourceAttemptId === null ? { fact: `couldn’t import “${operation.subject.title}”.` } : addLine(operation), unknown: false, review: false, error };
     update(id, value => ({ ...value, phase: unavailable && !failure.unknown ? "unavailable" : value.phase, failure }));
     handleUnauthenticatedApiError(error);
   };
@@ -114,70 +112,33 @@ export function useMediaContinuationOwner(ctx: Context) {
     const { ctx } = latest.current;
     const signal = ctx.sessionSignal();
     try {
-      let confirmed: boolean;
-      if (!await mediaAcquisitionAvailable(mediaId, signal)) {
-        update(id, value => ({ ...value, phase: "unavailable", failure: UNAVAILABLE(value) }));
-        return;
-      }
-      if (operation.accepted?.kind === "Episode" && operation.destination.kind !== "Lectern") {
-        const subject = `episode-save:${mediaId}`;
-        if (ctx.feeds.pending(subject) !== null) {
-          complete(id, mediaId);
-          return;
-        }
-        let request = operation.placement;
-        if (request === null) {
-          const snapshot = await placements({ kind: "Media", id: mediaId }, signal);
-          const libraryId = operation.destination.kind === "Library" ? operation.destination.library.id : snapshot.all_membership.library_id;
-          const destination = operation.destination.kind === "All" ? snapshot.all_membership
-            : snapshot.placements.find(cell => cell.library_id === libraryId);
-          if (destination === undefined || operation.guard === null) throw new Error("resolved episode has no reviewed destination");
-          request = { libraryId: destination.library_id, body: { included: true,
-            expected_order_revision: destination.order_revision,
-            expected_removal_revision: operation.guard.expected_removal_revision } };
-          update(id, value => ({ ...value, placement: request }));
-        }
-        confirmed = await ctx.feeds.submit({ subject, title: operation.subject.title,
-          library: operation.destination.kind === "Library" ? operation.destination.library.name : null,
-          shown: () => false,
-          command: { kind: "EpisodeSave", mediaId, libraryId: request.libraryId, body: request.body },
-          onAccepted: () => {
-            if (signal.aborted || !ctx.isActive()) return;
-            complete(id, mediaId);
-          },
-        });
-        if (signal.aborted || !ctx.isActive()) return;
-        if (!confirmed) {
-          complete(id, mediaId);
-          return;
-        }
-      } else if (operation.destination.kind === "Library") {
-        // URL admission filed it; source deduplication transfers only current entries.
-        // Never replay that old intent after a later removal or filing change.
+      if (operation.destination.kind === "Library") {
+        // Admission filed the item. A later removal must survive source deduplication.
+        const library = operation.destination.library;
         const snapshot = await placements({ kind: "Media", id: mediaId }, signal);
-        const libraryId = operation.destination.library.id;
-        const cell = snapshot.placements.find(cell => cell.library_id === libraryId);
-        confirmed = cell !== undefined && cell.relation !== "Absent";
+        if (signal.aborted) return;
+        if (!snapshot.placements.some(cell => cell.library_id === library.id && cell.relation !== "Absent")) {
+          update(id, value => ({ ...value, failure: { line: addLine(value, `${library.name} changed since you chose it.`),
+            unknown: false, review: true, error: null } }));
+          return;
+        }
       } else {
-        if (operation.destination.kind !== "Lectern") throw new Error("only episodes can be added directly to all");
-        const outcome = await ctx.lectern.ensure({ mediaId, title: operation.subject.title });
+        await ctx.lectern.ensure({ mediaId, title: operation.subject.title });
         if (signal.aborted || !ctx.isActive()) return;
-        if (outcome !== "Acknowledged") { complete(id, mediaId); return; }
-        confirmed = true;
-      }
-      if (signal.aborted) return;
-      if (!confirmed) {
-        const library = operation.destination.kind === "Library";
-        update(id, value => ({ ...value, failure: { line: addLine(value, library ? `${destinationLabel(value.destination)} changed since you chose it.` : undefined),
-          unknown: false, review: library, error: null } }));
-        return;
       }
       complete(id, mediaId);
-    } catch (error) { fail(id, error); }
+    } catch (error) {
+      if (signal.aborted || !ctx.isActive()) return;
+      // A refresh can redirect even after a settled read. The attempt distinguishes
+      // a new canonical owner from genuine loss of access.
+      if (isApiError(error) && (error.code === "E_MEDIA_NOT_FOUND" || error.code === "E_NOT_FOUND")) {
+        update(id, value => ({ ...value, phase: "resolving", finalMediaId: null, retryRevision: value.retryRevision + 1 }));
+      } else fail(id, error);
+    }
   };
   const acquire = async (id: string) => {
     const operation = get(id);
-    if (!operation || operation.accepted !== null) throw new Error("media acquisition is no longer pending");
+    if (!operation || operation.sourceAttemptId !== null) throw new Error("media acquisition is no longer pending");
     const signal = latest.current.ctx.sessionSignal();
     update(id, value => ({ ...value, phase: "acquiring", failure: value.failure?.unknown ? { ...value.failure, busy: true } : null,
       retryRevision: value.retryRevision + 1 }));
@@ -187,34 +148,31 @@ export function useMediaContinuationOwner(ctx: Context) {
           operation.destination.kind === "Library" ? [operation.destination.library] : [], requestSignal);
         requestSignal.throwIfAborted();
         update(id, value => ({ ...value, guard }));
-        const preview = operation.preview ?? await fetchBrowsePreview(operation.subject.target, requestSignal);
-        requestSignal.throwIfAborted();
-        update(id, value => ({ ...value, preview }));
-        return acquirePreviewMedia({ preview,
-          guard,
-          id: operation.intentId, signal: requestSignal,
-          onAccepted: accepted => { if (latest.current.ctx.isActive()) update(id, value => ({ ...value, accepted, failure: null })); },
-        });
+        let url = operation.url;
+        if (url === null) {
+          const preview = await fetchBrowsePreview(operation.subject.target, requestSignal);
+          requestSignal.throwIfAborted();
+          if (preview.kind === "Podcast" || preview.kind === "Episode") throw new Error("external media target resolved to a podcast");
+          url = preview.kind === "Epub" ? preview.kind_facts.import_href : preview.source_href;
+          update(id, value => ({ ...value, url }));
+        }
+        return acceptUrl({ url, guard, id: operation.intentId, signal: requestSignal });
       } });
       if (!latest.current.ctx.isActive()) return;
-      // Record the exact acceptance before beginning any remaining membership.
-      update(id, value => ({ ...value, accepted, phase: "resolving", failure: null }));
-      if (!accepted.available) {
-        update(id, value => ({ ...value, phase: "unavailable", failure: UNAVAILABLE(value) }));
-        return;
-      }
-      if (accepted.kind === "Episode") void apply(id, accepted.mediaId);
+      update(id, value => ({ ...value, sourceAttemptId: accepted.source_attempt_id, phase: "resolving", failure: null }));
+      publishChange("Entries");
+      publishImportsInvalidation();
     } catch (error) {
       const current = get(id);
-      fail(id, error, current !== null && current.accepted === null && current.guard !== null && current.preview !== null);
+      fail(id, error, current !== null && current.sourceAttemptId === null && current.guard !== null && current.url !== null);
     }
   };
   const start = (subject: Extract<MediaSubject, { kind: "External" }>, destination: MediaDestination, pickerKey: number | null) => {
     const held = current.current.find(operation => operation.subject.target === subject.target && operation.phase !== "complete");
     if (held || latest.current.placement.hasPendingExternalCreation(subject.target) || !latest.current.ctx.isActive()) return;
     const operation: MediaContinuation = { intentId: crypto.randomUUID(), subject, destination, pickerKey,
-      phase: "acquiring", accepted: null, preview: null, guard: null,
-      finalMediaId: null, placement: null, failure: null, retryRevision: 0 };
+      phase: "acquiring", sourceAttemptId: null, url: null, guard: null,
+      finalMediaId: null, failure: null, retryRevision: 0 };
     current.current = [...current.current.filter(item => item.subject.target !== subject.target), operation];
     setOperations(current.current);
     for (const listener of listeners.current) listener();
@@ -223,7 +181,7 @@ export function useMediaContinuationOwner(ctx: Context) {
   useLayoutEffect(() => guard.register({ id: "media-continuations", scope: { kind: "account" },
     subscribe(listener) { listeners.current.add(listener); return () => { listeners.current.delete(listener); }; },
     read: () => ({ changed: false,
-      unconfirmed: current.current.some(operation => operation.phase === "acquiring" && operation.accepted === null && (operation.failure === null || operation.failure.unknown)),
+      unconfirmed: current.current.some(operation => operation.phase === "acquiring" && (operation.failure === null || operation.failure.unknown)),
       stopsBrowserWork: current.current.some(operation => operation.phase !== "complete"),
     }),
   }), [guard]);
@@ -247,15 +205,11 @@ export function useMediaContinuationOwner(ctx: Context) {
       setOperations(current.current);
       for (const listener of listeners.current) listener();
       const { placement, ctx } = latest.current;
-      if (operation.accepted?.kind === "Episode") {
-        const pending = ctx.feeds.pending(`episode-save:${operation.accepted.mediaId}`);
-        if (pending !== null) ctx.feeds.review(pending.key);
-      }
       const paneId = ctx.workspace().state.active_primary_pane_id;
       const anchor = () => findPaneLandmarkFocusTarget(paneId);
       const options = { anchor, returnFocusFallback: anchor };
-      if (operation.accepted !== null && operation.phase !== "unavailable" && operation.destination.kind === "Library") {
-        placement.openLibraryPlacement([{ kind: "Media", id: operation.finalMediaId ?? operation.accepted.mediaId }], options);
+      if (operation.finalMediaId !== null && operation.phase !== "unavailable" && operation.destination.kind === "Library") {
+        placement.openLibraryPlacement([{ kind: "Media", id: operation.finalMediaId }], options);
       } else if (operation.destination.kind === "Library") {
         placement.openExternalLibraryPlacement({ target: operation.subject.target, pending: false,
           choose: (library, key) => start(operation.subject, { kind: "Library", library }, key),
@@ -265,12 +219,8 @@ export function useMediaContinuationOwner(ctx: Context) {
     retry(id: string) {
       const operation = get(id);
       if (!operation || operation.failure === null || operation.failure.review || operation.failure.unknown && operation.failure.busy) return;
-      if (operation.accepted === null) void acquire(id);
-      else {
-        update(id, value => ({ ...value, phase: "resolving", failure: null, retryRevision: value.retryRevision + 1 }));
-        if (operation.finalMediaId !== null || operation.accepted.kind === "Episode")
-          void apply(id, operation.finalMediaId ?? operation.accepted.mediaId);
-      }
+      if (operation.sourceAttemptId === null) void acquire(id);
+      else update(id, value => ({ ...value, phase: "resolving", finalMediaId: null, failure: null, retryRevision: value.retryRevision + 1 }));
     },
   };
   return {
@@ -299,11 +249,11 @@ function ContinuationObservation({ operation }: { readonly operation: MediaConti
   const { ctx } = useActionRuntime();
   const imports = useImports();
   const { mediaContinuations: owner } = ctx;
-  const attempt = operation.accepted?.kind === "Url" ? operation.accepted.sourceAttemptId : null;
+  const attempt = operation.sourceAttemptId;
   const resolving = operation.phase === "resolving" && operation.failure === null && attempt !== null;
   const source = usePaneFreeServerValue({
-    key: resolving ? `media-continuation:${operation.intentId}:${attempt}` : null,
-    stale: `${imports.observation}:${operation.retryRevision}`,
+    key: resolving ? `media-continuation:${operation.intentId}:${attempt}:${operation.retryRevision}` : null,
+    stale: imports.observation,
     load: signal => {
       if (attempt === null) throw new Error("source continuation has no accepted attempt");
       return fetchAcceptedSource(attempt, signal);
@@ -313,7 +263,7 @@ function ContinuationObservation({ operation }: { readonly operation: MediaConti
     if (!resolving) return;
     if (source.status === "ready") {
       if (source.error !== null) owner.fail(operation.intentId, source.error);
-      else owner.resolve(operation.intentId, source.data);
+      else if (source.fresh) owner.resolve(operation.intentId, source.data);
     } else if (source.status === "failed") owner.fail(operation.intentId, source.error);
     const error = imports.summary.status === "failed" && !imports.summary.retrying ? imports.summary.error
       : imports.summary.status === "ready" && !imports.summary.refreshing ? imports.summary.error : null;

@@ -6,16 +6,16 @@ from threading import BoundedSemaphore
 from typing import Annotated, Any
 from uuid import UUID
 
-from anyio import CancelScope, to_thread
+from anyio import to_thread
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
-from starlette.types import Receive, Scope, Send
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.api.ndjson import NdjsonResponse
+from nexus.auth.middleware import Viewer, ViewerDep
 from nexus.config import get_settings
 from nexus.db.session import (
     DbSession,
@@ -69,7 +69,7 @@ router = APIRouter(prefix="/authored", tags=["authored"], route_class=AuthoredRo
 
 
 def authored_viewer(
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     account_id: Annotated[UUID, Header(alias="X-Nexus-Account")],
 ) -> Viewer:
     """An asserted local binding is a fence, never another account authority."""
@@ -80,30 +80,13 @@ def authored_viewer(
     return viewer
 
 
-ViewerDep = Annotated[Viewer, Depends(authored_viewer)]
-
-
-class SnapshotResponse(StreamingResponse):
-    """Close a suspended database iterator even when response sending is cancelled."""
-
-    def __init__(self, frames: Generator[str, None, None]) -> None:
-        self.frames = frames
-        super().__init__(
-            frames,
-            media_type="application/x-ndjson",
-            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
-        )
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            with CancelScope(shield=True):
-                await to_thread.run_sync(self.frames.close)
+AuthoredViewer = Annotated[Viewer, Depends(authored_viewer)]
 
 
 @router.post("/replicas")
-def provision(request: ProvisionReplica, viewer: ViewerDep, db: DbSession) -> Data[AcceptedChanges]:
+def provision(
+    request: ProvisionReplica, viewer: AuthoredViewer, db: DbSession
+) -> Data[AcceptedChanges]:
     return Data(data=authored.provision(db, viewer.user_id, request))
 
 
@@ -111,7 +94,7 @@ _REPLICA_ID = TypeAdapter(UUID)
 
 
 async def require_current_upload_replica(
-    request: Request, viewer: ViewerDep, db: DbSession
+    request: Request, viewer: AuthoredViewer, db: DbSession
 ) -> None:
     """Refuse retired producers before FastAPI decodes their change grammar."""
     try:
@@ -128,7 +111,7 @@ async def require_current_upload_replica(
 
 
 @router.post("/changes", dependencies=[Depends(require_current_upload_replica)])
-def upload(request: UploadChanges, viewer: ViewerDep, db: DbSession) -> Data[AcceptedChanges]:
+def upload(request: UploadChanges, viewer: AuthoredViewer, db: DbSession) -> Data[AcceptedChanges]:
     return Data(data=authored.upload(db, viewer.user_id, request))
 
 
@@ -139,7 +122,7 @@ def require_current_download_format(format_revision: Annotated[str, Query()]) ->
 
 @router.get("/changes", dependencies=[Depends(require_current_download_format)])
 def download(
-    viewer: ViewerDep,
+    viewer: AuthoredViewer,
     db: RepeatableReadDbSession,
     after: Annotated[int, Query(ge=0, le=9223372036854775807)] = 0,
 ) -> Data[DownloadChanges]:
@@ -166,19 +149,19 @@ def _scope_read_db() -> Generator[Session, None, None]:
 
 
 @router.post("/scope-inputs")
-def scope_inputs(request: ScopeInputsRequest, viewer: ViewerDep) -> Data[ScopeInputsPage]:
+def scope_inputs(request: ScopeInputsRequest, viewer: AuthoredViewer) -> Data[ScopeInputsPage]:
     with _scope_read_db() as db:
         return Data(data=search_scope.inputs(db, viewer.user_id, request))
 
 
 @router.post("/scope-text")
-def scope_text(request: ScopeTextRequest, viewer: ViewerDep) -> Data[ScopeTextPage]:
+def scope_text(request: ScopeTextRequest, viewer: AuthoredViewer) -> Data[ScopeTextPage]:
     with _scope_read_db() as db:
         return Data(data=search_scope.source_text(db, viewer.user_id, request))
 
 
 @router.get("/snapshot")
-def snapshot(viewer: ViewerDep) -> StreamingResponse:
+def snapshot(viewer: AuthoredViewer) -> StreamingResponse:
     def frames() -> Generator[str, None, None]:
         with get_session_factory()() as db:
             get_repeatable_read_db(db)
@@ -187,4 +170,5 @@ def snapshot(viewer: ViewerDep) -> StreamingResponse:
             finally:
                 db.rollback()
 
-    return SnapshotResponse(frames())
+    stream = frames()
+    return NdjsonResponse(stream, lambda: to_thread.run_sync(stream.close))

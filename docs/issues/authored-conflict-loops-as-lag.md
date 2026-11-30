@@ -15,7 +15,7 @@ separate retryable contention from permanent protocol refusal at the api error
 contract, then project the latter as `Refused`. do not match human copy or
 rewrite the immutable pending command. apply the current wire revision rule;
 the retired feedback plan is not a prohibition on this repair. the current
-contract is [authored writing](../modules/notes.md); presentation stays with
+contract is authored writing; presentation stays with
 `apps/web/src/components/feedback`.
 
 resolved when contention still retries, each permanent conflict reaches the

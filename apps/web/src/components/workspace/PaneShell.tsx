@@ -151,6 +151,7 @@ export default function PaneShell(props: PaneShellProps) {
     : COMPANION_MAX_WIDTH_PX;
   const latest = useRef({ secondary: pane.secondary, presentation, isVisible: props.isVisible });
   latest.current = { secondary: pane.secondary, presentation, isVisible: props.isVisible };
+  const secondaryId = pane.secondary?.id;
   const controller = useMemo(
     () =>
       createCompanionController({
@@ -158,9 +159,10 @@ export default function PaneShell(props: PaneShellProps) {
         chrome,
         latest: () => latest.current,
         requestSecondarySurface,
-        updateSecondaryPane,
+        patchSecondary: secondaryId === undefined ? null
+          : patch => updateSecondaryPane(pane.id, secondaryId, patch),
       }),
-    [chrome, pane.id, requestSecondarySurface, updateSecondaryPane],
+    [chrome, pane.id, secondaryId, requestSecondarySurface, updateSecondaryPane],
   );
   return (
     <PaneRuntimeProvider pane={pane} isActive={isActive} isVisible={props.isVisible} isPresented={props.isPresented} host={controller}>

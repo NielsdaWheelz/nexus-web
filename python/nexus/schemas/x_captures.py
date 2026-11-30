@@ -5,11 +5,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.imports import ImportObligation
 
 
-class XPostSaveStateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class XPostSaveStateRequest(Closed):
     capture_ids: list[UUID] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
@@ -56,8 +56,7 @@ class XPostSaveStateOut(_SaveOut):
     items: list[XPostSaveState]
 
 
-class QuoteRetrieval(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class QuoteRetrieval(Closed):
     job_id: UUID
     status: Literal["queued", "running", "recovering", "failed", "succeeded"]
     error_code: str | None
@@ -76,6 +75,5 @@ class XCaptureArchiveOut(BaseModel):
     assets: list[XCaptureAssetOut]
 
 
-class RetryXCaptureRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class RetryXCaptureRequest(Closed):
     expected_job_id: UUID

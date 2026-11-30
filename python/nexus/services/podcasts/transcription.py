@@ -11,18 +11,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, sessionmaker
 
 from nexus.auth.permissions import can_read_media
+from nexus.db.models import Media
 from nexus.db.retries import retry_serializable
 from nexus.db.session import transaction
 from nexus.errors import ApiError, ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas import podcast as wire
 from nexus.schemas.media_summary import MediaProcessingStatus
 from nexus.schemas.podcast import TranscriptCoverage, TranscriptRequestOut, TranscriptState
-from nexus.schemas.podcast import TranscriptRequestReason as RequestReason
 from nexus.services.content_indexing import request_stale_media_content_reindex
 from nexus.services.rss_transcript_fetch import fetch_rss_transcript
 from nexus.services.source_publication import SourcePublicationFence, run_source_publication_phase
@@ -30,17 +30,14 @@ from nexus.services.suggestion_changes import record_input_change
 from nexus.services.transcript_segments import TranscriptSegmentInput, normalize_transcript_segments
 from nexus.services.transcripts.current import publish_source_transcript, write_current_transcript
 from nexus.services.transcripts.request_reason import (
+    RecordedTranscriptReason,
     TranscriptRequestReason,
     require_transcript_request_reason,
 )
-from nexus.services.transcripts.state import (
-    TranscriptOrigin,
-    ensure_media_transcript_state_row,
-    set_media_transcript_state,
-)
+from nexus.services.transcripts.state import TranscriptOrigin, set_media_transcript_state
 from nexus.services.youtube import fetch_youtube_transcript
 
-from .episodes import selection_fingerprint, selection_ids
+from .episodes import selection_fingerprint, transcribable_ids
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +46,7 @@ class PreparedTranscriptSource:
 
     segments: Sequence[TranscriptSegmentInput]
     origin: TranscriptOrigin
-    reason: TranscriptRequestReason
+    reason: RecordedTranscriptReason
     diagnostic: str | None
 
 
@@ -58,11 +55,11 @@ def _out(
     processing: MediaProcessingStatus,
     state: TranscriptState,
     coverage: TranscriptCoverage,
-    reason: RequestReason,
+    reason: TranscriptRequestReason,
     queued: bool = False,
 ) -> TranscriptRequestOut:
     return TranscriptRequestOut(
-        media_id=str(media_id),
+        media_id=media_id,
         processing_status=processing,
         transcript_state=state,
         transcript_coverage=coverage,
@@ -72,7 +69,7 @@ def _out(
 
 
 def request_transcript(
-    db: Session, viewer_id: UUID, media_id: UUID, *, reason: RequestReason
+    db: Session, viewer_id: UUID, media_id: UUID, *, reason: TranscriptRequestReason
 ) -> TranscriptRequestOut:
     """One explicit request: episodes are admitted, YouTube videos import their captions."""
     if not can_read_media(db, viewer_id, media_id):
@@ -98,9 +95,7 @@ def forecast(
     db: Session, viewer_id: UUID, target: wire.PodcastEpisodeQueryTranscriptTarget
 ) -> wire.PodcastEpisodeQueryTranscriptForecastOut:
     """How many episodes "transcribe all ⟨state⟩" would queue, and the selection's name."""
-    ids = selection_ids(
-        db, viewer_id, target.podcast_id, target.selection.state, transcribable=True
-    )
+    ids = transcribable_ids(db, viewer_id, target.podcast_id, target.selection.state)
     return wire.PodcastEpisodeQueryTranscriptForecastOut(
         eligible_count=len(ids), selection_fingerprint=selection_fingerprint(ids)
     )
@@ -112,9 +107,7 @@ def request_batch(
     """Queue the whole forecast selection or nothing: a moved selection is 409."""
     target = body.target
     with transaction(db):
-        ids = selection_ids(
-            db, viewer_id, target.podcast_id, target.selection.state, transcribable=True
-        )
+        ids = transcribable_ids(db, viewer_id, target.podcast_id, target.selection.state)
         if selection_fingerprint(ids) != body.selection_fingerprint:
             raise ConflictError(
                 ApiErrorCode.E_SELECTION_CHANGED, "Episode selection changed before the request"
@@ -132,23 +125,26 @@ def request_batch(
 
 
 def _admit(
-    db: Session, viewer_id: UUID, media_id: UUID, reason: RequestReason
+    db: Session, viewer_id: UUID, media_id: UUID, reason: TranscriptRequestReason
 ) -> TranscriptRequestOut:
     from nexus.services.media_source_ingest import (
         enqueue_podcast_episode_transcript_source_attempt,
     )
 
+    # A joined read that waits on the media lock can retain pre-wait job facts.
+    media = db.scalar(select(Media).where(Media.id == media_id).with_for_update(key_share=True))
+    if media is None:
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
     row = db.execute(
         text("""
             SELECT j.status, s.transcript_state, s.transcript_coverage
             FROM media m
             LEFT JOIN podcast_transcription_jobs j ON j.media_id = m.id
             LEFT JOIN media_transcript_states s ON s.media_id = m.id
-            WHERE m.id = :id FOR NO KEY UPDATE OF m
+            WHERE m.id = :id
         """),
         {"id": media_id},
     ).one()
-    now = datetime.now(UTC)
     readable = row.transcript_state in ("ready", "partial")
     if readable and row.transcript_coverage in ("partial", "full"):
         queued = request_stale_media_content_reindex(db, media_id=media_id, reason="reconciliation")
@@ -164,16 +160,16 @@ def _admit(
         state = row.transcript_state or "queued"
         coverage = row.transcript_coverage or "none"
         return _out(media_id, "extracting", state, coverage, reason)
-    ensure_media_transcript_state_row(db, media_id=media_id, now=now, request_reason=reason)
-    reset_podcast_transcription_job(db, media_id=media_id, request_reason=reason)
-    _set_state(db, media_id, "queued", reason)
-    enqueue_podcast_episode_transcript_source_attempt(
-        db=db, media_id=media_id, viewer_id=viewer_id, request_reason=reason, request_id=None
+    queued = enqueue_podcast_episode_transcript_source_attempt(
+        db=db, media=media, viewer_id=viewer_id, request_reason=reason
     )
-    return _out(media_id, "extracting", "queued", "none", reason, queued=True)
+    if queued:
+        reset_podcast_transcription_job(db, media_id=media_id, request_reason=reason)
+        _set_state(db, media_id, "queued", reason)
+    return _out(media_id, "extracting", "queued", "none", reason, queued=queued)
 
 
-def _set_state(db: Session, media_id: UUID, state: str, reason: str) -> None:
+def _set_state(db: Session, media_id: UUID, state: str, reason: RecordedTranscriptReason) -> None:
     set_media_transcript_state(
         db,
         media_id=media_id,
@@ -280,7 +276,7 @@ def publish_prepared_transcript(
     ).one()
 
 
-def _mark_running(db: Session, media_id: UUID, reason: str) -> None:
+def _mark_running(db: Session, media_id: UUID, reason: RecordedTranscriptReason) -> None:
     db.execute(
         text("""
             UPDATE podcast_transcription_jobs
@@ -294,7 +290,7 @@ def _mark_running(db: Session, media_id: UUID, reason: str) -> None:
 
 
 def _import_youtube_captions(
-    db: Session, media_id: UUID, media: Row, reason: RequestReason
+    db: Session, media_id: UUID, media: Row, reason: TranscriptRequestReason
 ) -> TranscriptRequestOut:
     """A YouTube video's published captions become its current transcript."""
     if media.provider != "youtube" or media.provider_id is None:

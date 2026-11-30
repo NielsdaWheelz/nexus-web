@@ -8,62 +8,81 @@ import { Hold } from "@/components/feedback/Feedback";
 import { apiFetch, isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import { isAbortError } from "@/lib/errors";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
-import { installedApp, remoteReady } from "@/lib/native/admission";
-import { useRemoteGeneration } from "@/lib/native/admissionHooks";
+import { installedApp, remoteGeneration, remoteReady, subscribeAdmission } from "@/lib/native/admission";
 import { useDeviceWorkspace } from "@/lib/native/workspaceContext";
 import { useDeviceWorkspaceSave } from "@/lib/native/workspaceSave";
 import { saveBrowserWorkspace } from "@/lib/authored/binding";
 import type { WorkspaceState } from "./model";
 import type { WorkspaceStore } from "./store";
+import { watchWorkspaceSaves } from "./saveEvents";
+/** One write at a time. While it waits, retain only the most recent request. */
+function latestWrite<T>(write: (request: T) => Promise<void>) {
+  let running = false;
+  let next: T | undefined;
+  return async (request: T) => {
+    next = request;
+    if (running) return;
+    running = true;
+    try {
+      while (next !== undefined) {
+        const current = next;
+        next = undefined;
+        await write(current);
+      }
+    } finally { running = false; }
+  };
+}
+
 export function useWorkspaceSession(store: WorkspaceStore) {
   const account = useAuthenticatedAccount();
   const local = useDeviceWorkspace();
   const nativeFailure = useDeviceWorkspaceSave(store, local);
-  const generation = useRemoteGeneration();
   const [failure, setFailure] = useState<{ retry(): void; busy: boolean; attempt: number } | null>(null);
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
   if (defect !== null) throw defect.error;
   useEffect(() => {
     let live = true;
-    let saved: WorkspaceState | null = null;
-    let sending = false;
-    let again = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // `pressed` is the slip's retry: only its failure is a new attempt, which speaks again.
-    const save = async (pressed: boolean) => {
-      clearTimeout(timer);
-      if (!live) return;
-      if (sending) { again = true; return; }
-      const state = store.value().state;
-      if (state === saved) return;
-      sending = true;
-      setFailure(previous => previous ? { ...previous, busy: true } : null);
-      let localSaved = installedApp;
+    // Hosted snapshots become eligible after their local commit; the installed app owns its binding separately.
+    let admitted: WorkspaceState | null = null;
+    let generation = remoteGeneration();
+    let settled: { state: WorkspaceState; generation: number } | null = null;
+    const mirror = latestWrite(async (request: { state: WorkspaceState; generation: number }) => {
+      if (!live || (settled?.state === request.state && settled.generation === request.generation) || !remoteReady() || !navigator.onLine) return;
       try {
-        if (!installedApp) { await saveBrowserWorkspace(account.accountId, state); localSaved = true; }
-        if (remoteReady() && navigator.onLine) await apiFetch<void>("/api/me/workspace-session", { method: "PUT", body: JSON.stringify(state) });
-        saved = state;
-        if (live) setFailure(null);
+        await apiFetch<void>("/api/me/workspace-session", { method: "PUT", body: JSON.stringify(request.state) });
       } catch (error) {
-        if (localSaved) {
-          if (isApiError(error) ? isSameSystemApiDefect(error) && error.status < 500 : !isAbortError(error)) setDefect({ error });
-          if (!isApiError(error) || error.status < 500) saved = state;
-          if (live) setFailure(null);
-        } else if (live) setFailure(previous => ({ retry: () => { void save(true); }, busy: false,
-          attempt: previous === null ? 0 : pressed ? previous.attempt + 1 : previous.attempt }));
-      } finally {
-        sending = false;
-        if (live && again) { again = false; void save(false); }
+        if (!live || isApiError(error) && error.status >= 500) return;
+        if (isApiError(error) ? isSameSystemApiDefect(error) : !isAbortError(error)) setDefect({ error });
       }
-    };
-    const schedule = () => { clearTimeout(timer); timer = setTimeout(() => { void save(false); }, 200); };
-    const unsubscribe = store.subscribe(schedule);
-    schedule();
-    const hidden = () => { if (document.visibilityState === "hidden") void save(false); };
-    const flush = () => { void save(false); };
-    window.addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hidden);
-    return () => { live = false; clearTimeout(timer); unsubscribe(); window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); };
-  }, [account.accountId, generation, store]);
+      settled = request;
+    });
+    const save = latestWrite(async (pressed: boolean) => {
+      if (!live) return;
+      const state = store.value().state;
+      if (!installedApp && admitted !== state) {
+        setFailure(previous => previous ? { ...previous, busy: true } : null);
+        try { await saveBrowserWorkspace(account.accountId, state); }
+        catch {
+          if (!live) return;
+          setFailure(previous => ({ retry: () => events.flush(true), busy: false,
+            attempt: previous === null ? 0 : pressed ? previous.attempt + 1 : previous.attempt }));
+          return;
+        }
+        if (!live) return;
+      }
+      admitted = state;
+      setFailure(null);
+      void mirror({ state, generation });
+    });
+    const events = watchWorkspaceSaves(store, true, save);
+    const unsubscribe = subscribeAdmission(() => {
+      const current = remoteGeneration();
+      if (generation === current) return;
+      generation = current;
+      events.flush();
+    });
+    return () => { live = false; events.close(); unsubscribe(); };
+  }, [account.accountId, store]);
   return <>{nativeFailure}{failure ? <Hold id="workspace-session" attempt={failure.attempt}
     line={{ fact: "workspace changes aren’t saved on this device.", reason: "this tab still has them." }}
     verbs={[{ label: "retry", commandKey: "retry workspace save", run: failure.retry, busy: failure.busy }]} /> : null}</>;

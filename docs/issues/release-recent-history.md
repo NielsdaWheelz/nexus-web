@@ -1,6 +1,6 @@
 # recent history cutover
 
-release pending; contract: [recent resources](../modules/recent-history.md).
+release pending; contract: recent resources.
 
 the cut replaces server palette-selection recency with device-local resource
 history and adds native history operations/background playback capture. initial
@@ -9,9 +9,6 @@ change authored storage format, or erase workspace/authored data.
 
 release requirements:
 
-- pair web and apk changes; older native bridges cannot execute new operations.
-  reload existing web documents and install the paired apk through the existing
-  release protocol; no old-shell web persistence fallback.
 - replace `GET /me/nexus-history` with `GET /me/nexus-ranking`; remove selection
   label/source fields and return 204 from `POST /me/nexus-selections`.
   current wire revision 17 already contains the first break since released
@@ -23,9 +20,6 @@ release requirements:
 - rollback cannot revert code alone after dropping columns. fix forward or use
   the existing coordinated database/api/web/apk restore procedure under stopped
   writers; account for writes since the backup before restoring it.
-- qualify browser process restart, offline reopening, concurrent same-profile
-  windows, same-account sign-out/sign-in, native notification playback with the
-  webview suspended, and offline-shelf openings on the paired build.
 
 evidence: migration `0328_nexus_ranking.py` removes four columns and two indexes;
 `services/nexus_ranking.py` retains selection statistics. `AppBridge.kt` adds

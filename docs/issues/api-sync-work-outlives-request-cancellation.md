@@ -31,20 +31,16 @@ control qualify that release workload; they do not establish a bound for
 every synchronous request. the deployer's nonzero-exit refusal remains in
 force.
 
-browser search now owns native async provider/database work, one session and
-aggregate disconnect/deadline cancellation in `api/routes/search.py::_run`.
-controlled disconnects terminate the exact observed postgres backend and close
-the actual in-flight provider client; the operation joins its tasks. this fixes
-that read boundary, not the synchronous suggestions/write/sigterm paths described
-here. search's contract lives in [the search module](../modules/search.md).
-
-`api/routes/resource_items.py:search_resource_targets` remains a synchronous
-request. its nonidentity picker search now waits for database-wide admission in
-`services/search/pickers.py:search_targets`. a disconnected browser cannot stop
-that handler thread; after the admission wait it can still issue its search.
-the existing database statement timeout remains its backstop. admission bounds
-concurrent expensive reads, not this route's request lifetime; bounded browser
-search phases and async tools own their separate aggregate deadlines.
+browser search and the json and streaming target pickers now share the async
+request owner in `api/search_operation.py:run_search_operation`. it watches
+the client and the aggregate deadline, cancels the active read and joins it.
+the admitted ranked read owns its repeatable-read snapshot and waits for its
+postgres backend to retire. controlled disconnects verified retirement and
+provider cancellation. during a stopped native passage helper, a signed-in
+profile still completed. disconnect and a shared 3.5-second fixture deadline
+each killed and joined the child, retired the original backend and released
+search admission. the server sent one verified passage before the terminal
+timeout frame.
 
 fix: define cancellation ownership across the request, synchronous handler
 and database session before changing cleanup. preserve one session owner,

@@ -32,6 +32,6 @@ paired offline acceptance remains in [downloaded episodes](release-offline-episo
 the svg package-relative image defect remains in
 [its import issue](epub-svg-nested-assets.md). repairs use ordinary creator
 commands or an exact backed-up owner repair; recovery belongs to
-[the canonical runbook](../../deployment.md).
+the canonical runbook.
 
 delete this record once the remaining deployed checks are recorded.

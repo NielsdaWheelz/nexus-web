@@ -1,12 +1,11 @@
 """Resource-graph routes: connection reads and machine-fact removal. Authored links
 have no route: devices replicate them as authored changes."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.resource_graph import (
@@ -17,10 +16,8 @@ from nexus.schemas.resource_graph import (
     RemoteChildrenOut,
     RemoteChildrenRequest,
 )
-from nexus.services.resource_graph import connections, links
+from nexus.services.resource_graph import connections, edges
 from nexus.services.suggestion_changes import record_input_change
-
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 router = APIRouter(tags=["resource-graph"])
 
@@ -49,7 +46,7 @@ def query_remote_children(
 @router.delete("/resource-graph/facts/{edge_id}", status_code=204)
 def remove_fact(edge_id: UUID, viewer: ViewerDep, db: DbSession) -> Response:
     """Idempotent: an absent fact is 204 again. Only discovery and assistant facts."""
-    if links.remove_machine_fact(db, viewer_id=viewer.user_id, edge_id=edge_id):
+    if edges.remove_machine_fact(db, viewer_id=viewer.user_id, edge_id=edge_id):
         record_input_change(db, owners=(f"link:{edge_id}",))
     db.commit()
     return Response(status_code=204)

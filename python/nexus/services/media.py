@@ -84,12 +84,11 @@ from nexus.services.search_recovery import SearchRecoveryFacts, search_recovery
 from nexus.services.source_attempts import (
     SourceRecoveryFacts,
     is_feed_linked_attempt,
+    latest_attempt_observation_sql,
     source_recovery,
     source_refresh_authorized,
     source_refreshable,
-    source_repairable_sql,
 )
-from nexus.services.source_types import LATEST_ORDER_SQL
 from nexus.services.transcript_navigation import read_transcript_navigation_source
 from nexus.services.x_capture_job_hooks import retrieval as quote_retrieval
 from nexus.services.x_identity import native_x_article_id
@@ -135,7 +134,7 @@ _ROWS_SQL = f"""
                 WHERE publication.media_id = m.id) AS publication_ready,
         {personal_media_removal_allowed_sql("m.id")} AS can_delete,
         EXISTS(SELECT 1 FROM media_parts pin WHERE pin.source_media_id=m.id) AS source_pinned,
-        {source_repairable_sql("m")} AS repairable,
+        COALESCE(attempt.repairable, false) AS repairable,
         attempt.id AS attempt_id, attempt.status AS attempt_status,
         attempt.error_code AS attempt_error_code, attempt.source_type,
         attempt.source_payload, rp.content_extent,
@@ -173,10 +172,7 @@ _ROWS_SQL = f"""
     LEFT JOIN media_parts part_definition ON part_definition.media_id=m.id
     LEFT JOIN media part_source ON part_source.id=part_definition.source_media_id
     LEFT JOIN visible_media source_visible ON source_visible.media_id=part_source.id
-    LEFT JOIN LATERAL (
-        SELECT id, status, error_code, source_type, job_id,source_payload FROM media_source_attempts
-        WHERE media_id = m.id ORDER BY {LATEST_ORDER_SQL} LIMIT 1
-    ) attempt ON true
+    LEFT JOIN LATERAL ({latest_attempt_observation_sql("m.id")}) attempt ON true
     LEFT JOIN media_transcript_states mts ON mts.media_id = m.id
     LEFT JOIN reader_publications rp ON rp.media_id = m.id
     LEFT JOIN media_source_attempts publication_source ON publication_source.id=rp.source_attempt_id

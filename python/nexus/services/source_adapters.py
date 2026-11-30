@@ -265,7 +265,7 @@ def acquire(
                     ),
                 )
             return prepare_x_source(
-                acquired=x_client.fetch_x_source(carrier=carrier, scope="author_thread"),
+                acquired=x_client.fetch_x_source(carrier=carrier),
                 prior=prior,
             )
         case st.X_ARTICLE:
@@ -347,13 +347,7 @@ def acquire(
             )
             return PreparedBrowserArticle(
                 article=article,
-                fragment=prepare_article(
-                    article.content_html,
-                    base_url=article.base_url,
-                    document_url=article.document_url,
-                    extract_embeds=article.extract_embeds,
-                    embed_source_html=article.source_html,
-                ),
+                fragment=prepare_article(article),
             )
         case st.EMAIL_MESSAGE:
             _begin(session_factory, media_id, fence, _ARTICLE)
@@ -413,13 +407,7 @@ def acquire(
 def _prepare_article_source(article: Article) -> PreparedArticleSource:
     return PreparedArticleSource(
         article,
-        prepare_article(
-            article.content_html,
-            base_url=article.base_url,
-            document_url=article.document_url,
-            extract_embeds=article.extract_embeds,
-            embed_source_html=article.source_html,
-        ),
+        prepare_article(article),
     )
 
 
@@ -435,13 +423,7 @@ def _prepare_native_article(
             article, content_extent="excerpt" if completeness == "incomplete" else "unknown"
         ),
         completeness=completeness,
-        fragment=prepare_article(
-            article.content_html,
-            base_url=article.base_url,
-            document_url=article.document_url,
-            extract_embeds=article.extract_embeds,
-            embed_source_html=article.source_html,
-        ),
+        fragment=prepare_article(article),
     )
 
 
@@ -486,7 +468,6 @@ def publish_prepared_browser_article(
         prepared=prepared.fragment,
         request_id=request_id,
         locked_target_ids=locked_target_ids,
-        remap_cursors=True,
     )
     metadata = prepared.article.metadata
     assert metadata is not None
@@ -561,7 +542,6 @@ def publish_prepared_native_article(
         prepared=prepared.fragment,
         request_id=request_id,
         locked_target_ids=locked_target_ids,
-        remap_cursors=True,
     )
     metadata = prepared.article.metadata
     assert metadata is not None
@@ -685,7 +665,7 @@ def _prepare(
     if kind == MediaKind.pdf.value:
         plan = prepare_pdf_source(
             media_id=media_id,
-            attempt_id=fence.attempt_id,
+            execution_id=fence.execution_id,
             storage_path=path,
             source_size_bytes=size,
             expected_source_sha256=sha256,
@@ -698,7 +678,7 @@ def _prepare(
             storage_path=path,
             source_size_bytes=size,
             expected_source_sha256=sha256,
-            attempt_directory=artifacts.enter_context(parser_attempt_directory(fence.attempt_id)),
+            attempt_directory=artifacts.enter_context(parser_attempt_directory(fence.execution_id)),
             record_progress=progress,
         )
     record_source_progress(

@@ -25,7 +25,7 @@ content; never silently omit it while claiming completeness.
 future pickup: recheck existing internal tools and any newer external interface.
 include typed task state and dated habit facts; do not infer them from rendered
 checkboxes or collapsed journal rows. existing internal reads expose admitted
-server-accepted work facts ([model tools](../modules/model-tools.md)); reuse that
+server-accepted work facts (model tools); reuse that
 contract without mistaking it for this separate external handoff.
 
 resolved when a selected scope can be consumed without browser automation,

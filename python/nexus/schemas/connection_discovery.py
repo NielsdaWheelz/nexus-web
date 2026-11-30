@@ -2,17 +2,13 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from nexus.schemas.closed import Closed
 
 
-class ConnectionDiscoveryScanRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ConnectionDiscoveryScanRequest(Closed):
     ref: str
 
 
-class ConnectionDiscoveryScanOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ConnectionDiscoveryScanOut(Closed):
     status: Literal["idle", "pending", "running", "held", "failed"]
     outcome: Literal["ok", "skipped", "terminal_failed"] | None

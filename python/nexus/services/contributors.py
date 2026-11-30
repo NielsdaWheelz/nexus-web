@@ -37,7 +37,7 @@ from nexus.schemas.contributors import (
     PodcastContributorWorkItemOut,
 )
 from nexus.services.browse.targets import ProjectGutenbergEpubTarget, seal_target
-from nexus.services.collection_keyset import KeysetValueKind, SortKey, order_by_sql
+from nexus.services.collection_order import SortKey, order_by_sql
 from nexus.services.contributor_credits import load_contributor_credits_for_catalogue
 from nexus.services.contributor_taxonomy import (
     CONTRIBUTOR_ROLES_ORDERED,
@@ -217,36 +217,36 @@ def get_contributor_detail(
     )
 
 
-_DATE_MISSING = SortKey("date_missing", "asc", KeysetValueKind.Int)  # undated last, both ways
-_HREF = SortKey("href", "asc", KeysetValueKind.Text)  # the relation's unique key: plans are total
+_DATE_MISSING = SortKey("date_missing", "asc")  # undated last, both ways
+_HREF = SortKey("href", "asc")  # the relation's unique key: plans are total
 
 # The four views, keyed by the raw (sort, direction) pair. Both absent is oldest-first;
 # ``published+asc`` is rejected, so every view has exactly one url.
 _WORKS_PLANS: dict[tuple[str | None, str | None], list[SortKey]] = {
     (None, None): [
         _DATE_MISSING,
-        SortKey("date_key", "asc", KeysetValueKind.TextOrNull),
-        SortKey("title", "asc", KeysetValueKind.Text),
+        SortKey("date_key", "asc"),
+        SortKey("title", "asc"),
         _HREF,
     ],
     ("published", "desc"): [
         _DATE_MISSING,
-        SortKey("date_key", "desc", KeysetValueKind.TextOrNull),
-        SortKey("title", "asc", KeysetValueKind.Text),
+        SortKey("date_key", "desc"),
+        SortKey("title", "asc"),
         _HREF,
     ],
     ("title", "asc"): [
-        SortKey("title_key", "asc", KeysetValueKind.Text),
-        SortKey("title", "asc", KeysetValueKind.Text),
+        SortKey("title_key", "asc"),
+        SortKey("title", "asc"),
         _DATE_MISSING,
-        SortKey("date_key", "desc", KeysetValueKind.TextOrNull),
+        SortKey("date_key", "desc"),
         _HREF,
     ],
     ("title", "desc"): [
-        SortKey("title_key", "desc", KeysetValueKind.Text),
-        SortKey("title", "desc", KeysetValueKind.Text),
+        SortKey("title_key", "desc"),
+        SortKey("title", "desc"),
         _DATE_MISSING,
-        SortKey("date_key", "desc", KeysetValueKind.TextOrNull),
+        SortKey("date_key", "desc"),
         _HREF,
     ],
 }

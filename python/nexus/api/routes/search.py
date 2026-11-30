@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from nexus.api.search_operation import run_search_operation
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.schemas.search import (
     PreviewPhase,
     SearchPhase,
@@ -63,7 +63,7 @@ def _query(
 @router.get("/search")
 async def search(
     request: Request,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     query: Annotated[DiscoveryQuery, Depends(_query)],
     phase: SearchPhase,
     view: SearchView = "resources",
@@ -89,7 +89,7 @@ async def search(
 @router.get("/search/preview")
 async def search_preview(
     request: Request,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     query: Annotated[DiscoveryQuery, Depends(_query)],
     phase: PreviewPhase,
 ) -> SearchPreviewResponse:

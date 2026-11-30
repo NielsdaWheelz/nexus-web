@@ -1,6 +1,6 @@
 # editorial synthesis after deterministic selections
 
-deferred beyond [the selection contract](../modules/suggestions.md). v1 selects reading; it does not
+deferred beyond the selection contract. v1 selects reading; it does not
 promise a synthesized account of events or explain their importance.
 
 the current deterministic owner is `python/nexus/services/suggestions.py`:

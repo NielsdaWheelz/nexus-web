@@ -23,7 +23,6 @@ from sqlalchemy.orm import Session
 from nexus.schemas.reader import ReaderTextOffsets
 from nexus.schemas.resource_items import ResourceItemOut
 from nexus.schemas.search import SearchMatchOut, SearchMatchRangeOut
-from nexus.services.content_indexing import reading_chunks_sql
 from nexus.services.media_text_scope import apparatus_scope_rows_sql
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 from nexus.services.resource_items.items import excerpt_window, resource_items_out
@@ -37,6 +36,7 @@ from nexus.services.search.sources import (
     discovery_eligible,
     discovery_semantic_children,
     discovery_semantic_hits,
+    search_reading_chunks_sql,
 )
 
 
@@ -162,7 +162,7 @@ def statement(
         + f""",
         name_matches AS MATERIALIZED (
             SELECT doc_key FROM eligible WHERE doc_key IS NOT NULL
-                AND (name ILIKE :contains OR discovery_name ILIKE :contains)),
+                AND name ILIKE :contains),
         hits AS MATERIALIZED (
             SELECT search_id,admission_key,pdb.score(search_id) AS score
             FROM {TABLE}
@@ -222,7 +222,7 @@ def statement(
         readings = "SELECT media_id FROM named_parts"
         if "content_chunk" in families:
             children.append(
-                f"SELECT 'content_chunk'::text AS family,chunk_id AS id,reading_media_id FROM ({reading_chunks_sql(readings)}) admitted"
+                f"SELECT 'content_chunk'::text AS family,chunk_id AS id,reading_media_id FROM ({search_reading_chunks_sql(readings)}) admitted"
             )
         if "reader_apparatus_item" in families:
             children.append(
@@ -428,11 +428,10 @@ def _witness(
     if hit.name_tier:
         # this anchors the existing raw-name admission only; it neither parses the
         # query nor manufactures positive emphasis for stopword/name-only hits.
-        for name in ("name", "discovery_name"):
-            value = row[name]
-            found = re.search(re.escape(terms), value, re.IGNORECASE) if value else None
-            if found:
-                return _literal_match(value, anchor=found.start()), None
+        value = row["name"]
+        found = re.search(re.escape(terms), value, re.IGNORECASE) if value else None
+        if found:
+            return _literal_match(value, anchor=found.start()), None
     # negative-only hits need no invented positive span. missing native evidence
     # stays absent, with the canonical selected resource and body still intact.
     return None, None
@@ -496,7 +495,7 @@ def present(
             SELECT paradedb.boolean(should=>COALESCE(array_agg(query
                 ORDER BY branch,segment_order,word_order) FILTER (WHERE NOT negative),
                 ARRAY[paradedb.empty()]),minimum_should_match=>1) AS query FROM parsed_terms)
-            SELECT p.doc_key,p.name,p.discovery_name,{columns} FROM {TABLE} p
+            SELECT p.doc_key,p.name,{columns} FROM {TABLE} p
             WHERE p.search_id @@@ paradedb.boolean(
                 must=>ARRAY[paradedb.term_set(ARRAY(
                     SELECT paradedb.term('doc_key',k) FROM unnest(CAST(:selected_keys AS text[])) selected(k)))],

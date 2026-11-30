@@ -8,7 +8,6 @@ from xml.sax.saxutils import escape
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from universal_memory.tools import ORIENTATION_GUIDANCE
 
 from nexus.db.models import ChatRun, Message, User
 from nexus.schemas.live_reference import QuestionAttachment
@@ -17,7 +16,6 @@ from nexus.services.chat.retrievals import RetrievalCitation
 from nexus.services.generation.contract import GenerationIntent, TextOutput
 from nexus.services.generation.policy import policy
 from nexus.services.resource_graph.refs import require_ref
-from nexus.services.resource_graph.resolve import PromptBodyTooLarge
 
 SYSTEM_PROMPT = (
     "You are the user's librarian: help them understand their reading and pursue their chosen interests. "
@@ -130,14 +128,19 @@ def _enriched_block(
 
 
 def assemble(
-    db: Session, *, run: ChatRun, context_budget: int, orientation: str | None
+    db: Session,
+    *,
+    run: ChatRun,
+    context_budget: int,
+    orientation: str | None,
+    interactive: bool = False,
 ) -> Assembly:
     user = db.get_one(Message, run.user_message_id)
-    brief = db.get_one(User, run.owner_user_id).reading_brief
+    brief = None if interactive else db.get_one(User, run.owner_user_id).reading_brief
     instructions = SYSTEM_PROMPT
-    if orientation is not None:
+    if orientation is not None and not interactive:
         instructions += (
-            "\n\n" + ORIENTATION_GUIDANCE + "\n\n"
+            "\n\nshared memory is available throughout the session, across agents and projects. "
             "shared memory is knowledge available at execution time, not a snapshot at question submission. "
             "the initial view, when available, comes from preparation; later memory reads may see newer history. "
             "later-submitted settled questions, including cancelled ones, may inform the answer to the "
@@ -154,7 +157,7 @@ def assemble(
         - sum(len(block.encode()) + 2 for block in blocks)
     )
     attached: list[RetrievalCitation] = []
-    optional: list[tuple[int, QuestionAttachment, references.CurrentReference]] = []
+    optional: list[tuple[int, QuestionAttachment, references.ReferenceContent]] = []
     for raw in user.attachments:
         attachment = QuestionAttachment.model_validate(raw)
         reference = attachment.reference
@@ -166,13 +169,11 @@ def assemble(
                 byte_limit=max(0, bytes_left),
                 horizon_seq=user.seq,
             )
-        except PromptBodyTooLarge as error:
+        except references.PromptBodyTooLarge as error:
             raise ContextTooLarge("an attachment exceeds the input budget") from error
         uri = escape(reference.resource_ref, {'"': "&quot;"})
-        if not current.source_available:
-            block = f'<resource uri="{uri}">source unavailable</resource>'
-        elif not current.content_available:
-            block = f'<resource uri="{uri}">selected passage unavailable</resource>'
+        if isinstance(current, str):
+            block = f'<resource uri="{uri}">{current}</resource>'
         else:
             ref = require_ref(reference.resource_ref)
             attached.append(
@@ -205,6 +206,18 @@ def assemble(
         blocks.insert(-1, block)
         tokens_left -= tokens(block)
         bytes_left -= len(block.encode()) + 2
+    if interactive:
+        if tokens_left < 0 or bytes_left < 0:
+            raise ContextTooLarge("the current turn and attachments exceed the input budget")
+        return Assembly(
+            GenerationIntent(
+                instructions=instructions,
+                input=user.content,
+                attachments=tuple(blocks[:-1]),
+                output=TextOutput(),
+            ),
+            tuple(attached),
+        )
     candidates = db.execute(
         text("""SELECT r.id,r.status,r.retry_of_run_id,r.user_message_id,r.assistant_message_id,
         octet_length(q.content)+octet_length(a.content) AS size

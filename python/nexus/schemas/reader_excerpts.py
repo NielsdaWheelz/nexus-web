@@ -2,24 +2,22 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
+
+from nexus.schemas.closed import Closed
 
 
-class ExcerptModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class ExcerptPoint(ExcerptModel):
+class ExcerptPoint(Closed):
     path: list[int]
     offset: int
 
 
-class ExcerptRange(ExcerptModel):
+class ExcerptRange(Closed):
     start: ExcerptPoint
     end: ExcerptPoint
 
 
-class ExcerptExtent(ExcerptModel):
+class ExcerptExtent(Closed):
     reading_ref: str
     document_identity: str
     fragment_id: str
@@ -27,22 +25,22 @@ class ExcerptExtent(ExcerptModel):
     end_offset: int
 
 
-class ExcerptText(ExcerptModel):
+class ExcerptText(Closed):
     kind: Literal["text"]
     text: str
 
 
-class ExcerptBreak(ExcerptModel):
+class ExcerptBreak(Closed):
     kind: Literal["br", "hr"]
 
 
-class ExcerptMediaGap(ExcerptModel):
+class ExcerptMediaGap(Closed):
     kind: Literal["media_gap"]
     media_kind: Literal["image", "svg", "embed"]
     flow: Literal["inline", "block"]
 
 
-class ExcerptBranch(ExcerptModel):
+class ExcerptBranch(Closed):
     kind: Literal[
         "p",
         "div",
@@ -91,7 +89,7 @@ class ExcerptBranch(ExcerptModel):
     children: list["ExcerptNode"]
 
 
-class ExcerptOrderedList(ExcerptModel):
+class ExcerptOrderedList(Closed):
     kind: Literal["ol"]
     lang: str | None
     dir: Literal["ltr", "rtl", "auto"] | None
@@ -100,7 +98,7 @@ class ExcerptOrderedList(ExcerptModel):
     reversed: bool
 
 
-class ExcerptListItem(ExcerptModel):
+class ExcerptListItem(Closed):
     kind: Literal["li"]
     lang: str | None
     dir: Literal["ltr", "rtl", "auto"] | None
@@ -108,7 +106,7 @@ class ExcerptListItem(ExcerptModel):
     value: int | None
 
 
-class ExcerptCell(ExcerptModel):
+class ExcerptCell(Closed):
     kind: Literal["td", "th"]
     lang: str | None
     dir: Literal["ltr", "rtl", "auto"] | None
@@ -130,7 +128,7 @@ ExcerptNode = Annotated[
 ]
 
 
-class ExcerptBody(ExcerptModel):
+class ExcerptBody(Closed):
     structure: Literal["captured", "unknown", "plain"]
     lang: str | None
     dir: Literal["ltr", "rtl"] | None
@@ -144,7 +142,7 @@ class FrozenExcerpt(ExcerptBody):
     truncated_after: bool | None
 
 
-class ExcerptContentView(ExcerptModel):
+class ExcerptContentView(Closed):
     kind: Literal["content"]
     body: ExcerptBody
     omitted_before: bool | None
@@ -153,7 +151,7 @@ class ExcerptContentView(ExcerptModel):
     selected_truncated_after: bool
 
 
-class ExcerptTableSummary(ExcerptModel):
+class ExcerptTableSummary(Closed):
     kind: Literal["table_summary"]
 
 
@@ -161,30 +159,30 @@ ExcerptView = Annotated[ExcerptContentView | ExcerptTableSummary, Field(discrimi
 ExcerptMode = Literal["compact", "full"]
 
 
-class ExcerptTextParts(ExcerptModel):
+class ExcerptTextParts(Closed):
     prefix: str
     exact: str
     suffix: str
 
 
-class ExcerptCanonicalSelection(ExcerptModel):
+class ExcerptCanonicalSelection(Closed):
     start_offset: int
     end_offset: int
 
 
-class ExcerptCaptureProof(ExcerptModel):
+class ExcerptCaptureProof(Closed):
     emitted: str
     length: int
     selection: ExcerptCanonicalSelection | None
     text_parts: ExcerptTextParts
 
 
-class ExcerptProjection(ExcerptModel):
+class ExcerptProjection(Closed):
     view: ExcerptView
     text_parts: ExcerptTextParts | None
     capture_revision: str
 
 
-class ExcerptPreview(ExcerptModel):
+class ExcerptPreview(Closed):
     excerpt: ExcerptView
     capture_revision: str

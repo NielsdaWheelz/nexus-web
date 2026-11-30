@@ -6,10 +6,12 @@ the BFF can forward them without aliases.
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
+
+from nexus.schemas.closed import Closed
 
 
-class ClientDefectRequest(BaseModel):
+class ClientDefectRequest(Closed):
     """One bounded structural failure report; no exception or request payload."""
 
     release: str = Field(min_length=1, max_length=128)
@@ -19,4 +21,6 @@ class ClientDefectRequest(BaseModel):
     request_id: Annotated[str, Field(min_length=1, max_length=200)] | None
     component_stack: str = Field(max_length=8000)
 
-    model_config = ConfigDict(extra="forbid")
+
+class ClientDefectAccepted(Closed):
+    """The accepted beacon has no response fields."""

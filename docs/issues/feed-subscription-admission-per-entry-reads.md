@@ -21,3 +21,26 @@ resolve by measuring and reducing the owning transaction's query work while
 preserving exact member visibility, admission fences and atomic publication.
 prove large-show admission and responsive unrelated writes through product
 endpoints without exhausted busy errors or unknown outcomes.
+
+the destination now batches its existing point-read authority once per
+tested member per gate. partial selection and the strict pre-insert recheck
+remain. paired authenticated local canonical admissions with two members and
+already-acquired entries measured 20 to 6 eligibility statements for 5
+observations and 480 to 6 for 120, including membership reads. the 120-entry
+transport sample went from 5.77 s to 1.64 s. it deferred network traversal and
+kept private-source gaps, placement order, receipts and exact replay. a
+separate post-fetch delivery check covered finite and ongoing placement with
+a prior processed receipt.
+
+keep open for the historical large-feed workload, deadline margins and
+concurrent unrelated writes. the paired measurements do not isolate the
+cause of the historical 30–35 s responses.
+
+a later exclusive mac lab at `7abe4fb9a` reconstructed the 120-observation,
+two-member case with already-acquired articles. the authenticated request
+took 95 ms, with 86 ms in the transaction body. annotation visibility was the
+largest timed owner at 30 ms, including two zero-row queries for distinct
+viewers. eligibility took 14 ms across both gates. the earlier 1.64 s sample
+did not recur under these conditions. the timing difference has no confirmed
+cause, and the later run did not measure lock waiting in a concurrent writer
+scenario.

@@ -5,9 +5,9 @@ services own transactions and fences. Registers before the media router (static
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Query, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas import collection_actions as collection_wire
@@ -24,7 +24,6 @@ from nexus.services import suggestion_shortlists, suggestions
 from nexus.services.consumption import collections, lectern, observation, state
 
 router = APIRouter(tags=["consumption"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/consumption/collections/prepare")

@@ -67,6 +67,7 @@ export default function CollectionView<Row extends CollectionRowView>({
   collectionBusy,
   surface = true,
   anchorKey,
+  onLayoutReady,
   geometry = null,
   layout = "Rows",
 }: {
@@ -88,6 +89,8 @@ export default function CollectionView<Row extends CollectionRowView>({
   readonly collectionBusy?: boolean;
   readonly surface?: boolean;
   readonly anchorKey?: string;
+  /** Row geometry, including a windowed list’s first measurement, has committed. */
+  readonly onLayoutReady?: () => void;
   /** The caller guarantees canonical two-line Index rows, including custom renderers. */
   readonly geometry?: IndexGeometry | null;
   readonly layout?: "Rows" | "Wall";
@@ -147,6 +150,7 @@ export default function CollectionView<Row extends CollectionRowView>({
   usePaneCollectionGeometry({ scope: returnScope, window });
   const windowed = window.plan.kind !== "Intrinsic";
   const ready = shownStatus !== "loading" && window.plan.kind !== "Measure";
+  useLayoutEffect(() => { if (ready) onLayoutReady?.(); }, [ready, onLayoutReady]);
   const liveIds = useMemo(() => holding ? orderedIds.filter(id => currentById.has(id)) : orderedIds,
     [holding, orderedIds, currentById]);
   const committedIds = useRef(liveIds);

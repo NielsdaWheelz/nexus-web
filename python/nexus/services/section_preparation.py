@@ -16,7 +16,7 @@ from shutil import rmtree
 from sys import getsizeof
 from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO, Literal, TypedDict, cast, overload
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -183,9 +183,11 @@ def _chunk_digest(chunks: Iterable[bytes]) -> str:
     return digest.hexdigest()
 
 
-def _witness_key(format: SectionFormat, proof: NavigationProof) -> str:
+def _witness_key(proof: NavigationProof) -> str:
     return section_witness_key(
-        format=format, generation=proof.navigation.generation, sections=proof.sections
+        format=proof.navigation.kind,
+        generation=proof.navigation.generation,
+        sections=proof.sections,
     )
 
 
@@ -198,11 +200,9 @@ def _installed_witness(db: Session, media_id: UUID) -> str | None:
     )
 
 
-def sections_prepared(db: Session, *, source: Media, proof: NavigationProof) -> bool:
+def sections_prepared(db: Session, *, proof: NavigationProof) -> bool:
     """The exact installed geometry has a witness from this format's detector."""
-    return _installed_witness(db, source.id) == _witness_key(
-        cast(SectionFormat, source.kind), proof
-    )
+    return _installed_witness(db, proof.navigation.media_id) == _witness_key(proof)
 
 
 def seed_published_section_witness(db: Session, *, media: Media) -> None:
@@ -215,7 +215,7 @@ def seed_published_section_witness(db: Session, *, media: Media) -> None:
     assert generation is not None
     format = cast(SectionFormat, media.kind)
     proof = read_media_navigation_proof(db, media_id=media.id, kind=format, generation=generation)
-    record_section_witness(db, media_id=media.id, witness_key=_witness_key(format, proof))
+    record_section_witness(db, media_id=media.id, witness_key=_witness_key(proof))
 
 
 def prepare_media_parts(
@@ -526,9 +526,9 @@ def run_job(*, payload: Mapping[str, Any], context: queue.JobExecutionContext) -
             # An already prepared matching request makes no reads of the original package.
             already_prepared = proof.key == work.expected_navigation_key and _installed_witness(
                 db, id
-            ) == _witness_key(format, proof)
+            ) == _witness_key(proof)
             directory = (
-                scratch.enter_context(parser_attempt_directory(context.job_id))
+                scratch.enter_context(parser_attempt_directory(context.execution_id))
                 if format == "epub" and not already_prepared
                 else None
             )
@@ -562,7 +562,7 @@ def run_job(*, payload: Mapping[str, Any], context: queue.JobExecutionContext) -
         if plan is None:
             if current.key != work.expected_navigation_key:
                 return superseded
-            witness = _witness_key(format, current)
+            witness = _witness_key(current)
             if _installed_witness(db, id) == witness:
                 return complete
             if format == "epub":
@@ -824,7 +824,7 @@ def preview_epub_repair(
     media_id: UUID, projection: Literal["navigation", "apparatus"], *, output: BinaryIO
 ) -> None:
     """Write the exact reviewed projections while their row readers remain live."""
-    with parser_attempt_directory(uuid4()) as directory:
+    with parser_attempt_directory() as directory:
         with TemporaryDirectory(dir=directory) as derivation_directory:
             derivation = Path(derivation_directory)
             with get_session_factory()() as db:
@@ -904,7 +904,7 @@ def _reviewed_base(
 
 def apply_epub_repair(review: EpubRepairReview) -> Literal["installed", "already_installed"]:
     """Apply exactly the reviewed projection. Replay checks the installed result first."""
-    with parser_attempt_directory(uuid4()) as directory:
+    with parser_attempt_directory() as directory:
         with get_session_factory()() as db:
 
             def capture() -> _RepairInput | None:

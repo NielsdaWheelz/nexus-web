@@ -1,5 +1,3 @@
-import { excerptTextParts } from "@nexus/authored/excerpt";
-import {embedDisplayLabel} from "@/lib/resources/localResource";
 import ReaderExcerpt from "./ReaderExcerpt";
 import { Fragment } from "react";
 import { MediaTitle } from "@/components/media/MediaIdentity";
@@ -11,27 +9,6 @@ type Body = Schema<"ResourceItemOut">["preview"]["body"];
 export type ResourceMatch = Schema<"SearchMatchOut">;
 
 const hasExcerpt = (excerpt: Excerpt) => Boolean(excerpt.text || excerpt.truncated_before || excerpt.truncated_after);
-
-/** this renderer suppresses separate evidence only for an entire rendered literal. */
-export function separateMatchEvidence(body: Body, match: ResourceMatch | null): ResourceMatch | null {
-  if (!match?.excerpt.text) return null;
-  const text = match.excerpt.text;
-  switch (body.kind) {
-    case "media":
-      // MediaTitle owns canonical title phrasing and cannot render match ranges.
-      return match;
-    case "named":
-      return body.title === text ? null : match;
-    case "passage":
-      return match;
-    case "prose":
-      return body.excerpt.text === text ? null : match;
-    case "images":
-      return body.alts.some(alt => alt?.text === text) ? null : match;
-    case "reference":
-      return body.label?.text === text ? null : match;
-  }
-}
 
 /** Omission marks are interface text; the excerpt itself is always literal evidence. */
 export function ExcerptText({ excerpt, match }: { excerpt: Excerpt; match?: ResourceMatch | null }) {
@@ -52,46 +29,27 @@ export function ExcerptText({ excerpt, match }: { excerpt: Excerpt; match?: Reso
 }
 
 /** Passive resource content; navigation, editing and graph state belong to callers. */
-export default function ResourceBody({ body, match = null, full = false }: { body: Body; match?: ResourceMatch | null; full?: boolean }) {
-  const inlineEvidence = Boolean(match?.excerpt.text) && separateMatchEvidence(body, match) === null;
+export default function ResourceBody({ body, full = false }: { body: Body; full?: boolean }) {
   switch (body.kind) {
     case "media":
       return <span data-resource-primary className={styles.named}><MediaTitle subject={{ kind: "Stored", summary: body.media_summary }} /></span>;
     case "named":
-      return <span data-resource-primary data-resource-inline-evidence={inlineEvidence || undefined} className={styles.named}>{body.title ? <ExcerptText excerpt={{ text: body.title, truncated_before: false, truncated_after: false }} match={match} /> : "untitled"}</span>;
+      return <span data-resource-primary className={styles.named}>{body.title || "untitled"}</span>;
     case "passage":
       return <ReaderExcerpt excerpt={body.excerpt} color={body.color} full={full} />;
     case "prose":
       return <>
-        <span data-resource-primary data-resource-inline-evidence={inlineEvidence || undefined} className={body.format === "code" ? styles.code : styles.prose}>
-          {hasExcerpt(body.excerpt) ? <ExcerptText excerpt={body.excerpt} match={match} /> : <span className={styles.quiet}>no text</span>}
+        <span data-resource-primary className={body.format === "code" ? styles.code : styles.prose}>
+          {hasExcerpt(body.excerpt) ? <ExcerptText excerpt={body.excerpt} /> : <span className={styles.quiet}>no text</span>}
         </span>
         {body.image_count > 0 ? <><br /><span className={styles.bodyCount}>{body.image_count === 1 ? "image" : `${body.image_count} images`}</span></> : null}
       </>;
     case "images":
-      return <span data-resource-primary data-resource-inline-evidence={inlineEvidence || undefined} className={styles.prose}>
+      return <span data-resource-primary className={styles.prose}>
         <span className={styles.quiet}>{body.count === 1 ? "image" : `${body.count} images`}</span>
-        {body.alts.map((alt, index) => alt && hasExcerpt(alt) ? <Fragment key={index}><br /><ExcerptText excerpt={alt} match={match} /></Fragment> : null)}
+        {body.alts.map((alt, index) => alt && hasExcerpt(alt) ? <Fragment key={index}><br /><ExcerptText excerpt={alt} /></Fragment> : null)}
       </span>;
     case "reference":
-      return <span data-resource-primary data-resource-inline-evidence={inlineEvidence || undefined} className={styles.prose}>{body.label && hasExcerpt(body.label) ? <><span className={styles.quiet}>reference · </span><ExcerptText excerpt={body.label} match={match} /></> : "embedded resource"}</span>;
-  }
-}
-
-/** One literal line for context and attached-note links. */
-export function ResourceIndexBody({ body }: { body: Body }) {
-  switch (body.kind) {
-    case "media": return <MediaTitle subject={{ kind: "Stored", summary: body.media_summary }} />;
-    case "named": return body.title || "untitled";
-    case "passage": return body.excerpt.kind === "content" ? <ExcerptText excerpt={{ text: excerptTextParts(body.excerpt.body).exact || "selected region", truncated_before: body.excerpt.selected_truncated_before, truncated_after: body.excerpt.selected_truncated_after }} /> : "table excerpt";
-    case "prose": return <span className={body.format === "code" ? styles.code : undefined} style={{ whiteSpace: "inherit" }}>
-      {hasExcerpt(body.excerpt) ? <ExcerptText excerpt={body.excerpt} /> : "empty note"}
-      {body.image_count > 0 ? <span className={styles.bodyCount}> · {body.image_count === 1 ? "image" : `${body.image_count} images`}</span> : null}
-    </span>;
-    case "images": {
-      const alt = body.alts.find(value => value !== null && hasExcerpt(value));
-      return alt ? <ExcerptText excerpt={alt} /> : body.count === 1 ? "image" : `${body.count} images`;
-    }
-    case "reference": return body.label !== null ? <ExcerptText excerpt={body.label} /> : embedDisplayLabel(body.target_ref, body.field, null);
+      return <span data-resource-primary className={styles.prose}>{body.label && hasExcerpt(body.label) ? <><span className={styles.quiet}>reference · </span><ExcerptText excerpt={body.label} /></> : "embedded resource"}</span>;
   }
 }

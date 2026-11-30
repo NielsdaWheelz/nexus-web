@@ -2,9 +2,9 @@
  * binds its canonical document; the retained cell owns placement and copy text. */
 import * as Y from "yjs";
 import {type Node as PMNode} from "prosemirror-model";
-import {Plugin, TextSelection, NodeSelection, type Transaction} from "prosemirror-state";
+import {TextSelection, NodeSelection, type Transaction} from "prosemirror-state";
 import type {EditorView, NodeView} from "prosemirror-view";
-import {bodyHasContent, bodyText, docFromBody, emptyBody, noteBodySchema, type NoteBody} from "@nexus/authored/body";
+import {bodyHasContent, bodyText, docFromBody, emptyBody, noteBodySchema, parseBody, type NoteBody} from "@nexus/authored/body";
 import {canonicalSerialization} from "@nexus/authored/canonical";
 import {readBody} from "@nexus/authored/documents";
 import {isVisible} from "@nexus/authored/merge";
@@ -27,7 +27,7 @@ import type {WorkGuard} from "@/lib/unsavedWork";
 import {OutlineBinding, type OutlineBindingField} from "./outlineBinding";
 import {canonicalBody, fieldAt, fieldById, outlineEditorSchema, outlineTransactionSource, plainTitle} from "./outlineEditorModel";
 import {OutlinePendingInput, type PendingOutlineField} from "./outlinePending";
-import {OutlineHistory, type Birth, type EditorHistory, type OccurrenceBookmark, type OutlineVisibility} from "./structure";
+import {OutlineHistory, splitDisplayed, type Birth, type EditorHistory, type OccurrenceBookmark, type OutlineVisibility} from "./structure";
 import type {LocalCommit, WritingDocument, WritingRuntime} from "./runtime";
 import {projectOutlineWindow, type OutlineWindow} from "./useOutlineWindow";
 import type {DisplayedSplit, FocusSelection, NoteEdit, OutlineCommand} from "./editorTypes";
@@ -35,7 +35,7 @@ import type {OutlinePresentationAllowance} from "./outlinePresentationAllowance"
 import {continuationLink, mergeOutlineWindows, provesEmptyOutline, OutlineViewport, type BranchPart} from "./outlineViewport";
 import type {AnchorGeometry, AnchorGeometryFrame, AnchorPosition} from "@/lib/workspace/paneReturnMemento";
 import type {ScrollMotion} from "@/lib/collections/scrollMotion";
-import {clipboardPlainText, readOutlineClipboard, writeOutlineClipboard, type ClipItem} from "./clipboard";
+import {clipboardPlainText, OUTLINE_CLIPBOARD, RESOURCE_CLIPBOARD_TYPE, plainClipboardBody, readOutlineClipboard, writeOutlineClipboard, type ClipItem} from "./clipboard";
 
 interface ChildProof {descriptor: string; store_revision: string; available: boolean | null}
 export interface OutlineRow {
@@ -97,7 +97,7 @@ export class OutlineController {
   private frame: AnchorGeometryFrame | null = null;
   private presentation = true;
   private reading: ReadingWindow & {token: object; parent: string; pending: boolean; rootVisible: boolean} | null = null;
-  private readonly anchorDemands = new Map<object, string>();
+  private readonly anchorDemands = new Set<{parent: string; path: readonly string[]}>();
   private readonly missingAnchors = new Set<string>();
   private nativeSelection: {anchor: Node; anchorOffset: number; head: Node; headOffset: number; rows: readonly string[]} | null = null;
   private readingContinuation: {request: BranchRequest; token: object; direction: "before" | "after"; edge: LinkState; lease(): boolean} | null = null;
@@ -106,7 +106,7 @@ export class OutlineController {
     layoutReady: () => true,
     read: () => this.frame,
     element: id => [...this.mounts.values()].find(mount => mount.dom.dataset.noteBlockId === id)?.dom ?? null,
-    demand: id => {const token = {}; this.anchorDemands.set(token, id); this.demandAnchors(); return () => {if (this.anchorDemands.delete(token)) this.planViewport();};},
+    demand: id => this.demand(this.pending.root_id, id.split("/")),
     refreshRange: () => {
       this.publishLayout();
       const frame = this.frame;
@@ -131,16 +131,22 @@ export class OutlineController {
   /** A drop into a parent that opened for it; it lands as the first child once that window is shown, unless the projection moved first. */
   private placing: {rows: readonly string[]; destination: Destination; epoch: number; credit: PageCredit} | null = null;
   private readonly workOwners = new Map<string, readonly string[]>();
-  private blockRange: BlockRange | null = null;
+  private rangeSelection: {range: BlockRange; members: ReadonlySet<string>} | null = null;
+  private readonly emptySelection: ReadonlySet<string> = new Set();
+  private get blockRange(): BlockRange | null {return this.rangeSelection?.range ?? null;}
+  private set blockRange(range: BlockRange | null) {
+    this.rangeSelection = range === null ? null : {range, members: new Set(range.row_ids)};
+  }
   /** The shallowest selected depth: where the selection's one wash starts. Read only on selected rows. */
   private selectionDepth = 0;
   private cutting: InputBookmark = null;
-  get selected(): ReadonlySet<string> {return new Set(this.blockRange?.row_ids ?? []);}
+  get selected(): ReadonlySet<string> {return this.rangeSelection?.members ?? this.emptySelection;}
   announcement = "";
   announcementId = 0;
   platform: PlatformKind = "other";
   private removalKey: string | null = null;
   private removalPress: string | null = null;
+  private pasteKey: "paragraphs" | "single" | null = null;
   private readonly identities: Map<string, {id: string; origin: unknown}>;
   private seedId = crypto.randomUUID();
   private seedMembership: {revision: string | null} | null = null;
@@ -238,7 +244,7 @@ export class OutlineController {
     const report = (error: unknown) => {if (live) failed(error);};
     void this.runtime.store.then(store => {
       if (!live) return;
-      const receive = (head: import("@nexus/authored/types").QueryResult) => {
+      const receive = (head: import("@nexus/authored/types").QueryResult<"outline_filter">) => {
         const incoming = BigInt(head.store_revision);
         if (latest !== null && incoming <= latest) return;
         latest = incoming;
@@ -540,7 +546,7 @@ export class OutlineController {
         view.dom.addEventListener(name, this.blockInput, true);
       for (const name of CLIPBOARD_EVENTS) window.addEventListener(name, this.blockClipboard, true);
       window.addEventListener("keydown", this.removalFence, true); window.addEventListener("beforeinput", this.removalFence, true);
-      window.addEventListener("keyup", this.releaseRemoval, true); window.addEventListener("blur", this.releaseRemoval);
+      window.addEventListener("keyup", this.releaseKeys, true); window.addEventListener("blur", this.releaseKeys);
       this.presentation = true;
       this.resize?.disconnect();
       this.resize = new ResizeObserver(() => {
@@ -566,7 +572,7 @@ export class OutlineController {
       }
       this.tryFocus();
     }
-    else {document.removeEventListener("selectionchange", this.readNativeSelection); this.nativeSelection = null; document.fonts.removeEventListener("loadingdone", this.invalidateMeasurements); this.resize?.disconnect(); this.resize = null; this.frame = null; this.releaseRemoval(); for (const name of CLIPBOARD_EVENTS) window.removeEventListener(name, this.blockClipboard, true); window.removeEventListener("keydown", this.removalFence, true); window.removeEventListener("beforeinput", this.removalFence, true); window.removeEventListener("keyup", this.releaseRemoval, true); window.removeEventListener("blur", this.releaseRemoval);}
+    else {document.removeEventListener("selectionchange", this.readNativeSelection); this.nativeSelection = null; document.fonts.removeEventListener("loadingdone", this.invalidateMeasurements); this.resize?.disconnect(); this.resize = null; this.frame = null; this.releaseKeys(); for (const name of CLIPBOARD_EVENTS) window.removeEventListener(name, this.blockClipboard, true); window.removeEventListener("keydown", this.removalFence, true); window.removeEventListener("beforeinput", this.removalFence, true); window.removeEventListener("keyup", this.releaseKeys, true); window.removeEventListener("blur", this.releaseKeys);}
   }
   readLayout(): {revision: number; height: number; geometry: AnchorGeometry} {
     return {revision: this.viewport.revision, height: this.viewport.height, geometry: this.geometry};
@@ -733,9 +739,9 @@ export class OutlineController {
       if (!request || this.branchRead(parent).error !== null || request.navigation) continue;
       const ranges: OutlineRange[] = [];
       const admitted = this.admittedRequests.get(parent) ?? request;
-      for (const anchor of this.anchorDemands.values()) {
-        let scope = this.pending.root_id;
-        for (const link of anchor.split("/")) {
+      for (const anchor of this.anchorDemands) {
+        let scope = anchor.parent;
+        for (const link of anchor.path) {
           const id = this.id(scope, link);
           if (!this.rows.has(id)) {if (scope === parent) ranges.push({start_rank: null, cursor: null, anchor_link_id: link, limit: 32}); break;}
           scope = id;
@@ -781,16 +787,21 @@ export class OutlineController {
       this.historyLeases.get(ref)?.(); this.historyLeases.delete(ref); held.release(); this.documents.delete(ref);
     }
   }
+  private demand(parent: string, path: readonly string[]): () => void {
+    const anchor = {parent, path};
+    this.anchorDemands.add(anchor); this.demandAnchors();
+    return () => {if (this.anchorDemands.delete(anchor)) this.planViewport();};
+  }
   private demandAnchors(): void {
-    for (const anchor of this.anchorDemands.values()) {
-      const path = anchor.split("/");
-      let parent = this.pending.root_id;
+    for (const anchor of this.anchorDemands) {
+      const path = anchor.path;
+      let parent = anchor.parent;
       for (let index = 0; index < path.length; index++) {
         const link = path[index]!, id = this.id(parent, link), row = this.rows.get(id), request = this.requests.get(parent);
         if (!row && request) {
           const ranges = [...(request.ranges ?? [{start_rank: null, cursor: request.cursor, anchor_link_id: request.anchor, limit: request.limit}])];
           if (!ranges.some(range => range.anchor_link_id === link)) {this.request({...request, ranges: [...ranges, {start_rank: null, cursor: null, anchor_link_id: link, limit: 32}]}); this.notify();}
-          else if (this.admittedRequests.get(parent) === request && !this.windows.get(parent)?.rows.some(item => item.link?.link_id === link)) this.missingAnchors.add(anchor);
+          else if (anchor.parent === this.pending.root_id && this.admittedRequests.get(parent) === request && !this.windows.get(parent)?.rows.some(item => item.link?.link_id === link)) this.missingAnchors.add(path.join("/"));
           break;
         }
         if (!row) break;
@@ -800,12 +811,12 @@ export class OutlineController {
       }
     }
   }
-  setFocused(value: boolean): void {this.focused = value; if (value) this.touchCommandsDismissed = false; else {this.releaseRemoval(); this.refresh();} this.notify();}
+  setFocused(value: boolean): void {this.focused = value; if (value) this.touchCommandsDismissed = false; else {this.releaseKeys(); this.refresh();} this.notify();}
   withdraw(): void {
     // the retained header settles a departure after its pointer activation.
     if (this.selectionRow === this.pending.root_id && this.rootAttachment?.ownsFocus()) return;
     this.referenceRow = null;
-    this.releaseRemoval(); this.announcement = ""; this.focused = false; this.blockRange = null; this.handle?.setInputMode("text"); this.refresh(); this.syncMetadata(); this.notify();
+    this.releaseKeys(); this.announcement = ""; this.focused = false; this.blockRange = null; this.handle?.setInputMode("text"); this.refresh(); this.syncMetadata(); this.notify();
   }
   ownsInteraction(target: EventTarget | null): boolean {return target instanceof Element && (target.closest(`[data-outline-session="${this.pending.root_id}"]`) !== null || target.closest("[data-outline-commands]") !== null || this.view !== null && ownsOverlayFocus(this.view.dom, target));}
   onSelectionChange = (row_id: string, at: {anchor: number; head: number}) => {
@@ -991,9 +1002,10 @@ export class OutlineController {
     const protectedRows = new Set([...this.pending.fields.values()].filter(row => row.pending || includePlacements && row.relocating && !this.detached(row.parent_id ?? row.row_id)).map(row => row.row_id));
     for (const id of this.reading?.rows.keys() ?? []) protectedRows.add(id);
     for (const id of this.nativeSelection?.rows ?? []) protectedRows.add(id);
-    for (const anchor of this.anchorDemands.values()) {
-      let parent = this.pending.root_id;
-      for (const link of anchor.split("/")) {
+    for (const anchor of this.anchorDemands) {
+      let parent = anchor.parent;
+      if (parent !== this.pending.root_id) protectedRows.add(parent);
+      for (const link of anchor.path) {
         const id = this.id(parent, link);
         if (!this.rows.has(id)) break;
         protectedRows.add(id); parent = id;
@@ -2438,7 +2450,8 @@ export class OutlineController {
     return !event.metaKey && !event.ctrlKey && !event.altKey || primary && !event.altKey && (event.shiftKey
       ? event.key.toLowerCase() === "s" : ["a", "b", "i", "u", "e", "c"].includes(event.key.toLowerCase()));
   }
-  private releaseRemoval = (event?: Event): void => {
+  private releaseKeys = (event?: Event): void => {
+    this.pasteKey = null;
     if (!(event instanceof KeyboardEvent) || event.key === this.removalKey || event.key === this.removalPress) {this.removalKey = null; this.removalPress = null;}
   };
   private removalFence = (event: Event): void => {
@@ -2525,12 +2538,16 @@ export class OutlineController {
     event.stopImmediatePropagation();
   };
   private blockKey = (event: KeyboardEvent): void => {
-    if (event.target instanceof Element && event.target.closest(".ProseMirror") === this.view?.dom &&
-      !event.target.closest("button, a[href], input, textarea, select, .note-object-embed") &&
-      !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && (event.key === "Delete" || event.key === "Backspace")) this.removalPress = event.key;
-    if (!this.blockRange || !(event.target instanceof Element) || event.target.closest(".ProseMirror") !== this.view?.dom || event.target.closest("button, a[href], input, textarea, select, .note-object-embed")) return;
-    const history = outlineHistoryCommand(event, this.platform), structural = outlineStructuralCommand(event, this.platform), fold = outlineFoldCommand(event, this.platform);
+    if (!(event.target instanceof Element) || event.target.closest(".ProseMirror") !== this.view?.dom || event.target.closest("button, a[href], input, textarea, select, .note-object-embed")) return;
     const key = event.key.toLowerCase(), primary = usesMeta(this.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    this.pasteKey = null;
+    if (primary && !event.altKey && key === "v" && !event.isComposing && event.keyCode !== 229) {
+      this.pasteKey = event.shiftKey ? "single" : "paragraphs";
+      return;
+    }
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && (event.key === "Delete" || event.key === "Backspace")) this.removalPress = event.key;
+    if (!this.blockRange) return;
+    const history = outlineHistoryCommand(event, this.platform), structural = outlineStructuralCommand(event, this.platform), fold = outlineFoldCommand(event, this.platform);
     if (event.metaKey || event.ctrlKey || event.altKey) {
       if (!history && !structural && !fold && (!this.inertInput(event) || key === "c")) return;
     }
@@ -2590,9 +2607,7 @@ export class OutlineController {
       return true;
     },
     nodeViews: {note_row: this.nodeView, title_row: this.nodeView, reference_row: this.nodeView},
-    plugins: [new Plugin({props: {handleDOMEvents: {
-      paste: (_view, event) => this.paste(event),
-    }}})], keys: this.keys, itemText: this.itemText, onFocus: () => {if (this.waiting?.native) this.tryFocus();},
+    paste: event => this.paste(event), keys: this.keys, itemText: this.itemText, onFocus: () => {if (this.waiting?.native) this.tryFocus();},
     onEdit: this.onEdit, onSelectionChange: this.onSelectionChange, onViewReady: view => this.setView(view),
     context: row_id => {
       const row = this.rows.get(row_id), parent = row?.branch ?? this.rootBranch;
@@ -2655,27 +2670,39 @@ export class OutlineController {
     }
     event.preventDefault(); writeOutlineClipboard(event.clipboardData, items); return items.filter(item => item.parent === null).length;
   }
-  /** With items selected the clipboard lands after the last topmost one; in text only an empty item takes it, and one
-   * foreign line stays prosemirror's paste. Own references link again; foreign lines are born. */
+  /** A keyboard paste can make siblings at the caret. Paste from a native menu stays
+   * in the field. Copied resource identities still link at an empty or selected item. */
   private paste(event: ClipboardEvent): boolean {
     const view = this.view, data = event.clipboardData, block = this.blockRange !== null;
-    // the paste rides the ⌘V keydown's native packet, so canArrange() is false here; the event itself is the gesture.
+    const key = this.pasteKey;
+    this.pasteKey = null;
     if (!view || !data || this.filter.trim()) return false;
+    let range: {from: number; to: number} | null = null;
     let at = block ? this.roots().at(-1) : undefined;
     if (!block) {
-      const selection = view.state.selection, field = selection.empty ? fieldAt(view.state.doc, selection.from) : null;
-      const row = field?.kind === "body" && field.from === field.to ? this.rows.get(field.row_id) : undefined;
-      if (row && !this.blockedRows.has(row.row_id) && this.editableReady(row) && (row.seed || this.itemText(row.row_id))) at = row;
+      const identity = data.types.includes(OUTLINE_CLIPBOARD) || data.types.includes(RESOURCE_CLIPBOARD_TYPE);
+      if (key === "single" || key !== "paragraphs" && !identity) return false;
+      const selection = view.state.selection, field = fieldAt(view.state.doc, selection.from);
+      if (field?.kind !== "body" || selection.from < field.from || selection.to > field.to || identity && field.from !== field.to) return false;
+      at = this.rows.get(field.row_id);
+      if (!at || this.blockedRows.has(at.row_id) || !this.editableReady(at) || !at.seed && !this.itemText(at.row_id)) return false;
+      range = {from: selection.from - field.from, to: selection.to - field.from};
     }
     if (!at?.parent_id) return false;
     let items: ClipItem[];
-    try {items = readOutlineClipboard(data);}
+    try {
+      if (key === "single") {
+        const text = data.getData("text/plain");
+        if (!text) return false;
+        items = [{kind: "note", ref: null, parent: null, body: plainClipboardBody(text)}];
+      } else items = readOutlineClipboard(data, block);
+    }
     catch {event.preventDefault(); this.refuse("this clipboard content cannot be inserted here"); return true;}
     const lines = items.flatMap(item => item.kind === "note" && item.ref === null ? [item] : []);
     if (!items.length || !block && items.length === 1 && lines.length === 1) return false;
     event.preventDefault();
     const before = this.capture();
-    const accepted = lines.length === items.length ? this.pasteLines(lines, at, block, before)
+    const accepted = lines.length === items.length ? this.pasteLines(lines, at, range, before)
       : items.every(item => item.ref !== null) ? this.pasteLinks(items, at, block, before) : null;
     if (accepted) void accepted.catch(error => {if (this.active) {this.error = error; this.notify();}});
     else this.refuse("this clipboard content cannot be inserted here");
@@ -2684,7 +2711,7 @@ export class OutlineController {
   private sameOccurrence(at: OutlineRow): boolean {
     const row = this.rows.get(at.row_id);
     return !!row && row.ref === at.ref && row.parent_ref === at.parent_ref && row.parent_id === at.parent_id &&
-      row.link?.link_id === at.link?.link_id && row.seed === at.seed;
+      (at.link === null || row.link?.link_id === at.link.link_id) && row.seed === at.seed;
   }
   /** Links the clipboard's roots under the destination's parent (descendants travel with their root's link) in one
    * command, after the last selected, above an empty item or at the write row's place. Pairs already here are skipped;
@@ -2725,33 +2752,46 @@ export class OutlineController {
       this.announce(`${fresh.length === 1 ? "linked" : `linked ${fresh.length} items`}${skipped ? `; ${skipped} already here` : ""}`); this.notify();
     }, () => {});
   }
-  /** Births the lines at their indented depths in one command: a committed empty item takes line 1 and the rest follow
-   * it, the write row's place takes them all, a selection puts them after its last topmost item. */
-  private async pasteLines(lines: readonly Extract<ClipItem, {kind: "note"}>[], at: OutlineRow, block: boolean, before: InputBookmark): Promise<void> {
-    const fill = !block && !at.seed ? this.writing(at.ref!)! : null;
-    if (!this.admitNew(lines.length - (fill ? 1 : 0))) return;
+  /** The current note keeps the prefix and first paragraph. The final paragraph
+   * takes the suffix, with the caret between them. All writing and links undo together. */
+  private async pasteLines(lines: readonly Extract<ClipItem, {kind: "note"}>[], at: OutlineRow, range: {from: number; to: number} | null, before: InputBookmark): Promise<void> {
+    const block = range === null, source = !block && !at.seed ? this.binding.document(at.row_id) : null;
+    const body_state = source ? this.binding.bodyState(at.row_id) : null;
+    if (!block && !at.seed && (!source || body_state === null)) {this.refuse("the outline changed; paste again"); return;}
+    if (!this.admitNew(lines.length - (source ? 1 : 0))) return;
     const lease = this.lease();
-    // line i is birth i, or i - 1 when the empty item takes line 0; a born line anchors by its birth index, the filled one by its ref.
-    const birth = (index: number) => fill ? index - 1 : index, anchor = (index: number): string | number => fill && index === 0 ? at.ref! : birth(index);
-    const rows = lines.map((_, index) => fill && index === 0 ? at.row_id : crypto.randomUUID());
+    const bodies = lines.map(line => line.body), last = bodies.length - 1;
+    const caret = docFromBody(bodies[last]!).firstChild!.content.size + 1, end = {anchor: caret, head: caret};
+    const cut = range && body_state !== null ? splitDisplayed({...range, body_state}, bodies[0]) : null;
+    const suffix = cut?.suffix.body_pm_json.content;
+    if (suffix?.length) {
+      const tail = bodies[last]!.body_pm_json;
+      bodies[last] = parseBody({...tail, content: [...(tail.content ?? []), ...suffix]});
+    }
+    // Line zero uses the original note, when present. Later anchors name a birth by index.
+    const birth = (index: number) => source ? index - 1 : index, anchor = (index: number): string | number => source && index === 0 ? at.ref! : birth(index);
+    const rows = lines.map((_, index) => source && index === 0 ? at.row_id : crypto.randomUUID());
     const previous = lines.map((line, index) => lines.findLastIndex((other, earlier) => earlier < index && other.parent === line.parent));
     const parentRow = (index: number) => {const parent = lines[index]!.parent; return parent === null ? at.parent_id! : rows[parent]!;};
-    const born = [...lines.keys()].filter(index => !fill || index > 0);
+    const born = [...lines.keys()].filter(index => !source || index > 0);
     const births: Birth[] = born.map(index => {
       const line = lines[index]!, earlier = previous[index]!;
-      return {body: line.body, parent: line.parent === null ? at.parent_ref : anchor(line.parent), after: earlier >= 0 ? anchor(earlier) : line.parent === null && block ? at.ref! : null, before: null};
+      return {body: bodies[index]!, parent: line.parent === null ? at.parent_ref : anchor(line.parent), after: earlier >= 0 ? anchor(earlier) : line.parent === null && block ? at.ref! : null, before: null};
     });
-    const admitted = await this.history.createMany({births, parents: [this.writing(at.parent_ref)], ...(fill ? {edit: {kind: "fill" as const, document: fill, body: lines[0]!.body}} : {}),
-      current: () => this.sameOccurrence(at) && (!fill || this.writing(at.ref!) === fill), refused: reason => this.refuse(reason),
-      change: {before, after: () => before, placements_after: (documents, links) => born.map(index => {
-        const ref = documents[birth(index)]!.ref, parent = lines[index]!.parent, earlier = previous[index]!;
-        return {row_id: rows[index]!, ref, link: links[birth(index)]!, placement: {row_id: rows[index]!, ref, parent_id: parentRow(index),
-          parent_ref: parent === null ? at.parent_ref : fill && parent === 0 ? at.ref! : documents[birth(parent)]!.ref,
-          after_id: earlier >= 0 ? rows[earlier]! : parent === null && block ? at.row_id : null, before_id: null}};
-      })}});
+    const admitted = await this.history.createMany({births, parents: [this.writing(at.parent_ref)],
+      edit: source && cut ? {kind: "paste", document: source, update: cut.update} : undefined,
+      current: () => this.sameOccurrence(at) &&
+        (!source || this.binding.document(at.row_id) === source && this.binding.bodyState(at.row_id) === body_state), refused: reason => this.refuse(reason),
+      change: {before, after: documents => block ? before : {kind: "text", row_id: rows[last]!, ref: documents[birth(last)]!.ref, range: end, resolve: null},
+        placements_after: (documents, links) => born.map(index => {
+          const ref = documents[birth(index)]!.ref, parent = lines[index]!.parent, earlier = previous[index]!;
+          return {row_id: rows[index]!, ref, link: links[birth(index)]!, placement: {row_id: rows[index]!, ref, parent_id: parentRow(index),
+            parent_ref: parent === null ? at.parent_ref : source && parent === 0 ? at.ref! : documents[birth(parent)]!.ref,
+            after_id: earlier >= 0 ? rows[earlier]! : parent === null && block ? at.row_id : null, before_id: null}};
+        })}});
     if (!admitted) return;
     if (at.seed) this.consumeSeed(admitted.committed);
-    if (fill) this.publishWriting([fill], admitted.committed);
+    if (source) this.publishWriting([source], admitted.committed);
     for (const index of lines.keys()) if (lines.some(line => line.parent === index)) this.opened.add(rows[index]!);
     // the occurrences paint from their windows; their rows take the ids the history group retains.
     void Promise.all(admitted.links).then(links => {
@@ -2759,7 +2799,19 @@ export class OutlineController {
       for (const index of born) this.transfer(rows[index]!, parentRow(index), links[birth(index)]!.link_id, this.history.typingOrigin());
       this.announce(births.length === 1 ? "added" : `added ${births.length} items`);
       this.changed();
-      if (!block && lease()) void this.focus(rows.at(-1)!, "end", lease);
+      if (!block && lease()) {
+        // The last paragraph, or one of its pasted parents, may lie outside the current windows.
+        const path: string[] = [];
+        let parent = at.parent_id!;
+        for (let index: number | null = last; index !== null; index = lines[index]!.parent) {
+          if (source && index === 0) {parent = at.row_id; break;}
+          path.unshift(links[birth(index)]!.link_id);
+        }
+        const release = this.demand(parent, path);
+        void this.focus(rows[last]!, end, lease).then(() => {
+          if (lease() && this.selectionRow === rows[last]) this.view?.dispatch(this.view.state.tr.scrollIntoView());
+        }).finally(release);
+      }
     }, () => {});
   }
   close(): void {

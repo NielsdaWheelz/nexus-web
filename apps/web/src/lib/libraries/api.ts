@@ -19,7 +19,6 @@ export type LibraryEntry = Schema<"LibraryMediaEntryOut">;
 export type LibraryPlacement = Schema<"LibraryPlacementOut">;
 export type LibraryDestination = Schema<"LibraryDestinationOut">;
 export type LibraryMember = Schema<"LibraryMemberOut">;
-export type LibraryInvitation = Schema<"LibraryInvitationOut">;
 export type ViewerInvitation = Schema<"ViewerInvitationOut">;
 export type LibraryRole = LibraryMember["role"];
 export interface LibraryPlacementTarget {

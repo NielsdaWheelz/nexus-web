@@ -1,12 +1,11 @@
 import type { ChangeEventHandler, ReactNode, Ref } from "react";
-import Select, { type SelectSize } from "./Select";
+import Select from "./Select";
 import styles from "./Field.module.css";
 
 /** One visibly labelled native select for forms. */
 export default function SelectField({
   label,
   id,
-  size,
   value,
   disabled,
   "aria-describedby": describedBy,
@@ -16,7 +15,6 @@ export default function SelectField({
 }: {
   readonly label: string;
   readonly id?: string;
-  readonly size?: SelectSize;
   readonly value: string;
   readonly disabled?: boolean;
   readonly "aria-describedby"?: string;
@@ -33,7 +31,6 @@ export default function SelectField({
       <Select
         ref={ref}
         id={id}
-        size={size}
         value={value}
         disabled={disabled}
         aria-describedby={describedBy}

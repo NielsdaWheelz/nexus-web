@@ -1,10 +1,10 @@
 /** Block clipboard carries references and explicit parent indices; notes and other
  * resources are both copied by reference. Plain text is indented lines for other apps.
  * No durable format or old clipboard grammar is read here. */
-import { DOMParser as PMParser, Fragment, type Node as PMNode } from "prosemirror-model";
-import { bodyText, noteBodySchema, parseBody, type NoteBody } from "@nexus/authored/body";
+import { DOMParser as PMParser, Fragment, type Mark, type Node as PMNode, type Schema } from "prosemirror-model";
+import { bodyFromNode, bodyText, noteBodySchema, parseBody, type NoteBody } from "@nexus/authored/body";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
-import { RESOURCE_CLIPBOARD_TYPE } from "@/lib/ui/copyText";
+export const RESOURCE_CLIPBOARD_TYPE = "application/x-nexus-reference+json";
 export const OUTLINE_CLIPBOARD = "application/x-nexus-authored-outline+json";
 /** A note item's `ref` is null only when it arrives from a foreign format: it is then a line to be born. */
 export type ClipItem = {kind:"note";ref:string|null;body:NoteBody;parent:number|null}|{kind:"resource";ref:string;label:string;parent:number|null};
@@ -14,6 +14,21 @@ export function clipboardPlainText(content: Fragment): string {
     : node.type.name === "image" ? node.attrs.alt ?? ""
     : node.type.name === "resource_embed" ? node.attrs.label ?? node.attrs.resource_ref : "");
 }
+
+/** A line break within a prose note is an inline node, including consecutive and trailing breaks. */
+export function plainTextFragment(schema: Schema, text: string, marks: readonly Mark[] = []): Fragment {
+  const inline: PMNode[] = [];
+  for (const [index, line] of text.split(/\r\n?|\n/u).entries()) {
+    if (index) inline.push(schema.nodes.hard_break!.create());
+    if (line) inline.push(schema.text(line, marks));
+  }
+  return Fragment.fromArray(inline);
+}
+
+export function plainClipboardBody(text: string): NoteBody {
+  return bodyFromNode(noteBodySchema.nodes.body!.create(null, plainTextFragment(noteBodySchema, text)));
+}
+
 export function writeOutlineClipboard(clipboard:DataTransfer,items:readonly ClipItem[]):void {
   clipboard.setData(OUTLINE_CLIPBOARD,JSON.stringify(items));
   const depths:number[]=[];
@@ -22,7 +37,7 @@ export function writeOutlineClipboard(clipboard:DataTransfer,items:readonly Clip
     return `${"  ".repeat(depths[index]!)}- ${item.kind==="note"?clipboardPlainText(noteBodySchema.nodeFromJSON(item.body.body_pm_json).content):item.label}`;
   }).join("\n"));
 }
-export function readOutlineClipboard(clipboard:DataTransfer):ClipItem[] {
+export function readOutlineClipboard(clipboard:DataTransfer, blockSelection: boolean):ClipItem[] {
   const own=clipboard.getData(OUTLINE_CLIPBOARD);
   if(own){
     const items:unknown=JSON.parse(own);
@@ -44,40 +59,92 @@ export function readOutlineClipboard(clipboard:DataTransfer):ClipItem[] {
     if (value.field === "annotation") return [{kind: "note", parent: null, ref: null, body: parseBody({type: "body", attrs: {presentation: "prose"}, content: [{type: "resource_embed", attrs: {resource_ref: value.ref, field: "annotation", label: null}}]})}];
     return [{kind:"resource",ref:value.ref,label:value.ref,parent:null}];
   }
-  const html=clipboard.getData("text/html");
-  if(html){
-    const body=new DOMParser().parseFromString(html,"text/html").body;
-    const roots=[...body.querySelectorAll("ul,ol")].filter(list=>!list.parentElement?.closest("ul,ol"));
-    const rest=body.cloneNode(true) as HTMLElement;
-    rest.querySelectorAll("ul,ol").forEach(list=>list.remove());
-    if(roots.length&&!rest.textContent?.trim()){
-      const items:ClipItem[]=[];
-      const visit=(list:Element,parent:number|null)=>{
-        for(const li of list.children){
-          if(li.tagName!=="LI")continue;
-          const own=li.cloneNode(true) as HTMLElement;own.querySelectorAll("ul,ol").forEach(list=>list.remove());
-          const nodes:PMNode[]=[];
-          const slice=PMParser.fromSchema(noteBodySchema).parseSlice(own);
-          slice.content.forEach(node=>{
-            if(node.isInline)nodes.push(node);
-            else {if(nodes.length)nodes.push(noteBodySchema.nodes.hard_break!.create());node.content.forEach(child=>nodes.push(child));}
-          });
-          const only=slice.content.firstChild;
-          const node=slice.content.childCount===1&&only?.type===noteBodySchema.nodes.body?only:noteBodySchema.nodes.body!.create(null,Fragment.fromArray(nodes));
-          items.push({kind:"note",parent,ref:null,body:parseBody(node.toJSON())});
-          const index=items.length-1;
-          for(const nested of li.querySelectorAll(":scope > ul,:scope > ol"))visit(nested,index);
-        }
-      };
-      roots.forEach(list=>visit(list,null));return items;
+  const text = clipboard.getData("text/plain");
+  const lines = text.split(/\r\n?|\n/u).filter(line => line.trim());
+  const html = clipboard.getData("text/html");
+  if (html) {
+    try {
+      const items = htmlClipboardItems(html, lines);
+      if (items.length) return items;
+    } catch (error) {
+      // A foreign fragment can contain an atom outside the note grammar.
+      if (!(error instanceof TypeError) || !text) throw error;
     }
   }
+  // Item selection imports an indented outline. In prose, indentation belongs
+  // to the paragraph unless the clipboard explicitly supplies list markers.
+  if (!blockSelection && !lines.every(line => /^\s*[-*+]\s+/u.test(line))) {
+    return lines.map(line => ({kind: "note", parent: null, ref: null, body: bodyText(line)}));
+  }
   const parents:{indent:number;index:number}[]=[];
-  return clipboard.getData("text/plain").split(/\r?\n/u).filter(line=>line.trim()).map((line,index)=>{
-    const [,space="",text=""]=/^(\s*)(?:[-*+]\s+)?(.*)$/u.exec(line)!;
+  return lines.map((line,index)=>{
+    const [,space="",text=""]=/^(\s*)(?:[-*+]\s+)?(.*)$/su.exec(line)!;
     const indent=space.replaceAll("\t","  ").length;
     while(parents.length&&parents.at(-1)!.indent>=indent)parents.pop();
     const parent=parents.at(-1)?.index??null;parents.push({indent,index});
     return {kind:"note",parent,ref:null,body:bodyText(text)};
   });
+}
+
+/** parseSlice admits multiple paragraphs and unwrapped inline text. Each paragraph
+ * stays a body so a soft break, link or mark keeps its place inside the bullet. */
+function htmlParagraphs(element: Element): PMNode[] {
+  const paragraphs: PMNode[] = [];
+  let inline: PMNode[] = [];
+  const flush = () => {
+    if (inline.length) paragraphs.push(noteBodySchema.nodes.body!.create(null, inline));
+    inline = [];
+  };
+  PMParser.fromSchema(noteBodySchema).parseSlice(element).content.forEach(node => {
+    if (node.isInline) inline.push(node);
+    else {flush(); paragraphs.push(node);}
+  });
+  flush();
+  return paragraphs;
+}
+
+function htmlClipboardItems(html: string, plainLines: readonly string[]): Extract<ClipItem, {kind: "note"}>[] {
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  const lists = [...body.querySelectorAll("ul, ol")];
+  const roots = lists.filter(list => !list.parentElement?.closest("ul, ol"));
+  const items: Extract<ClipItem, {kind: "note"}>[] = [];
+  let listOnly = false;
+  if (roots.length) {
+    const rest = body.cloneNode(true) as HTMLElement;
+    rest.querySelectorAll("ul, ol").forEach(list => list.remove());
+    listOnly = !rest.textContent?.trim() && !rest.querySelector("img, [data-resource-ref]");
+  }
+  if (listOnly) {
+    const visit = (list: Element, parent: number | null) => {
+      for (const li of list.children) {
+        if (li.tagName !== "LI") continue;
+        const own = li.cloneNode(true) as HTMLElement;
+        own.querySelectorAll("ul, ol").forEach(nested => nested.remove());
+        const paragraphs = htmlParagraphs(own);
+        let content = paragraphs[0]?.content ?? Fragment.empty;
+        for (const paragraph of paragraphs.slice(1))
+          content = content.append(Fragment.from(noteBodySchema.nodes.hard_break!.create())).append(paragraph.content);
+        const node = paragraphs.length === 1 ? paragraphs[0]! : noteBodySchema.nodes.body!.create(null, content);
+        const index = items.length;
+        items.push({kind: "note", parent, ref: null, body: parseBody(node.toJSON())});
+        for (const nested of li.querySelectorAll("ul, ol"))
+          if (nested.parentElement?.closest("li") === li) visit(nested, index);
+      }
+    };
+    for (const list of roots) visit(list, null);
+  } else {
+    for (const node of htmlParagraphs(body))
+      if (node.content.size) items.push({kind: "note", parent: null, ref: null, body: parseBody(node.toJSON())});
+  }
+  // Some sources supply only the first line as HTML. Keep rich paragraphs when
+  // they account for the nonblank lines. Lists may add markers to the plain text.
+  if (plainLines.length > 1) {
+    const richLines = items.flatMap(item => item.body.body_text.split("\n")).map(line => line.trim()).filter(Boolean);
+    const complete = plainLines.every((line, i) => {
+      const plain = line.trim();
+      return plain === richLines[i] || listOnly && plain.replace(/^(?:[-*+•]|\d+[.)])\s+/u, "") === richLines[i];
+    });
+    if (!complete) return [];
+  }
+  return items;
 }

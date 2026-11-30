@@ -31,6 +31,12 @@ class CodexPersonalSelection(_Frozen):
     reasoning: ReasoningKey
 
 
+class AntigravityPersonalSelection(_Frozen):
+    route: Literal["AntigravityPersonal"]
+    model: ModelKey
+    reasoning: ReasoningKey
+
+
 class ProviderApiSelection(_Frozen):
     route: Literal["ProviderApi"]
     model_ref: ModelKey
@@ -38,13 +44,14 @@ class ProviderApiSelection(_Frozen):
 
 
 GenerationSelection = Annotated[
-    CodexPersonalSelection | ProviderApiSelection, Field(discriminator="route")
+    CodexPersonalSelection | AntigravityPersonalSelection | ProviderApiSelection,
+    Field(discriminator="route"),
 ]
 
 
 class SubscriptionBilling(_Frozen):
     kind: Literal["Subscription"] = "Subscription"
-    label: Literal["Codex subscription"] = "Codex subscription"
+    label: Literal["Codex subscription", "Antigravity subscription"] = "Codex subscription"
 
 
 class MeteredApiBilling(_Frozen):
@@ -132,9 +139,18 @@ class CodexPersonalRoute(_Frozen):
     kind: Literal["CodexPersonal"] = "CodexPersonal"
 
 
+class AntigravityPersonalRoute(_Frozen):
+    kind: Literal["AntigravityPersonal"] = "AntigravityPersonal"
+
+
 class ProviderApiRoute(_Frozen):
     kind: Literal["ProviderApi"] = "ProviderApi"
     provider: GenerationApiProvider
+
+
+GenerationRoute = Annotated[
+    CodexPersonalRoute | AntigravityPersonalRoute | ProviderApiRoute, Field(discriminator="kind")
+]
 
 
 class GenerationReasoningRow(_Frozen):
@@ -192,7 +208,7 @@ class GenerationModelDefault(_Frozen):
 
 
 class GenerationCatalogRoute(_Frozen):
-    route: Annotated[CodexPersonalRoute | ProviderApiRoute, Field(discriminator="kind")]
+    route: GenerationRoute
     label: str = Field(min_length=1, max_length=128)
     readiness: Readiness
     billing: Annotated[SubscriptionBilling | MeteredApiBilling, Field(discriminator="kind")]

@@ -33,7 +33,7 @@ import { TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { catalogLine } from "@/lib/catalog/copy";
 import { useCatalogState } from "@/lib/catalog/provider";
 import { catalogMedia } from "@/lib/catalog/selectors";
-import { groupContributorCredits, selectMediaAuthors } from "@/lib/contributors/credits";
+import { creditNamesForRole, selectMediaAuthors } from "@/lib/contributors/credits";
 import { installedApp, remoteReady, remoteAdmission, subscribeAdmission } from "@/lib/native/admission";
 import { localContentAvailable } from "@/lib/offline/localContent";
 import { useOpenReadingCopy } from "@/lib/offline/useOpenReadingCopy";
@@ -49,14 +49,13 @@ import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneFreeServerValue, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import type { ApiJson } from "@/lib/api/wire";
-import { localPoint, readingPublicationIdentity } from "@/lib/documentReader/model";
+import { localRange, readingPublicationIdentity, sourceUnit } from "@/lib/documentReader/model";
 import { PositionRibbon } from "@/lib/documentReader/chrome/MapRail";
 import {
   ReaderRuling,
   useDocumentReader,
   useReaderState,
   type Decorations,
-  type Inspection,
   type Reader,
 } from "@/lib/documentReader/DocumentReader";
 import type { ReaderOptions } from "@/lib/documentReader/runtime";
@@ -76,7 +75,6 @@ import {
   usePaneIsActive,
   usePaneIsVisible,
   usePaneIsPresented,
-  usePaneParam,
   usePaneRuntime,
 } from "@/lib/panes/paneRuntime";
 import { usePlayerCommands } from "@/lib/player/playerRuntime";
@@ -95,7 +93,7 @@ import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { useReaderActivity } from "./activity";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { createMediaAnnotations } from "./annotations";
-import { locatePassage, type ReaderAnnotation } from "@/lib/documentReader/annotations";
+import { openSavedPassage, type ActiveInspection, type ReaderAnnotation } from "@/lib/documentReader/annotations";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useReaderChrome } from "./chrome";
 import HereEnds from "./HereEnds";
@@ -123,9 +121,10 @@ import { useAnnotationVerbs, type AnnotationVerbs } from "./useAnnotationVerbs";
 import styles from "./media.module.css";
 
 export default function MediaPaneBody() {
-  const id = usePaneParam("id");
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
-  if (!id) throw new Error("media route requires an id");
+  const { id } = runtime.pathParams;
+  if (!id || runtime.resourceRef === null)
+    return <Fact line={{ fact: "nexus has no view for this address." }} speak />;
   const attemptId = runtime.searchParams.get("source_attempt_id");
   const target = sourceTargetFromHref(runtime.href);
   if (attemptId !== null && target?.kind !== "invalid_destination")
@@ -280,7 +279,7 @@ function MediaRoute({ id }: { readonly id: string }) {
       {record.error !== null ? <div className={styles.state}><Failed error={record.error} noun="the updated details"
         retry={{ run: record.refetch, busy: record.refreshing }} /></div> : null}
     </div> : null}
-    <MediaPane id={id} record={record} />
+    <MediaPane record={record} />
   </div>;
   if (localContentAvailable && saved.kind === "Loading") return <Ruling />;
   if (localContentAvailable && saved.kind === "Failed") return statePage(<Fact speak={speak}
@@ -309,11 +308,10 @@ function UnavailableSavedMedia({ error }: { readonly error: { readonly code: str
 
 function SavedMedia({ summary, record }: { readonly summary: MediaSummary; readonly record: ServerValue<MediaDetail> }) {
   const speak = useActiveRegion();
-  const authors = groupContributorCredits(selectMediaAuthors(summary.contributors)).find(group => group.role === "author");
   usePaneChrome({
     displayTitle: summary.title,
     resourceRef: canonicalResourceRef({ scheme: "media", id: summary.media_id }),
-    header: { kind: "Resource", resource: { status: "Ready", creditGroups: authors ? [{ kind: "Authors", credits: authors.credits }] : [] } },
+    header: { kind: "Resource", resource: { status: "Ready", byline: { kind: "Authors", authors: creditNamesForRole(summary.contributors, "author") } } },
   });
   usePaneReturnReady(true);
   const subject = { kind: "Stored" as const, summary };
@@ -330,7 +328,7 @@ function SavedMedia({ summary, record }: { readonly summary: MediaSummary; reado
 }
 
 /** The pane over a read record: its route renders it only once the record is ready. */
-function MediaPane({ id, record }: { readonly id: string; readonly record: Extract<ServerValue<MediaDetail>, { status: "ready" }> }) {
+function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetail>, { status: "ready" }> }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
   const { requestSecondarySurface } = runtime;
   const paneActive = usePaneIsActive();
@@ -344,6 +342,8 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
   const lectern = lecternItems(useLectern());
   const { ctx, run } = useActionRuntime();
   const { openShare } = useShareController();
+  const detail = record.data;
+  const { id } = detail;
   // J4: the media's Lectern row (membership is the Lectern's) and its read state (the summary
   // owner's, which follows Consumption, so a reading auto-finish shows here at once).
   const row = lectern.find((item) => item.media_summary.media_id === id);
@@ -355,7 +355,6 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
     [],
   );
 
-  const detail = record.data;
   const observation = useMediaObservation(detail.id, presented);
   const snapshot = observation.status === "ready" ? observation.observation?.processing ?? null : null;
   const media = useMemo(() => snapshot === null ? detail : {
@@ -387,6 +386,7 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
     fork.current.retract();
     fork.current.retract = fact === null ? () => {} : fork.current.outcome.say({ fact });
   }, []);
+  const [openingActivation] = useState(() => runtime.paneEntryDelivery?.activationId);
   const savedView = useReaderVisit(readerRef);
   const entry = useMemo(() => ({ fresh: null, cold: null, view: savedView }), [savedView]);
   const chrome = useMobileChrome();
@@ -593,7 +593,7 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
   }, [id, media, playAudio, run]);
 
   // The chosen pane alone resolves, positions and paints a source arrival.
-  const [inspection, setInspection] = useState<(Inspection & { activationId: string }) | null>(null);
+  const [inspection, setInspection] = useState<ActiveInspection | null>(null);
   async function deliverEvidence(itemId: string, identity: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
     if (context.restored) return "Applied";
     latestOpenRequest.current?.onResolved(null);
@@ -676,36 +676,7 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
       if (context.signal.aborted) return "Cancelled";
       if (result.kind === "resource") return "Unavailable";
       if (result.kind === "highlight") return deliverHighlight(result.highlight_id, context);
-      if (result.kind === "passage") {
-        if (!doc) return "Unavailable";
-        let location = locatePassage(doc, id, result.passage, result.canonical_source_ref);
-        if (!location && doc.kind === "pdf" && result.passage.source_ref === `media:${id}`) {
-          const page = await reader.locatePdfPassage(result.passage, context.signal);
-          if (page !== null) location = { target: { kind: "point", point: { kind: "pdf", page, y: 0 } },
-            inspection: { identity: doc.identity, anchors: [], pages: [page], precision: "page" } };
-        }
-        if (context.signal.aborted) return "Cancelled";
-        if (!location) return "Unavailable";
-        if (!context.restored) {
-          const outcome = await reader.inspect({ target: location.target, signal: context.signal });
-          switch (outcome.kind) {
-            case "Unavailable": return "FailureHandled";
-            case "Cancelled": return "Cancelled";
-            case "Arrived":
-            case "Unchanged": break;
-            default: assertNever(outcome);
-          }
-        }
-        const current = reader.getState().document;
-        if (context.signal.aborted) return "Cancelled";
-        if (current.status !== "ready" || current.doc.identity !== doc.identity) return "Unavailable";
-        setInspection({ ...location.inspection, activationId: context.activationId });
-        context.signal.addEventListener("abort", () => {
-          setInspection(current => current?.activationId === context.activationId ? null : current);
-        }, { once: true });
-        if (context.mayFocus()) reader.focusSource();
-        return "Applied";
-      }
+      if (result.kind === "passage") return openSavedPassage(reader, doc, id, result, context, setInspection);
       const destination: ReaderDestination | null = result.kind === "reader_destination" ? result.destination : null;
       let sourcePoint: ReturnType<typeof targetOfLiveLocation> = null;
       if (result.kind === "source" && (result.source.location.kind === "point" || result.source.location.kind === "live")) {
@@ -721,7 +692,9 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
         const target = sourcePoint ?? (destination !== null ? destinationTarget(destination, reader) : null);
         if (!target) return "Unavailable";
         if (!context.restored) {
-          const outcome = await reader.inspect({ target, signal: context.signal });
+          const outcome = await reader.inspect({ target, signal: context.signal,
+            opening: destination !== null && context.purpose === "Open" && context.activationId === openingActivation,
+          });
           switch (outcome.kind) {
             case "Unavailable": {
               if (target.kind !== "pdf_find") return "FailureHandled";
@@ -788,16 +761,14 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
         return deliverEvidence(`reader_apparatus_item:${apparatus_reference_id}`, doc.identity, context);
       }
       if ((locator.type === "web_text_offsets" || locator.type === "epub_fragment_offsets") && doc.kind === "text") {
-        const unit = doc.units.find((unit) => unit.id === locator.fragment_id || unit.xPost?.owner?.fragment_id === locator.fragment_id);
-        if (!unit) return "Unavailable";
-        const start = localPoint(doc, { unit: unit.id, offset: locator.start_offset });
-        const end = localPoint(doc, { unit: unit.id, offset: locator.end_offset });
-        if (start === null || end === null || start.unit !== end.unit) return "Unavailable";
+        const unit = sourceUnit(doc, locator.fragment_id);
+        const range = localRange(unit, locator.start_offset, locator.end_offset);
+        if (!unit || !range) return "Unavailable";
         if (locator.text_quote_selector) {
           // Same quote identity as text_quote.py; a relocation retains its original words.
           const normalized = (value: string) => value.normalize("NFC")
             .replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ").replace(/^ | $/g, "");
-          const selected = Array.from(unit.text).slice(start.offset, end.offset).join("");
+          const selected = Array.from(unit.text).slice(range.start, range.end).join("");
           if (normalized(selected) !== normalized(locator.text_quote_selector.exact)) return "Unavailable";
         }
       }

@@ -3,6 +3,9 @@
 // Reader marks retain the captured quotation; the highlight's one optional body
 // is edited through its permanent local writing document. Placement never changes
 // writing: unresolved captures remain beside their literal quotation.
+import type { Dispatch, SetStateAction } from "react";
+import { assertNever } from "@/lib/assertNever";
+import type { SourceArrivalApplyTarget, SourceArrivalContext, SourceArrivalOutcome } from "@/lib/reader/sourceArrival";
 import { createHighlightIntent, type Intent } from "@nexus/authored/commands";
 import { emptyBody, type NoteBody, type BodyJson } from "@nexus/authored/body";
 import { captureExcerpt, createPlainExcerpt, excerptCanonicalProof, excerptClipped, type ExcerptBody, type ExcerptView } from "@nexus/authored/excerpt";
@@ -10,8 +13,8 @@ import { normalizeQuote, passageId, passageKey } from "@nexus/authored/identity"
 import type { AuthoredStore, HighlightColor, Locator, PassageState, QueryResult, SelectionCapture, SelectionLocation, ResourceProjection } from "@nexus/authored/types";
 import type { PreparedResource, PreparedResources } from "@/lib/resources/preparedResources";
 import type { LocalCommit, WritingRuntime } from "@/lib/notes/runtime";
-import { ScopeQuoteScanner, normalizeScopeText } from "@nexus/authored/scope";
-import type { DraftAnchor, Inspection, Mark, MarkAnchor } from "./DocumentReader";
+import { ScopeQuoteScanner, normalizeScopeText, sourcePassageRange } from "@nexus/authored/scope";
+import type { DraftAnchor, Inspection, Mark, MarkAnchor, Reader } from "./DocumentReader";
 import { readingPublicationIdentity, type ReaderDocument, type ReaderTarget, type TextDocument, type TextUnit } from "./model";
 
 const CONTEXT = 64;
@@ -217,7 +220,7 @@ export function placeSelection(doc: ReaderDocument, mediaId: string, selection: 
 
 /** A saved passage uses only this mounted source. Capture hints stay immutable;
  * missing or changed provenance needs one normalized quote in its owned units. */
-export function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageState, canonicalSourceRef: string | null): {
+function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageState, canonicalSourceRef: string | null): {
   target: ReaderTarget; inspection: Inspection;
 } | null {
   const ownReading = passage.source_ref === mediaRef(mediaId);
@@ -259,10 +262,54 @@ export function locatePassage(doc: ReaderDocument, mediaId: string, passage: Pas
   const match = scanner.result;
   if (!match) return null;
   const unit = units.find(unit => unit.id === match.fragment_id)!;
-  if (normalizeQuote(chars(unit.text).slice(match.start_offset, match.end_offset).join("")) !== passage.normalized_exact) return null;
-  const anchor = { kind: "text" as const, unit: unit.id, start: match.start_offset, end: match.end_offset };
+  const range = sourcePassageRange(unit.text, match.start_offset, match.end_offset, passage.normalized_exact);
+  if (!range) return null;
+  const anchor = { kind: "text" as const, unit: unit.id, start: range.startOffset, end: range.endOffset };
   return { target: { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end },
     inspection: { identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" } };
+}
+
+export type ActiveInspection = Inspection & { readonly activationId: string };
+
+/** Move and show one saved passage under the same source activation. */
+export async function openSavedPassage(
+  reader: Reader, doc: ReaderDocument | null, readingId: string,
+  target: Extract<SourceArrivalApplyTarget, { kind: "passage" }>, context: SourceArrivalContext,
+  setInspection: Dispatch<SetStateAction<ActiveInspection | null>>,
+): Promise<SourceArrivalOutcome> {
+  if (context.signal.aborted) return "Cancelled";
+  if (!doc) return "Unavailable";
+  const isCurrent = () => {
+    const current = reader.getState().document;
+    return current.status === "ready" && current.doc.identity === doc.identity;
+  };
+  if (!isCurrent()) return "Unavailable";
+  let location = locatePassage(doc, readingId, target.passage, target.canonical_source_ref);
+  if (!location && doc.kind === "pdf" && target.passage.source_ref === mediaRef(readingId)) {
+    const page = await reader.locatePdfPassage(target.passage, context.signal);
+    if (context.signal.aborted) return "Cancelled";
+    if (!isCurrent()) return "Unavailable";
+    if (page !== null) location = { target: { kind: "point", point: { kind: "pdf", page, y: 0 } },
+      inspection: { identity: doc.identity, anchors: [], pages: [page], precision: "page" } };
+  }
+  if (!location) return "Unavailable";
+  if (!context.restored) {
+    const outcome = await reader.inspect({ target: location.target, signal: context.signal });
+    switch (outcome.kind) {
+      case "Unavailable": return "FailureHandled";
+      case "Cancelled": return "Cancelled";
+      case "Arrived": case "Unchanged": break;
+      default: assertNever(outcome);
+    }
+  }
+  if (context.signal.aborted) return "Cancelled";
+  if (!isCurrent()) return "Unavailable";
+  setInspection({ ...location.inspection, activationId: context.activationId });
+  context.signal.addEventListener("abort", () => {
+    setInspection(mark => mark?.activationId === context.activationId ? null : mark);
+  }, { once: true });
+  if (context.mayFocus()) reader.focusSource();
+  return "Applied";
 }
 
 type Loaded = Omit<ReaderAnnotation, "id" | "placement">;
@@ -321,7 +368,7 @@ export function createReaderAnnotations(store: AuthoredStore, mediaId: string) {
   async function read(current: number) {
     const next: Loaded[] = [];
     let revision: string | null = null;
-    const accept = (result: QueryResult) => {
+    const accept = (result: Pick<QueryResult, "store_revision">) => {
       revision ??= result.store_revision;
       if (result.store_revision === revision) return true;
       again = true;
@@ -330,7 +377,7 @@ export function createReaderAnnotations(store: AuthoredStore, mediaId: string) {
     for (const source of sources) {
       const highlights: QueryResult["rows"] = [];
       for (let cursor: string | null = null; ;) {
-        const page = await store.query({ kind: "annotations", source_ref: source, cursor, limit: PAGE });
+        const page: QueryResult = await store.query({ kind: "annotations", source_ref: source, cursor, limit: PAGE });
         if (!accept(page)) return;
         highlights.push(...page.rows);
         if (page.next_cursor === null) break;
@@ -470,7 +517,6 @@ export function createReaderAnnotations(store: AuthoredStore, mediaId: string) {
     annotation: (id: string) => state.annotations.find(annotation => annotation.id === id) ?? null,
   };
 }
-export type ReaderAnnotations = ReturnType<typeof createReaderAnnotations>;
 
 /** The selection bound to its passage: a known semantic binding wins; an unseen key mints its one id. */
 async function boundCapture(store: AuthoredStore, accountId: string, capture: Capture): Promise<{ selection: SelectionCapture; intents: Intent[] }> {

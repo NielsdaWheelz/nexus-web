@@ -44,7 +44,7 @@ from nexus.schemas.x_source import (
 )
 from nexus.services import source_types as st
 from nexus.services.resource_graph.refs import resource_ref_id_sql
-from nexus.services.x_identity import native_x_article_id, x_article_provider_id
+from nexus.services.x_identity import native_x_article_id, x_article_provider_id, x_revision_order
 
 
 @dataclass(frozen=True, slots=True)
@@ -507,7 +507,7 @@ def load_prior_x_source(
                 post_id=identity,
                 capture_id=row.id,
                 post=posts[row.id],
-                revision_ids=tuple(sorted(aliases[identity], key=int)),
+                revision_ids=tuple(sorted(aliases[identity], key=x_revision_order)),
             )
             for identity, row in sorted(selected.items())
         ),

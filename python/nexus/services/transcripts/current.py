@@ -25,7 +25,7 @@ from nexus.services.content_indexing import (
 from nexus.services.media_processing_state import mark_ready_for_reading_by_id
 from nexus.services.search import projection
 from nexus.services.transcript_segments import TranscriptSegmentInput, insert_transcript_fragments
-from nexus.services.transcripts.request_reason import TranscriptRequestReason
+from nexus.services.transcripts.request_reason import RecordedTranscriptReason
 from nexus.services.transcripts.state import (
     TranscriptOrigin,
     advance_transcript_content_revision,
@@ -37,7 +37,7 @@ def write_current_transcript(
     db: Session,
     *,
     media_id: UUID,
-    request_reason: TranscriptRequestReason,
+    request_reason: RecordedTranscriptReason,
     transcript_coverage: Literal["partial", "full"],
     transcript_segments: Sequence[TranscriptSegmentInput],
     transcript_origin: TranscriptOrigin,
@@ -61,7 +61,7 @@ def publish_source_transcript(
     db: Session,
     *,
     media_id: UUID,
-    request_reason: TranscriptRequestReason,
+    request_reason: RecordedTranscriptReason,
     transcript_coverage: Literal["partial", "full"],
     transcript_segments: Sequence[TranscriptSegmentInput],
     transcript_origin: TranscriptOrigin,

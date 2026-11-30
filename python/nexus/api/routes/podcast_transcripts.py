@@ -3,17 +3,15 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Response
+from fastapi import APIRouter, Body, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession
 from nexus.responses import Data
 from nexus.schemas import podcast as wire
-from nexus.schemas.podcast import TranscriptRequestOut, TranscriptRequestRequest
 from nexus.services.podcasts import transcription
 
 router = APIRouter(tags=["media"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/media/transcript/forecasts")
@@ -30,16 +28,19 @@ def request_podcast_transcript_batch(
     return Data(data=transcription.request_batch(db, viewer.user_id, body))
 
 
-@router.post("/media/{media_id}/transcript/request")
+@router.post(
+    "/media/{media_id}/transcript/request",
+    responses={202: {"model": Data[wire.TranscriptRequestOut]}},
+)
 def request_media_transcript(
     media_id: UUID,
     response: Response,
     viewer: ViewerDep,
     db: DbSession,
-    body: Annotated[TranscriptRequestRequest | None, Body()] = None,
-) -> Data[TranscriptRequestOut]:
+    body: Annotated[wire.TranscriptRequestRequest | None, Body()] = None,
+) -> Data[wire.TranscriptRequestOut]:
     """202 when it enqueued work, else 200."""
-    reason = (body or TranscriptRequestRequest()).reason
+    reason = (body or wire.TranscriptRequestRequest()).reason
     result = transcription.request_transcript(db, viewer.user_id, media_id, reason=reason)
     response.status_code = 202 if result.request_enqueued else 200
     return Data(data=result)

@@ -92,6 +92,7 @@ export type TextDocument = {
   readonly transcriptCoverage: "full" | "partial" | null;
   readonly units: readonly TextUnit[];
   readonly ranges: readonly SourceRange[];
+  positionOf(point: TextPoint): number;
   readonly xCapture: Schema<"ReaderXCaptureOut"> | null;
   readonly xArticleContent: Schema<"XArticleContent"> | null;
   readonly length: number;
@@ -166,13 +167,33 @@ export interface Structure {
   /** Codepoints, or pages for a pdf. */
   readonly length: number;
   fraction(point: ReaderPoint): number;
-  sectionAt(point: ReaderPoint): Section | null;
+  sectionAt(point: ReaderPoint): LocatedSection<Section | TranscriptChapter> | null;
   unit(id: string): TextUnit | undefined;
 }
 
 export const PDF_ZOOM = { min: 0.5, max: 2, step: 0.25 } as const;
 export const clampZoom = (zoom: number) =>
   Math.min(PDF_ZOOM.max, Math.max(PDF_ZOOM.min, zoom));
+
+/** Published and projected units retain wire order within each parent and embed. */
+export function groupUnits(units: readonly TextUnit[]): {
+  readonly childrenOf: (parent: string | null) => readonly TextUnit[];
+  readonly byEmbed: ReadonlyMap<string, readonly TextUnit[]>;
+} {
+  const byParent = new Map<string | null, TextUnit[]>();
+  const byEmbed = new Map<string, TextUnit[]>();
+  function include<K>(groups: Map<K, TextUnit[]>, key: K, unit: TextUnit) {
+    const group = groups.get(key);
+    if (group) group.push(unit);
+    else groups.set(key, [unit]);
+  }
+  for (const unit of units) {
+    include(byParent, unit.xPost?.parent_unit_id ?? null, unit);
+    const key = unit.xPost?.embed_occurrence_key;
+    if (key != null) include(byEmbed, key, unit);
+  }
+  return { childrenOf: parent => byParent.get(parent) ?? [], byEmbed };
+}
 
 /** The one wire→model mapping, shared by the hosted, shelf and public sources. */
 export function readerDocument(out: ReaderDocumentOut, navigationKey: string | null = null): ReaderDocument {
@@ -213,17 +234,16 @@ export function readerDocument(out: ReaderDocumentOut, navigationKey: string | n
   const units = out.kind === "text_part"
     ? out.units.map((unit) => mapUnit(unit, unit.source_start_offset))
     : out.units.map((unit) => mapUnit(unit, 0));
-  // The wire contains only roots and their direct X context, in stable slot order.
+  const { childrenOf } = groupUnits(units);
   const ranges: SourceRange[] = [];
   let length = 0;
   const append = (unit: TextUnit, start: number, end: number) => {
     if (end > start || unit.length === 0) ranges.push({ unit: unit.id, start, end, position: length });
     length += end - start;
   };
-  const roots = units.filter((unit) => unit.xPost?.parent_unit_id == null);
   const appendUnit = (root: TextUnit) => {
     let offset = 0;
-    for (const child of units.filter((unit) => unit.xPost?.parent_unit_id === root.id)) {
+    for (const child of childrenOf(root.id)) {
       const slot = child.xPost!.insertion_offset ?? root.length;
       if (slot < offset || slot > root.length) throw new Error("source insertion is outside its ordered parent");
       append(root, offset, slot);
@@ -232,7 +252,7 @@ export function readerDocument(out: ReaderDocumentOut, navigationKey: string | n
     }
     append(root, offset, root.length);
   };
-  for (const root of roots) appendUnit(root);
+  for (const root of childrenOf(null)) appendUnit(root);
   type PointOut = Schema<"ReaderPointOut">;
   type TocOut = Schema<"ReaderTocNodeOut">;
   const point = (at: PointOut): TextPoint => ({
@@ -267,6 +287,7 @@ export function readerDocument(out: ReaderDocumentOut, navigationKey: string | n
     title: out.title,
     units,
     ranges,
+    positionOf: readingPositions(ranges),
     transcriptNavigation,
     transcriptCoverage: out.kind === "transcript" ? out.transcript_coverage : null,
     xCapture: out.x_capture,
@@ -288,6 +309,22 @@ export function readerDocument(out: ReaderDocumentOut, navigationKey: string | n
   };
 }
 
+/** A unit can resume after an embedded child. Address its latest eligible interval. */
+function readingPositions(ranges: readonly SourceRange[]): (point: TextPoint) => number {
+  const last = new Map<string, SourceRange>();
+  const previous = new Map<SourceRange, SourceRange>();
+  for (const range of ranges) {
+    const prior = last.get(range.unit);
+    if (prior) previous.set(range, prior);
+    last.set(range.unit, range);
+  }
+  return point => {
+    let range = last.get(point.unit);
+    while (range && range.start > point.offset) range = previous.get(range);
+    return range ? range.position + Math.min(point.offset, range.end) - range.start : 0;
+  };
+}
+
 /** Half-open source coverage; publication order breaks overlaps. */
 export function transcriptUnitAtTime(units: readonly TextUnit[], ms: number): TextUnit | null {
   return units.findLast((unit) => unit.time !== null && unit.time.startMs <= ms && ms < unit.time.endMs) ?? null;
@@ -303,13 +340,29 @@ export function transcriptChapterAtPoint(doc: TextDocument, point: TextPoint): T
   return chapters.length === 1 ? chapters[0] : null;
 }
 
-/** Prepare ordinary text's last-start index once; equal starts retain source order. */
+interface LocatedSection<T> {
+  readonly section: T;
+  readonly extent: readonly [number, number] | null;
+}
+
+/** The last start at or before the point and the first strictly later boundary. */
 export function textSectionLookup<T extends { readonly at: TextPoint | null }>(
-  sections: readonly T[], offset: (point: TextPoint) => number,
-): (point: TextPoint) => T | null {
+  sections: readonly T[], offset: (point: TextPoint) => number, length: number,
+): (point: TextPoint) => LocatedSection<T> | null {
   const ordered = sections.flatMap(section => section.at === null ? [] : [{ section, at: offset(section.at) }])
     .sort((a, b) => a.at - b.at);
-  return point => ordered.findLast(entry => entry.at <= offset(point))?.section ?? null;
+  if (ordered.length === 0) return () => null;
+  return point => {
+    const at = offset(point);
+    let low = 0, high = ordered.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (ordered[mid]!.at <= at) low = mid + 1;
+      else high = mid;
+    }
+    const current = ordered[low - 1];
+    return current ? { section: current.section, extent: [current.at, ordered[low]?.at ?? length] } : null;
+  };
 }
 
 export function structureOf(
@@ -327,21 +380,19 @@ export function structureOf(
     };
   }
   const units = new Map(doc.units.map((unit) => [unit.id, unit]));
-  const offset = (p: TextPoint) => {
-    const range = doc.ranges.findLast((range) => range.unit === p.unit && range.start <= p.offset);
-    return range ? range.position + Math.min(p.offset, range.end) - range.start : 0;
-  };
-  const sectionAt = textSectionLookup(doc.sections, offset);
+  const sectionAt = doc.transcriptNavigation === null
+    ? textSectionLookup(doc.sections, doc.positionOf, doc.length)
+    : (point: TextPoint): LocatedSection<TranscriptChapter> | null => {
+        const section = transcriptChapterAtPoint(doc, point);
+        if (!section) return null;
+        const exact = section.searchExtent;
+        return { section, extent: exact ? [doc.positionOf(exact.start), doc.positionOf(exact.end)] : null };
+      };
   return {
     length: doc.length,
     fraction: (p) =>
-      p.kind === "text" && doc.length > 0 ? offset(p) / doc.length : 0,
-    sectionAt: (p) =>
-      p.kind === "text"
-        ? doc.transcriptNavigation !== null
-          ? transcriptChapterAtPoint(doc, p)
-          : sectionAt(p)
-        : null,
+      p.kind === "text" && doc.length > 0 ? doc.positionOf(p) / doc.length : 0,
+    sectionAt: (p) => p.kind === "text" ? sectionAt(p) : null,
     unit: (id) => units.get(id),
   };
 }
@@ -435,17 +486,30 @@ export function targetOfLocator(
       id: locator.target.anchor_id,
     };
   }
-  const point = localPoint(doc, { unit: unit.id, offset: offset ?? unit.sourceStartOffset });
-  return point ? { kind: "point", point: { kind: "text", ...point } } : null;
+  return localPoint(unit, offset ?? unit.sourceStartOffset);
 }
 
-/** Durable source offsets enter the mounted slice only through this mapping. */
-export function localPoint(doc: ReaderDocument, point: TextPoint): TextPoint | null {
-  if (doc.kind !== "text") return null;
-  const unit = doc.units.find((unit) => unit.id === point.unit || unit.xPost?.owner?.fragment_id === point.unit);
+/** A source fragment may be mounted under an X occurrence id. Document order decides its first occurrence. */
+export function sourceUnit(doc: ReaderDocument, id: string) {
+  return doc.kind === "text" ? doc.units.find(unit => unit.id === id || unit.xPost?.owner?.fragment_id === id) : undefined;
+}
+
+function localOffset(unit: TextUnit, sourceOffset: number): number | null {
+  const offset = sourceOffset - unit.sourceStartOffset;
+  return offset >= 0 && offset <= unit.length ? offset : null;
+}
+
+/** Only the caller's admitted unit determines the coordinate origin. */
+export function localPoint(unit: TextUnit | undefined, sourceOffset: number) {
   if (!unit) return null;
-  const offset = point.offset - unit.sourceStartOffset;
-  return offset >= 0 && offset <= unit.length ? { unit: unit.id, offset } : null;
+  const offset = localOffset(unit, sourceOffset);
+  return offset === null ? null : { kind: "point", point: { kind: "text", unit: unit.id, offset } } as const;
+}
+
+export function localRange(unit: TextUnit | undefined, sourceStart: number, sourceEnd: number) {
+  if (!unit) return null;
+  const start = localOffset(unit, sourceStart), end = localOffset(unit, sourceEnd);
+  return start === null || end === null ? null : { kind: "range", unit: unit.id, start, end } as const;
 }
 
 /** Mounted points leave the reader in canonical source coordinates. */
@@ -473,14 +537,7 @@ export function sourceTarget(doc: ReaderDocument, target: ReaderDestination["tar
 }
 
 export function localTarget(doc: ReaderDocument, target: ReaderDestination["target"]): ReaderDestination["target"] | null {
-  if (target.kind === "point") {
-    const point=localPoint(doc,target.point);
-    return point ? {kind:"point",point:{kind:"text",...point}} : null;
-  }
-  if (target.kind === "range") {
-    const start=localPoint(doc,{unit:target.unit,offset:target.start});
-    const end=localPoint(doc,{unit:target.unit,offset:target.end});
-    return start && end ? {kind:"range",unit:start.unit,start:start.offset,end:end.offset} : null;
-  }
+  if (target.kind === "point") return localPoint(sourceUnit(doc, target.point.unit), target.point.offset);
+  if (target.kind === "range") return localRange(sourceUnit(doc, target.unit), target.start, target.end);
   return target;
 }

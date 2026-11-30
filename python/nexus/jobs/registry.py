@@ -35,8 +35,6 @@ class JobDefinition:
     # Terminal rows the hourly prune keeps.
     keep_succeeded: bool = False
     keep_dead: bool = False
-    # Payload key naming the parser-temp root removed after each child.
-    parser_temp_key: str | None = None
     # fn(db, job) -> Mapping | None, under the claim before a failed attempt settles:
     # a result says the owner's work already finished, and the job completes with it.
     on_failure: str | None = None
@@ -94,7 +92,6 @@ def registry() -> dict[str, JobDefinition]:
             lock_owner="nexus.jobs.dead_letters:lock_owner",
             heavy=True,
             keep_dead=True,
-            parser_temp_key="attempt_id",
             on_failure="nexus.services.source_publication:on_failure",
             on_dead="nexus.services.source_publication:on_dead_letter",
             on_history="nexus.services.import_history:on_source_job_outcome",
@@ -136,7 +133,6 @@ def registry() -> dict[str, JobDefinition]:
         "authored_text_reindex_job": JobDefinition(
             "background",
             "nexus.services.authored_text_indexing:run_authored_text_reindex_job",
-            lock_owner="nexus.jobs.dead_letters:lock_owner",
             on_dead="nexus.jobs.dead_letters:authored_text_index",
         ),
         "media_unit_build": JobDefinition(

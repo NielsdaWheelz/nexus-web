@@ -14,4 +14,4 @@ not qualify them. the startup cutover's physical acceptance belongs to
 opening](offline-pdf-reader-open-failure.md) remains a separate defect.
 
 resolve after these journeys pass or receive an explicit owner disposition.
-record proof in the release pr; [offline](../modules/offline.md) owns the contracts.
+record proof in the release pr; offline owns the contracts.

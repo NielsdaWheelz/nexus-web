@@ -1,7 +1,8 @@
+import { CreditLabel } from "@/components/contributors/ContributorCredits";
 import * as Icon from "@/lib/ui/icons";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type {
-  PaneHeaderCreditGroup,
+  PaneHeaderByline,
   PaneHeaderModel,
 } from "@/lib/panes/paneHeaderModel";
 import styles from "./PaneHeaderIdentity.module.css";
@@ -60,13 +61,8 @@ export default function PaneHeaderIdentity({
   } else {
     const { resource } = model;
     pending = resource.status === "Pending";
-    if (resource.status === "Ready" && resource.creditGroups.length > 0) {
-      support = (
-        <Credits
-          groups={resource.creditGroups}
-          max={projection === "Desktop" ? 2 : 1}
-        />
-      );
+    if (resource.status === "Ready" && resource.byline) {
+      support = renderByline(resource.byline, projection === "Desktop" ? 2 : 1);
     }
   }
   return (
@@ -92,64 +88,23 @@ export default function PaneHeaderIdentity({
   );
 }
 
-/** Credits fill the line from the front up to `max`; the rest are counted, never listed. */
-function Credits({
-  groups,
-  max,
-}: {
-  groups: readonly PaneHeaderCreditGroup[];
-  max: number;
-}) {
-  let room = max;
-  const shown = groups.flatMap((group) => {
-    if (room === 0) return [];
-    const credits = group.credits.slice(0, room);
-    room -= credits.length;
-    return [{ group, credits }];
-  });
-  const hidden =
-    groups.reduce((count, group) => count + group.credits.length, 0) -
-    (max - room);
+function renderByline(byline: PaneHeaderByline, max: number): ReactNode {
+  const names = byline.kind === "Authors" ? byline.authors : [byline];
+  if (names.length === 0) return null;
+  const hidden = names.length - max;
   return (
     <>
-      {shown.map(({ group, credits }, index) => (
-        <span
-          key={group.kind === "Authors" ? "Authors" : `${group.label}-${index}`}
-          className={styles.group}
-        >
-          {index > 0 ? <span className={styles.fixed}> · </span> : null}
-          {group.kind === "Authors" ? (
-            <span className="sr-only">Authors: </span>
-          ) : (
-            <span className={styles.fixed}>{group.label}: </span>
-          )}
-          {credits.map((credit, creditIndex) => (
-            <span
-              key={`${credit.label}-${creditIndex}`}
-              className={styles.group}
-            >
-              {creditIndex > 0 ? (
-                <span className={styles.fixed}>, </span>
-              ) : null}
-              {credit.href ? (
-                <a
-                  className={styles.creditLink}
-                  href={credit.href}
-                  title={credit.label}
-                  dir="auto"
-                  data-pane-label-hint={credit.label}
-                >
-                  {credit.label}
-                </a>
-              ) : (
-                <span className={styles.credit} title={credit.label} dir="auto">
-                  {credit.label}
-                </span>
-              )}
-            </span>
-          ))}
-        </span>
-      ))}
+      <span key={byline.kind} className={styles.group}>
+        {byline.kind === "Authors"
+          ? <span className="sr-only">Authors: </span>
+          : <span className={styles.fixed}>Source: </span>}
+        {names.slice(0, max).map((name, index) => (
+          <span key={name.href ?? index} className={styles.group}>
+            {index > 0 ? <span className={styles.fixed}>, </span> : null}
+            <CreditLabel name={name} className={name.href ? styles.creditLink : styles.credit} />
+          </span>
+        ))}
+      </span>
       {hidden > 0 ? (
         <span className={`${styles.fixed} ${styles.moreCredits}`}>
           <span aria-hidden="true">+{hidden}</span>

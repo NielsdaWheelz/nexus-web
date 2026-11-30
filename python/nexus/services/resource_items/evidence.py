@@ -9,9 +9,9 @@ land now is ``locations``'s proof.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Mapping, MutableMapping, Sequence
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from nexus.auth.permissions import can_read_media
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas.authored import SelectionCapture
+from nexus.schemas.reader_excerpts import FrozenExcerpt
 from nexus.schemas.resource_evidence import (
     CapturedEvidence,
     CapturedPassageTarget,
@@ -77,10 +78,13 @@ from nexus.services.resource_items.items import (
     passage_label,
     ref_visible,
     resource_item_out,
+    resource_items_out,
     source_attributions,
 )
 from nexus.services.resource_items.locations import (
+    CHUNK_PRIMARY_SPAN_SQL,
     TIMED_KINDS,
+    ScopedMediaPassage,
     canonical_source_quote,
     captured_quote,
     current_locator,
@@ -90,7 +94,11 @@ from nexus.services.resource_items.locations import (
     resolve_quote,
     source_identities,
 )
+from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
 from nexus.services.x_source import x_primary_post_captures_sql
+
+if TYPE_CHECKING:
+    from nexus.services.reader_document import AdmittedReading
 
 _LOCATOR = TypeAdapter(RetrievalLocator)
 # Schemes a source-target key opens whole: they have no extent inside a source.
@@ -604,18 +612,21 @@ def capture_prompt_evidence(
                     reading = captured_reading.id
         return capture_evidence(db, viewer_id=viewer_id, ref=ref, reading_media_id=reading)
     queries = {
-        "content_chunk": "SELECT c.owner_kind,c.owner_id,c.chunk_text AS body,c.summary_locator AS locator,NULL::text AS resolver_kind,NULL::jsonb AS selector,NULL::text AS label FROM content_chunks c WHERE c.id=:id",
-        "evidence_span": "SELECT owner_kind,owner_id,span_text AS body,NULL::jsonb AS locator,resolver_kind,selector,citation_label AS label FROM evidence_spans WHERE id=:id",
-        "fragment": "SELECT CASE WHEN x_post_capture_id IS NULL THEN 'media' ELSE 'fragment' END AS owner_kind,COALESCE(media_id,id) AS owner_id,canonical_text AS body, jsonb_build_object('fragment_id',id,'capture_id',x_post_capture_id) AS locator,NULL::text AS resolver_kind,NULL::jsonb AS selector,NULL::text AS label FROM fragments WHERE id=:id",
-        "reader_apparatus_item": "SELECT 'media' AS owner_kind,item.media_id AS owner_id,COALESCE(item.body_text,item.label,'') AS body,item.locator,NULL::text AS resolver_kind,NULL::jsonb AS selector,item.label FROM reader_apparatus_items item JOIN reader_apparatus_states s ON s.id=item.state_id WHERE item.id=:id AND s.status IN ('ready','partial')",
-        "oracle_passage_anchor": "SELECT 'media' AS owner_kind,s.media_id AS owner_id,COALESCE(es.span_text,cc.chunk_text,a.quote) AS body,NULL::jsonb AS locator,NULL::text AS resolver_kind,NULL::jsonb AS selector,a.display_label AS label FROM oracle_passage_anchors a JOIN oracle_corpus_sources s ON s.id=a.corpus_source_id LEFT JOIN evidence_spans es ON es.id=a.current_evidence_span_id AND a.resolution_status='resolved' AND es.owner_id=s.media_id LEFT JOIN content_chunks cc ON cc.id=a.current_content_chunk_id AND a.resolution_status='resolved' AND cc.owner_id=s.media_id WHERE a.id=:id",
+        "content_chunk": f"""SELECT c.owner_kind,c.owner_id,c.chunk_text AS body,
+            s.id AS span_id,s.resolver_kind,s.selector AS locator,NULL::text AS label
+            FROM content_chunks c LEFT JOIN evidence_spans s ON {CHUNK_PRIMARY_SPAN_SQL}
+            WHERE c.id=:id""",
+        "evidence_span": "SELECT owner_kind,owner_id,span_text AS body,id AS span_id,resolver_kind,selector AS locator,citation_label AS label FROM evidence_spans WHERE id=:id",
+        "fragment": "SELECT CASE WHEN x_post_capture_id IS NULL THEN 'media' ELSE 'fragment' END AS owner_kind,COALESCE(media_id,id) AS owner_id,canonical_text AS body, jsonb_build_object('fragment_id',id,'capture_id',x_post_capture_id) AS locator,NULL::text AS label FROM fragments WHERE id=:id",
+        "reader_apparatus_item": "SELECT 'media' AS owner_kind,item.media_id AS owner_id,COALESCE(item.body_text,item.label,'') AS body,item.locator,item.label FROM reader_apparatus_items item JOIN reader_apparatus_states s ON s.id=item.state_id WHERE item.id=:id AND s.status IN ('ready','partial')",
+        "oracle_passage_anchor": "SELECT 'media' AS owner_kind,s.media_id AS owner_id,COALESCE(es.span_text,cc.chunk_text,a.quote) AS body,NULL::jsonb AS locator,a.display_label AS label FROM oracle_passage_anchors a JOIN oracle_corpus_sources s ON s.id=a.corpus_source_id LEFT JOIN evidence_spans es ON es.id=a.current_evidence_span_id AND a.resolution_status='resolved' AND es.owner_id=s.media_id LEFT JOIN content_chunks cc ON cc.id=a.current_content_chunk_id AND a.resolution_status='resolved' AND cc.owner_id=s.media_id WHERE a.id=:id",
     }
     sql = queries.get(ref.scheme)
     if sql is None:
         return capture_evidence(db, viewer_id=viewer_id, ref=ref)
     size = db.scalar(
         text(
-            f"SELECT octet_length(body)+COALESCE(octet_length(locator::text),0)+COALESCE(octet_length(selector::text),0) FROM ({sql}) candidate"
+            f"SELECT octet_length(body)+COALESCE(octet_length(locator::text),0) FROM ({sql}) candidate"
         ),
         {"id": ref.id},
     )
@@ -632,20 +643,19 @@ def capture_prompt_evidence(
         if owner.scheme == "media"
         else None
     )
-    if ref.scheme == "evidence_span":
-        if owner.scheme == "fragment" and row.selector.get("type") == "x_capture_offsets":
+    if ref.scheme in ("content_chunk", "evidence_span") and locator is not None:
+        if owner.scheme == "fragment" and locator.get("type") == "x_capture_offsets":
             locator = {
-                **row.selector,
-                "text_quote_selector": row.selector.get("text_quote") or {"exact": words},
+                key: locator[key]
+                for key in ("type", "capture_id", "fragment_id", "start_offset", "end_offset")
             }
-            locator.pop("text_quote", None)
         else:
             locator = locator_resolver.locator_from_resolution(
                 locator_resolver.evidence_resolution(
-                    evidence_span_id=ref.id,
-                    owner_id=owner.id,
+                    evidence_span_id=row.span_id,
+                    owner=owner,
                     span_text=words,
-                    selector=row.selector,
+                    selector=locator,
                     resolver_kind=row.resolver_kind,
                 ),
                 media_id=owner.id,
@@ -899,9 +909,22 @@ def read_evidence(
                 db, viewer_id=viewer_id, ref=ref, stored=stored, reading_media_id=reading_media_id
             )
     item = resource_item_out(db, viewer_id=viewer_id, ref=ref, reading_media_id=reading_media_id)
+    return _item_evidence(db, viewer_id, item, reading_media_id)
+
+
+def _item_evidence(
+    db: Session,
+    viewer_id: UUID,
+    item: ResourceItemOut,
+    reading_media_id: UUID | None,
+    passages: Mapping[str, ScopedMediaPassage] | None = None,
+) -> CapturedEvidence:
     if item.missing:
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Resource not found")
-    evidence = _capture(db, viewer_id, ref, item, reading_media_id=reading_media_id)
+    ref = assert_resource_ref(item.ref)
+    evidence = _capture(
+        db, viewer_id, ref, item, reading_media_id=reading_media_id, passages=passages
+    )
     if (
         ref.scheme not in ("highlight", "passage_anchor")
         and evidence.quote is not None
@@ -924,6 +947,30 @@ def read_evidence(
     return evidence
 
 
+def _native_source_request(item: CapturedEvidence) -> SourceExcerptRequest | None:
+    target = item.target
+    if (
+        item.quote is None
+        or not isinstance(target, CapturedPassageTarget)
+        or not isinstance(
+            target.locator,
+            (WebTextOffsetsLocator, EpubFragmentOffsetsLocator, XCaptureOffsetsLocator),
+        )
+    ):
+        return None
+    return SourceExcerptRequest(
+        reading_id=require_ref(target.owner_ref).id,
+        fragment_id=UUID(str(target.locator.fragment_id)),
+        start=target.locator.start_offset,
+        end=target.locator.end_offset,
+    )
+
+
+def _with_excerpt(item: CapturedEvidence, excerpt: FrozenExcerpt) -> CapturedEvidence:
+    assert item.quote is not None
+    return item.model_copy(update={"quote": item.quote.model_copy(update={"excerpt": excerpt})})
+
+
 def capture_source_excerpts(
     db: Session,
     evidence: Sequence[CapturedEvidence],
@@ -931,41 +978,35 @@ def capture_source_excerpts(
     retained: Sequence[bool],
 ) -> list[CapturedEvidence]:
     """Materialize only native captures; authored snapshots already own their markup."""
-    from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
-
-    requests = []
-    indices = []
+    requests = {}
     for index, (item, saved) in enumerate(zip(evidence, retained, strict=True)):
-        target = item.target
-        if (
-            saved
-            or item.quote is None
-            or not isinstance(target, CapturedPassageTarget)
-            or not isinstance(
-                target.locator,
-                (WebTextOffsetsLocator, EpubFragmentOffsetsLocator, XCaptureOffsetsLocator),
-            )
-        ):
-            continue
-        owner = require_ref(target.owner_ref)
-        locator = target.locator
-        requests.append(
-            SourceExcerptRequest(
-                reading_id=owner.id,
-                fragment_id=UUID(str(locator.fragment_id)),
-                start=locator.start_offset,
-                end=locator.end_offset,
-            )
-        )
-        indices.append(index)
+        if not saved and (request := _native_source_request(item)) is not None:
+            requests[index] = request
     result = list(evidence)
-    for index, excerpt in zip(indices, source_excerpts(db, requests), strict=True):
-        item = result[index]
-        assert item.quote is not None
-        result[index] = item.model_copy(
-            update={"quote": item.quote.model_copy(update={"excerpt": excerpt})}
-        )
+    for index, excerpt in zip(requests, source_excerpts(db, list(requests.values())), strict=True):
+        result[index] = _with_excerpt(evidence[index], excerpt)
     return result
+
+
+def capture_materializable_item(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    item: ResourceItemOut,
+    reading_media_id: UUID | None,
+    passages: Mapping[str, ScopedMediaPassage],
+    excerpts: MutableMapping[SourceExcerptRequest, FrozenExcerpt],
+) -> CapturedEvidence:
+    """Freeze this viewer's current evidence, reusing only an identical snapshot request."""
+    evidence = _item_evidence(db, viewer_id, item, reading_media_id, passages)
+    request = _native_source_request(evidence)
+    if request is None:
+        return evidence
+    excerpt = excerpts.get(request)
+    if excerpt is None:
+        [excerpt] = source_excerpts(db, [request])
+        excerpts[request] = excerpt
+    return _with_excerpt(evidence, excerpt)
 
 
 def capture_evidence(
@@ -1108,6 +1149,7 @@ def _capture(
     item: ResourceItemOut,
     *,
     reading_media_id: UUID | None = None,
+    passages: Mapping[str, ScopedMediaPassage] | None = None,
 ) -> CapturedEvidence:
     if ref.scheme == "fragment":
         capture_id = db.scalar(
@@ -1129,12 +1171,14 @@ def _capture(
     quote: CapturedQuote | None = None
     locator: dict[str, Any] | None = None
     owner = ref
-    scoped = media_passages(
-        db,
-        viewer_id=viewer_id,
-        refs=[ref],
-        reading_media_ids={ref.uri: reading_media_id} if reading_media_id is not None else None,
-    ).get(ref.uri)
+    if passages is None:
+        passages = media_passages(
+            db,
+            viewer_id=viewer_id,
+            refs=[ref],
+            reading_media_ids={ref.uri: reading_media_id} if reading_media_id is not None else None,
+        )
+    scoped = passages.get(ref.uri)
     if scoped is not None:
         owner, locator = scoped.owner, scoped.locator
         quote = (
@@ -1285,13 +1329,21 @@ def _precision(locator: dict[str, Any]) -> LocationPrecision:
     return "approximate" if locator.get("projection") == "proportional_text_offsets" else "exact"
 
 
+@dataclass(frozen=True, slots=True)
+class _AdmittedEvidence:
+    evidence: CapturedEvidence
+    scope: dict[str, Any]
+    incomplete_tables: tuple[tuple[int, int], ...] = ()
+
+
 def _admitted_body(
     db: Session,
     *,
     viewer_id: UUID,
     evidence: CapturedEvidence,
     reading_media_id: UUID | None = None,
-) -> tuple[CapturedEvidence, dict[str, Any], tuple[tuple[int, int], ...]] | None:
+    whole_article: AdmittedReading | None = None,
+) -> _AdmittedEvidence | None:
     """Historical words remain frozen, but current scope governs their disclosure."""
     target = evidence.target
     if target.field == "annotation":
@@ -1302,7 +1354,7 @@ def _admitted_body(
             ),
             {"id": owner.id, "viewer": viewer_id},
         )
-        return (evidence, {"kind": "capture"}, ()) if allowed else None
+        return _AdmittedEvidence(evidence, {"kind": "capture"}) if allowed else None
     owner_ref = target.owner_ref or evidence.source.ref
     if not isinstance(target, CapturedPassageTarget):
         if owner_ref and owner_ref.startswith("fragment:"):
@@ -1328,7 +1380,7 @@ def _admitted_body(
                 or not can_read_media(db, viewer_id, owner_id)
             ):
                 return None
-        return evidence, {"kind": "capture"}, ()
+        return _AdmittedEvidence(evidence, {"kind": "capture"})
     if target.locator.type == "x_capture_offsets":
         from nexus.services.media_text_scope import x_capture_scope_rows_sql
         from nexus.services.x_source import readable_x_capture_ids_sql
@@ -1367,23 +1419,27 @@ def _admitted_body(
             )
         ):
             return None
-        return evidence, {"kind": "capture"}, ()
+        return _AdmittedEvidence(evidence, {"kind": "capture"})
     if not target.owner_ref.startswith("media:"):
-        return evidence, {"kind": "capture"}, ()
+        return _AdmittedEvidence(evidence, {"kind": "capture"})
     owner = assert_resource_ref(target.owner_ref)
     quote = evidence.quote
     if quote is None:
         return None
-    owner_kind = db.scalar(text("SELECT kind FROM media WHERE id=:id"), {"id": owner.id})
+    if whole_article is not None:
+        assert owner.id == whole_article.media_id and viewer_id == whole_article.viewer_id
+        owner_kind = whole_article.kind
+    else:
+        owner_kind = db.scalar(text("SELECT kind FROM media WHERE id=:id"), {"id": owner.id})
     if (
         owner_kind is not None
         and owner_kind != "text_part"
         and reading_media_id in (None, owner.id)
-        and can_read_media(db, viewer_id, owner.id)
+        and (whole_article is not None or can_read_media(db, viewer_id, owner.id))
     ):
         # Whole-source authority admits the saved evidence independently of
         # current fragments. Placement is resolved separately for activation.
-        return evidence, {"kind": "capture"}, ()
+        return _AdmittedEvidence(evidence, {"kind": "capture"})
     from nexus.services.media_text_scope import passage_scope_rows_sql
 
     reading = reading_media_id or owner.id
@@ -1426,7 +1482,7 @@ def _admitted_body(
             "suffix": quote.suffix[:suffix_limit] if quote.suffix and suffix_limit else None,
         }
     )
-    return (
+    return _AdmittedEvidence(
         evidence.model_copy(
             update={
                 "quote": quote,
@@ -1438,14 +1494,6 @@ def _admitted_body(
         if contains_table(quote.excerpt)
         else (),
     )
-
-
-@dataclass(frozen=True, slots=True)
-class _AdmittedEvidence:
-    original: CapturedEvidence
-    projected: CapturedEvidence
-    scope: dict[str, Any]
-    incomplete_tables: tuple[tuple[int, int], ...]
 
 
 def _admitted_evidence(
@@ -1468,102 +1516,91 @@ def _admitted_evidence(
         evidence=evidence.model_copy(update={"completion_ref": None}),
         reading_media_id=reading_media_id,
     )
-    if body is None:
-        return None
-    original, scope, incomplete = body
-    projected = original
-    if evidence.completion_ref is not None:
-        capture_id = db.scalar(
-            text("""
-            SELECT capture.id FROM fragments f
-            JOIN x_post_captures capture ON capture.id=f.x_post_capture_id
-            JOIN x_post_capture_admissions admission ON admission.capture_id=capture.id
-            WHERE f.id=:fragment_id AND admission.user_id=:viewer_id
-              AND capture.payload->>'kind'='complete_post'
+    if body is None or evidence.completion_ref is None:
+        return body
+    completion = assert_resource_ref(evidence.completion_ref)
+    capture_id = db.scalar(
+        text("""
+        SELECT capture.id FROM fragments f
+        JOIN x_post_captures capture ON capture.id=f.x_post_capture_id
+        JOIN x_post_capture_admissions admission ON admission.capture_id=capture.id
+        WHERE f.id=:fragment_id AND admission.user_id=:viewer_id
+          AND capture.payload->>'kind'='complete_post'
         """),
-            {
-                "fragment_id": assert_resource_ref(evidence.completion_ref).id,
-                "viewer_id": viewer_id,
-            },
+        {"fragment_id": completion.id, "viewer_id": viewer_id},
+    )
+    if capture_id is None:
+        return body
+    original = body.evidence
+    external = (original.target.owner_ref or "").startswith("external_snapshot:")
+    if external:
+        from nexus.services.x_source import readable_x_capture_ids_sql
+
+        if not db.scalar(
+            text(f"SELECT :capture IN ({readable_x_capture_ids_sql()})"),
+            {"capture": capture_id, "viewer_id": viewer_id},
+        ):
+            return body
+    original = original.model_copy(update={"completion_ref": evidence.completion_ref})
+    if not project_completion:
+        return replace(body, evidence=original)
+    chosen = body
+    if external:
+        from nexus.services.source_citations import x_capture_evidence
+
+        observation = _admitted_body(
+            db,
+            viewer_id=viewer_id,
+            evidence=x_capture_evidence(db, capture_id=capture_id),
+            reading_media_id=reading_media_id,
         )
-        if capture_id is not None:
-            external = (original.target.owner_ref or "").startswith("external_snapshot:")
-            if external:
-                from nexus.services.x_source import readable_x_capture_ids_sql
-
-                if not db.scalar(
-                    text(f"SELECT :capture IN ({readable_x_capture_ids_sql()})"),
-                    {"capture": capture_id, "viewer_id": viewer_id},
-                ):
-                    return _AdmittedEvidence(original, projected, scope, incomplete)
-            original = original.model_copy(update={"completion_ref": evidence.completion_ref})
-            if not project_completion:
-                return _AdmittedEvidence(original, original, scope, incomplete)
-            target, quote = original.target, original.quote
-            if external:
-                from nexus.services.source_citations import x_capture_evidence
-
-                observation = x_capture_evidence(db, capture_id=capture_id)
-                admitted_observation = _admitted_body(
-                    db,
-                    viewer_id=viewer_id,
-                    evidence=observation,
-                    reading_media_id=reading_media_id,
-                )
-                if admitted_observation is None:
-                    return _AdmittedEvidence(original, projected, scope, incomplete)
-                observation, scope, incomplete = admitted_observation
-                target, quote = observation.target, observation.quote
-                attribution = observation.source
-            else:
-                attribution = reader_source(
-                    db, viewer_id, assert_resource_ref(evidence.completion_ref)
-                )
-            source = original.source.model_dump()
-            for field, value in attribution.model_dump().items():
-                if field != "ref" and source[field] is None:
-                    source[field] = value
-            projected = original.model_copy(
-                update={
-                    "source": CapturedSource.model_validate(source),
-                    "target": target,
-                    "quote": quote,
-                }
-            )
-    return _AdmittedEvidence(original, projected, scope, incomplete)
+        if observation is None:
+            return body
+        chosen = observation
+        attribution = observation.evidence.source
+    else:
+        attribution = reader_source(db, viewer_id, completion)
+    source = original.source.model_dump()
+    for field, value in attribution.model_dump().items():
+        if field != "ref" and source[field] is None:
+            source[field] = value
+    return replace(
+        chosen,
+        evidence=original.model_copy(
+            update={
+                "source": CapturedSource.model_validate(source),
+                "target": chosen.evidence.target,
+                "quote": chosen.evidence.quote,
+            }
+        ),
+    )
 
 
 def _scope_admissions(
-    admissions: Sequence[
-        tuple[CapturedEvidence, dict[str, Any], tuple[tuple[int, int], ...]] | None
-    ],
+    admissions: Sequence[_AdmittedEvidence | None],
 ) -> list[CapturedEvidence | None]:
-    quoted = [value for value in admissions if value is not None and value[0].quote is not None]
+    quoted = [
+        value for value in admissions if value is not None and value.evidence.quote is not None
+    ]
     frozen = iter(
         scope_excerpts(
             [
-                {"excerpt": quote.excerpt.model_dump(mode="json"), "scope": value[1]}
+                {"excerpt": quote.excerpt.model_dump(mode="json"), "scope": value.scope}
                 for value in quoted
-                if (quote := value[0].quote) is not None
+                if (quote := value.evidence.quote) is not None
             ],
-            incomplete_tables=[value[2] for value in quoted],
+            incomplete_tables=[value.incomplete_tables for value in quoted],
         )
     )
-    output: list[CapturedEvidence | None] = []
+    output = []
     for value in admissions:
         if value is None:
             output.append(None)
-        elif value[0].quote is None:
-            output.append(value[0])
+        elif value.evidence.quote is None:
+            output.append(value.evidence)
         else:
             excerpt = next(frozen)
-            output.append(
-                None
-                if excerpt is None
-                else value[0].model_copy(
-                    update={"quote": value[0].quote.model_copy(update={"excerpt": excerpt})}
-                )
-            )
+            output.append(_with_excerpt(value.evidence, excerpt) if excerpt is not None else None)
     return output
 
 
@@ -1584,18 +1621,7 @@ def admit_evidence(
     )
     if admitted is None:
         return None
-    return _scope_admissions([(admitted.original, admitted.scope, admitted.incomplete_tables)])[0]
-
-
-def admit_citation_snapshot(
-    db: Session, *, viewer_id: UUID, snapshot: CitationSnapshot
-) -> CitationSnapshot:
-    """A connection's raw snapshot obeys the same evidence disclosure as its item."""
-    if snapshot.evidence is None:
-        return snapshot
-    return snapshot.model_copy(
-        update={"evidence": admit_evidence(db, viewer_id=viewer_id, evidence=snapshot.evidence)}
-    )
+    return _scope_admissions([admitted])[0]
 
 
 def publisher_prompt_evidence(
@@ -1607,8 +1633,8 @@ def publisher_prompt_evidence(
         admission = _admitted_evidence(
             db, viewer_id=viewer_id, evidence=evidence, project_completion=True
         )
-        if admission is not None and admission.projected.quote is not None:
-            quote = admission.projected.quote
+        if admission is not None and admission.evidence.quote is not None:
+            quote = admission.evidence.quote
             if quote.exact:
                 return (
                     ("[…] " if quote.excerpt.truncated_before else "")
@@ -1637,12 +1663,11 @@ def _citation_reference(db: Session, *, edge_id: UUID) -> tuple[str, str | None]
     return canonical_x_post_url(row.revision), row.title
 
 
-def evidence_items(
+def captured_citation_items(
     db: Session,
     *,
     viewer_id: UUID,
-    occurrences: Sequence[tuple[ResourceRef, CapturedEvidence, SourceTargetKey]],
-    reading_media_ids: Mapping[str, UUID] | None = None,
+    occurrences: Sequence[tuple[ResourceRef, CapturedEvidence, UUID]],
 ) -> list[ResourceItemOut]:
     """Each occurrence as an item of its frozen words and attribution; the current state
     of the cited ref's owner decides only whether the location still opens (I6)."""
@@ -1652,16 +1677,10 @@ def evidence_items(
             viewer_id=viewer_id,
             evidence=evidence,
             project_completion=True,
-            reading_media_id=reading_media_ids.get(ref.uri) if reading_media_ids else None,
         )
-        for ref, evidence, _ in occurrences
+        for _, evidence, _ in occurrences
     ]
-    admitted = _scope_admissions(
-        [
-            (value.projected, value.scope, value.incomplete_tables) if value is not None else None
-            for value in admissions
-        ]
-    )
+    admitted = _scope_admissions(admissions)
     targets = [
         _source_target_from_admitted(db, viewer_id=viewer_id, evidence=value)
         if value is not None
@@ -1675,7 +1694,7 @@ def evidence_items(
                     "source_ref": original.source.ref,
                     "capture": {
                         "kind": "evidence",
-                        "value": admission.projected.model_dump(mode="json"),
+                        "value": admission.evidence.model_dump(mode="json"),
                     },
                     "mode": "full",
                     "scope": admission.scope,
@@ -1688,52 +1707,24 @@ def evidence_items(
         )
     )
     out = []
-    for (ref, evidence, key), value, resolved in zip(occurrences, admitted, targets, strict=True):
+    for (ref, _, edge_id), value, resolved in zip(occurrences, admitted, targets, strict=True):
         if value is None or resolved.source_activation is None:
             if value is not None and value.quote is not None:
                 next(projected)
-            reference = (
-                _citation_reference(db, edge_id=key.edge_id)
-                if isinstance(key, CitationSourceTargetKey)
-                else None
+            reference = _citation_reference(db, edge_id=edge_id)
+            title = (
+                (reference[1] or reference[0]) if reference is not None else "source unavailable"
             )
-            if reference is not None:
-                url, title = reference
-                out.append(
-                    ResourceItemOut(
-                        authored_by_viewer=False,
-                        ref=ref.uri,
-                        action_ref=ref.uri,
-                        label=title or url,
-                        missing=False,
-                        preview=ResourcePreviewOut(
-                            body=NamedResourceBodyOut(
-                                title=title or url,
-                                image_url=None,
-                                media_kind=None,
-                                contributors=None,
-                            ),
-                            source=None,
-                        ),
-                        activation=ResourceActivationOut(
-                            field=None,
-                            resource_ref=ref.uri,
-                            kind="external",
-                            href=url,
-                        ),
-                    )
-                )
-                continue
             out.append(
                 ResourceItemOut(
                     authored_by_viewer=False,
                     ref=ref.uri,
                     action_ref=ref.uri,
-                    label="source unavailable",
-                    missing=True,
+                    label=title,
+                    missing=reference is None,
                     preview=ResourcePreviewOut(
                         body=NamedResourceBodyOut(
-                            title="source unavailable",
+                            title=title,
                             image_url=None,
                             media_kind=None,
                             contributors=None,
@@ -1743,9 +1734,9 @@ def evidence_items(
                     activation=ResourceActivationOut(
                         field=None,
                         resource_ref=ref.uri,
-                        kind="none",
-                        href=None,
-                        unavailable_reason="source_unavailable",
+                        kind="external" if reference is not None else "none",
+                        href=reference[0] if reference is not None else None,
+                        unavailable_reason="source_unavailable" if reference is None else None,
                     ),
                 )
             )
@@ -1755,7 +1746,7 @@ def evidence_items(
         attribution = SourceAttributionOut(
             **frozen.model_dump(), activation=resolved.source_activation
         )
-        activation = _occurrence_activation(ref.uri, key, evidence, resolved.source_activation)
+        source = resolved.source_activation
         if isinstance(resolved.location, UnavailableSourceLocationOut):
             activation = ResourceActivationOut(
                 field=None,
@@ -1764,12 +1755,26 @@ def evidence_items(
                 href=None,
                 unavailable_reason="location_unavailable",
             )
+        elif evidence.target.field == "annotation":
+            owner = require_ref(evidence.target.owner_ref or "")
+            activation = ResourceActivationOut(
+                field="annotation",
+                resource_ref=owner.uri,
+                kind="route",
+                href=f"/highlights/{owner.id}#annotation",
+            )
+        elif source.kind == "external":
+            activation = source.model_copy(update={"resource_ref": ref.uri})
+        else:
+            href = source.href.split("#", 1)[0] + f"#citation-{edge_id}" if source.href else None
+            activation = ResourceActivationOut(
+                field=None,
+                resource_ref=ref.uri,
+                kind=source.kind,
+                href=href,
+            )
         quote = evidence.quote
-        reference = (
-            _citation_reference(db, edge_id=key.edge_id)
-            if isinstance(key, CitationSourceTargetKey)
-            else None
-        )
+        reference = _citation_reference(db, edge_id=edge_id)
         display_title = frozen.title or (reference[0] if reference is not None else "Source")
         projection = next(projected) if quote else None
         body = (
@@ -1798,49 +1803,6 @@ def evidence_items(
             )
         )
     return out
-
-
-def _occurrence_activation(
-    ref: str,
-    key: SourceTargetKey,
-    evidence: CapturedEvidence,
-    source: ResourceActivationOut | None,
-) -> ResourceActivationOut:
-    """The owner's route with the occurrence as its fragment (I5): ``#citation-``; an
-    outside source opens as itself."""
-    if evidence.target.field == "annotation":
-        owner = require_ref(evidence.target.owner_ref or "")
-        return ResourceActivationOut(
-            field="annotation",
-            resource_ref=owner.uri,
-            kind="route",
-            href=f"/highlights/{owner.id}#annotation",
-        )
-    if source is None or source.kind == "none":
-        return ResourceActivationOut(
-            field=None,
-            resource_ref=ref,
-            kind="none",
-            href=None,
-            unavailable_reason="source_unavailable",
-        )
-    if evidence.target.kind == "unavailable":
-        return ResourceActivationOut(
-            field=None,
-            resource_ref=ref,
-            kind="none",
-            href=None,
-            unavailable_reason="location_unavailable",
-        )
-    if source.kind == "external" or isinstance(key, ResourceSourceTargetKey):
-        return source.model_copy(update={"resource_ref": ref})
-    match key:
-        case CitationSourceTargetKey():
-            fragment = f"citation-{'source-' if key.side == 'source' else ''}{key.edge_id}"
-        case XPostSourceTargetKey() | LiveReferenceSourceTargetKey():
-            raise ValueError("a logical post or live reference cannot name captured evidence")
-    href = source.href.split("#", 1)[0] + "#" + fragment if source.href else None
-    return ResourceActivationOut(field=None, resource_ref=ref, kind=source.kind, href=href)
 
 
 def _capture_destination(
@@ -2017,29 +1979,15 @@ def resolve_source_target(
                         apparatus_reference_id=None,
                     ),
                 )
-            if (
-                reading_media_id is not None
-                and ref.scheme == "media"
-                and ref.id != reading_media_id
-            ):
-                return _UNAVAILABLE_SOURCE
-            item = resource_item_out(
-                db, viewer_id=viewer_id, ref=ref, reading_media_id=reading_media_id
+            return _resource_source_target(
+                db,
+                viewer_id=viewer_id,
+                ref=ref,
+                item=_resource_source_items(
+                    db, viewer_id=viewer_id, refs=[ref], reading_media_id=reading_media_id
+                ).get(ref.uri),
+                reading_media_id=reading_media_id,
             )
-            if item.missing:
-                return _UNAVAILABLE_SOURCE
-            if ref.scheme in _WHOLE:
-                return SourceTargetOut(
-                    source_activation=item.activation, location=WholeSourceLocationOut()
-                )
-            try:
-                evidence = _capture(db, viewer_id, ref, item, reading_media_id=reading_media_id)
-            except ConflictError:
-                source = item.preview.source
-                return SourceTargetOut(
-                    source_activation=source.activation if source else None,
-                    location=UnavailableSourceLocationOut(reason="location_unavailable"),
-                )
         case LiveReferenceSourceTargetKey():
             from nexus.services.live_references import field_visible, resolve_location
 
@@ -2156,77 +2104,256 @@ def resolve_source_target(
                 ),
             )
         case CitationSourceTargetKey():
-            from nexus.services.resource_graph.citations import citation_source_visible_sql
+            (result,) = _citation_targets(
+                db, viewer_id=viewer_id, targets=[target], reading_media_id=reading_media_id
+            )
+            if isinstance(result, NotFoundError):
+                raise result
+            return result
 
-            row = db.execute(
-                text(
-                    "SELECT snapshot, source_scheme || ':' || source_id AS source,"
-                    " target_scheme || ':' || target_id AS target"
-                    " FROM resource_edges"
-                    " WHERE id = :id AND origin = 'citation' AND ordinal IS NOT NULL"
-                    f" AND {edge_live_sql('resource_edges')}"
-                    f" AND {citation_source_visible_sql('resource_edges')}"
-                ),
-                {"id": target.edge_id, "viewer_id": viewer_id},
-            ).first()
-            if row is None:
-                raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Citation not found")
+
+def _citation_targets(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    targets: Sequence[CitationSourceTargetKey],
+    reading_media_id: UUID | None,
+    whole_article: AdmittedReading | None = None,
+) -> list[SourceTargetOut | NotFoundError]:
+    from nexus.services.resource_graph.citations import citation_source_visible_sql
+
+    if not targets:
+        return []
+    edges = {
+        row.id: row
+        for row in db.execute(
+            text(
+                "SELECT id, snapshot, source_scheme || ':' || source_id AS source,"
+                " target_scheme || ':' || target_id AS target"
+                " FROM resource_edges"
+                " WHERE id = ANY(:ids) AND origin = 'citation' AND ordinal IS NOT NULL"
+                f" AND {edge_live_sql('resource_edges')}"
+                f" AND {citation_source_visible_sql('resource_edges')}"
+            ),
+            {"ids": [target.edge_id for target in targets], "viewer_id": viewer_id},
+        )
+    }
+    results: list[SourceTargetOut | NotFoundError] = []
+    pending: list[tuple[CapturedEvidence, UUID | None]] = []
+
+    def place_pending() -> None:
+        if pending:
+            results.extend(
+                _captured_source_targets(
+                    db,
+                    viewer_id=viewer_id,
+                    evidence=pending,
+                    reading_media_id=reading_media_id,
+                    whole_article=whole_article,
+                )
+            )
+            pending.clear()
+
+    for target in targets:
+        edge = edges.get(target.edge_id)
+        if edge is None:
+            place_pending()
+            results.append(NotFoundError(ApiErrorCode.E_NOT_FOUND, "Citation not found"))
+            continue
+        frozen = None
+        if target.side == "target" and edge.snapshot is not None:
+            frozen = CitationSnapshot.model_validate(edge.snapshot).evidence
+            assert frozen is not None
+            if (
+                whole_article is not None
+                and isinstance(frozen.target, CapturedPassageTarget)
+                and frozen.target.owner_ref == f"media:{whole_article.media_id}"
+                and frozen.target.field is None
+                and frozen.completion_ref is None
+                and isinstance(frozen.target.locator, WebTextOffsetsLocator)
+            ):
+                pending.append((frozen, edge.id))
+                continue
+        # Other occurrences can raise placement refusals particular to their
+        # source kind. Finish the preceding article run before resolving them.
+        place_pending()
+        try:
             if target.side == "source":
-                return _citation_source_target(
+                result = _citation_source_target(
                     db,
                     viewer_id=viewer_id,
-                    edge_id=target.edge_id,
-                    source_ref=assert_resource_ref(row.source),
+                    edge_id=edge.id,
+                    source_ref=assert_resource_ref(edge.source),
                     reading_media_id=reading_media_id,
                 )
-            if row.snapshot is None:
-                # A message citation froze nothing: its target opens as it is now.
-                return resolve_source_target(
+            elif frozen is None:
+                # A message citation froze nothing.
+                result = resolve_source_target(
                     db,
                     viewer_id=viewer_id,
-                    target=ResourceSourceTargetKey(resource_ref=row.target, field=None),
+                    target=ResourceSourceTargetKey(resource_ref=edge.target, field=None),
                     reading_media_id=reading_media_id,
                 )
-            snapshot = CitationSnapshot.model_validate(row.snapshot)
-            assert snapshot.evidence is not None
-            evidence = snapshot.evidence
-    admitted = _admitted_evidence(
+            else:
+                result = _captured_source_targets(
+                    db,
+                    viewer_id=viewer_id,
+                    evidence=[(frozen, edge.id)],
+                    reading_media_id=reading_media_id,
+                )[0]
+        except NotFoundError as error:
+            result = error
+        results.append(result)
+    place_pending()
+    return results
+
+
+def resolve_reader_citation_targets(
+    db: Session,
+    *,
+    reading: AdmittedReading,
+    targets: Sequence[CitationSourceTargetKey],
+) -> dict[UUID, SourceTargetOut]:
+    """Resolve ordered map occurrences inside its one read-only snapshot."""
+    results = _citation_targets(
         db,
-        viewer_id=viewer_id,
-        evidence=evidence,
-        project_completion=True,
-        reading_media_id=None if isinstance(target, CitationSourceTargetKey) else reading_media_id,
+        viewer_id=reading.viewer_id,
+        targets=targets,
+        reading_media_id=reading.media_id,
+        whole_article=reading
+        if reading.kind == "web_article" and reading.scope is None and not reading.is_x_thread
+        else None,
     )
-    if admitted is None:
+    return {
+        target.edge_id: result
+        for target, result in zip(targets, results, strict=True)
+        if not isinstance(result, NotFoundError)
+    }
+
+
+def _resource_source_items(
+    db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef], reading_media_id: UUID | None
+) -> dict[str, ResourceItemOut]:
+    eligible = [
+        ref
+        for ref in refs
+        if reading_media_id is None or ref.scheme != "media" or ref.id == reading_media_id
+    ]
+    return {
+        item.ref: item
+        for item in resource_items_out(
+            db,
+            viewer_id=viewer_id,
+            refs=eligible,
+            reading_media_ids={ref.uri: reading_media_id for ref in eligible}
+            if reading_media_id is not None
+            else None,
+            excerpt_mode="compact",
+        )
+    }
+
+
+def resolve_resource_source_targets(
+    db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef], reading_media_id: UUID
+) -> dict[str, SourceTargetOut]:
+    """Resolve current resource keys without a field in one reader snapshot; omit 404s."""
+    items = _resource_source_items(
+        db, viewer_id=viewer_id, refs=refs, reading_media_id=reading_media_id
+    )
+    targets = {}
+    for ref in dict.fromkeys(refs):
+        try:
+            targets[ref.uri] = _resource_source_target(
+                db,
+                viewer_id=viewer_id,
+                ref=ref,
+                item=items.get(ref.uri),
+                reading_media_id=reading_media_id,
+            )
+        except NotFoundError:
+            # justify-ignore-error: keep the fact even when its placement was refused.
+            continue
+    return targets
+
+
+def _resource_source_target(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    ref: ResourceRef,
+    item: ResourceItemOut | None,
+    reading_media_id: UUID | None,
+) -> SourceTargetOut:
+    if item is None or item.missing:
+        return _UNAVAILABLE_SOURCE
+    if ref.scheme in _WHOLE:
+        return SourceTargetOut(source_activation=item.activation, location=WholeSourceLocationOut())
+    try:
+        evidence = _capture(db, viewer_id, ref, item, reading_media_id=reading_media_id)
+    except ConflictError:
+        source = item.preview.source
+        return SourceTargetOut(
+            source_activation=source.activation if source else None,
+            location=UnavailableSourceLocationOut(reason="location_unavailable"),
+        )
+    return _captured_source_targets(
+        db, viewer_id=viewer_id, evidence=[(evidence, None)], reading_media_id=reading_media_id
+    )[0]
+
+
+def _captured_source_targets(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    evidence: Sequence[tuple[CapturedEvidence, UUID | None]],
+    reading_media_id: UUID | None,
+    whole_article: AdmittedReading | None = None,
+) -> list[SourceTargetOut]:
+    admissions = [
+        _admitted_body(db, viewer_id=viewer_id, evidence=value, whole_article=whole_article)
+        if whole_article is not None
+        else _admitted_evidence(
+            db,
+            viewer_id=viewer_id,
+            evidence=value,
+            project_completion=True,
+            reading_media_id=None if edge_id is not None else reading_media_id,
+        )
+        for value, edge_id in evidence
+    ]
+    projected = _scope_admissions(admissions)
+    targets = []
+    for (value, edge_id), admitted, capture in zip(evidence, admissions, projected, strict=True):
+        if capture is not None:
+            targets.append(
+                _source_target_from_admitted(
+                    db,
+                    viewer_id=viewer_id,
+                    evidence=capture,
+                    reading_media_id=reading_media_id,
+                    whole_article=whole_article,
+                )
+            )
+            continue
         reference = (
-            _citation_reference(db, edge_id=target.edge_id)
-            if isinstance(target, CitationSourceTargetKey)
+            _citation_reference(db, edge_id=edge_id)
+            if admitted is None and edge_id is not None
             else None
         )
-        if reference is not None:
-            return SourceTargetOut(
+        targets.append(
+            SourceTargetOut(
                 source_activation=ResourceActivationOut(
                     field=None,
-                    resource_ref=evidence.source.ref or "",
+                    resource_ref=value.source.ref or "",
                     kind="external",
                     href=reference[0],
                 ),
                 location=WholeSourceLocationOut(),
             )
-        return _UNAVAILABLE_SOURCE
-    projected = _scope_admissions(
-        [(admitted.projected, admitted.scope, admitted.incomplete_tables)]
-    )[0]
-    return (
-        _source_target_from_admitted(
-            db,
-            viewer_id=viewer_id,
-            evidence=projected,
-            reading_media_id=reading_media_id,
+            if reference is not None
+            else _UNAVAILABLE_SOURCE
         )
-        if projected is not None
-        else _UNAVAILABLE_SOURCE
-    )
+    return targets
 
 
 def _source_target_from_admitted(
@@ -2235,6 +2362,7 @@ def _source_target_from_admitted(
     viewer_id: UUID,
     evidence: CapturedEvidence,
     reading_media_id: UUID | None = None,
+    whole_article: AdmittedReading | None = None,
 ) -> SourceTargetOut:
     """A bounded current placement proof for already admitted frozen words."""
     from nexus.services.resource_items.routing import (
@@ -2247,7 +2375,10 @@ def _source_target_from_admitted(
     if owner_ref is None:
         return _UNAVAILABLE_SOURCE
     owner = assert_resource_ref(owner_ref)
-    if not ref_visible(db, viewer_id=viewer_id, ref=owner):
+    if whole_article is not None:
+        assert owner == ResourceRef("media", whole_article.media_id)
+        assert viewer_id == whole_article.viewer_id
+    elif not ref_visible(db, viewer_id=viewer_id, ref=owner):
         return _UNAVAILABLE_SOURCE
     activation = (
         captured_passage_activation(captured)

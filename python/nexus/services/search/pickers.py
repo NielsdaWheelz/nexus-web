@@ -8,9 +8,10 @@ Unavailable semantics still authorize the source in the snapshot before failing.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import cast
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -19,6 +20,7 @@ from nexus.auth.permissions import can_read_media
 from nexus.db.session import open_async_session
 from nexus.errors import ApiError, ApiErrorCode, InvalidRequestError, NotFoundError
 from nexus.schemas.authored import PassageCapture, XCapturePublication
+from nexus.schemas.reader_excerpts import FrozenExcerpt
 from nexus.schemas.resource_evidence import CapturedPassageTarget, LocationQuote
 from nexus.schemas.resource_items import PassageResourceBodyOut
 from nexus.schemas.resource_search import (
@@ -38,10 +40,10 @@ from nexus.services.resource_graph.refs import (
     require_ref,
 )
 from nexus.services.resource_items.capabilities import capability
-from nexus.services.resource_items.evidence import capture_evidence
+from nexus.services.resource_items.evidence import capture_materializable_item
 from nexus.services.resource_items.items import (
     passage_link_revision,
-    resource_items_out,
+    resource_items_with_passages,
     visible_refs,
 )
 from nexus.services.resource_items.locations import current_passages, media_passages
@@ -50,7 +52,8 @@ from nexus.services.search.project import SCHEMES
 from nexus.services.search.query import MIN_QUERY_LENGTH, decode_offset, encode_cursor, is_offset
 from nexus.services.search.semantic import Embedding, embed_text
 from nexus.services.search.service import read_snapshot
-from nexus.services.search.sources import SOURCES, Hit, Retrieval, merge, rank
+from nexus.services.search.sources import SOURCES, Retrieval, merge, rank
+from nexus.services.source_excerpt import SourceExcerptRequest
 from nexus.services.text_quote import QuoteStatus
 
 TARGET_PAGE = 10
@@ -65,12 +68,6 @@ _PASSAGES = (
 _DIRECT = [f for f in SOURCES if f not in {*_PASSAGES, "gutenberg"}]
 
 
-def _refs(hits: list[Hit]) -> list[ResourceRef]:
-    """The hits' distinct resource refs, in order."""
-    refs = (ResourceRef(cast("ResourceScheme", SCHEMES.get(h.type, h.type)), h.id) for h in hits)
-    return list({ref.uri: ref for ref in refs}.values())
-
-
 def _link(
     db: Session, viewer_id: UUID, a: ResourceRef | None, b: ResourceRef | None
 ) -> UUID | None:
@@ -80,7 +77,11 @@ def _link(
 
 
 async def search_targets(
-    *, viewer_id: UUID, request: ResourceTargetSearchRequest, deadline: float
+    *,
+    viewer_id: UUID,
+    request: ResourceTargetSearchRequest,
+    deadline: float,
+    on_target: Callable[[ResourceTargetOut], None] | None = None,
 ) -> ResourceTargetSearchResponse:
     """A page of linkable targets. Exclusions and identity dedupe precede paging; one pass
     over a bounded prefix of the merged order, with at most one embedding."""
@@ -112,6 +113,7 @@ async def search_targets(
                     exact,
                     embedding,
                     embedding_failure=embedding_failure,
+                    on_target=on_target,
                 ),
                 deadline=deadline,
             )
@@ -127,6 +129,7 @@ def _targets(
     embedding: Embedding | None,
     *,
     embedding_failure: ApiError | None = None,
+    on_target: Callable[[ResourceTargetOut], None] | None = None,
 ) -> ResourceTargetSearchResponse:
     source = require_ref(request.source_ref) if request.source_ref else None
     excluded = {require_ref(raw).uri for raw in request.exclude_refs}
@@ -137,7 +140,6 @@ def _targets(
         excluded |= {source.uri, identity}
     if embedding_failure is not None:
         raise embedding_failure
-    reading_owners: dict[str, UUID | None] = {}
     if request.reading_media_id is not None:
         if exact is None or capability(exact.scheme).link_mode != "materialize_passage":
             raise InvalidRequestError(
@@ -146,99 +148,123 @@ def _targets(
         if not can_read_media(db, viewer_id, request.reading_media_id):
             return ResourceTargetSearchResponse(targets=[], next_cursor=None)
     if exact is not None:
-        reading_owners[exact.uri] = request.reading_media_id
-        candidates = [exact]
+        # An exact citation observation can be resolved by the ordinary lookup.
+        # The ranked picker emits only actionable link targets.
+        if on_target is not None and capability(exact.scheme).link_mode == "none":
+            return ResourceTargetSearchResponse(targets=[], next_cursor=None)
+        reading_owners = {exact: request.reading_media_id}
         needed = 1
     elif len(q) < MIN_QUERY_LENGTH:
         return ResourceTargetSearchResponse(targets=[], next_cursor=None)
     else:
         needed = offset + TARGET_PAGE + 1
         r = Retrieval(viewer_id, q, 2 * needed + len(excluded), embedding=embedding)
-        hits = merge(rank(db, r, families=(*_DIRECT, *_PASSAGES)))
-        candidates = _refs(hits[: r.k])
-        reading_owners = {_refs([hit])[0].uri: hit.reading_media_id for hit in hits[: r.k]}
-    candidates = [ref for ref in candidates if ref.uri not in excluded]
-    items = {
-        item.ref: item
-        for item in resource_items_out(
-            db,
-            viewer_id=viewer_id,
-            refs=candidates,
-            reading_media_ids={
-                uri: owner for uri, owner in reading_owners.items() if owner is not None
-            },
-        )
-    }
+        hits = merge(rank(db, r, families=(*_DIRECT, *_PASSAGES)))[: r.k]
+        reading_owners = {
+            ResourceRef(
+                cast("ResourceScheme", SCHEMES.get(hit.type, hit.type)), hit.id
+            ): hit.reading_media_id
+            for hit in hits
+        }
+    candidates = [ref for ref in reading_owners if ref.uri not in excluded]
+    owner_missing: dict[ResourceRef, bool] = {}
+
+    def hydrated():
+        # Give the leading candidate its own admission before hydrating the remainder.
+        batches = (candidates[:1], candidates[1:]) if on_target and not offset else (candidates,)
+        for batch in batches:
+            if not batch:
+                continue
+            items, passages = resource_items_with_passages(
+                db,
+                viewer_id=viewer_id,
+                refs=batch,
+                reading_media_ids={
+                    ref.uri: owner for ref in batch if (owner := reading_owners[ref]) is not None
+                },
+            )
+            owner_missing.update(
+                {
+                    ref: item.missing
+                    for ref, item in zip(batch, items, strict=True)
+                    if ref.scheme == "media" and reading_owners[ref] is None
+                }
+            )
+            for ref, item in zip(batch, items, strict=True):
+                yield ref, item, passages
+
     admitted: dict[str, ResourceTargetOut] = {}
-    for ref in candidates:
-        passage = capability(ref.scheme).link_mode == "materialize_passage"
-        item = items.get(ref.uri)
+    # Only an excerpt still held by this page can be reused. Skipped candidates retain no trees.
+    excerpts: WeakValueDictionary[SourceExcerptRequest, FrozenExcerpt] = WeakValueDictionary()
+    for ref, item, passages in hydrated():
+        if item.missing:
+            continue
         if request.reading_media_id is not None and (
-            item is None
-            or not isinstance(item.preview.body, PassageResourceBodyOut)
+            not isinstance(item.preview.body, PassageResourceBodyOut)
             or item.preview.body.reading_ref != f"media:{request.reading_media_id}"
         ):
             continue
-        try:
-            captured = (
-                capture_evidence(
-                    db, viewer_id=viewer_id, ref=ref, reading_media_id=reading_owners.get(ref.uri)
+        if capability(ref.scheme).link_mode == "materialize_passage":
+            try:
+                captured = capture_materializable_item(
+                    db,
+                    viewer_id=viewer_id,
+                    item=item,
+                    reading_media_id=reading_owners[ref],
+                    passages=passages,
+                    excerpts=excerpts,
                 )
-                if passage and ref.uri in items and not items[ref.uri].missing
-                else None
-            )
-        except NotFoundError:
-            continue
-        quote = (
-            (require_ref(captured.target.owner_ref), captured.quote)
-            if captured is not None
-            and isinstance(captured.target, CapturedPassageTarget)
-            and captured.quote is not None
-            else None
-        )
-        if not passage and ref.uri in items and not items[ref.uri].missing:
-            key = ref.uri
-            link = _link(db, viewer_id, link_source, ref)
-            target = ResourceTargetResourceOut(item=items[ref.uri], existing_link_id=link)
-        elif quote is not None:
-            assert captured is not None and isinstance(captured.target, CapturedPassageTarget)
-            # Verify the actual target as well as the displayed proof. A source
-            # whose citation captures a different subrange cannot stand in for it.
+            except NotFoundError:
+                continue
+            quote = captured.quote
+            if quote is None or not isinstance(captured.target, CapturedPassageTarget):
+                continue
+            owner_ref = require_ref(captured.target.owner_ref)
+            # A compact preview can omit words. Verify the candidate's full scoped revision.
             if exact is not None and (
-                item is None
-                or not isinstance(item.preview.body, PassageResourceBodyOut)
+                not isinstance(item.preview.body, PassageResourceBodyOut)
                 or item.preview.body.link_revision is None
                 or item.preview.body.link_revision
                 != passage_link_revision(
-                    quote[0], quote[1], captured.target.locator.model_dump(mode="json")
+                    owner_ref, quote, captured.target.locator.model_dump(mode="json")
                 )
             ):
                 continue
-            owner = resource_items_out(db, viewer_id=viewer_id, refs=[quote[0]])[0]
-            identity = None if owner.missing else _passage_identity(db, viewer_id, *quote)
+            if owner_ref not in owner_missing:
+                owner_missing[owner_ref] = not visible_refs(
+                    db, viewer_id=viewer_id, refs=[owner_ref]
+                )
+            if owner_missing[owner_ref]:
+                continue
+            identity = _passage_identity(db, viewer_id, owner_ref, quote)
             if identity is None:
                 continue
             key, anchor = identity
-            target = ResourceTargetPassageOut(
+            target: ResourceTargetOut = ResourceTargetPassageOut(
                 candidate_ref=ref.uri,
                 target=captured.target,
                 capture=PassageCapture(
-                    quote_exact=quote[1].exact,
+                    quote_exact=quote.exact,
                     publication=XCapturePublication(
                         kind="x_capture", capture_id=captured.target.locator.capture_id
                     )
                     if captured.target.locator.type == "x_capture_offsets"
                     else None,
                     locator=captured.target.locator,
-                    excerpt=quote[1].excerpt,
+                    excerpt=quote.excerpt,
                 ),
-                item=items[ref.uri],
+                item=item,
                 existing_link_id=_link(db, viewer_id, link_source, anchor),
             )
         else:
-            continue
-        if key not in excluded:
-            admitted.setdefault(key, target)
+            key = ref.uri
+            target = ResourceTargetResourceOut(
+                item=item, existing_link_id=_link(db, viewer_id, link_source, ref)
+            )
+        if key not in excluded and key not in admitted:
+            admitted[key] = target
+            if on_target is not None and offset < len(admitted) <= offset + TARGET_PAGE:
+                on_target(target)
         if len(admitted) == needed:
             break
     more = exact is None and len(admitted) == needed and is_offset(offset + TARGET_PAGE)

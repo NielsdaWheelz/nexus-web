@@ -1,21 +1,13 @@
 // A pane's identity: the workspace title, route header contract and body-owned
 // support facts. Pure;
 // PaneHeaderIdentity formats the remaining support facts and credits.
+import type { CreditName } from "@/lib/contributors/credits";
 import { getDestination } from "@/lib/navigation/destinations";
 import type { PaneRouteHeaderContract } from "@/lib/panes/paneRouteModel";
 
-export interface PaneHeaderCredit {
-  readonly label: string;
-  readonly href?: string;
-}
-
-export type PaneHeaderCreditGroup =
-  | { readonly kind: "Authors"; readonly credits: readonly PaneHeaderCredit[] }
-  | {
-      readonly kind: "Role";
-      readonly label: string;
-      readonly credits: readonly PaneHeaderCredit[];
-    };
+export type PaneHeaderByline =
+  | { readonly kind: "Authors"; readonly authors: readonly CreditName[] }
+  | { readonly kind: "Source"; readonly label: string; readonly href: string };
 
 /** The one support fact a section header carries beside its title. */
 export type PaneHeaderMeta =
@@ -27,8 +19,7 @@ export type PaneHeaderMeta =
 export type PaneResourceHeaderPublication =
   | {
       readonly status: "Ready";
-      /** At most one Authors group; no group is empty. */
-      readonly creditGroups: readonly PaneHeaderCreditGroup[];
+      readonly byline?: PaneHeaderByline;
     }
   | { readonly status: "Unavailable" }
   | { readonly status: "Failed" };

@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import AsterismMark from "@/components/AsterismMark";
-import EntryCanvas from "@/components/EntryCanvas";
+import EntryCanvas, { EntryIdentity } from "@/components/EntryCanvas";
 import ButtonLink from "@/components/ui/ButtonLink";
 import { ANDROID_RELEASE_LINKS } from "@/lib/androidReleaseLinks";
-import { PRODUCT_DESCRIPTOR, PRODUCT_NAME } from "@/lib/productIdentity";
 import styles from "./page.module.css";
 
 export const metadata: Metadata = {
@@ -18,16 +16,8 @@ export default function AndroidPage() {
   return (
     <EntryCanvas>
       <main className={styles.page}>
-        <header className={styles.identity}>
-          <AsterismMark
-            size={48}
-            className={styles.brandMark}
-            aria-hidden="true"
-          />
-          <div className={styles.identityCopy}>
-            <p className={styles.wordmark}>{PRODUCT_NAME}</p>
-            <p className={styles.descriptor}>{PRODUCT_DESCRIPTOR}</p>
-          </div>
+        <header>
+          <EntryIdentity />
         </header>
 
         <section

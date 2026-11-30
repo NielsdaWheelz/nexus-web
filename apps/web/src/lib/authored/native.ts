@@ -3,8 +3,8 @@
 import { bindingQueries, changedResourceRefs, excerptQuery, invalidatesQuery, searchQuery, sourceAliasQuery, pageTitle, foldedFields, type CompiledQuery } from "@nexus/authored/queries";
 import { decodeBytes } from "@nexus/authored/documents";
 import { validateBindings } from "@nexus/authored/identity";
-import { isLocalFeedEcho, mergeChanges } from "@nexus/authored/merge";
-import { FORMAT_REVISION, type AuthoredStore, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
+import { FORMAT_REVISION, type AuthoredQuery, type AuthoredStore, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
 import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationInterval, ScopeRawChunk, ScopeNormalizationObservation, NormalizedScopeChunk } from "@nexus/authored/scope";
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
@@ -165,7 +165,8 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     for (const listener of statuses) listener(syncStatus(sync.facts), sync.detail, sync.facts.failure);
     for (const listener of queries) listener(corpusChanged, resourceRefs, ownsCommit);
   };
-  const queryLocal = async (query: Parameters<AuthoredStore["query"]>[0]): Promise<QueryResult> => {
+  function queryLocal<Q extends AuthoredQuery>(query: Q): Promise<QueryResult<Q["kind"]>>;
+  async function queryLocal(query: AuthoredQuery): Promise<QueryResult<AuthoredQuery["kind"]>> {
     if (query.kind === "outline_windows") {
       const plans = await nativeQueryPlans(query);
       for (;;) {
@@ -185,18 +186,13 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
           if (start !== null) break;
           windows.push(decodeOutlineWindow(records, query.ref));
         }
-        if (windows.length === plans.length && revision !== null) return {
-          store_revision: revision, rows: [], children: [], positions: [], binding_id: null, scope_available: true,
-          next_cursor: null, previous_cursor: null, canonical_source_ref: null, outline_windows: windows,
-          page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null,
-          habit_days: null, latest_habit_date: null, daily_index: null,
-        };
+        if (windows.length === plans.length && revision !== null) return {store_revision: revision, outline_windows: windows, scope_available: true};
       }
     }
     if (query.kind !== "search" && query.kind !== "search_preview" && query.kind !== "search_admission" && query.kind !== "source_alias" && query.kind !== "excerpt") {
       const plans = await nativeQueryPlans(query);
       for (;;) {
-        const value = await call<QueryResult | {literal_repair: true}>("query", {query, plans});
+        const value = await call<QueryResult<typeof query.kind> | {literal_repair: true}>("query", {query, plans});
         if (!("literal_repair" in value)) return value;
         await repairLiteralFields();
       }
@@ -209,7 +205,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       const after = await call<ReplicaState>("replica");
       if (before.store_revision === after.store_revision) return {store_revision:after.store_revision,...result};
     }
-  };
+  }
   const changeStates = async (changes: Change[]) => {
     const selection: StateSelection = { refs: [], link_ids: [], anchor_ids: [], source_refs: [] };
     for (const change of changes) {
@@ -237,8 +233,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         const changes = entries.filter(entry => BigInt(entry.server_seq) > BigInt(current.server_cursor));
         const incoming = changes.filter(entry => !isLocalFeedEcho(entry, current)).map(entry => entry.change);
         const states = await changeStates(incoming);
-        await validateBindings(accountId, states, incoming);
-        const merged = mergeChanges(states, incoming);
+        const merged = await mergeAcceptedFeed(accountId, states, incoming);
         const result = await call<ReplicaState | { kind: "stale" }>("apply_remote", {
           expected_store_revision: current.store_revision, expected_server_cursor: current.server_cursor, changes, next_cursor: nextCursor, states: merged,
         }, undefined, merged.projections);
@@ -372,8 +367,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         const states = await changeStates([frame.change]);
         await validateBindings(accountId, states, [frame.change]);
         const merged = mergeChanges(states, [frame.change]);
-        frame = { ...frame, states: merged };
-        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame, lease }, undefined, merged.projections);
+        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame: {...frame, states: merged}, lease }, undefined, merged.projections);
         sync.facts.pending = true;
         if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), true);
         replication.wake();
@@ -381,7 +375,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       }
       finally { sync.facts.saving = false; changed(); }
     }),
-    subscribe: (query, listener, failed) => {
+    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void) {
       let live = true, queued = false, generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
         if (!live || queued || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;

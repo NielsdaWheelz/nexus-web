@@ -3,7 +3,7 @@
 the historical prefix/suffix replacement defect is repaired in source.
 `apps/web/src/components/notes/NoteEditor.tsx:1917` adjusts both replacement
 ends for overlap; `lib/notes/editorBinding.ts` and `outlineBinding.ts` apply
-the same correction. the [notes contract](../modules/notes.md) owns current
+the same correction. the notes contract owns current
 causal editing and history.
 
 at `c0063b28e`, the replacement logic could turn “left right” → “left” into

@@ -37,7 +37,7 @@ from nexus.schemas.reader import (
 )
 from nexus.schemas.reader_document import ReaderPdfFileOut, ReaderTextBodyOut, ReaderUnitOut
 from nexus.services.canonicalize import canonicalize_structure
-from nexus.services.media_text_scope import read_media_text_scope, read_scope_fragment
+from nexus.services.media_text_scope import read_media_text_scope
 
 _LOCATOR_KIND = {
     "pdf": "pdf",
@@ -386,12 +386,7 @@ def save(
         )
         if interval is None or offset is None:
             raise InvalidRequestError(message="piece cursor is outside its text")
-        sliced = read_scope_fragment(db, scope, interval)
-        if (
-            not sliced.source_start_offset
-            <= offset
-            <= sliced.source_start_offset + len(sliced.canonical_text)
-        ):
+        if not interval.contains_caret(offset):
             raise InvalidRequestError(message="piece cursor is outside its displayed text")
         if isinstance(locator, EpubReaderResumeState):
             href = db.scalar(
@@ -514,11 +509,7 @@ def _admit_web(db: Session, media_id: UUID, locator: WebReaderResumeState) -> No
 def reconcile_part_bounds(db: Session, media_id: UUID) -> None:
     """Keep canonical in-scope cursors; excluded cursors require explicit adoption."""
     scope = read_media_text_scope(db, media_id)
-    slices = [
-        (interval, read_scope_fragment(db, scope, interval))
-        for interval in scope.fragment_intervals
-    ]
-    total = sum(len(sliced.canonical_text) for _, sliced in slices)
+    total = sum(interval.slice_char_count for interval in scope.fragment_intervals)
     for row in db.execute(
         text(
             "SELECT user_id,cursor FROM reader_media_state WHERE media_id=:id AND cursor IS NOT NULL FOR UPDATE"
@@ -535,16 +526,15 @@ def reconcile_part_bounds(db: Session, media_id: UUID) -> None:
         fragment_id = UUID(str(locator.target.fragment_id))
         preceding = 0
         position = None
-        for interval, sliced in slices:
+        for interval in scope.fragment_intervals:
             if (
                 interval.fragment_id == fragment_id
                 and offset is not None
-                and sliced.source_start_offset
-                <= offset
-                <= sliced.source_start_offset + len(sliced.canonical_text)
+                and interval.contains_caret(offset)
             ):
-                position = preceding + offset - sliced.source_start_offset
-            preceding += len(sliced.canonical_text)
+                position = preceding + offset - interval.slice_start_offset
+                break
+            preceding += interval.slice_char_count
         if position is not None:
             updated = locator.model_copy(
                 update={

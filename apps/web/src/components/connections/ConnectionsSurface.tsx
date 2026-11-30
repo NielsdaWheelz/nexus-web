@@ -47,12 +47,7 @@ import RemoteConnections, { useRemoteConnections } from "./RemoteConnections";
 import { useConnectionAttachments } from "./useConnectionAttachments";
 import styles from "./ConnectionsSurface.module.css";
 
-const mentionIndex = (result: QueryResult) => result.mentions;
-const mentionWindow = (result: QueryResult) => {
-  const value = mentionIndex(result);
-  return value?.kind === "range" || value?.kind === "locations" ? value : null;
-};
-type MentionDescription = Extract<NonNullable<QueryResult["mentions"]>, {kind: "description"}>;
+type MentionDescription = Extract<NonNullable<QueryResult<"mentions">["mentions"]>, {kind: "description"}>;
 
 export default function ConnectionsSurface({ resourceRef, resourceLabel, refreshKey = 0 }: {
   resourceRef: ResourceRef;
@@ -68,7 +63,7 @@ export default function ConnectionsSurface({ resourceRef, resourceLabel, refresh
   const self = useAuthoredQuery({ kind: "resource", ref: selfRef });
   const linked = useAuthoredQuery({ kind: "adjacency", ref: selfRef, cursor: null, limit: 1 });
   const mentionSource = useMemo(() => ({kind: "mentions" as const, ref: selfRef}), [selfRef]);
-  const captured = useCapturedIndex(mentionSource, mentionIndex);
+  const captured = useCapturedIndex(mentionSource);
   const currentMentionSource = captured.source === mentionSource;
   const index = currentMentionSource ? captured.observation?.mentions : null;
   const description = index?.kind === "description" ? index : null;
@@ -134,7 +129,7 @@ function MentionedIn({selfRef, description, revision, liveRevision, returnOrder,
   const scope = `mentions:${selfRef}`;
   const motion = usePaneScrollMotion();
   const windowed = (description?.total ?? 0) > INDEX_WINDOW_THRESHOLD;
-  const window = useRankedAuthoredWindow({kind: "mentions", ref: selfRef}, revision, description, mentionWindow, held);
+  const window = useRankedAuthoredWindow({kind: "mentions", ref: selfRef}, revision, description, held);
   const {members, ids, ranked} = useMemo(() => {
     const members = new Map<string, number>();
     if (description === null || revision === null || !windowed) {

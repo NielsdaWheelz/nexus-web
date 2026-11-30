@@ -5,17 +5,13 @@ import "@/app/globals.css";
 import "@/app/packagedFonts.css";
 import { StrictMode, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { FeedbackProvider } from "@/components/feedback/Feedback";
 import { Announcement } from "@/components/feedback/Announcement";
 import { Fact } from "@/components/feedback/Fact";
-import type { Shell } from "@/components/feedback/stage";
 import { DestinationTrigger } from "@/components/libraries/DestinationChooser";
 import LibraryChooser, { type ChooserRow } from "@/components/libraries/LibraryChooser";
 import Button from "@/components/ui/Button";
-import { selectMediaAuthors, creditName } from "@/lib/contributors/credits";
+import { creditNamesForRole } from "@/lib/contributors/credits";
 import { MEDIA_REMOVAL_CONFIRMATION } from "@/lib/media/removalCopy";
-import { RenderEnvironmentProvider } from "@/lib/renderEnvironment/provider";
-import { MobileViewportProvider } from "@/lib/mobileShell/viewport";
 import { VIEW_PORT, type ItemCommand, type ViewCommand, type ViewMessage, type ViewState } from "@/extension/capture";
 import styles from "./popup.module.css";
 
@@ -89,7 +85,6 @@ async function allowAccess(): Promise<void> {
   try { granted = await result; } catch { /* justify-ignore-error: cancellation is an ungranted permission */ }
   if (operationId === owner) send({ kind: "permission", granted });
 }
-const SHELL: Shell = { signIn: { label: "sign in", commandKey: "ExtensionSignIn", run: () => send({ kind: "login" }) } };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
 const getSnapshot = () => snapshot;
 
@@ -139,7 +134,7 @@ function Receipt({ op, signedIn }: { op: NonNullable<ViewState["operation"]>; si
   const canonical = op.item?.has_readable_copy ? op.item.summary : null;
   const removalPreview = op.removal_preview;
   const title = canonical?.title ?? op.preview.title ?? op.item?.summary.title ?? op.host;
-  const authors = canonical === null ? op.preview.byline : selectMediaAuthors(canonical.contributors).map(creditName).filter(value => value !== null).map(value => value.label).join(", ");
+  const authors = canonical === null ? op.preview.byline : creditNamesForRole(canonical.contributors, "author").map(value => value.label).join(", ");
   const line = status(op);
   const preparation = op.phase !== "saved" ? null : op.item?.source_attempt?.status === "failed"
     ? `couldn’t prepare this copy.${op.item.has_readable_copy ? " your previous readable copy is kept." : ""}`
@@ -203,11 +198,4 @@ function Libraries({ op, editable }: { op: NonNullable<ViewState["operation"]>; 
     </div> : null}
   </section>;
 }
-createRoot(document.getElementById("root")!).render(<StrictMode>
-  <RenderEnvironmentProvider value={{ androidShell: false,
-    platform: /Mac|iPhone|iPad/u.test(navigator.platform) ? "mac" : /Win/u.test(navigator.platform) ? "windows" : /Linux/u.test(navigator.platform) ? "linux" : "other",
-    displayLocale: navigator.language, displayTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    currentInstant: new Date().toISOString(), navCollapsed: false }}>
-    <MobileViewportProvider><FeedbackProvider shell={SHELL}><Popup /></FeedbackProvider></MobileViewportProvider>
-  </RenderEnvironmentProvider>
-</StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><Popup /></StrictMode>);

@@ -15,4 +15,4 @@ emulator results do not establish these production or physical-device boundaries
 
 resolve after those journeys pass or receive an explicit owner disposition;
 record proof in the release pr. permanent contracts live in the
-[player](../modules/player.md) and [reader](../modules/reader-implementation.md) modules.
+player and reader modules.

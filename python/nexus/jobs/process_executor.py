@@ -176,7 +176,6 @@ class ChildExecutor:
         shutdown: threading.Event,
         lost: threading.Event,
         wall_seconds: float | None = None,
-        parser_temp: str | None = None,
     ) -> Outcome:
         """Run one handler in a fresh child and say how it ended."""
         identity = context and [str(context.job_id), str(context.execution_id), context.attempt_no]
@@ -205,6 +204,12 @@ class ChildExecutor:
                         "E_WORKER_CHILD_START_FAILED", f"Background child did not start: {exc}"
                     )
                 stopped = self._await(process, shutdown, lost, wall_seconds or self.wall_seconds)
+                if context is not None:
+                    # _await has joined the child. Startup collects abandoned work after a failed join.
+                    # justify-ignore-error: the startup prune removes what this misses.
+                    shutil.rmtree(
+                        self.parser_temp_root / str(context.execution_id), ignore_errors=True
+                    )
                 if stopped is not None:
                     return stopped
                 if _oom_kills(self.cgroup) > oom_before:
@@ -235,9 +240,6 @@ class ChildExecutor:
         finally:
             os.close(alive_r)
             os.close(alive_w)
-            if parser_temp is not None:
-                # justify-ignore-error: the startup prune removes what this misses.
-                shutil.rmtree(self.parser_temp_root / parser_temp, ignore_errors=True)
 
     def _await(
         self,

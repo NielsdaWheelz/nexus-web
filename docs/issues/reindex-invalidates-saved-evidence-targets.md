@@ -76,9 +76,9 @@ diagnosis above is not established for current code. saved citation projection
 now uses captured owner/quote/locator evidence
 (`python/nexus/services/resource_items/evidence.py:488-546` and
 `locations.py:898-905`), independently of the old span's continued existence.
-user passage links materialize durable anchors
-(`resource_graph/links.py:34-73`), subject to the separate
-[captured-context gap](passage-materialization-drops-captured-context.md).
+device passage links create durable anchors through `prepareTarget` in
+`apps/web/src/lib/resourceGraph/links.ts`. the later [picker qualification](https://github.com/NielsdaWheelz/nexus-web/pull/1037)
+confirmed distinct link ids after sync and restart and refused stale selections without authored writes.
 this was a source inspection, not a reindex rehearsal. `content_indexing.py:178-213`
 and `resource_graph/cleanup.py:77-85` still remove derived spans/chunks and uncited
 non-authored graph edges; generated-connection

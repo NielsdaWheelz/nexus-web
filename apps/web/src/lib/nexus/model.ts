@@ -174,6 +174,15 @@ export type ReplayableSubmitState =
   | { readonly kind: "Running"; readonly unconfirmed: boolean; readonly failure?: SubmitFailure; readonly failures: number }
   | { readonly kind: "Retryable"; readonly unconfirmed: boolean; readonly failure: SubmitFailure; readonly failures: number };
 
+/** The create command strips browser whitespace (including BOM) and Python str.strip() separators. */
+export function trimLibraryName(name: string): string {
+  const space = /[\s\u001c-\u001f\u0085]/u;
+  let start = 0, end = name.length;
+  while (start < end && space.test(name.charAt(start))) start++;
+  while (end > start && space.test(name.charAt(end - 1))) end--;
+  return name.slice(start, end);
+}
+
 export type NexusPage =
   | { readonly kind: "Root" }
   | UseTextPage

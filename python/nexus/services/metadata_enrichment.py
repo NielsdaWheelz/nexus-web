@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from nexus.config import get_settings
 from nexus.db.models import Media
+from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.metadata_enrichment import MetadataField, MetadataFindings
 from nexus.services.contributor_credits import load_contributor_credits_for_media
 from nexus.services.contributor_taxonomy import (
@@ -31,6 +32,7 @@ from nexus.services.contributor_taxonomy import (
 )
 from nexus.services.generation.contract import InvalidOutput
 from nexus.services.generation.policy import policy
+from nexus.services.media_text_scope import MediaTextScope, read_media_text_scope
 from nexus.services.reader_publication import (
     read_publication_generation,
     replace_reader_document_title,
@@ -206,16 +208,13 @@ def _clean(value: str) -> str:
     return " ".join(re.sub(r"(?s)<[^>]+>", " ", value).split())
 
 
-def _opening_words(db: Session, media: Media) -> list[str]:
+def _opening_words(db: Session, source: Media | MediaTextScope) -> list[str]:
     """The first source with text: plain text, the first four fragments, episode notes, then
     the description; at most 64,000 raw characters read across all of them."""
-    if media.kind == "text_part":
-        from nexus.services.media_text_scope import read_media_text_scope
-
-        scope = read_media_text_scope(db, media.id)
+    if isinstance(source, MediaTextScope):
         remaining = _SOURCE_READ_MAX_CHARS
         selected: list[str] = []
-        for interval in scope.fragment_intervals:
+        for interval in source.fragment_intervals:
             if remaining <= 0:
                 break
             body = (
@@ -234,13 +233,13 @@ def _opening_words(db: Session, media: Media) -> list[str]:
             selected.append(body)
             remaining -= len(body)
         return "\n\n".join(selected).split()[: get_settings().metadata_enrichment_max_content_words]
-    if media.provider == "x":
+    if source.provider == "x":
         from nexus.services.x_source import load_x_source
 
-        source = load_x_source(db, media_id=media.id)
-        if source is None:
+        x_source = load_x_source(db, media_id=source.id)
+        if x_source is None:
             return []
-        opening = "\n\n".join(post.content.text for post in source.primary_posts)
+        opening = "\n\n".join(post.content.text for post in x_source.primary_posts)
         return opening[:_SOURCE_READ_MAX_CHARS].split()[
             : get_settings().metadata_enrichment_max_content_words
         ]
@@ -252,7 +251,7 @@ def _opening_words(db: Session, media: Media) -> list[str]:
                ORDER BY idx LIMIT 4) first_fragments""",
         *(
             ["SELECT left(description_text, :n) FROM podcast_episodes WHERE media_id = :m"]
-            if media.kind == "podcast_episode"
+            if source.kind == "podcast_episode"
             else []
         ),
         "SELECT left(description, :n) FROM media WHERE id = :m",
@@ -261,11 +260,24 @@ def _opening_words(db: Session, media: Media) -> list[str]:
     for sql in reads:
         if budget <= 0:
             break
-        raw = db.scalar(text(sql), {"m": media.id, "n": budget}) or ""
+        raw = db.scalar(text(sql), {"m": source.id, "n": budget}) or ""
         budget -= len(raw)
         if words := _clean(raw).split():
             return words[: get_settings().metadata_enrichment_max_content_words]
     return []
+
+
+def _research_credits(credits: list[ContributorCreditOut]) -> list[dict[str, str | None]]:
+    return [
+        {
+            "contributor_handle": credit.contributor_handle,
+            "display_name": credit.contributor_display_name,
+            "credited_name": credit.credited_name,
+            "role": credit.role,
+            "raw_role": credit.raw_role,
+        }
+        for credit in credits
+    ]
 
 
 def build_metadata_research_input(db: Session, media: Media) -> MetadataResearchInput:
@@ -275,16 +287,7 @@ def build_metadata_research_input(db: Session, media: Media) -> MetadataResearch
         "kind": str(media.kind),
         "media_ref": f"media:{media.id}",
         "current_title": media.title,
-        "current_contributors": [
-            {
-                "contributor_handle": credit.contributor_handle,
-                "display_name": credit.contributor_display_name,
-                "credited_name": credit.credited_name,
-                "role": credit.role,
-                "raw_role": credit.raw_role,
-            }
-            for credit in credits
-        ],
+        "current_contributors": _research_credits(credits),
         "requested_url": media.requested_url,
         "canonical_source_url": media.canonical_source_url,
         "canonical_url": media.canonical_url,
@@ -300,10 +303,10 @@ def build_metadata_research_input(db: Session, media: Media) -> MetadataResearch
     }
     container: dict[str, object] | None = None
     source_credits = []
+    scope = None
     source: dict[str, object] = {"kind": str(media.kind)}
     if media.kind == "text_part":
         from nexus.services.media_parts import part_definition_version
-        from nexus.services.media_text_scope import read_media_text_scope
 
         scope = read_media_text_scope(db, media.id)
         source_media = db.get(Media, scope.source_media_id)
@@ -314,16 +317,7 @@ def build_metadata_research_input(db: Session, media: Media) -> MetadataResearch
         container = {
             "title": source_media.title,
             "kind": str(source_media.kind),
-            "contributors": [
-                {
-                    "contributor_handle": c.contributor_handle,
-                    "display_name": c.contributor_display_name,
-                    "credited_name": c.credited_name,
-                    "role": c.role,
-                    "raw_role": c.raw_role,
-                }
-                for c in source_credits
-            ],
+            "contributors": _research_credits(source_credits),
             "original_published_date": source_media.original_published_date,
             "edition_published_date": source_media.edition_published_date,
             "edition_isbn": source_media.edition_isbn,
@@ -352,7 +346,9 @@ def build_metadata_research_input(db: Session, media: Media) -> MetadataResearch
         ).one()
         known["podcast_title"] = episode.title
         source["rss_metadata_fingerprint"] = episode.rss_metadata_fingerprint
-    if media.kind in ("video", "podcast_episode"):
+    if scope is not None:
+        source["reader_generation"] = scope.body_generation
+    elif media.kind in ("video", "podcast_episode"):
         source["content_revision"] = read_transcript_content_revision(db, media_id=media.id)
     else:
         source["reader_generation"] = read_publication_generation(db, media_id=media.id)
@@ -382,7 +378,7 @@ def build_metadata_research_input(db: Session, media: Media) -> MetadataResearch
     # Whole words while their encoded json cost fits: no cut splits a character or a value.
     available = _INPUT_MAX_BYTES - fixed
     selected: list[str] = []
-    for word in _opening_words(db, media):
+    for word in _opening_words(db, scope or media):
         cost = len(json.dumps(word, ensure_ascii=False).encode("utf-8")) - 2 + bool(selected)
         if cost > available:
             break

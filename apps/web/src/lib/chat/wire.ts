@@ -6,12 +6,11 @@ import type { ApiJson, Schema } from "@/lib/api/wire";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 import { CHOICE_UNAVAILABLE } from "./selection";
 
-// Chat's names for the generated FastAPI wire (docs/local-rules/typed-wire.md).
+// Chat's names for the generated FastAPI wire.
 export type Message = Schema<"MessageOut">;
 export type Timeline = Schema<"TimelineOut">;
 export type TurnKey = Timeline["order"][number];
 export type Turn = Schema<"ChatRunResponse">;
-export type RunRead = ApiJson<"/chat-runs/{run_id}", "get">["data"];
 /** Create and repeat answer the same receipt. */
 export type Receipt = ApiJson<"/chat-runs", "post">["data"];
 type Outcome = Receipt["outcome"];
@@ -24,7 +23,7 @@ export type RejectionCode = Extract<
 >["reason"]["code"];
 export type RunCreateRequest = Schema<"ChatRunCreateRequest">;
 export type Selection =
-  Schema<"CodexPersonalSelection"> | Schema<"ProviderApiSelection">;
+  Schema<"ChatRunCreateRequest">["selection"];
 export type Catalog = ApiJson<"/llm-catalog", "get">["data"];
 export type Execution = Schema<"ChatRunExecutionOut">;
 /** A failed chat call, by what its owner does next. Total over thrown values: nothing here throws. */

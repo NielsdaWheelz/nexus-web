@@ -27,7 +27,7 @@ internal suspend fun syncPositions(store: OfflineStore, origin: NexusOriginClien
             try {
                 val device = item.device
                 if (device == null) {
-                    store.synced(item.mediaId, null, origin.getReaderState(item.mediaId))
+                    store.synced(item, origin.getReaderState(item.mediaId))
                     continue
                 }
                 put(store, origin, item, device)
@@ -59,19 +59,19 @@ private suspend fun put(store: OfflineStore, origin: NexusOriginClient, item: Sy
         .put("base_revision", item.baseRevision)
         .put("expected_reader_generation", item.generation)
     try {
-        store.synced(item.mediaId, device, origin.putReaderState(item.mediaId, body), accepted = true)
+        store.synced(item, origin.putReaderState(item.mediaId, body), accepted = true)
     } catch (error: NexusOriginError) {
         when {
             error.code == "E_READER_STATE_CONFLICT" -> {
                 val canonical = origin.getReaderState(item.mediaId)
                 if (canonical.opt("locator")?.let { sameJson(it, device.getJSONObject("locator")) } == true) {
-                    store.synced(item.mediaId, device, canonical)
+                    store.synced(item, canonical)
                 } else {
-                    store.conflicted(item.mediaId, canonical)
+                    store.markPosition(item, "Conflict", canonical)
                 }
             }
-            error.code == "E_READER_CONTENT_CHANGED" -> store.markPosition(item.mediaId, "ContentChanged", origin.getReaderState(item.mediaId))
-            error.status == 404 -> store.markPosition(item.mediaId, "SourceUnavailable")
+            error.code == "E_READER_CONTENT_CHANGED" -> store.markPosition(item, "ContentChanged", origin.getReaderState(item.mediaId))
+            error.status == 404 -> store.markPosition(item, "SourceUnavailable")
             else -> throw error
         }
     }

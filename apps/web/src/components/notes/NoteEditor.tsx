@@ -54,7 +54,7 @@ import {
   type OutlineBranch,
 } from "@/lib/resources/outlineProjection";
 import { resolveResourceItem, type ResourceItem } from "@/lib/resources/items";
-import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode, type ParseOptions, type ParseRule, type Schema } from "prosemirror-model";
+import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode, type ParseOptions, type ParseRule, type ResolvedPos, type Schema } from "prosemirror-model";
 import {
   AllSelection,
   NodeSelection,
@@ -97,7 +97,7 @@ import { getBrowserTouchCapable, useRenderEnvironment } from "@/lib/renderEnviro
 import { outlineFoldCommand, outlineHistoryCommand, outlineStructuralCommand, usesMeta } from "@/lib/shortcuts";
 import { inspectionDecorations } from "@/lib/notes/inspection";
 import { fieldAt, fieldById, inlinePaste, outlineEditedField, outlineTransactionSource } from "@/lib/notes/outlineEditorModel";
-import { clipboardPlainText } from "@/lib/notes/clipboard";
+import { clipboardPlainText, plainTextFragment } from "@/lib/notes/clipboard";
 import { ACROSS_FIELDS } from "@/lib/notes/outlineSelection";
 import "prosemirror-view/style/prosemirror.css";
 import {cx} from "@/lib/ui/cx";
@@ -179,7 +179,7 @@ export interface NoteEditorProjection {
   doc(): PMNode;
   binding: EditorBinding;
   nodeViews?: DirectEditorProps["nodeViews"];
-  plugins?: readonly Plugin[];
+  paste(event: ClipboardEvent): boolean;
   onViewReady(view: EditorView | null): void;
   allowTransaction(transaction: Transaction): boolean;
   onFocus(): void;
@@ -872,6 +872,13 @@ function NoteEditorContent(props: NoteEditorProps) {
       }
       syncNativeSelection(current);
     };
+    const plainPaste = (current: EditorView, text: string, at: ResolvedPos) => {
+      const marks = current.state.storedMarks ?? at.marks();
+      const content = at.parent.attrs.presentation === "code"
+        ? Fragment.from(text ? schema.text(text.replace(/\r\n?/gu, "\n"), marks) : null)
+        : plainTextFragment(schema, text, marks);
+      return new Slice(content, 0, 0);
+    };
     const historyInput = (current: EditorView, redo: boolean): boolean => {
       if (!latest.current.editable || busy.current || current.composing) return true;
       commandSelection(current);
@@ -1070,7 +1077,6 @@ function NoteEditorContent(props: NoteEditorProps) {
             : bindingRef.current?.body() ?? latest.current.body,
         ),
         plugins: [
-          ...(latest.current.projection?.plugins ?? []),
           inspectionPlugin(() => shell.current?.focus({ preventScroll: true })),
           ownHistory(),
           keymap({
@@ -1159,6 +1165,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       editable: () =>
         latest.current.editable && !busy.current && inputMode.current === "text",
       clipboardTextSerializer: slice => clipboardPlainText(slice.content),
+      clipboardTextParser: (text, at, _plain, current) => plainPaste(current, text, at),
       transformPasted: (slice, current) => latest.current.projection || current.state.selection.$from.parent.attrs.presentation === "code"
         ? slice : (oneBlock(slice, schema) ?? slice),
       handleTextInput(current, _from, _to, text) {
@@ -1182,15 +1189,29 @@ function NoteEditorContent(props: NoteEditorProps) {
         setReferenceVisible(true);
         return false;
       },
-      handlePaste(current, _event, slice) {
-        let pasted = slice;
-        if (latest.current.projection) {
-          try { pasted = inlinePaste(slice, editingField(current.state)?.kind ?? "body"); }
-          catch {
+      handlePaste(current, event, slice) {
+        const field = editingField(current.state);
+        const plain = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/gu, "\n");
+        let pasted: Slice | null = null;
+        try {
+          pasted = latest.current.projection ? inlinePaste(slice, field?.kind ?? "body") : oneBlock(slice, schema);
+        } catch {
+          if (field?.kind !== "body" || !plain) {
             warn({ fact: "couldn’t paste that here." });
             return true;
           }
         }
+        // Some sources offer an unsupported rich fragment, or only their first line as HTML.
+        if (field?.kind === "body" && plain) {
+          const literal = !pasted || plain.includes("\n") &&
+            (field.node.attrs.presentation === "code" || clipboardPlainText(pasted.content) !== plain);
+          if (literal) pasted = plainPaste(current, plain, current.state.selection.$from);
+        }
+        if (!pasted) {
+          warn({ fact: "couldn’t paste these here.", reason: "paste one embedded item at a time." });
+          return true;
+        }
+        if (!pasted.size) return Boolean(event.clipboardData?.types.length);
         const lone =
           pasted.content.childCount === 1 &&
           pasted.content.firstChild?.type === schema.nodes.resource_embed;
@@ -1198,12 +1219,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           warn({ fact: "couldn’t paste this here.", reason: "select the note body or empty it first." });
           return true;
         }
-        if (latest.current.projection) {
-          current.dispatch(current.state.tr.replaceSelection(pasted).setMeta("uiEvent", "paste").scrollIntoView());
-          return true;
-        }
-        if (oneBlock(slice, schema)) return false;
-        warn({ fact: "couldn’t paste these here.", reason: "paste one embedded item at a time." });
+        current.dispatch(current.state.tr.replaceSelection(pasted).setMeta("uiEvent", "paste").scrollIntoView());
         return true;
       },
       handleDOMEvents: {
@@ -1278,6 +1294,25 @@ function NoteEditorContent(props: NoteEditorProps) {
           }
           if (!current.composing && !event.isComposing)
             commandSelection(current, event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward");
+          // A keyboard can insert its clipboard as one text packet without a paste event.
+          const text = event.inputType === "insertFromPaste" ? event.dataTransfer?.getData("text/plain") || event.data
+            : event.inputType === "insertText" || event.inputType === "insertReplacementText" ? event.data : null;
+          if (text && /[\r\n]/u.test(text) && event.cancelable && !event.isComposing && !current.composing && current.editable) {
+            const field = editingField(current.state);
+            if (field?.kind === "body") {
+              event.preventDefault();
+              const tr = current.state.tr;
+              const target = event.getTargetRanges()[0];
+              if (target && (!current.dom.contains(target.startContainer) || !current.dom.contains(target.endContainer))) {warn(ACROSS_FIELDS); return true;}
+              const from = target ? current.posAtDOM(target.startContainer, target.startOffset) : tr.selection.from;
+              const to = target ? current.posAtDOM(target.endContainer, target.endOffset) : tr.selection.to;
+              if (from < field.from || to > field.to) {warn(ACROSS_FIELDS); return true;}
+              if (target) tr.setSelection(TextSelection.create(tr.doc, from, to));
+              latest.current.history?.boundary();
+              current.dispatch(tr.replaceSelection(plainPaste(current, text, tr.selection.$from)).setMeta("uiEvent", "paste").scrollIntoView());
+              return true;
+            }
+          }
           const deleting = event.inputType.startsWith("delete") && /(?:Backward|Forward)$/u.test(event.inputType);
           if (!deleting) keylessDeletion = null;
           if (deleting && deletionKey === null && event.cancelable && !event.isComposing && !current.composing) {
@@ -1387,7 +1422,9 @@ function NoteEditorContent(props: NoteEditorProps) {
           const files = [...(event.clipboardData?.files ?? [])];
           if (!files.length) {
             latest.current.history?.boundary();
-            return false;
+            return field?.kind === "body" && field.node.attrs.presentation !== "code" && current.editable &&
+              !current.composing && compositionBase.current === null && referenceRef.current.getState() === null &&
+              latest.current.projection?.paste(event) === true;
           }
           event.preventDefault();
           void attach(current, files);

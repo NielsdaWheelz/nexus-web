@@ -21,7 +21,7 @@ from sqlalchemy import and_, delete, or_, select, text
 from sqlalchemy.orm import Session
 
 from nexus.db.models import Fragment, ResourceEdge, ResourceViewState, XPostMedia
-from nexus.errors import ApiErrorCode, InvalidRequestError, NotFoundError
+from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas.resource_graph import EDGE_KINDS, CitationSnapshot, EdgeKind, EdgeOrigin
 from nexus.services.resource_graph.liveness import AUTHORED_LINK_ORIGINS, edge_live_sql
 from nexus.services.resource_graph.refs import ResourceRef, ResourceScheme, assert_resource_ref
@@ -261,18 +261,34 @@ def get_owned_edge(db: Session, *, viewer_id: UUID, edge_id: UUID) -> EdgeOut | 
     return edge_out(row) if row is not None and row.user_id == viewer_id else None
 
 
-def delete_edge(db: Session, *, viewer_id: UUID, edge_id: UUID) -> None:
+def delete_edge(db: Session, *, viewer_id: UUID, edge_id: UUID) -> bool:
     """Delete one owned machine fact, preserving every other edge and both endpoints.
 
-    An authored link is refused: only an observed unlink command removes it."""
+    Returns whether this transaction deleted the row. Concurrent removals use
+    the same child-before-parent order as bulk cleanup."""
     row = db.get(ResourceEdge, edge_id)
     if row is None or row.user_id != viewer_id:
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Edge not found")
     if row.origin in AUTHORED_LINK_ORIGINS:
         raise AssertionError("authored links are removed by the semantic owner")
     db.execute(delete(ResourceViewState).where(ResourceViewState.edge_id == row.id))
-    db.delete(row)
-    db.flush()
+    return (
+        db.scalar(delete(ResourceEdge).where(ResourceEdge.id == edge_id).returning(ResourceEdge.id))
+        is not None
+    )
+
+
+def remove_machine_fact(db: Session, *, viewer_id: UUID, edge_id: UUID) -> bool:
+    """Remove one owned discovery or assistant fact, preserving both endpoints.
+
+    Absent succeeds; another owner's id, an authored link or any other origin conflicts.
+    Flush-only; returns whether a fact went."""
+    row = db.get(ResourceEdge, edge_id)
+    if row is None:
+        return False
+    if row.user_id != viewer_id or row.origin not in ("discovery", "assistant"):
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "This connection cannot be removed")
+    return delete_edge(db, viewer_id=viewer_id, edge_id=edge_id)
 
 
 def existing_link_pair(

@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import styles from "@/components/media/MediaInfoOverlay.module.css";
 
 /** Information omits absent facts and empty groups, retaining confirmed zero. */
-export function informationFact(label: string, value: ReactNode): ReactNode {
+export function informationFact(label: string, value: ReactNode, key = label): ReactNode {
   if (value === null || value === undefined || value === "") return null;
-  return <div className={styles.fact} key={label}><dt>{label}</dt><dd>{value}</dd></div>;
+  return <div className={styles.fact} key={key}><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
 export function informationGroup(title: string, facts: readonly ReactNode[]): ReactNode {

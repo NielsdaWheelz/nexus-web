@@ -1,10 +1,8 @@
 """ConnectionDiscovery routes: queue a scan and read its state."""
 
-from typing import Annotated
+from fastapi import APIRouter
 
-from fastapi import APIRouter, Depends
-
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
@@ -18,7 +16,6 @@ from nexus.services.resource_graph.refs import ResourceRef, require_ref
 from nexus.services.resource_graph.resolve import assert_ref_visible
 
 router = APIRouter(prefix="/connection-discovery", tags=["connection-discovery"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 def _scannable(raw: str) -> ResourceRef:

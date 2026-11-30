@@ -22,7 +22,7 @@ import { rowPrimaryText } from "@/lib/nexus/rowText";
 import { placeRows, rowName, searchContinuation, TEXT_ACTIONS } from "@/lib/nexus/rows";
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
 import { cx } from "@/lib/ui/cx";
-import { suppressDragReleaseClick } from "@/lib/ui/dragGesture";
+import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { getInteractionGeneration, isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import nexus from "@/components/nexus/Nexus.module.css";
@@ -62,7 +62,7 @@ function usePalettePress({ open, query, page }: { open: boolean; query: string; 
   }, []);
   const cancel = useCallback(() => {
     // A destination normally follows on its native click. A stale release must consume that click too.
-    if (pending.current?.kind === "Hold") suppressDragReleaseClick(pending.current.pointer);
+    if (pending.current?.kind === "Hold") suppressPointerReleaseClick(pending.current.pointer);
     clear();
   }, [clear]);
   useLayoutEffect(() => {
@@ -99,7 +99,7 @@ function usePalettePress({ open, query, page }: { open: boolean; query: string; 
     const { pointerId: pointer, clientX: x, clientY: y, currentTarget: element } = event;
     if (kind === "Tap") {
       event.preventDefault(); // keep the field and its candidate until the release is admitted
-      suppressDragReleaseClick(pointer);
+      suppressPointerReleaseClick(pointer);
     }
     const press = { kind, pointer, x, y, element, began: event.timeStamp, generation: getInteractionGeneration(), run,
       timer: kind === "Hold" && event.pointerType === "touch" ? setTimeout(() => {
@@ -393,7 +393,7 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         <AsterismMark size="1.25rem" lit={[controller.sources.device === "Idle" || controller.sources.device === "Answered", controller.sources.names === "Idle" || controller.sources.names === "Answered", controller.sources.texts === "Idle" || controller.sources.texts === "Answered"]} />
       </span>
       <input ref={attachField} type="search" role="combobox" aria-label="find anything…" aria-autocomplete="list" aria-haspopup="grid" aria-controls={GRID_ID} aria-expanded="true"
-        aria-describedby={`${ECHO_ID}${lookup ? ` ${NOTICE_ID}-guidance` : ""}`} value={controller.query} placeholder="find anything…" autoComplete="off" enterKeyHint="go"
+        aria-describedby={`${ECHO_ID}${lookup ? ` ${NOTICE_ID}-guidance` : ""}`} value={controller.query} placeholder="find anything…" autoComplete="off" autoCapitalize="off" enterKeyHint="go"
         data-mobile-nexus-search data-nexus-control="Search"
         onChange={event => controller.setQuery(event.currentTarget.value)}
         onPaste={event => { const value = flattenedPaste(event); if (value !== null) controller.setQuery(value); }}

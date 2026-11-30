@@ -26,7 +26,6 @@ import { usePaneIsActive, usePaneRouter, usePaneSearchParams } from "@/lib/panes
 import {
   definePaneVisitDataKey,
   usePaneReturnReady,
-  usePaneScrollRetention,
   usePaneVisitData,
 } from "@/lib/workspace/paneReturnMemento";
 import { useLibraryCreation } from "./useLibraryCreation";
@@ -58,7 +57,6 @@ function Libraries() {
     failure?.code === "E_INVALID_REQUEST";
   // The invitation prefix must land before any library row can become the first eye line.
   usePaneReturnReady(!invitations.opening && (list.status !== "loading" || invalid));
-  usePaneScrollRetention(indexItems);
 
   const retainedFilter = usePaneVisitData(FILTER, (): string => filter);
   const [filter, setFilter] = useState(retainedFilter ?? "");

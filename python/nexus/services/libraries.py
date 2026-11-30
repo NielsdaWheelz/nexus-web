@@ -35,7 +35,7 @@ from nexus.schemas.library import (
     RenameLibraryRequest,
 )
 from nexus.services import media_locks, resource_grants
-from nexus.services.collection_keyset import KeysetValueKind, SortKey, order_by_sql
+from nexus.services.collection_order import SortKey, order_by_sql
 from nexus.services.search import projection
 
 _COLUMNS = "l.id, l.name, l.owner_user_id, l.is_default, l.system_key, l.order_revision, m.role"
@@ -253,8 +253,8 @@ def create_library(db: Session, viewer_id: UUID, body: CreateLibraryRequest) -> 
             record_input_change(
                 db, owners=(f"library:{body.id}", *(f"media:{media_id}" for media_id in media_ids))
             )
-            projection.refresh(db, "library", [body.id])
             projection.refresh_viewer_contributors(db, [viewer_id])
+        projection.refresh(db, "library", [body.id])
         return access(db, viewer_id, body.id, lock=False).out(viewer_id)
 
     return retry_serializable(db, "create_library", attempt)
@@ -465,10 +465,10 @@ def join_system_library(db: Session, *, system_key: str, user_id: UUID) -> bool:
 # All precedes named libraries, then names use the canonical stable order.
 _PRESENTED = "CASE WHEN l.is_default THEN 'All' ELSE l.name END"
 INDEX_PLAN = (
-    SortKey("named", "asc", KeysetValueKind.Int),
-    SortKey("name_key", "asc", KeysetValueKind.Text),
-    SortKey("presented_name", "asc", KeysetValueKind.Text),
-    SortKey("id", "asc", KeysetValueKind.Uuid),
+    SortKey("named", "asc"),
+    SortKey("name_key", "asc"),
+    SortKey("presented_name", "asc"),
+    SortKey("id", "asc"),
 )
 
 

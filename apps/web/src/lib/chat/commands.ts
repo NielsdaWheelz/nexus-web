@@ -98,8 +98,7 @@ function createCommands(accountId: string) {
     try {
       if (command.kind !== "DeleteTurn" && attempt.body === null) {
         attempt.body = await requestWithDeadline({ signal: controller.signal, timeoutMs: 30_000, request: async signal => {
-          const store = await getWritingRuntime(accountId).store;
-          await store.whenUploaded(await attempt.prefix, signal);
+          await getWritingRuntime(accountId).whenUploaded(attempt.prefix, signal);
           const { data } = await requestWithRetry(next => apiFetch<ApiJson<"/me", "get">>("/api/me", { signal: next }), signal);
           return JSON.stringify(command.kind === "Send" ? { ...command.request, expected_deletion_revision: data.chat_deletion_revision }
             : { selection: command.selection, expected_deletion_revision: data.chat_deletion_revision });
@@ -197,4 +196,21 @@ export async function readTurn(runId: string) {
 export async function cancelTurn(runId: string): Promise<void> {
   await apiFetch(`/api/chat-runs/${runId}/cancel`, { method: "POST" });
   publishChange("Chats");
+}
+
+
+export async function chooseTurnPermission(runId: string, id: string, option_id: string): Promise<void> {
+  await apiFetch(`/api/chat-runs/${encodeURIComponent(runId)}/permissions/${encodeURIComponent(id)}`, {
+    method: "POST", body: JSON.stringify({ option_id }),
+  });
+}
+
+export async function reconcileTurn(runId: string, decision: "release" | "discard"): Promise<void> {
+  await apiFetch(`/api/chat-runs/${encodeURIComponent(runId)}/reconcile`, {
+    method: "POST", body: JSON.stringify({ decision }),
+  });
+}
+
+export async function startFreshTurn(runId: string): Promise<void> {
+  await apiFetch(`/api/chat-runs/${encodeURIComponent(runId)}/start-fresh`, { method: "POST" });
 }

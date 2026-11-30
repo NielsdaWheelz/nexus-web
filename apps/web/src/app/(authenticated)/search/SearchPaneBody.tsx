@@ -178,7 +178,7 @@ function SearchResults({ query, accountId, shown, inputRef, commit, collation }:
     stale: visit.adopted?.key === lexicalGeneration.key ? selectedStamp("lexical") : lexicalGeneration.stamp,
     pageSize: 20, retainPreviousKey: true, active: enabled, visit: LEXICAL_VISIT,
     continuation: row => !row.item.authored_by_viewer,
-    retry: "capacity", cursorRecovery: "manual", readPolicy: "search:lexical-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
+    retry: "capacity", readPolicy: "search:lexical-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
     id: row => row.item.ref,
     fetchPage: async (cursor, limit, signal) => {
       const page = await fetchSearchResultPage(query, { phase: "lexical", limit, cursor, signal });
@@ -190,7 +190,7 @@ function SearchResults({ query, accountId, shown, inputRef, commit, collation }:
     stale: visit.adopted?.key === hybridGeneration.key ? selectedStamp("hybrid") : hybridGeneration.stamp,
     pageSize: 20, retainPreviousKey: true, active: hybridWanted, visit: HYBRID_VISIT,
     continuation: row => !row.item.authored_by_viewer,
-    retry: "capacity", cursorRecovery: "manual", readPolicy: "search:hybrid-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
+    retry: "capacity", readPolicy: "search:hybrid-prefix", prefixTimeoutMs: searchPrefixTimeoutMs,
     id: row => row.item.ref,
     fetchPage: async (cursor, limit, signal) => {
       const page = await fetchSearchResultPage(query, { phase: "hybrid", limit, cursor, signal });
@@ -554,7 +554,7 @@ function SearchResult({ row, selection, podcastSubject, afterRemoval }: { row: R
   return <ResourceIndexRow
     item={displayItem} podcastSubject={podcastSubject} afterRemoval={afterRemoval} occurrenceKey={`search:${row.item.ref}`} match={row.match} matchMethod={row.match_method}
     occurrenceLabel={evidence !== row ? ["matching passage", item.preview.source?.location_label].filter(Boolean).join(" · ") : undefined}
-    presentation={{ kind: "Search", excerpt: <>
+    excerpt={<>
       {body.kind === "passage" ? <>
         {href ? <a href={href} data-resource-ref={item.ref} className={styles.evidence} data-workspace-rich-target="true"
           onClick={event => activateTargetLink({ event, runtime, target: { href, labelHint: item.label } })}
@@ -564,6 +564,6 @@ function SearchResult({ row, selection, podcastSubject, afterRemoval }: { row: R
         onClick={event => activateTargetLink({ event, runtime, target: { href, labelHint: item.label } })}
         onKeyDown={event => activateTargetLink({ event, runtime, target: { href, labelHint: item.label } })}>{excerpt}</a> : excerpt}
       <ExcerptDisclosure item={item} />
-    </> }}
+    </>}
   />;
 }

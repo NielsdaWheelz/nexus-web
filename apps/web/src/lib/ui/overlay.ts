@@ -1,6 +1,6 @@
 "use client";
 
-// The overlay stack (docs/modules/overlays.md). Every open dialog, sheet, task,
+// The overlay stack. Every open dialog, sheet, task,
 // menu, chooser, floating surface and preview is a layer, in activation order;
 // tooltips register while pending or visible. One interactive owner answers
 // Escape, Back and global commands: the newest eligible transient of the newest
@@ -150,15 +150,6 @@ function owner(excludingTransient?: Layer): Layer | undefined {
 function dispatch(layer: Layer, reason: DismissReason): void {
   layer.reason = reason;
   layer.options.current.onDismiss(reason);
-}
-
-export function hasActiveModal(): boolean {
-  return topModal() !== null;
-}
-
-/** Observe the existing stack; feedback never owns modal state. */
-export function useModalActive(): boolean {
-  return useSyncExternalStore(subscribeOverlayStack, hasActiveModal, () => false);
 }
 
 const openerElement = (layer: Layer) =>

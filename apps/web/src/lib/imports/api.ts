@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The Imports reads and the media recovery admission (docs/modules/imports.md).
+ * The Imports reads and the media recovery admission.
  * Every type is the generated wire contract's; the invalidation signal is this
  * tab's own.
  */

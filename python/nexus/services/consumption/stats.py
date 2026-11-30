@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -41,12 +41,7 @@ class _Work:
         return (self.words or 0) / 350 * 0.05 + (2 if self.kind == "epub" else 0.4)
 
 
-def _base_sql(*, exact: bool = False) -> str:
-    match = (
-        "AND s.media_id = :media_id AND s.modality = :modality AND s.device_id = :device_id"
-        if exact
-        else ""
-    )
+def _base_sql(span_filter: str = "") -> str:
     return f"""WITH visible_media AS ({requested_media_ids_cte_sql()}),
         spans AS (
             SELECT s.*, m.title,
@@ -70,13 +65,16 @@ def _base_sql(*, exact: bool = False) -> str:
             FROM consumption_activity_spans s
             JOIN visible_media vm ON vm.media_id = s.media_id
             JOIN media m ON m.id = s.media_id
-            WHERE s.user_id = :viewer_id AND s.created_at <= :as_of {match}
+            WHERE s.user_id = :viewer_id AND s.created_at <= :as_of {span_filter}
         )"""
 
 
-def _sessions_sql(*, exact: bool = False) -> str:
+def _sessions_sql(scope: Literal["account", "work", "sitting"] = "account") -> str:
     """A span starts an island at a gap of at least thirty minutes from the prior maximum end."""
-    return f"""{_base_sql(exact=exact)},
+    span_filter = "" if scope == "account" else "AND s.media_id = :media_id"
+    if scope == "sitting":
+        span_filter += " AND s.modality = :modality AND s.device_id = :device_id"
+    return f"""{_base_sql(span_filter)},
         marked AS (
             SELECT spans.*,
                    CASE WHEN max(span_end) OVER prior IS NULL
@@ -282,6 +280,7 @@ def read_record(db: Session, viewer_id: UUID) -> wire.RecordOut:
         if work.words is not None:
             lengths.append(wire.WorkLengthOut(media=summaries[row["media_id"]], words=work.words))
     longest_work = max(lengths, key=lambda work: work.words, default=None)
+    first_open = open_rows[0]["media_id"] if open_rows else None
     return wire.RecordOut(
         time_zone=params["zone"],
         today=today,
@@ -304,9 +303,13 @@ def read_record(db: Session, viewer_id: UUID) -> wire.RecordOut:
             for row in open_rows
         ],
         in_hand=_read_work(
-            db, params, summaries[open_rows[0]["media_id"]], works[open_rows[0]["media_id"]]
+            db,
+            params,
+            summaries[first_open],
+            works[first_open],
+            covered=covered.get(first_open, []),
         )
-        if open_rows
+        if first_open is not None
         else None,
         stack=stack,
         lifetime_mm=sum(year.height_mm for year in stack),
@@ -338,15 +341,20 @@ def read_work(db: Session, viewer_id: UUID, media_id: UUID) -> wire.WorkRecordOu
 
 
 def _read_work(
-    db: Session, params: dict[str, Any], media: MediaSummaryOut, work: _Work
+    db: Session,
+    params: dict[str, Any],
+    media: MediaSummaryOut,
+    work: _Work,
+    *,
+    covered: list[tuple[float, float]] | None = None,
 ) -> wire.WorkRecordOut:
     media_id = media.media_id
     drawing = structure.units(db, params["viewer_id"], media_id)
     days = _days(db, params, media_id)
     row = _rows(
         db,
-        f"""{_sessions_sql()} SELECT
-            (SELECT count(*) FROM sessions WHERE media_id = :media_id) AS sittings,
+        f"""{_sessions_sql("work")} SELECT
+            (SELECT count(*) FROM sessions) AS sittings,
             sum(duration_ms) FILTER (WHERE NOT excluded AND NOT is_pass
                 AND occurred_at >= :as_of - interval '60 days' AND progress_end > progress_start)
                 ::bigint AS pace_ms,
@@ -355,7 +363,7 @@ def _read_work(
                 AS pace_progress,
             (SELECT (created_at AT TIME ZONE :zone)::date FROM consumption_completion_facts
              WHERE user_id = :viewer_id AND media_id = :media_id AND created_at <= :as_of) AS finished_on
-            FROM spans WHERE media_id = :media_id""",
+            FROM spans""",
         params | {"media_id": media_id},
     )[0]
     estimate = round(work.words / 4 * 1000) if work.words else None
@@ -366,6 +374,8 @@ def _read_work(
         observed = round(row["pace_ms"] / row["pace_progress"])
         full_read_ms = min(observed, estimate * 3) if estimate is not None else observed
     read_days = [day for day in days if day.active_ms]
+    if covered is None:
+        covered = _covered(db, params, [media_id]).get(media_id, [])
     return wire.WorkRecordOut(
         media=media,
         words=work.words,
@@ -374,7 +384,7 @@ def _read_work(
         parts=drawing.parts,
         units=drawing.units,
         position=work.position,
-        covered=_covered(db, params, [media_id]).get(media_id, []),
+        covered=covered,
         full_read_ms=full_read_ms,
         sittings=row["sittings"],
         active_ms=sum(day.active_ms for day in days),
@@ -426,7 +436,7 @@ def exact_session_exists(
     """Whether this exact interval is one current all-time effective sitting."""
     return (
         db.scalar(
-            text(f"""{_sessions_sql(exact=True)} SELECT 1 FROM sessions
+            text(f"""{_sessions_sql("sitting")} SELECT 1 FROM sessions
                 WHERE started_at = :started_at AND ended_at = :ended_at"""),
             {
                 "viewer_id": viewer_id,

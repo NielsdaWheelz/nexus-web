@@ -5,7 +5,7 @@
 // a pdf asks for, and the reader's keys (g chords, focus mode).
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { groupContributorCredits, selectMediaAuthors } from "@/lib/contributors/credits";
+import { creditNamesForRole } from "@/lib/contributors/credits";
 import ReaderNavigation from "@/lib/documentReader/chrome/ReaderNavigation";
 import { MAP_RAIL_WIDTH_PX, MapRail, type RailMarker } from "@/lib/documentReader/chrome/MapRail";
 import type { ReaderDestination } from "@/lib/documentReader/location";
@@ -98,9 +98,6 @@ export function useReaderChrome(input: {
       },
     ];
   }, [editable, profile.theme, readable, setTheme]);
-  const authors = summary
-    ? groupContributorCredits(selectMediaAuthors(summary.contributors)).find((group) => group.role === "author")
-    : undefined;
   usePaneChrome(
     useMemo(
       () => ({
@@ -110,7 +107,7 @@ export function useReaderChrome(input: {
               kind: "Resource" as const,
               resource: {
                 status: "Ready" as const,
-                creditGroups: authors ? [{ kind: "Authors" as const, credits: authors.credits }] : [],
+                byline: { kind: "Authors" as const, authors: creditNamesForRole(summary.contributors, "author") },
               },
             },
         resourceActions: summary === null ? undefined : {
@@ -125,7 +122,7 @@ export function useReaderChrome(input: {
         resourceRef: canonicalResourceRef({ scheme: "media", id }),
         menuActions,
       }),
-      [authors, summary, documentFailed, find, id, input.gone, isMobile, navigation, media, menuActions, readable],
+      [summary, documentFailed, find, id, input.gone, isMobile, navigation, media, menuActions, readable],
     ),
   );
   // a pdf's own width is the pane's minimum; the map rail sits beside the body.

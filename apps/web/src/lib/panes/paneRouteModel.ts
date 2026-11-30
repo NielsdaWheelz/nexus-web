@@ -1,6 +1,7 @@
 // The pane router: href -> pane kind. One table of routes, a few trait sets,
 // and one resolver that derives every identity (routeKey, resource, mount key).
 // Isomorphic: the server bootstrap and the client resolve alike.
+import { PANE_PATHS } from "./paths";
 import * as Icon from "@/lib/ui/icons";
 import { getDestination, type DestinationId } from "@/lib/navigation/destinations";
 import type { Schema } from "@/lib/api/wire";
@@ -20,43 +21,43 @@ import { normalizeWorkspaceHref, parseWorkspaceHref } from "@/lib/workspace/work
 import { isCanonicalUuid } from "@/lib/validation";
 import type { RecentValue } from "@/lib/recent/model";
 
-// path, default label, icon. The first match wins.
-const ROUTES = {
-  downloads: ["downloads", "Downloads", Icon.Download],
-  lectern: ["lectern", "Lectern", Icon.Lectern],
-  libraries: ["libraries", "Libraries", Icon.Library],
-  library: ["libraries/:id", "Library", resourceIconForScheme("library")],
-  browse: ["browse", "Browse", Icon.Browse],
-  browsePreview: ["browse/preview", "Preview", Icon.Browse],
-  media: ["media/:id", "Source", resourceIconForScheme("media")],
-  xCapture: ["x/captures/:id", "Post", Icon.WebText],
-  librarian: ["librarian", getDestination("librarian").label, Icon.Chat],
-  podcasts: ["podcasts", "Podcasts", Icon.Podcast],
-  feeds: ["feeds", "Feeds", Icon.Feed],
-  feedDetail: ["feeds/:feedId", "Feed", resourceIconForScheme("feed")],
-  podcastDetail: ["podcasts/:podcastId", "Podcast", resourceIconForScheme("podcast")],
-  search: ["search", "Search", Icon.Search],
-  author: ["authors/:handle", "Author", resourceIconForScheme("contributor")],
-  notes: ["notes", "Notes", Icon.Note],
-  pageNew: ["pages/new", "New page", Icon.Page],
-  page: ["pages/:pageId", "Page", resourceIconForScheme("page")],
-  dailyDate: ["daily/:localDate", "journal", resourceIconForScheme("page")],
-  highlight: ["highlights/:id", "Highlight", resourceIconForScheme("highlight")],
-  note: ["notes/:blockId", "Note", resourceIconForScheme("note_block")],
-  imports: ["imports", "Imports", Icon.Upload],
-  stats: ["stats", getDestination("stats").label, Icon.Stats],
-  habits: ["habits", "habits", Icon.Check],
-  settingsAccount: ["settings/account", getDestination("account").label, Icon.Account],
-  settingsLibrarian: ["settings/librarian", getDestination("librarianSettings").label, Icon.Settings],
-  settingsReader: ["settings/reader", getDestination("reader").label, Icon.ReaderSettings],
-  settingsAppearance: ["settings/appearance", getDestination("appearance").label, Icon.Appearance],
-  settingsKeybindings: ["settings/keybindings", getDestination("keybindings").label, Icon.Keyboard],
-  atlas: ["atlas", "The Atlas", Icon.Atlas],
-  oracle: ["oracle", "Oracle", Icon.Oracle],
-  oracleReading: ["oracle/:readingId", "Reading", resourceIconForScheme("oracle_reading")],
-} as const satisfies Record<string, readonly [string, string, Icon.Glyph]>;
+// The pane model owns presentation for each canonical route.
+const PRESENTATION = {
+  downloads: ["Downloads", Icon.Download],
+  lectern: ["Lectern", Icon.Lectern],
+  libraries: ["Libraries", Icon.Library],
+  library: ["Library", resourceIconForScheme("library")],
+  browse: ["Browse", Icon.Browse],
+  browsePreview: ["Preview", Icon.Browse],
+  media: ["Source", resourceIconForScheme("media")],
+  xCapture: ["Post", Icon.WebText],
+  librarian: [getDestination("librarian").label, Icon.Chat],
+  podcasts: ["Podcasts", Icon.Podcast],
+  feeds: ["Feeds", Icon.Feed],
+  feedDetail: ["Feed", resourceIconForScheme("feed")],
+  podcastDetail: ["Podcast", resourceIconForScheme("podcast")],
+  search: ["Search", Icon.Search],
+  author: ["Author", resourceIconForScheme("contributor")],
+  notes: ["Notes", Icon.Note],
+  pageNew: ["New page", Icon.Page],
+  page: ["Page", resourceIconForScheme("page")],
+  dailyDate: ["journal", resourceIconForScheme("page")],
+  highlight: ["Highlight", resourceIconForScheme("highlight")],
+  note: ["Note", resourceIconForScheme("note_block")],
+  imports: ["Imports", Icon.Upload],
+  stats: [getDestination("stats").label, Icon.Stats],
+  habits: ["habits", Icon.Check],
+  settingsAccount: [getDestination("account").label, Icon.Account],
+  settingsLibrarian: [getDestination("librarianSettings").label, Icon.Settings],
+  settingsReader: [getDestination("reader").label, Icon.ReaderSettings],
+  settingsAppearance: [getDestination("appearance").label, Icon.Appearance],
+  settingsKeybindings: [getDestination("keybindings").label, Icon.Keyboard],
+  atlas: ["The Atlas", Icon.Atlas],
+  oracle: ["Oracle", Icon.Oracle],
+  oracleReading: ["Reading", resourceIconForScheme("oracle_reading")],
+} as const satisfies Record<keyof typeof PANE_PATHS, readonly [string, Icon.Glyph]>;
 
-export type PaneRouteId = keyof typeof ROUTES;
+export type PaneRouteId = keyof typeof PANE_PATHS;
 const SETTINGS_SECTIONS = {
   settingsAccount: "account",
   settingsLibrarian: "librarian",
@@ -65,7 +66,7 @@ const SETTINGS_SECTIONS = {
   settingsKeybindings: "keyboard",
 } as const satisfies Partial<Record<PaneRouteId, string>>;
 const settingsSections = (Object.keys(SETTINGS_SECTIONS) as (keyof typeof SETTINGS_SECTIONS)[]).map(id => ({
-  id, href: `/${ROUTES[id][0]}`, label: SETTINGS_SECTIONS[id],
+  id, href: `/${PANE_PATHS[id]}`, label: SETTINGS_SECTIONS[id],
 }));
 
 type Traits<T> = Partial<Record<PaneRouteId, T>>;
@@ -180,9 +181,9 @@ export interface ResolvedPaneRouteModel extends PaneRouteTraits {
   titleKey: string | null;
 }
 
-const TABLE = (Object.keys(ROUTES) as PaneRouteId[]).map((id) => {
-  const [path, defaultLabel, icon] = ROUTES[id];
-  const pattern = path.split("/");
+const TABLE = (Object.keys(PANE_PATHS) as PaneRouteId[]).map((id) => {
+  const [defaultLabel, icon] = PRESENTATION[id];
+  const pattern = PANE_PATHS[id].split("/");
   const section = id === "downloads" || id === "xCapture" || id === "highlight" ? null : SECTION[id] ?? (pattern[0] as DestinationId);
   const returnKind = RETURN_KIND[id] ?? "ShellScroll";
   const traits: PaneRouteTraits = {
@@ -293,6 +294,7 @@ export function resolvePaneRouteModel(href: string): ResolvedPaneRouteModel {
   for (const { id, pattern, traits } of TABLE) {
     const params = matchPattern(pattern, segments);
     if (!params || id === "dailyDate" && !isLocalDate(params.localDate!)) continue;
+    if (id === "media") params.id = params.id!.toLowerCase();
     const locator = locatorFor(id, params);
     // A reading id must be a resource ref, so retired literal paths stay
     // unsupported.

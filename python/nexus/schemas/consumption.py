@@ -8,18 +8,15 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, Field
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_order import OrderRevision
 from nexus.schemas.media_summary import MediaSummaryOut
 
 PauseShorteningMode = Literal["Off", "Natural"]
 PlaybackRate = Annotated[float, Field(strict=True, ge=0.5, le=3)]
 _Int32 = Annotated[int, Field(ge=0, le=2_147_483_647)]
-
-
-class Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class ChapterOut(Closed):

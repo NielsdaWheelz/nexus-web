@@ -1,25 +1,21 @@
-# highlight rows outside the source repeat excerpt reads
+# supplied unplaced highlight rows can repeat excerpt reads
 
-status: open; remaining paths established by source review.
+status: open for supplied reader projections. the scoped local connections row
+renders the full body from its own confirmed excerpt read.
 
-reader connections passes placed highlight projections to `ResourceOutlineRow` and
-`HighlightAnnotation`; neither owns a per-row excerpt/resource subscription there.
-clipped captures are filled once by `lib/documentReader/annotations.ts`.
+reader connections passes highlight projections to `ResourceOutlineRow` and
+`HighlightAnnotation`. placed rows present the selection directly. for unplaced
+rows, `AuthoredRow` still mounts `FullResourceBody` while
+`lib/documentReader/annotations.ts` may independently fill a clipped capture.
+the fill publishes compact evidence first and can retain it if the reading
+scope is refused. supplying a projection therefore does not establish that
+its body came from a successful full read in the active scope.
 
-outside that held path, `components/resources/ResourceOutlineRow.tsx:LocalRow`
-can query `{kind:"excerpt"}` when it has a reading ref. its `AuthoredRow` then
-renders `FullResourceBody`, whose `ExcerptDisclosure.tsx:useFullExcerpt` queries
-the same excerpt. it can also read the source label. `HighlightAnnotation`'s
-former resource query is deleted. `OutlineEditorRows` separately resolves
-the distinct source refs in its admitted highlight rows for citation titles.
-that lookup supplies labels. the excerpt still has its own read owner. store-side
-subscription deduplication has not been measured. remote passage bodies still read the full server item.
+impact: potential duplicate work on unplaced highlights, particularly contained
+readings whose excerpt query pages intervals and quote windows. the separate
+source-title lookup serves a citation label. outline editor and remote
+passage bodies also need their own full read when their host supplies a preview.
 
-impact: avoidable per-row work on unplaced highlights and other workspace surfaces,
-especially contained readings whose excerpt query pages intervals and quote windows.
-`OutlineEditorRow` also needs full bodies, so removing disclosure's query globally
-would discard its ownership contract.
-
-resolved when the host supplies the already-proved full excerpt where it has one,
-and representative mounted rows issue one excerpt read, with failures and capture
-revision checks preserved.
+resolved when a representative supplied unplaced highlight shows one full read
+per capture and reading, with compact or refused scope, capture changes, and
+read failure still handled at the appropriate boundary.

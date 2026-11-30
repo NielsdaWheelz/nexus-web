@@ -8,11 +8,8 @@ export class ClipboardWriteUnavailableError extends Error {
   }
 }
 
-/** The identity outline link paste reads beside the plain address. */
-export const RESOURCE_CLIPBOARD_TYPE = "application/x-nexus-reference+json";
-
-/** A hidden-textarea `execCommand("copy")`, for insecure origins, older browsers and custom types. */
-function copyWithCommand(value: string, ref?: string, field: "annotation" | null = null): void {
+/** A hidden textarea preserves the selection while the browser copies plain text. */
+function copyWithCommand(value: string): void {
   if (typeof document === "undefined")
     throw new ClipboardWriteUnavailableError();
   const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -31,23 +28,10 @@ function copyWithCommand(value: string, ref?: string, field: "annotation" | null
   textArea.style.cssText = "position:fixed;top:-1000px";
   document.body.append(textArea);
   textArea.select();
-  let written = false;
-  const writeIdentity = (event: ClipboardEvent) => {
-    if (!event.clipboardData) return;
-    event.clipboardData.setData("text/plain", value);
-    event.clipboardData.setData(
-      RESOURCE_CLIPBOARD_TYPE,
-      JSON.stringify({ ref, field }),
-    );
-    event.preventDefault();
-    written = true;
-  };
-  if (ref !== undefined) document.addEventListener("copy", writeIdentity);
   try {
-    if (!document.execCommand("copy") || (ref !== undefined && !written))
+    if (!document.execCommand("copy"))
       throw new ClipboardWriteUnavailableError();
   } finally {
-    document.removeEventListener("copy", writeIdentity);
     const ownedFocus = document.activeElement === textArea;
     textArea.remove();
     if (ownedFocus && previous?.isConnected && !previous.closest("[hidden], [inert]")) {
@@ -67,15 +51,6 @@ function copyWithCommand(value: string, ref?: string, field: "annotation" | null
       }
     }
   }
-}
-
-/** Copy a navigable address and the identity used by outline link paste. */
-export async function copyResourceLink(
-  href: string,
-  ref: string,
-  field: "annotation" | null = null,
-): Promise<void> {
-  copyWithCommand(href, ref, field);
 }
 
 export async function copyText(value: string): Promise<void> {

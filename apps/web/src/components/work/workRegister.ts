@@ -1,7 +1,7 @@
 "use client";
 
 import {useLayoutEffect, useMemo, useRef} from "react";
-import type {QueryResult, WorkIndexItem, WorkRegisterResult, WorkRegisterSource} from "@nexus/authored/types";
+import type {WorkIndexItem, WorkRegisterResult, WorkRegisterSource} from "@nexus/authored/types";
 import {useAuthoredAccountId} from "@/lib/authored/provider";
 import type {RankedIndex} from "@/lib/collections/measuredIndexWindow";
 import {useCapturedOrder, type CapturedOrder} from "@/lib/notes/capturedIndex";
@@ -9,14 +9,6 @@ import {useAuthoredQuery} from "@/lib/notes/hooks";
 import {useRankedAuthoredWindow} from "@/lib/notes/rankedAuthoredWindow";
 import {usePaneScrollMotion, type ReturnOrder} from "@/lib/workspace/paneReturnMemento";
 
-const selectOrder = (result: QueryResult) => {
-  const work = result.work_index;
-  return work?.kind === "placements" || work?.kind === "row" ? null : work;
-};
-const select = (result: QueryResult) => {
-  const work = selectOrder(result);
-  return work?.kind === "retained" || work?.kind === "held" || work?.kind === "successor" ? null : work;
-};
 type Placement = Extract<WorkRegisterResult, {kind: "placements"}>["items"][number];
 type WorkRanks = Omit<RankedIndex, "heads" | "returnOrder"> & {
   returnOrder?: ReturnOrder & Pick<CapturedOrder<WorkIndexItem>, "find">;
@@ -32,10 +24,10 @@ export function useWorkRegister(kind: WorkRegisterSource["kind"], date: string |
   const count = description?.total ?? 0;
   const sparse = description !== null && count > description.items.length;
   const motion = usePaneScrollMotion();
-  const order = useCapturedOrder(source, sparse ? revision : null, selectOrder);
+  const order = useCapturedOrder(source, sparse ? revision : null);
   const returnOrder = useMemo(() => order.data === null ? undefined : {...order.data, prefix: [], scopedRevision: true as const},
     [order.data]);
-  const window = useRankedAuthoredWindow(source, revision, description, select);
+  const window = useRankedAuthoredWindow(source, revision, description);
   const items = useMemo(() => sparse ? window.items : new Map(description?.items.map((item, rank) => [rank, item])),
     [description, sparse, window.items]);
   const rows = useMemo(() => new Map([...items.values()].map(row => [row.ref, row])), [items]);

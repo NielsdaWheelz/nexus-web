@@ -12,8 +12,6 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.auth.permissions import can_read_media
-from nexus.errors import ApiError, ApiErrorCode, NotFoundError
 from nexus.schemas.reader import (
     MediaNavigationOut,
     NavigationTextPointOut,
@@ -22,10 +20,8 @@ from nexus.schemas.reader import (
     ReaderNavigationSectionOut,
     ReaderNavigationTocNodeOut,
 )
-from nexus.services.capabilities import is_document_status_ready
 from nexus.services.epub_read import read_epub_navigation_proof
 from nexus.services.reader_publication import (
-    read_publication_generation,
     read_publication_source_issues,
     ready_publication_rows_sql,
 )
@@ -41,32 +37,6 @@ from nexus.services.reader_structure import (
 from nexus.services.reader_text_slice import navigation_proof
 
 
-def get_media_navigation_for_viewer(
-    db: Session, viewer_id: UUID, media_id: UUID
-) -> MediaNavigationOut:
-    if not can_read_media(db, viewer_id, media_id):
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    row = db.execute(
-        text(
-            "SELECT m.kind, m.processing_status, rp.generation FROM media m"
-            " LEFT JOIN reader_publications rp ON rp.media_id = m.id WHERE m.id = :media_id"
-        ),
-        {"media_id": media_id},
-    ).one_or_none()
-    if row is None:
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    if row.kind not in ("epub", "web_article"):
-        error = ApiError(ApiErrorCode.E_INVALID_KIND, "Endpoint only supports reader navigation")
-        error.status_code = 409
-        raise error
-    if not is_document_status_ready(str(row.processing_status)) or row.generation is None:
-        raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
-    generation = read_publication_generation(db, media_id=media_id)
-    if generation is None:
-        raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
-    return read_media_navigation(db, media_id=media_id, kind=row.kind, generation=generation)
-
-
 def read_media_navigation_proof(
     db: Session,
     *,
@@ -78,7 +48,7 @@ def read_media_navigation_proof(
     if kind == "epub":
         return read_epub_navigation_proof(db, media_id=media_id, generation=generation)
     from nexus.services.reader_apparatus import read_note_regions
-    from nexus.services.web_article_structure import build_web_article_index_blocks
+    from nexus.services.web_article_structure import WebHeading, web_article_outline
 
     fragment_rows = (
         db.execute(
@@ -101,39 +71,28 @@ def read_media_navigation_proof(
     fragment_ids = {fragment.fragment_idx: fragment.fragment_id for fragment in fragments}
     note_regions = read_note_regions(db, media_id)
     inputs: list[SectionRangeInput] = []
-    labels: dict[str, str] = {}
-    anchors: dict[str, str | None] = {}
-    toc_specs: list[tuple[str, str, str | None, NavigationTextPointOut, str | None]] = []
+    targets: dict[str, tuple[WebHeading, NavigationTextPointOut]] = {}
     for fragment in fragment_rows:
-        headings = build_web_article_index_blocks(
+        headings = web_article_outline(
             html_sanitized=fragment["html_sanitized"],
             canonical_text=fragment["canonical_text"],
             fragment_idx=fragment["idx"],
             fragment_id=fragment["id"],
             note_regions=note_regions,
         )
-        for heading in headings:
-            if heading.heading_id is None:
-                continue
-            toc_specs.append(
-                (
-                    heading.heading_id,
-                    heading.heading_label or "",
-                    heading.toc_parent_id,
-                    NavigationTextPointOut(
-                        fragment_id=fragment_ids[fragment["idx"]], offset=heading.start_offset
-                    ),
-                    heading.section_id,
-                )
+        for start, heading in headings.items():
+            targets[heading.id] = (
+                heading,
+                NavigationTextPointOut(fragment_id=fragment["id"], offset=start),
             )
-            if heading.section_id is None:
+            if not heading.routine:
                 continue
             container_end = heading.container_end_offset
             inputs.append(
                 SectionRangeInput(
-                    section_id=heading.section_id,
-                    target=DocumentPoint(fragment["idx"], heading.start_offset),
-                    parent_section_id=heading.parent_section_id,
+                    section_id=heading.id,
+                    target=DocumentPoint(fragment["idx"], start),
+                    parent_section_id=heading.section_parent_id,
                     container_end=DocumentPoint(fragment["idx"], container_end)
                     if container_end is not None
                     else None,
@@ -142,11 +101,8 @@ def read_media_navigation_proof(
                     container_end_cut=heading.container_end_cut,
                 )
             )
-            labels[heading.section_id] = heading.heading_label or ""
-            anchors[heading.section_id] = heading.anchor_id
     sections: list[ReaderNavigationSectionOut] = []
     proofs: list[SectionProof] = []
-    nodes: dict[str, ReaderNavigationTocNodeOut] = {}
     roots: list[ReaderNavigationTocNodeOut] = []
     if inputs:
         last = fragments[-1]
@@ -156,18 +112,15 @@ def read_media_navigation_proof(
             document_end_cut=DomCut((), "after"),
         )
         for section in inputs:
-            target = NavigationTextPointOut(
-                fragment_id=fragment_ids[section.target.fragment_idx],
-                offset=section.target.offset,
-            )
+            heading, target = targets[section.section_id]
             end = ends[section.section_id]
             sections.append(
                 ReaderNavigationSectionOut(
                     section_id=section.section_id,
-                    label=labels[section.section_id],
+                    label=heading.label,
                     parent_section_id=section.parent_section_id,
                     target=target,
-                    anchor_id=anchors[section.section_id],
+                    anchor_id=heading.anchor_id,
                     source="Heading",
                     extent=NavigationTextRangeOut(
                         start=target,
@@ -183,7 +136,7 @@ def read_media_navigation_proof(
             proofs.append(
                 SectionProof(
                     section_id=section.section_id,
-                    label=labels[section.section_id],
+                    label=heading.label,
                     parent_section_id=section.parent_section_id,
                     start=section.target,
                     end=end.point if end is not None else None,
@@ -191,22 +144,22 @@ def read_media_navigation_proof(
                     end_cut=end.cut if end is not None else None,
                 )
             )
-    section_targets = {section.section_id: section.target for section in sections}
-    for heading_id, label, _parent_id, target, section_id in toc_specs:
-        if section_id is not None and section_targets.get(section_id) != target:
-            raise ValueError("Web TOC section linkage disagrees with its target")
-        nodes[heading_id] = ReaderNavigationTocNodeOut(
-            id=heading_id,
-            label=label,
+    nodes = {
+        heading.id: ReaderNavigationTocNodeOut(
+            id=heading.id,
+            label=heading.label,
             target=target,
-            section_id=section_id,
+            section_id=heading.id if heading.routine else None,
             children=[],
         )
-    for heading_id, _label, parent_id, _target, _section_id in toc_specs:
-        if parent_id is not None and parent_id in nodes:
-            nodes[parent_id].children.append(nodes[heading_id])
+        for heading, target in targets.values()
+    }
+    for heading, _target in targets.values():
+        node = nodes[heading.id]
+        if heading.parent_id is not None and heading.parent_id in nodes:
+            nodes[heading.parent_id].children.append(node)
         else:
-            roots.append(nodes[heading_id])
+            roots.append(node)
     if proofs:
         first = proofs[0]
         start = DocumentPoint(fragments[0].fragment_idx, 0)
@@ -284,6 +237,12 @@ def read_media_navigation(
     ).navigation
 
 
+def epub_part_projection_key(part_id: UUID, source_key: str) -> str:
+    return sha256(
+        json.dumps([str(part_id), source_key], separators=(",", ":")).encode()
+    ).hexdigest()
+
+
 def read_epub_projection_observations(
     db: Session, *, authorized_media_ids: Sequence[UUID]
 ) -> dict[UUID, tuple[str, datetime | None]]:
@@ -312,9 +271,7 @@ def read_epub_projection_observations(
         row.id: (
             keys[row.source_id]
             if row.id == row.source_id
-            else sha256(
-                json.dumps([str(row.id), keys[row.source_id]], separators=(",", ":")).encode()
-            ).hexdigest(),
+            else epub_part_projection_key(row.id, keys[row.source_id]),
             row.updated_at,
         )
         for row in rows

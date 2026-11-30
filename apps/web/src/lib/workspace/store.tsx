@@ -275,7 +275,8 @@ function createWorkspaceStore(
     if (next === data.state && Object.keys(patch).length === 0) return;
     for (const pane of data.state.panes) {
       const current = next.panes.find(value => value.id === pane.id);
-      const departed = current && (current.current_visit.id !== pane.current_visit.id || routeKeyOf(current) !== routeKeyOf(pane));
+      const departed = current && (current.current_visit.id !== pane.current_visit.id ||
+        routeKeyOf(current) !== routeKeyOf(pane) && pane.current_visit.id !== materializedPage?.visitId);
       if ((pane.id === data.state.active_primary_pane_id && next.active_primary_pane_id !== pane.id) ||
         departed) {
         memento.captureDeparture(pane.id);
@@ -660,24 +661,14 @@ function createWorkspaceStore(
     ): void {
       commit(withSecondary(data.state, paneId, surfaceId));
     },
-    /** Collapse, retarget or resize an Inspector; null detaches it. */
-    updateSecondaryPane(
-      secondaryPaneId: string,
-      patch: SecondaryPanePatch | null,
-    ): void {
-      const pane = data.state.panes.find(
-        (p) => p.secondary?.id === secondaryPaneId,
-      );
-      if (!pane?.secondary) return;
-      let secondary: WorkspaceSecondaryPane | null = null;
-      if (patch) {
-        const next = { ...pane.secondary, ...patch };
-        if (getSecondaryGroupForSurface(next.active_surface_id) !== next.group_id) {
-          return;
-        }
-        secondary = { ...next, width_px: companionWidthPx(next.width_px) };
-      }
-      commit(updatePane(data.state, pane.id, (p) => ({ ...p, secondary })));
+    /** Apply a control's patch only while its pane still owns that Inspector. */
+    updateSecondaryPane(paneId: string, secondaryPaneId: string, patch: SecondaryPanePatch): void {
+      const pane = find(paneId);
+      if (pane?.secondary?.id !== secondaryPaneId) return;
+      const next = { ...pane.secondary, ...patch };
+      if (getSecondaryGroupForSurface(next.active_surface_id) !== next.group_id) return;
+      const secondary = { ...next, width_px: companionWidthPx(next.width_px) };
+      commit(updatePane(data.state, paneId, (p) => ({ ...p, secondary })));
     },
     setVisitTitleHint(input: {
       paneId: string;

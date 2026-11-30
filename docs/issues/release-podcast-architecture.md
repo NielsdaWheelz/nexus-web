@@ -1,26 +1,8 @@
 # release podcast catalogue and library architecture
 
 status: local implementation and acceptance complete; deployment pending. contracts live in
-[the podcast module](../modules/podcast.md), [libraries](../modules/library.md)
-and [read authority](../modules/auth.md).
-
-preflight actual deployed source, stopped writers, migration ancestry and backup
-through the existing deployment owner. apply 0318 after 0317; it repairs every
-active-rule membership hole and retires all canonical-episode removal markers.
-old managed removals without rules stay absent; previously suppressed read-only
-shared contributions can reappear. canonical ids, aliases, authored work,
-transcripts, listening, work identities and standalone finite exclusions survive.
-affected library/account guards and contributor search documents refresh.
-unconvertible identity/teardown rows refuse with identified rows for live repair.
-old annotations already deleted require separate backup recovery. downgrade
-requires the verified backup; migration performs no feed/provider work.
-
-pair api, web and android at wire 17: the search release shipped wire 16 and
-schema 0317 on 2026-10-25 (`3d81ef45ef28f637a4de07c66ab172bbab9e22c2`). this is
-the first breaking bump after that release. recheck the actual release state
-before adding another bump. do not restore old resolve routes, count fields, action variants or snapshot readers.
-existing native wire validation retires incompatible snapshots; preserve its
-size limits and atomic replacement. package the matching native assets and wire.
+the podcast module, libraries
+and read authority.
 
 local qualification covers catalogue/tools without saving, protected memberships,
 exact bulk destinations, keep/remove lifetimes, guarded uncertainty, batch state/undo

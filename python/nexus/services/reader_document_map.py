@@ -16,8 +16,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.auth.permissions import can_read_media
-from nexus.errors import ApiError, ApiErrorCode, NotFoundError
+from nexus.errors import ApiError, ApiErrorCode
 from nexus.schemas.reader_document_map import (
     ReaderCaptureDocumentMapOut,
     ReaderDocumentMapOut,
@@ -27,13 +26,12 @@ from nexus.services import (
     document_embeds,
     highlights,
     reader_apparatus,
-    reader_connections,
     reader_evidence,
 )
 from nexus.services.capabilities import is_document_status_ready
-from nexus.services.media_text_scope import read_media_text_scope, read_scope_fragment
-from nexus.services.reader_document import transcript_identity
+from nexus.services.reader_document import admit_reading, transcript_identity
 from nexus.services.reader_publication import read_publication_generation
+from nexus.services.resource_graph.connections import read_incident_connections
 from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.resource_items.versions import versions_for_ref
 
@@ -42,25 +40,15 @@ def write_reader_document_map(
     db: Session, *, viewer_id: UUID, media_id: UUID, output: BufferedIOBase
 ) -> None:
     """Write one complete map while borrowing its caller's read-only snapshot."""
-    if not can_read_media(db, viewer_id, media_id):
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    media = (
-        db.execute(
-            text("""SELECT kind, page_count, processing_status,
-                           EXISTS (SELECT 1 FROM x_thread_sources x WHERE x.media_id=m.id)
-                               AS is_x_thread
-                    FROM media m WHERE id = :media_id"""),
-            {"media_id": media_id},
-        )
-        .mappings()
-        .one_or_none()
+    reading = admit_reading(db, viewer_id=viewer_id, media_id=media_id)
+    scope = reading.scope
+    media_kind = reading.kind
+    source_media_id = reading.source_media_id
+    intervals = (
+        {interval.fragment_id: interval for interval in scope.fragment_intervals}
+        if scope is not None
+        else None
     )
-    if media is None:
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    media_kind = str(media["kind"])
-    page_count = int(media["page_count"]) if media["page_count"] is not None else None
-    scope = read_media_text_scope(db, media_id) if media_kind == "text_part" else None
-    source_media_id = scope.source_media_id if scope is not None else media_id
 
     # Reading order, as the reader document mounts it (transcripts by time).
     fragments = (
@@ -68,20 +56,22 @@ def write_reader_document_map(
             text(
                 """
                 SELECT id, idx, t_start_ms, t_end_ms,
-                       COALESCE(length(canonical_text), 0) AS char_count
+                       CASE WHEN CAST(:admitted AS uuid[]) IS NULL
+                            THEN COALESCE(length(canonical_text), 0) ELSE 0 END AS char_count
                 FROM fragments
                 WHERE media_id = :media_id
+                  AND (CAST(:admitted AS uuid[]) IS NULL OR id = ANY(:admitted))
                 ORDER BY t_start_ms ASC NULLS LAST, idx ASC
                 """
             ),
-            {"media_id": source_media_id},
+            {
+                "media_id": source_media_id,
+                "admitted": list(intervals) if intervals is not None else None,
+            },
         )
         .mappings()
         .all()
     )
-    if scope is not None:
-        admitted = {interval.fragment_id for interval in scope.fragment_intervals}
-        fragments = [row for row in fragments if row["id"] in admitted]
     fragment_indexes = {str(row["id"]): index for index, row in enumerate(fragments)}
     fragment_ranges: dict[str, tuple[int, int]] = {}
     fragment_times = {
@@ -93,27 +83,28 @@ def write_reader_document_map(
     }
     total_fragment_chars = 0
     for row in fragments:
-        char_count = int(row["char_count"] or 0)
-        if scope is not None:
-            interval = next(
-                item for item in scope.fragment_intervals if item.fragment_id == row["id"]
-            )
-            sliced = read_scope_fragment(db, scope, interval)
-            char_count = len(sliced.canonical_text)
-            fragment_ranges[str(row["id"])] = (
-                total_fragment_chars - sliced.source_start_offset,
-                sliced.source_start_offset + char_count,
-            )
-        else:
+        if intervals is None:
+            char_count = int(row["char_count"] or 0)
             fragment_ranges[str(row["id"])] = (total_fragment_chars, char_count)
+        else:
+            interval = intervals[row["id"]]
+            char_count = interval.slice_char_count
+            fragment_ranges[str(row["id"])] = (
+                total_fragment_chars - interval.slice_start_offset,
+                interval.slice_start_offset + char_count,
+            )
         total_fragment_chars += char_count
 
     generation = None
     document = None
     if media_kind in ("epub", "web_article", "pdf", "text_part"):
-        generation = read_publication_generation(db, media_id=media_id)
+        generation = (
+            scope.body_generation
+            if scope is not None
+            else read_publication_generation(db, media_id=media_id)
+        )
         if generation is None:
-            if is_document_status_ready(str(media["processing_status"])):
+            if is_document_status_ready(reading.processing_status):
                 # justify-defect: ready canonical content is installed by the publication owner.
                 raise AssertionError("Readable document has no reader publication")
             raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media has no reader publication")
@@ -160,28 +151,22 @@ def write_reader_document_map(
     embed_rows = [embed for embed in embed_rows if embed.provider != "x"]
     with (
         nullcontext(reader_apparatus.ReaderApparatusResponse(status="empty", items=()))
-        if media["is_x_thread"]
-        else reader_apparatus.read_media_apparatus(db, viewer_id, media_id)
+        if reading.is_x_thread
+        else reader_apparatus.read_media_apparatus(db, reading)
     ) as apparatus:
         projection = reader_evidence.build_reader_evidence(
             db,
-            viewer_id=viewer_id,
-            media_id=media_id,
-            canonical_media_id=source_media_id,
-            media_kind=scope.source_format if scope is not None else media_kind,
+            reading=reading,
             embeds=embed_rows,
-            highlights=highlights.list_highlights_for_media(
-                db=db, viewer_id=viewer_id, media_id=media_id, mine_only=False
-            ),
+            highlights=highlights.list_highlights_for_media(db, reading),
             apparatus=apparatus,
-            connections=reader_connections.list_reader_connections(
-                db, viewer_id=viewer_id, media_id=media_id
+            connections=read_incident_connections(
+                db, viewer_id=viewer_id, endpoint=ResourceRef("media", media_id)
             ),
             fragment_indexes=fragment_indexes,
             fragment_ranges=fragment_ranges,
             fragment_times=fragment_times,
             total_fragment_chars=total_fragment_chars,
-            page_count=page_count,
             pdf_page_heights=pdf_page_heights,
         )
     if document is not None and document.kind != "pdf":
@@ -258,7 +243,6 @@ def get_capture_document_map(
     from nexus.auth.permissions import highlight_visibility_filter
     from nexus.db.models import Highlight, HighlightFragmentAnchor
     from nexus.schemas.reader_document_map import (
-        ReaderDirectFactOut,
         ReaderDocumentMapMarkerOut,
         ReaderEvidenceAnchorOut,
         ReaderEvidenceCountsOut,
@@ -271,8 +255,6 @@ def get_capture_document_map(
     from nexus.schemas.retrieval import XCaptureOffsetsLocator
     from nexus.services.reader_document import read_capture_document, reading_source_ranges
     from nexus.services.reader_evidence_markers import build_markers
-    from nexus.services.resource_graph import order
-    from nexus.services.resource_graph.connections import hydrate_connections
     from nexus.services.resource_items.items import resource_items_out
 
     document = read_capture_document(db, viewer_id, capture_id)
@@ -337,10 +319,7 @@ def get_capture_document_map(
         )
     for fragment_id in owners:
         endpoint = ResourceRef("fragment", fragment_id)
-        edges = [edge for edge, _ in order.ordered(db, viewer_id, endpoint)]
-        connections = hydrate_connections(
-            db, viewer_id, edges, {(endpoint.scheme, endpoint.id)}, "both"
-        )
+        connections = read_incident_connections(db, viewer_id=viewer_id, endpoint=endpoint)
         for connection in connections:
             cited = connection.origin == "citation" and connection.ordinal is not None
             if cited and owners[fragment_id] != capture_id:
@@ -355,18 +334,7 @@ def get_capture_document_map(
                     resolution=None,
                 )
                 roots[key] = root
-            if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
-                root.direct_facts.append(
-                    ReaderDirectFactOut(
-                        edge_id=connection.edge_id,
-                        origin=connection.origin,
-                        ordinal=connection.ordinal,
-                        rationale=connection.snapshot.rationale
-                        if connection.origin in ("assistant", "discovery")
-                        and connection.snapshot is not None
-                        else None,
-                    )
-                )
+            reader_evidence.add_direct_fact(root, connection)
     values = list(roots.values())
     counts = ReaderEvidenceCountsOut(
         highlights=len(rows),

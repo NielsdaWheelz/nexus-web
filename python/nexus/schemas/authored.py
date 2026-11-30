@@ -4,8 +4,9 @@ from datetime import date
 from typing import Annotated, Literal, Self, TypedDict
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.highlight_color import HighlightColor
 from nexus.schemas.reader_excerpts import ExcerptView, FrozenExcerpt
 from nexus.schemas.retrieval import RetrievalLocator
@@ -34,10 +35,6 @@ def _vector(value: dict[str, str]) -> dict[str, str]:
 
 
 Vector = Annotated[dict[str, Counter], AfterValidator(_vector)]
-
-
-class Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class Stamp(Closed):

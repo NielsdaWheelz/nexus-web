@@ -6,9 +6,8 @@ account head lock linearizes causal merge, projections, acceptance and feed.
 """
 
 import base64
-import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date
 from typing import Any
 from uuid import UUID, uuid5
@@ -33,6 +32,7 @@ from nexus.schemas.authored import (
     UploadChanges,
 )
 from nexus.services.authored import helper
+from nexus.services.passage_anchors import compute_anchor_key
 from nexus.services.resource_graph.refs import require_ref
 from nexus.services.resource_items.versions import evidence_revision
 
@@ -115,7 +115,16 @@ def _accepted(db: Session, account_id: UUID, replica_id: UUID) -> int:
     return value
 
 
-def _states(db: Session, account_id: UUID, changes: list[Change]) -> Corpus:
+def read_states(
+    db: Session,
+    account_id: UUID,
+    *,
+    changes: Sequence[Change] = (),
+    resource_refs: Sequence[str] = (),
+    link_ids: Sequence[str] = (),
+    source_refs: Sequence[str] = (),
+) -> Corpus:
+    """Read command baselines and permanent semantic bindings under the caller's lock."""
     endpoints = {
         ref
         for change in changes
@@ -130,8 +139,8 @@ def _states(db: Session, account_id: UUID, changes: list[Change]) -> Corpus:
     }
     sources |= {passage.source_ref for change in changes for passage in change.passages}
     keys = {
-        "resources": {p.ref for c in changes for p in c.resources} | endpoints,
-        "links": {str(p.link_id) for c in changes for p in c.links},
+        "resources": {p.ref for c in changes for p in c.resources} | endpoints | set(resource_refs),
+        "links": {str(p.link_id) for c in changes for p in c.links} | set(link_ids),
         "passages": {str(p.anchor_id) for c in changes for p in c.passages}
         | {
             ref.removeprefix("passage_anchor:")
@@ -140,62 +149,63 @@ def _states(db: Session, account_id: UUID, changes: list[Change]) -> Corpus:
         },
         "source_stubs": {p.source_ref for c in changes for p in c.source_stubs}
         | endpoints
-        | sources,
+        | sources
+        | set(source_refs),
     }
-    values = {}
-    for name, (table, key) in TABLES.items():
-        values[name] = list(
-            db.scalars(
-                text(
-                    f"SELECT {_state_sql(table)} FROM {table} WHERE account_id=:a AND {key}=ANY(:keys)"
-                ),
-                {"a": account_id, "keys": list(keys[name])},
+    values: dict[str, list] = {name: [] for name in TABLES}
+    for name, refs in keys.items():
+        if refs:
+            table, key = TABLES[name]
+            sql = (
+                f"SELECT {_state_sql(table)} FROM {table} WHERE account_id=:a AND {key}=ANY(:keys)"
             )
-        )
+            values[name] = list(db.scalars(text(sql), {"a": account_id, "keys": list(refs)}))
     dates = [
         p.local_date
         for c in changes
         for p in c.resources
         if p.kind == "page" and p.local_date is not None
     ]
-    semantic = {
-        "resources": (
-            f"SELECT {_state_sql('authored_resources')} FROM authored_resources WHERE account_id=:a AND state->>'local_date'=ANY(:dates)",
-            {"dates": dates},
+    pairs = [{"a": p.endpoint_a, "b": p.endpoint_b} for c in changes for p in c.links]
+    captures = [
+        {
+            "source_ref": p.source_ref,
+            "exact": p.normalized_exact,
+            "prefix": p.prefix,
+            "suffix": p.suffix,
+        }
+        for c in changes
+        for p in c.passages
+    ]
+    semantic = (
+        (
+            "resources",
+            dates,
+            f"SELECT {_state_sql('authored_resources')} FROM authored_resources "
+            "WHERE account_id=:a AND state->>'local_date'=ANY(:keys)",
         ),
-        "links": (
-            "SELECT l.state FROM jsonb_to_recordset(CAST(:pairs AS jsonb)) AS k(a text,b text) "
+        (
+            "links",
+            pairs,
+            "SELECT l.state FROM jsonb_to_recordset(CAST(:keys AS jsonb)) AS k(a text,b text) "
             "JOIN authored_links l ON l.account_id=:a AND l.state->>'endpoint_a'=k.a AND l.state->>'endpoint_b'=k.b",
-            {
-                "pairs": _json(
-                    [{"a": p.endpoint_a, "b": p.endpoint_b} for c in changes for p in c.links]
-                )
-            },
         ),
-        "passages": (
-            "SELECT l.state FROM jsonb_to_recordset(CAST(:pairs AS jsonb)) AS k(source_ref text,exact text,prefix text,suffix text) "
+        (
+            "passages",
+            captures,
+            "SELECT l.state FROM jsonb_to_recordset(CAST(:keys AS jsonb)) AS k(source_ref text,exact text,prefix text,suffix text) "
             "JOIN authored_passages l ON l.account_id=:a AND l.state->>'source_ref'=k.source_ref "
             "AND l.state->>'normalized_exact'=k.exact AND l.state->>'prefix'=k.prefix AND l.state->>'suffix'=k.suffix",
-            {
-                "pairs": _json(
-                    [
-                        {
-                            "source_ref": p.source_ref,
-                            "exact": p.normalized_exact,
-                            "prefix": p.prefix,
-                            "suffix": p.suffix,
-                        }
-                        for c in changes
-                        for p in c.passages
-                    ]
-                )
-            },
         ),
-    }
-    for name, (query, parameters) in semantic.items():
-        _, key = TABLES[name]
-        extra = list(db.scalars(text(query), {"a": account_id, **parameters}))
-        values[name] = list({row[key]: row for row in values[name] + extra}.values())
+    )
+    for name, selectors, query in semantic:
+        if selectors:
+            _, key = TABLES[name]
+            extra = db.scalars(
+                text(query),
+                {"a": account_id, "keys": selectors if name == "resources" else _json(selectors)},
+            )
+            values[name] = list({row[key]: row for row in [*values[name], *extra]}.values())
     return Corpus.model_validate(values)
 
 
@@ -250,39 +260,19 @@ def upload(db: Session, account_id: UUID, request: UploadChanges) -> AcceptedCha
         if remaining:
             _validate_capture_sources(db, account_id, remaining)
             result = _touched(
-                helper.merge(account_id, _states(db, account_id, remaining), remaining), remaining
+                helper.merge(account_id, read_states(db, account_id, changes=remaining), remaining),
+                remaining,
             )
-            _persist(db, account_id, result, remaining)
-            for change in remaining:
-                cursor += 1
-                db.execute(
-                    text(
-                        "INSERT INTO authored_changes "
-                        "(account_id,server_seq,replica_id,command_seq,change) "
-                        "VALUES (:a,:s,:r,:c,CAST(:v AS jsonb))"
-                    ),
-                    {
-                        "a": account_id,
-                        "s": cursor,
-                        "r": request.replica_id,
-                        "c": int(change.command_seq),
-                        "v": _json(change.model_dump(mode="json")),
-                    },
-                )
+            _accept(
+                db,
+                account_id,
+                request.replica_id,
+                max(int(c.lamport) for c in remaining),
+                result,
+                remaining,
+            )
+            cursor += len(remaining)
             accepted = int(remaining[-1].command_seq)
-            db.execute(
-                text(
-                    "UPDATE authored_replicas SET accepted_seq=:s "
-                    "WHERE account_id=:a AND replica_id=:r"
-                ),
-                {"a": account_id, "r": request.replica_id, "s": accepted},
-            )
-            db.execute(
-                text(
-                    "UPDATE authored_heads SET head_seq=:s,lamport=GREATEST(lamport,:l) WHERE account_id=:a"
-                ),
-                {"a": account_id, "s": cursor, "l": max(int(c.lamport) for c in remaining)},
-            )
     return AcceptedChanges(accepted_command_seq=str(accepted), head_cursor=str(cursor))
 
 
@@ -439,6 +429,39 @@ def _touched(merged: MergeResult, changes: list[Change]) -> MergeResult:
     )
 
 
+def _accept(
+    db: Session,
+    account_id: UUID,
+    replica: UUID,
+    lamport: int,
+    result: MergeResult,
+    changes: list[Change],
+) -> None:
+    """Append an admitted nonempty command range under the caller's account lock."""
+    _persist(db, account_id, result, changes)
+    db.execute(
+        text("""
+            WITH head AS (
+                UPDATE authored_heads SET head_seq=head_seq+:n, lamport=GREATEST(lamport,:clock)
+                WHERE account_id=:a RETURNING head_seq-:n AS previous
+            ), source AS (
+                UPDATE authored_replicas SET accepted_seq=accepted_seq+:n
+                WHERE account_id=:a AND replica_id=:r RETURNING accepted_seq-:n AS previous
+            )
+            INSERT INTO authored_changes(account_id,server_seq,replica_id,command_seq,change)
+            SELECT :a,head.previous+ordinal,:r,source.previous+ordinal,change
+            FROM head,source,jsonb_array_elements(CAST(:changes AS jsonb)) WITH ORDINALITY AS c(change,ordinal)
+        """),
+        {
+            "a": account_id,
+            "r": replica,
+            "clock": lamport,
+            "n": len(changes),
+            "changes": _json([change.model_dump(mode="json") for change in changes]),
+        },
+    )
+
+
 def _persist(db: Session, account_id: UUID, result: MergeResult, changes: list[Change]) -> None:
     markers: set[str] = set()
     substantive_pages: set[str] = set()
@@ -537,6 +560,24 @@ def _persist_unchecked(
                     {"a": account_id, "k": str(value[key]), "v": _json(value), "b": merge_bytes},
                 )
                 continue
+            if name == "passages":
+                semantic_key = compute_anchor_key(
+                    exact=value["normalized_exact"], prefix=value["prefix"], suffix=value["suffix"]
+                )
+                db.execute(
+                    text(
+                        "INSERT INTO authored_passages(account_id,anchor_id,state,semantic_key) "
+                        "VALUES (:a,:id,CAST(:state AS jsonb),:key) ON CONFLICT(account_id,anchor_id) "
+                        "DO UPDATE SET state=excluded.state,semantic_key=excluded.semantic_key"
+                    ),
+                    {
+                        "a": account_id,
+                        "id": value["anchor_id"],
+                        "state": _json(value),
+                        "key": semantic_key,
+                    },
+                )
+                continue
             db.execute(
                 text(
                     f"INSERT INTO {table}(account_id,{key},state) "
@@ -545,22 +586,6 @@ def _persist_unchecked(
                 ),
                 {"a": account_id, "k": str(value[key]), "v": _json(value)},
             )
-            if name == "passages":
-                semantic_key = hashlib.sha256(
-                    _json(
-                        {
-                            "exact": value["normalized_exact"],
-                            "prefix": value["prefix"],
-                            "suffix": value["suffix"],
-                        }
-                    ).encode()
-                ).hexdigest()
-                db.execute(
-                    text(
-                        "UPDATE authored_passages SET semantic_key=:s WHERE account_id=:a AND anchor_id=:id"
-                    ),
-                    {"a": account_id, "id": str(value[key]), "s": semantic_key},
-                )
     for projection in result.projections:
         db.execute(
             text("UPDATE authored_resources SET visible=:v WHERE account_id=:a AND ref=:r"),
@@ -579,53 +604,6 @@ def _persist_unchecked(
     project(db, account_id, result, public_highlight_changes=public_highlight_changes)
 
 
-def read_states(
-    db: Session, account_id: UUID, *, resource_refs: list[str], link_ids: list[str]
-) -> Corpus:
-    """Read exact command baselines inside the caller's transaction."""
-    resources = list(
-        db.scalars(
-            text(
-                f"SELECT {_state_sql('authored_resources')} FROM authored_resources WHERE account_id=:a AND ref=ANY(:refs)"
-            ),
-            {"a": account_id, "refs": resource_refs},
-        )
-    )
-    links = list(
-        db.scalars(
-            text("SELECT state FROM authored_links WHERE account_id=:a AND link_id=ANY(:ids)"),
-            {"a": account_id, "ids": link_ids},
-        )
-    )
-    return Corpus.model_validate(
-        {"resources": resources, "links": links, "passages": [], "source_stubs": []}
-    )
-
-
-def link_id(db: Session, account_id: UUID, endpoint_a: str, endpoint_b: str) -> str:
-    """Resolve a permanent pair binding; the shared identity owner mints unseen ids."""
-    lock_account(db, account_id)
-    a, b = sorted((endpoint_a, endpoint_b))
-    known = db.scalar(
-        text(
-            "SELECT link_id FROM authored_links WHERE account_id=:a "
-            "AND state->>'endpoint_a'=:left AND state->>'endpoint_b'=:right"
-        ),
-        {"a": account_id, "left": a, "right": b},
-    )
-    if known is not None:
-        return known
-    return helper.call(
-        {
-            "op": "identity",
-            "account_id": str(account_id),
-            "kind": "link",
-            "endpoint_a": a,
-            "endpoint_b": b,
-        }
-    )["id"]
-
-
 def daily_page_ref(db: Session, account_id: UUID, local_date: date) -> str:
     """Resolve a permanent date binding without materializing a latent day."""
     lock_account(db, account_id)
@@ -640,9 +618,8 @@ def daily_page_ref(db: Session, account_id: UUID, local_date: date) -> str:
         return known
     return helper.call(
         {
-            "op": "identity",
+            "op": "daily_ref",
             "account_id": str(account_id),
-            "kind": "daily",
             "local_date": local_date.isoformat(),
         }
     )["ref"]
@@ -662,7 +639,7 @@ def server_command(
     Existing tool-call completion must fence retries before calling. No tool may
     synthesize a stale replacement body: edits carry an actual Yjs baseline delta.
     """
-    cursor = lock_account(db, account_id)
+    lock_account(db, account_id)
     replica = uuid5(account_id, "authored:server:4")
     db.execute(
         text(
@@ -698,7 +675,13 @@ def server_command(
     resources = set(resource_refs) | {intent["ref"] for intent in intents if "ref" in intent}
     if page_credit is not None:
         resources.add(page_credit["ref"])
-    states = read_states(db, account_id, resource_refs=list(resources), link_ids=link_ids)
+    states = read_states(
+        db,
+        account_id,
+        resource_refs=list(resources),
+        link_ids=link_ids,
+        source_refs=list(sources | endpoints),
+    )
     # One untouched tail survives at most one removal/move per intent. This
     # bounded prefix lets the kernel append after earlier effects in the same
     # command without sending a large page's entire adjacency to Node. Ignore
@@ -738,31 +721,6 @@ def server_command(
     )
     values = states.model_dump(mode="json")
     values["links"] = list({row["link_id"]: row for row in values["links"] + incident}.values())
-    values["passages"] = list(
-        db.scalars(
-            text(
-                "SELECT state FROM authored_passages WHERE account_id=:a "
-                "AND state->>'source_ref'=ANY(:refs)"
-            ),
-            {
-                "a": account_id,
-                "refs": [
-                    intent["source_ref"]
-                    for intent in intents
-                    if intent["kind"] == "capture_passage"
-                ],
-            },
-        )
-    )
-    values["source_stubs"] = list(
-        db.scalars(
-            text(
-                "SELECT state FROM authored_source_stubs WHERE account_id=:a "
-                "AND source_ref=ANY(:refs)"
-            ),
-            {"a": account_id, "refs": list(sources | endpoints)},
-        )
-    )
     states = Corpus.model_validate(values)
     prepared = helper.call(
         {
@@ -781,28 +739,7 @@ def server_command(
         raise InvalidRequestError(ApiErrorCode.E_CAPTURE_TOO_LARGE, "Command exceeds 2 MiB")
     merged = MergeResult.model_validate(prepared["states"])
     result = _touched(merged, [change])
-    _persist(db, account_id, result, [change])
-    db.execute(
-        text(
-            "INSERT INTO authored_changes(account_id,server_seq,replica_id,command_seq,change) "
-            "VALUES (:a,:s,:r,:c,CAST(:v AS jsonb))"
-        ),
-        {
-            "a": account_id,
-            "s": cursor + 1,
-            "r": replica,
-            "c": sequence,
-            "v": _json(change.model_dump(mode="json")),
-        },
-    )
-    db.execute(
-        text("UPDATE authored_replicas SET accepted_seq=:s WHERE account_id=:a AND replica_id=:r"),
-        {"a": account_id, "r": replica, "s": sequence},
-    )
-    db.execute(
-        text("UPDATE authored_heads SET head_seq=:s,lamport=:l WHERE account_id=:a"),
-        {"a": account_id, "s": cursor + 1, "l": lamport},
-    )
+    _accept(db, account_id, replica, lamport, result, [change])
     return result
 
 

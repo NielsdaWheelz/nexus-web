@@ -23,17 +23,11 @@ from nexus.services.contributor_credits import (
     media_author_credits_join_sql,
     media_author_names_agg_sql,
 )
-from nexus.services.media_read_map import (
-    READ_DOCUMENT_MAX_CHARS,
-    DocumentTooLarge,
-    load_media_document_summary,
-)
+from nexus.services.media_read_map import READ_DOCUMENT_MAX_CHARS, DocumentTooLarge
 from nexus.services.notes import page_title_sql
 from nexus.services.resource_graph.refs import ResourceRef, ResourceScheme
 from nexus.services.resource_items.items import ref_visible, visible_refs
 from nexus.services.resource_items.locations import captured_quote, media_passages
-
-INLINE_THRESHOLD_CHARS = 1500
 
 
 @dataclass(frozen=True)
@@ -51,9 +45,7 @@ class ResolvedResource:
 
     uri: str
     label: str
-    summary: str
-    inline_body: str | None = None
-    fetch_hint: str = ""
+    prompt_fallback: str = ""
     quote: ResolvedQuote | None = None
     missing: bool = False
     body: str | None = None
@@ -62,73 +54,6 @@ class ResolvedResource:
 
 def resolve_ref(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> ResolvedResource:
     return resolve_refs(db, viewer_id=viewer_id, refs=[ref])[0]
-
-
-class PromptBodyTooLarge(ValueError):
-    """A mandatory resource cannot be materialized within the prompt byte budget."""
-
-
-def resolve_prompt(
-    db: Session, *, viewer_id: UUID, ref: ResourceRef, byte_limit: int, identity_only: bool
-) -> ResolvedResource:
-    """Authorize, measure stored bodies, then hydrate at most one bounded resource.
-
-    Label-only resources never load their readable body merely to name the source.
-    Fragment bodies require the evidence owner's complete-passage disclosure proof.
-    Prompt rendering still checks its actual escaped bytes and token estimate.
-    """
-    if not ref_visible(db, viewer_id=viewer_id, ref=ref):
-        return ResolvedResource(ref.uri, "(resource unavailable)", "", missing=True)
-    if ref.scheme == "media":
-        return _media(db, [ref.id], viewer_id, include_summary=False)[0]
-    if ref.scheme == "fragment":
-        sql, build = _LOADERS["fragment"]
-        row = db.execute(text(sql), {"ids": [ref.id], "identity_only": True}).one()
-        item = build(ref, row)
-        if identity_only:
-            return ResolvedResource(
-                item.uri, item.label, "", fetch_hint=item.fetch_hint, title=item.title
-            )
-        from nexus.services.resource_items.evidence import (
-            PromptEvidenceTooLarge,
-            capture_prompt_evidence,
-        )
-
-        try:
-            evidence = capture_prompt_evidence(
-                db, viewer_id=viewer_id, ref=ref, byte_limit=byte_limit
-            )
-        except NotFoundError:
-            # justify-ignore-error: this resolver represents unreadable bodies as missing.
-            return ResolvedResource(ref.uri, "(resource unavailable)", "", missing=True)
-        except PromptEvidenceTooLarge as error:
-            raise PromptBodyTooLarge(ref.uri) from error
-        # justify-defect: fragment evidence always carries its current canonical body.
-        assert evidence.quote is not None
-        return _read(ref, item.label, evidence.quote.exact, item.title)
-    if ref.scheme in ("podcast", "feed"):
-        title = db.scalar(text("SELECT title FROM feeds WHERE id=:id"), {"id": ref.id})
-        assert title is not None
-        return _plain(ref, title, "")
-    sql = {
-        "evidence_span": "SELECT octet_length(span_text) FROM evidence_spans WHERE id=:id",
-        "content_chunk": "SELECT octet_length(chunk_text) FROM content_chunks WHERE id=:id",
-        "note_block": "SELECT octet_length(body_text)+octet_length(body_pm_json::text) FROM note_blocks WHERE id=:id",
-        "message": "SELECT octet_length(content) FROM messages WHERE id=:id",
-        "highlight": "SELECT octet_length(h.exact)+octet_length(h.prefix)+octet_length(h.suffix)+COALESCE(octet_length(h.annotation_body_text),0)+COALESCE(octet_length(h.annotation_body_pm_json::text),0)+COALESCE(octet_length((r.state #> '{selection,value}')::text),0) FROM highlights h LEFT JOIN authored_resources r ON r.account_id=h.user_id AND r.ref='highlight:' || h.id::text WHERE h.id=:id",
-        "page": f"SELECT octet_length({page_title_sql('p')}) FROM pages p WHERE id=:id",
-        "reader_apparatus_item": "SELECT COALESCE(octet_length(body_text),0) FROM reader_apparatus_items WHERE id=:id",
-        "external_snapshot": "SELECT octet_length(snippet) FROM resource_external_snapshots WHERE id=:id",
-        "passage_anchor": "SELECT octet_length(a.selector::text)+COALESCE(octet_length((p.state #> '{capture,value}')::text),0) FROM passage_anchors a LEFT JOIN authored_passages p ON p.account_id=a.user_id AND p.anchor_id=a.id::text WHERE a.id=:id",
-        "oracle_reading": "SELECT octet_length(question_text)+COALESCE(octet_length(folio_motto),0)+COALESCE(octet_length(folio_motto_gloss),0)+COALESCE(octet_length(argument_text),0)+COALESCE(octet_length(interpretation_text),0) FROM oracle_readings WHERE id=:id",
-        "oracle_passage_anchor": "SELECT octet_length(COALESCE(es.span_text,cc.chunk_text,a.quote)) FROM oracle_passage_anchors a LEFT JOIN content_chunks cc ON cc.id=a.current_content_chunk_id AND a.resolution_status='resolved' LEFT JOIN evidence_spans es ON es.id=a.current_evidence_span_id AND a.resolution_status='resolved' WHERE a.id=:id",
-    }.get(ref.scheme)
-    if sql is not None:
-        size = db.scalar(text(sql), {"id": ref.id})
-        assert size is not None
-        if size > byte_limit:
-            raise PromptBodyTooLarge(ref.uri)
-    return _load_visible(db, [ref], viewer_id=viewer_id)[ref.uri]
 
 
 def resolve_refs(
@@ -149,8 +74,7 @@ def load_resource_batch(
 ) -> dict[str, ResolvedResource]:
     """Hydrate each visible ref through its scheme's loader, keyed by ``ref.uri``."""
     out = {
-        ref.uri: ResolvedResource(ref.uri, "(resource unavailable)", "", missing=True)
-        for ref in refs
+        ref.uri: ResolvedResource(ref.uri, "(resource unavailable)", missing=True) for ref in refs
     }
     visible = visible_refs(db, viewer_id=viewer_id, refs=refs)
     out.update(_load_visible(db, [ref for ref in refs if ref.uri in visible], viewer_id=viewer_id))
@@ -160,7 +84,7 @@ def load_resource_batch(
 def read_resource(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> ResolvedResource:
     """An exact tool body, authorized and measured before its loader hydrates it."""
     if not ref_visible(db, viewer_id=viewer_id, ref=ref):
-        return ResolvedResource(ref.uri, "(resource unavailable)", "", missing=True)
+        return ResolvedResource(ref.uri, "(resource unavailable)", missing=True)
     if ref.scheme == "highlight":
         size_sql = "SELECT char_length(exact) FROM highlights WHERE id=:id"
     elif ref.scheme == "page":
@@ -177,7 +101,7 @@ def read_resource(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> Resolved
         size_sql = f"SELECT char_length({body}) FROM ({sql}) resource"
     size = db.scalar(
         text(size_sql),
-        {"id": ref.id, "ids": [ref.id], "viewer_id": viewer_id, "identity_only": False},
+        {"id": ref.id, "ids": [ref.id], "viewer_id": viewer_id},
     )
     if size is not None and size > READ_DOCUMENT_MAX_CHARS:
         raise DocumentTooLarge(ref.uri)
@@ -202,7 +126,12 @@ def read_resource(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> Resolved
             quote = evidence.quote
         parts = quote_parts(quote)
         resolved = ResolvedQuote(parts.exact, parts.prefix, parts.suffix, None, None)
-        return ResolvedResource(ref.uri, "Highlight", parts.exact, quote=resolved)
+        return ResolvedResource(ref.uri, "Highlight", quote=resolved)
+    return load_visible_resource(db, viewer_id=viewer_id, ref=ref)
+
+
+def load_visible_resource(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> ResolvedResource:
+    """Hydrate one ref after the caller proved its visibility in this snapshot."""
     return _load_visible(db, [ref], viewer_id=viewer_id)[ref.uri]
 
 
@@ -217,16 +146,14 @@ def _load_visible(
             continue
         ids = list(group)
         if scheme == "media":
-            found = _media(db, ids, viewer_id, include_summary=True)
+            found = _media(db, ids)
         elif scheme == "library":
             found = _library(db, ids, viewer_id)
         elif scheme == "highlight":
             found = _highlight(db, ids, viewer_id)
         else:
             sql, build = _LOADERS[scheme]
-            rows = db.execute(
-                text(sql), {"ids": ids, "viewer_id": viewer_id, "identity_only": False}
-            )
+            rows = db.execute(text(sql), {"ids": ids, "viewer_id": viewer_id})
             found = [build(group[row.id], row) for row in rows]
         out.update({item.uri: item for item in found})
     return out
@@ -252,21 +179,16 @@ def _first_line(body: str) -> str:
 
 
 def _read(ref: ResourceRef, label: str, body: str, title: str | None = None) -> ResolvedResource:
-    """A body-bearing scheme: first line as summary, body inlined under the threshold."""
     return ResolvedResource(
         ref.uri,
         label,
-        _first_line(body),
-        inline_body=body if len(body) < INLINE_THRESHOLD_CHARS else None,
-        fetch_hint=f'nexus__resource__read("{ref.uri}")',
+        prompt_fallback=f'nexus__resource__read("{ref.uri}")',
         body=body,
         title=title,
     )
 
 
-def _media(
-    db: Session, ids: list[UUID], viewer_id: UUID, *, include_summary: bool
-) -> list[ResolvedResource]:
+def _media(db: Session, ids: list[UUID]) -> list[ResolvedResource]:
     rows = db.execute(
         text(f"""
         SELECT m.id, m.title, m.kind, {media_author_names_agg_sql()}
@@ -274,32 +196,17 @@ def _media(
         WHERE m.id = ANY(:ids)
         GROUP BY m.id, m.title, m.kind
         """),
-        {"ids": ids, "viewer_id": viewer_id},
+        {"ids": ids},
     )
-    out = []
-    for row in rows:
-        uri = f"media:{row.id}"
-        kind = row.kind
-        parts = [kind]
-        document = load_media_document_summary(db, viewer_id, row.id) if include_summary else None
-        if document is not None and document.word_count:
-            parts.append(f"~{document.word_count:,} words")
-        if document is not None and document.section_count:
-            parts.append(f"{document.section_count} {'pages' if kind == 'pdf' else 'sections'}")
-        out.append(
-            ResolvedResource(
-                uri,
-                f"{row.title} by {row.authors}" if row.authors else str(row.title),
-                " · ".join(parts),
-                fetch_hint=(
-                    f'nexus__resource__inspect("{uri}") to map; '
-                    f'nexus__resource__read("{uri}") to read; '
-                    f'nexus__search(scopes=["{uri}"], query=...) to search'
-                ),
-                title=str(row.title),
-            )
+    return [
+        ResolvedResource(
+            f"media:{row.id}",
+            f"{row.title} by {row.authors}" if row.authors else str(row.title),
+            prompt_fallback=row.kind,
+            title=str(row.title),
         )
-    return out
+        for row in rows
+    ]
 
 
 def _library(db: Session, ids: list[UUID], viewer_id: UUID) -> list[ResolvedResource]:
@@ -328,8 +235,9 @@ def _library(db: Session, ids: list[UUID], viewer_id: UUID) -> list[ResolvedReso
             ResolvedResource(
                 uri,
                 name,
-                f"{name} ({count} items)" if count else name,
-                fetch_hint=f'nexus__search(scopes=["{uri}"], query=...)',
+                prompt_fallback=f"{name} ({count} items)"
+                if count
+                else name or f'nexus__search(scopes=["{uri}"], query=...)',
                 title=name,
             )
         )
@@ -412,7 +320,7 @@ def _highlight(db: Session, ids: list[UUID], viewer_id: UUID) -> list[ResolvedRe
                     None,
                     annotations[id_].body_text if id_ in annotations else None,
                 )
-                out.append(ResolvedResource(uri, "Highlight", quote.exact, quote=quote))
+                out.append(ResolvedResource(uri, "Highlight", quote=quote))
             continue
         if passage.owner.scheme == "fragment":
             owner = fragments[passage.owner.uri]
@@ -434,8 +342,6 @@ def _highlight(db: Session, ids: list[UUID], viewer_id: UUID) -> list[ResolvedRe
             ResolvedResource(
                 uri,
                 f"Highlight in {source}",
-                quote.exact,
-                fetch_hint=f'nexus__resource__read("{uri}")',
                 quote=quote,
             )
         )
@@ -476,22 +382,13 @@ def _owned_text_sql(table: str, body: str, citation_label: str) -> str:
     """
 
 
-def _plain(ref: ResourceRef, label: str, summary: str, body: str | None = None) -> ResolvedResource:
-    """A scheme the read tool reads by body only, titled by its label."""
-    return ResolvedResource(ref.uri, label, summary, body=body, title=label)
+def _plain(ref: ResourceRef, label: str, body: str | None = None) -> ResolvedResource:
+    return ResolvedResource(ref.uri, label, body=body, title=label)
 
 
 def _page(ref: ResourceRef, row: Any) -> ResolvedResource:
     title = str(row.title)
-    return ResolvedResource(
-        ref.uri,
-        title,
-        title,
-        inline_body=title,
-        fetch_hint=f'nexus__resource__read("{ref.uri}")',
-        body=title,
-        title=title,
-    )
+    return _read(ref, title, title, title)
 
 
 def _oracle_reading(ref: ResourceRef, row: Any) -> ResolvedResource:
@@ -508,7 +405,6 @@ def _oracle_reading(ref: ResourceRef, row: Any) -> ResolvedResource:
     return ResolvedResource(
         ref.uri,
         f"Oracle reading: {_first_line(question)[:80]}",
-        str(row.folio_theme) if row.folio_theme is not None else "",
         body="\n".join(lines),
         title=question,
     )
@@ -520,9 +416,7 @@ def _apparatus(ref: ResourceRef, row: Any) -> ResolvedResource:
     return ResolvedResource(
         ref.uri,
         title + (f" in {source}" if source else ""),
-        _first_line(row.body) or row.kind,
-        inline_body=row.body if row.body and len(row.body) < INLINE_THRESHOLD_CHARS else None,
-        fetch_hint=f'nexus__resource__read("{ref.uri}")',
+        prompt_fallback=row.kind or f'nexus__resource__read("{ref.uri}")',
         body=row.body,
         title=title,
     )
@@ -544,7 +438,7 @@ _LOADERS: dict[str, tuple[str, Callable[[ResourceRef, Any], ResolvedResource]]] 
         lambda ref, row: _read(ref, _first_line(row.body)[:120] or "Note", row.body),
     ),
     "fragment": (
-        """SELECT t.id, t.idx, CASE WHEN :identity_only THEN '' ELSE t.canonical_text END AS body,
+        """SELECT t.id, t.idx, t.canonical_text AS body,
             COALESCE(m.title,c.payload #>> '{content,author,name}',c.payload->>'attribution_text',c.payload->>'parent_title','Captured post') AS title
         FROM fragments t LEFT JOIN media m ON m.id = t.media_id
         LEFT JOIN x_post_captures c ON c.id=t.x_post_capture_id
@@ -558,7 +452,7 @@ _LOADERS: dict[str, tuple[str, Callable[[ResourceRef, Any], ResolvedResource]]] 
         lambda ref, row: _read(ref, f"{row.role}: {row.body[:40]}".strip(), row.body),
     ),
     "oracle_reading": (
-        """SELECT id, question_text, folio_theme, folio_motto, folio_motto_gloss,
+        """SELECT id, question_text, folio_motto, folio_motto_gloss,
             argument_text, interpretation_text
         FROM oracle_readings WHERE id = ANY(:ids)""",
         _oracle_reading,
@@ -577,30 +471,25 @@ _LOADERS: dict[str, tuple[str, Callable[[ResourceRef, Any], ResolvedResource]]] 
         lambda ref, row: ResolvedResource(
             ref.uri,
             f"{row.title} — {row.display_label}",
-            _first_line(row.body),
             body=row.body,
             title=str(row.title),
         ),
     ),
     "external_snapshot": (
         "SELECT id, title, snippet AS body FROM resource_external_snapshots WHERE id = ANY(:ids)",
-        lambda ref, row: _plain(ref, str(row.title), _first_line(row.body), row.body),
+        lambda ref, row: _plain(ref, str(row.title), row.body),
     ),
     "contributor": (
         "SELECT id, display_name FROM contributors WHERE id = ANY(:ids)",
-        lambda ref, row: _plain(ref, str(row.display_name), ""),
+        lambda ref, row: _plain(ref, str(row.display_name)),
     ),
     "podcast": (
         "SELECT id, title, description FROM feeds WHERE kind='podcast' AND id = ANY(:ids)",
-        lambda ref, row: _plain(
-            ref, str(row.title), _first_line(row.description or ""), row.description
-        ),
+        lambda ref, row: _plain(ref, str(row.title), row.description),
     ),
     "feed": (
         "SELECT id, title, description FROM feeds WHERE kind='article' AND id=ANY(:ids)",
-        lambda ref, row: _plain(
-            ref, str(row.title), _first_line(row.description or ""), row.description
-        ),
+        lambda ref, row: _plain(ref, str(row.title), row.description),
     ),
     "reader_apparatus_item": (
         """SELECT rai.id, rai.kind, rai.label, COALESCE(rai.body_text, '') AS body,

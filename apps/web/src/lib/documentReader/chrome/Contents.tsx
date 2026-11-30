@@ -49,7 +49,7 @@ export function ContentsList({ reader, nodes, current, target, disabled = false,
 export function Contents({ reader, onNavigate }: { readonly reader: Reader; readonly onNavigate?: (destination: ReaderDestination) => void }): ReactElement | null {
   const ready = useReaderState(reader, state => state.document.status === "ready" && state.document.doc.kind === "text" ? state.document : null);
   const current = useReaderState(reader, state => state.document.status === "ready" && state.viewport
-    ? state.document.structure.sectionAt(state.viewport.primary)?.id ?? null : null);
+    ? state.document.structure.sectionAt(state.viewport.primary)?.section.id ?? null : null);
   if (!ready || ready.doc.kind !== "text" || ready.doc.toc.length === 0) return null;
   const doc = ready.doc;
   return <nav className={styles.contents} aria-label="Contents">

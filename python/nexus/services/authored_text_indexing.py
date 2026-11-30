@@ -11,24 +11,15 @@ leaves search with its rows and identities intact, and revival reindexes it.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal, cast
 from uuid import UUID
 
-from provider_runtime.errors import CredentialMissing
 from sqlalchemy import Row, text
 from sqlalchemy.orm import Session
 
-from nexus.errors import ApiErrorCode
 from nexus.jobs import queue
-from nexus.services.content_chunking import (
-    EnvelopeExceeded,
-    IndexableBlock,
-    read_embeddings,
-    read_spool,
-    spool_chunks,
-    spool_embeddings,
-)
+from nexus.services.content_chunking import Chunk, IndexableBlock
 from nexus.services.content_indexing import (
     ContentIndexResult,
     IndexOwner,
@@ -36,10 +27,9 @@ from nexus.services.content_indexing import (
     index_phase,
     mark_content_index_pending,
     publish_embeddings,
+    publish_prepared_index,
     publish_text_index,
-    snapshot_published_chunks,
 )
-from nexus.services.parser_temp import parser_attempt_directory
 from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.suggestion_changes import record_input_change
 
@@ -161,82 +151,53 @@ def run_authored_text_reindex_job(
     if isinstance(work, ContentIndexResult):
         return result | {"status": work.status, "chunk_count": work.chunk_count}
     body, lexical_ready = work
-    with parser_attempt_directory(context.job_id) as directory:
-        chunks_spool = directory / "text.jsonl"
-        embedding_spool = directory / "embeddings.jsonl"
-        try:
-            if not lexical_ready:
-                blocks = _authored_blocks(owner_kind, owner_id, body)
-                spool_chunks(blocks, chunks_spool)
 
-                def publish_text(db: Session) -> ContentIndexResult | None:
-                    snapshot = fence(db, body)
-                    if snapshot is None:
-                        return None
-                    published = publish_text_index(
-                        db,
-                        owner=owner,
-                        source_kind="note"
-                        if owner_kind == "note_block"
-                        else "highlight_annotation",
-                        blocks=blocks,
-                        chunks=read_spool(chunks_spool),
-                        reason=reason,
-                    )
-                    queue.record_job_checkpoint(db, context=context)
-                    if published.status != "indexing":
-                        completion_effects(db, snapshot[0].user_id)
-                    else:
-                        record_input_change(db, owners=(f"{owner_kind}:{owner.id}",))
-                    return published
-
-                published = index_phase("publish_note_text", publish_text)
-                if published is None:
-                    return result | {"status": "superseded"}
-                if published.status != "indexing":
-                    return result | {
-                        "status": published.status,
-                        "chunk_count": published.chunk_count,
-                    }
-
-            def snapshot_chunks(db: Session) -> bool:
-                snapshot = fence(db, body)
-                if snapshot is None or snapshot[1].lexical_revision != revision:
-                    return False
-                snapshot_published_chunks(db, owner, chunks_spool)
-                return True
-
-            if not index_phase("snapshot_note_chunks", snapshot_chunks):
-                return result | {"status": "superseded"}
-            spool_embeddings(chunks_spool, embedding_spool)
-        except CredentialMissing as error:
-            raise queue.JobFailure(
-                ApiErrorCode.E_EMBEDDING_NOT_CONFIGURED.value,
-                "No embedding provider credential is configured.",
-                "hold",
-                result_payload=result | {"status": "embedding_not_configured"},
-            ) from error
-        except EnvelopeExceeded:
-            return queue.TerminalJobFailure(
-                result_payload=result | {"status": "too_large"},
-                error_code=ApiErrorCode.E_SOURCE_TOO_LARGE.value,
-                error_message="Document content exceeds the bounded indexing envelope.",
-            )
-
-        def publish(db: Session) -> ContentIndexResult | None:
-            snapshot = fence(db, body)
-            if snapshot is None or snapshot[1].lexical_revision != revision:
-                return None
-            published = publish_embeddings(
-                db, owner=owner, embeddings=read_embeddings(embedding_spool), reason=reason
-            )
+    def publish_text(
+        db: Session, blocks: Sequence[IndexableBlock], chunks: Iterable[Chunk]
+    ) -> ContentIndexResult | None:
+        snapshot = fence(db, body)
+        if snapshot is None:
+            return None
+        published = publish_text_index(
+            db,
+            owner=owner,
+            source_kind="note" if owner_kind == "note_block" else "highlight_annotation",
+            blocks=blocks,
+            chunks=chunks,
+            reason=reason,
+        )
+        queue.record_job_checkpoint(db, context=context)
+        if published.status != "indexing":
             completion_effects(db, snapshot[0].user_id)
-            return published
+        else:
+            record_input_change(db, owners=(f"{owner_kind}:{owner.id}",))
+        return published
 
-        published = index_phase("publish_note_embeddings", publish)
-    if published is None:
-        return result | {"status": "superseded"}
-    return result | {"status": published.status, "chunk_count": published.chunk_count}
+    def fence_lexical(db: Session) -> UUID | None:
+        snapshot = fence(db, body)
+        if snapshot is None or snapshot[1].lexical_revision != revision:
+            return None
+        return snapshot[0].user_id
+
+    def publish_vectors(
+        db: Session, user_id: UUID, embeddings: Iterable[tuple[UUID, bytes]]
+    ) -> ContentIndexResult:
+        published = publish_embeddings(db, owner=owner, embeddings=embeddings, reason=reason)
+        completion_effects(db, user_id)
+        return published
+
+    return publish_prepared_index(
+        execution_id=context.execution_id,
+        owner=owner,
+        phase="note",
+        result=result,
+        blocks_for_publication=None
+        if lexical_ready
+        else lambda: _authored_blocks(owner_kind, owner_id, body),
+        publish_text=publish_text,
+        fence_lexical=fence_lexical,
+        publish_vectors=publish_vectors,
+    )
 
 
 def _authored_blocks(owner_kind: OwnerKind, owner_id: UUID, body: str) -> list[IndexableBlock]:

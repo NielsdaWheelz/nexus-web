@@ -113,18 +113,11 @@ export default function BrowsePreviewPaneBody() {
               kind: "Resource",
               resource: {
                 status: "Ready",
-                creditGroups: preview.kind === "Podcast" ? [] : [
-                  {
-                    kind: "Role",
-                    label: "Source",
-                    credits: [
-                      {
-                        label: BROWSE_SOURCE_LABELS[preview.source],
-                        href: preview.source_href,
-                      },
-                    ],
-                  },
-                ],
+                byline: preview.kind === "Podcast" ? undefined : {
+                  kind: "Source",
+                  label: BROWSE_SOURCE_LABELS[preview.source],
+                  href: preview.source_href,
+                },
               },
             },
   });

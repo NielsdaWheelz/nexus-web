@@ -5,7 +5,6 @@ import { useMediaSummaries } from "./MediaSummaryProvider";
 import type { ResourceItem } from "@/lib/resources/items";
 import type { Schema } from "@/lib/api/wire";
 
-export type MediaDuration = Schema<"MediaDurationOut">;
 export type MediaSummary = Schema<"MediaSummaryOut">;
 
 /** A supplied live body joins the existing batched owner; frozen evidence stays captured. */
@@ -28,7 +27,7 @@ export type MediaSubject =
   | {
       readonly kind: "External";
       readonly target: string;
-      readonly media_kind: MediaSummary["media_kind"];
+      readonly media_kind: "epub" | "video" | "web_article";
       readonly title: string;
       readonly contributors: readonly Schema<"ContributorCreditOut">[];
     };

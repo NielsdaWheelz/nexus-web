@@ -5,7 +5,8 @@
 // and Leave for a member who is not its owner. The server owns sort and view;
 // type and text narrow the complete view locally.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import styles from "../page.module.css";
 import * as Icon from "@/lib/ui/icons";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import LibrarySources from "@/components/feeds/LibrarySources";
@@ -21,14 +22,13 @@ import { Ruling } from "@/components/feedback/Ruling";
 import LibraryMembers, { useLibraryMembers } from "@/components/libraries/LibraryMembers";
 import PaneSurface from "@/components/ui/PaneSurface";
 import { PlaybackSourceContext, captureSavedView, capturePlaybackSource, type PlaybackSource } from "@/lib/actions/playbackSource";
-import { useCatalogRead, useCatalogState, usePromoteLiveGroup } from "@/lib/catalog/provider";
-import { unstamped } from "@/lib/consumption/listening";
-import { catalogEntries, catalogLibrary } from "@/lib/catalog/selectors";
+import { useCatalogIndexView, useCatalogRead, useCatalogState, usePromoteLiveGroup, useStampedCatalogRead } from "@/lib/catalog/provider";
+import { type CatalogIndex, catalogEntries, catalogLibrary } from "@/lib/catalog/selectors";
 import { LIVE_SOURCE, type ReadSource } from "@/lib/catalog/types";
 import { remoteReady } from "@/lib/native/admission";
 import { type LibraryFeedIndex } from "@/lib/feeds/api";
 import { feedBrowseAction } from "@/lib/feeds/navigation";
-import { ApiError, isApiError } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
 import { publishChange } from "@/lib/api/changes";
 import { useServerValue, type Visit, type ServerValue } from "@/lib/api/serverState";
 import { useObservationDemand } from "@/lib/api/useObservationDemand";
@@ -80,7 +80,6 @@ import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import {
   definePaneVisitDataKey,
   usePaneReturnReady,
-  usePaneScrollRetention,
 } from "@/lib/workspace/paneReturnMemento";
 
 const ENTRIES = definePaneVisitDataKey<Visit<Awaited<ReturnType<typeof libraryEntriesIndex>>>>("Library.Entries");
@@ -132,27 +131,13 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
     ? { data: identity.data, source: identity.source } : null);
   const invalidSelection = known !== null && (projection === "unfiled" && !known.data.is_default || sort === "added_desc" && known.data.is_default);
   const admitted = !needsIdentity || known !== null && !invalidSelection;
-  const savedRead = useCatalogRead(value => {
-    const data = catalogEntries(value, id, new URLSearchParams(query));
-    return data === null ? null : { data, consumption_revision: value.value.consumption_revision };
-  });
+  const select = useCallback((value: CatalogIndex) => catalogEntries(value, id, new URLSearchParams(query)), [id, query]);
+  const savedRead = useStampedCatalogRead(select);
   const raw = useServerValue({ ...descriptor, catalog: savedRead, visit: ENTRIES, enabled: observing && admitted });
   const relevantMediaIds = useMemo(() => new Set(catalog.raw?.value.library_media.flatMap(row => row.library_id === id ? [row.media_id] : []) ?? []), [catalog.raw, id]);
   usePromoteLiveGroup(group, admitted && raw.status === "ready" && raw.source.kind === "live" && raw.error === null && raw.fresh
     ? [raw.data.consumption_revision] : null, relevantMediaIds);
-  const saved = useMemo(() => {
-    if (!admitted || catalog.data === null) return null;
-    try {
-      const data = catalogEntries(catalog.data, id, new URLSearchParams(query));
-      return data === null ? null : { data: { data, consumption_revision: catalog.data.value.consumption_revision },
-        source: { kind: "catalog" as const, snapshot_id: catalog.data.value.snapshot_id, captured_at: catalog.data.value.captured_at } };
-    } catch (error) { if (isApiError(error)) return null; throw error; }
-  }, [admitted, catalog.data, id, query]);
-  const snapshot: typeof raw = group.live || saved === null ? raw : {
-    ...raw, status: "ready", data: saved.data, source: saved.source, fresh: false, acceptedStale: null, generation: 0,
-    error: raw.status === "loading" ? null : raw.error, refreshing: indexReading(raw),
-  };
-  const list = unstamped(snapshot);
+  const list = useCatalogIndexView(raw, admitted && !group.live ? catalog.data : null, select);
   const index = list.status === "ready" ? list.data : null;
   const indexItems = useMemo(() => index?.items ?? [], [index]);
   const failure = list.status === "loading" ? null : list.error;
@@ -202,15 +187,20 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   const { refresh: refreshSuggestionFeed } = suggestions;
   const order = useLibraryOrder(id, raw.status === "ready" && raw.source.kind === "live" && raw.fresh && raw.error === null ? raw.data.data.order_revision : null);
   usePaneReturnReady(invalidSelection || identityMissing || needsIdentity && known === null && identityError !== null || (list.status === "ready" || list.status === "failed" || missing) && detail.status !== "loading");
-  const scroll = usePaneScrollRetention(indexItems);
-  const change = useCallback(
-    (changes: ViewChanges) => {
-      scroll();
-      router.replace(viewHref(`/libraries/${id}`, params, changes), {
-      });
-    },
-    [id, params, router, scroll],
-  );
+  const entriesRegion = useRef<HTMLDivElement>(null);
+  const [replacement, setReplacement] = useState<{ href: string; height: number } | null>(null);
+  const releaseExtent = useCallback(() => setReplacement(null), []);
+  const change = useCallback((changes: ViewChanges) => {
+    const href = viewHref(`/libraries/${id}`, params, changes);
+    const region = entriesRegion.current;
+    const height = region && ("sort" in changes || "projection" in changes || replacement !== null)
+      ? region.getBoundingClientRect().height : null;
+    if (router.replace(href) === "committed" && height !== null) setReplacement({ href, height });
+  }, [id, params, replacement, router]);
+  const reservedHeight = replacement?.href === runtime?.href ? replacement?.height : undefined;
+  useLayoutEffect(() => {
+    if (replacement && (reservedHeight === undefined || list.status === "failed")) releaseExtent();
+  }, [replacement, reservedHeight, list.status, releaseExtent]);
 
   const seeds = useMemo(() => indexItems.map(entry => entry.media_summary), [indexItems]);
   const summaries = useMediaSummaries(seeds, source);
@@ -378,20 +368,25 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
       {readFeedback.announcement}
       <PaneSurface>
         {members.held}
-        <LibrarySources library={library} source={shows} />
-        <PlaybackSourceContext.Provider value={capture}>
-        <CollectionView geometry="UniformIndex"
-          returnScope="Library.Entries"
-          rows={rows}
-          empty={empty}
-          status={list.status === "failed" ? "error" : list.status}
-          ariaLabel={name}
-          anchorKey={`${type ?? ""}:${text}`}
-          collectionBusy={busy}
-          surface={false}
-          order={ordering}
-        />
-        </PlaybackSourceContext.Provider>
+        <div ref={entriesRegion} className={styles.entriesRegion} style={{ minBlockSize: reservedHeight }}>
+          {reservedHeight === undefined || list.status !== "loading" ? <>
+            <LibrarySources library={library} source={shows} />
+            <PlaybackSourceContext.Provider value={capture}>
+            <CollectionView geometry="UniformIndex"
+              returnScope="Library.Entries"
+              onLayoutReady={reservedHeight === undefined ? undefined : releaseExtent}
+              rows={rows}
+              empty={empty}
+              status={list.status === "failed" ? "error" : list.status}
+              ariaLabel={name}
+              anchorKey={`${type ?? ""}:${text}`}
+              collectionBusy={busy}
+              surface={false}
+              order={ordering}
+            />
+            </PlaybackSourceContext.Provider>
+          </> : <div className={styles.openingEntries}><Ruling /></div>}
+        </div>
         {live ? <SuggestionsSection
             destination={suggestionDestination}
             suggestions={suggestions}

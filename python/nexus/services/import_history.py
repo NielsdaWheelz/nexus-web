@@ -1,5 +1,5 @@
 """Import history: the only writer and reader of `media_upload_events` and
-`media_processing_events` (`docs/modules/imports.md`).
+`media_processing_events`.
 
 Every function runs in the caller's transaction and commits nothing: an owner appends an
 event in the transaction that commits the fact it documents, so a committed failure

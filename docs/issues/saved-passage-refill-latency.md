@@ -1,0 +1,5 @@
+# saved passage refill can exceed 400 ms
+
+when the best-scoring saved quotes lie outside a piece, strict retrieval repeatedly resolves their live placement before it can return the requested window. two disposable postgres comparisons put eight excluded quotes ahead of the first included one. requesting two results still required six ranked batches and 112 statements after shared admission, taking 434 and 572 ms. the ordinary first picker request asks for 22 candidates without exclusions. across the same runs, signed shared-piece discovery and the peer picker also crossed 400 ms in individual samples. those requests exercised different scopes and do not establish the same cause.
+
+reproduce with an account that holds a piece and saved quotes on both sides of its boundaries. record the actual picker or discovery request, candidate count, placement work, returned order and useful response time. resolve when the affected request stays within 400 ms while preserving rank, exact frozen fallback, owner choice and complete refill.

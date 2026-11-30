@@ -346,6 +346,15 @@ def _delete(db: Session, *where: ColumnElement[bool], also: frozenset[UUID] = fr
         .returning(ResourceGrant.created_by_user_id, ResourceGrant.grantee_user_id)
     ).all()
     invalidate_annotation_visibility(db, projections)
+    if rows:
+        from nexus.config import get_settings
+        from nexus.services.chat.agy import retire
+
+        owner = get_settings().antigravity_chat_owner
+        if owner is not None and (
+            owner in users or any(row.grantee_user_id is None for row in rows)
+        ):
+            retire(db, owner)
     return len(rows)
 
 
@@ -634,9 +643,12 @@ def delete_grant(db: Session, *, viewer_user_id: UUID, grant_id: UUID) -> None:
     retry_serializable(db, "delete_resource_grant", attempt)
 
 
-def link_grant(db: Session, token: str) -> ResourceGrant | None:
-    """The link grant whose stored raw token equals the presented one (stored tokens are canonical)."""
-    return db.scalar(select(ResourceGrant).where(ResourceGrant.share_token == token))
+def link_grant(db: Session, token: str) -> tuple[UUID, str, UUID] | None:
+    """Current grant id and subject, freshly read for each statement in the transaction."""
+    query = select(ResourceGrant.id, ResourceGrant.subject_scheme, ResourceGrant.subject_id).where(
+        ResourceGrant.share_token == token
+    )
+    return db.execute(query).tuples().one_or_none()
 
 
 def creator_grants(

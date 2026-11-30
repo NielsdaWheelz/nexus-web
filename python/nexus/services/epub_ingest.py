@@ -51,6 +51,7 @@ from nexus.db.models import (
     EpubNavLocation,
     EpubResource,
     EpubTocNode,
+    FragmentBlock,
     Media,
 )
 from nexus.errors import ApiError, ApiErrorCode, ResourceLimitError
@@ -88,7 +89,6 @@ from nexus.services.epub_structure import (
     build_epub_structure,
     recognize_epub_contents,
 )
-from nexus.services.fragment_blocks import insert_fragment_blocks, parse_fragment_blocks
 from nexus.services.fragment_tables import insert_fragment_tables
 from nexus.services.html_apparatus import (
     HtmlApparatusEntryOpener,
@@ -985,6 +985,25 @@ def _parse(
     )
 
 
+def _insert_fragment_blocks(db: Session, fragment: _PlannedFragment) -> None:
+    """Store each paragraph with its closing blank line. Empty fragments own one empty block."""
+    start = 0
+    block_idx = 0
+    length = len(fragment.canonical_text)
+    while True:
+        boundary = fragment.canonical_text.find("\n\n", start)
+        end = length if boundary == -1 else boundary + 2
+        db.add(
+            FragmentBlock(
+                fragment_id=fragment.id, block_idx=block_idx, start_offset=start, end_offset=end
+            )
+        )
+        if end == length:
+            return
+        start = end
+        block_idx += 1
+
+
 def publish_epub_plan(
     db: Session,
     media: Media,
@@ -1029,7 +1048,7 @@ def publish_epub_plan(
         db.execute(insert_fragments, rows)
         rows.clear()
         for fragment in batch:
-            insert_fragment_blocks(db, fragment.id, parse_fragment_blocks(fragment.canonical_text))
+            _insert_fragment_blocks(db, fragment)
             insert_fragment_tables(db, fragment.id, fragment.tables)
             db.add(
                 EpubFragmentSource(

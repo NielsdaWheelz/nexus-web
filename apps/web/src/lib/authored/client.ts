@@ -12,12 +12,15 @@ import { openNativeAuthoredStore } from "./native";
 import { uploadStall } from "./status";
 import { scheduleReplication } from "./schedule";
 import type { SyncStep } from "./sync";
-import { FORMAT_REVISION, type AuthoredStore, type QueryResult, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { FORMAT_REVISION, type AuthoredStore, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
 import { invalidatesQuery } from "@nexus/authored/queries";
 
 /** Existing host admission refusals are recoverable setup conditions. */
 export class AuthoredSetupError extends Error {
   constructor(readonly reason: "Persistence" | "SharedWorker" | "PendingUpgrade") { super("authored setup unavailable"); }
+}
+export class AuthoredWorkerStoppedError extends Error {
+  readonly code = "E_AUTHORED_WORKER_STOPPED";
 }
 const retiredAccounts = new Set<string>();
 export function admitAuthoredAccount(accountId: string): void { retiredAccounts.delete(accountId); }
@@ -85,15 +88,16 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
   const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
   const evidence = new Set<() => void>();
-  const closedWaiters = new Set<() => void>();
+  const uploadWaiters = new Set<(error?: Error) => void>();
   const statuses = new Set<(status: SyncStatus, detail: string | null, failure: SyncFailure) => void>();
   function failPort(message: string) {
-    terminalFailure = Object.assign(new Error(message), { code: "E_AUTHORED_WORKER_STOPPED" });
+    terminalFailure = new AuthoredWorkerStoppedError(message);
     stoppedAccounts.add(accountId);
     detail = terminalFailure.message; status = "local_error";
     for (const listener of statuses) listener(status, detail, failure);
     for (const pending of waiting.values()) pending.reject(terminalFailure);
     waiting.clear();
+    if (!closed) for (const stop of uploadWaiters) stop(terminalFailure);
   }
   function call<T>(op: string, input: Record<string, unknown> = {}): Promise<T> {
     if (closed) return Promise.reject(new Error("authored store closed"));
@@ -118,8 +122,9 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     } else if (data.kind === "evidence_changed") {
       if (terminalFailure === null) for (const listener of evidence) listener();
     } else if (data.kind === "retired") {
+      window.removeEventListener("pagehide", close);
       replication?.close();
-      for (const cancel of closedWaiters) cancel(); closedWaiters.clear();
+      for (const cancel of uploadWaiters) cancel(); uploadWaiters.clear();
       queries.clear(); statuses.clear(); evidence.clear();
       retireAuthoredAccount(accountId);
       closed = true;
@@ -145,19 +150,21 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
   }
   status = hello.status; detail = hello.detail; failure = hello.failure;
   replication = scheduleReplication(refresh => call<SyncStep>("sync_step", { refresh, online: navigator.onLine }), () => failPort("the local notes store stopped responding. keep this page open and copy unfinished writing before restarting nexus."));
-  const leaving = (event: PageTransitionEvent) => {if (!event.persisted) close();};
-  function close() {
-    window.removeEventListener("pagehide", leaving);
-    if (closed) return;
+  function close(event?: PageTransitionEvent) {
+    if (closed || event?.persisted) return;
+    window.removeEventListener("pagehide", close);
     replication?.close();
     port.postMessage({id: ++sequence, op: "close"});
+    port.close();
     closed = true;
+    // A departing document discards its waiters. Rejecting them wakes its mounted panes.
+    if (event) return;
     for (const pending of waiting.values()) pending.reject(new Error("authored store closed"));
     waiting.clear();
-    for (const cancel of closedWaiters) cancel();
-    closedWaiters.clear(); queries.clear(); statuses.clear(); evidence.clear(); port.close();
+    for (const cancel of uploadWaiters) cancel();
+    uploadWaiters.clear(); queries.clear(); statuses.clear(); evidence.clear();
   }
-  window.addEventListener("pagehide", leaving);
+  window.addEventListener("pagehide", close);
   return {
     withCommand: work => navigator.locks.request(`nexus-authored-command-${accountId}`, async () => {
       if (closed) throw new Error("authored store closed");
@@ -170,15 +177,16 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     }),
     whenUploaded: (commandSeq, signal) => new Promise<void>((resolve, reject) => {
       let done = false;
-      const finish = (error: unknown | null) => { if (done) return; done = true; queries.delete(check); signal.removeEventListener("abort", aborted); closedWaiters.delete(aborted); if (error !== null) reject(error); else resolve(); };
-      const aborted = () => finish(signal.reason ?? new DOMException("authored store closed", "AbortError"));
+      const finish = (error: unknown | null) => { if (done) return; done = true; queries.delete(check); signal.removeEventListener("abort", aborted); uploadWaiters.delete(stop); if (error !== null) reject(error); else resolve(); };
+      const stop = (error: unknown = signal.reason ?? new DOMException("authored store closed", "AbortError")) => finish(error);
+      const aborted = () => stop();
       const check = () => { void call<boolean>("uploaded", { command_seq: commandSeq }).then(uploaded => {
         if (uploaded) { finish(null); return; }
         const stall = uploadStall({ status, detail, failure }, Date.now());
         if (stall !== null) finish(stall);
       }, finish); };
       if (signal.aborted) { aborted(); return; }
-      queries.add(check); closedWaiters.add(aborted); signal.addEventListener("abort", aborted, { once: true }); check();
+      queries.add(check); uploadWaiters.add(stop); signal.addEventListener("abort", aborted, { once: true }); check();
     }),
     readSnapshot: selection => call("read_snapshot", { selection }),
     readReplica: () => call("replica"),
@@ -191,7 +199,7 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
         if (!invalidatesQuery(query, corpusChanged, resourceRefs)) return;
         const current = ++generation;
-        void call<QueryResult>("query", { query }).then(value => {
+        void call<Parameters<typeof listener>[0]>("query", { query }).then(value => {
           if (!active || generation !== current) return;
           listener(value);
         }, error => { if (active && generation === current) failed(error); });

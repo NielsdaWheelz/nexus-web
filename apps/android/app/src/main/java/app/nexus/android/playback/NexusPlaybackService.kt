@@ -396,7 +396,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
             val mine = if (
                 (ownsDocument && (
                     (op == "queue_read" && inbound.optBoolean("reconcile")) ||
-                    op in setOf("cancelPlayback", "play", "pause", "seekAndPlay", "seek", "skip", "load", "fence", "unbind", "dismiss", "queue_commit") ||
+                    op in setOf("cancelPlayback", "play", "pause", "seekAndPlay", "seek", "fence", "unbind", "dismiss", "queue_commit") ||
                     (op == "queue_command" && inbound.optJSONObject("command")?.optString("kind") in setOf("select", "next", "previous", "stop"))
                 ))
             ) retireActivation()
@@ -490,24 +490,6 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
             "cancelPlayback" -> return loads.withLock {
                 if (mine != activationGeneration) failure("Stale") else ok()
             }
-            "load" -> {
-                val positionMs = if (request.get("position_ms") == JSONObject.NULL) null else {
-                    val position = request.getDouble("position_ms")
-                    require(position.isFinite() && position >= 0)
-                    position.toLong()
-                }
-                val mediaId = UUID.fromString(request.getString("media_id"))
-                val generation = mine
-                loads.withLock {
-                    if (generation != activationGeneration) return failure("Stale")
-                    val activation = resolveDescriptor(mediaId, prepared = prepared)
-                    if (generation != activationGeneration) { activation?.lease?.close(); return failure("Stale") }
-                    if (activation == null) return failure("Unavailable")
-                    if (!install(activation.descriptor, play = request.getBoolean("play"), positionMs = positionMs, lease = activation.lease, localRepair = activation.localRepair))
-                        return failure(if (generation != activationGeneration) "Stale" else "Unavailable")
-                    if (request.getBoolean("play")) recordRecentPlayback()
-                }
-            }
             "dismiss" -> loads.withLock {
                 if (mine != activationGeneration) return failure("Stale")
                 player.pause()
@@ -552,8 +534,8 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                         recordRecentPlayback()
                         checkpoint()
                     }
-                    "seek", "skip" -> if (!recorder.fenced()) {
-                        seek(if (op == "seek") request.getLong("position_ms") else player.currentPosition + request.getLong("delta_ms"))
+                    "seek" -> if (!recorder.fenced()) {
+                        seek(request.getLong("position_ms"))
                         checkpoint()
                     }
                     "play" -> {
@@ -1173,7 +1155,6 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
     /** Capture a candidate on the main thread; origin reads never hold the playback mutation lock. */
     private suspend fun prepareRequest(request: JSONObject): RemoteActivation? {
         val op = request.getString("op")
-        if (op == "load") return prepareActivation(UUID.fromString(request.getString("media_id")))
         if (op == "reconcile") return prepareActivation(resumeMediaId())
         if (op == "play") {
             if (!recorder.fenced() && pendingEnd == null && recorder.attached() && (leased != null || player.playWhenReady || recorder.pending())) return null

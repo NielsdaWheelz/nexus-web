@@ -2,9 +2,9 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession
 from nexus.responses import Data
 from nexus.schemas.user import UserSearchOut
@@ -15,7 +15,7 @@ router = APIRouter(tags=["users"])
 
 @router.get("/users/search")
 def search_users(
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
     q: Annotated[str, Query(min_length=1, max_length=320)],
     limit: Annotated[int, Query(ge=1, le=20)] = 10,

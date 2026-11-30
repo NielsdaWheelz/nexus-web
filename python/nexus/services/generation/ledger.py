@@ -190,31 +190,6 @@ def lock_open_generation(db: Session, *, generation_id: UUID) -> bool:
     )
 
 
-def latest_generations(
-    db: Session,
-    *,
-    kind: OwnerKind,
-    ids: Collection[UUID],
-    job_ids: Collection[UUID] | None = None,
-    succeeded: bool = False,
-) -> dict[UUID, LLMCall]:
-    """Each owner's newest row, among those ``job_ids`` opened, succeeded with ``succeeded``."""
-
-    if not ids:
-        return {}
-    query = (
-        select(LLMCall)
-        .where(LLMCall.owner_kind == kind, LLMCall.owner_id.in_(list(ids)))
-        .order_by(LLMCall.owner_id, LLMCall.generation_seq.desc())
-        .distinct(LLMCall.owner_id)
-    )
-    if job_ids is not None:
-        query = query.where(LLMCall.job_id.in_(list(job_ids)))
-    if succeeded:
-        query = query.where(LLMCall.outcome == "Succeeded")
-    return {call.owner_id: call for call in db.scalars(query)}
-
-
 def latest_job_generations(
     db: Session, *, kind: OwnerKind, job_ids: Collection[UUID]
 ) -> dict[UUID, LLMCall]:

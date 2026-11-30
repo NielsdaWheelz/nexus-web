@@ -9,6 +9,7 @@ import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import { AuthoredContinuationCursorError } from "@/lib/notes/hooks";
 import DiscoveryTail from "@/components/collections/DiscoveryTail";
 import { heldDiscoverySlotStyle } from "@/lib/search/discoveryBoundary";
+import { PartialPageError } from "@/lib/api/useServerList";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { itemMediaKind, resourceType, resourceTypeName } from "@/lib/resources/type";
 import { targetKey } from "@/lib/resourceGraph/useLinkTargets";
@@ -17,7 +18,7 @@ import { cx } from "@/lib/ui/cx";
 import collection from "@/components/ui/Collection.module.css";
 import styles from "./ReferencePicker.module.css";
 export default function ReferencePicker({ input, onReviewPosition, returnFocus }: {
-  input: Pick<ReferenceInput, "search" | "selected" | "bindings" | "slots" | "holding"> & { state?: ReferenceInput["state"] };
+  input: Pick<ReferenceInput, "search" | "selected" | "bindings" | "slots" | "holding" | "targetReason"> & { state?: ReferenceInput["state"] };
   onReviewPosition?(): void;
   returnFocus: () => HTMLElement | null;
 }) {
@@ -35,14 +36,16 @@ export default function ReferencePicker({ input, onReviewPosition, returnFocus }
         if (target === null) return <div key={key} data-discovery-option={key} style={style} aria-hidden="true" />;
         const type = resourceType(parseResourceRef(target.item.ref)!.scheme, itemMediaKind(target.item));
         const props = bindings.optionProps(key);
+        const refusal = input.targetReason(target);
         return <div key={key} {...props} className={collection.row} data-discovery-option={key} style={style} aria-labelledby={`${props.id}-label`} aria-describedby={`${props.id}-detail`}>
-          <div className={collection.content}><div id={`${props.id}-label`}><ResourceBody body={target.item.preview.body} /></div><span id={`${props.id}-detail`} className={collection.detail}>{resourceTypeName(type)}{target.existing_link_id ? " · already linked" : ""}</span></div>
+          <div className={collection.content}><div id={`${props.id}-label`}><ResourceBody body={target.item.preview.body} /></div><span id={`${props.id}-detail`} className={collection.detail}>{resourceTypeName(type)}{target.existing_link_id ? " · already linked" : ""}{refusal && ` · ${refusal}`}</span></div>
         </div>;
       })}
     </div>
     <ExcerptDisclosure item={search.items.find(target => targetKey(target) === input.selected)?.item ?? null} returnFocus={returnFocus} />
     {remoteError?.code === "E_REPEATED_CURSOR" ? <Fact line={{ fact: "couldn’t load more library matches.", reason: "the source repeated its continuation." }} />
-      : remoteError ? <Failed error={remoteError} noun="library matches" retry={{ run: search.retry, busy: search.list.running !== null }} /> : null}
+      : remoteError ? <Failed error={remoteError} noun={remoteError instanceof PartialPageError && search.items.some(item => search.list.items.includes(item))
+        ? "the remaining library matches" : "library matches"} retry={{ run: search.retry, busy: search.list.running !== null }} /> : null}
     {search.localError instanceof AuthoredContinuationCursorError
       ? <Fact line={{ fact: "couldn’t load more notes.", reason: "the source repeated its continuation." }} />
       : <AuthoredReadFailure error={search.localError} pending={search.localPending} retry={search.retryLocal} noun="notes" />}

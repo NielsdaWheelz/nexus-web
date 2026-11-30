@@ -1,11 +1,11 @@
-// Names for FastAPI's wire types (docs/local-rules/typed-wire.md).
+// Names for FastAPI's wire types.
 import type { components, paths } from "./wire.gen";
 
 /** A component schema of the API, e.g. `Schema<"TranscriptRequestOut">`. */
 export type Schema<Name extends keyof components["schemas"]> =
   components["schemas"][Name];
 
-type SuccessJson<Operation> = Operation extends { responses: infer Responses }
+export type SuccessJson<Operation> = Operation extends { responses: infer Responses }
   ? {
       [Status in keyof Responses & (200 | 201 | 202)]: Responses[Status] extends {
         content: { "application/json": infer Body };

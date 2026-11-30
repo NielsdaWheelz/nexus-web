@@ -24,37 +24,32 @@ from nexus.schemas.library import (
     LibraryOrderOut,
 )
 from nexus.services import libraries
-from nexus.services.collection_keyset import (
-    Direction,
-    KeysetValueKind,
-    SortKey,
-    order_by_sql,
-)
+from nexus.services.collection_order import Direction, SortKey, order_by_sql
 from nexus.services.consumption import projection
 from nexus.services.contributor_credits import primary_creator_rows_sql
 from nexus.services.feeds.queries import read_library_feed_index
 from nexus.services.library_entries import library_media_rows_sql, unfiled_media_ids_sql
 
 
-def _nullable(column: str, direction: Direction, value: KeysetValueKind) -> tuple[SortKey, ...]:
+def _nullable(column: str, direction: Direction) -> tuple[SortKey, ...]:
     return (
-        SortKey(f"{column}_missing", "asc", KeysetValueKind.Int),
-        SortKey(column, direction, value),
-        SortKey("title_key", "asc", KeysetValueKind.Text),
+        SortKey(f"{column}_missing", "asc"),
+        SortKey(column, direction),
+        SortKey("title_key", "asc"),
     )
 
 
 _SORTS: dict[str, tuple[SortKey, ...]] = {
-    "title_asc": (SortKey("title_key", "asc", KeysetValueKind.Text),),
-    "title_desc": (SortKey("title_key", "desc", KeysetValueKind.Text),),
-    "creator_asc": _nullable("creator_name", "asc", KeysetValueKind.TextOrNull),
-    "creator_desc": _nullable("creator_name", "desc", KeysetValueKind.TextOrNull),
-    "published_desc": _nullable("original_published_date", "desc", KeysetValueKind.TextOrNull),
-    "published_asc": _nullable("original_published_date", "asc", KeysetValueKind.TextOrNull),
-    "remaining_asc": _nullable("remaining_seconds", "asc", KeysetValueKind.FloatOrNull),
-    "remaining_desc": _nullable("remaining_seconds", "desc", KeysetValueKind.FloatOrNull),
-    "added_desc": (SortKey("added_at", "desc", KeysetValueKind.DateTime),),
-    "added_asc": (SortKey("added_at", "asc", KeysetValueKind.DateTime),),
+    "title_asc": (SortKey("title_key", "asc"),),
+    "title_desc": (SortKey("title_key", "desc"),),
+    "creator_asc": _nullable("creator_name", "asc"),
+    "creator_desc": _nullable("creator_name", "desc"),
+    "published_desc": _nullable("original_published_date", "desc"),
+    "published_asc": _nullable("original_published_date", "asc"),
+    "remaining_asc": _nullable("remaining_seconds", "asc"),
+    "remaining_desc": _nullable("remaining_seconds", "desc"),
+    "added_desc": (SortKey("added_at", "desc"),),
+    "added_asc": (SortKey("added_at", "asc"),),
 }
 
 
@@ -79,14 +74,10 @@ def parse_entries_query(items: Sequence[tuple[str, str]]) -> EntryView:
 
 
 def entry_order_plan(view: EntryView, *, is_default: bool) -> tuple[SortKey, ...]:
-    own_order = (
-        SortKey("added_at", "desc", KeysetValueKind.DateTime)
-        if is_default
-        else SortKey("position", "asc", KeysetValueKind.Int)
-    )
+    own_order = SortKey("added_at", "desc") if is_default else SortKey("position", "asc")
     return (
         *(_SORTS[view.sort] if view.sort else (own_order,)),
-        SortKey("media_id", "desc", KeysetValueKind.Uuid),
+        SortKey("media_id", "desc"),
     )
 
 

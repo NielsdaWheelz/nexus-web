@@ -269,11 +269,6 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Bootstrap observations wait for both bound facts and their native transport. */
-export function useConsumptionObservationReady(): boolean {
-  return useSyncExternalStore(subscribe, () => transport !== null && state.facts !== null && accountId === state.facts.account_id, () => false);
-}
-
 export function useListening(): ListeningState {
   return useSyncExternalStore(subscribe, currentListening, () => EMPTY);
 }

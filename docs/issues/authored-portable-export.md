@@ -22,7 +22,7 @@ with structured identities, relationships, source locators and attachment
 mappings. retain the authored store as the only writable authority.
 
 future pickup: recheck the then-current authored model, including the note-owned
-work facts in [notes](../modules/notes.md#work). inventory existing export surfaces before adding one.
+work facts in notes. inventory existing export surfaces before adding one.
 agree on readable export versus lossless backup; do not turn this into a second
 writable file store or silently omit completion history.
 

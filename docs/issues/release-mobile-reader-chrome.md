@@ -13,5 +13,5 @@ check does not qualify those boundaries. app-link selection is tracked
 [separately](android-app-link-default-selection.md).
 
 resolve after these journeys pass or receive an explicit owner disposition;
-record proof in the release pr. [reader](../modules/reader-implementation.md) and
-[player](../modules/player.md) own the permanent contracts.
+record proof in the release pr. reader and
+player own the permanent contracts.

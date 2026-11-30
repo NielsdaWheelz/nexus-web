@@ -11,3 +11,75 @@
   padding-left: max(var(--space-4), var(--viewport-safe-left));
   background: var(--surface-canvas);
 }
+
+.identity,
+.copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.identity {
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.identity[data-prominent] {
+  gap: var(--space-6);
+  text-align: center;
+}
+
+.copy {
+  align-items: inherit;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.mark {
+  width: var(--space-12);
+  height: var(--space-12);
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.name {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+}
+
+.descriptor {
+  margin: 0;
+  max-width: 24ch;
+  color: var(--ink-muted);
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  line-height: var(--leading-normal);
+}
+
+@media (min-width: 60rem) {
+  .identity[data-prominent] {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .identity[data-prominent] .copy {
+    text-align: inherit;
+  }
+
+  .identity[data-prominent] .mark {
+    width: var(--space-16);
+    height: var(--space-16);
+  }
+
+  .identity[data-prominent] .name {
+    font-size: var(--text-display-1);
+  }
+
+  .identity[data-prominent] .descriptor {
+    font-size: var(--text-xl);
+  }
+}

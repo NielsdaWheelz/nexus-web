@@ -2,7 +2,7 @@
 
 the historical wire 18 acquisition cut replaced destination order revisions with
 library ids and a shared removal guard. current behavior belongs to
-[imports](../modules/imports.md) and [deployment](../../deployment.md); later
+imports and deployment; later
 wire/schema changes supersede instructions to release wire 18 again.
 
 remaining acceptance on identified hosted, android and signed firefox artifacts:

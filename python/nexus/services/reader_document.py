@@ -26,6 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import can_read_media
+from nexus.db.models import ProcessingStatus
 from nexus.errors import ApiError, ApiErrorCode, NotFoundError
 from nexus.schemas.document_embeds import DocumentEmbedOut
 from nexus.schemas.reader import (
@@ -69,14 +70,16 @@ from nexus.services.media_text_scope import (
     read_scope_fragment,
 )
 from nexus.services.reader_navigation import (
-    read_epub_projection_observations,
+    epub_part_projection_key,
     read_media_navigation,
+    read_media_navigation_proof,
 )
 from nexus.services.reader_publication import (
     read_publication_source_issues,
     read_ready_publication_generation,
     ready_publication_rows_sql,
 )
+from nexus.services.reader_structure import NavigationProof
 from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.transcript_navigation import (
     project_transcript_navigation,
@@ -97,6 +100,47 @@ _UNIT_ROWS_SQL = """
     WHERE f.media_id = :media_id
     ORDER BY f.t_start_ms ASC NULLS LAST, f.idx ASC
 """
+
+
+@dataclass(frozen=True, slots=True)
+class AdmittedReading:
+    """One viewer's reading admitted inside the caller's stable snapshot."""
+
+    viewer_id: UUID
+    media_id: UUID
+    kind: str
+    processing_status: ProcessingStatus
+    page_count: int | None
+    is_x_thread: bool
+    scope: MediaTextScope | None
+
+    @property
+    def source_media_id(self) -> UUID:
+        return self.scope.source_media_id if self.scope is not None else self.media_id
+
+
+def admit_reading(db: Session, *, viewer_id: UUID, media_id: UUID) -> AdmittedReading:
+    if not can_read_media(db, viewer_id, media_id):
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    media = db.execute(
+        text("""
+            SELECT kind, page_count, processing_status,
+                   EXISTS (SELECT 1 FROM x_thread_sources x WHERE x.media_id=m.id) AS is_x_thread
+            FROM media m WHERE id=:media_id
+        """),
+        {"media_id": media_id},
+    ).one_or_none()
+    if media is None:
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    return AdmittedReading(
+        viewer_id,
+        media_id,
+        media.kind,
+        ProcessingStatus(media.processing_status),
+        media.page_count,
+        media.is_x_thread,
+        read_media_text_scope(db, media_id) if media.kind == "text_part" else None,
+    )
 
 
 @dataclass
@@ -337,16 +381,30 @@ def write_hosted_reader(
     """Prepare the authorized document and its navigation key in one snapshot."""
     if not can_read_media(db, viewer_id, media_id):
         raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    title = db.scalar(
-        text("SELECT title FROM media WHERE id=:id AND kind='epub'"), {"id": media_id}
-    )
+    text_reading = db.execute(
+        text("SELECT kind,title FROM media WHERE id=:id AND kind IN ('epub','text_part')"),
+        {"id": media_id},
+    ).one_or_none()
     write(b'{"data":')
-    if title is not None:
+    if text_reading is not None and text_reading.kind == "epub":
         generation = read_ready_publication_generation(db, media_id=media_id)
         if generation is None:
             raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
-        with _epub_reader(db, media_id, viewer_id, title, generation) as (document, key, units):
+        with _epub_reader(db, media_id, viewer_id, text_reading.title, generation) as (
+            document,
+            key,
+            units,
+        ):
             _write_document_fields(document, units, write)
+    elif text_reading is not None:
+        scope = read_media_text_scope(db, media_id)
+        document, source_key = build_part_document(db, scope=scope, title=text_reading.title)
+        key = (
+            epub_part_projection_key(media_id, source_key)
+            if scope.source_format == "epub"
+            else None
+        )
+        write_reader_document(document, write)
     else:
 
         def signed() -> ReaderPdfFileOut:
@@ -356,10 +414,7 @@ def write_hosted_reader(
         document = build_reader_document(
             db, media_id=media_id, viewer_id=viewer_id, pdf_file=signed
         )
-        observation = read_epub_projection_observations(db, authorized_media_ids=[media_id]).get(
-            media_id
-        )
-        key = None if observation is None else observation[0]
+        key = None
         write_reader_document(document, write)
     write(b',"navigation_key":')
     write(json.dumps(key).encode())
@@ -612,7 +667,10 @@ def build_reader_document(
     media = db.execute(text(_MEDIA_SQL), {"media_id": media_id}).one()
     title = str(media.title)
     if media.kind == "text_part":
-        return build_part_document(db, scope=read_media_text_scope(db, media_id), title=title)
+        document, _ = build_part_document(
+            db, scope=read_media_text_scope(db, media_id), title=title
+        )
+        return document
     if media.kind in ("podcast_episode", "video"):
         if not is_text_document_ready(
             media.kind, media.processing_status, media.transcript_state, media.transcript_coverage
@@ -775,8 +833,10 @@ def _text_document(
     )
 
 
-def build_part_document(db: Session, *, scope: MediaTextScope, title: str) -> ReaderPartDocumentOut:
-    """Only proved rich slices enter the child reader; every durable point stays canonical."""
+def build_part_document(
+    db: Session, *, scope: MediaTextScope, title: str, proof: NavigationProof | None = None
+) -> tuple[ReaderPartDocumentOut, str]:
+    """Build the clipped child document and return the source navigation key used for its sections."""
     media_id = scope.reading_media_id
     paths: dict[UUID, str] = {
         row.fragment_id: row.package_href
@@ -840,15 +900,16 @@ def build_part_document(db: Session, *, scope: MediaTextScope, title: str) -> Re
             if target_anchor:
                 node.set("data-nexus-anchor-id", target_anchor)
         unit.html_sanitized = inner_html(root)
-    navigation = read_media_navigation(
-        db,
-        media_id=scope.source_media_id,
-        kind=scope.source_format,
-        generation=scope.source_generation,
-    )
+    if proof is None:
+        proof = read_media_navigation_proof(
+            db,
+            media_id=scope.source_media_id,
+            kind=scope.source_format,
+            generation=scope.source_generation,
+        )
     by_id = {unit.id: unit for unit in units}
     sections: list[ReaderSectionOut] = []
-    for section in navigation.sections:
+    for section in proof.navigation.sections:
         unit = by_id.get(str(section.target.fragment_id))
         if (
             unit is not None
@@ -900,7 +961,7 @@ def build_part_document(db: Session, *, scope: MediaTextScope, title: str) -> Re
         embeds=[],
         x_capture=None,
         x_article_content=None,
-    )
+    ), proof.key
 
 
 def reader_citation_occurrences(
@@ -1121,7 +1182,7 @@ def _capture_units[UnitT: ReaderUnitOut | ReaderSourceUnit](
                c.payload->>'attribution_text' AS attribution_text,
                c.payload->>'parent_source_url' AS parent_source_url,
                c.payload->>'parent_title' AS parent_title,
-               p.logical_post_id,p.edit_history_ids,f.id AS fragment_id,
+               p.edit_history_ids->>0 AS logical_post_id,p.edit_history_ids,f.id AS fragment_id,
                char_length(f.canonical_text) AS char_count,
                CAST(:occurrence_id AS text) AS occurrence_id,
                {source_projection.columns},a.availability,a.checked_at

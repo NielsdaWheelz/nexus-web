@@ -11,11 +11,6 @@
   line-height: var(--leading-snug);
 }
 
-.sm {
-  --track-width: 24px;
-  --thumb: 10px;
-}
-
 .root:has(> .input:disabled) {
   opacity: 0.5;
   cursor: not-allowed;

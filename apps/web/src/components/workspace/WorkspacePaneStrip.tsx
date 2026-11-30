@@ -15,7 +15,7 @@ import { assertNever } from "@/lib/assertNever";
 import type { MediaKind } from "@/lib/media/kind";
 import { paneGlyph } from "@/lib/resources/type";
 import { NEW_PANE_HINT, PANE_STRIP_DESCRIPTION } from "@/lib/shortcuts";
-import { suppressDragReleaseClick } from "@/lib/ui/dragGesture";
+import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { hasWorkspaceNavigationBlocker } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { useIndicator } from "@/lib/ui/useIndicator";
@@ -315,7 +315,7 @@ export default function WorkspacePaneStrip(props: {
     onDragStart={event => {
       const paneId = String(event.active.id);
       draggedOrder.current = ids;
-      if (heldPointer.current !== null) suppressDragReleaseClick(heldPointer.current);
+      if (heldPointer.current !== null) suppressPointerReleaseClick(heldPointer.current);
       setDraggedId(paneId);
       setAnnouncement(null);
       focus({ paneId, control: "activate" });

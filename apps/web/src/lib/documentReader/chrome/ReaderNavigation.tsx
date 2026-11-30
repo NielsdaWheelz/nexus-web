@@ -8,7 +8,7 @@ import { buttonClassName } from "@/components/ui/control";
 import Input from "@/components/ui/Input";
 import ActionMenu from "@/components/ui/ActionMenu";
 import Tooltip from "@/components/ui/Tooltip";
-import { codepointToUtf16 } from "@/lib/canonicalText/codepoints";
+import { codepointToUtf16 } from "@nexus/authored/codepoints";
 import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import { workspaceTargetActivationIntent, type OpenIntent } from "@/lib/ui/targetActivation";
 import { useReaderState, type Reader, type ReaderState } from "../DocumentReader";
@@ -41,7 +41,7 @@ function Sections({ reader }: { readonly reader: Reader }) {
   );
   const current = useReaderState(reader, (state) =>
     state.document.status === "ready" && state.viewport
-      ? state.document.structure.sectionAt(state.viewport.primary) : null,
+      ? state.document.structure.sectionAt(state.viewport.primary)?.section ?? null : null,
   );
   const transcript = ready?.doc.kind === "text" && ready.doc.format === "transcript";
   const order = useMemo<readonly PlacedSection[]>(() => ready?.doc.kind === "text"

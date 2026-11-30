@@ -9,14 +9,9 @@ export type OraclePlate = Schema<"OraclePlateOut">;
 
 export const QUESTION_MAX = 280;
 
-/**
- * Code points once Unicode White_Space is trimmed from both ends, as the server
- * counts them (String.trim would also strip U+FEFF and keep U+0085).
- */
-export function questionLength(question: string): number {
-  return Array.from(
-    question.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, ""),
-  ).length;
+/** The server trims Unicode White_Space at the edges. U+0085 goes; U+FEFF stays. */
+export function canonicalQuestion(question: string): string {
+  return question.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 }
 
 /** Plates are static assets; a key never changes its bytes. */

@@ -11,7 +11,8 @@ import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, 
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeVector } from "@nexus/authored/merge";
 import { MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type NoteWork } from "@nexus/authored/types";
-import { openAuthoredStore } from "@/lib/authored/client";
+import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
+import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
 /** A shared document receives the originating occurrence on each local Yjs transaction. */
 export class PageWritingOrigin {
@@ -38,9 +39,19 @@ export class LocalCommitError extends Error {
 export function isAuthoredStorageFailure(error: unknown): boolean {
   return error instanceof Error && "code" in error && (error.code === "E_AUTHORED_LOCAL" || error.code === "E_AUTHORED_WORKER_STOPPED");
 }
-export function writingStoreStopped(error:unknown):boolean {
-  if(error instanceof LocalCommitError)return writingStoreStopped(error.cause);
-  return error instanceof Error && "code" in error && error.code === "E_AUTHORED_WORKER_STOPPED";
+function stoppedWorker(error: unknown): AuthoredWorkerStoppedError | null {
+  if (error instanceof LocalCommitError) return stoppedWorker(error.cause);
+  return error instanceof AuthoredWorkerStoppedError ? error : null;
+}
+/** Translate a failed local prerequisite only for its dependent remote operation. */
+export async function remoteWritingDependency<T>(local: Promise<T>, signal: AbortSignal, sent = false): Promise<T> {
+  try { return await local; }
+  catch (error) {
+    if (signal.aborted && error === signal.reason) throw error;
+    const stopped = stoppedWorker(error);
+    if (stopped) throw syncRefusal(stopped.message, sent);
+    throw error;
+  }
 }
 export interface LocalCommit {
   command_seq: string; store_revision: string; change: Change;
@@ -70,7 +81,7 @@ interface FailedCommit {
   reject_oversize: boolean;
   intent: Intent | null; selection: StateSelection; change: Change | null;
   baseline: CheckedBaseline | null;
-  prepared: { frame: CommitFrame; before: LocalCommit["before"] } | null;
+  prepared: { frame: CommitFrame; states: MergeResult; before: LocalCommit["before"] } | null;
   store: AuthoredStore | null; held: boolean; attempting: boolean;
   settled: Promise<LocalCommit>; committed: boolean; resolve(receipt: LocalCommit): void; reject(error: Error): void;
   result: Promise<LocalCommit>; accept(receipt: LocalCommit): void; refuse(error: unknown): void; retry_failure: ((error: unknown) => void) | null;
@@ -113,7 +124,7 @@ export class WritingRuntime {
   private pending = 0;
   private readonly pending_commands = new Map<Promise<LocalCommit | null>, FailedCommit | null>();
   private capture_scope: { owner: FailedCommit; origins: Map<string, unknown>; updates: Map<string, Uint8Array[]>; offending: Map<string,{document:CachedDocument;updates:string[]}> } | null = null;
-  constructor(private readonly accountId: string) {}
+  constructor(readonly accountId: string) {}
   snapshot = (): SaveState => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   private publish(patch: Partial<SaveState>): void {
@@ -130,7 +141,9 @@ export class WritingRuntime {
     if (this.retired) throw new Error("Writing account is closed");
     return (await (await this.store).readReplica()).command_seq;
   }
-  whenUploaded(commandSeq: string, signal: AbortSignal): Promise<void> { return this.store.then(store => store.whenUploaded(commandSeq, signal)); }
+  whenUploaded(prefix: Promise<string>, signal: AbortSignal): Promise<void> {
+    return remoteWritingDependency(prefix.then(async seq => (await this.store).whenUploaded(seq, signal)), signal);
+  }
   run(intent: Intent, selection: Partial<StateSelection> = {}, credit: PageCredit = null, highlight_registers: ReadonlyMap<string, HighlightRegisters> = new Map()): Promise<LocalCommit> {
     return this.enqueue(intent, { selection, credit, highlight_registers, foldOrigin: null });
   }
@@ -202,11 +215,11 @@ export class WritingRuntime {
         const owner = this.commandOwner(args.credit);
         this.pending_commands.set(committed, owner);
         owner.intent = intent; owner.selection = selection; owner.change = change; owner.store = store;
-        owner.prepared = {before: commitBefore(change, snapshot.states, selection), frame: {expected_store_revision: snapshot.replica.store_revision, replica_id: snapshot.replica.replica_id, change, states}};
+        owner.prepared = {before: commitBefore(change, snapshot.states, selection), frame: {expected_store_revision: snapshot.replica.store_revision, replica_id: snapshot.replica.replica_id, change}, states};
         owner.release();
         void owner.result.catch(reject);
         const receipt = await this.commitHeld(owner, store, () => prepared.accepted(states));
-        const graphReceipt: LocalGraphCommit = {...receipt, states: owner.prepared!.frame.states};
+        const graphReceipt: LocalGraphCommit = {...receipt, states: owner.prepared!.states};
         accept({kind: "committed", receipt: graphReceipt});
         return graphReceipt;
       });
@@ -471,13 +484,13 @@ export class WritingRuntime {
         owner.change = foldPageCredit(change, states, owner.credit);
       }
       const before = commitBefore(owner.change, states, owner.selection);
-      owner.prepared = { before, frame: { expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change: owner.change, states: mergeChanges(states, [owner.change]) } };
+      owner.prepared = { before, frame: { expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change: owner.change }, states: mergeChanges(states, [owner.change]) };
       owner.baseline = null;
     }
     const receipt = await this.persist(owner.prepared, store, owner.created_refs, owner.selection);
     // Subscriptions may arrive after the receipt. Install the complete committed
     // baseline before a later edit can reference identities introduced by it.
-    for (const resource of owner.prepared.frame.states.resources) {
+    for (const resource of owner.prepared.states.resources) {
       const entry = this.documents.get(resource.ref);
       if (!entry || this.retired) continue;
       if (entry.value) entry.value.receive(resource);
@@ -489,7 +502,7 @@ export class WritingRuntime {
     }
     return receipt;
   }
-  private async persist(prepared: { frame: CommitFrame; before: LocalCommit["before"] }, store: AuthoredStore, created_refs: readonly string[], selection: StateSelection): Promise<LocalCommit> {
+  private async persist(prepared: NonNullable<FailedCommit["prepared"]>, store: AuthoredStore, created_refs: readonly string[], selection: StateSelection): Promise<LocalCommit> {
     const { frame } = prepared;
     for (;;) {
       let result;
@@ -504,7 +517,7 @@ export class WritingRuntime {
       if (current.states.resources.some(resource=>created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
       prepared.before = commitBefore(frame.change, current.states, selection);
       frame.expected_store_revision = current.replica.store_revision;
-      frame.states = mergeChanges(current.states, [frame.change]);
+      prepared.states = mergeChanges(current.states, [frame.change]);
     }
   }
   retry(): Promise<void> {

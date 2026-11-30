@@ -13,6 +13,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from nexus.services.transcripts.request_reason import RecordedTranscriptReason
+
 TranscriptOrigin = Literal["Publisher", "Imported", "Generated"]
 
 
@@ -46,7 +48,7 @@ def set_media_transcript_state(
     media_id: UUID,
     transcript_state: str,
     transcript_coverage: str,
-    last_request_reason: str | None = None,
+    last_request_reason: RecordedTranscriptReason | None = None,
     last_error_code: str | None = None,
     transcript_origin: TranscriptOrigin | None = None,
     now: datetime,
@@ -96,24 +98,12 @@ def set_media_transcript_state(
     )
 
 
-def ensure_media_transcript_state_row(
-    db: Session,
-    *,
-    media_id: UUID,
-    now: datetime,
-    request_reason: str | None = None,
-) -> None:
+def ensure_media_transcript_state_row(db: Session, *, media_id: UUID, now: datetime) -> None:
     """Create the lifecycle row when the Media does not have one yet."""
     db.execute(
-        text(
-            """
-            INSERT INTO media_transcript_states (
-                media_id, transcript_state, transcript_coverage, last_request_reason,
-                last_error_code, created_at, updated_at
-            )
-            VALUES (:media_id, 'not_requested', 'none', :last_request_reason, NULL, :now, :now)
-            ON CONFLICT (media_id) DO NOTHING
-            """
-        ),
-        {"media_id": media_id, "last_request_reason": request_reason, "now": now},
+        text("""
+            INSERT INTO media_transcript_states (media_id, created_at, updated_at)
+            VALUES (:media_id, :now, :now) ON CONFLICT (media_id) DO NOTHING
+        """),
+        {"media_id": media_id, "now": now},
     )

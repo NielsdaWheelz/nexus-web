@@ -282,6 +282,7 @@ def set_states_in_txn(
     *,
     viewer_id: UUID,
     items: list[collection_wire.StateItem],
+    kinds: dict[UUID, str],
     desired_state: Literal["finished", "unread"],
 ) -> collection_wire.CollectionConsumptionUndoReceipt | None:
     """Preflight every override, then change only differing explicit states.
@@ -290,17 +291,17 @@ def set_states_in_txn(
     revision comparison. The inverse names only this transaction's actual changes
     and completion insertions; a replay cannot reconstruct an earlier receipt.
     """
-    changes: list[tuple[UUID, str, Row | None]] = []
+    current_by_media = overrides(db, viewer_id, list(kinds))
+    changes: list[tuple[UUID, Row | None]] = []
     for item in items:
-        kind = _kind(db, viewer_id, item.media_id)
-        current = _override(db, viewer_id, item.media_id)
+        current = current_by_media.get(item.media_id)
         if current is not None and current.status == desired_state:
             continue
         if (current.revision if current else None) != item.expected_override_revision:
             raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Item state changed")
-        changes.append((item.media_id, kind, current))
+        changes.append((item.media_id, current))
     inverse = []
-    for media_id, kind, current in changes:
+    for media_id, current in changes:
         prior_status = current.status if current else None
         completion_id = None
         if desired_state == "finished":
@@ -309,7 +310,7 @@ def set_states_in_txn(
             completion_id = finished.completion_id
         else:
             revision = _set_override(db, viewer_id, media_id, "unread")
-            _fence(db, viewer_id, media_id, kind)
+            _fence(db, viewer_id, media_id, kinds[media_id])
         inverse.append(
             collection_wire.UndoItem(
                 media_id=media_id,
@@ -338,20 +339,31 @@ def undo_states_in_txn(
     """
     applied = True
     restored = True
-    kinds: dict[UUID, str] = {}
+    media_ids = [item.media_id for item in receipt.items]
+    kinds = projection.readable_kinds(db, viewer_id, media_ids)
+    current_by_media = overrides(db, viewer_id, media_ids)
+    completion_ids = [
+        item.created_completion_id for item in receipt.items if item.created_completion_id
+    ]
+    completions = (
+        {
+            row.id: (row.user_id, row.media_id)
+            for row in db.execute(
+                text(
+                    "SELECT id, user_id, media_id FROM consumption_completion_facts WHERE id=ANY(:ids)"
+                ),
+                {"ids": completion_ids},
+            )
+        }
+        if completion_ids
+        else {}
+    )
     for item in receipt.items:
-        kinds[item.media_id] = _kind(db, viewer_id, item.media_id)
-        current = _override(db, viewer_id, item.media_id)
-        completion = None
-        if item.created_completion_id is not None:
-            completion = db.execute(
-                text("SELECT user_id, media_id FROM consumption_completion_facts WHERE id = :id"),
-                {"id": item.created_completion_id},
-            ).one_or_none()
-        owns_completion = item.created_completion_id is None or (
-            completion is not None
-            and completion.user_id == viewer_id
-            and completion.media_id == item.media_id
+        current = current_by_media.get(item.media_id)
+        completion = completions.get(item.created_completion_id)
+        owns_completion = item.created_completion_id is None or completion == (
+            viewer_id,
+            item.media_id,
         )
         applied = applied and (
             current is not None
@@ -431,12 +443,19 @@ def _resume(db: Session, viewer_id: UUID, media_id: UUID) -> None:
         _finish(db, viewer_id, media_id, _override(db, viewer_id, media_id))
 
 
+def overrides(db: Session, viewer_id: UUID, media_ids: list[UUID]) -> dict[UUID, Row]:
+    return {
+        row.media_id: row
+        for row in db.execute(
+            text("""SELECT media_id, status, revision FROM consumption_overrides
+                    WHERE user_id = :viewer_id AND media_id = ANY(:ids)"""),
+            {"viewer_id": viewer_id, "ids": media_ids},
+        )
+    }
+
+
 def _override(db: Session, viewer_id: UUID, media_id: UUID) -> Row | None:
-    return db.execute(
-        text("""SELECT status, revision FROM consumption_overrides
-                WHERE user_id = :viewer_id AND media_id = :media_id"""),
-        {"viewer_id": viewer_id, "media_id": media_id},
-    ).one_or_none()
+    return overrides(db, viewer_id, [media_id]).get(media_id)
 
 
 def _set_override(db: Session, viewer_id: UUID, media_id: UUID, status: Status) -> int:
@@ -479,10 +498,7 @@ def _fence(db: Session, viewer_id: UUID, media_id: UUID, kind: str) -> None:
 
 def _kind(db: Session, viewer_id: UUID, media_id: UUID) -> str:
     """The media's kind; 404 unless the viewer can read it."""
-    kind = projection.media_kind(db, media_id) if can_read_media(db, viewer_id, media_id) else None
-    if kind is None:
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    return kind
+    return projection.readable_kinds(db, viewer_id, [media_id])[media_id]
 
 
 def _episode(db: Session, viewer_id: UUID, media_id: UUID) -> None:

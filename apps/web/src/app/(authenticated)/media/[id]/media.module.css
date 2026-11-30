@@ -56,16 +56,6 @@
   cursor: pointer;
 }
 
-.iconButton {
-  display: inline-flex;
-  padding: var(--space-1);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-muted);
-  cursor: pointer;
-}
-
 .kind {
   color: var(--ink-faint);
   font-size: var(--text-xs);
@@ -283,13 +273,6 @@
 
 .colour[aria-disabled="true"] {
   cursor: default;
-}
-
-.noteEditor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
 }
 
 .colours[data-size="comfortable"] .colour,

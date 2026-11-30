@@ -98,6 +98,9 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   const beforeLayout = usePaneBeforeLayout();
   const revealAnchor = usePaneRevealAnchor();
   const paneInputLease = usePaneInputLease();
+  // Materializing a new page rekeys these pane callbacks within the same editing session.
+  const pane = useRef({beforeLayout, revealAnchor, paneInputLease});
+  useLayoutEffect(() => {pane.current = {beforeLayout, revealAnchor, paneInputLease};}, [beforeLayout, revealAnchor, paneInputLease]);
   const retained = usePaneVisitRetained();
   const inherited = useContext(ResourceBranch);
   const branch = useMemo(() => {
@@ -127,14 +130,14 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   useLayoutEffect(() => {
     const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify, workPageRef);
     const controller = new OutlineController(runtime, history, input, rootRef, branch, configuredField, prelude, notify, changed, guard, pending.value, presentationAllowance ?? new OutlinePresentationAllowance(notify),
-      (anchor, focus) => revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? paneInputLease : null, initialRows);
-    controller.beforeLayout = beforeLayout;
+      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows);
+    controller.beforeLayout = () => pane.current.beforeLayout();
     setMounted({id: crypto.randomUUID(), controller});
     if (apiRef) apiRef.current = controller;
     return () => {if (apiRef?.current === controller) apiRef.current = null; controller.close(); history.close();};
     // Presentation and latent-page props update the mounted session below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, revealAnchor, retained, paneInputLease, initialRows]);
+  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows]);
   const controller = current?.controller ?? null;
   useLayoutEffect(() => {
     if (attached) setPresented(true);

@@ -21,7 +21,12 @@ from nexus.db.retries import is_transient_database_error
 from nexus.db.session import open_control_async_session
 from nexus.jobs.queue import JobFailure, running_job_claim_is_current
 from nexus.logging import get_logger
-from nexus.schemas.llm import GenerationSelection, OperatorActionRequired, Ready
+from nexus.schemas.llm import (
+    AntigravityPersonalSelection,
+    GenerationSelection,
+    OperatorActionRequired,
+    Ready,
+)
 from nexus.services.generation.contract import (
     Cancelled,
     Decode,
@@ -82,7 +87,7 @@ async def generate[T](
         or (intent.output.kind == "Text") != (rules.output == "Text")
         or (selection is None) == (operation == "chat")
         or (tools is not None and tools.plan_id not in rules.tool_plans)
-        or (chosen.route == "ProviderApi" and rules.output != "Text")
+        or (chosen.route != "CodexPersonal" and rules.output != "Text")
     ):
         raise AssertionError(f"generate was called outside the {operation} policy")
     refusal, row = await _resolve(runtime, owner, chosen, intent, rules, tools)
@@ -202,7 +207,11 @@ async def generate[T](
                 pass  # The owner settles a permanent refusal, never a retry or repair hold.
             case _:
                 assert_never(code)
-    if isinstance(terminal, Failed) and operation == "chat":
+    if (
+        isinstance(terminal, Failed)
+        and operation == "chat"
+        and chosen.route != "AntigravityPersonal"
+    ):
         # Until durable chat continuation ships, preserve its existing interruption contract.
         if terminal.code in {"invalid_configuration", "uncertain_effect"}:
             terminal = Failed(
@@ -232,7 +241,7 @@ async def _resolve(
         selection_row,
     )
 
-    snapshot = await runtime.catalog.read()
+    snapshot = await runtime.catalog.read(viewer_id=owner.user_id)
     try:
         row = selection_row(snapshot, chosen)
     except SelectionUnavailable as error:
@@ -264,7 +273,10 @@ async def _resolve(
             processors=row.presentation.processor_chain.processors,
         ):
             return ("invalid_configuration", "the shared memory grant changed"), row
-    if len(intent.input.encode()) > rules.input_max_bytes:
+    if (
+        sum(len(part.encode()) for part in (intent.input, *intent.attachments))
+        > rules.input_max_bytes
+    ):
         return ("context_too_large", f"input exceeds {rules.input_max_bytes} bytes"), row
     return None, row
 
@@ -284,7 +296,7 @@ async def _dispatch(
     stop: Stop | None,
     emit: OnEvent,
 ) -> RouteResult:
-    from nexus.services.generation.catalog import CodexTarget
+    from nexus.services.generation.catalog import AntigravityTarget, CodexTarget
     from nexus.services.tools.run import ToolRefused, ToolRun
 
     run = None
@@ -314,6 +326,18 @@ async def _dispatch(
                     deadline_at=datetime.now(UTC) + timedelta(seconds=rules.timeout_seconds),
                     stopped=stopped,
                     on_event=emit,
+                )
+            elif isinstance(row.target, AntigravityTarget):
+                from nexus.services.generation.antigravity import run_antigravity
+
+                if not isinstance(chosen, AntigravityPersonalSelection) or run is None:
+                    raise AssertionError("Antigravity requires its admitted chat plan")
+                result = await run_antigravity(
+                    intent=intent,
+                    selection=chosen,
+                    target=row.target,
+                    tools=run,
+                    stopped=stopped,
                 )
             else:
                 from nexus.services.generation.provider import run_provider
@@ -347,7 +371,7 @@ async def _dispatch(
             result = RouteResult("failed", None, None, code, detail, {})
         finally:
             watcher.cancel()
-    if result.status == "succeeded" or not reasons:
+    if chosen.route == "AntigravityPersonal" or result.status == "succeeded" or not reasons:
         return result
     if reasons[0] == "cancelled":
         return RouteResult(

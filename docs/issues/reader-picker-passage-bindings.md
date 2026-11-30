@@ -1,0 +1,7 @@
+# the picker can report a different link from the one it will use
+
+the reader takes the nearest 64 normalized characters around a passage. the picker takes 64 literal characters and then normalizes them. a line break beside another line break can move the start of the two windows. both selectors can prove the same occurrence while naming different permanent anchors. the server looks up the reader’s binding for “already linked”. pressing the indexed result uses the picker’s binding.
+
+to reproduce, publish an article with a unique indexed passage and `<br><br>` in its preceding 64 characters. on a local candidate based on `f4bd26c42`, a signed-in chooser saved the range [3851,3985). its literal prefix began `inal354`. the reader’s released selection and upload path produced `dinal354`. choosing the saved reader anchor from the same origin added a second edge. both remained active. searching the chunk then reported the reader edge. on a note, a live picker link likewise appeared unlinked after a fresh exact lookup. the two saved ids and their frozen selectors remain individually addressable.
+
+the open decision is whether either live link satisfies a press on the current occurrence. resolve when the label and the local write agree for each binding alone, both together and a pending offline remove. preserve explicit saved references, duplicate-free replay of each historical change, and refusal of ambiguous or stale occurrences. [earlier repeated-quote and stale-reference qualification](https://github.com/NielsdaWheelz/nexus-web/pull/1037)

@@ -73,14 +73,22 @@ const SOURCE_PROJECTION_SQL = `json_object('ref',s.source_ref,'kind','source','a
   'body_pm_json',NULL,'body_text',NULL,'title',json_extract(s.state_json,'$.capture.value.label'),
   'local_date',NULL,'last_work_at_ms',NULL,'source_ref',s.source_ref,'source_publication',json_extract(s.state_json,'$.capture.value.publication'),
   'selection',NULL,'excerpt',NULL,'capture_revision',NULL,'color',NULL,'embedded_refs',json('[]'),'work',NULL)`;
-const READABLE = `WITH readable AS (
+// A passage's frozen source reference survives deletion. Resolve current authored
+// availability only in the requested projection, never in its durable capture.
+const PASSAGE_PROJECTION_SQL = `CASE WHEN substr(p.source_ref,1,instr(p.source_ref,':')-1) IN ('note_block','page','highlight')
+  THEN json_set(p.projection_json,'$.local_source_available',json(CASE WHEN ${live("p.source_ref")} THEN 'true' ELSE 'false' END))
+  ELSE p.projection_json END`;
+const readable = (passageProjection = "p.projection_json") => `WITH readable AS (
   SELECT ref,json_set(projection_json,'$.authored_by_viewer',json('true')) AS projection_json FROM resources WHERE visible=1
   UNION ALL
   SELECT s.source_ref AS ref,${SOURCE_PROJECTION_SQL} AS projection_json
   FROM source_stubs s WHERE NOT EXISTS (SELECT 1 FROM resources r WHERE r.ref=s.source_ref) AND NOT EXISTS (SELECT 1 FROM passages p WHERE p.anchor_id=substr(s.source_ref,16) AND s.source_ref='passage_anchor:'||p.anchor_id)
   UNION ALL
-  SELECT 'passage_anchor:'||anchor_id AS ref,projection_json FROM passages
+  SELECT 'passage_anchor:'||p.anchor_id AS ref,${passageProjection} AS projection_json FROM passages p
 )`;
+const RESOLVE_LIMIT = 100;
+// Unbound slots are NULL. The worker prepares a fresh statement; the native store clears used bindings.
+const RESOLVE_SQL = `${readable(PASSAGE_PROJECTION_SQL)} SELECT projection_json,NULL AS link_json FROM readable WHERE ref IN (${Array(RESOLVE_LIMIT).fill("?").join(",")}) ORDER BY ref`;
 /** Rebuild one FTS row from canonical presented content, on either SQLite host. */
 export const PAGE_TITLE_SQL = `COALESCE(NULLIF(title,''),${DAILY_TITLE_SQL},'untitled page')`;
 const PAGE_WORK_AT_SQL = "json_extract(projection_json,'$.last_work_at_ms')";
@@ -96,7 +104,7 @@ export const LITERAL_WRITE_SQL = `INSERT INTO literal_fields(ref,title,body,quot
 export function foldedFields(row: Record<string, unknown>): [string,string,string] {
   return [foldFilterText(String(row.title ?? "")), foldFilterText(String(row.body ?? "")), foldFilterText(String(row.quote ?? ""))];
 }
-export const SEARCH_INDEX_SQL = `${READABLE}, indexed AS (
+export const SEARCH_INDEX_SQL = `${readable()}, indexed AS (
   SELECT ref,projection_json,json_extract(projection_json,'$.kind') AS kind,
   json_extract(projection_json,'$.title') AS title,json_extract(projection_json,'$.local_date') AS local_date FROM readable
 ) INSERT INTO search_documents(ref,text) SELECT ref,CASE kind
@@ -104,10 +112,10 @@ export const SEARCH_INDEX_SQL = `${READABLE}, indexed AS (
   WHEN 'note' THEN COALESCE(json_extract(projection_json,'$.body_text'),'')
   WHEN 'highlight' THEN ${HIGHLIGHT_SEARCH_SQL} || ' ' || COALESCE(json_extract(projection_json,'$.body_text'),'')
   ELSE COALESCE(title,'') END FROM indexed WHERE ref=? ON CONFLICT(ref) DO UPDATE SET text=excluded.text WHERE search_documents.text IS NOT excluded.text`;
-export const SEARCH_REMOVE_SQL = `${READABLE} DELETE FROM search_documents WHERE ref=?1 AND NOT EXISTS(SELECT 1 FROM readable WHERE readable.ref=?1)`;
+export const SEARCH_REMOVE_SQL = `${readable()} DELETE FROM search_documents WHERE ref=?1 AND NOT EXISTS(SELECT 1 FROM readable WHERE readable.ref=?1)`;
 
 function live(ref: string): string {
-  return `(EXISTS(SELECT 1 FROM resources r WHERE r.ref=${ref} AND r.visible=1) OR (NOT EXISTS(SELECT 1 FROM resources r WHERE r.ref=${ref}) AND (EXISTS(SELECT 1 FROM source_stubs s WHERE s.source_ref=${ref}) OR (substr(${ref},1,15)='passage_anchor:' AND EXISTS(SELECT 1 FROM passages p WHERE p.anchor_id=substr(${ref},16))))))`;
+  return `(EXISTS(SELECT 1 FROM resources r WHERE r.ref=${ref} AND r.visible=1) OR (NOT EXISTS(SELECT 1 FROM resources r WHERE r.ref=${ref}) AND (EXISTS(SELECT 1 FROM source_stubs s WHERE s.source_ref=${ref}) OR (substr(${ref},1,15)='passage_anchor:' AND EXISTS(SELECT 1 FROM passages capture WHERE capture.anchor_id=substr(${ref},16))))))`;
 }
 const INCIDENT = `
   SELECT l.link_id,l.endpoint_a,l.endpoint_b,l.position_a AS position,l.state_json AS position_json,l.endpoint_b AS other_ref
@@ -115,13 +123,13 @@ const INCIDENT = `
   UNION ALL
   SELECT l.link_id,l.endpoint_a,l.endpoint_b,l.position_b AS position,l.state_json AS position_json,l.endpoint_a AS other_ref
   FROM links l INDEXED BY links_b WHERE l.endpoint_b=?1 AND l.visible=1 AND l.link_id<>COALESCE((SELECT exclude_link_id FROM bound),'') AND ${live("?1")} AND ${live("l.endpoint_a")}`;
-const BOUNDED_READABLE = `
+const boundedReadable = (passageProjection = "p.projection_json") => `
   SELECT r.ref,json_set(r.projection_json,'$.authored_by_viewer',json('true')) AS projection_json FROM wanted w CROSS JOIN resources r ON r.ref=w.ref WHERE r.visible=1
   UNION ALL
   SELECT s.source_ref AS ref,${SOURCE_PROJECTION_SQL} AS projection_json
   FROM wanted w CROSS JOIN source_stubs s ON s.source_ref=w.ref WHERE NOT EXISTS(SELECT 1 FROM resources r WHERE r.ref=w.ref) AND NOT EXISTS(SELECT 1 FROM passages p WHERE p.anchor_id=substr(w.ref,16) AND w.ref='passage_anchor:'||p.anchor_id)
   UNION ALL
-  SELECT 'passage_anchor:'||p.anchor_id AS ref,p.projection_json
+  SELECT 'passage_anchor:'||p.anchor_id AS ref,${passageProjection} AS projection_json
   FROM wanted w CROSS JOIN passages p ON p.anchor_id=substr(w.ref,16) WHERE w.ref='passage_anchor:'||p.anchor_id`;
 const SEARCH_FAMILY = `CASE substr(d.ref,1,instr(d.ref,':')-1)
   WHEN 'note_block' THEN 'notes' WHEN 'page' THEN 'notes' WHEN 'highlight' THEN 'highlights'
@@ -132,7 +140,7 @@ const SEARCH_SQL = `WITH wanted AS MATERIALIZED(
   SELECT d.ref FROM search_fts f CROSS JOIN search_documents d ON d.rowid=f.rowid
   WHERE search_fts MATCH ?1 AND (?2 IS NULL OR ${SEARCH_FAMILY} IN (SELECT value FROM json_each(?2)))
     AND d.ref>?3 ORDER BY d.ref LIMIT ?4
-),readable AS NOT MATERIALIZED(${BOUNDED_READABLE})
+),readable AS NOT MATERIALIZED(${boundedReadable()})
   SELECT r.projection_json,NULL AS link_json,p.state_json AS passage_json FROM readable r
   LEFT JOIN passages p ON r.ref='passage_anchor:'||p.anchor_id ORDER BY r.ref`;
 // SQLite lower() is ASCII-only. Inspect bounded literal-name batches in the shared
@@ -144,7 +152,7 @@ const SEARCH_NAMES_SQL = `WITH wanted AS MATERIALIZED(
       WHERE NOT EXISTS(SELECT 1 FROM resources r WHERE r.ref=source_stubs.source_ref)
   ) d WHERE (?1 IS NULL OR ${SEARCH_FAMILY} IN (SELECT value FROM json_each(?1)))
     AND d.ref>?2 ORDER BY d.ref LIMIT 100
-),readable AS NOT MATERIALIZED(${BOUNDED_READABLE})
+),readable AS NOT MATERIALIZED(${boundedReadable()})
   SELECT r.projection_json,NULL AS link_json,NULL AS passage_json FROM readable r
   ORDER BY r.ref`;
 // Held rows need current scoped evidence admission even when a new top eight omits
@@ -152,7 +160,7 @@ const SEARCH_NAMES_SQL = `WITH wanted AS MATERIALIZED(
 const SEARCH_ADMISSION_SQL = `WITH wanted AS MATERIALIZED(
   SELECT d.ref FROM (SELECT value AS ref FROM json_each(?1)) d
     WHERE ?3 IS NULL OR ${SEARCH_FAMILY} IN (SELECT value FROM json_each(?3))
-),readable AS NOT MATERIALIZED(${BOUNDED_READABLE})
+),readable AS NOT MATERIALIZED(${boundedReadable()})
   SELECT r.projection_json,NULL AS link_json,p.state_json AS passage_json,
     EXISTS(SELECT 1 FROM search_fts f CROSS JOIN search_documents d ON d.rowid=f.rowid
       WHERE search_fts MATCH ?2 AND d.ref=r.ref) AS lexical_match
@@ -198,7 +206,7 @@ const SEARCH_SCOPED_SQL = `WITH ${SEARCH_SCOPE_CTES},
     SELECT d.ref FROM search_fts f CROSS JOIN search_documents d ON d.rowid=f.rowid
     WHERE search_fts MATCH ?2 AND (?3 IS NULL OR ${SEARCH_FAMILY} IN (SELECT value FROM json_each(?3)))
       AND EXISTS(SELECT 1 FROM scope_refs scoped WHERE scoped.ref=d.ref) AND d.ref>?4 ORDER BY d.ref LIMIT ?5
-  ),readable AS NOT MATERIALIZED(${BOUNDED_READABLE})
+  ),readable AS NOT MATERIALIZED(${boundedReadable()})
   SELECT r.projection_json,NULL AS link_json,p.state_json AS passage_json FROM readable r
   LEFT JOIN passages p ON r.ref='passage_anchor:'||p.anchor_id ORDER BY r.ref`;
 // The picker asks about this batch alone. Permanent pair identity includes old
@@ -314,7 +322,7 @@ export const SEARCH_MATCH_SQL = {
   search_match_read: `SELECT bm25(scope_search_match) AS score FROM temp.scope_search_match WHERE scope_search_match MATCH ? LIMIT 1`,
 } as const;
 const EXCERPT_ROW_SQL = `SELECT projection_json,state_json,'selection' AS capture_kind FROM resources WHERE ref=?1 AND kind='highlight' AND visible=1
-  UNION ALL SELECT projection_json,state_json,'passage' AS capture_kind FROM passages WHERE 'passage_anchor:'||anchor_id=?1`;
+  UNION ALL SELECT ${PASSAGE_PROJECTION_SQL},p.state_json,'passage' AS capture_kind FROM passages p WHERE 'passage_anchor:'||p.anchor_id=?1`;
 const EXCERPT_READING_SQL = `SELECT reading_ref,source_ref,body_generation,source_generation FROM scope_readings WHERE revision=(SELECT active_revision FROM scope_state) AND reading_ref=? AND NOT EXISTS(SELECT 1 FROM scope_revocations WHERE scope_ref=reading_ref)`;
 const EXCERPT_INCOMPLETE_TABLE_SQL = `SELECT 1 AS incomplete FROM scope_facts
   WHERE revision=(SELECT active_revision FROM scope_state) AND kind='incomplete_table' AND owner_ref=?1
@@ -403,7 +411,7 @@ function outlineWindow(query: Omit<Extract<AuthoredQuery, {kind: "outline_window
       UNION ALL SELECT 'after',link_id,position,position_json,other_ref,NULL FROM after_edge
       UNION ALL SELECT 'tail',link_id,position,position_json,other_ref,NULL FROM tail_edge),
     wanted(ref) AS(SELECT ?1 UNION SELECT other_ref FROM page_links),
-    readable AS NOT MATERIALIZED(${BOUNDED_READABLE})
+    readable AS NOT MATERIALIZED(${boundedReadable(PASSAGE_PROJECTION_SQL)})
     SELECT 'resource' AS part,r.ref,r.projection_json AS value_json,NULL AS child_available,
       NULL AS next_cursor,NULL AS previous_cursor,NULL AS position,NULL AS link_id,NULL AS total,NULL AS start_rank FROM readable r
     UNION ALL SELECT part,other_ref,position_json,child_available,NULL,NULL,position,link_id,NULL,NULL FROM edges
@@ -785,11 +793,11 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
       return { sql: "SELECT anchor_id AS binding_id FROM passages WHERE source_ref=? AND json_extract(state_json,'$.normalized_exact')=? AND json_extract(state_json,'$.prefix')=? AND json_extract(state_json,'$.suffix')=?", params: [key.source_ref, key.normalized_exact, key.prefix, key.suffix] };
     }
     case "excerpt": return {sql:EXCERPT_ROW_SQL,params:[query.ref]};
-    case "resource": return { sql: `${READABLE} SELECT projection_json,NULL AS link_json FROM readable WHERE ref=?`, params: [query.ref] };
+    case "resource": return { sql: `${readable(PASSAGE_PROJECTION_SQL)} SELECT projection_json,NULL AS link_json FROM readable WHERE ref=?`, params: [query.ref] };
     case "source_alias": return { sql: SCOPE_SQL.scope_source_alias, params: [query.ref] };
     case "resolve": {
-      if (query.refs.length > 100) throw new TypeError("At most 100 references may be resolved");
-      return { sql: `${READABLE} SELECT projection_json,NULL AS link_json FROM readable WHERE ref IN (${query.refs.map(() => "?").join(",") || "NULL"}) ORDER BY ref`, params: query.refs };
+      if (query.refs.length > RESOLVE_LIMIT) throw new TypeError("At most 100 references may be resolved");
+      return { sql: RESOLVE_SQL, params: query.refs };
     }
     case "daily": return { sql: "SELECT json_set(projection_json,'$.authored_by_viewer',json('true')) AS projection_json,NULL AS link_json FROM resources WHERE local_date=? AND visible=1", params: [query.local_date] };
     case "annotations": return { sql: "SELECT json_set(projection_json,'$.authored_by_viewer',json('true')) AS projection_json,NULL AS link_json FROM resources WHERE kind='highlight' AND visible=1 AND source_ref=? AND ref>? ORDER BY ref LIMIT ?", params: [query.source_ref, query.cursor ?? "", limit] };
@@ -798,7 +806,7 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
     case "adjacency": {
       const cursor=readAdjacencyCursor(query.cursor);
       const where=cursor===null?'':`WHERE (position,link_id)>(?,?)`;
-      return {sql:`WITH bound(ref,exclude_link_id) AS (VALUES(?,NULL)),incident AS NOT MATERIALIZED (${INCIDENT}),selected AS MATERIALIZED (SELECT * FROM incident ${where} ORDER BY position,link_id LIMIT ?),wanted(ref) AS (SELECT other_ref FROM selected),readable AS NOT MATERIALIZED (${BOUNDED_READABLE}) SELECT r.projection_json,s.position_json AS link_json,json_array(s.position,s.link_id) AS cursor_json FROM selected s JOIN readable r ON r.ref=s.other_ref ORDER BY s.position,s.link_id`,params:[query.ref,...cursor?[cursor[0],cursor[1]]:[],limit]};
+      return {sql:`WITH bound(ref,exclude_link_id) AS (VALUES(?,NULL)),incident AS NOT MATERIALIZED (${INCIDENT}),selected AS MATERIALIZED (SELECT * FROM incident ${where} ORDER BY position,link_id LIMIT ?),wanted(ref) AS (SELECT other_ref FROM selected),readable AS NOT MATERIALIZED (${boundedReadable(PASSAGE_PROJECTION_SQL)}) SELECT r.projection_json,s.position_json AS link_json,json_array(s.position,s.link_id) AS cursor_json FROM selected s JOIN readable r ON r.ref=s.other_ref ORDER BY s.position,s.link_id`,params:[query.ref,...cursor?[cursor[0],cursor[1]]:[],limit]};
     }
   }
 }
@@ -809,17 +817,17 @@ type SearchText = { literal: string; lexical: string; activation_ref: string | n
 type PassageMembership = { activation_ref: string | null } | false;
 
 /** Active published source identity only; this proves no reading permission. */
-export async function sourceAliasQuery(read: QueryRead, query: Extract<AuthoredQuery, {kind: "source_alias"}>): Promise<Omit<QueryResult, "store_revision">> {
+export async function sourceAliasQuery(read: QueryRead, query: Extract<AuthoredQuery, {kind: "source_alias"}>): Promise<Omit<QueryResult<"source_alias">, "store_revision">> {
   const rows = await read(compileQuery(query));
-  return {rows: [], next_cursor: null, previous_cursor: null, binding_id: null, canonical_source_ref: rows[0] ? String(rows[0].canonical_source_ref) : null, positions: [], children: [], scope_available: true, daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: null};
+  return {canonical_source_ref: rows[0] ? String(rows[0].canonical_source_ref) : null};
 }
 
 /** Exact capture identity is loaded first. Reading aliases prove admission only, never substitute a capture. */
-export async function excerptQuery(read: QueryRead, query: Extract<AuthoredQuery,{kind:"excerpt"}>): Promise<Omit<QueryResult,"store_revision">> {
-  const result: Omit<QueryResult,"store_revision"> = {rows:[],next_cursor:null,previous_cursor:null,binding_id:null,canonical_source_ref:null,positions:[],children:[],scope_available:true,daily_index:null,page_register:null,register_label:null,outline_filter:null,work_index:null,habits:null,mentions:null,habit_days:null,latest_habit_date:null,outline_windows:null};
+export async function excerptQuery(read: QueryRead, query: Extract<AuthoredQuery,{kind:"excerpt"}>): Promise<Pick<QueryResult, "rows" | "scope_available">> {
+  const result = {rows: [], scope_available: true};
   const rows = await read({sql:EXCERPT_ROW_SQL,params:[query.ref]});
   if (!rows.length) return result;
-  const row = rows[0]!, resource: ResourceProjection = JSON.parse(String(row.projection_json));
+  const row = rows[0]!, resource: QueryRow["resource"] = JSON.parse(String(row.projection_json));
   const state: ResourceState | PassageState = JSON.parse(String(row.state_json));
   const capture: SelectionCapture | PassageCapture = "capture" in state ? state.capture.value : state.kind === "highlight" ? state.selection.value : (() => {throw new Error("Excerpt row is not a capture");})();
   const hasTable = (nodes: ExcerptNode[]): boolean => nodes.some(node => node.kind === "table" || "children" in node && hasTable(node.children));
@@ -912,8 +920,8 @@ export async function excerptQuery(read: QueryRead, query: Extract<AuthoredQuery
  * Only positive bounded quote windows cross the storage boundary; source text and
  * derived scope inputs never replace the canonical authored projection. */
 export async function searchQuery(read: QueryRead, query: Extract<AuthoredQuery, {kind: "search" | "search_preview" | "search_admission"}>,
-  score: (text: string, expression: string) => Promise<number | null>): Promise<Omit<QueryResult, "store_revision">> {
-  const result: Omit<QueryResult, "store_revision"> = {rows: [], next_cursor: null, previous_cursor: null, binding_id: null, canonical_source_ref: null, positions: [], children: [], scope_available: true, daily_index: null, page_register: null, register_label: null, outline_filter: null, work_index: null, habits: null, mentions: null, habit_days: null, latest_habit_date: null, outline_windows: null};
+  score: (text: string, expression: string) => Promise<number | null>): Promise<Pick<QueryResult, "rows" | "scope_available" | "next_cursor">> {
+  const result: Pick<QueryResult, "rows" | "scope_available" | "next_cursor"> = {rows: [], scope_available: true, next_cursor: null};
   const preview = query.kind !== "search";
   const admission = query.kind === "search_admission";
   if (query.kind === "search_preview" && !Number.isFinite(query.limit)
@@ -1172,7 +1180,7 @@ export async function searchQuery(read: QueryRead, query: Extract<AuthoredQuery,
 }
 
 /** Host transactions load permanent same-key bindings before validating identity. */
-export function bindingQueries(change: import("./types.ts").Change): { query: AuthoredQuery; selector: "refs" | "link_ids" | "anchor_ids" }[] {
+export function bindingQueries(change: import("./types.ts").Change): { query: Extract<AuthoredQuery, {kind: "binding"}>; selector: "refs" | "link_ids" | "anchor_ids" }[] {
   return [
     ...change.resources.flatMap(resource => resource.kind === "page" && resource.local_date !== null ? [{ query: { kind: "binding" as const, key: { kind: "daily" as const, local_date: resource.local_date } }, selector: "refs" as const }] : []),
     ...change.links.map(link => ({ query: { kind: "binding" as const, key: { kind: "link" as const, endpoint_a: link.endpoint_a, endpoint_b: link.endpoint_b } }, selector: "link_ids" as const })),

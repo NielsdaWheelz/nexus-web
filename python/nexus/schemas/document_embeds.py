@@ -1,6 +1,6 @@
 """Document embed wire models: one embedded occurrence in a document and its resolved target."""
 
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -79,6 +79,27 @@ class DocumentEmbedTargetOut(BaseModel):
     playback: PlaybackSourceOut | None
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    @classmethod
+    def without_content(
+        cls,
+        status: Literal["missing", "forbidden", "unanchorable", "unsupported", "partial"],
+        *,
+        resource_ref: str | None = None,
+    ) -> Self:
+        return cls(
+            status=status,
+            media_id=None,
+            capture_id=None,
+            resource_ref=resource_ref,
+            href=None,
+            kind=None,
+            title=None,
+            byline=None,
+            x_article_content=None,
+            thumbnail_url=None,
+            playback=None,
+        )
 
 
 class DocumentEmbedDisplayActionOut(BaseModel):

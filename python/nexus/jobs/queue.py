@@ -553,19 +553,6 @@ def supersede_held_job(db: Session, *, job_id: UUID, result: TerminalJobFailure)
     return rows[0] if rows else None
 
 
-def cancel_held_job(db: Session, *, job_id: UUID) -> bool:
-    """An owner with its domain locked cancels retained work, without replaying it."""
-    return (
-        db.scalar(
-            text("""UPDATE background_jobs SET status='dead', result='{"status":"cancelled"}',
-            finished_at=clock_timestamp(), updated_at=clock_timestamp()
-            WHERE id=:id AND status='held' RETURNING id"""),
-            {"id": job_id},
-        )
-        is not None
-    )
-
-
 def record_job_checkpoint(db: Session, *, context: JobExecutionContext) -> bool:
     """Reset repeatable failures in the transaction publishing a reusable owner checkpoint."""
     return _settle(db, context, "failed_executions = 0") is not None
@@ -643,7 +630,7 @@ def jobs_for_payload(
 def list_jobs_for_payload_values(
     db: Session, *, kind: str, payload_key: str, values: Sequence[str]
 ) -> list[JobRow]:
-    """Metadata operations: one unlocked batch read, newest first."""
+    """Read all statuses for a kind and payload-key values, newest first without locks."""
     return _rows(
         db,
         "SELECT * FROM background_jobs WHERE kind = :kind"

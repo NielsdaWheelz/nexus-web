@@ -1,6 +1,6 @@
 // Find captures its reading anchor and exact scope once. Navigation can change
 // independently of the text body; replacement chapters invalidate only a captured
-// scope whose identity, interval or extent changed. Painting and geometry survive.
+// scope whose identity, interval or extent changed.
 import {
   findInUnits,
   highlightPainter,
@@ -10,28 +10,21 @@ import {
 } from "@/lib/find/find";
 import type { Reader } from "../DocumentReader";
 import { clock, transcriptChapterAtPoint, type Structure, type TextDocument, type TextPoint, type TranscriptChapter } from "../model";
-import type { TextGeometry } from "./geometry";
-import type { Painter } from "./paint";
 
 export interface TextFind {
-  readonly source: FindSource<TextHit>;
   update(doc: TextDocument, structure: Structure): FindSource<TextHit>;
+  repaint(): void;
 }
 
 export function createTextFind(
   initial: TextDocument,
   initialStructure: Structure,
-  geometry: TextGeometry,
-  painter: Painter,
   reader: Pick<Reader, "inspect" | "getState" | "navigation">,
+  ranges: (hit: TextHit) => readonly AbstractRange[],
 ): TextFind {
   let doc = initial;
   let structure = initialStructure;
   const transcript = doc.format === "transcript";
-  const offset = (p: TextPoint) => {
-    const range = doc.ranges.findLast((candidate) => candidate.unit === p.unit && candidate.start <= p.offset);
-    return range ? range.position + Math.min(p.offset, range.end) - range.start : 0;
-  };
   const currentChapter = () => {
     const primary = reader.getState().viewport?.primary;
     return primary?.kind === "text" ? transcriptChapterAtPoint(doc, primary) : null;
@@ -41,13 +34,10 @@ export function createTextFind(
     : doc.sections.length > 0 ? "This section" : null;
   let anchor: TextPoint | null = null;
   let chapter: TranscriptChapter | null = null;
-  let extent: [number, number] | null = null;
+  let extent: readonly [number, number] | null = null;
   let scopeInvalidated = false;
   let last: [readonly FindRow<TextHit>[], number] = [[], -1];
-  const paint = highlightPainter((hit: TextHit) =>
-    painter.near.has(hit.unit) ? geometry.ranges(hit.unit, hit.start, hit.end) : [],
-  );
-  painter.onNear(() => paint(...last));
+  const paint = highlightPainter(ranges);
 
   const makeSource = (): FindSource<TextHit> => ({
     key: doc.identity,
@@ -60,17 +50,10 @@ export function createTextFind(
       scopeInvalidated = false;
       const primary = reader.getState().viewport?.primary;
       anchor = primary?.kind === "text" ? primary : null;
-      chapter = transcript && anchor ? transcriptChapterAtPoint(doc, anchor) : null;
-      if (transcript) {
-        const exact = chapter?.searchExtent;
-        extent = exact ? [offset(exact.start), offset(exact.end)] : null;
-      } else {
-        const starts = doc.sections.flatMap((section) => section.at === null ? [] : [offset(section.at)]).sort((a, b) => a - b);
-        const at = anchor ? offset(anchor) : -1;
-        const start = starts.findLast((s) => s <= at);
-        extent = start === undefined ? null : [start, starts.find((s) => s > start) ?? doc.length];
-      }
-      return extent && anchor ? structure.sectionAt({ kind: "text", ...anchor })?.label ?? null : null;
+      const current = primary && structure.sectionAt(primary);
+      chapter = current && "searchExtent" in current.section ? current.section : null;
+      extent = current?.extent ?? null;
+      return current?.extent ? current.section.label : null;
     },
     search(options, narrow) {
       const scope = narrow ? extent : null;
@@ -83,7 +66,7 @@ export function createTextFind(
       });
       return findInUnits(units, options, (hit) => {
         const unit = structure.unit(hit.unit)!;
-        const context = [structure.sectionAt({ kind: "text", unit: hit.unit, offset: hit.start })?.label, unit.time && clock(unit.time.startMs), unit.speaker];
+        const context = [structure.sectionAt({ kind: "text", unit: hit.unit, offset: hit.start })?.section.label, unit.time && clock(unit.time.startMs), unit.speaker];
         return { at: hit, context: context.filter((part): part is string => Boolean(part)) };
       }, anchor, doc.transcriptCoverage === "partial" ? "available transcript" : null);
     },
@@ -103,7 +86,7 @@ export function createTextFind(
   });
   let source = makeSource();
   return {
-    get source() { return source; },
+    repaint() { paint(...last); },
     update(nextDoc, nextStructure) {
       const changed = doc !== nextDoc;
       const nextChapter = chapter && nextDoc.transcriptNavigation?.chapters.find((candidate) => candidate.id === chapter!.id);

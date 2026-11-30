@@ -4,22 +4,17 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field
+from pydantic import UUID4, ConfigDict, Field
 
 from nexus.db.models import ProcessingStatus
 from nexus.schemas.acquisition import AcquisitionGuard
+from nexus.schemas.closed import Closed
 from nexus.schemas.import_history import UploadVerificationFailureCode
 from nexus.schemas.import_refs import ImportRef
 from nexus.schemas.library import LibraryPlacementsOut
 
 
-class _Strict(BaseModel):
-    """Base for every closed model on this wire: an unknown key is rejected."""
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class EmailProvenance(_Strict):
+class EmailProvenance(Closed):
     """Unverified transmission facts from the outer message, never bibliography."""
 
     model_config = ConfigDict(strict=True)
@@ -28,18 +23,18 @@ class EmailProvenance(_Strict):
     sent_at: datetime | None
 
 
-class EmailSourcePayload(_Strict):
+class EmailSourcePayload(Closed):
     model_config = ConfigDict(strict=True)
     storage_path: str
     provenance: EmailProvenance
 
 
-class EmailAccepted(_Strict):
+class EmailAccepted(Closed):
     outcome: Literal["accepted", "duplicate"]
     media_id: UUID
 
 
-class EmailSuppressed(_Strict):
+class EmailSuppressed(Closed):
     outcome: Literal["suppressed"]
     media_id: None
 
@@ -47,13 +42,13 @@ class EmailSuppressed(_Strict):
 EmailAcceptance = Annotated[EmailAccepted | EmailSuppressed, Field(discriminator="outcome")]
 
 
-class SourceStageProgress(_Strict):
+class SourceStageProgress(Closed):
     kind: Literal["Stage"] = "Stage"
     stage: Literal["Validate", "Extract", "Finalize"]
     updated_at: datetime
 
 
-class SourceCountedProgress(_Strict):
+class SourceCountedProgress(Closed):
     kind: Literal["Counted"] = "Counted"
     stage: Literal["Extract"] = "Extract"
     completed: int = Field(ge=0)
@@ -65,7 +60,7 @@ class SourceCountedProgress(_Strict):
 SourceProgress = Annotated[SourceStageProgress | SourceCountedProgress, Field(discriminator="kind")]
 
 
-class CreateUploadRequest(_Strict):
+class CreateUploadRequest(Closed):
     """``id`` is the client's session id; a resend advances an unpublished session."""
 
     id: UUID
@@ -80,7 +75,7 @@ class ConfirmUploadRequest(AcquisitionGuard):
     generation: int = Field(ge=1)
 
 
-class UploadRequired(_Strict):
+class UploadRequired(Closed):
     """PUT the exact bytes to ``upload_url`` with ``Content-Type: content_type`` before
     ``expires_at``, then confirm ``generation``."""
 
@@ -93,7 +88,7 @@ class UploadRequired(_Strict):
     expires_at: datetime
 
 
-class Published(_Strict):
+class Published(Closed):
     kind: Literal["Published"] = "Published"
     import_ref: ImportRef
     session_id: UUID
@@ -104,7 +99,7 @@ class Published(_Strict):
     """The session created its media; false when it overwrote an exact source target."""
 
 
-class Rejected(_Strict):
+class Rejected(Closed):
     """Verification refused the bytes; only removal remains."""
 
     kind: Literal["Rejected"] = "Rejected"
@@ -116,11 +111,11 @@ class Rejected(_Strict):
 UploadSessionOut = Annotated[UploadRequired | Published | Rejected, Field(discriminator="kind")]
 
 
-class RetrySourceRequest(_Strict):
+class RetrySourceRequest(Closed):
     expected_attempt_id: UUID
 
 
-class SourceRepairRequest(_Strict):
+class SourceRepairRequest(Closed):
     """Requeue the exact dead job of one nonterminal source attempt."""
 
     kind: Literal["Source"]
@@ -128,7 +123,7 @@ class SourceRepairRequest(_Strict):
     expected_job_id: UUID
 
 
-class SearchRepairRequest(_Strict):
+class SearchRepairRequest(Closed):
     """Requeue the exact dead reindex job of one content-index revision."""
 
     kind: Literal["Search"]
@@ -141,11 +136,11 @@ MediaRepairRequest = Annotated[
 ]
 
 
-class RefreshSourceRequest(_Strict):
+class RefreshSourceRequest(Closed):
     expected_attempt_id: UUID
 
 
-class SourceAdmission(_Strict):
+class SourceAdmission(Closed):
     """A retry's or refresh's attempt and its job (none for a successor born settled)."""
 
     media_id: UUID
@@ -153,14 +148,14 @@ class SourceAdmission(_Strict):
     job_id: UUID | None
 
 
-class SourceRepairAdmission(_Strict):
+class SourceRepairAdmission(Closed):
     kind: Literal["SourceRepair"] = "SourceRepair"
     media_id: UUID
     source_attempt_id: UUID
     job_id: UUID
 
 
-class SearchRepairAdmission(_Strict):
+class SearchRepairAdmission(Closed):
     kind: Literal["SearchRepair"] = "SearchRepair"
     media_id: UUID
     revision: int = Field(ge=0)
@@ -185,7 +180,7 @@ class FromUrlRequest(AcquisitionGuard):
     )
 
 
-class FromUrlOut(_Strict):
+class FromUrlOut(Closed):
     import_ref: ImportRef
     media_id: UUID
     source_attempt_id: UUID
@@ -194,7 +189,7 @@ class FromUrlOut(_Strict):
     processing_status: ProcessingStatus
 
 
-class SourceAttemptOut(_Strict):
+class SourceAttemptOut(Closed):
     """The current destination of an acceptance and whether that identity is settled.
 
     Processing outcomes belong to Imports. Settlement follows the current
@@ -212,7 +207,7 @@ class FromXCaptureRequest(AcquisitionGuard):
     capture_id: UUID
 
 
-class FromXCaptureOut(_Strict):
+class FromXCaptureOut(Closed):
     """Immutable acceptance identities, independent of the current destination."""
 
     source_attempt_id: UUID

@@ -1,6 +1,6 @@
 "use client";
 
-// Server state (docs/modules/api-edge.md): the one owner of keyed async reads.
+// Server state: the one owner of keyed async reads.
 // useServerValue holds one resource. Tokens supersede strict reads; observations
 // queue once without discarding useful results. Visits retain accepted tokens.
 // Strict refetch is awaitable and rejects on failure/retirement; ignored event
@@ -105,11 +105,13 @@ interface SharedRequest {
   promise: Promise<unknown>;
   consumers: number;
   settled: boolean;
+  partial?: unknown;
+  observers: Set<(value: unknown) => void>;
 }
 interface ReadHandle {
   readonly generation: number;
   invalidate(stale?: string): void;
-  read<T>(key: string, request: Load<T>, signal: AbortSignal): Promise<T>;
+  read<T>(key: string, request: (signal: AbortSignal, publish: (value: T) => void) => Promise<T>, signal: AbortSignal, observe?: (value: T) => void): Promise<T>;
 }
 interface ReadOwner extends ReadHandle {
   readers: number;
@@ -117,8 +119,6 @@ interface ReadOwner extends ReadHandle {
   stale: string;
   listeners: Set<() => void>;
   requests: Map<string, SharedRequest>;
-  invalidate(stale?: string): void;
-  read<T>(key: string, request: Load<T>, signal: AbortSignal): Promise<T>;
 }
 const liveReads = new Map<string, ReadOwner>();
 
@@ -140,13 +140,17 @@ function readOwner(identity: string, stale: string): ReadOwner {
       next.requests.clear();
       for (const listener of next.listeners) listener();
     },
-    read<T>(requestKey: string, request: Load<T>, signal: AbortSignal): Promise<T> {
+    read<T>(requestKey: string, request: (signal: AbortSignal, publish: (value: T) => void) => Promise<T>, signal: AbortSignal, observe?: (value: T) => void): Promise<T> {
       if (signal.aborted) return Promise.reject(signal.reason);
       let held = next.requests.get(requestKey);
       if (!held) {
         const controller = new AbortController();
-        const current: SharedRequest = { controller, consumers: 0, settled: false,
-          promise: Promise.resolve().then(() => request(controller.signal)) };
+        const current: SharedRequest = { controller, consumers: 0, settled: false, observers: new Set(),
+          promise: Promise.resolve().then(() => request(controller.signal, value => {
+            if (controller.signal.aborted) return;
+            current.partial = value;
+            for (const notify of current.observers) notify(value);
+          })) };
         held = current;
         next.requests.set(requestKey, current);
         const settled = () => {
@@ -158,12 +162,18 @@ function readOwner(identity: string, stale: string): ReadOwner {
       }
       const current = held;
       current.consumers += 1;
+      const notify = (value: unknown) => observe?.(value as T);
+      if (observe) {
+        current.observers.add(notify);
+        if (current.partial !== undefined) notify(current.partial);
+      }
       return new Promise<T>((resolve, reject) => {
         let done = false;
         const finish = () => {
           if (done) return false;
           done = true;
           signal.removeEventListener("abort", abort);
+          current.observers.delete(notify);
           current.consumers -= 1;
           if (current.consumers === 0 && !current.settled) {
             current.controller.abort();
@@ -227,8 +237,8 @@ export function useReadOwner(key: string | null, policy: string, stale: string, 
   const handle = useMemo<ReadHandle>(() => ({
     get generation() { return binding.current?.generation ?? liveReads.get(identity)?.generation ?? 0; },
     invalidate(token) { binding.current?.invalidate(token); },
-    read(requestKey, request, signal) {
-      return binding.current?.read(requestKey, request, signal)
+    read(requestKey, request, signal, observe) {
+      return binding.current?.read(requestKey, request, signal, observe)
         ?? Promise.reject(new DOMException("read owner retired", "AbortError"));
     },
   }), [binding, identity]);

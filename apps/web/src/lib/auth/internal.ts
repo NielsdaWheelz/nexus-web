@@ -4,17 +4,23 @@
 import "server-only";
 
 import { WIRE_HEADER } from "@/lib/api/client";
-import { WIRE_REVISION } from "@/lib/api/wire.gen";
+import type { SuccessJson } from "@/lib/api/wire";
+import { WIRE_REVISION, type paths } from "@/lib/api/wire.gen";
 import { createRandomId } from "@/lib/createRandomId";
 import { getEnv } from "@/lib/env";
 import { AuthUnavailable, type Tokens } from "@/lib/supabase/auth";
-import { isRecord } from "@/lib/validation";
 
-async function post(
-  path: string,
-  body: object | null,
+type AuthPath = "/auth/handoff-codes" | "/auth/handoff-codes/consume" | "/auth/extension-sessions";
+type Post<Path extends AuthPath> = paths[Path]["post"];
+type Body<Path extends AuthPath> = Post<Path> extends {
+  requestBody: { content: { "application/json": infer Input } };
+} ? Input : null;
+
+async function post<Path extends AuthPath>(
+  path: Path,
+  body: Body<Path>,
   { accessToken, requestId }: { accessToken?: string; requestId?: string } = {},
-): Promise<Record<string, unknown> | null> {
+): Promise<SuccessJson<Post<Path>> | null> {
   const { fastApiBaseUrl, internalSecret } = getEnv().internalApi;
   try {
     const response = await fetch(`${fastApiBaseUrl}${path}`, {
@@ -31,24 +37,20 @@ async function post(
     });
     if (response.status >= 500) throw new AuthUnavailable();
     if (!response.ok) return null;
-    const json: unknown = await response.json();
-    return isRecord(json) && isRecord(json.data) ? json.data : null;
+    // justify-type-assertion: the same-deploy API validates this route's success body.
+    return await response.json() as SuccessJson<Post<Path>>;
   } catch (error) {
-    if (error instanceof AuthUnavailable) throw error;
     if (error instanceof TypeError || (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))) throw new AuthUnavailable();
     throw error;
   }
 }
-
-const text = (value: unknown) =>
-  typeof value === "string" && value ? value : null;
 
 // a single-use code bound to the native verifier's challenge (64 hex).
 export async function mintHandoffCode(
   tokens: Tokens,
   challenge: string,
 ): Promise<string | null> {
-  const data = await post(
+  const reply = await post(
     "/auth/handoff-codes",
     {
       access_token: tokens.accessToken,
@@ -57,7 +59,7 @@ export async function mintHandoffCode(
     },
     { accessToken: tokens.accessToken },
   );
-  return text(data?.code);
+  return reply?.data.code ?? null;
 }
 
 // expired, spent and wrong-verifier codes are one outcome (nothing leaks which).
@@ -65,10 +67,8 @@ export async function consumeHandoffCode(
   code: string,
   verifier: string,
 ): Promise<Tokens | null> {
-  const data = await post("/auth/handoff-codes/consume", { code, verifier });
-  const accessToken = text(data?.access_token);
-  const refreshToken = text(data?.refresh_token);
-  return accessToken && refreshToken ? { accessToken, refreshToken } : null;
+  const reply = await post("/auth/handoff-codes/consume", { code, verifier });
+  return reply && { accessToken: reply.data.access_token, refreshToken: reply.data.refresh_token };
 }
 
 // the extension's bearer for this viewer; requestId is echoed to the extension
@@ -78,8 +78,8 @@ export async function createExtensionSession(
   requestId: string,
 ): Promise<string | null> {
   try {
-    const data = await post("/auth/extension-sessions", null, { accessToken, requestId });
-    return text(data?.token);
+    const reply = await post("/auth/extension-sessions", null, { accessToken, requestId });
+    return reply?.data.token || null;
   } catch (error) {
     if (!(error instanceof AuthUnavailable)) throw error;
     return null;

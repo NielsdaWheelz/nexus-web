@@ -22,6 +22,7 @@ import {
   type MenuSource,
 } from "@/lib/ui/actionDescriptor";
 import { isEditableTarget } from "@/lib/ui/eventTarget";
+import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import {
   focusableElements,
   getInteractionOwner,
@@ -209,7 +210,6 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
   const sheetBody = useRef<HTMLDivElement>(null);
   const modalLayer = useRef<Layer | null>(null);
   const skipReturn = useRef(false);
-  const releasePress = useRef<(() => void) | null>(null);
   const container = useOverlayContainer();
   const mobile = useIsMobileViewport();
   const pathname = useNavigationIdentity();
@@ -454,36 +454,9 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
   useLayoutEffect(() => {
     if (!requested) return;
     const press = (event: PointerEvent) => {
-      releasePress.current?.();
       if (!current.current?.visible || current.current.admission !== null || checks.current.stable()) return;
-      const { pointerId, button } = event;
-      // A moved menu can leave the old coordinate outside its surface. Consume
-      // that press before the kernel, then keep only its delivery listeners
-      // through close. Delivery, cancellation or the next gesture releases them.
-      const release = () => {
-        window.removeEventListener("click", delivery, true);
-        window.removeEventListener("auxclick", delivery, true);
-        window.removeEventListener("pointercancel", cancel, true);
-        window.removeEventListener("pointerdown", release, true);
-        window.removeEventListener("keydown", release, true);
-        releasePress.current = null;
-      };
-      const delivery = (delivered: globalThis.MouseEvent) => {
-        release();
-        if (delivered.button !== button ||
-          (delivered instanceof PointerEvent && delivered.pointerId > 0 && delivered.pointerId !== pointerId)) return;
-        delivered.preventDefault();
-        delivered.stopImmediatePropagation();
-      };
-      const cancel = (cancelled: PointerEvent) => {
-        if (cancelled.pointerId === pointerId) release();
-      };
-      releasePress.current = release;
-      window.addEventListener("click", delivery, true);
-      window.addEventListener("auxclick", delivery, true);
-      window.addEventListener("pointercancel", cancel, true);
-      window.addEventListener("pointerdown", release, true);
-      window.addEventListener("keydown", release, true);
+      // Retirement unmounts this menu before the browser delivers the release.
+      suppressPointerReleaseClick(event.pointerId, event.button);
       event.preventDefault();
       event.stopImmediatePropagation();
       checks.current.invalidate();
@@ -552,7 +525,6 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
     };
   }, [requested, visible, sheet, root, trigger]);
   useLayoutEffect(() => () => {
-    releasePress.current?.();
     const active = current.current;
     if (active?.attempt?.timer) clearTimeout(active.attempt.timer);
     if (active?.admission?.timer) clearTimeout(active.admission.timer);

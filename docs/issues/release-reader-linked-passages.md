@@ -7,7 +7,7 @@ unavailable. the repair is implemented and locally qualified on
 owner decision: ship with the next full main release. this fix adds no migration;
 the full release retains its own migration, backup and client-pairing obligations.
 
-release through `deployment.md` and `./deploy/hetzner/deploy.sh <full-sha>` in the
+release through `./deploy/hetzner/deploy.sh <full-sha>` in the
 planned no-use window. no manual compose/alias changes or regenerated links.
 run canonical `release.py --check`, establish matching release identities, then
 compare bounded authenticated connection/document-map reads for existing

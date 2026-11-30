@@ -77,7 +77,7 @@ from nexus.services.media_text_scope import MediaTextScope, html_asset_urls, rea
 from nexus.services.public_html import sanitize_public_html
 from nexus.services.public_source_urls import public_source_url
 from nexus.services.reader_apparatus import read_scoped_apparatus_bodies
-from nexus.services.reader_document import build_reader_document
+from nexus.services.reader_document import build_part_document, build_reader_document
 from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.x_identity import (
     canonical_x_article_url,
@@ -118,13 +118,35 @@ _FACTS_SQL = """
 @dataclass(frozen=True, slots=True)
 class _Share:
     media_id: UUID
-    kind: str
     title: str
-    source_url: str | None
-    source_label: str | None
-    highlight: PublicHighlightOut | None
-    pdf: tuple[str, int] | None  # (storage path, size) of a readable PDF
+    source_url: str | None = None
+    source_label: str | None = None
+    highlight: PublicHighlightOut | None = None
+    pdf: tuple[str, int] | None = None  # (storage path, size) of a readable PDF
+    part_scope: MediaTextScope | None = None
     public_grant_id: UUID | None = None
+
+    def document(
+        self, db: Session
+    ) -> (
+        ReaderTextDocumentOut
+        | ReaderPartDocumentOut
+        | ReaderTranscriptDocumentOut
+        | ReaderPdfDocumentOut
+    ):
+        if self.part_scope is not None:
+            document, _ = build_part_document(db, scope=self.part_scope, title=self.title)
+            return document
+        return build_reader_document(
+            db,
+            media_id=self.media_id,
+            viewer_id=None,
+            public_grant_id=self.public_grant_id,
+            materialize_x_assets=True,
+            pdf_file=lambda: ReaderPdfFileOut(
+                url="/api/public/resource-share/file", expires_at=None
+            ),
+        )
 
 
 def _gone() -> NoReturn:
@@ -157,12 +179,9 @@ def _load(db: Session, scheme: str, subject_id: UUID) -> _Share | Readiness:
         )
         return _Share(
             media_id=media_id,
-            kind=kind,
             title=facts["title"],
-            source_url=None,
             source_label=source_title,
-            highlight=None,
-            pdf=None,
+            part_scope=scope,
         )
     if not is_text_document_ready(
         kind, facts["processing_status"], facts["transcript_state"], facts["transcript_coverage"]
@@ -184,10 +203,8 @@ def _load(db: Session, scheme: str, subject_id: UUID) -> _Share | Readiness:
         return _UNSUPPORTED
     return _Share(
         media_id=media_id,
-        kind=kind,
         title=facts["title"],
         source_url=source_url,
-        source_label=None,
         highlight=highlight,
         pdf=(facts["storage_path"], facts["size_bytes"]) if pdf else None,
     )
@@ -256,13 +273,10 @@ def _open(db: Session, token: str) -> _Share:
     grant = resource_grants.link_grant(db, token)
     if grant is None:
         _gone()
-    subject = (grant.subject_scheme, grant.subject_id)
-    share = _load(db, *subject)
-    if not isinstance(share, _Share):
-        _gone()
-    # Revocation may have committed while _load waited for the subject's family lock.
-    current = resource_grants.link_grant(db, token)
-    if current is None or (current.subject_scheme, current.subject_id) != subject:
+    grant_id, scheme, subject_id = grant
+    share = _load(db, scheme, subject_id)
+    # The grant may have been revoked or moved while _load waited for the family lock.
+    if not isinstance(share, _Share) or resource_grants.link_grant(db, token) != grant:
         _gone()
     if db.scalar(
         text("""
@@ -279,10 +293,10 @@ def _open(db: Session, token: str) -> _Share:
                 )
             )
         """),
-        {"media_id": share.media_id, "grant_id": grant.id},
+        {"media_id": share.media_id, "grant_id": grant_id},
     ):
         _gone()
-    return replace(share, public_grant_id=grant.id)
+    return replace(share, public_grant_id=grant_id)
 
 
 def link_readiness(db: Session, subject: ResourceRef) -> Readiness | None:
@@ -311,16 +325,7 @@ def _read_document(
     private binding. Other embeds and source issues stay out."""
     share = _open(db, token)
     try:
-        document = build_reader_document(
-            db,
-            media_id=share.media_id,
-            viewer_id=None,
-            public_grant_id=share.public_grant_id,
-            materialize_x_assets=True,
-            pdf_file=lambda: ReaderPdfFileOut(
-                url="/api/public/resource-share/file", expires_at=None
-            ),
-        )
+        document = share.document(db)
     except ApiError:
         _gone()
     if isinstance(document, ReaderPdfDocumentOut):
@@ -410,19 +415,7 @@ def _read_document(
                     document_order_key=slot,
                     placeholder_text="",
                 ),
-                target=DocumentEmbedTargetOut(
-                    status="unanchorable",
-                    media_id=None,
-                    capture_id=None,
-                    resource_ref=None,
-                    href=None,
-                    kind=None,
-                    title=None,
-                    byline=None,
-                    x_article_content=None,
-                    thumbnail_url=None,
-                    playback=None,
-                ),
+                target=DocumentEmbedTargetOut.without_content("unanchorable"),
                 error_code=absent_text,
                 retrieval=None,
                 display=DocumentEmbedDisplayOut(
@@ -493,19 +486,7 @@ def _read_document(
                     document_order_key=slot,
                     placeholder_text="x article",
                 ),
-                target=DocumentEmbedTargetOut(
-                    status="unanchorable",
-                    media_id=None,
-                    capture_id=None,
-                    resource_ref=None,
-                    href=None,
-                    kind=None,
-                    title=None,
-                    byline=None,
-                    x_article_content=None,
-                    thumbnail_url=None,
-                    playback=None,
-                ),
+                target=DocumentEmbedTargetOut.without_content("unanchorable"),
                 error_code=absent_text,
                 retrieval=None,
                 display=DocumentEmbedDisplayOut(
@@ -714,8 +695,8 @@ def _text_manifest(
     The scope owner admits dependencies. This edge assigns only local ordinals;
     it never authorizes an asset from a caller-supplied source id or URL.
     """
-    scope: MediaTextScope | None = None
-    if share.kind in {"epub", "web_article", "text_part"}:
+    scope = share.part_scope
+    if isinstance(document, ReaderTextDocumentOut):
         scope = read_media_text_scope(db, share.media_id)
     notes: list[_PublicNote] = []
     note_ordinals: dict[str, str] = {}
@@ -862,14 +843,7 @@ def _captured_manifest(
     db: Session, token: str, expected_identity: str | None
 ) -> tuple[ReaderTextBodyOut | ReaderPartDocumentOut, _TextManifest]:
     share = _open(db, token)
-    document = build_reader_document(
-        db,
-        media_id=share.media_id,
-        viewer_id=None,
-        public_grant_id=share.public_grant_id,
-        materialize_x_assets=True,
-        pdf_file=lambda: ReaderPdfFileOut(url="/api/public/resource-share/file", expires_at=None),
-    )
+    document = share.document(db)
     if expected_identity is None:
         raise InvalidRequestError(ApiErrorCode.E_INVALID_REQUEST, "expected_identity is required")
     if not isinstance(document, (ReaderTextBodyOut, ReaderPartDocumentOut)):

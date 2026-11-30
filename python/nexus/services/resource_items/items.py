@@ -1,6 +1,6 @@
 """Batched resource previews and the one viewer gate.
 
-``_rows`` selects only what the viewer may see: it is the visibility verdict for items,
+``_admitted_rows`` selects only what the viewer may see: it is the visibility verdict for items,
 actions, writes (``visible_refs``) and prompt bodies (graph.resolve reads only refs it
 admits; I2). Authored pages, notes and highlights admit only ``authored_visible`` rows,
 a note's chunks and spans live with its body, and a passage outlives its note. SQL bounds
@@ -24,6 +24,7 @@ from typing import Any, assert_never, cast
 from uuid import UUID
 
 import regex
+from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -36,7 +37,6 @@ from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.highlight_color import HighlightColor
 from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.schemas.reader_excerpts import (
-    ExcerptBody,
     ExcerptMode,
     ExcerptPreview,
     ExcerptProjection,
@@ -58,6 +58,7 @@ from nexus.schemas.resource_items import (
     SourceAttributionOut,
 )
 from nexus.schemas.retrieval import retrieval_locator_json
+from nexus.services.authored.process import session_runner
 from nexus.services.contributor_credits import (
     load_contributor_credits_for_media,
     load_contributor_credits_for_podcasts,
@@ -74,15 +75,16 @@ from nexus.services.resource_graph.liveness import ref_live_sql
 from nexus.services.resource_graph.refs import ResourceRef, ResourceScheme, assert_resource_ref
 from nexus.services.resource_items.capabilities import capability
 from nexus.services.resource_items.locations import (
+    CurrentPassage,
     ScopedMediaPassage,
     canonical_source_quote,
-    current_passages,
-    media_passages,
+    presentation_passages,
 )
 from nexus.services.resource_items.routing import (
     activations_from_resolved_passages,
 )
 
+RESOURCE_UNAVAILABLE_LABEL = "Resource unavailable"
 _VISIBLE = f"({requested_media_ids_cte_sql()})"
 
 
@@ -185,6 +187,12 @@ def passage_link_revision(
     ).hexdigest()
 
 
+class _HydratedPassageBody(PassageResourceBodyOut):
+    """Keep the disclosed view's marker text with this occurrence until serialization."""
+
+    marker_text: str = Field(exclude=True)
+
+
 def passage_body(
     projection: ExcerptProjection,
     color: HighlightColor | None = None,
@@ -192,8 +200,14 @@ def passage_body(
     reading_ref: str | None = None,
     captured: bool = True,
     link_revision: str | None = None,
-) -> PassageResourceBodyOut:
-    return PassageResourceBodyOut(
+) -> _HydratedPassageBody:
+    if projection.view.kind == "table_summary":
+        marker_text = "table excerpt"
+    else:
+        assert projection.text_parts is not None
+        marker_text = projection.text_parts.exact
+    return _HydratedPassageBody(
+        marker_text=marker_text,
         excerpt=projection.view,
         capture_revision=projection.capture_revision if captured else None,
         reading_ref=reading_ref,
@@ -214,13 +228,32 @@ def resource_items_out(
     reading_media_ids: Mapping[str, UUID] | None = None,
     excerpt_mode: ExcerptMode = "compact",
 ) -> list[ResourceItemOut]:
+    items, _ = resource_items_with_passages(
+        db,
+        viewer_id=viewer_id,
+        refs=refs,
+        reading_media_ids=reading_media_ids,
+        excerpt_mode=excerpt_mode,
+    )
+    return items
+
+
+def resource_items_with_passages(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    refs: Sequence[ResourceRef],
+    reading_media_ids: Mapping[str, UUID] | None = None,
+    excerpt_mode: ExcerptMode = "compact",
+) -> tuple[list[ResourceItemOut], dict[str, ScopedMediaPassage]]:
     """Batch one reading per canonical ref; absent entries use authorized preference.
 
     A reading chooses presentation, never visibility or an additional audience.
-    Each input occurrence retains its position, including duplicate refs.
+    Each input occurrence retains its position. The passage map belongs to this
+    viewer, per-ref reading and snapshot. Compact authored excerpts may omit structure.
     """
     if not refs:
-        return []
+        return [], {}
     requested = refs
     refs = list(dict.fromkeys(refs))
     resource_refs = [ref.uri for ref in refs if ref.scheme in ("note_block", "page", "highlight")]
@@ -237,7 +270,7 @@ def resource_items_out(
                 {"viewer": viewer_id, "refs": resource_refs, "anchors": anchor_ids},
             )
         )
-    rows, passages = _rows(
+    rows, placements, passages = _presented_rows(
         db, viewer_id, refs, reading_media_ids=reading_media_ids, excerpt_mode=excerpt_mode
     )
     summaries = media_summaries(
@@ -250,19 +283,19 @@ def resource_items_out(
             rows.pop(ref.uri, None)
     missing = {ref.uri for ref in refs if ref.uri not in rows}
     activations = activations_from_resolved_passages(
-        db, viewer_id=viewer_id, refs=refs, missing_ref_uris=missing, scoped=passages
+        db, viewer_id=viewer_id, refs=refs, missing_ref_uris=missing, passages=placements
     )
     owner_refs = [
         assert_resource_ref(uri)
         for uri in dict.fromkeys(row["owner_ref"] for row in rows.values() if row.get("owner_ref"))
     ]
     source_rows = {ref.uri: rows[ref.uri] for ref in owner_refs if ref.uri in rows}
-    additional_rows, source_passages = _rows(
+    additional_rows, source_placements, _ = _presented_rows(
         db, viewer_id, [ref for ref in owner_refs if ref.uri not in rows]
     )
     source_rows.update(additional_rows)
-    source_passages.update(
-        {ref.uri: passages[ref.uri] for ref in owner_refs if ref.uri in passages}
+    source_placements.update(
+        {ref.uri: placements[ref.uri] for ref in owner_refs if ref.uri in placements}
     )
     named_refs = [ref for ref in refs if ref.scheme == "podcast" and ref.uri not in missing]
     credits = _credits(db, [*named_refs, *(ref for ref in owner_refs if ref.uri in source_rows)])
@@ -271,7 +304,7 @@ def resource_items_out(
         viewer_id=viewer_id,
         refs=owner_refs,
         missing_ref_uris={ref.uri for ref in owner_refs if ref.uri not in source_rows},
-        scoped=source_passages,
+        passages=source_placements,
     )
     sources = _source_attributions(owner_refs, source_rows, credits, source_activations)
     out: dict[str, ResourceItemOut] = {}
@@ -287,7 +320,7 @@ def resource_items_out(
             activation=activations[ref.uri],
             reading_media_id=(reading_media_ids or {}).get(ref.uri),
         )
-    return [out[ref.uri] for ref in requested]
+    return [out[ref.uri] for ref in requested], passages
 
 
 def _resource_item_out(
@@ -304,10 +337,10 @@ def _resource_item_out(
     body: ResourceBodyOut
     if row is None:
         body = NamedResourceBodyOut(
-            title="Resource unavailable", image_url=None, media_kind=None, contributors=None
+            title=RESOURCE_UNAVAILABLE_LABEL, image_url=None, media_kind=None, contributors=None
         )
         source = None
-        label = "Resource unavailable"
+        label = RESOURCE_UNAVAILABLE_LABEL
         action_ref = ref.uri
     else:
         if ref.scheme == "media":
@@ -384,7 +417,7 @@ def resource_item_out(
 
 def visible_refs(db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef]) -> set[str]:
     """The uris of ``refs`` the viewer may see now."""
-    rows, _ = _rows(db, viewer_id, refs)
+    rows, _, _ = _admitted_rows(db, viewer_id, refs)
     return set(rows)
 
 
@@ -440,14 +473,14 @@ def source_attributions(
     db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef]
 ) -> dict[str, SourceAttributionOut]:
     """Known current source metadata, only after the same viewer gate as resource rows."""
-    rows, passages = _rows(db, viewer_id, refs)
+    rows, placements, _ = _presented_rows(db, viewer_id, refs)
     credits = _credits(db, [r for r in refs if r.uri in rows])
     activations = activations_from_resolved_passages(
         db,
         viewer_id=viewer_id,
         refs=refs,
         missing_ref_uris={r.uri for r in refs if r.uri not in rows},
-        scoped=passages,
+        passages=placements,
     )
     return _source_attributions(refs, rows, credits, activations)
 
@@ -558,14 +591,15 @@ def _body_label(body: ResourceBodyOut) -> str:
             assert_never(unreachable)
 
 
-def _rows(
+def _admitted_rows(
     db: Session,
     viewer_id: UUID,
     refs: Sequence[ResourceRef],
     *,
     reading_media_ids: Mapping[str, UUID] | None = None,
-    excerpt_mode: ExcerptMode = "compact",
-) -> tuple[dict[str, dict[str, Any]], dict[str, ScopedMediaPassage]]:
+    include_excerpts: bool = False,
+) -> tuple[dict[str, dict[str, Any]], dict[str, CurrentPassage], dict[str, ScopedMediaPassage]]:
+    """Admit requested resources through canonical reading and passage proofs."""
     out: dict[str, dict[str, Any]] = {}
     schemes: dict[ResourceScheme, None] = dict.fromkeys(ref.scheme for ref in refs)
     for scheme in schemes:
@@ -573,16 +607,12 @@ def _rows(
         query = _query(scheme)
         for row in db.execute(text(query), {"ids": ids, "viewer_id": viewer_id}).mappings():
             out[f"{scheme}:{row['id']}"] = dict(row)
-    current = current_passages(
-        db, viewer_id=viewer_id, refs=refs, reading_media_ids=reading_media_ids
-    )
-    passages = media_passages(
+    current, passages = presentation_passages(
         db,
         viewer_id=viewer_id,
         refs=refs,
         reading_media_ids=reading_media_ids,
-        include_excerpts=excerpt_mode == "full",
-        current_passage_reads=current,
+        include_excerpts=include_excerpts,
     )
     canonical_schemes = {
         "highlight",
@@ -645,6 +675,24 @@ def _rows(
             )
             out[uri]["is_x_capture"] = True
             out[uri]["attribution_text"] = row.payload.get("attribution_text")
+    return out, current, passages
+
+
+def _presented_rows(
+    db: Session,
+    viewer_id: UUID,
+    refs: Sequence[ResourceRef],
+    *,
+    reading_media_ids: Mapping[str, UUID] | None = None,
+    excerpt_mode: ExcerptMode = "compact",
+) -> tuple[dict[str, dict[str, Any]], dict[str, CurrentPassage], dict[str, ScopedMediaPassage]]:
+    out, current, passages = _admitted_rows(
+        db,
+        viewer_id,
+        refs,
+        reading_media_ids=reading_media_ids,
+        include_excerpts=excerpt_mode == "full",
+    )
     captures = read_captures(
         db,
         [
@@ -671,7 +719,7 @@ def _rows(
         passage = passages.get(ref.uri)
         # The compact preview can omit the changed words. Bind the actual scoped
         # owner, quote and locator that this displayed occurrence can materialize.
-        proof = passage or current.get(ref.uri)
+        proof = current.get(ref.uri)
         if proof is not None and capability(ref.scheme).link_mode == "materialize_passage":
             row["link_revision"] = passage_link_revision(proof.owner, proof.quote, proof.locator)
         if passage is not None:
@@ -726,7 +774,8 @@ def _rows(
         )
         requests.append({**captured, "mode": excerpt_mode, "scope": scope})
         subjects.append(row)
-    for row, projection in zip(subjects, project_excerpts(requests), strict=True):
+    run = session_runner(db)
+    for row, projection in zip(subjects, project_excerpts(requests, run=run), strict=True):
         if (
             not row["captured"]
             and row.get("preview_omitted_after")
@@ -748,7 +797,9 @@ def _rows(
         and row["excerpt_projection"].view.kind == "content"
     ]
     for row, parts in zip(
-        bounded, text_parts([row["excerpt_projection"].view.body for row in bounded]), strict=True
+        bounded,
+        text_parts([row["excerpt_projection"].view.body for row in bounded], run=run),
+        strict=True,
     ):
         row["excerpt_projection"] = row["excerpt_projection"].model_copy(
             update={"text_parts": parts}
@@ -764,7 +815,7 @@ def _rows(
         ):
             if row.title:
                 out[f"fragment:{row.id}"]["title"] = row.title
-    return out, passages
+    return out, current, passages
 
 
 def _query(scheme: ResourceScheme) -> str:
@@ -783,23 +834,6 @@ _NOTE_PARTS_SQL = """
            (array_agg(left(child #>> '{attrs,alt}', 601) ORDER BY ordinal) FILTER (WHERE child->>'type' = 'image'))[1:3] AS image_alts
     FROM jsonb_array_elements(COALESCE(n.body_pm_json->'content', '[]'::jsonb)) WITH ORDINALITY t(child, ordinal)
 """
-
-
-def note_display_texts(
-    db: Session, *, viewer_id: UUID, note_ids: Sequence[UUID]
-) -> dict[UUID, str]:
-    """Literal note text for a search-centered excerpt; canonical offsets remain body_text."""
-    if not note_ids:
-        return {}
-    return {
-        id_: words
-        for id_, words in db.execute(
-            text(
-                f"SELECT n.id, COALESCE(parts.prose, '') FROM note_blocks n LEFT JOIN LATERAL ({_NOTE_PARTS_SQL}) parts ON TRUE WHERE n.id=ANY(:ids) AND n.user_id=:viewer_id AND n.authored_visible"
-            ),
-            {"ids": list(note_ids), "viewer_id": viewer_id},
-        )
-    }
 
 
 _PASSAGE_LIVE = ref_live_sql("'passage_anchor'", "pa.id")
@@ -850,29 +884,22 @@ for _scheme, _table, _body_column in (
               AND h.annotation_body_pm_json IS NOT NULL AND cis.lexical_revision=cis.revision))"""
 
 
-def preview_texts(items: Sequence[ResourceItemOut]) -> list[str]:
-    """Plain text for many items; passage bodies share one helper call."""
-    previews: list[str | ExcerptBody] = []
-    for item in items:
-        body = item.preview.body
-        match body.kind:
-            case "media":
-                previews.append(body.media_summary.title)
-            case "passage":
-                previews.append(
-                    "table excerpt" if body.excerpt.kind == "table_summary" else body.excerpt.body
-                )
-            case "prose":
-                previews.append(body.excerpt.text)
-            case "named":
-                previews.append(body.title)
-            case "reference":
-                previews.append(body.label.text if body.label else "")
-            case "images":
-                previews.append(" ".join(alt.text for alt in body.alts if alt is not None))
-            case _ as unreachable:
-                assert_never(unreachable)
-    parts = iter(text_parts([preview for preview in previews if isinstance(preview, ExcerptBody)]))
-    return [
-        next(parts).exact if isinstance(preview, ExcerptBody) else preview for preview in previews
-    ]
+def preview_text(item: ResourceItemOut) -> str:
+    """Literal text of a live or frozen item hydrated for this viewer."""
+    body = item.preview.body
+    match body.kind:
+        case "media":
+            return body.media_summary.title
+        case "passage":
+            assert isinstance(body, _HydratedPassageBody)
+            return body.marker_text
+        case "prose":
+            return body.excerpt.text
+        case "named":
+            return body.title
+        case "reference":
+            return body.label.text if body.label else ""
+        case "images":
+            return " ".join(alt.text for alt in body.alts if alt is not None)
+        case _ as unreachable:
+            assert_never(unreachable)

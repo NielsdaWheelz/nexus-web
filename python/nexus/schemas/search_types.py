@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Literal, get_args
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import model_validator
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.resource_evidence import CapturedPassageTarget, ResourceField
 
 SEARCH_RESULT_TYPES = Literal[
@@ -28,8 +29,7 @@ ALL_RESULT_TYPES: tuple[str, ...] = get_args(SEARCH_RESULT_TYPES)
 VALID_RESULT_TYPES: frozenset[str] = frozenset(ALL_RESULT_TYPES)
 
 
-class SearchResultContextRefOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SearchResultContextRefOut(Closed):
     type: SEARCH_RESULT_TYPES
     id: UUID | str
     evidence_span_ids: list[UUID]
@@ -46,7 +46,6 @@ class SearchResultContextRefOut(BaseModel):
     passage_target: CapturedPassageTarget | None
 
 
-class SearchPageInfo(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SearchPageInfo(Closed):
     has_more: bool = False
     next_cursor: str | None

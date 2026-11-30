@@ -107,7 +107,6 @@ function catalogLibraryFeedIndex(catalog: CatalogIndex, id: string): Schema<"Lib
   return section === undefined ? null : { ...section, subscriptions: section.subscriptions.map(row => ({ ...row, feed: feedRow(row.feed) })) };
 }
 export const catalogMedia = (catalog: CatalogIndex, id: string) => catalog.media.get(id)?.summary ?? null;
-export const catalogSource = (catalog: CatalogIndex, id: string) => catalog.sources.get(id)?.detail ?? null;
 export const catalogLectern = (catalog: CatalogIndex) => catalog.value.lectern;
 
 export function catalogEntries(catalog: CatalogIndex, id: string, params = new URLSearchParams()): Schema<"LibraryEntriesIndexOut"> | null {

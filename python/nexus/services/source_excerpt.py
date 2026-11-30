@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.schemas.reader_excerpts import FrozenExcerpt
 from nexus.services.authored import helper
+from nexus.services.authored.process import RunProcess, session_runner
 from nexus.services.canonicalize import NativeCanonicalTarget, generate_canonical_text
 from nexus.services.html_tree import inner_html, normalize_html5_shape
-from nexus.services.reader_excerpts import scope_excerpts
 
 _BRANCHES = set(
     "p div span section article header footer nav aside main h1 h2 h3 h4 h5 h6 strong em b i u s cite sup sub code pre blockquote a xref ul dl dt dd figure figcaption table thead tbody tfoot tr ol li td th".split()
@@ -33,7 +33,6 @@ class SourceExcerptRequest:
     fragment_id: UUID
     start: int
     end: int
-    bounds: tuple[int, int] | None = None
 
 
 class SourceExcerptFormatLimit(InvalidRequestError):
@@ -41,9 +40,7 @@ class SourceExcerptFormatLimit(InvalidRequestError):
 
     def __init__(
         self,
-        reason: Literal[
-            "unsupported_structure", "no_native_text", "incomplete_table", "scope_boundary"
-        ],
+        reason: Literal["unsupported_structure", "no_native_text", "incomplete_table"],
     ) -> None:
         super().__init__(
             ApiErrorCode.E_INVALID_REQUEST,
@@ -252,7 +249,7 @@ def _tree(html: str) -> tuple[dict[str, Any], set[tuple[int, ...]], set[tuple[in
 
 
 def _source_windows(
-    html: str, canonical: str, intervals: list[tuple[int, int]]
+    html: str, canonical: str, intervals: list[tuple[int, int]], run: RunProcess
 ) -> list[tuple[str, str, int, bool, bool] | SourceExcerptFormatLimit]:
     """Scan native source, then materialize only the shared owner's literal window."""
     root = fragment_fromstring(html, create_parent=True)
@@ -444,7 +441,14 @@ def _source_windows(
                 continue
             selected.append(index)
             selections.append((native_start, native_end))
-        windows = helper.source_windows(events, selections) if selections else []
+        # A whole native selection has no optional context on either side.
+        if all(start == 0 and end == cursor for start, end in selections):
+            windows = [
+                {"start": 0, "end": cursor, "truncated_before": False, "truncated_after": False}
+                for _ in selections
+            ]
+        else:
+            windows = helper.source_windows(events, selections, run=run)
     converted_windows = convert_points(
         [window[side] for window in windows for side in ("start", "end")], False
     )
@@ -527,7 +531,8 @@ def _source_windows(
 
 def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[FrozenExcerpt]:
     """Prove every requested selection's faithful structure, or refuse the capture."""
-    from nexus.services.media_text_scope import read_media_text_scope, read_scope_fragment
+    from nexus.services.media_text_scope import read_media_text_scope
+    from nexus.services.reader_text_slice import ReaderTextSlice
     from nexus.services.resource_items.locations import source_identities
 
     if not requests:
@@ -541,7 +546,8 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             {"ids": list({request.fragment_id for request in requests})},
         )
     }
-    identities = source_identities(db, list({request.reading_id for request in requests}))
+    readings = list({request.reading_id for request in requests})
+    identities = source_identities(db, readings)
     identities.update(
         {
             row.id: f"capture:{row.x_post_capture_id}"
@@ -549,61 +555,57 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             if row.x_post_capture_id is not None
         }
     )
-    pieces = set(
+    piece_ids = set(
         db.scalars(
-            text("SELECT media_id FROM media_parts WHERE media_id=ANY(:ids)"),
-            {"ids": list({request.reading_id for request in requests})},
+            text("SELECT media_id FROM media_parts WHERE media_id=ANY(:ids)"), {"ids": readings}
         )
     )
-    scopes = {reading: read_media_text_scope(db, reading) for reading in pieces}
-    contexts = []
-    for request in requests:
+    pieces = {
+        reading: {
+            interval.fragment_id: interval
+            for interval in read_media_text_scope(db, reading).fragment_intervals
+        }
+        for reading in piece_ids
+    }
+    run = session_runner(db)
+    groups: dict[tuple[UUID, UUID], list[int]] = {}
+    for index, request in enumerate(requests):
         row = fragments[request.fragment_id]
-        lower, upper = request.bounds or (0, len(row.canonical_text))
-        if not 0 <= lower <= request.start < request.end <= upper <= len(row.canonical_text):
+        if not 0 <= request.start < request.end <= len(row.canonical_text):
             raise InvalidRequestError(
                 ApiErrorCode.E_INVALID_REQUEST, "Selection is outside its source"
             )
-        if request.reading_id in scopes:
-            scope = scopes[request.reading_id]
-            if row.media_id != scope.source_media_id or not scope.contains(
-                row.id, request.start, request.end
+        if request.reading_id in pieces:
+            interval = pieces[request.reading_id].get(row.id)
+            if (
+                interval is None
+                or not interval.start_offset <= request.start < request.end <= interval.end_offset
             ):
                 raise InvalidRequestError(
                     ApiErrorCode.E_INVALID_REQUEST, "Selection is outside its reading"
                 )
-            interval = next(
-                interval
-                for interval in scope.fragment_intervals
-                if interval.fragment_id == row.id
-                and interval.start_offset <= request.start
-                and request.end <= interval.end_offset
-            )
-            sliced = read_scope_fragment(db, scope, interval)
-            contexts.append(
-                (sliced.html_sanitized, sliced.canonical_text, sliced.source_start_offset)
-            )
-        elif row.media_id == request.reading_id or (
+        elif row.media_id != request.reading_id and not (
             row.x_post_capture_id is not None and row.id == request.reading_id
         ):
-            contexts.append((row.html_sanitized or "", row.canonical_text, 0))
-        else:
             raise InvalidRequestError(
                 ApiErrorCode.E_INVALID_REQUEST, "Selection is outside its source"
             )
-    groups: dict[tuple[UUID, UUID, int, int], list[int]] = {}
-    for index, (request, (_, canonical, base)) in enumerate(zip(requests, contexts, strict=True)):
-        groups.setdefault(
-            (request.reading_id, request.fragment_id, base, len(canonical)), []
-        ).append(index)
-    outcomes: dict[int, FrozenExcerpt] = {}
+        groups.setdefault((request.reading_id, row.id), []).append(index)
+
     windows: dict[int, tuple[str, str, int, bool, bool]] = {}
-    for indices in groups.values():
-        html, canonical, base = contexts[indices[0]]
+    for (reading, fragment), indices in groups.items():
+        row = fragments[fragment]
+        source = (
+            pieces[reading][fragment].clip(row.html_sanitized, row.canonical_text)
+            if reading in pieces
+            else ReaderTextSlice(row.html_sanitized or "", row.canonical_text, 0)
+        )
+        base = source.source_start_offset
         values = _source_windows(
-            html,
-            canonical,
+            source.html_sanitized,
+            source.canonical_text,
             [(requests[index].start - base, requests[index].end - base) for index in indices],
+            run,
         )
         for index, value in zip(indices, values, strict=True):
             if isinstance(value, SourceExcerptFormatLimit):
@@ -625,11 +627,10 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             }
             for index in selected
         ],
+        run=run,
     )
     full = []
     unsupported = []
-    bounds = []
-    captured_indices = []
     for index, mapping in zip(selected, mappings, strict=True):
         request = requests[index]
         body, _, incomplete_paths = trees[index]
@@ -660,29 +661,6 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             for path in incomplete_paths
         ):
             raise SourceExcerptFormatLimit("incomplete_table")
-        admitted_bounds = request.bounds or (0, len(row.canonical_text))
-        if request.reading_id in scopes:
-            scope = scopes[request.reading_id]
-            if row.media_id != scope.source_media_id or not scope.contains(
-                row.id, request.start, request.end
-            ):
-                raise InvalidRequestError(
-                    ApiErrorCode.E_INVALID_REQUEST, "Selection is outside its reading"
-                )
-            interval = next(
-                interval
-                for interval in scope.fragment_intervals
-                if interval.fragment_id == row.id
-                and interval.start_offset <= request.start
-                and request.end <= interval.end_offset
-            )
-            admitted_bounds = interval.start_offset, interval.end_offset
-        elif row.media_id != request.reading_id and not (
-            row.x_post_capture_id is not None and row.id == request.reading_id
-        ):
-            raise InvalidRequestError(
-                ApiErrorCode.E_INVALID_REQUEST, "Selection is outside its source"
-            )
         full.append(
             {
                 **body,
@@ -700,24 +678,13 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             }
         )
         unsupported.append(intervals)
-        bounds.append(admitted_bounds)
-        captured_indices.append(index)
-    bounded = helper.call_items("capture_excerpts", full)
-    for index, value in zip(captured_indices, bounded, strict=True):
-        value["truncated_before"] = value["truncated_before"] or windows[index][3]
-        value["truncated_after"] = value["truncated_after"] or windows[index][4]
-    admitted = scope_excerpts(
-        [
-            {
-                "excerpt": value,
-                "scope": {"kind": "interval", "start_offset": bound[0], "end_offset": bound[1]},
-            }
-            for value, bound in zip(bounded, bounds, strict=True)
-        ]
-    )
-    for index, value, intervals in zip(captured_indices, admitted, unsupported, strict=True):
-        if value is None:
-            raise SourceExcerptFormatLimit("scope_boundary")
+    outcomes: dict[int, FrozenExcerpt] = {}
+    for index, raw, intervals in zip(
+        selected, helper.call_items("capture_excerpts", full, run=run), unsupported, strict=True
+    ):
+        value = FrozenExcerpt.model_validate(raw)
+        value.truncated_before = value.truncated_before or windows[index][3]
+        value.truncated_after = value.truncated_after or windows[index][4]
         extent = value.source_extent
         assert extent is not None, "captured source excerpt lost its extent"
         if any(

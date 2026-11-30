@@ -22,6 +22,6 @@ reset from format `1` to `2` on first open, discarding up to 100 shortcuts witho
 workspace visits or writing.
 
 recovery requires compatible paired assets and the verified backup; no backward
-reader or partial rollback. the [librarian contract](../librarian-spec.md) owns
+reader or partial rollback. the librarian contract owns
 behavior. resolve after installed and provider observations are independently
 recorded in the release pr, or the owner explicitly dispositions them.

@@ -8,7 +8,7 @@ import type { Change, Corpus, HighlightColor, PassageCapture, SourceCapture, Lin
 import { WorkJoinError, WorkUnavailableError } from "./types.ts";
 import { createNote, createTitle } from "./documents.ts";
 import { canonicalSelection } from "./geometry.ts";
-import { mergeChanges, counter, isVisible, projectResource } from "./merge.ts";
+import { mergeChanges, readChangePrefix, counter, isVisible, projectResource } from "./merge.ts";
 import { canonicalSerialization } from "./canonical.ts";
 import { validatePageWorkTime } from "./validate.ts";
 import { sortedEndpoints } from "./identity.ts";
@@ -58,9 +58,10 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
   const change:Change={command_seq:context.command_seq,lamport:context.lamport,resources:[],links:[],passages:[],source_stubs:[]};
   const stamp={lamport:context.lamport,replica_id:context.replica_id};
   const dot:Vector={[context.replica_id]:context.command_seq};
-  const knownResource=(ref:string):ResourceState|null=>mergeChanges(states,[change]).resources.find(resource=>resource.ref===ref)??null;
+  const read = readChangePrefix(states, change);
+  const knownResource=(ref:string):ResourceState|null=>read().resources.find(resource=>resource.ref===ref)??null;
   const resource=(ref:string):ResourceState=>{const r=knownResource(ref);if(!r)throw new TypeError(`Unknown resource ${ref}`);return r;};
-  const link=(id:string):LinkState=>{const l=mergeChanges(states,[change]).links.find(l=>l.link_id===id);if(!l)throw new TypeError(`Unknown link ${id}`);return l;};
+  const link=(id:string):LinkState=>{const l=read().links.find(l=>l.link_id===id);if(!l)throw new TypeError(`Unknown link ${id}`);return l;};
   const register=<T>(value:T)=>({value,stamp});
   const add=(action:Intent):void=>{
     switch(action.kind) {
@@ -117,7 +118,7 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
       case "add_link": {
         const [a,b]=sortedEndpoints(action.endpoint_a,action.endpoint_b);
         if(a!==action.endpoint_a||b!==action.endpoint_b)throw new TypeError("Link endpoints and positions must be sorted");
-        const known=mergeChanges(states,[change]).links.find(link=>link.link_id===action.link_id);
+        const known=read().links.find(link=>link.link_id===action.link_id);
         if(known && isVisible(known.add_vv,known.remove_vv))return;
         change.links.push({link_id:action.link_id,endpoint_a:a,endpoint_b:b,add_vv:dot,remove_vv:{},position_a:register(action.position_a),position_b:register(action.position_b)});return;
       }

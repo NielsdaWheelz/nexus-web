@@ -32,8 +32,8 @@ import ZonePicker from "./ZonePicker";
 import styles from "./page.module.css";
 
 type Profile = ApiJson<"/me", "get">["data"];
-type Patch = { display_name: string | null } | { calendar_time_zone: string };
-type Save = (value: string | null) => Promise<Outcome>;
+type Patch = { display_name: string | null; expected_display_name_version: string } | { calendar_time_zone: string; expected_calendar_time_zone_version: string };
+type Save = (value: string | null, version: string) => Promise<Outcome>;
 type UnlinkCommand = { identity: SettingsIdentity; phase: "Sending" | "Unknown" | "Retrying"; attempt: number };
 const VISIT = definePaneVisitDataKey<Visit<Profile>>("Settings.Account");
 const IDENTITIES = definePaneVisitDataKey<Visit<SettingsIdentity[]>>("Settings.Account.Identities");
@@ -43,7 +43,7 @@ const normalizeEmail = (text: string) => text.trim().toLowerCase() || null;
 
 export default function SettingsAccountPaneBody() {
   const waysIn = useRef<HTMLDListElement>(null);
-  const { profile, failure, accept } = useProfile(VISIT);
+  const { profile, failure, accept, reload } = useProfile(VISIT);
   const { displayLocale } = useRenderEnvironment();
   const { setCalendarTimeZone } = useAuthenticatedAccount();
   const refreshSettings = useSettingsRefresh();
@@ -55,6 +55,10 @@ export default function SettingsAccountPaneBody() {
       if ("calendar_time_zone" in body) { setCalendarTimeZone(data.calendar_time_zone); await refreshSettings(); }
       return { kind: "Saved" };
     } catch (error) {
+      if (isApiError(error) && error.code === "E_RESOURCE_CONFLICT") {
+        reload();
+        return { kind: "Conflict" };
+      }
       if (isApiError(error) && error.code === "E_INVALID_REQUEST") return { kind: "Refused", line: invalid };
       if (outcomeUnknown(error)) return { kind: "Unknown" };
       fail(error, "couldn’t save that.");
@@ -68,7 +72,7 @@ export default function SettingsAccountPaneBody() {
     {failure ? <Failed error={failure.error} noun="account settings" retry={{ run: failure.retry, busy: failure.retrying }} /> : null}
     <div className={styles.bookplate}>
       <div className={styles.eyebrow}><span>ex libris</span><span>{since === null ? null : `since ${since.toLowerCase()}`}</span></div>
-      {profile ? <DisplayName saved={profile.display_name} save={value => patch({ display_name: value }, { fact: "enter a display name of at most 100 characters." })} /> : <>
+      {profile ? <DisplayName saved={profile.display_name} version={profile.display_name_version} save={(value, version) => patch({ display_name: value, expected_display_name_version: version }, { fact: "enter a display name of at most 100 characters." })} /> : <>
         <Textarea bare disabled aria-label="display name" className={styles.name} value="" autoGrow={{ minRows: 1, maxRows: 8 }} />
         <div className={styles.nameRule} />
         <div className={styles.foot}><p className={styles.note}>the name people see on libraries you share.</p><span className={styles.verbSlot} /></div>
@@ -84,10 +88,10 @@ export default function SettingsAccountPaneBody() {
       </div>)}
     </dl></div>
     <div role="group" aria-label="calendar"><dl className={styles.ledger}>
-      {profile ? <Calendar saved={profile.calendar_time_zone} save={value => {
+      {profile ? <Calendar saved={profile.calendar_time_zone} version={profile.calendar_time_zone_version} save={(value, version) => {
         // justify-defect: calendar picks and device offers always carry a zone.
         if (value === null) throw new Error("calendar command requires a zone");
-        return patch({ calendar_time_zone: value }, { fact: "enter a recognized time zone." });
+        return patch({ calendar_time_zone: value, expected_calendar_time_zone_version: version }, { fact: "enter a recognized time zone." });
       }} /> : <div className={styles.row}><dt>calendar</dt><dd className={styles.value} /></div>}
     </dl></div>
     <div role="group" aria-label="session"><dl className={styles.ledger}>
@@ -96,15 +100,15 @@ export default function SettingsAccountPaneBody() {
   </PaneSurface>;
 }
 
-function DisplayName({ saved, save }: { saved: string | null; save: Save }) {
+function DisplayName({ saved, version, save }: { saved: string | null; version: string; save: Save }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const returnFocus = useRef(false);
   const composing = useRef(false);
   const refusalId = useId();
   const helpId = useId();
   const [settled, setSettled] = useState(false);
-  const field = useProfileField({ key: "Name", saved, normalize: normalizeName, save: async value => {
-    const result = await save(value);
+  const field = useProfileField({ key: "Name", saved, version, normalize: normalizeName, save: async (value, guard) => {
+    const result = await save(value, guard);
     if (result.kind === "Saved") setSettled(true);
     return result;
   } });
@@ -171,7 +175,7 @@ function Email({ saved }: { saved: string | null }) {
   const [dismissed, setDismissed] = useState(false);
   const sent = useResourceDraft<string | null>("Settings.Account.EmailSent", () => null);
   const { fail } = useOutcome();
-  const field = useProfileField({ key: "Email", saved, normalize: normalizeEmail, save: async email => {
+  const field = useProfileField({ key: "Email", saved, version: null, normalize: normalizeEmail, save: async email => {
     // justify-defect: the editor admits only nonblank email commands.
     if (email === null) throw new Error("email command requires an address");
     try {
@@ -342,7 +346,7 @@ function UnlinkVerb({ row, provider, blocked, unlink, container }: {
   return <span ref={root}><Button tone="danger" aria-disabled={blocked} onClick={unlink}>unlink</Button></span>;
 }
 
-function Calendar({ saved, save }: { saved: string; save: Save }) {
+function Calendar({ saved, version, save }: { saved: string; version: string; save: Save }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const { displayLocale } = useRenderEnvironment();
   const deviceId = useHydratedBrowserTimeZone();
@@ -350,8 +354,8 @@ function Calendar({ saved, save }: { saved: string; save: Save }) {
   const [open, setOpen] = useState(false);
   const [settled, setSettled] = useState(false);
   const refusalId = useId();
-  const field = useProfileField({ key: "Zone", saved, normalize: String, save: async value => {
-    const result = await save(value);
+  const field = useProfileField({ key: "Zone", saved, version, normalize: String, save: async (value, guard) => {
+    const result = await save(value, guard);
     if (result.kind === "Saved") setSettled(true);
     return result;
   } });

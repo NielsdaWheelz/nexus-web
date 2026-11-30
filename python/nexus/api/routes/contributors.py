@@ -2,10 +2,10 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import AfterValidator
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, NotFoundError
 from nexus.responses import Data
@@ -37,7 +37,7 @@ def _handle(value: str) -> ContributorHandle:
 
 @router.get("")
 def search_contributors(
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
     q: Annotated[str, Query(min_length=1, max_length=200), AfterValidator(_nonblank)],
     cursor: str | None = Query(default=None),
@@ -51,7 +51,7 @@ def search_contributors(
 
 @router.get("/{contributor_handle}")
 def get_contributor(
-    contributor_handle: str, viewer: Annotated[Viewer, Depends(get_viewer)], db: DbSession
+    contributor_handle: str, viewer: ViewerDep, db: DbSession
 ) -> Data[ContributorDetailOut]:
     detail = contributors.get_contributor_detail(
         db, viewer_id=viewer.user_id, contributor_handle=_handle(contributor_handle)
@@ -63,7 +63,7 @@ def get_contributor(
 def list_contributor_works(
     request: Request,
     contributor_handle: str,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[CollectionIndex[ContributorWorkItemOut]]:
     handle = _handle(contributor_handle)

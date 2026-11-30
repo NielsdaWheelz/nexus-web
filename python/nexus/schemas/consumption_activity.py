@@ -7,21 +7,15 @@ from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from nexus.schemas.consumption import Closed
+from nexus.schemas.closed import Closed
 from nexus.schemas.media_summary import MediaSummaryOut
 
 ActivityModality = Literal["Reading", "Listening", "Viewing"]
 ActivityDeviceClass = Literal["Desktop", "Mobile"]
 _Position = Annotated[int, Field(ge=0, le=9_223_372_036_854_775_807)]
 _Progress = Annotated[float, Field(ge=0, le=1)]
-
-
-class _Row(Closed):
-    """Built from a query row whose columns carry its field names."""
-
-    model_config = ConfigDict(extra="ignore")
 
 
 class _SpanIn(Closed):
@@ -200,7 +194,8 @@ class RecordOut(Closed):
     records: RecordsOut
 
 
-class SittingOut(_Row):
+# the database row may also contain internal query columns.
+class SittingOut(BaseModel, extra="ignore"):
     media_id: UUID
     title: str
     modality: ActivityModality

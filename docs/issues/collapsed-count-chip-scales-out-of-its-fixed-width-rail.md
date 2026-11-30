@@ -1,10 +1,13 @@
 # The collapsed count chip scales out of its fixed-width rail
 
-**Status:** open
+**Status:** historical rail chip retired; text-only scaling of the current count is unverified
 **Origin:** Imports workspace cutover, Phase 6 chain W2 re-review, 2026-09-09
-**Area:** `apps/web/src/components/ui/Pill.module.css` (`.sizeXs`);
-`apps/web/src/components/appnav/AppNav.module.css` (`.utilityChip`,
-`.collapsed .utilityLink`)
+**Current area:** `apps/web/src/components/imports/Imports.module.css` (`.attentionCount`)
+
+The navigation reauthor (#545, `00a5cac3a`) removed the right-anchored
+utility chip. The collapsed rail now shows the account mark. The visible
+attention count is in the account menu's Imports row. The measurements
+below describe the retired rail layout.
 
 ## What is wrong
 
@@ -27,13 +30,13 @@ counts under zoom.
 the former browser check measured only the default root font. its link-box
 bound was tighter than the rail, but it did not cover text scaling.
 
-## Prerequisites
+## Historical prerequisites
 
 A decision on which unit wins, which is a design call, not a local fix: making
 the chip px removes text-scaling from the one number the chrome shows, and making
 `--navbar-collapsed-width` rem changes a global token every rail consumer reads.
 
-## Proposed fix
+## Historical proposed fix
 
 Preferred: express the collapsed rail's width (and the footer's padding) in the
 same unit the chip is typed in, so the whole chrome scales together. Otherwise
@@ -44,5 +47,6 @@ the `99+` chip with the document root enlarged and restore the setting afterward
 
 ## Acceptance
 
-the widest count chip remains visible inside the collapsed rail at the
-default root font size and at 22px, with legible text.
+With the rail collapsed, open the account menu at the default root font
+size and at 22px. The capped `99+` count stays legible inside the Imports
+row and the row still speaks the exact count.
