@@ -7,7 +7,7 @@ import { Ruling } from "@/components/feedback/Ruling";
 import Button from "@/components/ui/Button";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import type { ServerValue } from "@/lib/api/serverState";
-import { codepointLength, codepointToUtf16 } from "@/lib/canonicalText/codepoints";
+import { codepointLength, codepointToUtf16 } from "@nexus/authored/codepoints";
 import type { Timeline, Turn, TurnKey } from "@/lib/chat/wire";
 import { publishPaneScroll } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";

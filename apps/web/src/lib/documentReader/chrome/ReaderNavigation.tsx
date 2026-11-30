@@ -8,7 +8,7 @@ import { buttonClassName } from "@/components/ui/control";
 import Input from "@/components/ui/Input";
 import ActionMenu from "@/components/ui/ActionMenu";
 import Tooltip from "@/components/ui/Tooltip";
-import { codepointToUtf16 } from "@/lib/canonicalText/codepoints";
+import { codepointToUtf16 } from "@nexus/authored/codepoints";
 import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import { workspaceTargetActivationIntent, type OpenIntent } from "@/lib/ui/targetActivation";
 import { useReaderState, type Reader, type ReaderState } from "../DocumentReader";

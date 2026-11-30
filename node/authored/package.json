@@ -6,6 +6,7 @@
   "exports": {
     "./filter": "./src/filter.ts",
     "./excerpt": "./src/excerpt.ts",
+    "./codepoints": "./src/codepoints.ts",
     "./canonical": "./src/canonical.ts",
     "./capture": "./src/capture.ts",
     "./types": "./src/types.ts",
