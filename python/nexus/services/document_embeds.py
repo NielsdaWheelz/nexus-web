@@ -784,76 +784,20 @@ def _target_out(
             )
     if row.target_media_id is None:
         if row.resolution_status == "unsupported":
-            return DocumentEmbedTargetOut(
-                status="unsupported",
-                media_id=None,
-                capture_id=None,
-                resource_ref=None,
-                href=None,
-                kind=None,
-                title=None,
-                byline=None,
-                x_article_content=None,
-                thumbnail_url=None,
-                playback=None,
-            )
+            return DocumentEmbedTargetOut.without_content("unsupported")
         if row.resolution_status == "resolving":
-            return DocumentEmbedTargetOut(
-                status="partial",
-                media_id=None,
-                capture_id=None,
-                resource_ref=None,
-                href=None,
-                kind=None,
-                title=None,
-                byline=None,
-                x_article_content=None,
-                thumbnail_url=None,
-                playback=None,
-            )
-        return DocumentEmbedTargetOut(
-            status="missing",
-            media_id=None,
-            capture_id=None,
-            resource_ref=None,
-            href=None,
-            kind=None,
-            title=None,
-            byline=None,
-            x_article_content=None,
-            thumbnail_url=None,
-            playback=None,
-        )
+            return DocumentEmbedTargetOut.without_content("partial")
+        return DocumentEmbedTargetOut.without_content("missing")
     resource_ref = f"media:{row.target_media_id}"
     article = row.provider == "x" and row.embed_kind == "link_preview"
     if viewer_id is None or not can_read_media(db, viewer_id, row.target_media_id):
-        return DocumentEmbedTargetOut(
-            status="forbidden",
-            media_id=None,
-            capture_id=None,
-            resource_ref=None if article else resource_ref,
-            href=None,
-            kind=None,
-            title=None,
-            byline=None,
-            x_article_content=None,
-            thumbnail_url=None,
-            playback=None,
+        return DocumentEmbedTargetOut.without_content(
+            "forbidden", resource_ref=None if article else resource_ref
         )
     media = db.get(Media, row.target_media_id)
     if media is None:
-        return DocumentEmbedTargetOut(
-            status="missing",
-            media_id=None,
-            capture_id=None,
-            resource_ref=None if article else resource_ref,
-            href=None,
-            kind=None,
-            title=None,
-            byline=None,
-            x_article_content=None,
-            thumbnail_url=None,
-            playback=None,
+        return DocumentEmbedTargetOut.without_content(
+            "missing", resource_ref=None if article else resource_ref
         )
     if article and media.processing_status is not ProcessingStatus.ready_for_reading:
         return DocumentEmbedTargetOut(
