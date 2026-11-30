@@ -41,8 +41,8 @@ export default function PlayerChapters({ loaded, presentation, onSeek, onOpened 
   return <section className={cx(styles.panel, popup ? styles.popup : styles.embedded)} aria-label="chapters">
     <h2 className={styles.panelTitle}>chapters</h2>
     <ol className={popup ? collection.contentViewport : styles.chapters} data-collection-viewport={popup ? "" : undefined}>
-      {episode.chapters.map(chapter => <ChapterRow key={`${episode.media_id}:${chapter.start_ms}:${chapter.title}`} mediaId={episode.media_id} title={episode.title}
-        chapter={chapter} current={current?.start_ms === chapter.start_ms} subject={subject} expectedSubject={playbackSubject} onSeek={onSeek} onOpened={onOpened} />)}
+      {episode.chapters.map((chapter, ordinal) => <ChapterRow key={`${playbackSubject}:${ordinal}`} mediaId={episode.media_id} title={episode.title}
+        chapter={chapter} current={current === chapter} subject={subject} expectedSubject={playbackSubject} onSeek={onSeek} onOpened={onOpened} />)}
     </ol>
   </section>;
 }
