@@ -1331,9 +1331,10 @@ def preview_part(
     from nexus.services.reader_document import build_part_document
 
     source = _source(db, viewer_id, source_media_id, creator=True)
-    extent = resolve_part_selection(db, proof=_proof(db, source), selection=request.selection)
+    proof = _proof(db, source)
+    extent = resolve_part_selection(db, proof=proof, selection=request.selection)
     scope = read_part_preview_scope(db, selection=extent)
-    document = build_part_document(db, scope=scope, title="piece preview")
+    document, _ = build_part_document(db, scope=scope, title="piece preview", proof=proof)
     identity = hashlib.sha256(
         json.dumps(
             [str(source_media_id), extent.selection.model_dump(mode="json")],

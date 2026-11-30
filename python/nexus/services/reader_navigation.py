@@ -267,6 +267,12 @@ def read_media_navigation(
     ).navigation
 
 
+def epub_part_projection_key(part_id: UUID, source_key: str) -> str:
+    return sha256(
+        json.dumps([str(part_id), source_key], separators=(",", ":")).encode()
+    ).hexdigest()
+
+
 def read_epub_projection_observations(
     db: Session, *, authorized_media_ids: Sequence[UUID]
 ) -> dict[UUID, tuple[str, datetime | None]]:
@@ -295,9 +301,7 @@ def read_epub_projection_observations(
         row.id: (
             keys[row.source_id]
             if row.id == row.source_id
-            else sha256(
-                json.dumps([str(row.id), keys[row.source_id]], separators=(",", ":")).encode()
-            ).hexdigest(),
+            else epub_part_projection_key(row.id, keys[row.source_id]),
             row.updated_at,
         )
         for row in rows
