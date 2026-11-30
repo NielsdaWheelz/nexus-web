@@ -77,6 +77,7 @@ from nexus.services.resource_items.items import (
     passage_label,
     ref_visible,
     resource_item_out,
+    resource_items_out,
     source_attributions,
 )
 from nexus.services.resource_items.locations import (
@@ -2032,29 +2033,15 @@ def resolve_source_target(
                         apparatus_reference_id=None,
                     ),
                 )
-            if (
-                reading_media_id is not None
-                and ref.scheme == "media"
-                and ref.id != reading_media_id
-            ):
-                return _UNAVAILABLE_SOURCE
-            item = resource_item_out(
-                db, viewer_id=viewer_id, ref=ref, reading_media_id=reading_media_id
+            return _resource_source_target(
+                db,
+                viewer_id=viewer_id,
+                ref=ref,
+                item=_resource_source_items(
+                    db, viewer_id=viewer_id, refs=[ref], reading_media_id=reading_media_id
+                ).get(ref.uri),
+                reading_media_id=reading_media_id,
             )
-            if item.missing:
-                return _UNAVAILABLE_SOURCE
-            if ref.scheme in _WHOLE:
-                return SourceTargetOut(
-                    source_activation=item.activation, location=WholeSourceLocationOut()
-                )
-            try:
-                evidence = _capture(db, viewer_id, ref, item, reading_media_id=reading_media_id)
-            except ConflictError:
-                source = item.preview.source
-                return SourceTargetOut(
-                    source_activation=source.activation if source else None,
-                    location=UnavailableSourceLocationOut(reason="location_unavailable"),
-                )
         case LiveReferenceSourceTargetKey():
             from nexus.services.live_references import field_visible, resolve_location
 
@@ -2204,18 +2191,104 @@ def resolve_source_target(
                 )
             snapshot = CitationSnapshot.model_validate(row.snapshot)
             assert snapshot.evidence is not None
-            evidence = snapshot.evidence
+            return _captured_source_target(
+                db,
+                viewer_id=viewer_id,
+                evidence=snapshot.evidence,
+                reading_media_id=reading_media_id,
+                citation_edge_id=target.edge_id,
+            )
+
+
+def _resource_source_items(
+    db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef], reading_media_id: UUID | None
+) -> dict[str, ResourceItemOut]:
+    eligible = [
+        ref
+        for ref in refs
+        if reading_media_id is None or ref.scheme != "media" or ref.id == reading_media_id
+    ]
+    return {
+        item.ref: item
+        for item in resource_items_out(
+            db,
+            viewer_id=viewer_id,
+            refs=eligible,
+            reading_media_ids={ref.uri: reading_media_id for ref in eligible}
+            if reading_media_id is not None
+            else None,
+            excerpt_mode="compact",
+        )
+    }
+
+
+def resolve_resource_source_targets(
+    db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef], reading_media_id: UUID
+) -> dict[str, SourceTargetOut]:
+    """Resolve current resource keys without a field in one reader snapshot; omit 404s."""
+    items = _resource_source_items(
+        db, viewer_id=viewer_id, refs=refs, reading_media_id=reading_media_id
+    )
+    targets = {}
+    for ref in dict.fromkeys(refs):
+        try:
+            targets[ref.uri] = _resource_source_target(
+                db,
+                viewer_id=viewer_id,
+                ref=ref,
+                item=items.get(ref.uri),
+                reading_media_id=reading_media_id,
+            )
+        except NotFoundError:
+            # justify-ignore-error: keep the fact even when its placement was refused.
+            continue
+    return targets
+
+
+def _resource_source_target(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    ref: ResourceRef,
+    item: ResourceItemOut | None,
+    reading_media_id: UUID | None,
+) -> SourceTargetOut:
+    if item is None or item.missing:
+        return _UNAVAILABLE_SOURCE
+    if ref.scheme in _WHOLE:
+        return SourceTargetOut(source_activation=item.activation, location=WholeSourceLocationOut())
+    try:
+        evidence = _capture(db, viewer_id, ref, item, reading_media_id=reading_media_id)
+    except ConflictError:
+        source = item.preview.source
+        return SourceTargetOut(
+            source_activation=source.activation if source else None,
+            location=UnavailableSourceLocationOut(reason="location_unavailable"),
+        )
+    return _captured_source_target(
+        db, viewer_id=viewer_id, evidence=evidence, reading_media_id=reading_media_id
+    )
+
+
+def _captured_source_target(
+    db: Session,
+    *,
+    viewer_id: UUID,
+    evidence: CapturedEvidence,
+    reading_media_id: UUID | None,
+    citation_edge_id: UUID | None = None,
+) -> SourceTargetOut:
     admitted = _admitted_evidence(
         db,
         viewer_id=viewer_id,
         evidence=evidence,
         project_completion=True,
-        reading_media_id=None if isinstance(target, CitationSourceTargetKey) else reading_media_id,
+        reading_media_id=None if citation_edge_id is not None else reading_media_id,
     )
     if admitted is None:
         reference = (
-            _citation_reference(db, edge_id=target.edge_id)
-            if isinstance(target, CitationSourceTargetKey)
+            _citation_reference(db, edge_id=citation_edge_id)
+            if citation_edge_id is not None
             else None
         )
         if reference is not None:

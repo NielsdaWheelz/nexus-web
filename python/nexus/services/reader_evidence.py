@@ -39,7 +39,6 @@ from nexus.schemas.resource_items import (
     CitationSourceTargetKey,
     LocatedSourceLocationOut,
     ResourceItemOut,
-    ResourceSourceTargetKey,
     SourceTargetOut,
     UnavailableSourceLocationOut,
 )
@@ -52,7 +51,10 @@ from nexus.services.reader_locations import (
     timed_fragment_offset,
 )
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
-from nexus.services.resource_items.evidence import resolve_source_target
+from nexus.services.resource_items.evidence import (
+    resolve_resource_source_targets,
+    resolve_source_target,
+)
 from nexus.services.resource_items.items import (
     excerpt,
     passage_label,
@@ -217,20 +219,14 @@ def build_reader_evidence(
             )
 
     generic_refs = direct_refs - highlight_refs - connected_apparatus.keys()
-    targets: dict[str, SourceTargetOut] = {}
+    targets = resolve_resource_source_targets(
+        db,
+        viewer_id=viewer_id,
+        refs=[assert_resource_ref(ref) for ref in sorted(generic_refs)],
+        reading_media_id=media_id,
+    )
     reading_media_ids = {ref: media_id for ref in highlight_refs}
-    for ref in sorted(generic_refs):
-        try:
-            target = resolve_source_target(
-                db,
-                viewer_id=viewer_id,
-                target=ResourceSourceTargetKey(field=None, resource_ref=ref),
-                reading_media_id=media_id,
-            )
-        except NotFoundError:
-            # justify-ignore-error: absence does not prove local ownership; retain membership.
-            continue
-        targets[ref] = target
+    for ref, target in targets.items():
         if (
             target.source_activation is not None
             and target.source_activation.resource_ref == f"media:{media_id}"
