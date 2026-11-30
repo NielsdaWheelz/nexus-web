@@ -119,7 +119,8 @@ async function forward(input: {
     mark("client_abort");
     controller.abort();
   };
-  const searchTimeout = path === "/resource-items/targets/search" ? SEARCH_BFF_TIMEOUT_MS.hybrid
+  const rankedTargets = path === "/resource-items/targets/ranked";
+  const searchTimeout = rankedTargets || path === "/resource-items/targets/search" ? SEARCH_BFF_TIMEOUT_MS.hybrid
     : (path === "/search" || path === "/search/preview")
       ? searchPhase === "direct" ? SEARCH_BFF_TIMEOUT_MS.direct : searchPhase === "hybrid" ? SEARCH_BFF_TIMEOUT_MS.hybrid : SEARCH_BFF_TIMEOUT_MS.lexical
       : null;
@@ -170,7 +171,7 @@ async function forward(input: {
     const empty =
       method === "HEAD" || [204, 205, 304].includes(upstream.status);
     let content: ReadableStream<Uint8Array> | null = empty ? null : upstream.body;
-    if (content !== null && searchTimeout !== null) {
+    if (content !== null && searchTimeout !== null && !rankedTargets) {
       // Search's small complete JSON body shares the headers deadline, allowing
       // a timed-out body to return the ordinary typed gateway failure.
       const bytes = await upstream.arrayBuffer();

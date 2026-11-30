@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from nexus.errors import ApiErrorCode
 from nexus.schemas.authored import PassageCapture
 from nexus.schemas.closed import Closed
 from nexus.schemas.resource_evidence import CapturedPassageTarget
@@ -44,3 +45,16 @@ ResourceTargetOut = Annotated[
 class ResourceTargetSearchResponse(BaseModel):
     targets: list[ResourceTargetOut]
     next_cursor: str | None
+
+
+class TargetPageComplete(Closed):
+    kind: Literal["complete"] = "complete"
+    next_cursor: str | None
+
+
+class TargetPageFailure(Closed):
+    kind: Literal["failure"] = "failure"
+    status: int
+    code: ApiErrorCode
+    message: str
+    item_local: bool

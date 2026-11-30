@@ -6,12 +6,12 @@ import { useOptionalNoteEditorHost } from "@/lib/notes/editorHost";
 import { localResourceHref } from "@/lib/resources/localResource";
 import { authoredItem } from "@/lib/notes/presentation";
 import { useChangeStamp } from "@/lib/api/changes";
-import { apiFetch } from "@/lib/api/client";
+import { rankedTargets } from "./rankedTargets";
 import { useSettled } from "@/lib/api/serverState";
 import { usePaneFreeServerList } from "@/lib/api/useServerList";
 import { useLocalDiscovery } from "@/lib/search/localDiscovery";
 import { SEARCH_READ_TIMEOUT_MS } from "@/lib/search/policy";
-import type { ApiJson, Schema } from "@/lib/api/wire";
+import type { Schema } from "@/lib/api/wire";
 
 export type LinkTargetResult =
   | Schema<"ResourceTargetResourceOut">
@@ -30,7 +30,7 @@ export function useLinkTargets(
 ) {
   const host = useOptionalNoteEditorHost();
   const query = raw.slice(1).trim().normalize("NFC");
-  const settled = useSettled(query, 200);
+  const settled = useSettled(query, 50);
   const stale = useChangeStamp("Notes", "NoteBodies", "Metadata");
   const minimum = Array.from(query).length < 2;
   const admitted = enabled && !minimum && query === settled;
@@ -48,22 +48,9 @@ export function useLinkTargets(
     active: active && admitted,
     continuation: item => isRemoteTarget(item) && !localKeys.has(targetKey(item)),
     id: targetKey,
-    fetchPage: async (cursor, _limit, signal) => {
-      const { data } = await apiFetch<
-        ApiJson<"/resource-items/targets/search", "post">
-      >("/api/resource-items/targets/search", {
-        method: "POST",
-        signal,
-        body: JSON.stringify({
-          q: query,
-          reading_media_id: null,
-          source_ref: remoteSource,
-          exclude_refs: exclusions,
-          cursor,
-        }),
-      });
-      return { items: data.targets, next_cursor: data.next_cursor };
-    },
+    fetchPage: (cursor, _limit, signal, publish) => rankedTargets({
+      q: query, reading_media_id: null, source_ref: remoteSource, exclude_refs: exclusions, cursor,
+    }, signal, publish),
   });
   const remoteTargets = list.current ? list.items.filter(isRemoteTarget) : [];
   const remoteKeys = new Set(remoteTargets.map(targetKey));

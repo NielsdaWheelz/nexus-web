@@ -39,6 +39,7 @@ from nexus.schemas.chat import (
     ChatRunToolCallStartEventOut,
     ChatRunToolResultEventOut,
 )
+from nexus.schemas.resource_search import TargetPageComplete, TargetPageFailure
 from nexus.services.resource_graph.refs import ResourceScheme
 from nexus.services.search.query import DiscoveryKind
 
@@ -46,6 +47,8 @@ from nexus.services.search.query import DiscoveryKind
 # Tool events use their public projections;
 # stored audit models never describe the wire.
 SSE_PAYLOADS = (
+    TargetPageComplete,
+    TargetPageFailure,
     SnapshotHeader,
     SnapshotResource,
     SnapshotLink,

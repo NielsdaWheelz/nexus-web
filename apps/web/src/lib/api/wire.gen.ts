@@ -3223,6 +3223,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/resource-items/targets/ranked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ranked Resource Targets */
+        post: operations["ranked_resource_targets_resource_items_targets_ranked_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/resource-items/targets/search": {
         parameters: {
             query?: never;
@@ -3612,6 +3629,12 @@ export interface components {
              */
             route: "AntigravityPersonal";
         };
+        /**
+         * ApiErrorCode
+         * @description ``E_CATEGORY_NAME``; each member carries its HTTP status.
+         * @enum {string}
+         */
+        ApiErrorCode: "E_UNAUTHENTICATED" | "E_FORBIDDEN" | "E_INTERNAL_ONLY" | "E_DEFAULT_LIBRARY_FORBIDDEN" | "E_LIBRARY_FORBIDDEN" | "E_OWNER_REQUIRED" | "E_OWNER_EXIT_FORBIDDEN" | "E_NOT_FOUND" | "E_LIBRARY_NOT_FOUND" | "E_MEDIA_NOT_FOUND" | "E_MESSAGE_NOT_FOUND" | "E_USER_NOT_FOUND" | "E_INVITE_NOT_FOUND" | "E_UPLOAD_SESSION_NOT_FOUND" | "E_IMPORT_NOT_FOUND" | "E_FEED_UNAVAILABLE" | "E_FEED_IDENTITY_CONFLICT" | "E_FEED_ITEMS_SKIPPED" | "E_FEED_SUBSCRIPTION_ACTIVE" | "E_FEED_CHOICE_REQUIRED" | "E_FEED_PRIVATE_SOURCE" | "E_INVALID_REQUEST" | "E_NAME_INVALID" | "E_INVALID_KIND" | "E_INVALID_CONTENT_TYPE" | "E_FILE_TOO_LARGE" | "E_CAPTURE_TOO_LARGE" | "E_INVALID_FILE_TYPE" | "E_STORAGE_MISSING" | "E_SOURCE_INTEGRITY" | "E_INVALID_CURSOR" | "E_INVALID_BROWSE_QUERY" | "E_INVALID_DISCOVERY_TARGET" | "E_BRANCH_PATH_INVALID" | "E_BRANCH_ANCHOR_INVALID" | "E_EMPTY_NOTE_BODY" | "E_INVITE_ALREADY_EXISTS" | "E_INVITE_MEMBER_EXISTS" | "E_INVITE_NOT_PENDING" | "E_OWNERSHIP_TRANSFER_INVALID" | "E_NOTE_CONFLICT" | "E_RESOURCE_CONFLICT" | "E_WRITING_DEPENDENCY_GONE" | "E_READER_STATE_CONFLICT" | "E_READER_CONTENT_CHANGED" | "E_ACTIVITY_CAPTURE_CONFLICT" | "E_SELECTION_CHANGED" | "E_PODCAST_EPISODE_IDENTITY_CONFLICT" | "E_SOURCE_IMPORT_ACTIVE" | "E_SOURCE_TARGET_AMBIGUOUS" | "E_CAPTURE_TARGET_CHANGED" | "E_UPLOAD_CAPABILITY_EXPIRED" | "E_UPLOAD_GENERATION_STALE" | "E_UPLOAD_ALREADY_PUBLISHED" | "E_UPLOAD_INTENT_MISMATCH" | "E_PART_SOURCE_PINNED" | "E_PART_CONFLICT" | "E_PART_SELECTION_INVALID" | "E_HIGHLIGHT_INVALID_RANGE" | "E_HIGHLIGHT_CONFLICT" | "E_MEDIA_NOT_READY" | "E_READER_APPARATUS_STATE_MISSING" | "E_APP_SEARCH_FAILED" | "E_EMBEDDING_PROVIDER_UNAVAILABLE" | "E_EMBEDDING_NOT_CONFIGURED" | "E_SEARCH_TIMEOUT" | "E_MESSAGE_TOO_LONG" | "E_RATE_LIMITED" | "E_CHAT_CREATION_STALE" | "E_READER_SELECTION_NOT_FOUND" | "E_READER_SELECTION_GEOMETRY_ONLY" | "E_READER_SELECTION_TOO_LARGE" | "E_READER_SELECTION_STALE" | "E_READER_SELECTION_PARTIAL_TABLE" | "E_MEDIA_DELETING" | "E_STALE_LISTENING_REVISION" | "E_LIMIT" | "E_CLIENT_DISCONNECT" | "E_WIRE_MISMATCH" | "E_RETRY_INVALID_STATE" | "E_RETRY_NOT_ALLOWED" | "E_REPAIR_NOT_ALLOWED" | "E_ARCHIVE_UNSAFE" | "E_BROWSE_PROVIDER_UNAVAILABLE" | "E_BROWSE_PROVIDER_RATE_LIMITED" | "E_BROWSE_PROVIDER_QUOTA_EXHAUSTED" | "E_PODCAST_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_CREDITS_DEPLETED" | "E_X_PROVIDER_AUTH_REJECTED" | "E_X_PROVIDER_RATE_LIMITED" | "E_X_PROVIDER_TIMEOUT" | "E_X_POST_UNAVAILABLE" | "E_X_ARTICLE_POST_LINK_REQUIRED" | "E_X_ARTICLE_BODY_UNAVAILABLE" | "E_X_ARTICLE_IDENTITY_CHANGED" | "E_X_IDENTITY_CONFLICT" | "E_X_SOURCE_CONFLICT" | "E_TRANSCRIPTION_FAILED" | "E_TRANSCRIPTION_TIMEOUT" | "E_DIARIZATION_FAILED" | "E_TRANSCRIPT_UNAVAILABLE" | "E_EPISODE_DOWNLOAD_CHANGED" | "E_PDF_PASSWORD_REQUIRED" | "E_RESOURCE_LIMIT" | "E_EMAIL_INGEST_UNAVAILABLE" | "E_INGEST_FAILED" | "E_INGEST_TIMEOUT" | "E_SOURCE_ACCESS_DENIED" | "E_SOURCE_NOT_READABLE" | "E_SOURCE_POSITION_UNMAPPABLE" | "E_GENERATION_AUTH" | "E_GENERATION_QUOTA" | "E_GENERATION_TIMEOUT" | "E_GENERATION_OUTPUT_LIMIT" | "E_GENERATION_INVALID_OUTPUT" | "E_GENERATION_POLICY_VIOLATION" | "E_GENERATION_RUNTIME_UNAVAILABLE" | "E_GENERATION_CONTEXT_TOO_LARGE" | "E_GENERATION_CANCELLED" | "E_GENERATION_SOURCE_CHANGED" | "E_GENERATION_SELECTION_UNAVAILABLE" | "E_INVALID_GENERATION_SELECTION" | "E_SSRF_BLOCKED" | "E_IMAGE_FETCH_FAILED" | "E_IMAGE_TOO_LARGE" | "E_SOURCE_FETCH_FAILED" | "E_SOURCE_GONE" | "E_SOURCE_TOO_LARGE" | "E_AUTH_UNAVAILABLE" | "E_DATABASE_BUSY" | "E_INTERNAL" | "E_SIGN_UPLOAD_FAILED" | "E_SIGN_DOWNLOAD_FAILED" | "E_STORAGE_ERROR" | "E_SANITIZATION_FAILED";
         /**
          * AssistantTrustTrailOut
          * @description An answer's admitted run, current source identities and operational actions.
@@ -14019,6 +14042,33 @@ export interface components {
             publication: components["schemas"]["SuggestionPublicationOut"] | null;
             state: components["schemas"]["SuggestionStateOut"];
         };
+        /** TargetPageComplete */
+        TargetPageComplete: {
+            /**
+             * Kind
+             * @default complete
+             * @constant
+             */
+            kind: "complete";
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** TargetPageFailure */
+        TargetPageFailure: {
+            code: components["schemas"]["ApiErrorCode"];
+            /** Item Local */
+            item_local: boolean;
+            /**
+             * Kind
+             * @default failure
+             * @constant
+             */
+            kind: "failure";
+            /** Message */
+            message: string;
+            /** Status */
+            status: number;
+        };
         /** TemporarilyUnavailable */
         TemporarilyUnavailable: {
             /** Action */
@@ -21656,6 +21706,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_SourceTargetOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ranked_resource_targets_resource_items_targets_ranked_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResourceTargetSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

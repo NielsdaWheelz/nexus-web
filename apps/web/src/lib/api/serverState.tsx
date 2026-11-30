@@ -105,11 +105,13 @@ interface SharedRequest {
   promise: Promise<unknown>;
   consumers: number;
   settled: boolean;
+  partial?: unknown;
+  observers: Set<(value: unknown) => void>;
 }
 interface ReadHandle {
   readonly generation: number;
   invalidate(stale?: string): void;
-  read<T>(key: string, request: Load<T>, signal: AbortSignal): Promise<T>;
+  read<T>(key: string, request: (signal: AbortSignal, publish: (value: T) => void) => Promise<T>, signal: AbortSignal, observe?: (value: T) => void): Promise<T>;
 }
 interface ReadOwner extends ReadHandle {
   readers: number;
@@ -118,7 +120,7 @@ interface ReadOwner extends ReadHandle {
   listeners: Set<() => void>;
   requests: Map<string, SharedRequest>;
   invalidate(stale?: string): void;
-  read<T>(key: string, request: Load<T>, signal: AbortSignal): Promise<T>;
+  read<T>(key: string, request: (signal: AbortSignal, publish: (value: T) => void) => Promise<T>, signal: AbortSignal, observe?: (value: T) => void): Promise<T>;
 }
 const liveReads = new Map<string, ReadOwner>();
 
@@ -140,13 +142,17 @@ function readOwner(identity: string, stale: string): ReadOwner {
       next.requests.clear();
       for (const listener of next.listeners) listener();
     },
-    read<T>(requestKey: string, request: Load<T>, signal: AbortSignal): Promise<T> {
+    read<T>(requestKey: string, request: (signal: AbortSignal, publish: (value: T) => void) => Promise<T>, signal: AbortSignal, observe?: (value: T) => void): Promise<T> {
       if (signal.aborted) return Promise.reject(signal.reason);
       let held = next.requests.get(requestKey);
       if (!held) {
         const controller = new AbortController();
-        const current: SharedRequest = { controller, consumers: 0, settled: false,
-          promise: Promise.resolve().then(() => request(controller.signal)) };
+        const current: SharedRequest = { controller, consumers: 0, settled: false, observers: new Set(),
+          promise: Promise.resolve().then(() => request(controller.signal, value => {
+            if (controller.signal.aborted) return;
+            current.partial = value;
+            for (const notify of current.observers) notify(value);
+          })) };
         held = current;
         next.requests.set(requestKey, current);
         const settled = () => {
@@ -158,12 +164,18 @@ function readOwner(identity: string, stale: string): ReadOwner {
       }
       const current = held;
       current.consumers += 1;
+      const notify = (value: unknown) => observe?.(value as T);
+      if (observe) {
+        current.observers.add(notify);
+        if (current.partial !== undefined) notify(current.partial);
+      }
       return new Promise<T>((resolve, reject) => {
         let done = false;
         const finish = () => {
           if (done) return false;
           done = true;
           signal.removeEventListener("abort", abort);
+          current.observers.delete(notify);
           current.consumers -= 1;
           if (current.consumers === 0 && !current.settled) {
             current.controller.abort();

@@ -77,6 +77,9 @@ function unique<T>(items: readonly T[], id: (item: T) => string): T[] {
   });
 }
 
+/** The verified part of a read survived an interruption or an item-local refusal. */
+export class PartialPageError extends ApiError {}
+
 interface ListInput<T, M> extends ReadPolicy {
   readonly key: string | null;
   readonly stale: string;
@@ -94,6 +97,7 @@ interface ListInput<T, M> extends ReadPolicy {
     cursor: string | null,
     limit: number,
     signal: AbortSignal,
+    publish: (rows: readonly T[]) => void,
   ) => Promise<ListPage<T, M>>;
 }
 
@@ -131,6 +135,7 @@ function useList<T, M>(
   const [held, setShown] = useState<ListSnapshot<T, M> | null>(restored);
   const shown = shownAccount === accountId ? held : null;
   shownRef.current = shown;
+  const [partial, setPartial] = useState<{key: string; stale: string; account: string | null; rows: readonly T[]} | null>(null);
   const [running, setRunning] = useState<Op | null>(null);
   const [failureAccount, setFailureAccount] = useState(accountId);
   const [heldFailure, setFailure] = useState<(NonNullable<ServerList<T, M>["failure"]> & { readonly key: string }) | null>(null);
@@ -175,9 +180,15 @@ function useList<T, M>(
         return true;
       };
       const pages = op === "Refetch" ? base?.cursors.length ?? 1 : 1;
-      const read = async (signal: AbortSignal) => {
+      type ReadPage = Pick<ListSnapshot<T, M>, "items" | "cursor" | "cursors" | "metadata">;
+      const read = async (signal: AbortSignal, publish: (page: ReadPage) => void) => {
+        const items: T[] = [];
+        const cursors = op === "More" && base !== null ? [...base.cursors] : [];
+        let cursor = op === "More" && base !== null ? base.cursor : null;
+        let metadata: M | null = null;
+        const report = (rows: readonly T[]) => publish({items: [...items, ...rows], cursor, cursors, metadata});
         const loadPage = async (cursor: string | null) => {
-          if (!capacity) return fetchPage(cursor, pageSize, signal);
+          if (!capacity) return fetchPage(cursor, pageSize, signal, report);
           if (remainingExecutionMs !== undefined && remainingExecutionMs <= 0)
             throw new ApiError(504, "E_UPSTREAM_TIMEOUT", "Backend service timed out");
           const pageAllowance = latest.current.prefixTimeoutMs?.(1) ?? latest.current.timeoutMs;
@@ -187,7 +198,7 @@ function useList<T, M>(
             const started = performance.now();
             let busy = false;
             try {
-              return await fetchPage(cursor, pageSize, pageSignal);
+              return await fetchPage(cursor, pageSize, pageSignal, report);
             } catch (error) {
               busy = isApiError(error) && error.code === "E_DATABASE_BUSY";
               throw error;
@@ -196,10 +207,6 @@ function useList<T, M>(
             }
           }, signal, { retry: "capacity", timeoutMs });
         };
-        const items: T[] = [];
-        const cursors = op === "More" && base !== null ? [...base.cursors] : [];
-        let cursor = op === "More" && base !== null ? base.cursor : null;
-        let metadata: M | null = null;
         for (let index = 0; index < pages; index++) {
           const page = await loadPage(cursor);
           cursors.push(cursor);
@@ -220,8 +227,14 @@ function useList<T, M>(
         const requestKey = JSON.stringify(op === "More" ? ["more", base?.cursors, base?.cursor] : ["prefix", pages]);
         const timeoutMs = latest.current.prefixTimeoutMs?.(pages) ?? latest.current.timeoutMs;
         remainingExecutionMs = continuing?.remainingMs ?? timeoutMs;
-        return owner.read(requestKey, signal => capacity ? read(signal)
-          : requestWithRetry(read, signal, { ...latest.current, timeoutMs }), controller.signal);
+        return owner.read<ReadPage>(requestKey, (signal, publish) => capacity ? read(signal, publish)
+          : requestWithRetry(attempt => read(attempt, publish), signal, { ...latest.current, timeoutMs }), controller.signal, page => {
+          if (controller.signal.aborted || latestAccount.current !== accountId || owner.generation !== generation ||
+            latest.current.key !== key || latest.current.stale !== stale || !latest.current.active || !isVisible()) return;
+          // A refresh replaces its prior complete prefix only after all its pages finish.
+          if (op === "Refetch" && base !== null) return;
+          setPartial({key, stale, account: accountId, rows: unique(op === "More" && base !== null ? [...base.items, ...page.items] : page.items, id)});
+        });
       })()
         .then(
           result => {
@@ -240,6 +253,7 @@ function useList<T, M>(
               }
             }
             const next = { key, stale, items: unique(op === "More" && base !== null ? [...base.items, ...items] : items, id), cursor, cursors, metadata };
+            setPartial(null);
             shownRef.current = next;
             setFailure(null);
             setShownAccount(accountId);
@@ -249,6 +263,7 @@ function useList<T, M>(
           (error: unknown) => {
             if (controller.signal.aborted) throw aborted();
             if (superseded() || !latest.current.active || !isVisible()) return;
+            if (!(error instanceof PartialPageError)) setPartial(null);
             // A continuation the server or network failed stops the list, not the pane.
             const modeled =
               op === "More" &&
@@ -302,6 +317,7 @@ function useList<T, M>(
       flight.current?.abort();
       flight.current = null;
       demand.current = null;
+      setPartial(null);
       setContinuationNeedsAction(false);
       for (const waiter of queue.splice(0)) waiter.reject(aborted());
       setRunning(null);
@@ -361,15 +377,16 @@ function useList<T, M>(
     run("More");
   };
 
+  const verified = partial && partial.key === key && partial.stale === stale && partial.account === accountId ? partial.rows : null;
   return {
     requestedKey: key,
-    status: ofKey !== null ? "ready" : failure !== null ? "failed" : "loading",
-    items: display?.items ?? NONE,
+    status: ofKey !== null || verified !== null ? "ready" : failure !== null ? "failed" : "loading",
+    items: verified ?? display?.items ?? NONE,
     shownKey: display?.key ?? null,
     shownStale: display?.stale ?? null,
-    current: ofKey !== null,
+    current: ofKey !== null || verified !== null,
     fresh: ofKey !== null && ofKey.stale === stale,
-    complete: ofKey !== null && ofKey.cursor === null,
+    complete: verified === null && ofKey !== null && ofKey.cursor === null,
     metadata: display?.metadata ?? null,
     running,
     failure,
