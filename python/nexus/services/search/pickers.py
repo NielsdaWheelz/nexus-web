@@ -11,6 +11,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import cast
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -19,6 +20,7 @@ from nexus.auth.permissions import can_read_media
 from nexus.db.session import open_async_session
 from nexus.errors import ApiError, ApiErrorCode, InvalidRequestError, NotFoundError
 from nexus.schemas.authored import PassageCapture, XCapturePublication
+from nexus.schemas.reader_excerpts import FrozenExcerpt
 from nexus.schemas.resource_evidence import CapturedPassageTarget, LocationQuote
 from nexus.schemas.resource_items import PassageResourceBodyOut
 from nexus.schemas.resource_search import (
@@ -51,6 +53,7 @@ from nexus.services.search.query import MIN_QUERY_LENGTH, decode_offset, encode_
 from nexus.services.search.semantic import Embedding, embed_text
 from nexus.services.search.service import read_snapshot
 from nexus.services.search.sources import SOURCES, Retrieval, merge, rank
+from nexus.services.source_excerpt import SourceExcerptRequest
 from nexus.services.text_quote import QuoteStatus
 
 TARGET_PAGE = 10
@@ -169,6 +172,8 @@ def _targets(
         if ref.scheme == "media" and reading_owners[ref] is None
     }
     admitted: dict[str, ResourceTargetOut] = {}
+    # Only an excerpt still held by this page can be reused. Skipped candidates retain no trees.
+    excerpts: WeakValueDictionary[SourceExcerptRequest, FrozenExcerpt] = WeakValueDictionary()
     for ref, item in zip(candidates, items, strict=True):
         if item.missing:
             continue
@@ -180,7 +185,11 @@ def _targets(
         if capability(ref.scheme).link_mode == "materialize_passage":
             try:
                 captured = capture_materializable_item(
-                    db, viewer_id=viewer_id, item=item, reading_media_id=reading_owners[ref]
+                    db,
+                    viewer_id=viewer_id,
+                    item=item,
+                    reading_media_id=reading_owners[ref],
+                    excerpts=excerpts,
                 )
             except NotFoundError:
                 continue
