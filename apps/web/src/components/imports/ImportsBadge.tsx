@@ -1,6 +1,5 @@
 "use client";
 
-import Pill from "@/components/ui/Pill";
 import { countText, importAttentionDescription } from "@/lib/imports/copy";
 import styles from "./Imports.module.css";
 
@@ -21,7 +20,9 @@ export default function ImportsBadge({
     <>
       <span className={styles.badgeLabel} aria-hidden={attention !== null}>{label}</span>
       {attention === null ? null : <>
-        <Pill tone="warning" size="sm" className={styles.attentionCount} aria-hidden="true">{countText(attention)}</Pill>
+        <span className={styles.attentionCount} aria-hidden="true">
+          <span className={styles.attentionValue}>{countText(attention)}</span>
+        </span>
         <span className="sr-only">{importAttentionDescription(attention)}</span>
       </>}
     </>

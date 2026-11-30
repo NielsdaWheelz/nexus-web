@@ -272,7 +272,7 @@ html:root[data-theme="light"],
   --warning: #d4b066;
   --danger: #d96a73;
   --info: #7ea3c5;
-  /* Text on an 18% tint of its own tone (Pill): each step holds 4.8:1 over
+  /* Text on an 18% tint of its own tone: each step holds 4.8:1 over
      that tint on the canvas, the selection wash and --surface-active. */
   --success-ink: #7ec789;
   --warning-ink: #d7b56f;
