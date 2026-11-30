@@ -286,7 +286,7 @@ def discover_parts(
                 "pieces are already being found",
                 details={"reason": "active"},
             )
-        if not sections_prepared(db, source=source, proof=proof):
+        if not sections_prepared(db, proof=proof):
             raise ConflictError(
                 ApiErrorCode.E_PART_CONFLICT,
                 "prepare sections before finding pieces",
@@ -618,7 +618,7 @@ def _snapshot(
     payload = PartDiscoveryJob.model_validate(claim.payload)
     if proof.navigation.generation != payload.expected_source_generation:
         return _finish(db, context, payload, "superseded")
-    if not sections_prepared(db, source=source, proof=proof):
+    if not sections_prepared(db, proof=proof):
         return _finish(db, context, payload, "superseded")
     captured = _capture(db, source, proof)
     if payload.capture is not None and payload.capture.fingerprint != captured.fingerprint:
@@ -756,7 +756,7 @@ def _publish(
         try:
             extent = resolve_part_selection(
                 db,
-                source=source,
+                proof=proof,
                 selection=SectionSelection(
                     source_generation=capture.source_generation,
                     navigation_key=capture.navigation_key,

@@ -210,21 +210,15 @@ def _proof(db: Session, source: Media) -> NavigationProof:
 
 
 def resolve_part_selection(
-    db: Session, *, source: Media, selection: SectionSelection
+    db: Session, *, proof: NavigationProof, selection: SectionSelection
 ) -> ProvedPartSelection:
     """prove one finite section or a continuous, nonoverlapping sibling sequence."""
-    return _resolve_selection(db, source=source, selection=selection, proof=_proof(db, source))
-
-
-def _resolve_selection(
-    db: Session, *, source: Media, selection: SectionSelection, proof: NavigationProof
-) -> ProvedPartSelection:
     if (
         selection.source_generation != proof.navigation.generation
         or selection.navigation_key != proof.key
     ):
         raise _conflict("navigation_changed", "these sections changed; reload them")
-    if not sections_prepared(db, source=source, proof=proof):
+    if not sections_prepared(db, proof=proof):
         raise _conflict("preparing_structure", "prepare sections before choosing a piece")
     offered = {section.section_id: section for section in proof.sections}
     if any(section_id not in offered for section_id in selection.section_ids):
@@ -260,7 +254,7 @@ def _resolve_selection(
         text(
             "SELECT idx,canonical_text,html_sanitized FROM fragments WHERE media_id=:id ORDER BY idx"
         ),
-        {"id": source.id},
+        {"id": proof.navigation.media_id},
     ).all()
     by_idx = {row.idx: row for row in fragments}
     spine = {row.idx: idx for idx, row in enumerate(fragments)}
@@ -315,7 +309,7 @@ def _resolve_selection(
     if words == 0:
         raise _invalid("empty_extent", "the selected piece must contain text")
     return ProvedPartSelection(
-        source.id,
+        proof.navigation.media_id,
         selection.source_generation,
         normalized_selection(selection),
         first.start,
@@ -591,7 +585,7 @@ def create_part(
             return _receipt(db, part)
         source = _source(db, viewer_id, source_media_id, creator=True)
         lock_source_parts(db, source_media_id)
-        extent = resolve_part_selection(db, source=source, selection=request.selection)
+        extent = resolve_part_selection(db, proof=_proof(db, source), selection=request.selection)
         receipt = publish_part(
             db,
             creator_id=viewer_id,
@@ -628,15 +622,12 @@ def update_part(
                 ApiErrorCode.E_OWNER_REQUIRED, "only the piece creator can edit it"
             )
         lock_source_parts(db, part.source_media_id)
-        extent = (
-            None
-            if request.selection is None
-            else resolve_part_selection(
-                db,
-                source=_source(db, viewer_id, part.source_media_id, creator=True),
-                selection=request.selection,
+        extent = None
+        if request.selection is not None:
+            source = _source(db, viewer_id, part.source_media_id, creator=True)
+            extent = resolve_part_selection(
+                db, proof=_proof(db, source), selection=request.selection
             )
-        )
         body_changed = extent is not None and (
             part.start_fragment_idx,
             part.start_offset,
@@ -770,9 +761,8 @@ def decide_candidate(
                         "source_changed", "this proposal no longer names the current source"
                     )
                 finding = PartFinding.model_validate(candidate.finding)
-                extent = _resolve_selection(
+                extent = resolve_part_selection(
                     db,
-                    source=source,
                     proof=proof,
                     selection=SectionSelection(
                         source_generation=candidate.source_generation,
@@ -895,7 +885,7 @@ def get_part_definition(db: Session, *, viewer_id: UUID, media_id: UUID) -> Part
     prepared = False
     if root:
         proof = _proof(db, source)
-        prepared = sections_prepared(db, source=source, proof=proof)
+        prepared = sections_prepared(db, proof=proof)
         recovered = _recover_section_ids(
             proof,
             part.source_generation,
@@ -1208,7 +1198,7 @@ def list_parts(db: Session, *, viewer_id: UUID, source_media_id: UUID) -> Source
                 placement=_placement(proof, candidate.source_generation, start, end),
             )
         )
-    prepared = sections_prepared(db, source=source, proof=proof)
+    prepared = sections_prepared(db, proof=proof)
     choices = [
         PartSectionChoice(
             section_id=section.section_id,
@@ -1290,9 +1280,8 @@ def get_candidate_detail(
     selection = None
     accept = PartAction(allowed=False, reason="navigation_changed")
     try:
-        extent = _resolve_selection(
+        extent = resolve_part_selection(
             db,
-            source=source,
             proof=proof,
             selection=SectionSelection(
                 source_generation=candidate.source_generation,
@@ -1342,7 +1331,7 @@ def preview_part(
     from nexus.services.reader_document import build_part_document
 
     source = _source(db, viewer_id, source_media_id, creator=True)
-    extent = resolve_part_selection(db, source=source, selection=request.selection)
+    extent = resolve_part_selection(db, proof=_proof(db, source), selection=request.selection)
     scope = read_part_preview_scope(db, selection=extent)
     document = build_part_document(db, scope=scope, title="piece preview")
     identity = hashlib.sha256(
