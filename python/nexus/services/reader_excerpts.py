@@ -11,7 +11,6 @@ from nexus.schemas.reader_excerpts import (
     FrozenExcerpt,
 )
 from nexus.services.authored import helper
-from nexus.services.resource_graph.refs import ResourceRef, parse_resource_ref
 
 
 def plain_excerpt(
@@ -45,12 +44,7 @@ def project_excerpts(items: Sequence[dict[str, Any]]) -> list[ExcerptProjection]
 
 def read_captures(db: Any, refs: Sequence[str]) -> dict[str, dict[str, Any]]:
     """Canonical capture identity belongs to its author, including readable peer highlights."""
-    authored_refs = [
-        raw
-        for raw in refs
-        if isinstance(ref := parse_resource_ref(raw), ResourceRef)
-        and ref.scheme in ("highlight", "passage_anchor")
-    ]
+    authored_refs = [ref for ref in refs if ref.startswith(("highlight:", "passage_anchor:"))]
     if not authored_refs:
         return {}
     from sqlalchemy import text
