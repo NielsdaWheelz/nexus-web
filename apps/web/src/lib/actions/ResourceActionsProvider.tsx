@@ -329,7 +329,7 @@ export default function ResourceActionsProvider({
   const mediaContinuations = useMediaContinuationOwner({
     isActive: () => !session.controller.signal.aborted,
     sessionSignal: () => session.controller.signal,
-    lectern, feeds: feeds.commands, reportDefect: setDefect, workspace,
+    lectern, reportDefect: setDefect, workspace,
   });
   const ctx = useMemo(
     (): ActionContext => ({

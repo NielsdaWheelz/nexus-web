@@ -11,8 +11,6 @@ import { publishChange } from "@/lib/api/changes";
 import { ApiError, apiFetch, isApiError, isRefusal, requestWithDeadline, isSameSystemApiDefect } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { placements, type AcquisitionGuard } from "@/lib/libraries/api";
-import type { BrowsePreview } from "@/lib/browse/api";
-import { resolvePodcastEpisode } from "@/lib/podcasts/api";
 import {
   UploadSessionError,
   publishImportsInvalidation,
@@ -25,30 +23,8 @@ export type UploadPhase = "Preparing" | "Uploading" | "Verifying";
 /** apiFetch has no deadline of its own. */
 const ANSWER_MS = 30_000;
 
-/** Every accepted acquisition, tagged by its lane. An upload's `created` is false when
- * its bytes published to media that already existed. */
-export type AcceptedIngest = {
-  readonly available: boolean;
-  readonly mediaId: string;
-  readonly importRef: string;
-  readonly href: string;
-} & (
-  | { readonly kind: "Url"; readonly sourceAttemptId: string;
-      readonly processing: "processing" | "ready" | "failed" }
-  | { readonly kind: "Upload"; readonly created: boolean; readonly sourceAttemptId: null; readonly processing: null }
-);
-
-/** A discovery episode acknowledges canonical media, not an upload/import session. */
-export type AcceptedMediaAcquisition = Extract<AcceptedIngest, { kind: "Url" }> | {
-  readonly kind: "Episode";
-  readonly available: boolean;
-  readonly mediaId: string;
-  readonly href: string;
-};
-
-/** An admission receipt precedes reads of its current availability. */
-export type MediaAcceptance = Omit<Extract<AcceptedMediaAcquisition, { kind: "Url" }>, "available">
-  | Omit<Extract<AcceptedMediaAcquisition, { kind: "Episode" }>, "available">;
+/** A URL receipt precedes reads of its current canonical media and availability. */
+export type UrlAcceptance = Pick<Schema<"FromUrlOut">, "media_id" | "source_attempt_id">;
 
 /** Each upload endpoint's declared refusals and what they mean; anything else
     stays a plain ApiError for the generic channel. */
@@ -181,7 +157,7 @@ export async function uploadIngestFile({ file, attempt, guard, signal = new Abor
   onPhaseChange?: (phase: UploadPhase) => void;
   /** Bytes the put has sent so far. */
   onProgress?: (sentBytes: number) => void;
-}): Promise<Extract<AcceptedIngest, { kind: "Upload" }>> {
+}) {
   const kind = getFileUploadKind(file);
   if (kind === null || getFileUploadError(file) !== null) throw outcome({ kind: "UnsupportedFileType" });
   if (attempt.expired) throw outcome({ kind: "Expired" });
@@ -208,8 +184,8 @@ export async function uploadIngestFile({ file, attempt, guard, signal = new Abor
   } else published = await transferAndConfirm();
   publishChange("Entries");
   publishImportsInvalidation();
-  return { kind: "Upload", available: published.current_placements !== null, created: published.created, mediaId: published.media_id,
-    importRef: published.import_ref, href: `/media/${published.media_id}`, sourceAttemptId: null, processing: null };
+  return { available: published.current_placements !== null, created: published.created, mediaId: published.media_id,
+    importRef: published.import_ref };
 
   async function transferAndConfirm(): Promise<Schema<"Published">> {
     const upload = attempt.session!;
@@ -324,33 +300,21 @@ export async function addMediaFromUrl({
   guard: AcquisitionGuard;
   id: string;
   signal?: AbortSignal;
-  onAccepted?: (receipt: Extract<MediaAcceptance, { kind: "Url" }>) => void;
-}): Promise<Extract<AcceptedIngest, { kind: "Url" }>> {
-  const data = await acceptUrl({ url, guard, id, signal });
+  onAccepted: (receipt: UrlAcceptance) => void;
+}): Promise<UrlAcceptance & { available: boolean }> {
+  const { media_id, source_attempt_id } = await acceptUrl({ url, guard, id, signal });
   publishChange("Entries");
   publishImportsInvalidation();
-  const status = data.processing_status;
-  const receipt: Extract<MediaAcceptance, { kind: "Url" }> = {
-    kind: "Url", mediaId: data.media_id, importRef: data.import_ref,
-    href: `/media/${data.media_id}?source_attempt_id=${encodeURIComponent(data.source_attempt_id)}`,
-    sourceAttemptId: data.source_attempt_id,
-    processing: status === "failed" ? "failed" : status === "ready_for_reading" ? "ready" : "processing",
-  };
-  onAccepted?.(receipt);
-  let available: boolean;
-  let currentMediaId = receipt.mediaId;
-  let currentImportRef = receipt.importRef;
+  onAccepted({ media_id, source_attempt_id });
+  let currentMediaId = media_id;
   try {
-    const current = await fetchAcceptedSource(data.source_attempt_id, signal);
+    const current = await fetchAcceptedSource(source_attempt_id, signal);
     currentMediaId = current.media_id;
-    currentImportRef = current.import_ref;
-    available = await mediaAcquisitionAvailable(current.media_id, signal);
+    return { media_id: currentMediaId, source_attempt_id, available: await mediaAcquisitionAvailable(currentMediaId, signal) };
   } catch (error) {
-    if (isApiError(error) && error.status === 404) available = false;
-    else throw error;
+    if (isApiError(error) && error.status === 404) return { media_id: currentMediaId, source_attempt_id, available: false };
+    throw error;
   }
-  return { ...receipt, mediaId: currentMediaId, importRef: currentImportRef,
-    href: `/media/${currentMediaId}?source_attempt_id=${encodeURIComponent(receipt.sourceAttemptId)}`, available };
 }
 
 /** A receipt proves acceptance; current media and placement reads prove availability. */
@@ -372,25 +336,4 @@ export async function fetchAcceptedSource(sourceAttemptId: string, signal?: Abor
     { signal },
   );
   return data;
-}
-
-/** Explicit URL acquisition or catalogue-only episode resolution. Filing stays with the caller. */
-export async function acquirePreviewMedia({ preview, guard, id, signal, onAccepted }: {
-  readonly preview: BrowsePreview;
-  readonly guard: AcquisitionGuard;
-  readonly id: string;
-  readonly signal?: AbortSignal;
-  readonly onAccepted?: (receipt: MediaAcceptance) => void;
-}): Promise<AcceptedMediaAcquisition> {
-  if (preview.kind === "Episode") {
-    const result = await resolvePodcastEpisode(preview.target, signal);
-    const receipt = { kind: "Episode" as const, mediaId: result.media_id, href: result.href };
-    onAccepted?.(receipt);
-    return { ...receipt, available: await mediaAcquisitionAvailable(result.media_id, signal) };
-  }
-  if (preview.kind === "Podcast") throw new Error("podcast subscription is not media acquisition");
-  return addMediaFromUrl({
-    url: preview.kind === "Epub" ? preview.kind_facts.import_href : preview.source_href,
-    guard, id, signal, onAccepted,
-  });
 }
