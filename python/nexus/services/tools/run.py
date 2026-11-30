@@ -288,7 +288,12 @@ async def run_tool(
     binding = run.plan.tools.catalog_view.binding(ToolId(tool_id))
     async with open_async_session() as database:
         call = Call(
-            run, invocation_id or uuid4(), tool_id, database, run.plan.tools.grant(binding.spec.id)
+            run,
+            invocation_id or uuid4(),
+            tool_id,
+            database,
+            run.plan.tools.grant(binding.spec.id),
+            require_grant=require_grant,
         )
         position = await database.run_sync(
             lambda db: retry_serializable(db, "start_tool_call", lambda: _start(call, arguments))
