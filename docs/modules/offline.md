@@ -190,7 +190,11 @@ only its fixed index, packaged reader and confined copy paths, with no added all
 origin or renderer-supplied credentials/path. its csp/router prevent remote subresources.
 
 reading `PUT /media/{id}/reader-state` retains generation/base-revision fences.
-canonical refresh does not move an open copy's baseline. changed content/source
+a sync result belongs to the acquisition and baseline revision it read. removing
+and downloading the same media starts a new acquisition, even at the same
+document generation. a successful save advances the original copy’s baseline
+while a later device edit stays pending. an open copy keeps its baseline during
+a background refresh. changed content/source
 refusal keeps local position evidence; unresolved canonical evidence is adopted
 only through explicit `read from here` or the existing choice flow.
 

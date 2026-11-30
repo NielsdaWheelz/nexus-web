@@ -44,7 +44,7 @@ internal class Transfer(
     val staging: File,
 )
 
-internal class SyncItem(val mediaId: UUID, val generation: Long, val baseRevision: Long, val device: JSONObject?)
+internal class SyncItem(val mediaId: UUID, val lifetime: Any, val generation: Long, val baseRevision: Long, val device: JSONObject?)
 internal class LocalComponent(val input: InputStream, val mime: String)
 
 /** Pins one immutable recording and its capture. Pause retains the lease; close is idempotent. */
@@ -81,6 +81,8 @@ private data class Item(
     var extras: JSONObject? = null,
     var received: Long = 0,
     var total: Long? = null,
+    // Per admission, retained by copy(). Only in-flight position requests can hold this identity.
+    val lifetime: Any = Any(),
 )
 
 private data class StoreState(
@@ -646,15 +648,20 @@ internal class OfflineStore private constructor(private val context: Context) {
     fun syncItems(): List<SyncItem> = synchronized(lock) {
         checkReadable()
         state.items.values.filter { it.kind != AUDIO && it.state == "Ready" && it.position in SYNCABLE }
-            .map { SyncItem(it.mediaId, it.generation, it.baseline!!.getLong("revision"), it.device?.detached()) }
+            .map { SyncItem(it.mediaId, it.lifetime, it.generation, it.baseline!!.getLong("revision"), it.device?.detached()) }
     }
 
-    fun synced(mediaId: UUID, sent: JSONObject?, snapshot: JSONObject, accepted: Boolean = false) {
+    private fun currentCopy(sync: SyncItem): Item? = state.items[sync.mediaId]?.takeIf {
+        it.lifetime === sync.lifetime && it.state == "Ready" && it.baseline!!.getLong("revision") == sync.baseRevision
+    }
+
+    fun synced(sync: SyncItem, snapshot: JSONObject, accepted: Boolean = false) {
         synchronized(lock) {
-            val item = state.items[mediaId]?.takeIf { it.state == "Ready" && it.kind != AUDIO } ?: return
-            if (sent == null && (item.position != null || mediaId in leases || item.baseline.toString() == snapshot.toString())) return
+            val item = currentCopy(sync) ?: return
+            val sent = sync.device
+            if (sent == null && (item.position != null || sync.mediaId in leases || item.baseline.toString() == snapshot.toString())) return
             if (sent != null && item.device == null) return
-            update { next -> next.items.getValue(mediaId).apply {
+            update { next -> next.items.getValue(sync.mediaId).apply {
                 if (sent != null) {
                     if (device.toString() == sent.toString()) { device = null; position = null }
                     else position = "Pending"
@@ -666,18 +673,10 @@ internal class OfflineStore private constructor(private val context: Context) {
         changed()
     }
 
-    fun conflicted(mediaId: UUID, canonical: JSONObject) {
+    fun markPosition(sync: SyncItem, position: String, canonical: JSONObject? = null) {
         synchronized(lock) {
-            if (state.items[mediaId]?.let { it.state == "Ready" && it.device != null } != true) return
-            update { next -> next.items.getValue(mediaId).apply { baseline = canonical.detached(); device!!.put("adopt_unresolved", false); position = "Conflict" } }
-        }
-        changed()
-    }
-
-    fun markPosition(mediaId: UUID, position: String, canonical: JSONObject? = null) {
-        synchronized(lock) {
-            if (state.items[mediaId]?.let { it.state == "Ready" && it.device != null } != true) return
-            update { next -> next.items.getValue(mediaId).apply {
+            if (currentCopy(sync)?.device == null) return
+            update { next -> next.items.getValue(sync.mediaId).apply {
                 this.position = position
                 if (canonical != null) { baseline = canonical.detached(); device!!.put("adopt_unresolved", false) }
             } }
