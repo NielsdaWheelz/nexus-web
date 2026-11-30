@@ -38,7 +38,7 @@ from nexus.services.resource_graph.refs import (
     require_ref,
 )
 from nexus.services.resource_items.capabilities import capability
-from nexus.services.resource_items.evidence import capture_evidence
+from nexus.services.resource_items.evidence import capture_materializable_item
 from nexus.services.resource_items.items import (
     passage_link_revision,
     resource_items_out,
@@ -158,85 +158,70 @@ def _targets(
         candidates = _refs(hits[: r.k])
         reading_owners = {_refs([hit])[0].uri: hit.reading_media_id for hit in hits[: r.k]}
     candidates = [ref for ref in candidates if ref.uri not in excluded]
-    items = {
-        item.ref: item
-        for item in resource_items_out(
-            db,
-            viewer_id=viewer_id,
-            refs=candidates,
-            reading_media_ids={
-                uri: owner for uri, owner in reading_owners.items() if owner is not None
-            },
-        )
-    }
+    items = resource_items_out(
+        db,
+        viewer_id=viewer_id,
+        refs=candidates,
+        reading_media_ids={
+            uri: owner for uri, owner in reading_owners.items() if owner is not None
+        },
+    )
     admitted: dict[str, ResourceTargetOut] = {}
-    for ref in candidates:
-        passage = capability(ref.scheme).link_mode == "materialize_passage"
-        item = items.get(ref.uri)
+    for ref, item in zip(candidates, items, strict=True):
+        if item.missing:
+            continue
         if request.reading_media_id is not None and (
-            item is None
-            or not isinstance(item.preview.body, PassageResourceBodyOut)
+            not isinstance(item.preview.body, PassageResourceBodyOut)
             or item.preview.body.reading_ref != f"media:{request.reading_media_id}"
         ):
             continue
-        try:
-            captured = (
-                capture_evidence(
-                    db, viewer_id=viewer_id, ref=ref, reading_media_id=reading_owners.get(ref.uri)
+        if capability(ref.scheme).link_mode == "materialize_passage":
+            try:
+                captured = capture_materializable_item(
+                    db, viewer_id=viewer_id, item=item, reading_media_id=reading_owners.get(ref.uri)
                 )
-                if passage and ref.uri in items and not items[ref.uri].missing
-                else None
-            )
-        except NotFoundError:
-            continue
-        quote = (
-            (require_ref(captured.target.owner_ref), captured.quote)
-            if captured is not None
-            and isinstance(captured.target, CapturedPassageTarget)
-            and captured.quote is not None
-            else None
-        )
-        if not passage and ref.uri in items and not items[ref.uri].missing:
-            key = ref.uri
-            link = _link(db, viewer_id, link_source, ref)
-            target = ResourceTargetResourceOut(item=items[ref.uri], existing_link_id=link)
-        elif quote is not None:
-            assert captured is not None and isinstance(captured.target, CapturedPassageTarget)
-            # Verify the actual target as well as the displayed proof. A source
-            # whose citation captures a different subrange cannot stand in for it.
+            except NotFoundError:
+                continue
+            quote = captured.quote
+            if quote is None or not isinstance(captured.target, CapturedPassageTarget):
+                continue
+            owner_ref = require_ref(captured.target.owner_ref)
+            # A compact preview can omit words. Verify the candidate's full scoped revision.
             if exact is not None and (
-                item is None
-                or not isinstance(item.preview.body, PassageResourceBodyOut)
+                not isinstance(item.preview.body, PassageResourceBodyOut)
                 or item.preview.body.link_revision is None
                 or item.preview.body.link_revision
                 != passage_link_revision(
-                    quote[0], quote[1], captured.target.locator.model_dump(mode="json")
+                    owner_ref, quote, captured.target.locator.model_dump(mode="json")
                 )
             ):
                 continue
-            owner = resource_items_out(db, viewer_id=viewer_id, refs=[quote[0]])[0]
-            identity = None if owner.missing else _passage_identity(db, viewer_id, *quote)
+            owner = resource_items_out(db, viewer_id=viewer_id, refs=[owner_ref])[0]
+            identity = None if owner.missing else _passage_identity(db, viewer_id, owner_ref, quote)
             if identity is None:
                 continue
             key, anchor = identity
-            target = ResourceTargetPassageOut(
+            target: ResourceTargetOut = ResourceTargetPassageOut(
                 candidate_ref=ref.uri,
                 target=captured.target,
                 capture=PassageCapture(
-                    quote_exact=quote[1].exact,
+                    quote_exact=quote.exact,
                     publication=XCapturePublication(
                         kind="x_capture", capture_id=captured.target.locator.capture_id
                     )
                     if captured.target.locator.type == "x_capture_offsets"
                     else None,
                     locator=captured.target.locator,
-                    excerpt=quote[1].excerpt,
+                    excerpt=quote.excerpt,
                 ),
-                item=items[ref.uri],
+                item=item,
                 existing_link_id=_link(db, viewer_id, link_source, anchor),
             )
         else:
-            continue
+            key = ref.uri
+            target = ResourceTargetResourceOut(
+                item=item, existing_link_id=_link(db, viewer_id, link_source, ref)
+            )
         if key not in excluded:
             admitted.setdefault(key, target)
         if len(admitted) == needed:
