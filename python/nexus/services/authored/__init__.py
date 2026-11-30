@@ -604,30 +604,6 @@ def _persist_unchecked(
     project(db, account_id, result, public_highlight_changes=public_highlight_changes)
 
 
-def link_id(db: Session, account_id: UUID, endpoint_a: str, endpoint_b: str) -> str:
-    """Resolve a permanent pair binding; the shared identity owner mints unseen ids."""
-    lock_account(db, account_id)
-    a, b = sorted((endpoint_a, endpoint_b))
-    known = db.scalar(
-        text(
-            "SELECT link_id FROM authored_links WHERE account_id=:a "
-            "AND state->>'endpoint_a'=:left AND state->>'endpoint_b'=:right"
-        ),
-        {"a": account_id, "left": a, "right": b},
-    )
-    if known is not None:
-        return known
-    return helper.call(
-        {
-            "op": "identity",
-            "account_id": str(account_id),
-            "kind": "link",
-            "endpoint_a": a,
-            "endpoint_b": b,
-        }
-    )["id"]
-
-
 def daily_page_ref(db: Session, account_id: UUID, local_date: date) -> str:
     """Resolve a permanent date binding without materializing a latent day."""
     lock_account(db, account_id)
@@ -642,9 +618,8 @@ def daily_page_ref(db: Session, account_id: UUID, local_date: date) -> str:
         return known
     return helper.call(
         {
-            "op": "identity",
+            "op": "daily_ref",
             "account_id": str(account_id),
-            "kind": "daily",
             "local_date": local_date.isoformat(),
         }
     )["ref"]

@@ -243,10 +243,9 @@ async function main(): Promise<void> {
       })};
       break;
     }
-    case "identity":
-      if (request.kind === "link") { closed(request, "op account_id kind endpoint_a endpoint_b"); result = { id: linkId(text(request.account_id), text(request.endpoint_a), text(request.endpoint_b)) }; }
-      else if (request.kind === "daily") { closed(request, "op account_id kind local_date"); result = { ref: `page:${dailyId(text(request.account_id), text(request.local_date))}` }; }
-      else throw new TypeError("Unknown semantic identity kind");
+    case "daily_ref":
+      closed(request, "op account_id local_date");
+      result = { ref: `page:${dailyId(text(request.account_id), text(request.local_date))}` };
       break;
     case "prepare_server": {
       closed(request, "op account_id states replica_id command_seq lamport command page_credit");
