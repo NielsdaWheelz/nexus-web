@@ -12,8 +12,6 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.auth.permissions import can_read_media
-from nexus.errors import ApiError, ApiErrorCode, NotFoundError
 from nexus.schemas.reader import (
     MediaNavigationOut,
     NavigationTextPointOut,
@@ -22,10 +20,8 @@ from nexus.schemas.reader import (
     ReaderNavigationSectionOut,
     ReaderNavigationTocNodeOut,
 )
-from nexus.services.capabilities import is_document_status_ready
 from nexus.services.epub_read import read_epub_navigation_proof
 from nexus.services.reader_publication import (
-    read_publication_generation,
     read_publication_source_issues,
     ready_publication_rows_sql,
 )
@@ -39,32 +35,6 @@ from nexus.services.reader_structure import (
     resolve_section_extents,
 )
 from nexus.services.reader_text_slice import navigation_proof
-
-
-def get_media_navigation_for_viewer(
-    db: Session, viewer_id: UUID, media_id: UUID
-) -> MediaNavigationOut:
-    if not can_read_media(db, viewer_id, media_id):
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    row = db.execute(
-        text(
-            "SELECT m.kind, m.processing_status, rp.generation FROM media m"
-            " LEFT JOIN reader_publications rp ON rp.media_id = m.id WHERE m.id = :media_id"
-        ),
-        {"media_id": media_id},
-    ).one_or_none()
-    if row is None:
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    if row.kind not in ("epub", "web_article"):
-        error = ApiError(ApiErrorCode.E_INVALID_KIND, "Endpoint only supports reader navigation")
-        error.status_code = 409
-        raise error
-    if not is_document_status_ready(str(row.processing_status)) or row.generation is None:
-        raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
-    generation = read_publication_generation(db, media_id=media_id)
-    if generation is None:
-        raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
-    return read_media_navigation(db, media_id=media_id, kind=row.kind, generation=generation)
 
 
 def read_media_navigation_proof(

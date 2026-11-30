@@ -12,7 +12,7 @@ The caller owns the coherent read snapshot.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from sqlalchemy import text
@@ -24,7 +24,8 @@ from nexus.schemas.reader_document import ReaderXPostOut
 from nexus.services.capabilities import is_text_document_ready
 from nexus.services.media_text_scope import text_scope_rows_sql
 from nexus.services.pdf_readiness import is_pdf_quote_text_ready
-from nexus.services.reader_navigation import get_media_navigation_for_viewer
+from nexus.services.reader_navigation import read_media_navigation
+from nexus.services.reader_publication import read_publication_generation
 from nexus.services.transcript_navigation import read_transcript_navigation_source
 
 if TYPE_CHECKING:
@@ -126,7 +127,7 @@ def get_media_read_map_for_viewer(
             return None
         sections = _composed_sections(db, document)
     elif readable.kind in ("web_article", "epub"):
-        sections = _heading_sections(db, viewer_id, media_id)
+        sections = _heading_sections(db, media_id, readable.kind)
         if sections is None:
             return None
     elif readable.kind == "pdf":
@@ -373,10 +374,13 @@ def _pdf_words(db: Session, media_id: UUID, start: int, end: int) -> str | None:
 
 
 def _heading_sections(
-    db: Session, viewer_id: UUID, media_id: UUID
+    db: Session, media_id: UUID, kind: Literal["epub", "web_article"]
 ) -> list[MediaReadMapSection] | None:
+    generation = read_publication_generation(db, media_id=media_id)
+    if generation is None:
+        return None
     try:
-        nav = get_media_navigation_for_viewer(db, viewer_id, media_id)
+        nav = read_media_navigation(db, media_id=media_id, kind=kind, generation=generation)
     except ApiError:
         # justify-ignore-error: navigation is not ready, so there is no map to serve.
         return None
