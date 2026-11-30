@@ -16,6 +16,18 @@ profiled stages. embedding took 8 ms with the deterministic local provider.
 the 15-media fixture establishes the delay and its cause locally. real
 provider cost and representative workload timings remain unmeasured.
 
+owner-read reuse reduces standalone availability reads without changing any
+ordered body, refusal or continuation in the paired postgres rehearsal. the
+case with a direct media owner ranked after its own native passages used six
+standalone owner reads before and one after. two owners reached only through
+native passages used six before and two after. rich native capture still runs
+per traversed candidate.
+
+a separate mounted chromium trial on the new fixture took 9.84 s from the
+filled-input event to an observed enabled frame after wire assertions, with
+concurrent macbook rehearsals. it measures neither the earliest enabled frame
+nor a paired before/after latency on this fixture.
+
 source-derived constraint. `search/pickers.py:_targets` already filters
 candidate presence and exact reading before capture. exact words, locator and
 owner established by evidence resolution can also drive uniqueness and anchor
