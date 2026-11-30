@@ -17,13 +17,14 @@ import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoun
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import type { AuthoredQuery, AuthoredStore, LinkState, QueryResult, ResourceProjection } from "@nexus/authored/types";
 import type { RailMarker } from "@/lib/documentReader/chrome/MapRail";
-import { createReaderAnnotations, sourceUnits, type AnnotationsState, type ReaderAnnotation } from "@/lib/documentReader/annotations";
+import { createReaderAnnotations, type AnnotationsState, type ReaderAnnotation } from "@/lib/documentReader/annotations";
 import type { Decorations, Mark, MarkAnchor, NoteRef } from "@/lib/documentReader/DocumentReader";
 import { localPoint, structureOf, type ReaderDocument } from "@/lib/documentReader/model";
 import { localResourceLabel } from "@/lib/resources/localResource";
 import { evidenceRootKey, markerFacet, rootCounts, rootExtent, rootItem, type EvidenceRoot } from "./evidence/model";
 
 type WireDocumentMap = Schema<"ReaderDocumentMapOut">;
+type WireCaptureMap = Schema<"ReaderCaptureDocumentMapOut">;
 /** The derived server sections, already stripped of authored facts. */
 export type RemoteMap = Omit<WireDocumentMap, "evidence"> & {
   readonly evidence: Omit<WireDocumentMap["evidence"], "roots"> & { readonly roots: EvidenceRoot[] };
@@ -52,9 +53,11 @@ const AUTHORED_ORIGINS = new Set<Schema<"ReaderDirectFactOut">["origin"]>(["user
 const PAGE = 100;
 
 /** Remote roots keep source identity; only proven mounted occurrences receive placement. */
-function remoteRoots(wire: WireDocumentMap, doc: ReaderDocument | null, mediaId: string): EvidenceRoot[] {
-  const source = { media_id: wire.media_id, identity: wire.identity, apparatus_source: wire.evidence.apparatus_source };
-  return wire.evidence.roots.flatMap(root => {
+function remoteRoots(
+  map: WireDocumentMap | WireCaptureMap, doc: ReaderDocument | null, mediaId: string, identity = map.identity,
+): EvidenceRoot[] {
+  const source = { media_id: mediaId, identity, apparatus_source: map.evidence.apparatus_source };
+  return map.evidence.roots.flatMap(root => {
     if (root.content.kind === "Highlight" && root.content.is_owner) return [];
     const facts = root.direct_facts.filter(fact => !AUTHORED_ORIGINS.has(fact.origin));
     if (root.content.kind === "Resource" && facts.length === 0) return [];
@@ -66,18 +69,9 @@ function remoteRoots(wire: WireDocumentMap, doc: ReaderDocument | null, mediaId:
         const mounted = doc?.kind === "text" ? doc.units.filter(unit => unit.xPost?.owner?.capture_id === locator.capture_id && unit.xPost.owner.fragment_id === locator.fragment_id) : [];
         resolutions = mounted.length ? mounted.map(unit => ({ ...original, anchor: { ...original.anchor, locator: { ...locator, fragment_id: unit.id } } }))
           : [{ kind: "Unavailable", reason: "Unanchorable" }];
-      } else if (wire.media_id !== mediaId) {
-        const mounted = doc?.kind === "text" && "fragment_id" in locator && "start_offset" in locator && "end_offset" in locator
-          ? sourceUnits(doc, mediaId, wire.media_id).filter(entry => wire.publication_generation !== null &&
-              entry.generation === wire.publication_generation && entry.fragment === locator.fragment_id &&
-              locator.start_offset >= entry.unit.sourceStartOffset && locator.end_offset <= entry.unit.sourceStartOffset + entry.unit.length)
-          : [];
-        resolutions = mounted.length && "fragment_id" in locator
-          ? mounted.map(({unit}) => ({ ...original, anchor: { ...original.anchor, locator: { ...locator, fragment_id: unit.id } } }))
-          : [{ kind: "Unavailable", reason: "Unanchorable" }];
       } else {
         const unit = "fragment_id" in locator && doc?.kind === "text" ? doc.units.find(unit => unit.id === locator.fragment_id) : null;
-        const mounted = doc !== null && doc.identity === wire.identity && ("fragment_id" in locator
+        const mounted = doc !== null && doc.identity === identity && ("fragment_id" in locator
           ? unit && "end_offset" in locator && localPoint(unit, locator.end_offset) !== null : true);
         if (!mounted) resolutions = [{ kind: "Unavailable", reason: "Unanchorable" }];
       }
@@ -127,7 +121,8 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string) {
   let doc: ReaderDocument | null = null;
   let bound = false;
   let apparatusVersion: string | null = null;
-  let wires: WireDocumentMap[] = [];
+  // Carried capture roots keep the host identity from the read that accepted them.
+  let maps: { media: WireDocumentMap; captures: readonly WireCaptureMap[]; captureHostIdentity: string } | null = null;
   let links: MediaAnnotationsState["links"] = { status: "loading" };
   let remote: MediaAnnotationsState["remote"] = { status: "loading" };
   let remoteFailed = false;
@@ -138,16 +133,16 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string) {
   let stops: (() => void)[] = [];
   let linkReads = 0;
 
-  function remoteMediaIds(_mounted: ReaderDocument): string[] {
-    return [mediaId];
-  }
-
   function project(remoteReadSucceeded = false) {
-    const wire = wires.find(wire => wire.media_id === mediaId);
-    const occurrences = wires.flatMap(wire => remoteRoots(wire, doc, mediaId));
+    const accepted = maps;
+    const wire = accepted?.media;
+    const occurrences = accepted ? [
+      ...remoteRoots(accepted.media, doc, mediaId),
+      ...accepted.captures.flatMap(capture => remoteRoots(capture, doc, mediaId, accepted.captureHostIdentity)),
+    ] : [];
     const roots = mergeRemoteRoots(occurrences);
     if (wire && (remoteReadSucceeded || remote.status !== "failed")) remote = { status: "ready", data: { ...wire,
-      status: wires.some(wire => wire.status === "partial") ? "partial" : roots.length || wire.embeds.length ? "ready" : wire.status,
+      status: wire.status === "partial" || accepted?.captures.some(capture => capture.status === "partial") ? "partial" : roots.length || wire.embeds.length ? "ready" : wire.status,
       evidence: { ...wire.evidence, roots, counts: rootCounts(roots) } } };
     const localState = local.getState();
     const noteRefs: NoteRef[] = [];
@@ -207,11 +202,8 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string) {
     try {
       const primaryCaptures = new Set(mounted.kind === "text" ? mounted.units.flatMap(unit => unit.xPost?.owner && unit.xPost.relation === "primary" ? [unit.xPost.owner.capture_id] : []) : []);
       const captureIds = mounted.kind === "text" ? [...new Set(mounted.units.flatMap(unit => unit.xPost?.owner && (unit.xPost.relation === "primary" || unit.xPost.relation === "embedded") ? [unit.xPost.owner.capture_id] : []))] : [];
-      const [mediaMaps, captureMaps] = await Promise.all([
-        Promise.all(remoteMediaIds(mounted).map(async id => {
-          const { data } = await requestWithRetry(attempt => apiFetch<ApiJson<"/media/{media_id}/document-map", "get">>(`/api/media/${id}/document-map`, { signal: attempt }), signal);
-          return data;
-        })),
+      const [{ data: media }, captures] = await Promise.all([
+        requestWithRetry(attempt => apiFetch<ApiJson<"/media/{media_id}/document-map", "get">>(`/api/media/${mediaId}/document-map`, { signal: attempt }), signal),
         Promise.all(captureIds.map(async id => {
           const { data } = await requestWithRetry(attempt => apiFetch<ApiJson<"/x/captures/{capture_id}/document-map", "get">>(`/api/x/captures/${id}/document-map`, { signal: attempt }), signal);
           // An embedded post's annotations belong here; its own citations do not.
@@ -219,12 +211,11 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string) {
             const direct_facts = root.direct_facts.filter(fact => fact.origin !== "citation" || fact.ordinal === null);
             return root.content.kind === "Resource" && direct_facts.length === 0 ? [] : [{ ...root, direct_facts }];
           });
-          return { ...data, evidence: { ...data.evidence, roots }, media_id: mediaId, identity: mounted.identity };
+          return { ...data, evidence: { ...data.evidence, roots } };
         })),
       ]);
-      const next = [...mediaMaps, ...captureMaps];
       if (signal.aborted || doc !== mounted || !isCurrentApiAccount(account)) return;
-      wires = next;
+      maps = { media, captures, captureHostIdentity: mounted.identity };
       remoteFailed = false;
       project(true);
     } catch (error) {
@@ -269,11 +260,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string) {
       doc = next;
       apparatusVersion = nextApparatusVersion;
       if (documentChanged) local.bind(next);
-      if (next !== null) {
-        const wanted = new Set(remoteMediaIds(next));
-        wires = wires.filter(wire => wanted.has(wire.media_id));
-        if (listeners.size) void readRemote();
-      }
+      if (next !== null && listeners.size) void readRemote();
       project();
     },
     getState: () => state,
