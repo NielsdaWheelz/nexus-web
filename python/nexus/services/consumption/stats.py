@@ -280,6 +280,7 @@ def read_record(db: Session, viewer_id: UUID) -> wire.RecordOut:
         if work.words is not None:
             lengths.append(wire.WorkLengthOut(media=summaries[row["media_id"]], words=work.words))
     longest_work = max(lengths, key=lambda work: work.words, default=None)
+    first_open = open_rows[0]["media_id"] if open_rows else None
     return wire.RecordOut(
         time_zone=params["zone"],
         today=today,
@@ -302,9 +303,13 @@ def read_record(db: Session, viewer_id: UUID) -> wire.RecordOut:
             for row in open_rows
         ],
         in_hand=_read_work(
-            db, params, summaries[open_rows[0]["media_id"]], works[open_rows[0]["media_id"]]
+            db,
+            params,
+            summaries[first_open],
+            works[first_open],
+            covered=covered.get(first_open, []),
         )
-        if open_rows
+        if first_open is not None
         else None,
         stack=stack,
         lifetime_mm=sum(year.height_mm for year in stack),
@@ -336,7 +341,12 @@ def read_work(db: Session, viewer_id: UUID, media_id: UUID) -> wire.WorkRecordOu
 
 
 def _read_work(
-    db: Session, params: dict[str, Any], media: MediaSummaryOut, work: _Work
+    db: Session,
+    params: dict[str, Any],
+    media: MediaSummaryOut,
+    work: _Work,
+    *,
+    covered: list[tuple[float, float]] | None = None,
 ) -> wire.WorkRecordOut:
     media_id = media.media_id
     drawing = structure.units(db, params["viewer_id"], media_id)
@@ -364,6 +374,8 @@ def _read_work(
         observed = round(row["pace_ms"] / row["pace_progress"])
         full_read_ms = min(observed, estimate * 3) if estimate is not None else observed
     read_days = [day for day in days if day.active_ms]
+    if covered is None:
+        covered = _covered(db, params, [media_id]).get(media_id, [])
     return wire.WorkRecordOut(
         media=media,
         words=work.words,
@@ -372,7 +384,7 @@ def _read_work(
         parts=drawing.parts,
         units=drawing.units,
         position=work.position,
-        covered=_covered(db, params, [media_id]).get(media_id, []),
+        covered=covered,
         full_read_ms=full_read_ms,
         sittings=row["sittings"],
         active_ms=sum(day.active_ms for day in days),
