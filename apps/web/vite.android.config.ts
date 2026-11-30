@@ -142,7 +142,7 @@ function serviceWorker(assets: string[], policy: string): string {
   ];
   const navigation = new RegExp(`^(?:${paths.map(path => path
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/:[^/]+/g, "[^/]+")
+    .replace(/\/:[^/]+/g, "/[^/]+")
   ).join("|")})$`);
   return String.raw`const CACHE=${JSON.stringify("nexus-workspace-" )}+${JSON.stringify(revision)};
 const ASSETS=${JSON.stringify(assets)};
