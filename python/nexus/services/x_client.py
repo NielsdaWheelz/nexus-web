@@ -44,7 +44,7 @@ from nexus.schemas.x_source import (
     XUnavailableObservation,
 )
 from nexus.services.net.http_retry import RETRYABLE_STATUSES, get_json_with_retry
-from nexus.services.x_identity import classify_x_article_url
+from nexus.services.x_identity import classify_x_article_url, x_revision_order
 
 logger = get_logger(__name__)
 _POST_FIELDS = {
@@ -219,8 +219,8 @@ class _Node:
         )
 
     @property
-    def order(self) -> int:
-        return int(self.history[0] if self.history else self.revision_id)
+    def order(self) -> tuple[int, str]:
+        return x_revision_order(self.history[0] if self.history else self.revision_id)
 
 
 @dataclass
@@ -304,7 +304,7 @@ class _Capture:
         pending_ids = revision_ids - self.posts.keys()
         if fields is _CAPTURE_FIELDS:
             pending_ids.update(revision_ids & self.missing_expansions())
-        pending = sorted(pending_ids - self.unavailable.keys(), key=int)
+        pending = sorted(pending_ids - self.unavailable.keys(), key=x_revision_order)
         for offset in range(0, len(pending), 100):
             ids = pending[offset : offset + 100]
             missing = len(self.missing_expansions())
@@ -373,7 +373,7 @@ class _Capture:
             history = post.history if isinstance(post, _Post) else post.edit_history_ids
             revision_id = post.id if isinstance(post, _Post) else post.source_revision_id
             existing = {owners[alias] for alias in aliases if alias in owners}
-            key = min(existing, key=int) if existing else revision_id
+            key = min(existing, key=x_revision_order) if existing else revision_id
             groups.setdefault(key, [])
             prior_ids.setdefault(key, set())
             histories.setdefault(key, None)
@@ -641,7 +641,7 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
             break
         try:
             if not capture.lookup(
-                set(sorted(pending, key=int)[:100]), "lookup_context", _CAPTURE_FIELDS
+                set(sorted(pending, key=x_revision_order)[:100]), "lookup_context", _CAPTURE_FIELDS
             ):
                 break
         except ApiError:
@@ -657,7 +657,7 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
         if observed is not None:
             new_posts.append(capture.normalize(_Node(observed, node.history, node.prior_post_ids)))
     captured_ids = {post.source_revision_id for post in new_posts}
-    for revision_id in sorted(direct - captured_ids - capture.missing_expansions(), key=int):
+    for revision_id in sorted(direct - captured_ids - capture.missing_expansions(), key=x_revision_order):
         observed = capture.posts.get(revision_id)
         if observed is not None:
             new_posts.append(capture.normalize(_Node(observed, observed.history, frozenset())))
@@ -708,13 +708,13 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
         unavailable=tuple(
             XUnavailableObservation(checked_revision_id=identity, checked_at=checked_at)
             for identity, checked_at in sorted(
-                capture.unavailable.items(), key=lambda pair: int(pair[0])
+                capture.unavailable.items(), key=lambda pair: x_revision_order(pair[0])
             )
         ),
         coverage=XSourceCoverage(
             search_exhausted=exhausted,
             limits=tuple(limits),
-            unresolved_parent_revision_ids=tuple(sorted(unresolved, key=int)),
+            unresolved_parent_revision_ids=tuple(sorted(unresolved, key=x_revision_order)),
             unchecked_primary_post_ids=unchecked,
         ),
     )
@@ -722,7 +722,7 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
 
 def _complete_expansions(capture: _Capture, revision_ids: set[str]) -> bool:
     """Complete one admitted batch; its owner re-selects before the next request."""
-    ids = sorted(revision_ids & capture.missing_expansions(), key=int)[:100]
+    ids = sorted(revision_ids & capture.missing_expansions(), key=x_revision_order)[:100]
     if not ids:
         return False
     payload = capture.get(
@@ -1031,7 +1031,7 @@ def fetch_x_post_capture(*, requested_revision_id: str) -> XAcquiredSource:
         # justify-ignore-error: optional context failure retains the exact primary.
         pass
     posts = [primary]
-    for identity in sorted(direct - {requested_revision_id}, key=int):
+    for identity in sorted(direct - {requested_revision_id}, key=x_revision_order):
         target = capture.posts.get(identity)
         if target is None:
             continue

@@ -54,7 +54,7 @@ from nexus.services.web_article_structure import (
     WebArticlePreparedFragment,
     prepare_web_article_fragment,
 )
-from nexus.services.x_identity import canonical_x_post_url
+from nexus.services.x_identity import canonical_x_post_url, x_revision_order
 from nexus.services.x_rendering import capture_image_urls, normalized_capture_html, render_post
 from nexus.services.x_source import (
     admit_x_captures_for_accounts,
@@ -531,7 +531,7 @@ def publish_acquired_captures(db: Session, *, prepared: PreparedXSource) -> dict
             raise ConflictError(
                 ApiErrorCode.E_X_SOURCE_CONFLICT, "provider post references form a cycle"
             )
-        for revision in sorted(eligible, key=int):
+        for revision in sorted(eligible, key=x_revision_order):
             item = by_revision[revision]
             # XAcquiredSource requires timestamps for every new observation.
             assert item.source.body_captured_at is not None
@@ -722,7 +722,9 @@ def publish_prepared_x_source(
             raise ValueError("thread primary must retain its logical source")
         primary = sorted(
             selected.values(),
-            key=lambda item: int(sources[item.post_id].logical_post_id or item.source_revision_id),
+            key=lambda item: x_revision_order(
+                sources[item.post_id].logical_post_id or item.source_revision_id
+            ),
         )
         if old and list(members) != [capture.post_id for capture in primary]:
             # Move occupied ordinals aside before inserting or reordering members.
