@@ -4,7 +4,7 @@ the original document-start fallback is repaired. source review at `0f7d6ffa6`
 on 2026-10-28 found that
 `apps/web/src/app/(authenticated)/media/[id]/evidence/model.ts` projects a
 time extent into intersecting transcript units and returns null when none
-exists. the [reader contract](../modules/reader-implementation.md) preserves
+exists. the reader contract preserves
 unavailable placement rather than inventing document-start geometry.
 
 remaining acceptance: connections at distinct transcript times follow and mark

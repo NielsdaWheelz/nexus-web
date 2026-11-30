@@ -22,7 +22,7 @@ free space or explicitly identify disposable cache ownership before another
 cold/source-invalidating build.
 
 the lab now shares a dependency-hash checkout worker image; source-only commits
-reuse it without building. [checkout worker images](../local-rules/testing-standards.md#checkout-worker-images)
+reuse it without building. checkout worker images
 owns its inputs and retention contract. dependency changes still need a cold
 build, and native x64 cold-build headroom remains unqualified.
 

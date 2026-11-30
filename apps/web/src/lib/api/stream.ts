@@ -1,4 +1,4 @@
-// Live streams (docs/modules/api-edge.md): one GET under /api/stream/ through
+// Live streams: one GET under /api/stream/ through
 // the bff, resumed from the last accepted cursor after any cut (a network drop,
 // the bff's planned cut before the platform's function limit). The server's
 // committed chat events are the truth: a reconnect replays what was missed.

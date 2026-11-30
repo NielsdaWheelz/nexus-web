@@ -11,7 +11,7 @@ impact: comparing two works means opening each and selecting text first. a work
 named only in prose grants the librarian no reference.
 
 it needs its own decision on several attachments per draft, selection inside the
-line and the draft's shape. the current [chat contract](../modules/chat.md)
+line and the draft's shape. the current chat contract
 retains one quote; this follow-up does not change that boundary.
 
 resolved when a draft can attach a named work or passage without leaving the line,

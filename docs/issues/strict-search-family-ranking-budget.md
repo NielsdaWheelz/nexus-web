@@ -18,6 +18,6 @@ historical 0321 evidence, not current ff83/0329 quality or whole-topology proof.
 resolve with the current integrated candidate: an authorized ready source, grounded
 candidate/evidence identity, real generation, normal claim-fenced completion and
 truthful publication, with backend/child/provider retirement and unchanged failure
-budgets. [search](../modules/search.md#qualification-contract) owns the complete gates; no
+budgets. search owns the complete gates; no
 retired subsecond timing target applies. historical failed work stays failed;
 this record selects no job reset, new campaign or runtime change.

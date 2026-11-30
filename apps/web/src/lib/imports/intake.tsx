@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The intake (docs/modules/imports.md): one document's lines, each one thing coming in, from
+ * The intake: one document's lines, each one thing coming in, from
  * enter until it is readable, behind every door. The provider owns the store, the send
  * queue and the work guard, above the workspace's boundary, so work outlives every surface;
  * it publishes a defect and throws nothing. The host, inside the workspace, throws that

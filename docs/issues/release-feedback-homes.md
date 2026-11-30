@@ -2,8 +2,8 @@
 
 the feedback implementation is merged. this record retains paired-client
 observations; it is not an instruction to redeploy the historical wire 18 cut.
-current contracts live in [feedback](../modules/nexus-command-feedback.md),
-[overlays](../modules/overlays.md) and [deployment](../../deployment.md).
+current contracts live in feedback,
+overlays and deployment.
 
 owner disposition, 2026-11-04, recorded in commit `88e92445b`
 ([pr 901](https://github.com/NielsdaWheelz/nexus-web/pull/901)):

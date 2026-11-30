@@ -1,4 +1,4 @@
-"""The imports register (`docs/modules/imports.md`).
+"""The imports register.
 
 One CTE classifies every import over three independent obligations (source, search,
 metadata) and names the one that speaks for it; the summary, the index and a detail read it

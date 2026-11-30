@@ -5,13 +5,13 @@ metadata and durable-job recovery merged in `e6ef89a08` (#913). the recorded
 ([shutdown history](production-container-exit-history-unexplained.md)).
 that supersedes instructions to apply 0336; it does not establish the reader
 repair or reviewed job outcomes below. inspect the actual release vector before
-further operations through [deployment](../../deployment.md).
+further operations through deployment.
 
 migration 0336 removes review storage and report/search-only fields, converts
 historical `no_findings` to `failed/no_result` at its original timestamp, and
 introduces held work and failed-execution accounting without resetting history.
-current contracts are [metadata](../modules/media-metadata.md),
-[jobs](../modules/jobs.md) and [model tools](../modules/model-tools.md).
+current contracts are metadata,
+jobs and model tools.
 later recovery must preserve pending authored commands and use the actual
 durable-format boundaries; the old code-only rollback premise is inapplicable.
 

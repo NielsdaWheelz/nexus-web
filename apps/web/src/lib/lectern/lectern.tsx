@@ -1,6 +1,6 @@
 "use client";
 
-// The lectern's one owner (docs/modules/player.md): the read every surface shares
+// The lectern's one owner: the read every surface shares
 // (rows, playback activations, capacity, revision) and this tab's one lane of
 // lectern writes. Membership intents (add, remove, play next) queue in admission
 // order, one per media, and each is sent at the floor its predecessor left: the

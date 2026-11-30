@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The Imports summary observer (docs/modules/imports.md). Wakes and polls read
+ * The Imports summary observer. Wakes and polls read
  * the observation clock; manual refresh and mutations also advance the strict
  * collection revision. Consumers reread only when that revision or the digest moves.
  * The visible shell shares one summary. Presented busy consumers accelerate it;

@@ -14,8 +14,6 @@ so every search hit and citation capture naming that media. `media.kind` has had
 check since 0316, and `docs/rules/database.md:85` keeps it that way: the application
 is the only guard.
 
-preflight, before deploy, read-only on production. it must return no rows.
-
 ```sql
 SELECT DISTINCT store, kind FROM (
   SELECT 'media.kind' AS store, kind FROM media

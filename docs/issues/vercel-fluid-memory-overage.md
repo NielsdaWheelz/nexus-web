@@ -18,6 +18,6 @@ unblock the provider or establish production billing.
 
 nexus now uses the devbox frontend; its vercel project is retired. this does not
 establish recovery of the remaining projects' shared team allowance. nexus
-application releases use [the paired release procedure](../../deployment.md).
+application releases use the paired release procedure.
 resolve the provider issue when the affected remaining projects work and their
 measured usage fits the team allowance.

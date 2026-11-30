@@ -1,6 +1,6 @@
 "use client";
 
-// Server state (docs/modules/api-edge.md): the one owner of keyed async reads.
+// Server state: the one owner of keyed async reads.
 // useServerValue holds one resource. Tokens supersede strict reads; observations
 // queue once without discarding useful results. Visits retain accepted tokens.
 // Strict refetch is awaitable and rejects on failure/retirement; ignored event

@@ -1,6 +1,6 @@
 "use client";
 
-// The overlay stack (docs/modules/overlays.md). Every open dialog, sheet, task,
+// The overlay stack. Every open dialog, sheet, task,
 // menu, chooser, floating surface and preview is a layer, in activation order;
 // tooltips register while pending or visible. One interactive owner answers
 // Escape, Back and global commands: the newest eligible transient of the newest

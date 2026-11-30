@@ -4,9 +4,9 @@ status: historical capture-time, highlight-provenance and saved-destination repa
 implemented. device synchronization, final integrated qualification and coordinated
 release remain outstanding.
 
-the [capture ownership contract](../modules/ingest.md),
-[retention contract](../modules/storage.md) and
-[sharing contract](../modules/resource-sharing.md) change x source ownership,
+the capture ownership contract,
+retention contract and
+sharing contract change x source ownership,
 authored references, reader locations and client format together. mixed versions
 cannot read/write safely. owner approved synchronizing every device before release
 and retaining committed captures/images indefinitely.
@@ -46,15 +46,6 @@ release conditions:
    bootstrap with fresh replica identities; preserve downloaded sources and
    unrelated account state. follow the paired
    [annotation cutover](release-highlight-annotations.md).
-
-5. qualify source reading through a retained highlight with no media, quote
-   import/removal, thread reading, images, sharing and one local authored sync.
-   the reported item is `01a1627e-bd78-78fa-bb89-fd76a1a0886a`; its context-only
-   media must retire without losing its parent's captured quote.
-   qualify the paired native downloaded reader on the final integrated candidate;
-   inspecting a generated reading-copy archive alone does not prove native shelf
-   rendering. a validated acquisition/publication check does not prove a live x
-   provider fetch.
 
 rollback requires stopped writers and matched database/client restoration; an
 old binary cannot run against the new schema. capture reclamation and video

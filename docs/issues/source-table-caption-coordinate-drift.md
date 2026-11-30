@@ -16,7 +16,7 @@ use the existing `python/scripts/repair_reader_html.py` publication repair,
 under [metadata release](release-metadata-update.md). preserve canonical bytes,
 fragment ids/order, anchors, offsets and historical captures; rebuild table
 paths and atomically advance generation when html changes. the current
-[reader contract](../modules/reader-implementation.md) owns publication identity.
+reader contract owns publication identity.
 keats' separate excerpt adaptation needs no stored-reader rewrite.
 
 resolved after a fresh preflight, actual browser/parser agreement, retained

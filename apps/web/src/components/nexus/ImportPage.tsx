@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The import page (docs/modules/app-navigation.md#the-import-page), one tree for both shells.
+ * The import page, one tree for both shells.
  * A field over one grid: what enter would send, the intake's lines with each settled batch's
  * colophon, `choose a file…`, the recent shelf while there are no lines, and `all imports`.
  * Focus stays in the field and the grid's selection is its active descendant. The intake

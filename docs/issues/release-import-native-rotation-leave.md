@@ -10,8 +10,8 @@ source review at `fdcbcf7b14ec0bc347d49764b349b60494dca47c` found handled
 rotation in `AndroidManifest.xml`, retained document/guarded leave in
 `ShareActivity.kt`, and live risk supplied by `lib/imports/intake.tsx`.
 these source facts do not establish activity, transfer or dialog outcomes.
-current contracts are [imports](../modules/imports.md) and
-[device startup](../modules/device-startup.md).
+current contracts are imports and
+device startup.
 
 resolve on an identified native build: a genuinely incomplete upload survives
 rotation without a second admission; declining leave retains the same work;

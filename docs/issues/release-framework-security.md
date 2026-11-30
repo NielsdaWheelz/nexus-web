@@ -1,7 +1,7 @@
 # framework release disposition
 
 next/eslint-config-next 15.5.28 and sharp 0.35.5 are deployed with the unchanged
-necessary two-output response-header patch. [the api edge](../modules/api-edge.md)
+necessary two-output response-header patch. the api edge
 owns the pinned cohort, native dependency floor and both patched writers.
 next 15's recorded maintenance runway ends 2027-01-31;
 a major upgrade is separate work.

@@ -4,16 +4,6 @@ status: awaiting paired release and production repairs. `8e22d112` proved
 the 448 mib memory reserve on native amd64. the owner accepted deferring
 response-time improvements and production storage timing on 2026-11-25.
 
-- pair backend, web, firefox and android on wire 26. the full-note item now
-  carries its source, action and passage-link proof directly. review any other
-  installed clients that send the wire header. downloaded reader archives keep
-  their schema.
-- qualify the same sealed api image in separate native amd64 epochs at 384 mib
-  and 352 mib, with no container swap. replay cold and warm alter reader, map,
-  note and reading-copy use, and the montaigne reader-to-citation-chat journey.
-  require exact results, preserved reading state and zero memory kills or
-  restarts. record response times, charged peak, reclaim and memory stalls.
-  the lower-cap trial proves the 32 mib operating reserve.
 - if either memory trial fails, try 448 mib and prove reserve at 416 mib.
   confirm the 448 mib profile under representative api and worker overlap on
   the shared host before selecting that limit for release.
@@ -22,15 +12,6 @@ response-time improvements and production storage timing on 2026-11-25.
   cutover while an incompatible job can still execute. terminal history remains
   history. do not add a legacy executor. preserve the current proof hash format
   while advancing only the epub preparation detector revision.
-- verify ordinary indexing cannot publish new navigation, editor/discovery do
-  not silently prepare, and failed preparation leaves search usable. fresh
-  imports record their successful preparation witness.
-- verify a recoverable backup and the deployed source identity before repairing
-  norton. run `nexus epub-repair preview <media-id> --projection navigation`
-  with private output permissions. review the installed and candidate projections.
-  extract the `review` object into a private json file for
-  `nexus epub-repair apply <review-file>`. apply checks all fences and can be
-  replayed. repeat with a fresh apparatus preview after navigation verification.
 - the pinned norton repair is media `39cc0b8a-20f0-40e5-a7df-960a27c22f3e`.
   review all changed parents, ends and rich cuts, including installed-to-main
   drift. confirm an existing highlight, saved position, chapters and

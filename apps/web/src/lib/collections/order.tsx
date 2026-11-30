@@ -1,7 +1,7 @@
 "use client";
 
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
-// Collection order (docs/modules/library.md): a library's or the lectern's custom
+// Collection order: a library's or the lectern's custom
 // order is fenced by an order revision from one global sequence. A move names its
 // item and successor and applies only at the exact revision the reader saw; it is
 // never rebased. One move per collection is pending at a time, held in memory for

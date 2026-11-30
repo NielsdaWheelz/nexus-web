@@ -7,7 +7,7 @@ the remaining decision is how long a stalled upload should wait.
 `apps/web/src/lib/imports/ingest.ts` bounds the PUT by the signed capability's
 `expires_at`, then reports `BytesMissing`. a hung request can therefore remain
 pending through that capability window. the
-[import contract](../modules/imports.md) owns transfer and confirmation.
+import contract owns transfer and confirmation.
 
 decide whether an earlier transfer deadline is warranted. resolve when an actual
 held or rejected PUT exposes waiting in the existing attachment control and an

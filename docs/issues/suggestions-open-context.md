@@ -1,6 +1,6 @@
 # navigation-only context for suggestions
 
-deferred beyond [the selection contract](../modules/suggestions.md). v1 uses committed reading,
+deferred beyond the selection contract. v1 uses committed reading,
 listening, authored work, user messages and deliberate acquisition; opening a
 resource alone is not scheduled-server recommendation evidence.
 

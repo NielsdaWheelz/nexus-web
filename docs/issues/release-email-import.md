@@ -2,7 +2,7 @@
 
 status: open optional activation; application implementation leaves production inactive.
 
-choose the receiving domain and provision its cloudflare email-routing rule, worker access and private address. publish the four ordinary backend email configuration keys and matching worker secret/api url through `deployment.md`; deploy worker and backend from matching source. the existing worker resource name `nexus-post-room` is an operational identity.
+choose the receiving domain and provision its cloudflare email-routing rule, worker access and private address. publish the four ordinary backend email configuration keys and matching worker secret/api url through the release configuration publisher. deploy worker and backend from matching source. the existing worker resource name `nexus-post-room` is an operational identity.
 
 every wire revision change while email is active requires a paired worker release. a deployed worker does not acquire a new source revision automatically. retain exact worker/backend release identities. see [the worker runbook](../../deploy/cloudflare/email-worker/README.md).
 

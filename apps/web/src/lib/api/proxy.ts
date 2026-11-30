@@ -1,4 +1,4 @@
-// The bff (docs/modules/api-edge.md): every browser, apk and extension request
+// The bff: every browser, apk and extension request
 // reaches FastAPI here. A lane decides what crosses: an allow-listed header set
 // in; the bearer, internal secret, request id, device and (for callers that
 // cannot set headers) this build's wire revision added; an allow-listed header

@@ -11,14 +11,14 @@ production activation does not establish every local operator checkout.
 remaining operator action is to inventory active local unix compositions and
 enroll their dedicated volume if they still use `NEXUS_LOCAL_CODEX_ACCOUNT_DIR`.
 the new `nexus_codex_account` volume is owned by uid/gid 10001; existing bound
-account state stays untouched. follow [local enrollment](../runbooks/codex-personal-agent-host.md#local-enrollment).
+account state stays untouched. local enrollment uses `./scripts/lab-codex enroll`.
 
 live labs use `--live-codex`. an unenrolled installation needs
 `./scripts/lab-codex enroll`, then `up` and `status` before its first lab. ordinary
 attachment reuses its compatible enrolled host. a later pin upgrade requires
 drained labs, explicit `down`, then `up` from the qualified checkout; account-state
-migration needs its own qualification. endpoint, transport-token and cwd contracts
-remain in [the host runbook](../runbooks/codex-personal-agent-host.md).
+migration needs its own qualification. verify the endpoint, transport token and
+cwd root with the upgraded host before attachment.
 
 deployed generation acceptance remains in
 [codex host acceptance](codex-egress-compose-release.md); real token refresh stays

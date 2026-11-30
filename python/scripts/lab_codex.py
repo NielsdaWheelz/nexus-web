@@ -372,8 +372,7 @@ def _catalog(environment: dict[str, str], *, timeout: float, diagnostics: bool =
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as stream:
             stream.write(detail.replace(token, "[redacted]") if token else detail)
         raise RuntimeError(
-            f"shared codex authenticated catalog unavailable; inspect private diagnostics: {path}; "
-            "if sign-in was rejected, recover the dedicated account using docs/runbooks/codex-personal-agent-host.md"
+            f"shared codex authenticated catalog unavailable; inspect private diagnostics: {path}"
         )
     raise RuntimeError("shared codex authenticated catalog unavailable")
 

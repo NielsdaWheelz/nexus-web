@@ -1,6 +1,6 @@
 # daily brief delivery channel
 
-deferred beyond [the selection contract](../modules/suggestions.md); the approved v1 is in-app only.
+deferred beyond the selection contract; the approved v1 is in-app only.
 
 the example reader request explicitly rejects habitual checking. an in-app
 morning selection still requires opening nexus; scheduled generation alone does
