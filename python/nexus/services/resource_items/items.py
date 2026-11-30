@@ -84,6 +84,7 @@ from nexus.services.resource_items.routing import (
     activations_from_resolved_passages,
 )
 
+RESOURCE_UNAVAILABLE_LABEL = "Resource unavailable"
 _VISIBLE = f"({requested_media_ids_cte_sql()})"
 
 
@@ -336,10 +337,10 @@ def _resource_item_out(
     body: ResourceBodyOut
     if row is None:
         body = NamedResourceBodyOut(
-            title="Resource unavailable", image_url=None, media_kind=None, contributors=None
+            title=RESOURCE_UNAVAILABLE_LABEL, image_url=None, media_kind=None, contributors=None
         )
         source = None
-        label = "Resource unavailable"
+        label = RESOURCE_UNAVAILABLE_LABEL
         action_ref = ref.uri
     else:
         if ref.scheme == "media":

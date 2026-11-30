@@ -41,10 +41,11 @@ from nexus.services import highlights, libraries, library_entries
 from nexus.services.chat import timeline
 from nexus.services.consumption import lectern, projection
 from nexus.services.feeds.queries import feed_states
-from nexus.services.media import media_facts
+from nexus.services.media import MediaFacts, media_facts
 from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.resource_items.capabilities import capability
-from nexus.services.resource_items.items import resource_item_out
+from nexus.services.resource_items.items import RESOURCE_UNAVAILABLE_LABEL, resource_item_out
+from nexus.services.resource_items.routing import resource_activation_for_ref
 
 _METADATA_BLOCKED: dict[str, BlockReason] = {
     "not_creator": "PermissionDenied",
@@ -55,10 +56,47 @@ _METADATA_BLOCKED: dict[str, BlockReason] = {
 
 
 def resource_actions(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> ResourceActionsOut:
-    item = resource_item_out(db, viewer_id=viewer_id, ref=ref)
-    activation = item.activation
+    specific: list[ResourceActionOut] = []
+    if ref.scheme == "media":
+        media = media_facts(db, viewer_id=viewer_id, media_ids=[ref.id]).get(ref.id)
+        missing = media is None
+        activation = resource_activation_for_ref(db, viewer_id=viewer_id, ref=ref, missing=missing)
+        label = RESOURCE_UNAVAILABLE_LABEL if media is None else media.summary.title
+        if media is not None:
+            specific = _media(db, viewer_id, media)
+    else:
+        item = resource_item_out(db, viewer_id=viewer_id, ref=ref)
+        missing, activation, label = item.missing, item.activation, item.label
+        if not missing:
+            match ref.scheme:
+                case "library":
+                    specific = _library(db, viewer_id, ref.id)
+                case "podcast" | "feed":
+                    specific = _feed(db, viewer_id, ref.id)
+                case "highlight":
+                    specific = _highlight(db, viewer_id, ref.id)
+                case "message":
+                    specific = _message(db, viewer_id, ref.id)
+                case "page":
+                    specific = [_simple("EditPageTitle"), _simple("DeletePage")]
+                case "note_block":
+                    specific = [_simple("EditNoteBody")]
+                case (
+                    "evidence_span"
+                    | "content_chunk"
+                    | "fragment"
+                    | "oracle_reading"
+                    | "oracle_passage_anchor"
+                    | "external_snapshot"
+                    | "contributor"
+                    | "reader_apparatus_item"
+                    | "passage_anchor"
+                ):
+                    pass
+                case _ as unreachable:
+                    assert_never(unreachable)
     actions: list[ResourceActionOut] = []
-    if not item.missing:
+    if not missing:
         policy = capability(ref.scheme)
         if activation.kind != "none":
             actions.append(_simple("Open"))
@@ -66,55 +104,15 @@ def resource_actions(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> Resou
             actions.append(_simple("OpenInNewPane"))
             if policy.sharing != "None":
                 actions.append(_simple("Share"))
-        if policy.link_mode != "none":
-            if policy.chat_subject:
-                actions.append(_simple("Chat"))
-        actions += _scheme_actions(db, viewer_id=viewer_id, ref=ref)
+        if policy.link_mode != "none" and policy.chat_subject:
+            actions.append(_simple("Chat"))
     return ResourceActionsOut(
-        ref=ref.uri,
-        label=item.label,
-        activation=activation,
-        missing=item.missing,
-        actions=actions,
+        ref=ref.uri, label=label, activation=activation, missing=missing, actions=actions + specific
     )
 
 
-def _scheme_actions(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> list[ResourceActionOut]:
-    match ref.scheme:
-        case "media":
-            return _media(db, viewer_id, ref.id)
-        case "library":
-            return _library(db, viewer_id, ref.id)
-        case "podcast" | "feed":
-            return _feed(db, viewer_id, ref.id)
-        case "highlight":
-            return _highlight(db, viewer_id, ref.id)
-        case "message":
-            return _message(db, viewer_id, ref.id)
-        case "page":
-            return [_simple("EditPageTitle"), _simple("DeletePage")]
-        case "note_block":
-            return [_simple("EditNoteBody")]
-        case (
-            "evidence_span"
-            | "content_chunk"
-            | "fragment"
-            | "oracle_reading"
-            | "oracle_passage_anchor"
-            | "external_snapshot"
-            | "contributor"
-            | "reader_apparatus_item"
-            | "passage_anchor"
-        ):
-            return []
-        case _ as unreachable:
-            assert_never(unreachable)
-
-
-def _media(db: Session, viewer_id: UUID, media_id: UUID) -> list[ResourceActionOut]:
-    media = media_facts(db, viewer_id=viewer_id, media_ids=[media_id]).get(media_id)
-    if media is None:
-        return []
+def _media(db: Session, viewer_id: UUID, media: MediaFacts) -> list[ResourceActionOut]:
+    media_id = media.summary.media_id
     kind = media.summary.media_kind.value
     actions: list[ResourceActionOut] = [_simple("Metadata")]
     if media.canonical_source_url:
