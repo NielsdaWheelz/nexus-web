@@ -87,6 +87,6 @@ def ordered_selection_ids(
 
 def episode_source_rows_sql() -> str:
     """Audio extension with its one shared entry's source/publication facts."""
-    return """SELECT pe.*,entry.feed_id AS podcast_id,entry.published_at,
+    return """SELECT pe.*,entry.published_at,
         entry.source_fingerprint AS rss_metadata_fingerprint
         FROM podcast_episodes pe JOIN feed_entries entry ON entry.id=pe.media_id"""
