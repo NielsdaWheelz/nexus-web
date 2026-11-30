@@ -82,7 +82,7 @@ class WebHeading:
     start_cut: DomCut | None
     container_end_cut: DomCut | None
     routine: bool
-    section_parent_id: str | None = None
+    section_parent_id: str | None
 
 
 def prepare_web_article_fragment(
@@ -359,7 +359,8 @@ def web_article_outline(
     if source.text != canonical_text:
         raise ValueError("Web heading extraction disagrees with persisted canonical text")
     anchors = {index: anchor for anchor, index in source.anchors.items()}
-    headings: dict[int, tuple[str, str]] = {}
+    headings: dict[int, tuple[int, str, str]] = {}
+    ordinal = 0
     labelled: dict[int, set[int]] = {}
     owners: dict[int, str | None] = {}
     for index, element in enumerate(source.elements):
@@ -372,8 +373,12 @@ def web_article_outline(
         label = normalize_whitespace(canonical_text[element.start_offset : element.end_offset])
         if not label:
             continue
-        heading_id = f"web-heading:{fragment_idx}:{len(headings)}:{_slug(label)}"
-        headings[index] = (heading_id, label)
+        heading_id = f"web-heading:{fragment_idx}:{ordinal}:{_slug(label)}"
+        ordinal += 1
+        start = element.start_offset
+        # The last heading at each nonblank line start owns that reading position.
+        if (start == 0 or canonical_text[start - 1] == "\n") and canonical_text[start] != "\n":
+            headings[start] = (index, heading_id, label)
         container = element.parent_container
         if container is not None:
             targets = labelled.get(container)
@@ -389,71 +394,68 @@ def web_article_outline(
         [region for region in note_regions if region.range.start.fragment_id == fragment_id],
         {fragment_id: fragment_idx},
     )
-    stack: list[WebHeading] = []
-    by_id: dict[str, WebHeading] = {}
-    by_start: dict[int, WebHeading] = {}
-    for index, (heading_id, label) in headings.items():
+    stack: list[tuple[int, WebHeading]] = []
+    resolved: dict[str, tuple[int, WebHeading]] = {}
+    outline: dict[int, WebHeading] = {}
+    for start, (index, heading_id, label) in headings.items():
         element = source.elements[index]
-        level, start = int(element.tag[1]), element.start_offset
-        while stack and (
-            stack[-1].level >= level
-            or (
-                stack[-1].container_end_offset is not None
-                and stack[-1].container_end_offset <= start
-            )
-        ):
-            stack.pop()
+        level = int(element.tag[1])
         container = element.parent_container
         nearest = source.elements[container] if container is not None else None
-        parent = None
-        owns_container = False
-        start_cut = DomCut(element.dom_path, "before") if element.dom_path is not None else None
+        owned = container if container is not None and owners.get(container) == heading_id else None
+        start_path = element.dom_path
+        if (
+            owned is not None
+            and nearest is not None
+            and nearest.start_offset == start
+            and nearest.dom_path is not None
+        ):
+            start_path = nearest.dom_path
+
+        while stack:
+            previous_index, previous = stack[-1]
+            if (
+                previous.level < level
+                and (previous.container_end_offset is None or previous.container_end_offset > start)
+                and (owned is None or previous_index < owned)
+            ):
+                break
+            stack.pop()
         while container is not None:
             owner = owners.get(container)
-            ancestor = source.elements[container]
-            if owner == heading_id:
-                owns_container = True
-                if ancestor.start_offset == start and ancestor.dom_path is not None:
-                    start_cut = DomCut(ancestor.dom_path, "before")
-            elif owner is not None:
-                parent = stack[-1].id if any(h.id == owner for h in stack) else owner
+            if owner is not None and owner in resolved:
+                if not any(ancestor.id == owner for _, ancestor in stack):
+                    # An enclosing owner outranks the level stack, but only after its title.
+                    chain = []
+                    while owner is not None:
+                        member = resolved[owner]
+                        chain.append(member)
+                        owner = member[1].parent_id
+                    stack = list(reversed(chain))
                 break
-            container = ancestor.parent_container
-        if parent is None and stack:
-            parent = stack[-1].id
+            container = source.elements[container].parent_container
+        parent = stack[-1][1] if stack else None
+        section_parent = None
+        if parent is not None:
+            section_parent = parent.id if parent.routine else parent.section_parent_id
         heading = WebHeading(
             id=heading_id,
             label=label,
             level=level,
             anchor_id=anchors.get(index),
-            parent_id=parent,
-            owns_container=owns_container,
+            parent_id=parent.id if parent is not None else None,
+            owns_container=owned is not None,
             container_end_offset=nearest.end_offset if nearest is not None else None,
-            start_cut=start_cut,
+            start_cut=DomCut(start_path, "before") if start_path is not None else None,
             container_end_cut=DomCut(nearest.dom_path, "after")
             if nearest is not None and nearest.dom_path is not None
             else None,
             routine=notes.is_routine(DocumentPoint(fragment_idx, start)),
+            section_parent_id=section_parent,
         )
-        by_start[start] = by_id[heading_id] = heading
-        chain = [heading]
-        while parent is not None:
-            ancestor_heading = by_id[parent]
-            chain.append(ancestor_heading)
-            parent = ancestor_heading.parent_id
-        stack = list(reversed(chain))
-
-    # A shared offset belongs to its last heading. Only a nonblank line's first
-    # codepoint can carry a heading; all authored line separators canonicalize to LF.
-    selected = {heading.id: heading for heading in by_start.values()}
-    outline = {}
-    for start, heading in by_start.items():
-        if (start and canonical_text[start - 1] != "\n") or canonical_text[start] == "\n":
-            continue
-        parent = heading.parent_id
-        while parent is not None and not selected[parent].routine:
-            parent = selected[parent].parent_id
-        outline[start] = dataclass_replace(heading, section_parent_id=parent) if parent else heading
+        outline[start] = heading
+        resolved[heading_id] = (index, heading)
+        stack.append(resolved[heading_id])
     return outline
 
 
