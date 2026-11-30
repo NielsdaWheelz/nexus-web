@@ -10,8 +10,6 @@
   gap: var(--space-10);
 }
 
-.identity,
-.identityCopy,
 .task,
 .introduction {
   display: flex;
@@ -19,19 +17,9 @@
   flex-direction: column;
 }
 
-.identity,
 .introduction {
   align-items: center;
   text-align: center;
-}
-
-.identity {
-  gap: var(--space-6);
-}
-
-.identityCopy {
-  align-items: inherit;
-  gap: var(--space-2);
 }
 
 .task {
@@ -43,34 +31,9 @@
   gap: var(--space-2);
 }
 
-.brandMark {
-  width: var(--space-12);
-  height: var(--space-12);
-  flex: 0 0 auto;
-  color: var(--accent);
-}
-
-.wordmark,
-.descriptor,
 .title,
 .description {
   margin: 0;
-}
-
-.wordmark {
-  color: var(--ink);
-  font-size: var(--text-3xl);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--leading-tight);
-}
-
-.descriptor {
-  max-width: 24ch;
-  color: var(--ink-muted);
-  font-family: var(--font-serif);
-  font-size: var(--text-lg);
-  line-height: var(--leading-normal);
 }
 
 .title {
@@ -97,22 +60,8 @@
     gap: clamp(var(--space-12), 8vw, var(--space-24));
   }
 
-  .identity,
   .introduction {
     align-items: flex-start;
     text-align: left;
-  }
-
-  .brandMark {
-    width: var(--space-16);
-    height: var(--space-16);
-  }
-
-  .wordmark {
-    font-size: var(--text-display-1);
-  }
-
-  .descriptor {
-    font-size: var(--text-xl);
   }
 }

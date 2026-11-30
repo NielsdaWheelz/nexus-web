@@ -10,8 +10,6 @@
   gap: var(--space-10);
 }
 
-.identity,
-.identityCopy,
 .release,
 .introduction,
 .verification {
@@ -20,51 +18,12 @@
   flex-direction: column;
 }
 
-.identity,
-.identityCopy {
-  align-items: center;
-}
-
-.identity {
-  gap: var(--space-5);
-}
-
-.identityCopy {
-  gap: var(--space-2);
-  text-align: center;
-}
-
-.brandMark {
-  width: var(--space-12);
-  height: var(--space-12);
-  flex: 0 0 auto;
-  color: var(--accent);
-}
-
-.wordmark,
-.descriptor,
 .title,
 .support,
 .verificationHeading,
 .verificationCopy,
 .installNote {
   margin: 0;
-}
-
-.wordmark {
-  color: var(--ink);
-  font-size: var(--text-3xl);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--leading-tight);
-}
-
-.descriptor {
-  max-width: 24ch;
-  color: var(--ink-muted);
-  font-family: var(--font-serif);
-  font-size: var(--text-lg);
-  line-height: var(--leading-normal);
 }
 
 .release {
