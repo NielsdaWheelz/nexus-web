@@ -75,7 +75,8 @@ reading under that id, whatever its status or question, is the answer and
 nothing is enqueued; another viewer's id is 409. otherwise folio number max+1,
 the row, its job, and the viewer's membership in the corpus library (so every
 asker's search and chips reach the corpus). The route acknowledges
-`{reading_id}`. uncertain retry keeps id, question and opening intent; a deliberate
+`{reading_id}`. uncertain retry keeps the id, submitted words and opening intent. while a reply is unknown,
+consult reuses that id if only edge whitespace changed. a deliberate
 new consultation, including a failed folio's try-again, gets one new id.
 migration 0296 (now part of the 0306 baseline) removed the old key/index and server
 id default, preserving every existing reading id and job. there is no old request reader.

@@ -18,9 +18,9 @@ import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoun
 
 import {
   QUESTION_MAX,
+  canonicalQuestion,
   createReading,
   platePath,
-  questionLength,
 } from "@/lib/oracle/oracle";
 import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { openAsyncResult } from "@/lib/panes/openResult";
@@ -73,7 +73,8 @@ export default function OracleLandingPaneBody() {
       }),
   });
 
-  const length = questionLength(question);
+  const canonical = canonicalQuestion(question);
+  const length = Array.from(canonical).length;
   /** One send of an attempt, whose id stays frozen until a send lands. A refusal changed nothing: it
    * drops an attempt none of whose sends went unanswered, and leaves one that may have landed held.
    * Anything else a send meets leaves its outcome unknown. */
@@ -87,7 +88,8 @@ export default function OracleLandingPaneBody() {
         create: async () => {
           const readingId = await createReading({ id: frozen.id, question: frozen.question });
           if (!ctx.sessionSignal().aborted) draft.set(value => value.attempt?.id !== frozen.id ? value : ({
-            ...value, attempt: null, unknown: 0, question: value.question === frozen.question ? "" : value.question,
+            ...value, attempt: null, unknown: 0,
+            question: canonicalQuestion(value.question) === canonicalQuestion(frozen.question) ? "" : value.question,
           }));
           return { target: { href: `/oracle/${readingId}` }, title: "reading started", openLabel: "open reading" };
         },
@@ -107,8 +109,9 @@ export default function OracleLandingPaneBody() {
   const submit = (intent: OpenIntent) => {
     if (submitting || length === 0 || length > QUESTION_MAX || !live.current) return;
     const prior = draft.read().attempt;
-    if (prior && prior.question !== question && !guard.confirmLoss({ scopes: [], ownerIds: [draft.owner] })) return;
-    void send(prior?.question === question
+    const sameQuestion = prior && canonicalQuestion(prior.question) === canonical;
+    if (prior && !sameQuestion && !guard.confirmLoss({ scopes: [], ownerIds: [draft.owner] })) return;
+    void send(sameQuestion
       ? { ...prior, openIntent: intent === "new_pane" ? intent : prior.openIntent }
       : { id: crypto.randomUUID(), question, openIntent: intent });
   };
