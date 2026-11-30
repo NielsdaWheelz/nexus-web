@@ -118,6 +118,10 @@ class User(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=FetchedValue())
     email: Mapped[str | None]
     display_name: Mapped[str | None]
+    display_name_version: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
+    calendar_time_zone_version: Mapped[int] = mapped_column(
+        BigInteger, server_default=FetchedValue()
+    )
     reading_brief: Mapped[str | None]
     reading_brief_version: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
     calendar_time_zone: Mapped[str] = mapped_column(server_default=FetchedValue())

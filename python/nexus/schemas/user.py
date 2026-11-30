@@ -30,7 +30,9 @@ class UserProfileOut(BaseModel):
     default_library_id: UUID
     email: str | None
     display_name: str | None
+    display_name_version: OrderRevision
     calendar_time_zone: str
+    calendar_time_zone_version: OrderRevision
     created_at: datetime
     chat_deletion_revision: OrderRevision
     reading_brief: str | None
@@ -56,6 +58,8 @@ class UpdateProfileRequest(BaseModel):
     )
 
     reading_brief: str | None = Field(default=None, max_length=READING_BRIEF_MAX_LENGTH)
+    expected_display_name_version: OrderRevision | None = None
+    expected_calendar_time_zone_version: OrderRevision | None = None
     expected_reading_brief_version: OrderRevision | None = None
 
     @field_validator("reading_brief")
@@ -80,8 +84,13 @@ class UpdateProfileRequest(BaseModel):
     def require_profile_field(self) -> "UpdateProfileRequest":
         if not self.model_fields_set:
             raise ValueError("At least one profile field is required")
-        brief = "reading_brief" in self.model_fields_set
-        version = "expected_reading_brief_version" in self.model_fields_set
-        if brief != version or (brief and self.expected_reading_brief_version is None):
-            raise ValueError("reading_brief and its expected version are required together")
+        for field, expected in (
+            ("display_name", self.expected_display_name_version),
+            ("calendar_time_zone", self.expected_calendar_time_zone_version),
+            ("reading_brief", self.expected_reading_brief_version),
+        ):
+            guard = f"expected_{field}_version"
+            supplied = field in self.model_fields_set
+            if supplied != (guard in self.model_fields_set) or (supplied and expected is None):
+                raise ValueError(f"{field} and its expected version are required together")
         return self
