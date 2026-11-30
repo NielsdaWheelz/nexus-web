@@ -8,12 +8,11 @@ deferred from that cut, which shared the row's type and paint, not this logic.
 two facts about one resource item are each derived by hand in several
 renderers, and the copies have drifted.
 
-**what a row is titled.** three switches over `preview.body.kind`:
+**what a row is titled.** two switches over `preview.body.kind`:
 
 - `apps/web/src/lib/nexus/rowText.ts:7-23` (`rowPrimaryText`, the palette).
-- `apps/web/src/components/resources/ResourceIndexRow.tsx:85-105` (the search
+- `apps/web/src/components/resources/ResourceIndexRow.tsx` (the search
   pane's row).
-- `apps/web/src/components/resources/ResourceBody.tsx:82` (`ResourceIndexBody`).
 
 they agree on media, named and images, and differ on passages: the palette
 titles a passage by its work and a highlight by its quoted literal; the index
@@ -24,9 +23,8 @@ and `missing`:
 
 - `apps/web/src/lib/nexus/rows.ts:111,155`: `quoted location unavailable`, else
   `source unavailable`. it never says `resource unavailable`.
-- `apps/web/src/components/resources/ResourceIndexRow.tsx:123,131-132`:
-  `resource unavailable`, `quoted location unavailable`, `source unavailable`,
-  `can’t open here`.
+- `apps/web/src/components/resources/ResourceIndexRow.tsx`: `resource unavailable`
+  for a missing item and `can’t open here` for a static activation.
 - `apps/web/src/components/resources/ResourceLink.tsx:22-24`: the first three,
   with `resource unavailable` for a missing href.
 - `apps/web/src/components/resources/ResourceOutlineRow.tsx:171-172`: two of

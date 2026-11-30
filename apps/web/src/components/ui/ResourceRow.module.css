@@ -83,9 +83,6 @@ a.primary:hover { text-decoration: underline; }
   letter-spacing: var(--tracking-tight);
 }
 
-.supporting { min-width: 0; }
-.hasSupport { align-items: start; }
-.supporting a:focus-visible { outline-offset: calc(-1 * var(--focus-ring-width)); }
 
 .metadata,
 .excerpt {
@@ -196,40 +193,38 @@ a.primary:hover { text-decoration: underline; }
     grid-row: 1;
   }
 
-  .grid:not(.details) .supporting,
   .grid:not(.details) .metadata,
   .grid:not(.details) .excerpt { grid-column: 1 / -1; }
 }
 
 /* Artwork or a persistent occurrence command needs the larger control budget. */
 @container indexRow (max-width: calc(144px + 12em)) {
-  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control]:not([data-row-compact-primary-control]))) {
+  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control])) {
     --row-metadata-gap: var(--space-1);
     --row-media-gap: var(--space-1);
     padding-inline: 0;
     gap: var(--space-1);
   }
 
-  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control]:not([data-row-compact-primary-control]))) > .content { display: contents; }
+  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control])) > .content { display: contents; }
 
-  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control]:not([data-row-compact-primary-control]))) .titleLine {
+  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control])) .titleLine {
     grid-column: -3 / -2;
     grid-row: 1;
   }
 
-  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control]:not([data-row-compact-primary-control]))) > .trailing {
+  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control])) > .trailing {
     grid-column: -2 / -1;
     grid-row: 1;
   }
 
-  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control]:not([data-row-compact-primary-control]))) > .leadingVisual {
+  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control])) > .leadingVisual {
     grid-column: 1;
     grid-row: 1;
   }
 
-  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control]:not([data-row-compact-primary-control]))) .supporting,
-  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control]:not([data-row-compact-primary-control]))) .metadata,
-  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control]:not([data-row-compact-primary-control]))) .excerpt { grid-column: 1 / -1; }
+  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control])) .metadata,
+  .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control])) .excerpt { grid-column: 1 / -1; }
 }
 
 :global([data-theme="elvish"]) .row { isolation: isolate; }

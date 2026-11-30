@@ -307,13 +307,11 @@ rationale belongs to the occurrence. captured quotes never borrow today's colour
 annotation or attribution; current annotations under a historical branch are
 labelled as current.
 
-context’s `ResourceIndexBody` renders the six body variants as literal compact
-content, omitting highlight surroundings. local `authoredPreview` projects
-canonical body nodes with the same 600-codepoint budget, grapheme boundaries,
-48-codepoint surroundings, image counts and sole-reference identity. full-body
-and search renderers retain their separate contracts. supporting content sits
-between the primary and metadata and may grow without a note-count cap; controls
-stay aligned with the primary. these rows do not use `UniformIndex`.
+local `authoredPreview` projects canonical body nodes with a 600-codepoint
+budget, grapheme boundaries, 48-codepoint surroundings, image counts and
+sole-reference identity. full-body and search renderers retain their separate
+contracts. a search result uses its resource title and occurrence-specific
+evidence, location and actions.
 
 ## controls and composition
 

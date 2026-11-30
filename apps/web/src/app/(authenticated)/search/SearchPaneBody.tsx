@@ -554,7 +554,7 @@ function SearchResult({ row, selection, podcastSubject, afterRemoval }: { row: R
   return <ResourceIndexRow
     item={displayItem} podcastSubject={podcastSubject} afterRemoval={afterRemoval} occurrenceKey={`search:${row.item.ref}`} match={row.match} matchMethod={row.match_method}
     occurrenceLabel={evidence !== row ? ["matching passage", item.preview.source?.location_label].filter(Boolean).join(" · ") : undefined}
-    presentation={{ kind: "Search", excerpt: <>
+    excerpt={<>
       {body.kind === "passage" ? <>
         {href ? <a href={href} data-resource-ref={item.ref} className={styles.evidence} data-workspace-rich-target="true"
           onClick={event => activateTargetLink({ event, runtime, target: { href, labelHint: item.label } })}
@@ -564,6 +564,6 @@ function SearchResult({ row, selection, podcastSubject, afterRemoval }: { row: R
         onClick={event => activateTargetLink({ event, runtime, target: { href, labelHint: item.label } })}
         onKeyDown={event => activateTargetLink({ event, runtime, target: { href, labelHint: item.label } })}>{excerpt}</a> : excerpt}
       <ExcerptDisclosure item={item} />
-    </> }}
+    </>}
   />;
 }

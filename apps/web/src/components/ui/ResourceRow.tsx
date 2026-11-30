@@ -30,7 +30,7 @@ export type ResourceRowPrimary =
   | { kind: "static" };
 
 type RowContent =
-  | { kind: "Index"; metadata: ReactNode; facts?: ReactNode; supportingContent?: ReactNode }
+  | { kind: "Index"; metadata: ReactNode; facts?: ReactNode }
   | { kind: "Search"; metadata: ReactNode; facts?: ReactNode; excerpt: ReactNode }
   | { kind: "Details"; body: ReactNode }
   | { kind: "Title" };
@@ -83,7 +83,6 @@ export default function ResourceRow({
     case "Title": secondary = null; break;
     case "Index":
     case "Search": secondary = <>
-      {content.kind === "Index" && content.supportingContent != null ? <div className={styles.supporting}>{content.supportingContent}</div> : null}
       <div className={styles.metadata}>{content.metadata}</div>
       {content.kind === "Search" ? <div className={styles.excerpt}>{content.excerpt}</div> : null}
     </>; break;
@@ -91,7 +90,7 @@ export default function ResourceRow({
   }
   const facts = content.kind === "Details" || content.kind === "Title" ? null : content.facts;
   return <Root {...rootProps} className={cx(styles.row, density === "compact" && styles.compact, content.kind === "Title" && styles.titleRow, selected && styles.selected, rootProps?.className)}>
-    <div className={cx(styles.grid, Boolean(leadingVisual) && styles.withVisual, content.kind === "Details" && styles.details, content.kind === "Index" && content.supportingContent != null && styles.hasSupport)}>
+    <div className={cx(styles.grid, Boolean(leadingVisual) && styles.withVisual, content.kind === "Details" && styles.details)}>
       {leadingVisual ? <div className={styles.leadingVisual}>{leadingVisual}</div> : null}
       <div className={styles.content}>
         {activation}

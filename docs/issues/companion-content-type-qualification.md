@@ -7,7 +7,7 @@ uses the page's reader type. the other margin text and metadata remain 13px and
 own these rules.
 
 the direct outline check covers an editable row. it leaves terminal, historical
-and embedded highlight annotations, full-screen editable page titles, and
-`ChatContext` passage quotes through `ResourceIndexRow` without equivalent
+and embedded highlight annotations and full-screen editable page titles
+without equivalent
 interaction evidence. close after those actual hosts render the specified type
 and retain usable controls in column, sheet and full-screen presentations.
