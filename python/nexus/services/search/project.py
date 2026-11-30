@@ -105,7 +105,10 @@ def _locator(row: Mapping[str, Any]) -> dict[str, Any] | None:
         }
     resolution = evidence_resolution(
         evidence_span_id=row["span_id"],
-        owner_id=row.get("source_media_id", row["media_id"]),
+        owner=ResourceRef(
+            row["owner_kind"] if row["type"] == "evidence_span" else "media",
+            row.get("source_media_id", row["media_id"]),
+        ),
         span_text=row["span_text"],
         selector=row["selector"],
         resolver_kind=row["resolver_kind"],

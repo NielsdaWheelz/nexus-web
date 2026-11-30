@@ -499,7 +499,7 @@ def get_reader_apparatus_detail(
         viewer_id=viewer_id,
         refs=refs,
         missing_ref_uris=frozenset(),
-        scoped=passages,
+        passages=passages,
     )
     attribution = (
         source_attributions(db, viewer_id=viewer_id, refs=[reading_ref]).get(reading_ref.uri)

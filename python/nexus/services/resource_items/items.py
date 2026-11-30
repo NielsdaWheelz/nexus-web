@@ -77,8 +77,7 @@ from nexus.services.resource_items.locations import (
     CurrentPassage,
     ScopedMediaPassage,
     canonical_source_quote,
-    current_passages,
-    media_passages,
+    presentation_passages,
 )
 from nexus.services.resource_items.routing import (
     activations_from_resolved_passages,
@@ -270,7 +269,7 @@ def resource_items_with_passages(
                 {"viewer": viewer_id, "refs": resource_refs, "anchors": anchor_ids},
             )
         )
-    rows, passages = _presented_rows(
+    rows, placements, passages = _presented_rows(
         db, viewer_id, refs, reading_media_ids=reading_media_ids, excerpt_mode=excerpt_mode
     )
     summaries = media_summaries(
@@ -283,19 +282,19 @@ def resource_items_with_passages(
             rows.pop(ref.uri, None)
     missing = {ref.uri for ref in refs if ref.uri not in rows}
     activations = activations_from_resolved_passages(
-        db, viewer_id=viewer_id, refs=refs, missing_ref_uris=missing, scoped=passages
+        db, viewer_id=viewer_id, refs=refs, missing_ref_uris=missing, passages=placements
     )
     owner_refs = [
         assert_resource_ref(uri)
         for uri in dict.fromkeys(row["owner_ref"] for row in rows.values() if row.get("owner_ref"))
     ]
     source_rows = {ref.uri: rows[ref.uri] for ref in owner_refs if ref.uri in rows}
-    additional_rows, source_passages = _presented_rows(
+    additional_rows, source_placements, _ = _presented_rows(
         db, viewer_id, [ref for ref in owner_refs if ref.uri not in rows]
     )
     source_rows.update(additional_rows)
-    source_passages.update(
-        {ref.uri: passages[ref.uri] for ref in owner_refs if ref.uri in passages}
+    source_placements.update(
+        {ref.uri: placements[ref.uri] for ref in owner_refs if ref.uri in placements}
     )
     named_refs = [ref for ref in refs if ref.scheme == "podcast" and ref.uri not in missing]
     credits = _credits(db, [*named_refs, *(ref for ref in owner_refs if ref.uri in source_rows)])
@@ -304,7 +303,7 @@ def resource_items_with_passages(
         viewer_id=viewer_id,
         refs=owner_refs,
         missing_ref_uris={ref.uri for ref in owner_refs if ref.uri not in source_rows},
-        scoped=source_passages,
+        passages=source_placements,
     )
     sources = _source_attributions(owner_refs, source_rows, credits, source_activations)
     out: dict[str, ResourceItemOut] = {}
@@ -473,14 +472,14 @@ def source_attributions(
     db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef]
 ) -> dict[str, SourceAttributionOut]:
     """Known current source metadata, only after the same viewer gate as resource rows."""
-    rows, passages = _presented_rows(db, viewer_id, refs)
+    rows, placements, _ = _presented_rows(db, viewer_id, refs)
     credits = _credits(db, [r for r in refs if r.uri in rows])
     activations = activations_from_resolved_passages(
         db,
         viewer_id=viewer_id,
         refs=refs,
         missing_ref_uris={r.uri for r in refs if r.uri not in rows},
-        scoped=passages,
+        passages=placements,
     )
     return _source_attributions(refs, rows, credits, activations)
 
@@ -607,16 +606,12 @@ def _admitted_rows(
         query = _query(scheme)
         for row in db.execute(text(query), {"ids": ids, "viewer_id": viewer_id}).mappings():
             out[f"{scheme}:{row['id']}"] = dict(row)
-    current = current_passages(
-        db, viewer_id=viewer_id, refs=refs, reading_media_ids=reading_media_ids
-    )
-    passages = media_passages(
+    current, passages = presentation_passages(
         db,
         viewer_id=viewer_id,
         refs=refs,
         reading_media_ids=reading_media_ids,
         include_excerpts=include_excerpts,
-        current_passage_reads=current,
     )
     canonical_schemes = {
         "highlight",
@@ -689,7 +684,7 @@ def _presented_rows(
     *,
     reading_media_ids: Mapping[str, UUID] | None = None,
     excerpt_mode: ExcerptMode = "compact",
-) -> tuple[dict[str, dict[str, Any]], dict[str, ScopedMediaPassage]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, CurrentPassage], dict[str, ScopedMediaPassage]]:
     out, current, passages = _admitted_rows(
         db,
         viewer_id,
@@ -723,7 +718,7 @@ def _presented_rows(
         passage = passages.get(ref.uri)
         # The compact preview can omit the changed words. Bind the actual scoped
         # owner, quote and locator that this displayed occurrence can materialize.
-        proof = passage or current.get(ref.uri)
+        proof = current.get(ref.uri)
         if proof is not None and capability(ref.scheme).link_mode == "materialize_passage":
             row["link_revision"] = passage_link_revision(proof.owner, proof.quote, proof.locator)
         if passage is not None:
@@ -816,7 +811,7 @@ def _presented_rows(
         ):
             if row.title:
                 out[f"fragment:{row.id}"]["title"] = row.title
-    return out, passages
+    return out, current, passages
 
 
 def _query(scheme: ResourceScheme) -> str:

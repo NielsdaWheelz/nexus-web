@@ -155,7 +155,7 @@ def build_reader_evidence(
                 viewer_id=viewer_id,
                 refs=refs,
                 missing_ref_uris=frozenset(),
-                scoped=passages,
+                passages=passages,
             )
             standalone: list[ReaderEvidenceRootOut] = []
             for item in batch:

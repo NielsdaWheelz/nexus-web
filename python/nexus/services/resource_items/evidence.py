@@ -82,6 +82,7 @@ from nexus.services.resource_items.items import (
     source_attributions,
 )
 from nexus.services.resource_items.locations import (
+    CHUNK_PRIMARY_SPAN_SQL,
     TIMED_KINDS,
     ScopedMediaPassage,
     canonical_source_quote,
@@ -611,11 +612,9 @@ def capture_prompt_evidence(
                     reading = captured_reading.id
         return capture_evidence(db, viewer_id=viewer_id, ref=ref, reading_media_id=reading)
     queries = {
-        "content_chunk": """SELECT c.owner_kind,c.owner_id,c.chunk_text AS body,
+        "content_chunk": f"""SELECT c.owner_kind,c.owner_id,c.chunk_text AS body,
             s.id AS span_id,s.resolver_kind,s.selector AS locator,NULL::text AS label
-            FROM content_chunks c LEFT JOIN evidence_spans s
-              ON s.id=c.primary_evidence_span_id AND s.owner_kind=c.owner_kind
-              AND s.owner_id=c.owner_id AND s.span_text=c.chunk_text AND s.selector=c.summary_locator
+            FROM content_chunks c LEFT JOIN evidence_spans s ON {CHUNK_PRIMARY_SPAN_SQL}
             WHERE c.id=:id""",
         "evidence_span": "SELECT owner_kind,owner_id,span_text AS body,id AS span_id,resolver_kind,selector AS locator,citation_label AS label FROM evidence_spans WHERE id=:id",
         "fragment": "SELECT CASE WHEN x_post_capture_id IS NULL THEN 'media' ELSE 'fragment' END AS owner_kind,COALESCE(media_id,id) AS owner_id,canonical_text AS body, jsonb_build_object('fragment_id',id,'capture_id',x_post_capture_id) AS locator,NULL::text AS label FROM fragments WHERE id=:id",
@@ -654,7 +653,7 @@ def capture_prompt_evidence(
             locator = locator_resolver.locator_from_resolution(
                 locator_resolver.evidence_resolution(
                     evidence_span_id=row.span_id,
-                    owner_id=owner.id,
+                    owner=owner,
                     span_text=words,
                     selector=locator,
                     resolver_kind=row.resolver_kind,

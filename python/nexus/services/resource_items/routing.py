@@ -26,8 +26,8 @@ from nexus.schemas.resource_items import ResourceActivationOut
 from nexus.services import locator_resolver
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 from nexus.services.resource_items.locations import (
-    ScopedMediaPassage,
-    media_passages,
+    CurrentPassage,
+    presentation_passages,
 )
 
 _STATIC_PREFIXES = {
@@ -154,7 +154,7 @@ def resource_activations_for_refs(
     visible = [
         ref for ref in {ref.uri: ref for ref in refs}.values() if ref.uri not in missing_ref_uris
     ]
-    scoped = media_passages(
+    passages, _ = presentation_passages(
         db,
         include_excerpts=False,
         include_apparatus_quote=False,
@@ -163,7 +163,7 @@ def resource_activations_for_refs(
         reading_media_ids=reading_media_ids,
     )
     return activations_from_resolved_passages(
-        db, viewer_id=viewer_id, refs=refs, missing_ref_uris=missing_ref_uris, scoped=scoped
+        db, viewer_id=viewer_id, refs=refs, missing_ref_uris=missing_ref_uris, passages=passages
     )
 
 
@@ -173,7 +173,7 @@ def activations_from_resolved_passages(
     viewer_id: UUID,
     refs: Sequence[ResourceRef],
     missing_ref_uris: set[str] | frozenset[str],
-    scoped: Mapping[str, ScopedMediaPassage],
+    passages: Mapping[str, CurrentPassage],
 ) -> dict[str, ResourceActivationOut]:
     """Use hydration's authorized passage facts for this viewer, reading and snapshot.
 
@@ -186,7 +186,7 @@ def activations_from_resolved_passages(
     for ref in visible:
         if (
             ref.scheme not in {"highlight", "fragment", "reader_apparatus_item"}
-            and ref.uri not in scoped
+            and ref.uri not in passages
         ):
             by_scheme[ref.scheme].append(ref)
     routes = {
@@ -204,7 +204,7 @@ def activations_from_resolved_passages(
         "oracle_passage_anchor",
     }
     apparatus_ids = [
-        ref.id for ref in visible if ref.scheme == "reader_apparatus_item" and ref.uri in scoped
+        ref.id for ref in visible if ref.scheme == "reader_apparatus_item" and ref.uri in passages
     ]
     apparatus = (
         {
@@ -218,7 +218,7 @@ def activations_from_resolved_passages(
         else {}
     )
     empty_capture_ids = [
-        ref.id for ref in visible if ref.scheme == "fragment" and ref.uri not in scoped
+        ref.id for ref in visible if ref.scheme == "fragment" and ref.uri not in passages
     ]
     empty_capture_routes = (
         {
@@ -237,7 +237,7 @@ def activations_from_resolved_passages(
     for ref in visible:
         if ref.scheme not in canonical_schemes and ref.scheme != "passage_anchor":
             continue
-        passage = scoped.get(ref.uri)
+        passage = passages.get(ref.uri)
         if passage is None:
             if ref.scheme == "fragment" and ref.id in empty_capture_routes:
                 routes[ref.uri] = f"/x/captures/{empty_capture_routes[ref.id]}#fragment-{ref.id}"
@@ -259,7 +259,9 @@ def activations_from_resolved_passages(
                 f"/media/{passage.owner.id}?{urlencode({'apparatus': row.stable_key, 'apparatus_id': str(ref.id)})}"
             )
         elif passage.locator is not None:
-            routes[ref.uri] = f"/media/{passage.owner.id}#{fragment}-{ref.id}"
+            routes[ref.uri] = (
+                f"{_OWNER_PREFIXES[passage.owner.scheme]}/{passage.owner.id}#{fragment}-{ref.id}"
+            )
         else:
             routes.pop(ref.uri, None)
     highlight_ids = [ref.id for ref in visible if ref.scheme == "highlight"]
@@ -282,8 +284,8 @@ def activations_from_resolved_passages(
     for uri in unique:
         if (href := routes.get(uri)) is not None:
             owner = (
-                scoped[uri].owner.uri
-                if uri in scoped and not href.startswith("/highlights/")
+                passages[uri].owner.uri
+                if uri in passages and not href.startswith("/highlights/")
                 else uri
             )
             field = None
@@ -357,12 +359,6 @@ def _dynamic_routes(
         "SELECT id, handle FROM contributors WHERE id = ANY(:ids)", by_scheme["contributor"]
     ):
         routes[f"contributor:{id_}"] = f"/authors/{quote(str(handle), safe='')}"
-    for scheme, table in (("content_chunk", "content_chunks"), ("evidence_span", "evidence_spans")):
-        for id_, owner_id in rows(
-            f"SELECT body.id,body.owner_id FROM {table} body JOIN highlights h ON h.id=body.owner_id JOIN content_index_states state ON state.owner_kind='highlight' AND state.owner_id=h.id WHERE body.id=ANY(:ids) AND body.owner_kind='highlight' AND h.user_id=:viewer_id AND h.authored_visible AND h.annotation_body_pm_json IS NOT NULL AND state.lexical_revision=state.revision",
-            by_scheme[scheme],
-        ):
-            routes[f"{scheme}:{id_}"] = f"/highlights/{owner_id}#annotation"
     anchors = rows(
         "SELECT id, owner_scheme, owner_id, selector FROM passage_anchors"
         " WHERE id = ANY(:ids) AND user_id = :viewer_id AND owner_scheme != 'media'",
