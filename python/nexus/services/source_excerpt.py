@@ -19,7 +19,6 @@ from nexus.services.authored import helper
 from nexus.services.authored.process import RunProcess, session_runner
 from nexus.services.canonicalize import NativeCanonicalTarget, generate_canonical_text
 from nexus.services.html_tree import inner_html, normalize_html5_shape
-from nexus.services.reader_excerpts import scope_excerpts
 
 _BRANCHES = set(
     "p div span section article header footer nav aside main h1 h2 h3 h4 h5 h6 strong em b i u s cite sup sub code pre blockquote a xref ul dl dt dd figure figcaption table thead tbody tfoot tr ol li td th".split()
@@ -34,7 +33,6 @@ class SourceExcerptRequest:
     fragment_id: UUID
     start: int
     end: int
-    bounds: tuple[int, int] | None = None
 
 
 class SourceExcerptFormatLimit(InvalidRequestError):
@@ -42,9 +40,7 @@ class SourceExcerptFormatLimit(InvalidRequestError):
 
     def __init__(
         self,
-        reason: Literal[
-            "unsupported_structure", "no_native_text", "incomplete_table", "scope_boundary"
-        ],
+        reason: Literal["unsupported_structure", "no_native_text", "incomplete_table"],
     ) -> None:
         super().__init__(
             ApiErrorCode.E_INVALID_REQUEST,
@@ -572,12 +568,10 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
         for reading in piece_ids
     }
     run = session_runner(db)
-    bounds = []
     groups: dict[tuple[UUID, UUID], list[int]] = {}
     for index, request in enumerate(requests):
         row = fragments[request.fragment_id]
-        lower, upper = request.bounds or (0, len(row.canonical_text))
-        if not 0 <= lower <= request.start < request.end <= upper <= len(row.canonical_text):
+        if not 0 <= request.start < request.end <= len(row.canonical_text):
             raise InvalidRequestError(
                 ApiErrorCode.E_INVALID_REQUEST, "Selection is outside its source"
             )
@@ -590,14 +584,12 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
                 raise InvalidRequestError(
                     ApiErrorCode.E_INVALID_REQUEST, "Selection is outside its reading"
                 )
-            lower, upper = interval.start_offset, interval.end_offset
         elif row.media_id != request.reading_id and not (
             row.x_post_capture_id is not None and row.id == request.reading_id
         ):
             raise InvalidRequestError(
                 ApiErrorCode.E_INVALID_REQUEST, "Selection is outside its source"
             )
-        bounds.append((lower, upper))
         groups.setdefault((request.reading_id, row.id), []).append(index)
 
     windows: dict[int, tuple[str, str, int, bool, bool]] = {}
@@ -686,28 +678,13 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             }
         )
         unsupported.append(intervals)
-    bounded = helper.call_items("capture_excerpts", full, run=run)
-    for index, value in zip(selected, bounded, strict=True):
-        value["truncated_before"] = value["truncated_before"] or windows[index][3]
-        value["truncated_after"] = value["truncated_after"] or windows[index][4]
-    admitted = scope_excerpts(
-        [
-            {
-                "excerpt": value,
-                "scope": {
-                    "kind": "interval",
-                    "start_offset": bounds[index][0],
-                    "end_offset": bounds[index][1],
-                },
-            }
-            for index, value in zip(selected, bounded, strict=True)
-        ],
-        run=run,
-    )
     outcomes: dict[int, FrozenExcerpt] = {}
-    for index, value, intervals in zip(selected, admitted, unsupported, strict=True):
-        if value is None:
-            raise SourceExcerptFormatLimit("scope_boundary")
+    for index, raw, intervals in zip(
+        selected, helper.call_items("capture_excerpts", full, run=run), unsupported, strict=True
+    ):
+        value = FrozenExcerpt.model_validate(raw)
+        value.truncated_before = value.truncated_before or windows[index][3]
+        value.truncated_after = value.truncated_after or windows[index][4]
         extent = value.source_extent
         assert extent is not None, "captured source excerpt lost its extent"
         if any(
