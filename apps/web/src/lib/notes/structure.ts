@@ -327,7 +327,7 @@ export class OutlineHistory {
     const store = await this.runtime.store;
     const [a, b] = parent_ref < ref ? [parent_ref, ref] : [ref, parent_ref];
     const binding = await store.query({kind: "binding", key: {kind: "link", endpoint_a: a!, endpoint_b: b!}});
-    return binding.binding_id ?? linkId((await store.readReplica()).account_id, parent_ref, ref);
+    return binding.binding_id ?? linkId(this.runtime.accountId, parent_ref, ref);
   }
   private async placement(placement: OutlinePlacement): Promise<{after: string | null; before: string | null}> {
     return {after: placement.after_ref === null ? null : await this.identity(placement.parent_ref, placement.after_ref),
