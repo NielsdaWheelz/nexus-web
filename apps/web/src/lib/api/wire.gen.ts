@@ -14365,6 +14365,8 @@ export interface components {
              * @description Display name (1-100 chars, or null to clear)
              */
             display_name?: string | null;
+            expected_calendar_time_zone_version?: components["schemas"]["OrderRevision"] | null;
+            expected_display_name_version?: components["schemas"]["OrderRevision"] | null;
             expected_reading_brief_version?: components["schemas"]["OrderRevision"] | null;
             /** Reading Brief */
             reading_brief?: string | null;
@@ -14506,6 +14508,7 @@ export interface components {
         UserProfileOut: {
             /** Calendar Time Zone */
             calendar_time_zone: string;
+            calendar_time_zone_version: components["schemas"]["OrderRevision"];
             chat_deletion_revision: components["schemas"]["OrderRevision"];
             /**
              * Created At
@@ -14519,6 +14522,7 @@ export interface components {
             default_library_id: string;
             /** Display Name */
             display_name: string | null;
+            display_name_version: components["schemas"]["OrderRevision"];
             /** Email */
             email: string | null;
             /** Email Ingest Address */

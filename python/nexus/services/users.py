@@ -69,7 +69,8 @@ def get_user_profile(
     """
     row = db.execute(
         text(
-            "SELECT u.display_name,u.calendar_time_zone,u.created_at,u.reading_brief,u.reading_brief_version, "
+            "SELECT u.display_name,u.display_name_version,u.calendar_time_zone,u.calendar_time_zone_version, "
+            "u.created_at,u.reading_brief,u.reading_brief_version, "
             "d.deletion_revision AS chat_deletion_revision "
             "FROM users u JOIN librarian_state d ON d.user_id=u.id WHERE u.id=:uid"
         ),
@@ -84,7 +85,9 @@ def get_user_profile(
         default_library_id=default_library_id,
         email=email,
         display_name=row.display_name,
+        display_name_version=str(row.display_name_version),
         calendar_time_zone=row.calendar_time_zone,
+        calendar_time_zone_version=str(row.calendar_time_zone_version),
         created_at=row.created_at,
         chat_deletion_revision=str(row.chat_deletion_revision),
         reading_brief=row.reading_brief,
@@ -113,32 +116,48 @@ def update_user_profile(db: Session, user_id: UUID, request: UpdateProfileReques
         if user is None:
             # justify-defect: authenticated bootstrap guarantees the viewer's User row.
             raise AssertionError("authenticated user profile row is missing")
-        if "display_name" in request.model_fields_set:
-            user.display_name = display_name
-        if "calendar_time_zone" in request.model_fields_set:
-            if request.calendar_time_zone is None:
-                # justify-defect: UpdateProfileRequest rejects supplied null and
-                # this branch only runs when the field was supplied.
-                raise AssertionError("validated calendar timezone is missing")
-            if user.calendar_time_zone != request.calendar_time_zone:
-                from nexus.services.suggestion_changes import record_input_change
-
-                user.calendar_time_zone = request.calendar_time_zone
-                record_input_change(db, owners=[f"user:{user_id}:calendar_time_zone"])
-        if (
-            "reading_brief" in request.model_fields_set
-            and user.reading_brief != request.reading_brief
+        changed_inputs = []
+        if _setting_changed(
+            display_name,
+            user.display_name,
+            request.expected_display_name_version,
+            user.display_name_version,
         ):
-            assert request.expected_reading_brief_version is not None
-            if user.reading_brief_version != int(request.expected_reading_brief_version):
-                raise ConflictError(
-                    ApiErrorCode.E_RESOURCE_CONFLICT, "reading brief changed; review your draft"
-                )
-            from nexus.services.suggestion_changes import record_input_change
-
+            user.display_name = display_name
+            user.display_name_version += 1
+        zone = request.calendar_time_zone
+        if zone is not None and _setting_changed(
+            zone,
+            user.calendar_time_zone,
+            request.expected_calendar_time_zone_version,
+            user.calendar_time_zone_version,
+        ):
+            user.calendar_time_zone = zone
+            user.calendar_time_zone_version += 1
+            changed_inputs.append(f"user:{user_id}:calendar_time_zone")
+        if _setting_changed(
+            request.reading_brief,
+            user.reading_brief,
+            request.expected_reading_brief_version,
+            user.reading_brief_version,
+        ):
             user.reading_brief = request.reading_brief
             user.reading_brief_version += 1
-            record_input_change(db, owners=[f"user:{user_id}:reading_brief"])
+            changed_inputs.append(f"user:{user_id}:reading_brief")
+        if changed_inputs:
+            from nexus.services.suggestion_changes import record_input_change
+
+            record_input_change(db, owners=changed_inputs)
+
+
+def _setting_changed(
+    value: str | None, current: str | None, expected: str | None, version: int
+) -> bool:
+    if expected is None or value == current:
+        return False
+    if expected != str(version):
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "setting changed; review your edit")
+    return True
 
 
 def calendar_local_date(db: Session, user_id: UUID) -> date:
