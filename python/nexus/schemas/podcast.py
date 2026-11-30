@@ -9,6 +9,10 @@ from nexus.schemas.closed import Closed
 from nexus.schemas.consumption import PauseShorteningMode, PlaybackRate
 from nexus.schemas.media_summary import MediaProcessingStatus
 from nexus.services.sealed_handles import DiscoveryTargetHandle
+from nexus.services.transcripts.request_reason import (
+    BatchTranscriptRequestReason,
+    TranscriptRequestReason,
+)
 
 # The web reads exact key sets, so each model's casing is load-bearing.
 EpisodeState = Literal["all", "unplayed", "in_progress", "played"]
@@ -51,7 +55,7 @@ class PodcastEpisodeQueryTranscriptTarget(Closed):
     kind: Literal["PodcastEpisodeQuery"]
     podcast_id: UUID
     selection: PodcastEpisodeSelection
-    reason: Literal["search", "highlight", "quote"]
+    reason: BatchTranscriptRequestReason
 
 
 class PodcastEpisodeQueryTranscriptForecastOut(Closed):
@@ -73,11 +77,6 @@ TranscriptState = Literal[
     "not_requested", "queued", "running", "ready", "partial", "unavailable", "failed_provider"
 ]
 TranscriptCoverage = Literal["none", "partial", "full"]
-
-
-TranscriptRequestReason = Literal[
-    "episode_open", "search", "highlight", "quote", "background_warming", "operator_requeue"
-]
 
 
 class TranscriptRequestRequest(Closed):

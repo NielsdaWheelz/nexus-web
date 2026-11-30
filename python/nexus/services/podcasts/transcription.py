@@ -23,7 +23,6 @@ from nexus.errors import ApiError, ApiErrorCode, ConflictError, InvalidRequestEr
 from nexus.schemas import podcast as wire
 from nexus.schemas.media_summary import MediaProcessingStatus
 from nexus.schemas.podcast import TranscriptCoverage, TranscriptRequestOut, TranscriptState
-from nexus.schemas.podcast import TranscriptRequestReason as RequestReason
 from nexus.services.content_indexing import request_stale_media_content_reindex
 from nexus.services.rss_transcript_fetch import fetch_rss_transcript
 from nexus.services.source_publication import SourcePublicationFence, run_source_publication_phase
@@ -31,6 +30,7 @@ from nexus.services.suggestion_changes import record_input_change
 from nexus.services.transcript_segments import TranscriptSegmentInput, normalize_transcript_segments
 from nexus.services.transcripts.current import publish_source_transcript, write_current_transcript
 from nexus.services.transcripts.request_reason import (
+    RecordedTranscriptReason,
     TranscriptRequestReason,
     require_transcript_request_reason,
 )
@@ -46,7 +46,7 @@ class PreparedTranscriptSource:
 
     segments: Sequence[TranscriptSegmentInput]
     origin: TranscriptOrigin
-    reason: TranscriptRequestReason
+    reason: RecordedTranscriptReason
     diagnostic: str | None
 
 
@@ -55,7 +55,7 @@ def _out(
     processing: MediaProcessingStatus,
     state: TranscriptState,
     coverage: TranscriptCoverage,
-    reason: RequestReason,
+    reason: TranscriptRequestReason,
     queued: bool = False,
 ) -> TranscriptRequestOut:
     return TranscriptRequestOut(
@@ -69,7 +69,7 @@ def _out(
 
 
 def request_transcript(
-    db: Session, viewer_id: UUID, media_id: UUID, *, reason: RequestReason
+    db: Session, viewer_id: UUID, media_id: UUID, *, reason: TranscriptRequestReason
 ) -> TranscriptRequestOut:
     """One explicit request: episodes are admitted, YouTube videos import their captions."""
     if not can_read_media(db, viewer_id, media_id):
@@ -125,7 +125,7 @@ def request_batch(
 
 
 def _admit(
-    db: Session, viewer_id: UUID, media_id: UUID, reason: RequestReason
+    db: Session, viewer_id: UUID, media_id: UUID, reason: TranscriptRequestReason
 ) -> TranscriptRequestOut:
     from nexus.services.media_source_ingest import (
         enqueue_podcast_episode_transcript_source_attempt,
@@ -169,7 +169,7 @@ def _admit(
     return _out(media_id, "extracting", "queued", "none", reason, queued=queued)
 
 
-def _set_state(db: Session, media_id: UUID, state: str, reason: str) -> None:
+def _set_state(db: Session, media_id: UUID, state: str, reason: RecordedTranscriptReason) -> None:
     set_media_transcript_state(
         db,
         media_id=media_id,
@@ -276,7 +276,7 @@ def publish_prepared_transcript(
     ).one()
 
 
-def _mark_running(db: Session, media_id: UUID, reason: str) -> None:
+def _mark_running(db: Session, media_id: UUID, reason: RecordedTranscriptReason) -> None:
     db.execute(
         text("""
             UPDATE podcast_transcription_jobs
@@ -290,7 +290,7 @@ def _mark_running(db: Session, media_id: UUID, reason: str) -> None:
 
 
 def _import_youtube_captions(
-    db: Session, media_id: UUID, media: Row, reason: RequestReason
+    db: Session, media_id: UUID, media: Row, reason: TranscriptRequestReason
 ) -> TranscriptRequestOut:
     """A YouTube video's published captions become its current transcript."""
     if media.provider != "youtube" or media.provider_id is None:
