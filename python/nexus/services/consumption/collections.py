@@ -12,11 +12,10 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.auth.permissions import requested_media_ids_cte_sql
-from nexus.errors import ApiErrorCode, ConflictError, NotFoundError
+from nexus.errors import ApiErrorCode, ConflictError
 from nexus.schemas import collection_actions as wire
 from nexus.services import library_listing
-from nexus.services.consumption import state, viewer_txn
+from nexus.services.consumption import projection, state, viewer_txn
 from nexus.services.feeds import entries, queries
 from nexus.services.suggestion_changes import record_input_change
 
@@ -56,22 +55,13 @@ def _feed_selection(
 
 def require_source_members(
     db: Session, viewer_id: UUID, target: wire.CollectionTarget, media_ids: list[UUID]
-) -> None:
+) -> dict[UUID, str]:
     """Mask unreadable media; refuse readable media that left the reviewed source."""
-    readable = set(
-        db.scalars(
-            text(
-                f"SELECT media_id FROM ({requested_media_ids_cte_sql()}) visible "
-                "WHERE media_id = ANY(:media_ids)"
-            ),
-            {"viewer_id": viewer_id, "media_ids": media_ids},
-        )
-    )
-    if readable != set(media_ids):
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    kinds = projection.readable_kinds(db, viewer_id, media_ids)
     _, members = ordered_source_ids(db, viewer_id, target)
     if not set(media_ids) <= set(members):
         raise ConflictError(ApiErrorCode.E_SELECTION_CHANGED, "Items left the collection")
+    return kinds
 
 
 def prepare(
@@ -81,20 +71,14 @@ def prepare(
         label, media_ids = _feed_selection(db, viewer_id, selection, state=selection.state)
     else:
         label, media_ids = ordered_source_ids(db, viewer_id, selection)
-    revisions = {
-        row.media_id: row.revision
-        for row in db.execute(
-            text(
-                "SELECT media_id, revision FROM consumption_overrides "
-                "WHERE user_id = :viewer_id AND media_id = ANY(:media_ids)"
-            ),
-            {"viewer_id": viewer_id, "media_ids": media_ids},
-        )
-    }
+    overrides = state.overrides(db, viewer_id, media_ids)
     return wire.CollectionConsumptionPreparedOut(
         label=label,
         items=[
-            wire.StateItem(media_id=m, expected_override_revision=revisions.get(m))
+            wire.StateItem(
+                media_id=m,
+                expected_override_revision=overrides[m].revision if m in overrides else None,
+            )
             for m in media_ids
         ],
     )
@@ -105,9 +89,9 @@ def apply(
 ) -> wire.CollectionConsumptionOut:
     def run(db: Session) -> wire.CollectionConsumptionOut:
         media_ids = [item.media_id for item in body.items]
-        require_source_members(db, viewer_id, body.target, media_ids)
+        kinds = require_source_members(db, viewer_id, body.target, media_ids)
         undo = state.set_states_in_txn(
-            db, viewer_id=viewer_id, items=body.items, desired_state=body.desired_state
+            db, viewer_id=viewer_id, items=body.items, desired_state=body.desired_state, kinds=kinds
         )
         if undo is not None:
             record_input_change(

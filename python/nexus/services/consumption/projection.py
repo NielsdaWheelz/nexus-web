@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import requested_media_ids_cte_sql, visible_media_ids_cte_sql
+from nexus.errors import ApiErrorCode, NotFoundError
 from nexus.schemas import consumption as wire
 from nexus.schemas.media_summary import ConsumptionState, MediaDurationOut
 from nexus.schemas.reading_time import ReadingTimeEstimateOut
@@ -240,8 +241,16 @@ def listening_duration(
     )
 
 
-def media_kind(db: Session, media_id: UUID) -> str | None:
-    return db.scalar(text("SELECT kind FROM media WHERE id = :id"), {"id": media_id})
+def readable_kinds(db: Session, viewer_id: UUID, media_ids: list[UUID]) -> dict[UUID, str]:
+    rows = db.execute(
+        text(f"""SELECT id, kind FROM media WHERE id = ANY(:ids)
+                 AND id IN ({requested_media_ids_cte_sql()})"""),
+        {"viewer_id": viewer_id, "ids": media_ids},
+    )
+    kinds = dict(rows.tuples().all())
+    if set(kinds) != set(media_ids):
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    return kinds
 
 
 def engagement_recency(
