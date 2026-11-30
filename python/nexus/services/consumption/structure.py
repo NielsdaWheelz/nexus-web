@@ -18,7 +18,7 @@ from nexus.schemas.reader import NavigationTextPointOut
 from nexus.services.capabilities import is_document_status_ready
 from nexus.services.consumption.projection import listening_duration_sql
 from nexus.services.media_document_metrics import pdf_pages_sql
-from nexus.services.reader_navigation import get_media_navigation_for_viewer
+from nexus.services.reader_navigation import read_media_navigation
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +118,9 @@ def units(db: Session, viewer_id: UUID, media_id: UUID) -> Structure:
         return Structure("Section", [], result) if len(result) >= 2 else empty
     if row.kind not in ("epub", "web_article"):
         return empty
-    navigation = get_media_navigation_for_viewer(db, viewer_id, media_id)
+    navigation = read_media_navigation(
+        db, media_id=media_id, kind=row.kind, generation=row.generation
+    )
     preceding: dict[UUID, int] = {}
     total = 0
     for fragment in navigation.fragments:
@@ -131,20 +133,11 @@ def units(db: Session, viewer_id: UUID, media_id: UUID) -> Structure:
         return (preceding[target.fragment_id] + target.offset) / total
 
     if row.kind == "web_article":
-        parents = {section.section_id: section.parent_section_id for section in navigation.sections}
-        depths: dict[str, int] = {}
-        for section in navigation.sections:
-            depth, parent = 0, section.parent_section_id
-            while parent is not None:
-                depth += 1
-                parent = parents[parent]
-            depths[section.section_id] = depth
-        shallowest = min(depths.values(), default=0)
         result = _arrange(
             [
                 _Start(section.label or None, place(section.target))
                 for section in navigation.sections
-                if depths[section.section_id] == shallowest
+                if section.parent_section_id is None
             ]
         )
         return Structure("Section", [], result) if len(result) >= 2 else empty
