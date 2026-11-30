@@ -240,7 +240,7 @@ export class Persistence {
       if (frame.replica_id !== current.replica_id) throw new Error("wrong authored replica");
       if (BigInt(frame.change.command_seq) <= BigInt(current.command_seq)) return { kind: "committed", command_seq: frame.change.command_seq, store_revision: current.store_revision };
       if (BigInt(frame.change.command_seq) !== BigInt(current.command_seq) + BigInt(1)) throw new Error("authored command sequence gap");
-      if (frame.expected_store_revision !== current.store_revision) return { kind: "stale", store_revision: current.store_revision, states: await this.changeStates(frame.change) };
+      if (frame.expected_store_revision !== current.store_revision) return { kind: "stale", store_revision: current.store_revision };
       const states = await this.changeStates(frame.change);
       await validateBindings(current.account_id, states, [frame.change]);
       const merged = mergeChanges(states, [frame.change]);
