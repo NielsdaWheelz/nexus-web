@@ -21,11 +21,7 @@ from nexus.schemas.highlight_color import HighlightColor
 from nexus.schemas.reader import ResolvedHighlightReaderTarget
 from nexus.schemas.retrieval import retrieval_locator_json
 from nexus.services import reader_locations, text_quote
-from nexus.services.media_text_scope import (
-    MediaTextScope,
-    apparatus_scope_rows_sql,
-    text_scope_rows_sql,
-)
+from nexus.services.media_text_scope import apparatus_scope_rows_sql, text_scope_rows_sql
 from nexus.services.reader_publication import ready_publication_rows_sql
 from nexus.services.text_quote import QuoteStatus
 
@@ -272,31 +268,6 @@ def read_passage_sources(
         ):
             pages[owner].append((page, start, end))
     return PassageSourceReads(kinds, canonical, ranges, sources, notes, annotations, pdfs, pages)
-
-
-def permitted_note_ranges(db: Session, scope: MediaTextScope) -> dict[UUID, tuple[UUID, int, int]]:
-    """The whole exact source ranges of a piece's permitted notes, each its own slice.
-
-    Only an exact text locator on the piece's source contributes; any other locator adds
-    no words and never widens the body. A note overlapping the body keeps its complete
-    range (the matcher counts an occurrence both slices hold once); one wholly inside the
-    body adds nothing. Ranges are never united or bridged across gaps.
-    """
-    out: dict[UUID, tuple[UUID, int, int]] = {}
-    for item_id, locator in db.execute(
-        text("""
-            SELECT id, locator FROM reader_apparatus_items
-            WHERE id = ANY(:ids) AND locator_status = 'exact'
-              AND locator ->> 'type' IN ('web_text_offsets', 'epub_fragment_offsets')
-              AND locator ->> 'media_id' = :source
-        """),
-        {"ids": list(scope.permitted_apparatus), "source": str(scope.source_media_id)},
-    ):
-        fragment_id = UUID(str(locator["fragment_id"]))
-        start, end = int(locator["start_offset"]), int(locator["end_offset"])
-        if start < end and not scope.contains(fragment_id, start, end):
-            out[item_id] = (fragment_id, start, end)
-    return out
 
 
 def admits_passage(
