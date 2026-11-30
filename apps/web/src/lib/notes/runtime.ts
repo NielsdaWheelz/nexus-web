@@ -113,7 +113,7 @@ export class WritingRuntime {
   private pending = 0;
   private readonly pending_commands = new Map<Promise<LocalCommit | null>, FailedCommit | null>();
   private capture_scope: { owner: FailedCommit; origins: Map<string, unknown>; updates: Map<string, Uint8Array[]>; offending: Map<string,{document:CachedDocument;updates:string[]}> } | null = null;
-  constructor(private readonly accountId: string) {}
+  constructor(readonly accountId: string) {}
   snapshot = (): SaveState => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   private publish(patch: Partial<SaveState>): void {
