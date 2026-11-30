@@ -17,6 +17,11 @@ class XIdentity:
     canonical_url: str
 
 
+def x_revision_order(revision_id: str) -> tuple[int, str]:
+    """Order decimal ids by value, breaking ties by their exact provider spelling."""
+    return int(revision_id), revision_id
+
+
 def canonical_x_post_url(post_id: str) -> str:
     return f"https://x.com/i/status/{post_id}"
 

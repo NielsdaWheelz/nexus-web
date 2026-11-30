@@ -54,7 +54,7 @@ from nexus.services.web_article_structure import (
     WebArticlePreparedFragment,
     prepare_web_article_fragment,
 )
-from nexus.services.x_identity import canonical_x_post_url
+from nexus.services.x_identity import canonical_x_post_url, x_revision_order
 from nexus.services.x_rendering import capture_image_urls, normalized_capture_html, render_post
 from nexus.services.x_source import (
     admit_x_captures_for_accounts,
@@ -531,7 +531,7 @@ def publish_acquired_captures(db: Session, *, prepared: PreparedXSource) -> dict
             raise ConflictError(
                 ApiErrorCode.E_X_SOURCE_CONFLICT, "provider post references form a cycle"
             )
-        for revision in sorted(eligible, key=int):
+        for revision in sorted(eligible, key=x_revision_order):
             item = by_revision[revision]
             # XAcquiredSource requires timestamps for every new observation.
             assert item.source.body_captured_at is not None
@@ -673,9 +673,9 @@ def publish_prepared_x_source(
         primary = [capture]
     else:
         selected = {
-            capture.post_id: capture
-            for revision, capture in captures.items()
-            if revision in evidence.primary_revision_ids
+            captures[revision].post_id: captures[revision]
+            for revision in evidence.primary_revision_ids
+            if revision in captures
         }
         old = list(
             db.scalars(
@@ -720,8 +720,15 @@ def publish_prepared_x_source(
         # A worker's detached evidence cannot downgrade a newer publication it now meets.
         if set(sources) != set(selected):
             raise ValueError("thread primary must retain its logical source")
+        # Keep an unchanged publication's tied ordinals. Changed selections use
+        # acquisition's parent-before-child order, followed by locked survivors.
+        ordered = (
+            [current[identity] for identity in previous_selection]
+            if set(current) == {capture.id for capture in selected.values()}
+            else selected.values()
+        )
         primary = sorted(
-            selected.values(),
+            ordered,
             key=lambda item: int(sources[item.post_id].logical_post_id or item.source_revision_id),
         )
         if old and list(members) != [capture.post_id for capture in primary]:
