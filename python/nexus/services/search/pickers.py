@@ -8,7 +8,7 @@ Unavailable semantics still authorize the source in the snapshot before failing.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import cast
 from uuid import UUID
 from weakref import WeakValueDictionary
@@ -78,7 +78,11 @@ def _link(
 
 
 async def search_targets(
-    *, viewer_id: UUID, request: ResourceTargetSearchRequest, deadline: float
+    *,
+    viewer_id: UUID,
+    request: ResourceTargetSearchRequest,
+    deadline: float,
+    on_target: Callable[[ResourceTargetOut], None] | None = None,
 ) -> ResourceTargetSearchResponse:
     """A page of linkable targets. Exclusions and identity dedupe precede paging; one pass
     over a bounded prefix of the merged order, with at most one embedding."""
@@ -110,6 +114,7 @@ async def search_targets(
                     exact,
                     embedding,
                     embedding_failure=embedding_failure,
+                    on_target=on_target,
                 ),
                 deadline=deadline,
             )
@@ -125,6 +130,7 @@ def _targets(
     embedding: Embedding | None,
     *,
     embedding_failure: ApiError | None = None,
+    on_target: Callable[[ResourceTargetOut], None] | None = None,
 ) -> ResourceTargetSearchResponse:
     source = require_ref(request.source_ref) if request.source_ref else None
     excluded = {require_ref(raw).uri for raw in request.exclude_refs}
@@ -143,6 +149,10 @@ def _targets(
         if not can_read_media(db, viewer_id, request.reading_media_id):
             return ResourceTargetSearchResponse(targets=[], next_cursor=None)
     if exact is not None:
+        # An exact citation observation can be resolved by the ordinary lookup.
+        # The ranked picker emits only actionable link targets.
+        if on_target is not None and capability(exact.scheme).link_mode == "none":
+            return ResourceTargetSearchResponse(targets=[], next_cursor=None)
         reading_owners = {exact: request.reading_media_id}
         needed = 1
     elif len(q) < MIN_QUERY_LENGTH:
@@ -158,24 +168,36 @@ def _targets(
             for hit in hits
         }
     candidates = [ref for ref in reading_owners if ref.uri not in excluded]
-    items, passages = resource_items_with_passages(
-        db,
-        viewer_id=viewer_id,
-        refs=candidates,
-        reading_media_ids={
-            ref.uri: owner for ref, owner in reading_owners.items() if owner is not None
-        },
-    )
-    # Direct media already passed the standalone summary gate in this snapshot.
-    owner_missing = {
-        ref: item.missing
-        for ref, item in zip(candidates, items, strict=True)
-        if ref.scheme == "media" and reading_owners[ref] is None
-    }
+    owner_missing: dict[ResourceRef, bool] = {}
+
+    def hydrated():
+        # Give the leading candidate its own admission before hydrating the remainder.
+        batches = (candidates[:1], candidates[1:]) if on_target and not offset else (candidates,)
+        for batch in batches:
+            if not batch:
+                continue
+            items, passages = resource_items_with_passages(
+                db,
+                viewer_id=viewer_id,
+                refs=batch,
+                reading_media_ids={
+                    ref.uri: owner for ref in batch if (owner := reading_owners[ref]) is not None
+                },
+            )
+            owner_missing.update(
+                {
+                    ref: item.missing
+                    for ref, item in zip(batch, items, strict=True)
+                    if ref.scheme == "media" and reading_owners[ref] is None
+                }
+            )
+            for ref, item in zip(batch, items, strict=True):
+                yield ref, item, passages
+
     admitted: dict[str, ResourceTargetOut] = {}
     # Only an excerpt still held by this page can be reused. Skipped candidates retain no trees.
     excerpts: WeakValueDictionary[SourceExcerptRequest, FrozenExcerpt] = WeakValueDictionary()
-    for ref, item in zip(candidates, items, strict=True):
+    for ref, item, passages in hydrated():
         if item.missing:
             continue
         if request.reading_media_id is not None and (
@@ -240,8 +262,10 @@ def _targets(
             target = ResourceTargetResourceOut(
                 item=item, existing_link_id=_link(db, viewer_id, link_source, ref)
             )
-        if key not in excluded:
-            admitted.setdefault(key, target)
+        if key not in excluded and key not in admitted:
+            admitted[key] = target
+            if on_target is not None and offset < len(admitted) <= offset + TARGET_PAGE:
+                on_target(target)
         if len(admitted) == needed:
             break
     more = exact is None and len(admitted) == needed and is_offset(offset + TARGET_PAGE)

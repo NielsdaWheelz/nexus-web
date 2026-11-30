@@ -6,15 +6,15 @@ from threading import BoundedSemaphore
 from typing import Annotated, Any
 from uuid import UUID
 
-from anyio import CancelScope, to_thread
+from anyio import to_thread
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
-from starlette.types import Receive, Scope, Send
 
+from nexus.api.ndjson import NdjsonResponse
 from nexus.auth.middleware import Viewer, ViewerDep
 from nexus.config import get_settings
 from nexus.db.session import (
@@ -81,25 +81,6 @@ def authored_viewer(
 
 
 AuthoredViewer = Annotated[Viewer, Depends(authored_viewer)]
-
-
-class SnapshotResponse(StreamingResponse):
-    """Close a suspended database iterator even when response sending is cancelled."""
-
-    def __init__(self, frames: Generator[str, None, None]) -> None:
-        self.frames = frames
-        super().__init__(
-            frames,
-            media_type="application/x-ndjson",
-            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
-        )
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            with CancelScope(shield=True):
-                await to_thread.run_sync(self.frames.close)
 
 
 @router.post("/replicas")
@@ -189,4 +170,5 @@ def snapshot(viewer: AuthoredViewer) -> StreamingResponse:
             finally:
                 db.rollback()
 
-    return SnapshotResponse(frames())
+    stream = frames()
+    return NdjsonResponse(stream, lambda: to_thread.run_sync(stream.close))

@@ -119,7 +119,8 @@ async function forward(input: {
     mark("client_abort");
     controller.abort();
   };
-  const searchTimeout = path === "/resource-items/targets/search" ? SEARCH_BFF_TIMEOUT_MS.hybrid
+  const rankedTargets = path === "/resource-items/targets/ranked";
+  const searchTimeout = rankedTargets || path === "/resource-items/targets/search" ? SEARCH_BFF_TIMEOUT_MS.hybrid
     : (path === "/search" || path === "/search/preview")
       ? searchPhase === "direct" ? SEARCH_BFF_TIMEOUT_MS.direct : searchPhase === "hybrid" ? SEARCH_BFF_TIMEOUT_MS.hybrid : SEARCH_BFF_TIMEOUT_MS.lexical
       : null;
@@ -170,7 +171,7 @@ async function forward(input: {
     const empty =
       method === "HEAD" || [204, 205, 304].includes(upstream.status);
     let content: ReadableStream<Uint8Array> | null = empty ? null : upstream.body;
-    if (content !== null && searchTimeout !== null) {
+    if (content !== null && searchTimeout !== null && !rankedTargets) {
       // Search's small complete JSON body shares the headers deadline, allowing
       // a timed-out body to return the ordinary typed gateway failure.
       const bytes = await upstream.arrayBuffer();
@@ -277,7 +278,8 @@ export async function proxySession(
   const device = readDeviceId(await cookies());
   mark("device_ready", { device_present: device !== null });
   if (device) headers.set("x-nexus-device", device);
-  if (lane === "Asset" || lane === "Stream") {
+  const streams = lane === "Stream" || path === "/resource-items/targets/ranked";
+  if (lane === "Asset" || streams) {
     headers.set("accept-encoding", "identity");
   }
   if (lane === "Asset") headers.set("x-nexus-wire", String(WIRE_REVISION));
@@ -286,7 +288,7 @@ export async function proxySession(
     path,
     id,
     headers,
-    out: lane === "Asset" ? `${SESSION_OUT} content-length` : SESSION_OUT,
+    out: lane === "Asset" ? `${SESSION_OUT} content-length` : streams ? `${SESSION_OUT} x-accel-buffering` : SESSION_OUT,
     deadlineMs: lane === "Copy" ? LONG_MS : 30_000,
     cutMs: lane === "Stream" ? LONG_MS : undefined,
   });
@@ -301,7 +303,7 @@ export async function proxySession(
   if (lane === "Asset" && cache && live.writes.length === 0) {
     response.headers.set("cache-control", cache);
   }
-  if (lane === "Stream") {
+  if (streams) {
     response.headers.set("cache-control", "private, no-store, no-transform");
   }
   return response;

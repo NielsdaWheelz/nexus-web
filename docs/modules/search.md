@@ -669,6 +669,14 @@ quote admission, source/exclusion handling and ten-row pages; it can end early
 when admission rejects most candidates. browse and contributor listing keep
 their existing cursor contracts. source display truncation never narrows a target.
 
+the ranked picker streams one finite page. each emitted target has passed visibility,
+exclusion, durable identity and existing-link checks in the same snapshot. passages
+also carry their verified quote and native location. the final frame supplies the cursor.
+a later unsupported passage or interrupted transport leaves the verified prefix
+selectable for that query and account. a query change invalidates it. an empty
+answer needs a clean completion. the ordinary json target lookup waits for the page
+and can resolve a visible exact citation observation. the picker omits citation-only targets.
+
 the old openables endpoint, request/response types, loader and launcher paged
 search path are removed. api/web cut over together. verification follows the
 [local contract](../local-rules/testing-standards.md); `./scripts/test` is the sole

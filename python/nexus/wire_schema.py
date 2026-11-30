@@ -39,13 +39,16 @@ from nexus.schemas.chat import (
     ChatRunToolCallStartEventOut,
     ChatRunToolResultEventOut,
 )
+from nexus.schemas.resource_search import TargetPageComplete, TargetPageFailure
 from nexus.services.resource_graph.refs import ResourceScheme
 from nexus.services.search.query import DiscoveryKind
 
 # Every model whose JSON is an SSE `data:` frame as-is (api/routes/stream.py),
 # Tool events use their public projections;
 # stored audit models never describe the wire.
-SSE_PAYLOADS = (
+STREAM_PAYLOADS = (
+    TargetPageComplete,
+    TargetPageFailure,
     SnapshotHeader,
     SnapshotResource,
     SnapshotLink,
@@ -71,7 +74,7 @@ def wire_schema() -> dict:
             name=model.__name__,
             mode="serialization",
         )
-        for model in SSE_PAYLOADS
+        for model in STREAM_PAYLOADS
     )
     flat_models = get_flat_models_from_fields(fields, known_models=set())
     model_name_map = get_model_name_map(flat_models)

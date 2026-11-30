@@ -785,8 +785,10 @@ each page reads a fresh snapshot, so corpus changes and approximate membership
 are not frozen. see [modules/search.md](modules/search.md) for ordering, scope,
 paging and strict-consumer contracts.
 
-`POST /resource-items/targets/search` remains the link picker's bounded, uniquely
-quoted passage admission path, with durable anchor identity and ten-row pages.
+the link picker uses `POST /resource-items/targets/ranked`. it streams each
+verified choice in one bounded rank order, including its existing link and any
+materializable passage capture. `POST /resource-items/targets/search` returns a
+complete json page from the same admission and serves exact-reference capture.
 there is no openables endpoint or separate browser locator schema. canonical
 resource reopening and visibility belong to `services/resource_graph/resolve.py`.
 

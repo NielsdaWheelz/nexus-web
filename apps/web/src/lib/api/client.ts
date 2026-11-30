@@ -267,6 +267,7 @@ const CHECK_WAIT_MS = 30_000;
 export async function apiFetch<T>(
   path: ApiPath,
   init: RequestInit = {},
+  readSuccess?: (response: Response, current: () => boolean) => Promise<T>,
 ): Promise<T> {
   const binding = captureApiAccount();
   const command = init.method !== undefined && init.method !== "GET" && init.method !== "HEAD";
@@ -302,7 +303,7 @@ export async function apiFetch<T>(
   try {
     response = await fetch(path, { ...init, cache: "no-store", headers });
     mark("headers", { status: response.status, response_request_id: response.headers.get("x-request-id") });
-    const body = await readResponse<T>(response);
+    const body = response.ok && readSuccess ? await readSuccess(response, () => isCurrentApiAccount(binding)) : await readResponse<T>(response);
     if (!isCurrentApiAccount(binding)) throw new DOMException("api account changed", "AbortError");
     if (binding !== null) observeRemoteSuccess();
     mark("body_complete", { status: response.status });
