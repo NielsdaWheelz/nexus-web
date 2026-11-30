@@ -40,7 +40,7 @@ from nexus.services.transcripts.state import (
 )
 from nexus.services.youtube import fetch_youtube_transcript
 
-from .episodes import selection_fingerprint, selection_ids
+from .episodes import selection_fingerprint, transcribable_ids
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,9 +98,7 @@ def forecast(
     db: Session, viewer_id: UUID, target: wire.PodcastEpisodeQueryTranscriptTarget
 ) -> wire.PodcastEpisodeQueryTranscriptForecastOut:
     """How many episodes "transcribe all ⟨state⟩" would queue, and the selection's name."""
-    ids = selection_ids(
-        db, viewer_id, target.podcast_id, target.selection.state, transcribable=True
-    )
+    ids = transcribable_ids(db, viewer_id, target.podcast_id, target.selection.state)
     return wire.PodcastEpisodeQueryTranscriptForecastOut(
         eligible_count=len(ids), selection_fingerprint=selection_fingerprint(ids)
     )
@@ -112,9 +110,7 @@ def request_batch(
     """Queue the whole forecast selection or nothing: a moved selection is 409."""
     target = body.target
     with transaction(db):
-        ids = selection_ids(
-            db, viewer_id, target.podcast_id, target.selection.state, transcribable=True
-        )
+        ids = transcribable_ids(db, viewer_id, target.podcast_id, target.selection.state)
         if selection_fingerprint(ids) != body.selection_fingerprint:
             raise ConflictError(
                 ApiErrorCode.E_SELECTION_CHANGED, "Episode selection changed before the request"
