@@ -1,6 +1,5 @@
 import type { ApiError } from "@/lib/api/client";
 import type { Schema } from "@/lib/api/wire";
-import { openStream } from "@/lib/api/stream";
 import { assertNever } from "@/lib/assertNever";
 import type { Execution, Message } from "./wire";
 
@@ -17,10 +16,9 @@ type Events = {
 export type ChatEvent = { seq: number } & {
   [Type in keyof Events]: { type: Type; data: Events[Type] };
 }[keyof Events];
-export type Link =
+type Link =
   | { kind: "Live" }
   | { kind: "Lost" }
-  | { kind: "Reconnecting"; error: ApiError | null }
   /** The reconnect read failed. */
   | { kind: "Failed"; error: ApiError };
 export type MessageAction = Omit<Schema<"TrustToolCallOut">, "id"> & {
@@ -36,14 +34,6 @@ export type Live = Readonly<{
   /** by call position; saved reads alone supply ids and undo state. */
   tools: Readonly<Record<number, LiveAction>>;
 }>;
-
-const TYPES = new Set<string>([
-  "assistant_text_delta",
-  "tool_call_start",
-  "tool_result",
-  "done",
-  "ExecutionAdvisory",
-]);
 
 export function emptyLive(runId: string): Live {
   return {
@@ -114,31 +104,4 @@ export function messageActions(
     });
   }
   return [...actions.values()].sort((left, right) => left.tool_call_index - right.tool_call_index);
-}
-
-/** Tail a run's event log after `after`; `end` fires once unless stopped. */
-export function openRunTail(
-  runId: string,
-  after: number,
-  on: { event(event: ChatEvent): void; end(reason: "done" | "lost"): void },
-): () => void {
-  return openStream<ChatEvent>({
-    path: `/api/stream/chat-runs/${encodeURIComponent(runId)}/events`,
-    after: String(after),
-    decode: (type, data, id) => {
-      if (!TYPES.has(type)) throw new Error(`Unknown chat event type: ${type}`);
-      // justify-type-assertion: the same deploy validates each public payload before emission.
-      return { seq: Number(id || 0), type, data } as ChatEvent;
-    },
-    isTerminal: (event) => event.type === "done",
-    onEvent: on.event,
-    // a suspended stream waits for admission on its cursor and resumes; the account says why
-    onSuspended: () => {},
-    onError: (error) => {
-      console.error("Chat run stream ended without its terminal event:", error);
-      on.end("lost");
-    },
-    onComplete: () => on.end("done"),
-    maxBackoffMs: 8_000,
-  });
 }
