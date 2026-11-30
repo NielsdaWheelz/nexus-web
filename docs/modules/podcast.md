@@ -164,7 +164,7 @@ issues no seek or progress command; explicit timestamps retain their destination
   set of `podcast_transcript_segments` and `fragments` for the media. Re-transcription
   deletes those rows and installs replacements in the same locked writer path.
 
-The attempt (`run_podcast_transcription_now`) publishes a valid publisher
+the source attempt (`prepare_podcast_transcript`) uses a valid publisher
 sidecar (`Publisher`) if it yields segments, else marks the job running and runs
 Deepgram in the episode's language (its primary subtag; `en` when unknown),
 publishing `Generated`. Transcript chunks flow into the shared `content_chunks`

@@ -877,22 +877,18 @@ def record_x_article_inspection(
 def enqueue_podcast_episode_transcript_source_attempt(
     *,
     db: Session,
-    media_id: UUID,
+    media: Media,
     viewer_id: UUID,
     request_reason: TranscriptRequestReason,
-    request_id: str | None,
-) -> Literal["created", "idempotent"]:
-    """Bind transcript work in the caller's transaction; an attempt in flight suffices."""
-    media = db.scalar(select(Media).where(Media.id == media_id).with_for_update(key_share=True))
-    if media is None:
-        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+) -> bool:
+    """Bind a new job for the locked episode. An attempt in flight needs no write."""
     if media.kind != MediaKind.podcast_episode.value:
         raise InvalidRequestError(
             ApiErrorCode.E_INVALID_KIND, "Transcript attempts target podcast episodes."
         )
-    latest = sa.latest_attempt(db, media_id, lock=False)
+    latest = sa.latest_attempt(db, media.id, lock=False)
     if latest is not None and latest.status in st.IN_FLIGHT:
-        return "idempotent"
+        return False
     attempt = sa.create_attempt(
         db,
         id=new_uuid7(),
@@ -906,8 +902,8 @@ def enqueue_podcast_episode_transcript_source_attempt(
         payload={"request_reason": request_reason},
     )
     mark_extracting(db, media)
-    sa.enqueue_attempt(db, attempt, actor_id=viewer_id, request_id=request_id)
-    return "created"
+    sa.enqueue_attempt(db, attempt, actor_id=viewer_id, request_id=None)
+    return True
 
 
 # --- recovery ------------------------------------------------------------------

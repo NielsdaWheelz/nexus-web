@@ -14206,7 +14206,10 @@ export interface components {
         };
         /** TranscriptRequestOut */
         TranscriptRequestOut: {
-            /** Media Id */
+            /**
+             * Media Id
+             * Format: uuid
+             */
             media_id: string;
             /**
              * Processing Status
@@ -20748,6 +20751,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_TranscriptRequestOut_"];
+                };
+            };
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

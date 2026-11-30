@@ -110,7 +110,7 @@ class TranscriptRequestRequest(_Strict):
 
 
 class TranscriptRequestOut(BaseModel):
-    media_id: str
+    media_id: UUID
     processing_status: MediaProcessingStatus
     transcript_state: TranscriptState
     transcript_coverage: TranscriptCoverage
