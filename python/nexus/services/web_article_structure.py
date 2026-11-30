@@ -50,28 +50,6 @@ logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
-class WebArticleIndexBlockSpec:
-    block_idx: int
-    block_kind: str
-    start_offset: int
-    end_offset: int
-    heading_path: tuple[str, ...]
-    owns_container: bool
-    parent_section_id: str | None
-    heading_level: int | None = None
-    section_id: str | None = None
-    anchor_id: str | None = None
-    depth: int | None = None
-    ordinal: int | None = None
-    container_end_offset: int | None = None
-    heading_label: str | None = None
-    heading_id: str | None = None
-    toc_parent_id: str | None = None
-    start_cut: DomCut | None = None
-    container_end_cut: DomCut | None = None
-
-
-@dataclass(frozen=True)
 class WebArticleDocumentEmbed:
     detected: DetectedDocumentEmbed
     canonical_start_offset: int | None
@@ -93,17 +71,18 @@ class WebArticlePreparedFragment:
 
 
 @dataclass(frozen=True)
-class _Heading:
+class WebHeading:
+    id: str
     label: str
     level: int
-    section_id: str
     anchor_id: str | None
-    ordinal: int
+    parent_id: str | None
     container_end_offset: int | None
     owns_container: bool
-    parent_section_id: str | None
     start_cut: DomCut | None
     container_end_cut: DomCut | None
+    routine: bool
+    section_parent_id: str | None = None
 
 
 def prepare_web_article_fragment(
@@ -367,196 +346,115 @@ def add_heading_anchors(html_sanitized: str, *, fragment_idx: int) -> str:
     return inner_html(root)
 
 
-def build_web_article_index_blocks(
+def web_article_outline(
     *,
     html_sanitized: str,
     canonical_text: str,
     fragment_idx: int,
     fragment_id: UUID,
     note_regions: Sequence[NoteRegion],
-) -> list[WebArticleIndexBlockSpec]:
-    """One block per non-blank canonical line: headings carry the outline."""
-    heading_by_start = dict(_headings(html_sanitized, canonical_text, fragment_idx))
-    note_index = NavigationNoteIndex(
-        [region for region in note_regions if region.range.start.fragment_id == fragment_id],
-        {fragment_id: fragment_idx},
-    )
-    routine_by_id = {
-        heading.section_id: note_index.is_routine(DocumentPoint(fragment_idx, start))
-        for start, heading in heading_by_start.items()
-    }
-    parent_by_id = {
-        heading.section_id: heading.parent_section_id for heading in heading_by_start.values()
-    }
-    stack: list[tuple[int, str]] = []
-    blocks: list[WebArticleIndexBlockSpec] = []
-    end = 0
-    for line in canonical_text.splitlines(keepends=True):
-        start = end
-        end += len(line)
-        if not line.strip():
-            continue
-        heading = heading_by_start.get(start)
-        if heading is None:
-            blocks.append(
-                WebArticleIndexBlockSpec(
-                    block_idx=len(blocks),
-                    block_kind="paragraph",
-                    start_offset=start,
-                    end_offset=end,
-                    heading_path=tuple(label for _level, label in stack),
-                    owns_container=False,
-                    parent_section_id=None,
-                )
-            )
-            continue
-        while stack and stack[-1][0] >= heading.level:
-            stack.pop()
-        routine = routine_by_id[heading.section_id]
-        if routine:
-            stack.append((heading.level, heading.label))
-        parent = heading.parent_section_id
-        while parent is not None and not routine_by_id[parent]:
-            parent = parent_by_id[parent]
-        blocks.append(
-            WebArticleIndexBlockSpec(
-                block_idx=len(blocks),
-                block_kind="heading",
-                start_offset=start,
-                end_offset=end,
-                heading_path=tuple(label for _level, label in stack),
-                heading_level=heading.level,
-                section_id=heading.section_id if routine else None,
-                anchor_id=heading.anchor_id,
-                depth=len(stack),
-                ordinal=heading.ordinal,
-                container_end_offset=heading.container_end_offset,
-                owns_container=heading.owns_container,
-                parent_section_id=parent if routine else None,
-                heading_label=heading.label,
-                heading_id=heading.section_id,
-                toc_parent_id=heading.parent_section_id,
-                start_cut=heading.start_cut,
-                container_end_cut=heading.container_end_cut,
-            )
-        )
-    return blocks
-
-
-def _headings(
-    html_sanitized: str,
-    canonical_text: str,
-    fragment_idx: int,
-) -> list[tuple[int, _Heading]]:
-    """Headings with their section ids, source containers, and parents."""
+) -> dict[int, WebHeading]:
+    """Source headings admitted at nonblank canonical line starts, in document order."""
     source = canonicalize_structure(html_sanitized)
     if source.text != canonical_text:
         raise ValueError("Web heading extraction disagrees with persisted canonical text")
-    anchors_by_element = {index: anchor for anchor, index in source.anchors.items()}
-    headings: list[tuple[int, _Heading]] = []
-    source_indices: list[int] = []
+    anchors = {index: anchor for anchor, index in source.anchors.items()}
+    headings: dict[int, tuple[str, str]] = {}
+    labelled: dict[int, set[int]] = {}
+    owners: dict[int, str | None] = {}
     for index, element in enumerate(source.elements):
+        if element.tag in {"section", "article"} and element.labelled_by:
+            labelled[index] = {
+                source.anchors[token] for token in element.labelled_by if token in source.anchors
+            }
         if element.tag not in HEADING_TAGS:
             continue
-        label = normalize_whitespace(source.text[element.start_offset : element.end_offset])
+        label = normalize_whitespace(canonical_text[element.start_offset : element.end_offset])
         if not label:
             continue
-        ordinal = len(headings)
-        container = (
-            source.elements[element.parent_container]
-            if element.parent_container is not None
-            else None
-        )
-        headings.append(
-            (
-                element.start_offset,
-                _Heading(
-                    label=label,
-                    level=int(element.tag[1]),
-                    section_id=f"web-heading:{fragment_idx}:{ordinal}:{_slug(label)}",
-                    anchor_id=anchors_by_element.get(index),
-                    ordinal=ordinal,
-                    container_end_offset=(container.end_offset if container is not None else None),
-                    owns_container=False,
-                    parent_section_id=None,
-                    start_cut=DomCut(element.dom_path, "before")
-                    if element.dom_path is not None
-                    else None,
-                    container_end_cut=(
-                        DomCut(container.dom_path, "after")
-                        if container is not None and container.dom_path is not None
-                        else None
-                    ),
-                ),
+        heading_id = f"web-heading:{fragment_idx}:{len(headings)}:{_slug(label)}"
+        headings[index] = (heading_id, label)
+        container = element.parent_container
+        if container is not None:
+            targets = labelled.get(container)
+            matches = (
+                index in targets
+                if targets
+                else element.start_offset == source.elements[container].start_offset
             )
-        )
-        source_indices.append(index)
+            if matches:
+                owners[container] = None if container in owners else heading_id
 
-    container_owners: dict[int, str] = {}
-    for index, container in enumerate(source.elements):
-        if container.tag not in {"section", "article"}:
-            continue
-        labelled = {
-            source.anchors[label] for label in container.labelled_by if label in source.anchors
-        }
-        owners = [
-            heading.section_id
-            for source_index, (_start, heading) in zip(source_indices, headings, strict=True)
-            if source.elements[source_index].parent_container == index
-            and (
-                source_index in labelled
-                if labelled
-                else source.elements[source_index].start_offset == container.start_offset
-            )
-        ]
-        if len(owners) == 1:
-            container_owners[index] = owners[0]
-
-    stack: list[_Heading] = []
-    resolved: list[tuple[int, _Heading]] = []
-    resolved_by_id: dict[str, _Heading] = {}
-    for source_index, (start, heading) in zip(source_indices, headings, strict=True):
+    notes = NavigationNoteIndex(
+        [region for region in note_regions if region.range.start.fragment_id == fragment_id],
+        {fragment_id: fragment_idx},
+    )
+    stack: list[WebHeading] = []
+    by_id: dict[str, WebHeading] = {}
+    by_start: dict[int, WebHeading] = {}
+    for index, (heading_id, label) in headings.items():
+        element = source.elements[index]
+        level, start = int(element.tag[1]), element.start_offset
         while stack and (
-            stack[-1].level >= heading.level
+            stack[-1].level >= level
             or (
                 stack[-1].container_end_offset is not None
                 and stack[-1].container_end_offset <= start
             )
         ):
             stack.pop()
-        parent: str | None = None
+        container = element.parent_container
+        nearest = source.elements[container] if container is not None else None
+        parent = None
         owns_container = False
-        start_cut = heading.start_cut
-        container = source.elements[source_index].parent_container
+        start_cut = DomCut(element.dom_path, "before") if element.dom_path is not None else None
         while container is not None:
-            owner = container_owners.get(container)
-            if owner == heading.section_id:
+            owner = owners.get(container)
+            ancestor = source.elements[container]
+            if owner == heading_id:
                 owns_container = True
-                element = source.elements[container]
-                if element.start_offset == start and element.dom_path is not None:
-                    start_cut = DomCut(element.dom_path, "before")
+                if ancestor.start_offset == start and ancestor.dom_path is not None:
+                    start_cut = DomCut(ancestor.dom_path, "before")
             elif owner is not None:
-                parent = (
-                    stack[-1].section_id
-                    if stack and any(ancestor.section_id == owner for ancestor in stack)
-                    else owner
-                )
+                parent = stack[-1].id if any(h.id == owner for h in stack) else owner
                 break
-            container = source.elements[container].parent_container
+            container = ancestor.parent_container
         if parent is None and stack:
-            parent = stack[-1].section_id
-        heading = dataclass_replace(
-            heading, owns_container=owns_container, parent_section_id=parent, start_cut=start_cut
+            parent = stack[-1].id
+        heading = WebHeading(
+            id=heading_id,
+            label=label,
+            level=level,
+            anchor_id=anchors.get(index),
+            parent_id=parent,
+            owns_container=owns_container,
+            container_end_offset=nearest.end_offset if nearest is not None else None,
+            start_cut=start_cut,
+            container_end_cut=DomCut(nearest.dom_path, "after")
+            if nearest is not None and nearest.dom_path is not None
+            else None,
+            routine=notes.is_routine(DocumentPoint(fragment_idx, start)),
         )
-        resolved.append((start, heading))
-        resolved_by_id[heading.section_id] = heading
+        by_start[start] = by_id[heading_id] = heading
         chain = [heading]
         while parent is not None:
-            ancestor = resolved_by_id[parent]
-            chain.append(ancestor)
-            parent = ancestor.parent_section_id
+            ancestor_heading = by_id[parent]
+            chain.append(ancestor_heading)
+            parent = ancestor_heading.parent_id
         stack = list(reversed(chain))
-    return resolved
+
+    # A shared offset belongs to its last heading. Only a nonblank line's first
+    # codepoint can carry a heading; all authored line separators canonicalize to LF.
+    selected = {heading.id: heading for heading in by_start.values()}
+    outline = {}
+    for start, heading in by_start.items():
+        if (start and canonical_text[start - 1] != "\n") or canonical_text[start] == "\n":
+            continue
+        parent = heading.parent_id
+        while parent is not None and not selected[parent].routine:
+            parent = selected[parent].parent_id
+        outline[start] = dataclass_replace(heading, section_parent_id=parent) if parent else heading
+    return outline
 
 
 def _slug(value: str) -> str:

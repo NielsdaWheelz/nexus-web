@@ -92,7 +92,7 @@ from nexus.services.search import projection
 from nexus.services.suggestion_changes import record_input_change
 from nexus.services.web_article_structure import (
     add_heading_anchors,
-    build_web_article_index_blocks,
+    web_article_outline,
 )
 
 JOB_KIND = "media_content_reindex_job"
@@ -599,14 +599,21 @@ def _media_blocks(
                 # Publication owns heading normalization: a fragment without
                 # anchors is a defect, and this job dies so the repair offer shows it.
                 raise AssertionError("web source fragment is missing Nexus heading anchors")
-            for spec in build_web_article_index_blocks(
+            outline = web_article_outline(
                 html_sanitized=html,
                 canonical_text=source,
                 fragment_idx=idx,
                 fragment_id=fragment_id,
                 note_regions=note_regions,
-            ):
-                start, end = spec.start_offset, spec.end_offset
+            )
+            stack: list[tuple[int, str]] = []
+            path: tuple[str, ...] = ()
+            end = 0
+            for line in source.splitlines(keepends=True):
+                start = end
+                end += len(line)
+                if not line.strip():
+                    continue
                 locator = {
                     "type": "web_text_offsets",
                     "kind": "web_text",
@@ -614,19 +621,23 @@ def _media_blocks(
                     "start_offset": start,
                     "end_offset": end,
                 }
-                if spec.section_id is not None:
-                    locator["section_id"] = spec.section_id
-                    locator["parent_section_id"] = spec.parent_section_id
-                    locator["owns_container"] = spec.owns_container
-                if spec.anchor_id is not None:
-                    locator["anchor_id"] = spec.anchor_id
-                if spec.heading_level is not None:
-                    locator["heading_level"] = spec.heading_level
-                if spec.container_end_offset is not None:
-                    locator["container_end_offset"] = spec.container_end_offset
-                blocks.append(
-                    IndexableBlock(source[start:end], base + start, locator, spec.heading_path)
-                )
+                if heading := outline.get(start):
+                    while stack and stack[-1][0] >= heading.level:
+                        stack.pop()
+                    if heading.routine:
+                        stack.append((heading.level, heading.label))
+                        locator.update(
+                            section_id=heading.id,
+                            parent_section_id=heading.section_parent_id,
+                            owns_container=heading.owns_container,
+                        )
+                    path = tuple(label for _, label in stack)
+                    locator["heading_level"] = heading.level
+                    if heading.anchor_id is not None:
+                        locator["anchor_id"] = heading.anchor_id
+                    if heading.container_end_offset is not None:
+                        locator["container_end_offset"] = heading.container_end_offset
+                blocks.append(IndexableBlock(line, base + start, locator, path))
         base += len(source) + 2
     return _partitioned(blocks, points)
 
