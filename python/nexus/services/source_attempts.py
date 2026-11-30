@@ -7,7 +7,8 @@ accepted attempt commits with its job (I11). A media's attempts form a chain ord
 derived id (``successor_id``, I10), so its retry finds its own effect. An explicit new
 browser source instead retains its attempt in the upload receipt. An attempt whose source
 converged on another media keeps that answer in ``media_source_supersessions`` after its
-own media is torn down. actor-owned x_author_thread attempts with frozen capture
+own media is torn down. joining active URL work uses that same destination mapping
+without appending an execution attempt. actor-owned x_author_thread attempts with frozen capture
 input retain their original acceptance after teardown, regardless of outcome. They
 are historical facts, not executable work or reading authority. succeeded x_post attempts with exactly
 {capture_id:<uuid>}, no job and a finish time are synchronous capture acceptance
@@ -203,8 +204,8 @@ def rehome_supersessions(db: Session, *, loser_media_id: UUID, winner_media_id: 
     db.execute(
         text(
             "INSERT INTO media_source_supersessions"
-            " (source_attempt_id, media_id, created_by_user_id)"
-            " SELECT id, :winner, created_by_user_id FROM media_source_attempts"
+            " (source_attempt_id, media_id, created_by_user_id, is_url_join)"
+            " SELECT id, :winner, created_by_user_id, false FROM media_source_attempts"
             " WHERE media_id = :loser ON CONFLICT (source_attempt_id) DO NOTHING"
         ),
         {"loser": loser_media_id, "winner": winner_media_id},
@@ -212,18 +213,6 @@ def rehome_supersessions(db: Session, *, loser_media_id: UUID, winner_media_id: 
     db.execute(
         text("UPDATE media_source_supersessions SET media_id = :winner WHERE media_id = :loser"),
         {"loser": loser_media_id, "winner": winner_media_id},
-    )
-
-
-def superseding_media_id(db: Session, *, source_attempt_id: UUID) -> UUID | None:
-    """The media an accepted attempt's source resolved to once its own was superseded; held
-    shared so a concurrent teardown cannot move it under the caller."""
-    return db.scalar(
-        text(
-            "SELECT media_id FROM media_source_supersessions"
-            " WHERE source_attempt_id = :attempt_id FOR SHARE"
-        ),
-        {"attempt_id": source_attempt_id},
     )
 
 
