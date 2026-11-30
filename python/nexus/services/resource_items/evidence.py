@@ -611,18 +611,23 @@ def capture_prompt_evidence(
                     reading = captured_reading.id
         return capture_evidence(db, viewer_id=viewer_id, ref=ref, reading_media_id=reading)
     queries = {
-        "content_chunk": "SELECT c.owner_kind,c.owner_id,c.chunk_text AS body,c.summary_locator AS locator,NULL::text AS resolver_kind,NULL::jsonb AS selector,NULL::text AS label FROM content_chunks c WHERE c.id=:id",
-        "evidence_span": "SELECT owner_kind,owner_id,span_text AS body,NULL::jsonb AS locator,resolver_kind,selector,citation_label AS label FROM evidence_spans WHERE id=:id",
-        "fragment": "SELECT CASE WHEN x_post_capture_id IS NULL THEN 'media' ELSE 'fragment' END AS owner_kind,COALESCE(media_id,id) AS owner_id,canonical_text AS body, jsonb_build_object('fragment_id',id,'capture_id',x_post_capture_id) AS locator,NULL::text AS resolver_kind,NULL::jsonb AS selector,NULL::text AS label FROM fragments WHERE id=:id",
-        "reader_apparatus_item": "SELECT 'media' AS owner_kind,item.media_id AS owner_id,COALESCE(item.body_text,item.label,'') AS body,item.locator,NULL::text AS resolver_kind,NULL::jsonb AS selector,item.label FROM reader_apparatus_items item JOIN reader_apparatus_states s ON s.id=item.state_id WHERE item.id=:id AND s.status IN ('ready','partial')",
-        "oracle_passage_anchor": "SELECT 'media' AS owner_kind,s.media_id AS owner_id,COALESCE(es.span_text,cc.chunk_text,a.quote) AS body,NULL::jsonb AS locator,NULL::text AS resolver_kind,NULL::jsonb AS selector,a.display_label AS label FROM oracle_passage_anchors a JOIN oracle_corpus_sources s ON s.id=a.corpus_source_id LEFT JOIN evidence_spans es ON es.id=a.current_evidence_span_id AND a.resolution_status='resolved' AND es.owner_id=s.media_id LEFT JOIN content_chunks cc ON cc.id=a.current_content_chunk_id AND a.resolution_status='resolved' AND cc.owner_id=s.media_id WHERE a.id=:id",
+        "content_chunk": """SELECT c.owner_kind,c.owner_id,c.chunk_text AS body,
+            s.id AS span_id,s.resolver_kind,s.selector AS locator,NULL::text AS label
+            FROM content_chunks c LEFT JOIN evidence_spans s
+              ON s.id=c.primary_evidence_span_id AND s.owner_kind=c.owner_kind
+              AND s.owner_id=c.owner_id AND s.span_text=c.chunk_text AND s.selector=c.summary_locator
+            WHERE c.id=:id""",
+        "evidence_span": "SELECT owner_kind,owner_id,span_text AS body,id AS span_id,resolver_kind,selector AS locator,citation_label AS label FROM evidence_spans WHERE id=:id",
+        "fragment": "SELECT CASE WHEN x_post_capture_id IS NULL THEN 'media' ELSE 'fragment' END AS owner_kind,COALESCE(media_id,id) AS owner_id,canonical_text AS body, jsonb_build_object('fragment_id',id,'capture_id',x_post_capture_id) AS locator,NULL::text AS label FROM fragments WHERE id=:id",
+        "reader_apparatus_item": "SELECT 'media' AS owner_kind,item.media_id AS owner_id,COALESCE(item.body_text,item.label,'') AS body,item.locator,item.label FROM reader_apparatus_items item JOIN reader_apparatus_states s ON s.id=item.state_id WHERE item.id=:id AND s.status IN ('ready','partial')",
+        "oracle_passage_anchor": "SELECT 'media' AS owner_kind,s.media_id AS owner_id,COALESCE(es.span_text,cc.chunk_text,a.quote) AS body,NULL::jsonb AS locator,a.display_label AS label FROM oracle_passage_anchors a JOIN oracle_corpus_sources s ON s.id=a.corpus_source_id LEFT JOIN evidence_spans es ON es.id=a.current_evidence_span_id AND a.resolution_status='resolved' AND es.owner_id=s.media_id LEFT JOIN content_chunks cc ON cc.id=a.current_content_chunk_id AND a.resolution_status='resolved' AND cc.owner_id=s.media_id WHERE a.id=:id",
     }
     sql = queries.get(ref.scheme)
     if sql is None:
         return capture_evidence(db, viewer_id=viewer_id, ref=ref)
     size = db.scalar(
         text(
-            f"SELECT octet_length(body)+COALESCE(octet_length(locator::text),0)+COALESCE(octet_length(selector::text),0) FROM ({sql}) candidate"
+            f"SELECT octet_length(body)+COALESCE(octet_length(locator::text),0) FROM ({sql}) candidate"
         ),
         {"id": ref.id},
     )
@@ -639,20 +644,19 @@ def capture_prompt_evidence(
         if owner.scheme == "media"
         else None
     )
-    if ref.scheme == "evidence_span":
-        if owner.scheme == "fragment" and row.selector.get("type") == "x_capture_offsets":
+    if ref.scheme in ("content_chunk", "evidence_span") and locator is not None:
+        if owner.scheme == "fragment" and locator.get("type") == "x_capture_offsets":
             locator = {
-                **row.selector,
-                "text_quote_selector": row.selector.get("text_quote") or {"exact": words},
+                key: locator[key]
+                for key in ("type", "capture_id", "fragment_id", "start_offset", "end_offset")
             }
-            locator.pop("text_quote", None)
         else:
             locator = locator_resolver.locator_from_resolution(
                 locator_resolver.evidence_resolution(
-                    evidence_span_id=ref.id,
+                    evidence_span_id=row.span_id,
                     owner_id=owner.id,
                     span_text=words,
-                    selector=row.selector,
+                    selector=locator,
                     resolver_kind=row.resolver_kind,
                 ),
                 media_id=owner.id,
