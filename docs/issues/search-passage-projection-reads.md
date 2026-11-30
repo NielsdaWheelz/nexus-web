@@ -19,3 +19,6 @@ reusing a proved native fragment requires the same ref, viewer, reading and
 snapshot. resolve when the affected calls perform one placement per equivalent
 proof and preserve the complete results, order, absences and refusals for whole
 and contained readings, stale words, scoped tables and archived captures.
+
+the earlier batch comparison at `7173b6a91` is recorded in
+`.nexus-local/search-takeover-20261028.private/docs-before-final/search-passage-projection-reads.md`.
