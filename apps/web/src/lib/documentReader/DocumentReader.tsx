@@ -362,7 +362,7 @@ function originLabel(state: ReaderState): string | null {
   const { point } = target;
   if (point.kind === "pdf") return `page ${point.page}`;
   return (
-    structure.sectionAt(point)?.label ??
+    structure.sectionAt(point)?.section.label ??
     `${Math.round(structure.fraction(point) * 100)}%`
   );
 }

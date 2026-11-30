@@ -96,12 +96,12 @@ export function SourcePieces({ source, reader, observation, onNavigate }: {
     let length = 0;
     for (const fragment of navigation.fragments) { offsets.set(fragment.fragment_id, length); length += fragment.char_count; }
     const offset = (point: TextPoint) => (offsets.get(point.unit) ?? 0) + point.offset;
-    const sectionAt = textSectionLookup(navigation.sections.map(section => ({ id: section.section_id, at: { unit: section.target.fragment_id, offset: section.target.offset } })), offset);
+    const sectionAt = textSectionLookup(navigation.sections.map(section => ({ id: section.section_id, at: { unit: section.target.fragment_id, offset: section.target.offset } })), offset, length);
     const node = (value: Schema<"ReaderNavigationTocNodeOut">): TocNode => ({ id: value.id, label: value.label, sectionId: value.section_id,
       at: value.target === null ? null : { unit: value.target.fragment_id, offset: value.target.offset }, children: value.children.map(node) });
     return { nodes: navigation.toc_nodes.map(node), sectionAt, offset };
   }, [navigation]);
-  const current = matched && mounted.status === "ready" && viewport?.identity === mounted.doc.identity && viewport.primary.kind === "text" ? snapshot?.sectionAt(viewport.primary)?.id ?? null : null;
+  const current = matched && mounted.status === "ready" && viewport?.identity === mounted.doc.identity && viewport.primary.kind === "text" ? snapshot?.sectionAt(viewport.primary)?.section.id ?? null : null;
   const preparationActive = page?.preparation?.classification === "Active";
   const operationActive = page?.operation?.status === "pending" || page?.operation?.status === "running" || page?.operation?.status === "failed";
   useIntervalPoll({ enabled: observing && operationActive, pollIntervalMs: WORK_OBSERVATION_MS, onPoll: () => {
