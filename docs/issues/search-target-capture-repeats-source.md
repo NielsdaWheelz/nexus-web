@@ -83,6 +83,13 @@ candidate observed 396 and 1,036 ms. the final observations both exceed 400 ms.
 one enter accepted the early title while a later native proof was held. a later
 structural refusal preserved the earlier choice and disclosed the remaining failure.
 
+a later same-snapshot comparison supplied only the independently verified native
+excerpt. the first passage improved from 1,156 to 610 ms (two signed-in requests
+per condition), still above 400 ms. two ordinary traced reads spent 271/323 ms
+ranking, 182/280 ms on compact hydration and 569/539 ms on full capture. the
+compact preview launched one native process, the full capture four. final timed
+host load was 26–30 on 18 logical cores. these are local synthetic observations.
+
 resolve when title-first and passage-first queries reach an actionable target within
 400 ms on a representative signed-in fixture. preserve the original ordered rank,
 visibility, scope, existing-link identity and complete rich capture. single-user
