@@ -7,8 +7,6 @@ gap, deferred from the shared workspace feedback cutover.
 
 present on main `a0db94b3fa9167c9972a418503ce406d225b1962`:
 
-- `apps/web/src/components/resources/ResourceComposer.tsx:147`: the
-  `unconfirmed` notice becomes the pending “saving…” status at line 154.
 - `apps/web/src/components/connections/useConnectionAttachments.tsx:88`:
   `showLinkState` clears `task.failure` outside `unconfirmed`, hiding its inline
   recovery actions.

@@ -32,7 +32,7 @@ librarian messages retain their message layout.
 | `notes/OutlineEditorRow.tsx` | authored row chrome and media-reference bibliography through the shared summary batch; no remote occurrence lifecycle |
 | `OutlineSurface.tsx` / `lib/notes/useOutlineSession.ts` | shared rows, structure, selection, continuation and scoped history |
 | `ResourceDisclosure.tsx` / `lib/resourceGraph/useResourceOutline.ts` | one bounded mixed adjacency read supplied to the shared surface |
-| `ResourceComposer.tsx` | annotation admission using existing insertion primitives; no message-footer creation |
+| `notes/HighlightAnnotation.tsx` | explicit first save and bound editing of the highlight’s own annotation |
 | `OutlineInsertionLine.tsx` | one session-owned insertion draft and captured destination |
 | `PageTitleEditor.tsx` | canonical root/inline title editing and text history |
 | `OutlineCommands.tsx` | accessible icon accessory for the session command interface; the pane shell renders it only on touch-capable devices |
