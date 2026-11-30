@@ -149,6 +149,10 @@ def _targets(
         if not can_read_media(db, viewer_id, request.reading_media_id):
             return ResourceTargetSearchResponse(targets=[], next_cursor=None)
     if exact is not None:
+        # An exact citation observation can be resolved by the ordinary lookup.
+        # The ranked picker emits only actionable link targets.
+        if on_target is not None and capability(exact.scheme).link_mode == "none":
+            return ResourceTargetSearchResponse(targets=[], next_cursor=None)
         reading_owners = {exact: request.reading_media_id}
         needed = 1
     elif len(q) < MIN_QUERY_LENGTH:

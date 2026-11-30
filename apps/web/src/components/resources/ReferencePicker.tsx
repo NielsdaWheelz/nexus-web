@@ -9,6 +9,7 @@ import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import { AuthoredContinuationCursorError } from "@/lib/notes/hooks";
 import DiscoveryTail from "@/components/collections/DiscoveryTail";
 import { heldDiscoverySlotStyle } from "@/lib/search/discoveryBoundary";
+import { PartialPageError } from "@/lib/api/useServerList";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { itemMediaKind, resourceType, resourceTypeName } from "@/lib/resources/type";
 import { targetKey } from "@/lib/resourceGraph/useLinkTargets";
@@ -42,7 +43,8 @@ export default function ReferencePicker({ input, onReviewPosition, returnFocus }
     </div>
     <ExcerptDisclosure item={search.items.find(target => targetKey(target) === input.selected)?.item ?? null} returnFocus={returnFocus} />
     {remoteError?.code === "E_REPEATED_CURSOR" ? <Fact line={{ fact: "couldn’t load more library matches.", reason: "the source repeated its continuation." }} />
-      : remoteError ? <Failed error={remoteError} noun="library matches" retry={{ run: search.retry, busy: search.list.running !== null }} /> : null}
+      : remoteError ? <Failed error={remoteError} noun={remoteError instanceof PartialPageError && search.items.some(item => search.list.items.includes(item))
+        ? "the remaining library matches" : "library matches"} retry={{ run: search.retry, busy: search.list.running !== null }} /> : null}
     {search.localError instanceof AuthoredContinuationCursorError
       ? <Fact line={{ fact: "couldn’t load more notes.", reason: "the source repeated its continuation." }} />
       : <AuthoredReadFailure error={search.localError} pending={search.localPending} retry={search.retryLocal} noun="notes" />}

@@ -75,9 +75,15 @@ all 14 paired responses or refusals matched, including a contained reading
 with the same offsets as its source and an immutable x capture. this measures
 backend work. the first enabled frame still needs a mounted timing check.
 
-resolve with a ranked mounted journey that reaches a first usable row within
-400 ms while preserving eligibility, order, bounded continuation and rich
-exact targets for offline linking. shared capture work needs per-candidate
-outcomes consumed in rank order, or an explicit decision to change refusal
-precedence. verify refusals before and beyond the paging boundary, same-owner
-duplicates and exclusions, and exact reading-scoped rich linking.
+the mounted picker now exposes a verified target before later proof finishes.
+on the same signed-in synthetic catalog, time from the last input event to the first
+enabled browser frame fell from 5,394 to 413 ms for a matching title and from
+1,676 to 980 ms when only a passage matched. a separate run on the preceding
+candidate observed 396 and 1,036 ms. the final observations both exceed 400 ms.
+one enter accepted the early title while a later native proof was held. a later
+structural refusal preserved the earlier choice and disclosed the remaining failure.
+
+resolve when title-first and passage-first queries reach an actionable target within
+400 ms on a representative signed-in fixture. preserve the original ordered rank,
+visibility, scope, existing-link identity and complete rich capture. single-user
+and real-provider timing distributions remain unmeasured.
