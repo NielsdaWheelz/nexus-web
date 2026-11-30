@@ -23,6 +23,7 @@ def entry_rows_sql() -> str:
         SELECT e.id AS entry_id,e.feed_id,e.media_id,e.entry_url,e.published_at,e.published_on,
             COALESCE(e.published_at,e.published_on::timestamptz) AS publication_order,
             (e.published_at IS NULL AND e.published_on IS NULL)::int AS published_missing,
+            pe.duration_seconds * 1000 AS source_duration_ms,
             COALESCE(pe.duration_seconds::float8,reading.total_seconds) AS duration_sort,
             (COALESCE(pe.duration_seconds::float8,reading.total_seconds) IS NULL)::int AS duration_missing,
             CASE COALESCE(c.read_state,'Unread') WHEN 'Finished' THEN 'finished'

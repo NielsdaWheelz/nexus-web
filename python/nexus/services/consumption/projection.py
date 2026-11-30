@@ -1,9 +1,8 @@
 """The consumption read model other slices compose.
 
 Read state has one rule, written once in SQL: explicit override, then current listening
-position, then reader engagement, else unread. Listings join :func:`engagement_fact_rows_sql` or
-:func:`episode_state_case_sql`; Lectern items, descriptors and :func:`media_read_states` read
-the same relation. The server owns where a play starts: an episode with persisted
+position, then reader engagement, else unread. Listings, Lectern items and media read states
+use the same engagement facts. The server owns where a play starts: an episode with persisted
 completion starts over.
 """
 
@@ -53,41 +52,12 @@ def listening_duration_sql(listening_alias: str, episode_alias: str) -> str:
     return f"COALESCE({listening_alias}.duration_ms, {episode_alias}.duration_seconds * 1000)"
 
 
-def _read_state_case_sql(
-    *,
-    listening: str,
-    override: str,
-    labels: tuple[str, str, str],
-    media_kind: str | None = None,
-    engagement: str | None = None,
-) -> str:
-    """Override, then the audio ladder, then reader engagement, then unread.
-
-    ``media_kind`` guards the audio ladder for a mixed-kind relation; without it the relation
-    is podcast-episode only. ``engagement`` adds the reader arm.
-    """
-    finished, in_progress, unread = labels
-    audio = f"""
-            WHEN COALESCE({listening}.position_ms, 0) > 0 THEN '{in_progress}'"""
-    if media_kind is not None:
-        audio = f"""
-            WHEN {media_kind} = 'podcast_episode' THEN
-                CASE{audio}
-                    ELSE '{unread}'
-                END"""
-    reader = (
-        f"""
-            WHEN {engagement}.media_id IS NOT NULL THEN '{in_progress}'"""
-        if engagement is not None
-        else ""
-    )
-    return f"""
-        CASE
-            WHEN {override}.status = 'finished' THEN '{finished}'
-            WHEN {override}.status = 'unread' THEN '{unread}'{audio}{reader}
-            ELSE '{unread}'
-        END
-    """
+def read_state_sql(in_progress: str) -> str:
+    """Canonical read state from the viewer's override (co) and a progress predicate."""
+    return f"""CASE WHEN co.status='finished' THEN 'Finished'
+                    WHEN co.status='unread' THEN 'Unread'
+                    WHEN {in_progress} THEN 'InProgress'
+                    ELSE 'Unread' END"""
 
 
 def engagement_fact_rows_sql(*, media_ids_param: str | None = None) -> str:
@@ -100,13 +70,6 @@ def engagement_fact_rows_sql(*, media_ids_param: str | None = None) -> str:
     """
     duration_ms = listening_duration_sql("pls", "pe")
     candidate_filter = f"AND media_id = ANY(:{media_ids_param})" if media_ids_param else ""
-    read_state = _read_state_case_sql(
-        listening="pls",
-        override="co",
-        labels=("Finished", "InProgress", "Unread"),
-        media_kind="m.kind",
-        engagement="res",
-    )
     return f"""
         WITH consumption_media_ids AS MATERIALIZED (
             SELECT media_id FROM consumption_overrides
@@ -120,7 +83,7 @@ def engagement_fact_rows_sql(*, media_ids_param: str | None = None) -> str:
         )
         SELECT
             ids.media_id,
-            {read_state} AS read_state,
+            {read_state_sql("CASE WHEN m.kind='podcast_episode' THEN pls.position_ms>0 ELSE res.media_id IS NOT NULL END")} AS read_state,
             CASE
                 WHEN m.kind = 'podcast_episode' AND pls.media_id IS NOT NULL
                      AND {duration_ms} > 0
@@ -148,32 +111,6 @@ def engagement_fact_rows_sql(*, media_ids_param: str | None = None) -> str:
         LEFT JOIN podcast_episodes pe ON pe.media_id = ids.media_id
         LEFT JOIN ({reader_cursor.current_position_rows_sql()}) cursor
           ON cursor.media_id = ids.media_id
-    """
-
-
-def episode_state_case_sql(*, listening_alias: str, override_alias: str) -> str:
-    """``played`` | ``in_progress`` | ``unplayed`` for one podcast episode.
-
-    Requires the joins of :func:`episode_state_joins_sql`.
-    """
-    return _read_state_case_sql(
-        listening=listening_alias,
-        override=override_alias,
-        labels=("played", "in_progress", "unplayed"),
-    )
-
-
-def episode_state_joins_sql(
-    *, user_param: str, media_expr: str, listening_alias: str, override_alias: str
-) -> str:
-    """LEFT JOINs binding the viewer's listening row and explicit override."""
-    return f"""
-        LEFT JOIN podcast_listening_states {listening_alias}
-          ON {listening_alias}.user_id = {user_param}
-         AND {listening_alias}.media_id = {media_expr}
-        LEFT JOIN consumption_overrides {override_alias}
-          ON {override_alias}.user_id = {user_param}
-         AND {override_alias}.media_id = {media_expr}
     """
 
 

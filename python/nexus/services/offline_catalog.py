@@ -24,7 +24,6 @@ from nexus.services import libraries, library_entries, library_listing, media
 from nexus.services.collection_order import SortKey, order_by_sql
 from nexus.services.consumption import lectern, observation
 from nexus.services.feeds import entries, queries
-from nexus.services.podcasts import episodes
 
 
 def _ranked(
@@ -122,15 +121,6 @@ def read_catalog(db: Session, viewer_id: UUID) -> wire.OfflineCatalogOut:
         },
         {**params, "source_ids": source_ids},
     )
-    podcast_facts = {
-        row["media_id"]: row
-        for row in db.execute(
-            text(
-                f"SELECT * FROM ({episodes.episode_rows_sql()}) episodes WHERE podcast_id=ANY(:source_ids)"
-            ),
-            {**params, "source_ids": source_ids},
-        ).mappings()
-    }
     media_ids = sorted(root_media_ids | {row["media_id"] for row in entry_rows_by_source})
     summaries = media.media_summaries(db, viewer_id=viewer_id, media_ids=media_ids)
     consumption = observation.states(db, viewer_id, media_ids)
@@ -237,9 +227,15 @@ def read_catalog(db: Session, viewer_id: UUID) -> wire.OfflineCatalogOut:
                     )
                 },
                 transcript_state=TranscriptState(row["transcript_state"] or "not_requested"),
-                episode_state=podcast_facts[row["media_id"]]["episode_state"],
+                episode_state=(
+                    "played"
+                    if row["entry_state"] == "finished"
+                    else "unplayed"
+                    if row["entry_state"] == "unread"
+                    else row["entry_state"]
+                ),
                 consumption=consumption[row["media_id"]],
-                source_duration_ms=podcast_facts[row["media_id"]]["source_duration_ms"],
+                source_duration_ms=row["source_duration_ms"],
                 order=_order(row, wire.EpisodeOrder),
             )
             for row in entry_rows_by_source
