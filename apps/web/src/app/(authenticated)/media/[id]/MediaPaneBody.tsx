@@ -76,7 +76,6 @@ import {
   usePaneIsActive,
   usePaneIsVisible,
   usePaneIsPresented,
-  usePaneParam,
   usePaneRuntime,
 } from "@/lib/panes/paneRuntime";
 import { usePlayerCommands } from "@/lib/player/playerRuntime";
@@ -123,9 +122,10 @@ import { useAnnotationVerbs, type AnnotationVerbs } from "./useAnnotationVerbs";
 import styles from "./media.module.css";
 
 export default function MediaPaneBody() {
-  const id = usePaneParam("id");
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
-  if (!id) throw new Error("media route requires an id");
+  const { id } = runtime.pathParams;
+  if (!id || runtime.resourceRef === null)
+    return <Fact line={{ fact: "nexus has no view for this address." }} speak />;
   const attemptId = runtime.searchParams.get("source_attempt_id");
   const target = sourceTargetFromHref(runtime.href);
   if (attemptId !== null && target?.kind !== "invalid_destination")
@@ -280,7 +280,7 @@ function MediaRoute({ id }: { readonly id: string }) {
       {record.error !== null ? <div className={styles.state}><Failed error={record.error} noun="the updated details"
         retry={{ run: record.refetch, busy: record.refreshing }} /></div> : null}
     </div> : null}
-    <MediaPane id={id} record={record} />
+    <MediaPane record={record} />
   </div>;
   if (localContentAvailable && saved.kind === "Loading") return <Ruling />;
   if (localContentAvailable && saved.kind === "Failed") return statePage(<Fact speak={speak}
@@ -330,7 +330,7 @@ function SavedMedia({ summary, record }: { readonly summary: MediaSummary; reado
 }
 
 /** The pane over a read record: its route renders it only once the record is ready. */
-function MediaPane({ id, record }: { readonly id: string; readonly record: Extract<ServerValue<MediaDetail>, { status: "ready" }> }) {
+function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetail>, { status: "ready" }> }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
   const { requestSecondarySurface } = runtime;
   const paneActive = usePaneIsActive();
@@ -344,6 +344,8 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
   const lectern = lecternItems(useLectern());
   const { ctx, run } = useActionRuntime();
   const { openShare } = useShareController();
+  const detail = record.data;
+  const { id } = detail;
   // J4: the media's Lectern row (membership is the Lectern's) and its read state (the summary
   // owner's, which follows Consumption, so a reading auto-finish shows here at once).
   const row = lectern.find((item) => item.media_summary.media_id === id);
@@ -355,7 +357,6 @@ function MediaPane({ id, record }: { readonly id: string; readonly record: Extra
     [],
   );
 
-  const detail = record.data;
   const observation = useMediaObservation(detail.id, presented);
   const snapshot = observation.status === "ready" ? observation.observation?.processing ?? null : null;
   const media = useMemo(() => snapshot === null ? detail : {
