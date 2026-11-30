@@ -1,3 +1,4 @@
+import { CreditLabel } from "@/components/contributors/ContributorCredits";
 import * as Icon from "@/lib/ui/icons";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type {
@@ -125,27 +126,13 @@ function Credits({
           )}
           {credits.map((credit, creditIndex) => (
             <span
-              key={`${credit.label}-${creditIndex}`}
+              key={credit.href ?? creditIndex}
               className={styles.group}
             >
               {creditIndex > 0 ? (
                 <span className={styles.fixed}>, </span>
               ) : null}
-              {credit.href ? (
-                <a
-                  className={styles.creditLink}
-                  href={credit.href}
-                  title={credit.label}
-                  dir="auto"
-                  data-pane-label-hint={credit.label}
-                >
-                  {credit.label}
-                </a>
-              ) : (
-                <span className={styles.credit} title={credit.label} dir="auto">
-                  {credit.label}
-                </span>
-              )}
+              <CreditLabel name={credit} className={credit.href ? styles.creditLink : styles.credit} />
             </span>
           ))}
         </span>

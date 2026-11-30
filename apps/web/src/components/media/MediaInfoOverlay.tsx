@@ -11,6 +11,7 @@ import { Ruling } from "@/components/feedback/Ruling";
 import { useTransportVerbs, type Line } from "@/components/feedback/stage";
 import { TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { formatPublicationDate } from "@/lib/resources/metadata";
+import { CreditNames } from "@/components/contributors/ContributorCredits";
 import InformationFrame from "@/components/resources/InformationFrame";
 import { informationFact as fact, informationGroup as group } from "@/components/resources/InformationFacts";
 import { useChangeStamp } from "@/lib/api/changes";
@@ -117,18 +118,8 @@ function MediaInfo({ media, pinned, readStatus, children }: {
         ...credits.map((role) =>
           fact(
             role.label.toLowerCase(),
-            role.credits.map((credit, index) => (
-              <span key={`${credit.label}-${index}`}>
-                {index > 0 ? ", " : null}
-                {credit.href ? (
-                  <a href={credit.href} dir="auto">
-                    {credit.label}
-                  </a>
-                ) : (
-                  <span dir="auto">{credit.label}</span>
-                )}
-              </span>
-            )),
+            <CreditNames names={role.credits} />,
+            `credit:${role.role}`,
           ),
         ),
         fact("publisher", sourceEdition !== null || publisherCredited ? null : media.publisher),

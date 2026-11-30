@@ -33,7 +33,7 @@ import { TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { catalogLine } from "@/lib/catalog/copy";
 import { useCatalogState } from "@/lib/catalog/provider";
 import { catalogMedia } from "@/lib/catalog/selectors";
-import { groupContributorCredits, selectMediaAuthors } from "@/lib/contributors/credits";
+import { creditNamesForRole, selectMediaAuthors } from "@/lib/contributors/credits";
 import { installedApp, remoteReady, remoteAdmission, subscribeAdmission } from "@/lib/native/admission";
 import { localContentAvailable } from "@/lib/offline/localContent";
 import { useOpenReadingCopy } from "@/lib/offline/useOpenReadingCopy";
@@ -309,11 +309,11 @@ function UnavailableSavedMedia({ error }: { readonly error: { readonly code: str
 
 function SavedMedia({ summary, record }: { readonly summary: MediaSummary; readonly record: ServerValue<MediaDetail> }) {
   const speak = useActiveRegion();
-  const authors = groupContributorCredits(selectMediaAuthors(summary.contributors)).find(group => group.role === "author");
+  const authors = creditNamesForRole(summary.contributors, "author");
   usePaneChrome({
     displayTitle: summary.title,
     resourceRef: canonicalResourceRef({ scheme: "media", id: summary.media_id }),
-    header: { kind: "Resource", resource: { status: "Ready", creditGroups: authors ? [{ kind: "Authors", credits: authors.credits }] : [] } },
+    header: { kind: "Resource", resource: { status: "Ready", creditGroups: authors.length ? [{ kind: "Authors", credits: authors }] : [] } },
   });
   usePaneReturnReady(true);
   const subject = { kind: "Stored" as const, summary };

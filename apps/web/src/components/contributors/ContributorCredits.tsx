@@ -6,51 +6,32 @@
 
 import { Fragment } from "react";
 import {
+  contributorCreditKey,
   creditName,
   groupContributorCredits,
   type ContributorCredit,
+  type CreditName,
 } from "@/lib/contributors/credits";
 import { cx } from "@/lib/ui/cx";
 import styles from "./ContributorCredits.module.css";
 
-/** A credited name that opens its subject's pane: an author's, or an episode's show. */
-export function CreditLink({ href, label, title, className }: {
-  readonly href: string;
-  readonly label: string;
-  readonly title: string;
+/** A named pane destination, or plain text when its source supplies no route. */
+export function CreditLabel({ name, title = name.label, className = name.href ? styles.link : styles.name }: {
+  readonly name: CreditName;
+  readonly title?: string;
   readonly className?: string;
 }) {
-  return (
-    <a
-      href={href}
-      className={cx(styles.link, className)}
-      title={title}
-      dir="auto"
-      data-pane-label-hint={label}
-    >
-      {label}
-    </a>
-  );
+  return name.href
+    ? <a href={name.href} className={className} title={title} dir="auto" data-pane-label-hint={name.label}>{name.label}</a>
+    : <span className={className} title={title} dir="auto">{name.label}</span>;
 }
 
-export function ContributorName({ credit, className }: {
-  readonly credit: ContributorCredit;
-  readonly className?: string;
-}) {
+export function ContributorName({ credit }: { readonly credit: ContributorCredit }) {
   const name = creditName(credit);
   if (name === null) return null;
   const canonical = credit.contributor_display_name?.trim();
-  const title =
-    canonical && canonical !== name.label
-      ? `${name.label} (${canonical})`
-      : name.label;
-  return name.href ? (
-    <CreditLink href={name.href} label={name.label} title={title} className={className} />
-  ) : (
-    <span className={cx(styles.name, className)} title={title} dir="auto">
-      {name.label}
-    </span>
-  );
+  const title = canonical && canonical !== name.label ? `${name.label} (${canonical})` : name.label;
+  return <CreditLabel name={name} title={title} />;
 }
 
 /** A dense comma-separated credit line with a compact "+N" overflow. */
@@ -71,9 +52,7 @@ export function ContributorCreditList({
   return (
     <span className={cx(styles.list, className)}>
       {visible.map((credit, index) => (
-        <Fragment
-          key={`${credit.contributor_handle ?? credit.credited_name}-${credit.role}-${index}`}
-        >
+        <Fragment key={contributorCreditKey(credit, index)}>
           {index > 0 ? ", " : null}
           <ContributorName credit={credit} />
         </Fragment>
@@ -88,6 +67,21 @@ export function ContributorCreditList({
       ) : null}
     </span>
   );
+}
+
+/** Plain role-group names share punctuation and links across the feed and media facts. */
+export function CreditNames({ names, linkClassName }: {
+  readonly names: readonly CreditName[];
+  readonly linkClassName?: string;
+}) {
+  return names.map((name, index) => (
+    <Fragment key={name.href ?? index}>
+      {index > 0 ? ", " : null}
+      {name.href
+        ? <a dir="auto" className={linkClassName} href={name.href}>{name.label}</a>
+        : <span dir="auto">{name.label}</span>}
+    </Fragment>
+  ));
 }
 
 /** A wrapping byline grouped under role labels, authors first (podcast detail). */
@@ -106,18 +100,7 @@ export function ContributorRoleGroups({
         <div key={group.role}>
           <span className={styles.eyebrow}>{group.label}</span>
           <div className={styles.names}>
-            {group.credits.map((credit, index) => (
-              <Fragment key={`${credit.label}-${index}`}>
-                {index > 0 ? ", " : null}
-                {credit.href ? (
-                  <a dir="auto" className={styles.link} href={credit.href}>
-                    {credit.label}
-                  </a>
-                ) : (
-                  <span dir="auto">{credit.label}</span>
-                )}
-              </Fragment>
-            ))}
+            <CreditNames names={group.credits} linkClassName={styles.link} />
           </div>
         </div>
       ))}
