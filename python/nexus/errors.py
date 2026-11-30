@@ -154,12 +154,6 @@ class ApiErrorCode(str, Enum):
     E_PDF_PASSWORD_REQUIRED = ("E_PDF_PASSWORD_REQUIRED", 422)
     E_RESOURCE_LIMIT = ("E_RESOURCE_LIMIT", 422)
 
-    # Link errors
-    E_LINK_SELF = ("E_LINK_SELF", 422)  # Link source and target are the same resource
-    E_LINK_CAPABILITY = ("E_LINK_CAPABILITY", 422)  # endpoint not admissible for a user Link
-    E_LINK_TARGET_AMBIGUOUS = ("E_LINK_TARGET_AMBIGUOUS", 422)  # quote not unique within owner
-    E_LINK_TARGET_STALE = ("E_LINK_TARGET_STALE", 409)  # passage candidate row no longer exists
-
     # Ingestion errors
     E_EMAIL_INGEST_UNAVAILABLE = ("E_EMAIL_INGEST_UNAVAILABLE", 503)
     E_INGEST_FAILED = ("E_INGEST_FAILED", 502)

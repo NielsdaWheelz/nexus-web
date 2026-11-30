@@ -441,8 +441,6 @@ authority already admits its own apparatus. unchanged stored
 captures rely on canonical write validation. interval/selection clipping and
 incomplete-table obligations still pass through the shared excerpt owner.
 
-the current [server materialization gap](../issues/passage-materialization-drops-captured-context.md)
-drops captured context between those owners; browser authored linking preserves it.
 current citation reopening already
 uses captured evidence independently of a temporary index span's survival;
 [reindex preservation](../issues/reindex-invalidates-saved-evidence-targets.md)

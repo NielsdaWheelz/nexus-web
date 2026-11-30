@@ -1,15 +1,15 @@
 """The resource graph's vocabulary and wire: edge kinds and origins, the stored edge
-snapshot, connection reads, machine-fact removal and link endpoints. Refs travel as
+snapshot, connection reads, and machine-fact removal. Refs travel as
 ``<scheme>:<uuid>``."""
 
 from datetime import datetime
-from typing import Annotated, Literal, get_args
+from typing import Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nexus.schemas.assistant_writes import MachineAuthorshipOut
-from nexus.schemas.resource_evidence import CapturedEvidence, CapturedPassageTarget
+from nexus.schemas.resource_evidence import CapturedEvidence
 from nexus.schemas.resource_items import ResourceItemOut
 from nexus.services.resource_graph.refs import ResourceScheme
 
@@ -145,19 +145,3 @@ class ResolvedConnectionOut(Model):
 
 class ConnectionResolveOut(Model):
     items: list[ResolvedConnectionOut]
-
-
-class LinkResourceEndpoint(Model):
-    kind: Literal["resource"] = "resource"
-    ref: str
-
-
-class LinkPassageEndpoint(Model):
-    """A transient passage candidate, materialized into a ``passage_anchor`` on confirm."""
-
-    kind: Literal["passage"] = "passage"
-    candidate_ref: str
-    passage_target: CapturedPassageTarget | None
-
-
-LinkEndpoint = Annotated[LinkResourceEndpoint | LinkPassageEndpoint, Field(discriminator="kind")]

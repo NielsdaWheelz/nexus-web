@@ -11,16 +11,15 @@ import * as Y from "yjs";
 import { applyBodyEdits, bodyInline, encodeBytes, hydrateNote, readBody } from "./src/documents.ts";
 import { createHighlightIntent, createNoteIntent, foldPageCredit, prepareChange, type CommandContext, type Intent } from "./src/commands.ts";
 import { bodyHasContent, parseBody } from "./src/body.ts";
-import { dailyId, linkId, normalizeQuote, passageId, passageKey, validateBindings } from "./src/identity.ts";
+import { dailyId, linkId, validateBindings } from "./src/identity.ts";
 import { generateKeyBetween } from "fractional-indexing";
 import type { Change, Corpus, PageCredit } from "./src/types.ts";
 type ServerCommand =
-  | Exclude<Intent, { kind: "create_note" | "create_highlight" | "add_link" | "batch" }>
+  | Exclude<Intent, { kind: "create_note" | "create_highlight" | "add_link" | "capture_passage" | "batch" }>
   | { kind: "create_note"; ref: string; body_pm_json: unknown }
   | (Omit<Extract<Intent, {kind:"create_highlight"}>, "body_update"> & {body_pm_json:unknown})
   | { kind: "clear_annotation"; ref: string }
   | (Omit<Extract<Intent, { kind: "add_link" }>, "link_id" | "position_a" | "position_b"> & { link_id: null; position_a: string | null; position_b: string | null })
-  | { kind: "capture_passage"; anchor_id: null; source_ref: string; exact: string; prefix: string | null; suffix: string | null; capture: Extract<Intent, { kind: "capture_passage" }>["capture"] }
   | { kind: "batch"; intents: ServerCommand[] };
 const commandKeys = new Map<string, string>(Object.entries({
   create_note: "ref body_pm_json", create_page: "ref title local_date",
@@ -30,12 +29,12 @@ const commandKeys = new Map<string, string>(Object.entries({
   unlink: "link_id observed_add", restore_position: "link_id endpoint_ref expected position",
   move_link: "link_id endpoint_ref position", create_highlight: "ref source_ref selection color body_pm_json", clear_annotation: "ref",
   update_highlight: "ref selection color", capture_source: "source_ref capture",
-  capture_passage: "anchor_id source_ref normalized_exact prefix suffix capture", batch: "intents",
+  batch: "intents",
   set_work_designation: "ref designation", set_task_completion: "ref local_date today",
   set_habit_completion: "ref local_date completed today", clear_work_day: "ref local_date",
   restore_work_designation: "ref expected designation", restore_task_completion: "ref expected local_date",
   restore_habit_completion: "ref expected local_date completed",
-} satisfies Record<Intent["kind"] | "clear_annotation", string>));
+} satisfies Record<ServerCommand["kind"], string>));
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Expected semantic object");
   // justify-type-assertion: JSON object shape was checked; fields remain unknown.
@@ -52,15 +51,13 @@ function text(value: unknown): string {
 }
 function serverCommand(value: unknown): ServerCommand {
   const command = object(value), kind = text(command.kind);
-  let fields = commandKeys.get(kind);
+  const fields = commandKeys.get(kind);
   if (fields === undefined) throw new TypeError("Unknown semantic command kind");
-  if (kind === "capture_passage" && command.anchor_id === null) fields = "anchor_id source_ref exact prefix suffix capture";
   closed(command, `kind ${fields}`);
-  for (const field of ["ref", "title", "body_update", "title_update", "endpoint_a", "endpoint_b", "endpoint_ref", "position", "source_ref", "exact", "normalized_exact"]) if (field in command) text(command[field]);
-  for (const field of ["local_date", "position_a", "position_b", "prefix", "suffix"]) if (field in command && command[field] !== null) text(command[field]);
+  for (const field of ["ref", "title", "body_update", "title_update", "endpoint_a", "endpoint_b", "endpoint_ref", "position", "source_ref"]) if (field in command) text(command[field]);
+  for (const field of ["local_date", "position_a", "position_b"]) if (field in command && command[field] !== null) text(command[field]);
   if (kind === "add_link") { if (command.link_id !== null) throw new TypeError("Server link identity must be unresolved"); }
   else if ("link_id" in command) text(command.link_id);
-  if (kind === "capture_passage" && command.anchor_id !== null) { text(command.anchor_id); text(command.prefix); text(command.suffix); }
   if ("color" in command && !(kind === "update_highlight" && command.color === null)) text(command.color);
   for (const field of ["observed_touch", "observed_add", "capture"]) if (field in command) object(command[field]);
   if ("selection" in command && !(kind === "update_highlight" && command.selection === null)) object(command.selection);
@@ -78,13 +75,13 @@ function corpus(value: unknown): Corpus {
   // justify-type-assertion: Python's closed Corpus decoder owns these nested state records.
   return states as unknown as Corpus;
 }
-async function serverIntent(value: unknown, states: Corpus, account_id: string, context: CommandContext): Promise<Intent> {
+function serverIntent(value: unknown, states: Corpus, account_id: string, context: CommandContext): Intent {
   const command = serverCommand(value);
   if (command.kind === "batch") {
     const intents: Intent[] = [];
     let observed = states;
     for (const child of command.intents) {
-      const intent = await serverIntent(child, observed, account_id, context);
+      const intent = serverIntent(child, observed, account_id, context);
       intents.push(intent);
       observed = mergeChanges(observed, [prepareChange(context, intent, observed)]);
     }
@@ -116,16 +113,6 @@ async function serverIntent(value: unknown, states: Corpus, account_id: string, 
       return keys.at(-1) ?? null;
     };
     return { kind: "add_link", link_id: known?.link_id ?? linkId(account_id, a, b), endpoint_a: a, endpoint_b: b, position_a: command.position_a === null ? generateKeyBetween(lastPosition(a), null) : command.position_a, position_b: command.position_b === null ? generateKeyBetween(lastPosition(b), null) : command.position_b };
-  }
-  if (command.kind === "capture_passage") {
-    if (command.anchor_id !== null) return command;
-    const exact = normalizeQuote(command.exact);
-    const prefix = normalizeQuote(command.prefix ?? "");
-    const suffix = normalizeQuote(command.suffix ?? "");
-    const source_ref = command.source_ref;
-    const known = states.passages.find(p => p.source_ref === source_ref && p.normalized_exact === exact && p.prefix === prefix && p.suffix === suffix);
-    const anchor_id = known?.anchor_id ?? passageId(account_id, source_ref, await passageKey(exact, prefix, suffix));
-    return { kind: "capture_passage", anchor_id, source_ref, normalized_exact: exact, prefix, suffix, capture: command.capture };
   }
   return command;
 }
@@ -265,7 +252,7 @@ async function main(): Promise<void> {
       closed(request, "op account_id states replica_id command_seq lamport command page_credit");
       const account_id = text(request.account_id), states = corpus(request.states);
       const context = { replica_id: text(request.replica_id), command_seq: text(request.command_seq), lamport: text(request.lamport) };
-      const command = await serverIntent(request.command, states, account_id, context);
+      const command = serverIntent(request.command, states, account_id, context);
       let credit: PageCredit = null;
       if (request.page_credit !== null) {
         const {ref, at_ms} = closed(request.page_credit, "ref at_ms");
