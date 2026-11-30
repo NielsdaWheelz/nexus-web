@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -41,12 +41,7 @@ class _Work:
         return (self.words or 0) / 350 * 0.05 + (2 if self.kind == "epub" else 0.4)
 
 
-def _base_sql(*, exact: bool = False) -> str:
-    match = (
-        "AND s.media_id = :media_id AND s.modality = :modality AND s.device_id = :device_id"
-        if exact
-        else ""
-    )
+def _base_sql(span_filter: str = "") -> str:
     return f"""WITH visible_media AS ({requested_media_ids_cte_sql()}),
         spans AS (
             SELECT s.*, m.title,
@@ -70,13 +65,16 @@ def _base_sql(*, exact: bool = False) -> str:
             FROM consumption_activity_spans s
             JOIN visible_media vm ON vm.media_id = s.media_id
             JOIN media m ON m.id = s.media_id
-            WHERE s.user_id = :viewer_id AND s.created_at <= :as_of {match}
+            WHERE s.user_id = :viewer_id AND s.created_at <= :as_of {span_filter}
         )"""
 
 
-def _sessions_sql(*, exact: bool = False) -> str:
+def _sessions_sql(scope: Literal["account", "work", "sitting"] = "account") -> str:
     """A span starts an island at a gap of at least thirty minutes from the prior maximum end."""
-    return f"""{_base_sql(exact=exact)},
+    span_filter = "" if scope == "account" else "AND s.media_id = :media_id"
+    if scope == "sitting":
+        span_filter += " AND s.modality = :modality AND s.device_id = :device_id"
+    return f"""{_base_sql(span_filter)},
         marked AS (
             SELECT spans.*,
                    CASE WHEN max(span_end) OVER prior IS NULL
@@ -345,8 +343,8 @@ def _read_work(
     days = _days(db, params, media_id)
     row = _rows(
         db,
-        f"""{_sessions_sql()} SELECT
-            (SELECT count(*) FROM sessions WHERE media_id = :media_id) AS sittings,
+        f"""{_sessions_sql("work")} SELECT
+            (SELECT count(*) FROM sessions) AS sittings,
             sum(duration_ms) FILTER (WHERE NOT excluded AND NOT is_pass
                 AND occurred_at >= :as_of - interval '60 days' AND progress_end > progress_start)
                 ::bigint AS pace_ms,
@@ -355,7 +353,7 @@ def _read_work(
                 AS pace_progress,
             (SELECT (created_at AT TIME ZONE :zone)::date FROM consumption_completion_facts
              WHERE user_id = :viewer_id AND media_id = :media_id AND created_at <= :as_of) AS finished_on
-            FROM spans WHERE media_id = :media_id""",
+            FROM spans""",
         params | {"media_id": media_id},
     )[0]
     estimate = round(work.words / 4 * 1000) if work.words else None
@@ -426,7 +424,7 @@ def exact_session_exists(
     """Whether this exact interval is one current all-time effective sitting."""
     return (
         db.scalar(
-            text(f"""{_sessions_sql(exact=True)} SELECT 1 FROM sessions
+            text(f"""{_sessions_sql("sitting")} SELECT 1 FROM sessions
                 WHERE started_at = :started_at AND ended_at = :ended_at"""),
             {
                 "viewer_id": viewer_id,
