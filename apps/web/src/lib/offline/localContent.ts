@@ -30,9 +30,8 @@ export interface ExtraState {
   readonly kind: "Absent" | "Pending" | "Ready" | "Failed";
   readonly reason: string | null;
 }
-export interface LocalItem {
+export type LocalItem = {
   readonly media_id: string;
-  readonly kind: MediaKind;
   readonly title: string;
   readonly state: "Queued" | "Downloading" | "Ready" | "Failed" | "Removing";
   readonly failure: FailureReason | null;
@@ -46,11 +45,14 @@ export interface LocalItem {
   /** The publication generation the device pinned when it saved a reading copy: positive for a
    * Ready copy, whose offsets address exactly it; 0 before publication and for episodes. */
   readonly generation: number;
-  /** The immutable acquisition a Ready episode plays; null before publication and for copies. */
-  readonly package_id: string | null;
   /** Episodes with a capture (always when Ready); null before capture and for copies. */
   readonly extras: { readonly artwork: ExtraState; readonly transcript: ExtraState } | null;
-}
+} & (
+  | { readonly kind: Exclude<MediaKind, "podcast_episode">; readonly package_id: null }
+  | { readonly kind: "podcast_episode"; readonly package_id: string }
+  // Converted audio gets its acquisition id when the user downloads it again.
+  | { readonly kind: "podcast_episode"; readonly state: "Failed"; readonly failure: "NeedsDownload"; readonly package_id: null }
+);
 
 export interface LocalIndex {
   readonly account_id: string;
@@ -169,9 +171,8 @@ function decodeItem(raw: unknown, index: number): LocalItem {
   const generation = expectNonnegativeInteger(value.generation, `${name}.generation`);
   if (kind !== "podcast_episode" && state === "Ready" && generation === 0)
     throw new TypeError(`${name}.generation must be positive for a ready reading copy`);
-  return {
+  const common = {
     media_id: expectCanonicalRfcUuid(value.media_id, `${name}.media_id`),
-    kind,
     title: expectString(value.title, `${name}.title`),
     state,
     failure: value.failure === null ? null : expectOneOf(value.failure, FAILURES, `${name}.failure`),
@@ -181,10 +182,16 @@ function decodeItem(raw: unknown, index: number): LocalItem {
     size_bytes: expectNonnegativeInteger(value.size_bytes, `${name}.size_bytes`),
     saved_at: value.saved_at === null ? null : expectIsoInstant(value.saved_at, `${name}.saved_at`),
     progress: decodeProgress(value.progress, `${name}.progress`),
-    package_id: value.package_id === null ? null : expectCanonicalRfcUuid(value.package_id, `${name}.package_id`),
     generation,
     extras: extras === null ? null : { artwork: decodeExtra(extras.artwork, `${name}.extras.artwork`), transcript: decodeExtra(extras.transcript, `${name}.extras.transcript`) },
   };
+  if (kind !== "podcast_episode") {
+    if (value.package_id !== null) throw new TypeError(`${name}.package_id must be null for a reading copy`);
+    return {...common, kind, package_id: null};
+  }
+  if (value.package_id === null && state === "Failed" && common.failure === "NeedsDownload")
+    return {...common, kind, state, failure: common.failure, package_id: null};
+  return {...common, kind, package_id: expectCanonicalRfcUuid(value.package_id, `${name}.package_id`)};
 }
 
 /** Strict at the native boundary: malformed bytes are a typed local error, never an empty index. */
@@ -367,6 +374,7 @@ export function useLocalContent(): LocalContentState {
   return state;
 }
 
-export function readyDownload(index: LocalIndex | null, mediaId: string): LocalItem | null {
-  return index?.items.find(item => item.media_id === mediaId && item.state === "Ready") ?? null;
+export function readyDownload(index: Pick<LocalIndex, "items"> | null, mediaId: string) {
+  for (const item of index?.items ?? []) if (item.media_id === mediaId && item.state === "Ready") return item;
+  return null;
 }

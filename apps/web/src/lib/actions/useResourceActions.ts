@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { readyDownload } from "@/lib/offline/localContent";
 import { usePlaybackSource, type PlaybackSource } from "./playbackSource";
 import { projectConsumptionUndoActions, projectDownloadActions, projectPlaybackAction, projectResourceActions, type ResourceActions } from "@/lib/actions/project";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
@@ -129,7 +130,6 @@ export function useClientActions(ref: string | null, title: string): ActionDescr
   if (resource === null || resource.scheme !== "media") return undo;
   const mediaId = resource.id;
   const downloads = projectDownloadActions({ mediaId, title, ctx, busy, run, server: null });
-  const downloaded = ctx.offline.kind === "Ready" && ctx.offline.items.some(item =>
-    item.media_id === mediaId && item.kind === "podcast_episode" && item.state === "Ready" && item.package_id !== null);
+  const downloaded = ctx.offline.kind === "Ready" && readyDownload(ctx.offline, mediaId)?.kind === "podcast_episode";
   return downloaded ? [projectPlaybackAction({ mediaId, title, descriptor: null, blocked: null, playbackSource: source, ctx, run }), ...downloads, ...undo] : [...downloads, ...undo];
 }

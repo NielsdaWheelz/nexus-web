@@ -42,7 +42,7 @@ import {
 } from "@/lib/media/mediaMetadataOperations";
 import { deletePage } from "@/lib/notes/api";
 import { getWritingRuntime } from "@/lib/notes/runtime";
-import { LocalMutationObservationError, localMutation, type LocalItem } from "@/lib/offline/localContent";
+import { LocalMutationObservationError, localMutation, readyDownload, type LocalItem } from "@/lib/offline/localContent";
 import type { PlaybackSource } from "./playbackSource";
 import { queueBlock, type PlayerDescriptor } from "@/lib/player/playerRuntime";
 import { requestFeedRefresh } from "@/lib/feeds/api";
@@ -205,8 +205,7 @@ export function projectPlaybackAction({ mediaId, title, descriptor, blocked, pla
   const pausing = phase === "Playing" || phase === "Buffering";
   const state = ACTION_CATALOG.Playback.states[phase];
   // Native plays a ready download from its own package; nothing remote gates that start.
-  const downloaded = ctx.offline.kind === "Ready" && ctx.offline.items.some(item =>
-    item.media_id === mediaId && item.kind === "podcast_episode" && item.state === "Ready" && item.package_id !== null);
+  const downloaded = ctx.offline.kind === "Ready" && readyDownload(ctx.offline, mediaId)?.kind === "podcast_episode";
   const needsRemote = installedApp && !loaded && !pending && !downloaded && descriptor === null;
   const disabledReason = blocked !== null ? BLOCKED_COPY[blocked]
     : player.kind === "Unavailable" && player.reason === "UpdateRequired" ? staleBuild()
