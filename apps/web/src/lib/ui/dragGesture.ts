@@ -6,10 +6,6 @@ export function suppressPointerReleaseClick(pointerId: number, button = 0): void
   const controller = new AbortController();
   const options = { capture: true, signal: controller.signal };
   const clear = () => controller.abort();
-  let released = false;
-  document.addEventListener("pointerup", (event) => {
-    if (event.pointerId === pointerId) released = true;
-  }, options);
   document.addEventListener("pointercancel", (event) => {
     if (event.pointerId === pointerId) clear();
   }, options);
@@ -18,7 +14,7 @@ export function suppressPointerReleaseClick(pointerId: number, button = 0): void
   }, options);
   // next's document root runs react capture handlers before later document listeners.
   window.addEventListener(button === 0 ? "click" : "auxclick", (event) => {
-    if (!released || !event.isTrusted || event.detail === 0 || event.button !== button) return;
+    if (!event.isTrusted || event.detail === 0 || event.button !== button) return;
     if (event instanceof PointerEvent && event.pointerId !== pointerId) return;
     event.preventDefault();
     event.stopImmediatePropagation();
