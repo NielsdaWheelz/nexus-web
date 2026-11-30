@@ -657,7 +657,9 @@ def fetch_x_source(*, carrier: XCarrierLookup, scope: XSourceScope) -> XAcquired
         if observed is not None:
             new_posts.append(capture.normalize(_Node(observed, node.history, node.prior_post_ids)))
     captured_ids = {post.source_revision_id for post in new_posts}
-    for revision_id in sorted(direct - captured_ids - capture.missing_expansions(), key=x_revision_order):
+    for revision_id in sorted(
+        direct - captured_ids - capture.missing_expansions(), key=x_revision_order
+    ):
         observed = capture.posts.get(revision_id)
         if observed is not None:
             new_posts.append(capture.normalize(_Node(observed, observed.history, frozenset())))
