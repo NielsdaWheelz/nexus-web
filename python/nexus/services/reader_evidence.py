@@ -41,6 +41,7 @@ from nexus.schemas.resource_items import (
     UnavailableSourceLocationOut,
 )
 from nexus.services.reader_apparatus import ReaderApparatusResponse, apparatus_resolution
+from nexus.services.reader_document import AdmittedReading
 from nexus.services.reader_evidence_markers import build_markers
 from nexus.services.reader_locations import (
     highlight_locator,
@@ -91,10 +92,7 @@ def add_direct_fact(root: ReaderEvidenceRootOut, connection: IncidentConnection)
 def build_reader_evidence(
     db: Session,
     *,
-    viewer_id: UUID,
-    media_id: UUID,
-    canonical_media_id: UUID,
-    media_kind: str,
+    reading: AdmittedReading,
     embeds: list[DocumentEmbedOut],
     highlights: list[TypedHighlightOut],
     apparatus: ReaderApparatusResponse,
@@ -103,10 +101,12 @@ def build_reader_evidence(
     fragment_ranges: dict[str, tuple[int, int]],
     fragment_times: dict[str, tuple[int, int]],
     total_fragment_chars: int,
-    page_count: int | None,
     pdf_page_heights: dict[int, float],
 ) -> ReaderEvidenceProjection:
     """Merge direct facts by exact far ref after constructing domain-owned roots."""
+    viewer_id, media_id = reading.viewer_id, reading.media_id
+    media_kind = reading.scope.source_format if reading.scope is not None else reading.kind
+    canonical_media_id, page_count = reading.source_media_id, reading.page_count
     highlight_refs = {f"highlight:{highlight.id}" for highlight in highlights}
     direct_refs = {
         connection.other.ref
@@ -290,7 +290,7 @@ def build_reader_evidence(
 
     citation_targets = resolve_reader_citation_targets(
         db,
-        viewer_id=viewer_id,
+        reading=reading,
         targets=[
             CitationSourceTargetKey(
                 edge_id=connection.edge_id,
@@ -299,10 +299,6 @@ def build_reader_evidence(
             for connection in connections
             if connection.origin == "citation" and connection.ordinal is not None
         ],
-        reading_media_id=media_id,
-        whole_article_id=media_id
-        if media_kind == "web_article" and canonical_media_id == media_id
-        else None,
     )
     first_facts: dict[str, int] = {}
     for index, connection in enumerate(connections):

@@ -42,7 +42,7 @@ def write_reader_document_map(
     """Write one complete map while borrowing its caller's read-only snapshot."""
     reading = admit_reading(db, viewer_id=viewer_id, media_id=media_id)
     scope = reading.scope
-    media_kind, page_count = reading.kind, reading.page_count
+    media_kind = reading.kind
     source_media_id = reading.source_media_id
     intervals = (
         {interval.fragment_id: interval for interval in scope.fragment_intervals}
@@ -156,10 +156,7 @@ def write_reader_document_map(
     ) as apparatus:
         projection = reader_evidence.build_reader_evidence(
             db,
-            viewer_id=viewer_id,
-            media_id=media_id,
-            canonical_media_id=source_media_id,
-            media_kind=scope.source_format if scope is not None else media_kind,
+            reading=reading,
             embeds=embed_rows,
             highlights=highlights.list_highlights_for_media(db, reading),
             apparatus=apparatus,
@@ -170,7 +167,6 @@ def write_reader_document_map(
             fragment_ranges=fragment_ranges,
             fragment_times=fragment_times,
             total_fragment_chars=total_fragment_chars,
-            page_count=page_count,
             pdf_page_heights=pdf_page_heights,
         )
     if document is not None and document.kind != "pdf":

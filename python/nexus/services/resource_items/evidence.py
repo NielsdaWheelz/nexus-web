@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -92,6 +92,9 @@ from nexus.services.resource_items.locations import (
     source_identities,
 )
 from nexus.services.x_source import x_primary_post_captures_sql
+
+if TYPE_CHECKING:
+    from nexus.services.reader_document import AdmittedReading
 
 _LOCATOR = TypeAdapter(RetrievalLocator)
 # Schemes a source-target key opens whole: they have no extent inside a source.
@@ -2253,18 +2256,18 @@ def _citation_targets(
 def resolve_reader_citation_targets(
     db: Session,
     *,
-    viewer_id: UUID,
+    reading: AdmittedReading,
     targets: Sequence[CitationSourceTargetKey],
-    reading_media_id: UUID,
-    whole_article_id: UUID | None,
 ) -> dict[UUID, SourceTargetOut]:
     """Resolve ordered map occurrences inside its one read-only snapshot."""
     results = _citation_targets(
         db,
-        viewer_id=viewer_id,
+        viewer_id=reading.viewer_id,
         targets=targets,
-        reading_media_id=reading_media_id,
-        whole_article_id=whole_article_id,
+        reading_media_id=reading.media_id,
+        whole_article_id=reading.media_id
+        if reading.kind == "web_article" and reading.scope is None and not reading.is_x_thread
+        else None,
     )
     return {
         target.edge_id: result
