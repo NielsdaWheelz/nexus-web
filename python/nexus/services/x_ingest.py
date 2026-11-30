@@ -673,9 +673,9 @@ def publish_prepared_x_source(
         primary = [capture]
     else:
         selected = {
-            capture.post_id: capture
-            for revision, capture in captures.items()
-            if revision in evidence.primary_revision_ids
+            captures[revision].post_id: captures[revision]
+            for revision in evidence.primary_revision_ids
+            if revision in captures
         }
         old = list(
             db.scalars(
@@ -720,11 +720,16 @@ def publish_prepared_x_source(
         # A worker's detached evidence cannot downgrade a newer publication it now meets.
         if set(sources) != set(selected):
             raise ValueError("thread primary must retain its logical source")
+        # Keep an unchanged publication's tied ordinals. Changed selections use
+        # acquisition's parent-before-child order, followed by locked survivors.
+        ordered = (
+            [current[identity] for identity in previous_selection]
+            if set(current) == {capture.id for capture in selected.values()}
+            else selected.values()
+        )
         primary = sorted(
-            selected.values(),
-            key=lambda item: x_revision_order(
-                sources[item.post_id].logical_post_id or item.source_revision_id
-            ),
+            ordered,
+            key=lambda item: int(sources[item.post_id].logical_post_id or item.source_revision_id),
         )
         if old and list(members) != [capture.post_id for capture in primary]:
             # Move occupied ordinals aside before inserting or reordering members.
