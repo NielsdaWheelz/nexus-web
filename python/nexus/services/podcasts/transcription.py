@@ -11,11 +11,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, sessionmaker
 
 from nexus.auth.permissions import can_read_media
+from nexus.db.models import Media
 from nexus.db.retries import retry_serializable
 from nexus.db.session import transaction
 from nexus.errors import ApiError, ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
@@ -33,11 +34,7 @@ from nexus.services.transcripts.request_reason import (
     TranscriptRequestReason,
     require_transcript_request_reason,
 )
-from nexus.services.transcripts.state import (
-    TranscriptOrigin,
-    ensure_media_transcript_state_row,
-    set_media_transcript_state,
-)
+from nexus.services.transcripts.state import TranscriptOrigin, set_media_transcript_state
 from nexus.services.youtube import fetch_youtube_transcript
 
 from .episodes import selection_fingerprint, transcribable_ids
@@ -62,7 +59,7 @@ def _out(
     queued: bool = False,
 ) -> TranscriptRequestOut:
     return TranscriptRequestOut(
-        media_id=str(media_id),
+        media_id=media_id,
         processing_status=processing,
         transcript_state=state,
         transcript_coverage=coverage,
@@ -134,17 +131,20 @@ def _admit(
         enqueue_podcast_episode_transcript_source_attempt,
     )
 
+    # A joined read that waits on the media lock can retain pre-wait job facts.
+    media = db.scalar(select(Media).where(Media.id == media_id).with_for_update(key_share=True))
+    if media is None:
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
     row = db.execute(
         text("""
             SELECT j.status, s.transcript_state, s.transcript_coverage
             FROM media m
             LEFT JOIN podcast_transcription_jobs j ON j.media_id = m.id
             LEFT JOIN media_transcript_states s ON s.media_id = m.id
-            WHERE m.id = :id FOR NO KEY UPDATE OF m
+            WHERE m.id = :id
         """),
         {"id": media_id},
     ).one()
-    now = datetime.now(UTC)
     readable = row.transcript_state in ("ready", "partial")
     if readable and row.transcript_coverage in ("partial", "full"):
         queued = request_stale_media_content_reindex(db, media_id=media_id, reason="reconciliation")
@@ -160,13 +160,13 @@ def _admit(
         state = row.transcript_state or "queued"
         coverage = row.transcript_coverage or "none"
         return _out(media_id, "extracting", state, coverage, reason)
-    ensure_media_transcript_state_row(db, media_id=media_id, now=now, request_reason=reason)
-    reset_podcast_transcription_job(db, media_id=media_id, request_reason=reason)
-    _set_state(db, media_id, "queued", reason)
-    enqueue_podcast_episode_transcript_source_attempt(
-        db=db, media_id=media_id, viewer_id=viewer_id, request_reason=reason, request_id=None
+    queued = enqueue_podcast_episode_transcript_source_attempt(
+        db=db, media=media, viewer_id=viewer_id, request_reason=reason
     )
-    return _out(media_id, "extracting", "queued", "none", reason, queued=True)
+    if queued:
+        reset_podcast_transcription_job(db, media_id=media_id, request_reason=reason)
+        _set_state(db, media_id, "queued", reason)
+    return _out(media_id, "extracting", "queued", "none", reason, queued=queued)
 
 
 def _set_state(db: Session, media_id: UUID, state: str, reason: str) -> None:

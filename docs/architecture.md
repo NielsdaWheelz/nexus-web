@@ -1383,14 +1383,12 @@ transcript references only. They never fetch or publish a transcript. Explicit
 Episode Transcribe publishes the publisher sidecar when it yields segments, else
 generates with Deepgram; explicit Video Transcribe uses the YouTube caption
 provider. Current transcript origin is exactly `Publisher | Imported | Generated`.
-`services/podcasts/transcription.py::request_media_transcript_for_viewer` owns
-authorization, one locked media snapshot, and strict media-kind dispatch only.
-`_admit_episode_transcript` owns the Episode precedence: a readable transcript
-answers with semantic repair; inflight work (transcript `queued | running` or job
-`pending | running`) answers and writes nothing; otherwise admission materializes
-transcript state, resets the job, marks the transcript `queued`, and creates one
-durable transcript source attempt. The media row lock keeps at most one queued job
-per Episode.
+in `services/podcasts/transcription.py`, `request_transcript` checks access and
+dispatches by media kind. `_admit` locks the episode before reading its job and
+transcript state. readable text may need an index repair. an existing queued
+or running job needs no write. otherwise the source owner binds a new attempt
+to its durable job. only its creator resets the semantic job, marks the
+transcript queued and reports that new work with 202.
 `reset_podcast_transcription_job` is the one writer that puts the Episode's job
 row back to `pending`. Explicit admission and durable source requeue (retry,
 refresh, system repair) both call it while holding a conflicting media lock; no
@@ -1402,14 +1400,9 @@ The batch forecast counts and fingerprints the eligible selection as a pure
 read. A fingerprinted episode query is one atomic admission transaction: Media
 rows lock in deterministic selection order, and a stale selection or enqueue
 defect rolls back every episode's state, source attempt and queue job.
-`media_source_ingest.enqueue_podcast_episode_transcript_source_attempt` binds
-the accepted attempt to its durable job inside the transcript caller's current
-transaction; it never commits or converts an enqueue defect into durable failed
-state.
-The worker, `run_podcast_transcription_now`, owns the sidecar-then-Deepgram
-order for every run, requeues included: a present sidecar is fetched first and
-its segments publish in one fenced phase; otherwise `_begin_generated_run` marks
-the job and transcript running under the same fence before any Deepgram call.
+the caller owns the transaction, including the attempt and its job.
+`prepare_podcast_transcript` tries the publisher's sidecar, then marks the job
+and transcript running under the publication fence before calling deepgram.
 `transcripts/request_reason.py` is the sole internal request-reason owner.
 Validated API values and exact durable source/job values enter that type once;
 missing, whitespace-altered, or unknown same-system discriminants defect rather
