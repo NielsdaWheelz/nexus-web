@@ -693,29 +693,6 @@ def admin_non_default_library_ids_for_media(
     )
 
 
-def feed_ids_in_libraries_for_viewer(
-    db: Session, *, viewer_id: UUID, library_id: UUID | None = None
-) -> set[UUID]:
-    if library_id is not None:
-        libraries.access(db, viewer_id, library_id, lock=False)
-        return set(
-            db.scalars(
-                text(f"SELECT feed_id FROM ({library_feed_rows_sql()}) shows"),
-                {"viewer_id": viewer_id, "library_id": library_id},
-            )
-        )
-    return set(
-        db.scalars(
-            text("""
-        SELECT DISTINCT s.feed_id FROM library_feed_subscriptions s
-        JOIN libraries l ON l.id=s.library_id AND NOT l.is_default AND l.system_key IS NULL
-        JOIN memberships m ON m.library_id=l.id AND m.user_id=:viewer_id
-    """),
-            {"viewer_id": viewer_id},
-        )
-    )
-
-
 def list_item_libraries(
     db: Session, *, viewer_id: UUID, target: EntryTarget
 ) -> LibraryPlacementsOut:
