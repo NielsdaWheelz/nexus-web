@@ -263,8 +263,7 @@ def _records(db: Session, viewer_id: UUID) -> Iterator[tuple[str, dict[str, Any]
         execution_options={"yield_per": 256},
     )
     try:
-        for key, state in rows:
-            yield key, state
+        yield from rows.tuples()
     finally:
         rows.close()
 
