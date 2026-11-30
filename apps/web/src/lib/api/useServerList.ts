@@ -149,6 +149,7 @@ function useList<T, M>(
 
   const owner = useReadOwner(key, `list:${input.retry ?? "retry3"}:timeout=${input.timeoutMs ?? "none"}:pageSize=${input.pageSize}:${input.readPolicy ?? ""}`, stale, () => {
     if (latest.current.key === null) return;
+    setPartial(null);
     waiters.current.push({ resolve() {}, reject() {} });
     run("Refetch");
   });

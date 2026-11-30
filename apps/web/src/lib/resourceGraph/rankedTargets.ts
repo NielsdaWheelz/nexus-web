@@ -1,7 +1,6 @@
 /** Each admitted choice is selectable. Only the terminal frame supplies the next cursor. */
 import { capturePassageLocator } from "@nexus/authored/capture";
-import { excerptTextParts, validateExcerpt } from "@nexus/authored/excerpt";
-import { normalizeQuote } from "@nexus/authored/identity";
+import { validateExcerpt } from "@nexus/authored/excerpt";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { PartialPageError } from "@/lib/api/useServerList";
 import type { Schema } from "@/lib/api/wire";
@@ -47,9 +46,6 @@ function decode(line: string): Frame {
         validateExcerpt(capture.excerpt);
         const extent = capture.excerpt.source_extent;
         if (extent !== null && extent.reading_ref !== target.owner_ref) break;
-        // Rich paragraph separators can differ from the source's canonical whitespace.
-        const quoted = normalizeQuote(capture.quote_exact);
-        if (!quoted || normalizeQuote(excerptTextParts(capture.excerpt).exact) !== quoted) break;
         const locator = capturePassageLocator(capture.locator, target.owner_ref);
         if (JSON.stringify(locator) !== JSON.stringify(capturePassageLocator(target.locator, target.owner_ref))) break;
         if ("text_quote_selector" in locator && locator.text_quote_selector && locator.text_quote_selector.exact !== capture.quote_exact) break;
