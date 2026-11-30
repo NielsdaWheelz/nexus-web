@@ -300,7 +300,7 @@ not implicitly feedback copy.
   guarded review is the confirmation. finite show additions stay behind
   `PodcastLibraries`. the subscription projector also serves loaded pane-header facts.
 - inverse verbs are ordinary commands; checked semantics belong only to stable state labels.
-- visibility, `label` and activation are the item read's (one gate, `items._rows`), so the
+- visibility, `label` and activation are the item read's (one gate, `items._admitted_rows`), so the
   actions read and the item read agree on `missing`; a podcast is a public catalog row (any
   persisted show is visible, as its pane reads it). routing decides no visibility.
 - a passage, highlight, note or message is labelled by its words.

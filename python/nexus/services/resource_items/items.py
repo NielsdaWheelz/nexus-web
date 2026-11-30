@@ -1,6 +1,6 @@
 """Batched resource previews and the one viewer gate.
 
-``_rows`` selects only what the viewer may see: it is the visibility verdict for items,
+``_admitted_rows`` selects only what the viewer may see: it is the visibility verdict for items,
 actions, writes (``visible_refs``) and prompt bodies (graph.resolve reads only refs it
 admits; I2). Authored pages, notes and highlights admit only ``authored_visible`` rows,
 a note's chunks and spans live with its body, and a passage outlives its note. SQL bounds
@@ -74,6 +74,7 @@ from nexus.services.resource_graph.liveness import ref_live_sql
 from nexus.services.resource_graph.refs import ResourceRef, ResourceScheme, assert_resource_ref
 from nexus.services.resource_items.capabilities import capability
 from nexus.services.resource_items.locations import (
+    CurrentPassage,
     ScopedMediaPassage,
     canonical_source_quote,
     current_passages,
@@ -268,7 +269,7 @@ def resource_items_with_passages(
                 {"viewer": viewer_id, "refs": resource_refs, "anchors": anchor_ids},
             )
         )
-    rows, passages = _rows(
+    rows, passages = _presented_rows(
         db, viewer_id, refs, reading_media_ids=reading_media_ids, excerpt_mode=excerpt_mode
     )
     summaries = media_summaries(
@@ -288,7 +289,7 @@ def resource_items_with_passages(
         for uri in dict.fromkeys(row["owner_ref"] for row in rows.values() if row.get("owner_ref"))
     ]
     source_rows = {ref.uri: rows[ref.uri] for ref in owner_refs if ref.uri in rows}
-    additional_rows, source_passages = _rows(
+    additional_rows, source_passages = _presented_rows(
         db, viewer_id, [ref for ref in owner_refs if ref.uri not in rows]
     )
     source_rows.update(additional_rows)
@@ -415,7 +416,7 @@ def resource_item_out(
 
 def visible_refs(db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef]) -> set[str]:
     """The uris of ``refs`` the viewer may see now."""
-    rows, _ = _rows(db, viewer_id, refs)
+    rows, _, _ = _admitted_rows(db, viewer_id, refs)
     return set(rows)
 
 
@@ -471,7 +472,7 @@ def source_attributions(
     db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef]
 ) -> dict[str, SourceAttributionOut]:
     """Known current source metadata, only after the same viewer gate as resource rows."""
-    rows, passages = _rows(db, viewer_id, refs)
+    rows, passages = _presented_rows(db, viewer_id, refs)
     credits = _credits(db, [r for r in refs if r.uri in rows])
     activations = activations_from_resolved_passages(
         db,
@@ -589,14 +590,15 @@ def _body_label(body: ResourceBodyOut) -> str:
             assert_never(unreachable)
 
 
-def _rows(
+def _admitted_rows(
     db: Session,
     viewer_id: UUID,
     refs: Sequence[ResourceRef],
     *,
     reading_media_ids: Mapping[str, UUID] | None = None,
-    excerpt_mode: ExcerptMode = "compact",
-) -> tuple[dict[str, dict[str, Any]], dict[str, ScopedMediaPassage]]:
+    include_excerpts: bool = False,
+) -> tuple[dict[str, dict[str, Any]], dict[str, CurrentPassage], dict[str, ScopedMediaPassage]]:
+    """Admit requested resources through canonical reading and passage proofs."""
     out: dict[str, dict[str, Any]] = {}
     schemes: dict[ResourceScheme, None] = dict.fromkeys(ref.scheme for ref in refs)
     for scheme in schemes:
@@ -612,7 +614,7 @@ def _rows(
         viewer_id=viewer_id,
         refs=refs,
         reading_media_ids=reading_media_ids,
-        include_excerpts=excerpt_mode == "full",
+        include_excerpts=include_excerpts,
         current_passage_reads=current,
     )
     canonical_schemes = {
@@ -676,6 +678,24 @@ def _rows(
             )
             out[uri]["is_x_capture"] = True
             out[uri]["attribution_text"] = row.payload.get("attribution_text")
+    return out, current, passages
+
+
+def _presented_rows(
+    db: Session,
+    viewer_id: UUID,
+    refs: Sequence[ResourceRef],
+    *,
+    reading_media_ids: Mapping[str, UUID] | None = None,
+    excerpt_mode: ExcerptMode = "compact",
+) -> tuple[dict[str, dict[str, Any]], dict[str, ScopedMediaPassage]]:
+    out, current, passages = _admitted_rows(
+        db,
+        viewer_id,
+        refs,
+        reading_media_ids=reading_media_ids,
+        include_excerpts=excerpt_mode == "full",
+    )
     captures = read_captures(
         db,
         [
