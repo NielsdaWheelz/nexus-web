@@ -55,6 +55,22 @@ and a deterministic local embedding provider. these measurements on a shared
 mac remain well over 400 ms. different intervals in one fragment still scan
 the source separately.
 
+at `0d5b5b259`, a postgres rehearsal grouped six distinct selections from
+three reading/fragment pairs on a 15-article corpus. all six rich excerpts
+matched. capture alone took 2,973/2,765 ms singly (24 helper starts) and
+685/693 ms together (six starts). this batch contained only successful
+selections. it establishes no precedence for refusals.
+
+with those six proven excerpts supplied in advance in the same snapshot,
+the ordinary ordered picker still took 958/780 ms and 247 sql statements
+to return the same seven rows. an unknown interior-caption selection still
+refused. these backend times exclude query embedding, pool admission, http,
+input debounce and browser rendering. the statement counter recorded totals
+only. item hydration already reads an authorized passage per viewer and
+reading, then capture reads it again for some source kinds. any reuse needs
+the original full scoped quote and locator. the compact preview can omit words
+and authored excerpt structure.
+
 resolve with a ranked mounted journey that reaches a first usable row within
 400 ms while preserving eligibility, order, bounded continuation and rich
 exact targets for offline linking. shared capture work needs per-candidate
