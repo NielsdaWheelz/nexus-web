@@ -7,7 +7,7 @@ import { validateChange, validatePageWorkTime } from "./validate.ts";
 import { encodedAuthoredBytes, MAX_COMMAND_BYTES, CommandTooLargeError } from "./types.ts";
 import { bodyHasContent } from "./body.ts";
 import { mergeNote, mergeTitle } from "./documents.ts";
-import { isResourceRef, sortedEndpoints, validateLocalDate } from "./identity.ts";
+import { isResourceRef, sortedEndpoints, validateBindings, validateLocalDate } from "./identity.ts";
 import { mergeWork, projectWork } from "./work.ts";
 
 /** The feed republishes this replica's submitted causal change. Its durable
@@ -110,13 +110,21 @@ function resourceMerge(old:ResourceState|null,patch:ResourcePatch):ResourceState
     }
   }
 }
+/** The account feed already admitted each passage under its writer's normalization. */
+export async function mergeAcceptedFeed(accountId: string, states: Corpus, changes: readonly Change[]): Promise<MergeResult> {
+  await validateBindings(accountId, states, changes);
+  return merge(states, changes, "accepted_feed");
+}
 export function mergeChanges(states:Corpus,changes:readonly Change[]):MergeResult {
+  return merge(states, changes, "fresh");
+}
+function merge(states:Corpus,changes:readonly Change[], origin: "fresh" | "accepted_feed"):MergeResult {
   const resources=new Map(states.resources.map(r=>[r.ref,r]));
   const links=new Map(states.links.map(l=>[l.link_id,l]));
   const passages=new Map(states.passages.map(p=>[p.anchor_id,p]));
   const stubs=new Map(states.source_stubs.map(s=>[s.source_ref,s]));
   for(const change of changes) {
-    validateChange(change);
+    validateChange(change, origin);
     if(encodedAuthoredBytes(change)>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
     for(const patch of change.resources) resources.set(patch.ref,resourceMerge(resources.get(patch.ref)??null,patch));
     for(const patch of change.links) {

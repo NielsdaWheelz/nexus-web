@@ -11,7 +11,7 @@
  * Fresh complete metadata may reuse one exactly unchanged active reading's complete
  * raw/normalized rows. Unpublished first-setup work is not a cross-revision donor. */
 import { validateBindings } from "@nexus/authored/identity";
-import { isLocalFeedEcho, mergeChanges } from "@nexus/authored/merge";
+import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
 import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
@@ -268,8 +268,7 @@ export class Persistence {
         if (isLocalFeedEcho(entry, current)) continue;
         const change = entry.change;
         const states = await this.changeStates(change);
-        await validateBindings(current.account_id, states, [change]);
-        const merged = mergeChanges(states, [change]);
+        const merged = await mergeAcceptedFeed(current.account_id, states, [change]);
         await this.write(merged);
         applied.push(change);
       }
