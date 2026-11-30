@@ -279,13 +279,19 @@ export async function openSavedPassage(
 ): Promise<SourceArrivalOutcome> {
   if (context.signal.aborted) return "Cancelled";
   if (!doc) return "Unavailable";
+  const isCurrent = () => {
+    const current = reader.getState().document;
+    return current.status === "ready" && current.doc.identity === doc.identity;
+  };
+  if (!isCurrent()) return "Unavailable";
   let location = locatePassage(doc, readingId, target.passage, target.canonical_source_ref);
   if (!location && doc.kind === "pdf" && target.passage.source_ref === mediaRef(readingId)) {
     const page = await reader.locatePdfPassage(target.passage, context.signal);
+    if (context.signal.aborted) return "Cancelled";
+    if (!isCurrent()) return "Unavailable";
     if (page !== null) location = { target: { kind: "point", point: { kind: "pdf", page, y: 0 } },
       inspection: { identity: doc.identity, anchors: [], pages: [page], precision: "page" } };
   }
-  if (context.signal.aborted) return "Cancelled";
   if (!location) return "Unavailable";
   if (!context.restored) {
     const outcome = await reader.inspect({ target: location.target, signal: context.signal });
@@ -297,8 +303,7 @@ export async function openSavedPassage(
     }
   }
   if (context.signal.aborted) return "Cancelled";
-  const current = reader.getState().document;
-  if (current.status !== "ready" || current.doc.identity !== location.inspection.identity) return "Unavailable";
+  if (!isCurrent()) return "Unavailable";
   setInspection({ ...location.inspection, activationId: context.activationId });
   context.signal.addEventListener("abort", () => {
     setInspection(mark => mark?.activationId === context.activationId ? null : mark);
