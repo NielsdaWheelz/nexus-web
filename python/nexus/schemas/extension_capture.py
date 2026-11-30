@@ -15,8 +15,6 @@ from uuid import UUID
 from pydantic import (
     UUID4,
     AfterValidator,
-    BaseModel,
-    ConfigDict,
     Field,
     StringConstraints,
     ValidationError,
@@ -26,16 +24,13 @@ from pydantic_core import PydanticCustomError
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.schemas.acquisition import SourceTarget
 from nexus.schemas.capture_limits import WEB_ARTICLE_HTML_MAX_BYTES
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_order import OrderRevision
 from nexus.schemas.media import ExtensionItemOut
 from nexus.services.url_normalize import validate_requested_url
 
 ARTICLE_PACKET_MAX_BYTES = 4 * 1024 * 1024
 ARTICLE_SOURCE_HTML_MAX_BYTES = 64 * 1024
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 def _requested_url(value: str) -> str:
@@ -62,21 +57,21 @@ Sha256Hex = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 XDecimalId = Annotated[str, StringConstraints(pattern=r"^[0-9]+$")]
 
 
-class LocalFile(_Strict):
+class LocalFile(Closed):
     kind: Literal["LocalFile"] = "LocalFile"
 
 
-class SourceBinding(_Strict):
+class SourceBinding(Closed):
     x_article_id: XDecimalId | None
     target: SourceTarget | None
 
 
-class BrowserSource(_Strict):
+class BrowserSource(Closed):
     kind: Literal["Browser"] = "Browser"
     x_article_id: XDecimalId | None
 
 
-class XStatusSource(_Strict):
+class XStatusSource(Closed):
     kind: Literal["XStatus"] = "XStatus"
     revision_id: XDecimalId
 
@@ -84,21 +79,21 @@ class XStatusSource(_Strict):
 SaveSource = Annotated[BrowserSource | XStatusSource, Field(discriminator="kind")]
 
 
-class SaveTargetOut(_Strict):
+class SaveTargetOut(Closed):
     source: SaveSource
     target: SourceTarget | None
     item: ExtensionItemOut | None
     expected_removal_revision: OrderRevision
 
 
-class CreateExtensionSourceRequest(_Strict):
+class CreateExtensionSourceRequest(Closed):
     id: UUID4
     url: RequestedUrl
     expected_target: SourceTarget | None
     expected_removal_revision: OrderRevision
 
 
-class BrowserSourcePayload(_Strict):
+class BrowserSourcePayload(Closed):
     """Verified immutable input and the reader base admitted by the server."""
 
     source_binding: SourceBinding
@@ -109,14 +104,14 @@ class BrowserSourcePayload(_Strict):
     sha256: Sha256Hex
 
 
-class BrowserCapture(_Strict):
+class BrowserCapture(Closed):
     kind: Literal["BrowserCapture"] = "BrowserCapture"
     source_url: RequestedUrl
     sha256: Sha256Hex
     source_binding: SourceBinding
 
 
-class CreateCaptureRequest(_Strict):
+class CreateCaptureRequest(Closed):
     """The session id and capture intent are frozen at first dispatch."""
 
     id: UUID
@@ -129,12 +124,12 @@ class CreateCaptureRequest(_Strict):
     source_binding: SourceBinding
 
 
-class ConfirmCaptureRequest(_Strict):
+class ConfirmCaptureRequest(Closed):
     generation: int = Field(ge=1)
     expected_removal_revision: OrderRevision
 
 
-class ArticlePacket(_Strict):
+class ArticlePacket(Closed):
     """The uploaded article object, in exactly this key order; no extras."""
 
     url: RequestedUrl
@@ -167,7 +162,7 @@ def decode_article_packet(raw: bytes) -> ArticlePacket:
         ) from exc
 
 
-class CaptureLimits(_Strict):
+class CaptureLimits(Closed):
     """The byte limits the extension checks before it sends anything."""
 
     max_pdf_bytes: int
@@ -175,14 +170,14 @@ class CaptureLimits(_Strict):
     max_article_packet_bytes: int
 
 
-class ExtensionSessionOut(_Strict):
+class ExtensionSessionOut(Closed):
     user_id: UUID
     email: str | None
     display_name: str | None
     limits: CaptureLimits
 
 
-class ExtensionTokenOut(_Strict):
+class ExtensionTokenOut(Closed):
     id: UUID
     token: str
     created_at: datetime

@@ -8,9 +8,10 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from nexus.db.models import MediaKind
+from nexus.schemas.closed import Closed
 from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.publication_dates import PublicationDate
 from nexus.schemas.reading_time import ReadingTimeEstimateOut
@@ -20,18 +21,14 @@ MediaProcessingStatus = Literal["pending", "extracting", "ready_for_reading", "f
 ConsumptionState = Literal["Unread", "InProgress", "Finished"]
 
 
-class ConsumptionOut(BaseModel):
+class ConsumptionOut(Closed):
     """The viewer's read state of the media: the override, else progress, else engagement."""
-
-    model_config = ConfigDict(extra="forbid")
 
     state: ConsumptionState
     progress: Annotated[float, Field(ge=0, le=1)] | None
 
 
-class MediaDurationOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class MediaDurationOut(Closed):
     modality: Literal["Read", "Listen"]
     estimate: ReadingTimeEstimateOut
 
@@ -41,27 +38,21 @@ class MediaPartSourceOut(BaseModel):
     href: str | None
 
 
-class MediaShowOut(BaseModel):
+class MediaShowOut(Closed):
     """The canonical show of an episode. ``MediaSummaryOut.show`` is non-null exactly
     when ``media_kind`` is ``podcast_episode``; missing episode identity is a defect."""
-
-    model_config = ConfigDict(extra="forbid")
 
     podcast_id: UUID
     title: str
     image_url: str | None
 
 
-class PublisherTimestampOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class PublisherTimestampOut(Closed):
     kind: Literal["Timestamp"] = "Timestamp"
     at: AwareDatetime
 
 
-class PublisherDateOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class PublisherDateOut(Closed):
     kind: Literal["Date"] = "Date"
     on: date
 
@@ -71,9 +62,7 @@ PublisherPublicationOut = Annotated[
 ]
 
 
-class MediaSummaryOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class MediaSummaryOut(Closed):
     media_id: UUID
     media_kind: MediaKind
     title: str
@@ -89,9 +78,7 @@ class MediaSummaryOut(BaseModel):
     can_play: bool
 
 
-class ResolveMediaSummariesIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ResolveMediaSummariesIn(Closed):
     media_ids: list[UUID] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
@@ -101,14 +88,10 @@ class ResolveMediaSummariesIn(BaseModel):
         return self
 
 
-class MediaSummaryResolutionOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class MediaSummaryResolutionOut(Closed):
     media_id: UUID
     summary: MediaSummaryOut | None
 
 
-class ResolvedMediaSummariesOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ResolvedMediaSummariesOut(Closed):
     items: list[MediaSummaryResolutionOut]

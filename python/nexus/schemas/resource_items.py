@@ -12,6 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nexus.db.models import MediaKind
+from nexus.schemas.closed import Closed
 from nexus.schemas.consumption import PlayerDescriptor
 from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.highlight_color import HighlightColor
@@ -245,9 +246,7 @@ class SourceTargetOut(_Out):
     ]
 
 
-class ResolveSourceTargetRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ResolveSourceTargetRequest(Closed):
     target: SourceTargetKey
     reading_media_id: UUID | None
 

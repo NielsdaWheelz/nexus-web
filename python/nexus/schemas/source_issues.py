@@ -6,16 +6,16 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import Field, TypeAdapter, field_validator
+
+from nexus.schemas.closed import Closed
 
 
-class MissingImage(BaseModel):
+class MissingImage(Closed):
     kind: Literal["MissingImage"] = "MissingImage"
     fragment_id: UUID
     marker_ordinal: int = Field(ge=0, strict=True)
     resource_path: str = Field(min_length=1)
-
-    model_config = ConfigDict(extra="forbid")
 
     @field_validator("resource_path")
     @classmethod
@@ -30,12 +30,10 @@ class MissingImage(BaseModel):
         return value
 
 
-class UnresolvedNavigationTarget(BaseModel):
+class UnresolvedNavigationTarget(Closed):
     kind: Literal["UnresolvedNavigationTarget"] = "UnresolvedNavigationTarget"
     node_id: str = Field(min_length=1, max_length=255)
     href: str = Field(min_length=1)
-
-    model_config = ConfigDict(extra="forbid")
 
     @field_validator("href")
     @classmethod
@@ -52,12 +50,10 @@ class UnresolvedNavigationTarget(BaseModel):
         return value
 
 
-class TooManyNotes(BaseModel):
+class TooManyNotes(Closed):
     """A web article whose notes exceed the apparatus budget: they stay inline body text."""
 
     kind: Literal["TooManyNotes"] = "TooManyNotes"
-
-    model_config = ConfigDict(extra="forbid")
 
 
 SourceIssue = Annotated[

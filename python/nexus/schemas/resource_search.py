@@ -5,21 +5,20 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from nexus.schemas.authored import PassageCapture
+from nexus.schemas.closed import Closed
 from nexus.schemas.resource_evidence import CapturedPassageTarget
 from nexus.schemas.resource_items import ResourceItemOut
 
 
-class ResourceTargetSearchRequest(BaseModel):
+class ResourceTargetSearchRequest(Closed):
     q: str
     reading_media_id: UUID | None = None
     source_ref: str | None = None
     exclude_refs: list[str] = Field(default_factory=list, max_length=200)
     cursor: str | None = None
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class ResourceTargetResourceOut(BaseModel):

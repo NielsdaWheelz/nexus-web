@@ -5,13 +5,13 @@ from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
-    ConfigDict,
     Field,
     StringConstraints,
     field_validator,
     model_validator,
 )
 
+from nexus.schemas.closed import Closed
 from nexus.text import collapse_whitespace
 
 MAX_PANE_HISTORY = 12
@@ -39,11 +39,7 @@ SURFACE_GROUP = {
 }
 
 
-class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class PaneVisit(_Model):
+class PaneVisit(Closed):
     id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
     href: Annotated[str, StringConstraints(max_length=4096)]
     title_hint: Annotated[str, StringConstraints(min_length=1, max_length=512)] | None
@@ -63,7 +59,7 @@ class PaneVisit(_Model):
         return value
 
 
-class PaneHistory(_Model):
+class PaneHistory(Closed):
     back: list[PaneVisit]
     forward: list[PaneVisit]
 
@@ -74,7 +70,7 @@ class PaneHistory(_Model):
         return self
 
 
-class WorkspaceSecondaryPane(_Model):
+class WorkspaceSecondaryPane(Closed):
     id: Id
     group_id: Literal["resource-inspector", "imports-inspector", "librarian-inspector"]
     active_surface_id: Literal[
@@ -94,7 +90,7 @@ class WorkspaceSecondaryPane(_Model):
         return self
 
 
-class WorkspacePane(_Model):
+class WorkspacePane(Closed):
     id: Id
     current_visit: PaneVisit
     primary_width_px: float | None = Field(gt=0)
@@ -103,7 +99,7 @@ class WorkspacePane(_Model):
     secondary: WorkspaceSecondaryPane | None
 
 
-class WorkspaceState(_Model):
+class WorkspaceState(Closed):
     """One device's panes, in strip order, and the active one."""
 
     active_primary_pane_id: Id

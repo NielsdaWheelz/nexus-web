@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nexus.schemas.assistant_writes import MachineAuthorshipOut
+from nexus.schemas.closed import Closed
 from nexus.schemas.resource_evidence import CapturedEvidence
 from nexus.schemas.resource_items import ResourceItemOut
 from nexus.services.resource_graph.refs import ResourceScheme
@@ -25,10 +26,6 @@ EDGE_KINDS: tuple[EdgeKind, ...] = get_args(EdgeKind)
 ConnectionDirection = Literal["incoming", "outgoing", "both"]
 
 
-class Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
 class CitationSnapshot(BaseModel):
     """Exactly one captured citation evidence or machine relationship rationale.
 
@@ -42,14 +39,14 @@ class CitationSnapshot(BaseModel):
     rationale: str | None = None
 
 
-class ConnectionFiltersRequest(Model):
+class ConnectionFiltersRequest(Closed):
     origins: list[EdgeOrigin] | None = None
     kinds: list[EdgeKind] | None = None
     source_schemes: list[ResourceScheme] | None = None
     target_schemes: list[ResourceScheme] | None = None
 
 
-class ConnectionScope(Model):
+class ConnectionScope(Closed):
     refs: list[str] = Field(min_length=1, max_length=200)
     direction: ConnectionDirection
     rollup: Literal["exact", "owner"] = "exact"
@@ -70,7 +67,7 @@ class ConnectionResolveRequest(ConnectionScope):
         return self
 
 
-class ConnectionIndexOut(Model):
+class ConnectionIndexOut(Closed):
     edge_ids: list[UUID]
     matching_edge_ids: list[UUID] | None
 
@@ -79,25 +76,25 @@ class RelationQuery(ConnectionScope):
     limit: int = Field(default=100, ge=1, le=100)
 
 
-class RemoteChildrenOccurrenceRequest(Model):
+class RemoteChildrenOccurrenceRequest(Closed):
     resource_ref: str
     excluded_edge_ids: list[UUID]
 
 
-class RemoteChildrenRequest(Model):
+class RemoteChildrenRequest(Closed):
     occurrences: list[RemoteChildrenOccurrenceRequest] = Field(min_length=1, max_length=100)
 
 
-class RemoteChildrenItem(Model):
+class RemoteChildrenItem(Closed):
     has_children: bool | None
     local_ref: str | None
 
 
-class RemoteChildrenOut(Model):
+class RemoteChildrenOut(Closed):
     items: list[RemoteChildrenItem]
 
 
-class ConnectionCreationOut(Model):
+class ConnectionCreationOut(Closed):
     """Who created an assistant link: its tool call, and the answer while its turn exists."""
 
     authorship: MachineAuthorshipOut
@@ -106,13 +103,13 @@ class ConnectionCreationOut(Model):
     message_id: UUID | None
 
 
-class RemoveFactMutation(Model):
+class RemoveFactMutation(Closed):
     """Removal of one discovery or assistant fact by ``DELETE /resource-graph/facts/{id}``."""
 
     kind: Literal["remove_fact"] = "remove_fact"
 
 
-class ResolvedConnectionOut(Model):
+class ResolvedConnectionOut(Closed):
     edge_id: UUID
     origin: EdgeOrigin
     ordinal: int | None
@@ -122,5 +119,5 @@ class ResolvedConnectionOut(Model):
     rationale: str | None
 
 
-class ConnectionResolveOut(Model):
+class ConnectionResolveOut(Closed):
     items: list[ResolvedConnectionOut]

@@ -9,30 +9,25 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import model_validator
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_order import OrderRevision
 
 
-class SourceTarget(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SourceTarget(Closed):
     media_id: UUID
     expected_source_attempt_id: UUID | None
 
 
-class ExtensionSourceAdmission(BaseModel):
+class ExtensionSourceAdmission(Closed):
     """The immutable intent answered by an extension source-attempt receipt."""
-
-    model_config = ConfigDict(extra="forbid")
 
     expected_target: SourceTarget | None
     expected_removal_revision: OrderRevision
 
 
-class AcquisitionGuard(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class AcquisitionGuard(Closed):
     expected_removal_revision: OrderRevision
     destinations: list[UUID]
 

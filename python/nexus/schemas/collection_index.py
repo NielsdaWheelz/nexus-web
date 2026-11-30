@@ -2,17 +2,14 @@
 
 from collections.abc import Iterable, Set
 
-from pydantic import BaseModel, ConfigDict
-
 from nexus.errors import ApiErrorCode, InvalidRequestError
+from nexus.schemas.closed import Closed
 
 
-class CollectionIndex[T](BaseModel):
+class CollectionIndex[T](Closed):
     """Every selected item, in its canonical total order, from one read snapshot."""
 
     items: list[T]
-
-    model_config = ConfigDict(extra="forbid")
 
 
 def parse_index_query(items: Iterable[tuple[str, str]], *, domain_keys: Set[str]) -> dict[str, str]:

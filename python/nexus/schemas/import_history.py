@@ -15,8 +15,9 @@ from datetime import datetime
 from typing import Annotated, Literal, cast, get_args
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import Field, TypeAdapter
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.metadata_enrichment import MetadataFailureCode, MetadataOperationOut
 
 Stage = Literal[
@@ -115,67 +116,63 @@ def queue_failure_code(raw: str) -> SafeFailureCode:
     return cast(SafeFailureCode, raw) if raw in SAFE_FAILURE_CODES else "E_WORKER_HANDLER_FAILED"
 
 
-class _Fact(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class UploadAccepted(_Fact):
+class UploadAccepted(Closed):
     kind: Literal["UploadAccepted"] = "UploadAccepted"
     generation: int
 
 
-class UploadRecoveryAccepted(_Fact):
+class UploadRecoveryAccepted(Closed):
     kind: Literal["UploadRecoveryAccepted"] = "UploadRecoveryAccepted"
     generation: int
 
 
-class UploadPublished(_Fact):
+class UploadPublished(Closed):
     kind: Literal["UploadPublished"] = "UploadPublished"
     generation: int
 
 
-class UploadFailed(_Fact):
+class UploadFailed(Closed):
     """A verification rejection; the envelope's code says which."""
 
     kind: Literal["UploadFailed"] = "UploadFailed"
     generation: int
 
 
-class UploadHistoryBaseline(_Fact):
+class UploadHistoryBaseline(Closed):
     """Written once by the 2026-09-08 cut (0225) for every session that existed then."""
 
     kind: Literal["UploadHistoryBaseline"] = "UploadHistoryBaseline"
     generation: int
 
 
-class SourceFailureProgress(_Fact):
+class SourceFailureProgress(Closed):
     completed: int
     total: int | None
     unit: str | None
 
 
-class SourceAccepted(_Fact):
+class SourceAccepted(Closed):
     kind: Literal["SourceAccepted"] = "SourceAccepted"
     source_attempt_id: UUID
     attempt_no: int
 
 
-class SourceExecutionStarted(_Fact):
+class SourceExecutionStarted(Closed):
     kind: Literal["SourceExecutionStarted"] = "SourceExecutionStarted"
     source_attempt_id: UUID
 
 
-class SourceStageChanged(_Fact):
+class SourceStageChanged(Closed):
     kind: Literal["SourceStageChanged"] = "SourceStageChanged"
     source_attempt_id: UUID
 
 
-class SourceRetryScheduled(_Fact):
+class SourceRetryScheduled(Closed):
     kind: Literal["SourceRetryScheduled"] = "SourceRetryScheduled"
     source_attempt_id: UUID
 
 
-class SourceFailed(_Fact):
+class SourceFailed(Closed):
     kind: Literal["SourceFailed"] = "SourceFailed"
     source_attempt_id: UUID
     origin: FailureOrigin
@@ -183,7 +180,7 @@ class SourceFailed(_Fact):
     progress: SourceFailureProgress | None
 
 
-class SourceRecoveryAccepted(_Fact):
+class SourceRecoveryAccepted(Closed):
     """A recovery admitted for this attempt; its successor is the next attempt in the chain.
     Repairs written by operators (reprocess, corrected source type) keep their own kind."""
 
@@ -192,12 +189,12 @@ class SourceRecoveryAccepted(_Fact):
     recovery: Literal["RetrySource", "RepairSource", "ReprocessSource", "CorrectSourceType"]
 
 
-class SourceSucceeded(_Fact):
+class SourceSucceeded(Closed):
     kind: Literal["SourceSucceeded"] = "SourceSucceeded"
     source_attempt_id: UUID
 
 
-class SourceHistoryBaseline(_Fact):
+class SourceHistoryBaseline(Closed):
     """Written once by the 2026-09-08 cut (0225): the outcome an earlier attempt had then."""
 
     kind: Literal["SourceHistoryBaseline"] = "SourceHistoryBaseline"
@@ -207,38 +204,38 @@ class SourceHistoryBaseline(_Fact):
     outcome_code: SafeFailureCode | None
 
 
-class IndexAccepted(_Fact):
+class IndexAccepted(Closed):
     kind: Literal["IndexAccepted"] = "IndexAccepted"
     revision: int
 
 
-class IndexExecutionStarted(_Fact):
+class IndexExecutionStarted(Closed):
     kind: Literal["IndexExecutionStarted"] = "IndexExecutionStarted"
     revision: int
 
 
-class IndexRetryScheduled(_Fact):
+class IndexRetryScheduled(Closed):
     kind: Literal["IndexRetryScheduled"] = "IndexRetryScheduled"
     revision: int
 
 
-class IndexFailed(_Fact):
+class IndexFailed(Closed):
     kind: Literal["IndexFailed"] = "IndexFailed"
     revision: int
     terminal: bool
 
 
-class IndexRecoveryAccepted(_Fact):
+class IndexRecoveryAccepted(Closed):
     kind: Literal["IndexRecoveryAccepted"] = "IndexRecoveryAccepted"
     revision: int
 
 
-class IndexSucceeded(_Fact):
+class IndexSucceeded(Closed):
     kind: Literal["IndexSucceeded"] = "IndexSucceeded"
     revision: int
 
 
-class IndexSuperseded(_Fact):
+class IndexSuperseded(Closed):
     """A claimed execution observed a newer revision and stopped."""
 
     kind: Literal["IndexSuperseded"] = "IndexSuperseded"
@@ -277,14 +274,14 @@ def decode_facts(payload: Mapping[str, object]) -> UploadFacts | SourceFacts | I
     return _STORED.validate_python(payload)
 
 
-class MetadataOperationFacts(_Fact):
+class MetadataOperationFacts(Closed):
     """A retained metadata operation projected into history; never stored."""
 
     kind: Literal["MetadataOperation"] = "MetadataOperation"
     operation: MetadataOperationOut
 
 
-class HistoryEntry(_Fact):
+class HistoryEntry(Closed):
     """One recorded event or metadata operation; `id` is `upload:`, `processing:` or
     `metadata:` and the row's uuid."""
 

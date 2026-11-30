@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_order import OrderRevision
 from nexus.schemas.feed import LibraryFeedIndexOut
 from nexus.schemas.media_summary import MediaSummaryOut
@@ -88,9 +89,7 @@ class LibraryOut(BaseModel):
     can_leave: bool
 
 
-class LibraryMetadataOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class LibraryMetadataOut(Closed):
     library: LibraryOut
     kind: Literal["personal", "named", "system"]
     created_at: datetime
@@ -119,15 +118,13 @@ class LibraryMediaEntryOut(BaseModel):
 LibraryEntryOut = LibraryMediaEntryOut
 
 
-class LibraryEntriesIndexOut(BaseModel):
+class LibraryEntriesIndexOut(Closed):
     """Only the unfiltered manual-order view carries a structural revision."""
 
     library: LibraryOut
     items: list[LibraryEntryOut]
     order_revision: OrderRevision | None
     feeds: LibraryFeedIndexOut
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class LibraryPlacementOut(BaseModel):

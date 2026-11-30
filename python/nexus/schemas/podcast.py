@@ -3,95 +3,70 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.consumption import PauseShorteningMode, PlaybackRate
 from nexus.schemas.media_summary import MediaProcessingStatus
 from nexus.services.sealed_handles import DiscoveryTargetHandle
 
 # The web reads exact key sets, so each model's casing is load-bearing.
-_CLOSED = ConfigDict(extra="forbid")
-
 EpisodeState = Literal["all", "unplayed", "in_progress", "played"]
 EpisodeSort = Literal["newest", "oldest", "duration_asc", "duration_desc"]
 
 
-class PodcastResolveRequest(BaseModel):
+class PodcastResolveRequest(Closed):
     target: DiscoveryTargetHandle
 
-    model_config = _CLOSED
 
-
-class PodcastEpisodeResolveOut(BaseModel):
+class PodcastEpisodeResolveOut(Closed):
     podcast_id: UUID
     media_id: UUID
     href: str = Field(min_length=1)
-
-    model_config = _CLOSED
 
 
 type SettingsVersion = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,18})$", strict=True)]
 
 
-class PodcastPlaybackSettingsOut(BaseModel):
+class PodcastPlaybackSettingsOut(Closed):
     id: UUID | None
     podcast_id: UUID
     settings_version: SettingsVersion
     default_playback_speed: PlaybackRate | None
     pause_shortening_mode: PauseShorteningMode | None
 
-    model_config = _CLOSED
 
-
-class PodcastPlaybackSettingsRequest(BaseModel):
+class PodcastPlaybackSettingsRequest(Closed):
     id: UUID
     expected_settings_version: SettingsVersion
     default_playback_speed: PlaybackRate | None
     pause_shortening_mode: PauseShorteningMode | None
 
-    model_config = _CLOSED
 
-
-class PodcastEpisodeSelection(BaseModel):
+class PodcastEpisodeSelection(Closed):
     state: EpisodeState
 
-    model_config = _CLOSED
 
-
-class PodcastEpisodeQueryTranscriptTarget(BaseModel):
+class PodcastEpisodeQueryTranscriptTarget(Closed):
     kind: Literal["PodcastEpisodeQuery"]
     podcast_id: UUID
     selection: PodcastEpisodeSelection
     reason: Literal["search", "highlight", "quote"]
 
-    model_config = _CLOSED
 
-
-class PodcastEpisodeQueryTranscriptForecastOut(BaseModel):
+class PodcastEpisodeQueryTranscriptForecastOut(Closed):
     eligible_count: int = Field(ge=0)
     selection_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
 
-    model_config = _CLOSED
 
-
-class PodcastEpisodeQueryTranscriptRequest(BaseModel):
+class PodcastEpisodeQueryTranscriptRequest(Closed):
     target: PodcastEpisodeQueryTranscriptTarget
     selection_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
 
-    model_config = _CLOSED
 
-
-class PodcastEpisodeQueryTranscriptRequestOut(BaseModel):
+class PodcastEpisodeQueryTranscriptRequestOut(Closed):
     matched_count: int = Field(ge=0)
     queued_count: int = Field(ge=0)
-
-    model_config = _CLOSED
-
-
-class _Strict(BaseModel):
-    """Base for every closed model on this wire: an unknown key is rejected."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 TranscriptState = Literal[
@@ -105,7 +80,7 @@ TranscriptRequestReason = Literal[
 ]
 
 
-class TranscriptRequestRequest(_Strict):
+class TranscriptRequestRequest(Closed):
     reason: TranscriptRequestReason = "episode_open"
 
 

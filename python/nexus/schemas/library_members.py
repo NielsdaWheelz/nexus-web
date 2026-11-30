@@ -5,27 +5,24 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.library import LibraryRole
 
 
-class _In(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class SetMemberRoleRequest(_In):
+class SetMemberRoleRequest(Closed):
     """`expected_role` is the role the client last read (the expected version)."""
 
     role: LibraryRole
     expected_role: LibraryRole
 
 
-class TransferOwnershipRequest(_In):
+class TransferOwnershipRequest(Closed):
     user_id: UUID
 
 
-class CreateInvitationRequest(_In):
+class CreateInvitationRequest(Closed):
     """Retry: resend the same client-minted id. `invitee_email` is the email the inviter
     typed to find the invitee (theirs, in any case), or null when found by name."""
 

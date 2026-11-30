@@ -4,24 +4,21 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.services.contributor_taxonomy import ContributorRole
 from nexus.services.sealed_handles import DiscoveryTargetHandle
 
 
-class _Out(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class ContributorWorkExampleOut(_Out):
+class ContributorWorkExampleOut(Closed):
     title: str
     href: str
 
 
-class ContributorSearchItemOut(_Out):
+class ContributorSearchItemOut(Closed):
     handle: str
     href: str
     display_name: str
@@ -30,12 +27,12 @@ class ContributorSearchItemOut(_Out):
     matched_alias: str | None
 
 
-class ContributorSearchPageOut(_Out):
+class ContributorSearchPageOut(Closed):
     contributors: list[ContributorSearchItemOut]
     next_cursor: str | None
 
 
-class ContributorDetailOut(_Out):
+class ContributorDetailOut(Closed):
     handle: str
     href: str
     display_name: str
@@ -44,13 +41,13 @@ class ContributorDetailOut(_Out):
     action_ref: str
 
 
-class ContributorRoleFactOut(_Out):
+class ContributorRoleFactOut(Closed):
     credited_name: str
     role: ContributorRole
     raw_role: str | None
 
 
-class MediaContributorWorkItemOut(_Out):
+class MediaContributorWorkItemOut(Closed):
     kind: Literal["Media"] = "Media"
     media_summary: MediaSummaryOut
     href: str
@@ -58,7 +55,7 @@ class MediaContributorWorkItemOut(_Out):
     action_ref: str
 
 
-class PodcastContributorWorkItemOut(_Out):
+class PodcastContributorWorkItemOut(Closed):
     kind: Literal["Podcast"] = "Podcast"
     title: str
     href: str
@@ -68,7 +65,7 @@ class PodcastContributorWorkItemOut(_Out):
     action_ref: str
 
 
-class ExternalContributorWorkItemOut(_Out):
+class ExternalContributorWorkItemOut(Closed):
     """External identity: the sealed target acquires it; href retains provenance only."""
 
     kind: Literal["ExternalWork"] = "ExternalWork"

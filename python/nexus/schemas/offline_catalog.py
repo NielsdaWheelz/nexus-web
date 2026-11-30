@@ -9,9 +9,10 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from nexus.db.models import TranscriptState
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_order import OrderRevision
 from nexus.schemas.consumption import EpisodeConsumptionState, LecternOut
 from nexus.schemas.feed import FeedDetailOut, LibraryFeedsOut
@@ -21,15 +22,11 @@ from nexus.schemas.media_summary import MediaSummaryOut
 Rank = Annotated[int, Field(strict=True, ge=1, le=9_007_199_254_740_991)]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class LibraryIndexOrder(_Closed):
+class LibraryIndexOrder(Closed):
     default: Rank
 
 
-class MediaOrder(_Closed):
+class MediaOrder(Closed):
     title_asc: Rank
     title_desc: Rank
     creator_asc: Rank
@@ -40,38 +37,38 @@ class MediaOrder(_Closed):
     remaining_desc: Rank
 
 
-class LibraryEntryOrder(_Closed):
+class LibraryEntryOrder(Closed):
     default: Rank
     added_asc: Rank
     added_desc: Rank
 
 
-class FeedIndexOrder(_Closed):
+class FeedIndexOrder(Closed):
     recent_entry: Rank
     unfinished_count: Rank
     alpha: Rank
 
 
-class EpisodeOrder(_Closed):
+class EpisodeOrder(Closed):
     newest: Rank
     oldest: Rank
     duration_asc: Rank
     duration_desc: Rank
 
 
-class CatalogLibraryOut(_Closed):
+class CatalogLibraryOut(Closed):
     value: LibraryOut
     order: LibraryIndexOrder
 
 
-class CatalogMediaOut(_Closed):
+class CatalogMediaOut(Closed):
     summary: MediaSummaryOut
     is_unfiled: bool
     remaining_seconds: float | None
     order: MediaOrder
 
 
-class CatalogLibraryMediaOut(_Closed):
+class CatalogLibraryMediaOut(Closed):
     library_id: UUID
     media_id: UUID
     entry_id: UUID | None
@@ -79,23 +76,23 @@ class CatalogLibraryMediaOut(_Closed):
     order: LibraryEntryOrder
 
 
-class CatalogFeedIndexOut(_Closed):
+class CatalogFeedIndexOut(Closed):
     has_new: bool
     not_in_library: bool
     order: FeedIndexOrder
 
 
-class CatalogSourceOut(_Closed):
+class CatalogSourceOut(Closed):
     detail: FeedDetailOut
     index: CatalogFeedIndexOut | None
 
 
-class CatalogLibrarySourcesOut(_Closed):
+class CatalogLibrarySourcesOut(Closed):
     library_id: UUID
     value: LibraryFeedsOut
 
 
-class CatalogEntryOut(_Closed):
+class CatalogEntryOut(Closed):
     media_id: UUID
     feed_id: UUID
     entry_id: UUID
@@ -131,7 +128,7 @@ def _orders(values: list[BaseModel]) -> None:
             raise ValueError(f"incomplete catalog order: {name}")
 
 
-class OfflineCatalogOut(_Closed):
+class OfflineCatalogOut(Closed):
     format_version: Literal[5]
     wire_revision: int
     account_id: UUID
