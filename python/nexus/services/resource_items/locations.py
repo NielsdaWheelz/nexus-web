@@ -621,20 +621,18 @@ def media_passages(
     }
     from nexus.services.x_source import readable_x_capture_ids_sql
 
-    capture_captures = read_captures(
-        db, [ref.uri for ref in refs if ref.scheme in ("highlight", "passage_anchor")]
-    )
     capture_rows = (
         db.execute(
             text(f"""
                 WITH readable AS ({readable_x_capture_ids_sql()}), capture_candidates AS (
                     SELECT 'fragment' AS scheme,f.id,f.id AS fragment_id,f.x_post_capture_id AS capture_id,
                         f.canonical_text AS exact,''::text AS prefix,''::text AS suffix,NULL::text AS color,
-                        0 AS lo,char_length(f.canonical_text) AS hi
+                        0 AS lo,char_length(f.canonical_text) AS hi,
+                        NULL::uuid AS highlight_author,NULL::jsonb AS passage_capture
                     FROM fragments f WHERE f.id=ANY(:fragments) AND f.x_post_capture_id IS NOT NULL
                     UNION ALL
                     SELECT 'highlight',h.id,f.id,f.x_post_capture_id,h.exact,h.prefix,h.suffix,h.color,
-                        a.start_offset,a.end_offset
+                        a.start_offset,a.end_offset,h.user_id,NULL::jsonb
                     FROM highlights h JOIN highlight_fragment_anchors a ON a.highlight_id=h.id
                     JOIN fragments f ON f.id=a.fragment_id
                     WHERE h.id=ANY(:highlights) AND f.x_post_capture_id IS NOT NULL
@@ -643,7 +641,10 @@ def media_passages(
                     SELECT 'passage_anchor',p.anchor_id::uuid,f.id,f.x_post_capture_id,
                         p.state #>> '{{capture,value,quote_exact}}',p.state->>'prefix',p.state->>'suffix',NULL::text,
                         (p.state #>> '{{capture,value,locator,start_offset}}')::integer,
-                        (p.state #>> '{{capture,value,locator,end_offset}}')::integer
+                        (p.state #>> '{{capture,value,locator,end_offset}}')::integer,NULL::uuid,
+                        CASE WHEN EXISTS (SELECT 1 FROM passage_anchors a
+                            WHERE a.id=p.anchor_id::uuid AND a.id::text=p.anchor_id AND a.user_id=p.account_id)
+                            THEN jsonb_build_object('value',p.state #> '{{capture,value}}') END
                     FROM authored_passages p JOIN fragments f ON p.state->>'source_ref'='fragment:'||f.id::text
                     WHERE p.account_id=:viewer_id AND p.anchor_id=ANY(CAST(:passages AS text[]))
                       AND p.state #>> '{{capture,value,locator,type}}'='x_capture_offsets'
@@ -652,7 +653,8 @@ def media_passages(
                     UNION ALL
                     SELECT 'content_chunk',cc.id,f.id,f.x_post_capture_id,cc.chunk_text,
                         ''::text,''::text,NULL::text,
-                        (cc.summary_locator->>'start_offset')::integer,(cc.summary_locator->>'end_offset')::integer
+                        (cc.summary_locator->>'start_offset')::integer,(cc.summary_locator->>'end_offset')::integer,
+                        NULL::uuid,NULL::jsonb
                     FROM content_chunks cc JOIN fragments f ON f.id=cc.owner_id AND cc.owner_kind='fragment'
                     JOIN content_index_states state ON state.owner_kind='fragment' AND state.owner_id=f.id
                         AND state.lexical_revision=state.revision
@@ -663,7 +665,8 @@ def media_passages(
                     SELECT 'evidence_span',es.id,f.id,f.x_post_capture_id,es.span_text,
                         COALESCE(es.selector #>> '{{text_quote,prefix}}',''),
                         COALESCE(es.selector #>> '{{text_quote,suffix}}',''),NULL::text,
-                        (es.selector->>'start_offset')::integer,(es.selector->>'end_offset')::integer
+                        (es.selector->>'start_offset')::integer,(es.selector->>'end_offset')::integer,
+                        NULL::uuid,NULL::jsonb
                     FROM evidence_spans es JOIN fragments f ON f.id=es.owner_id AND es.owner_kind='fragment'
                     JOIN content_index_states state ON state.owner_kind='fragment' AND state.owner_id=f.id
                         AND state.lexical_revision=state.revision
@@ -671,7 +674,12 @@ def media_passages(
                       AND es.selector->>'capture_id'=f.x_post_capture_id::text
                       AND es.selector->>'fragment_id'=f.id::text
                 )
-                SELECT capture_candidates.* FROM capture_candidates JOIN readable ON readable.capture_id=capture_candidates.capture_id
+                SELECT scheme,capture_candidates.id,fragment_id,capture_candidates.capture_id,exact,prefix,suffix,color,lo,hi,
+                    CASE WHEN scheme='highlight' THEN (SELECT jsonb_build_object('value',r.state #> '{{selection,value}}')
+                        FROM authored_resources r WHERE r.account_id=highlight_author
+                          AND r.ref='highlight:'||capture_candidates.id::text AND r.state->>'kind'='highlight')
+                    ELSE passage_capture END AS authored_capture
+                FROM capture_candidates JOIN readable ON readable.capture_id=capture_candidates.capture_id
                 JOIN fragments retained ON retained.id=capture_candidates.fragment_id
                 WHERE lo>=0 AND lo<hi AND hi<=char_length(retained.canonical_text)
                   AND (CAST(:audience AS uuid[]) IS NULL OR EXISTS (
@@ -718,13 +726,13 @@ def media_passages(
             "color": row["color"],
         }
         if row["scheme"] in ("highlight", "passage_anchor"):
-            captured = capture_captures.get(uri)
+            captured = row["authored_capture"]
             if captured is None:
                 raise AssertionError(
                     "Canonical authored capture is missing"
                 )  # justify-defect: authored x passages retain their immutable canonical capture.
             quote = CapturedQuote.model_validate(
-                {**fields, "excerpt": captured["capture"]["value"]["excerpt"]}
+                {**fields, "excerpt": captured["value"]["excerpt"]}
             )
         else:
             quote = LocationQuote.model_validate(fields)
@@ -737,9 +745,7 @@ def media_passages(
             "end_offset": row["hi"],
             "text_quote_selector": selector,
         }
-        out[f"{row['scheme']}:{row['id']}"] = ScopedMediaPassage(
-            ResourceRef("fragment", row["fragment_id"]), quote, locator
-        )
+        out[uri] = ScopedMediaPassage(ResourceRef("fragment", row["fragment_id"]), quote, locator)
 
     highlights = (
         {
