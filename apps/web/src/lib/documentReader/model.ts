@@ -309,7 +309,11 @@ export function textSectionLookup<T extends { readonly at: TextPoint | null }>(
 ): (point: TextPoint) => T | null {
   const ordered = sections.flatMap(section => section.at === null ? [] : [{ section, at: offset(section.at) }])
     .sort((a, b) => a.at - b.at);
-  return point => ordered.findLast(entry => entry.at <= offset(point))?.section ?? null;
+  if (ordered.length === 0) return () => null;
+  return point => {
+    const at = offset(point);
+    return ordered.findLast(entry => entry.at <= at)?.section ?? null;
+  };
 }
 
 export function structureOf(
@@ -331,17 +335,14 @@ export function structureOf(
     const range = doc.ranges.findLast((range) => range.unit === p.unit && range.start <= p.offset);
     return range ? range.position + Math.min(p.offset, range.end) - range.start : 0;
   };
-  const sectionAt = textSectionLookup(doc.sections, offset);
+  const sectionAt = doc.transcriptNavigation === null
+    ? textSectionLookup(doc.sections, offset)
+    : (point: TextPoint) => transcriptChapterAtPoint(doc, point);
   return {
     length: doc.length,
     fraction: (p) =>
       p.kind === "text" && doc.length > 0 ? offset(p) / doc.length : 0,
-    sectionAt: (p) =>
-      p.kind === "text"
-        ? doc.transcriptNavigation !== null
-          ? transcriptChapterAtPoint(doc, p)
-          : sectionAt(p)
-        : null,
+    sectionAt: (p) => p.kind === "text" ? sectionAt(p) : null,
     unit: (id) => units.get(id),
   };
 }
