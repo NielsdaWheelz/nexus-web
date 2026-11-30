@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CapturedIndexSource, DailyIndexSource, QueryResult, RankedIndexResult } from "@nexus/authored/types";
+import { indexValue, type CapturedIndexSource, type DailyIndexSource, type IndexRow, type RankedIndexResult, type QueryResult } from "@nexus/authored/types";
 import { useAuthoredAccountId, useAuthoredStore } from "@/lib/authored/provider";
 
 type RankedRow = {ref: string} | {local_date: string};
@@ -14,13 +14,13 @@ const EMPTY = new Map<never, never>();
 
 /** The admitted viewport and pins own this cache. The description's compact
  * head sample survives seeks, and each reply belongs to its requested revision. */
-export function useRankedAuthoredWindow<Row extends RankedRow>(
-  source: CapturedIndexSource | DailyIndexSource,
+export function useRankedAuthoredWindow<S extends CapturedIndexSource | DailyIndexSource>(
+  source: S,
   revision: string | null,
-  description: Description<Row> | null,
-  select: (result: QueryResult) => RankedIndexResult<Row> | null,
-  held?: {revision: string; range(start: number, limit: number): Promise<(Row | null)[] | null>},
+  description: Description<IndexRow<S["kind"]>> | null,
+  held?: {revision: string; range(start: number, limit: number): Promise<(IndexRow<S["kind"]> | null)[] | null>},
 ) {
+  type Row = IndexRow<S["kind"]>;
   const store = useAuthoredStore(), account = useAuthoredAccountId();
   const key = JSON.stringify([account, source, held?.revision ?? null, revision]);
   const [wanted, setWanted] = useState<{key: string; signature: string; starts: number[]; refs: string[]} | null>(null);
@@ -56,9 +56,9 @@ export function useRankedAuthoredWindow<Row extends RankedRow>(
           const items = await held.range(start, limit);
           return items === null ? null : [start, items] as const;
         }
-        const result = await store.query({...source, at: {kind: "range", start, limit}, expected_revision: revision});
+        const result: QueryResult<S["kind"]> = await store.query<S["kind"]>({...source, at: {kind: "range", start, limit}, expected_revision: revision});
         if (result.store_revision !== revision) return null;
-        const range = select(result);
+        const range = indexValue(source, result);
         if (range?.kind !== "range" || range.start !== start || range.items.length !== limit)
           throw new Error("Incomplete authored index slice");
         return [start, range.items] as const;
@@ -81,12 +81,12 @@ export function useRankedAuthoredWindow<Row extends RankedRow>(
       }
       for (let start = 0; start < unresolved.length; start += 100) {
         const refs = unresolved.slice(start, start + 100);
-        const result = await store.query(source.kind === "daily_index"
+        const result: QueryResult<S["kind"]> = await store.query<S["kind"]>(source.kind === "daily_index"
           ? {...source, at: {kind: "locate", dates: refs}, expected_revision: revision}
           : {...source, at: {kind: "locate", refs}, expected_revision: revision});
         if (retired) return;
         if (result.store_revision !== revision) return;
-        const locations = select(result);
+        const locations = indexValue(source, result);
         if (locations?.kind !== "locations") throw new Error("Missing authored index positions");
         for (const ref of refs) positions.set(ref, null);
         for (const item of locations.items) { positions.set(identity(item), item.rank); pinned.push(item); }
@@ -99,7 +99,7 @@ export function useRankedAuthoredWindow<Row extends RankedRow>(
     return () => { retired = true; };
     // The currently admitted cache is read once per demand, then replaced.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wanted, key, count, revision, description, sampled, store, select, attempt, held]);
+  }, [wanted, key, count, revision, description, sampled, store, attempt, held]);
 
   const resolved = cache?.key === key ? cache : null;
   const items = useMemo<ReadonlyMap<number, Row>>(() => {

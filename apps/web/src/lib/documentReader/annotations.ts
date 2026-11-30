@@ -322,7 +322,7 @@ export function createReaderAnnotations(store: AuthoredStore, mediaId: string) {
   async function read(current: number) {
     const next: Loaded[] = [];
     let revision: string | null = null;
-    const accept = (result: QueryResult) => {
+    const accept = (result: Pick<QueryResult, "store_revision">) => {
       revision ??= result.store_revision;
       if (result.store_revision === revision) return true;
       again = true;
@@ -331,7 +331,7 @@ export function createReaderAnnotations(store: AuthoredStore, mediaId: string) {
     for (const source of sources) {
       const highlights: QueryResult["rows"] = [];
       for (let cursor: string | null = null; ;) {
-        const page = await store.query({ kind: "annotations", source_ref: source, cursor, limit: PAGE });
+        const page: QueryResult = await store.query({ kind: "annotations", source_ref: source, cursor, limit: PAGE });
         if (!accept(page)) return;
         highlights.push(...page.rows);
         if (page.next_cursor === null) break;

@@ -37,7 +37,6 @@ import JournalDates from "./JournalDates";
 import styles from "./journal.module.css";
 
 type Day = { local_date: string; ref: string | null };
-const dailyIndex = (result: QueryResult) => result.daily_index;
 type Binding = { ref: string; prelude: readonly Intent[] };
 const EMPTY_INTENTS: readonly Intent[] = [];
 const TITLE = { label: "page title", placeholder: "" };
@@ -102,7 +101,7 @@ function Journal({ arrival }: { arrival: string }) {
   const retainedDates = [...retained.keys()].filter(date => date !== arrival).sort().join(",");
   const source = useMemo<DailyIndexSource>(() => ({kind: "daily_index", arrival, retained: retainedDates === "" ? [] : retainedDates.split(",")}), [arrival, retainedDates]);
   const index = useAuthoredQuery({...source, at: {kind: "describe"}, expected_revision: null});
-  const last = useRef<QueryResult | null>(null);
+  const last = useRef<QueryResult<"daily_index"> | null>(null);
   const admitted = index.data ?? last.current;
   useLayoutEffect(() => { if (index.data !== null) last.current = index.data; }, [index.data]);
   const description = admitted?.daily_index;
@@ -114,7 +113,7 @@ function Journal({ arrival }: { arrival: string }) {
   const rankedSource = useMemo<DailyIndexSource>(() => ({kind: "daily_index", arrival,
     retained: syntheticDates === "" ? [] : syntheticDates.split(",")}), [arrival, syntheticDates]);
   const ranked = useRankedAuthoredWindow(rankedSource, revision,
-    description?.kind === "description" ? description : null, dailyIndex);
+    description?.kind === "description" ? description : null);
   const byDate = useMemo(() => description?.kind === "description"
     ? new Map([...description.items, ...description.attachments, ...ranked.items.values()].map(day => [day.local_date, day]))
     : new Map<string, DailyIndexEntry>(), [description, ranked.items]);
