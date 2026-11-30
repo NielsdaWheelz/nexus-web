@@ -14,7 +14,7 @@ import { ContributorCreditList, ContributorRoleGroups } from "@/components/contr
 import type { FeedActionFocus, FeedActionSubject } from "@/lib/actions/inlineActions";
 import { useFeedActions } from "@/lib/actions/useFeedActions";
 import { libraryDisplayName } from "@/lib/collections/presenters/library";
-import { groupContributorCredits, selectMediaAuthors } from "@/lib/contributors/credits";
+import { creditName, selectMediaAuthors } from "@/lib/contributors/credits";
 import type { FeedDetail } from "@/lib/feeds/api";
 import { compareLibraryNames } from "@/lib/libraries/views";
 import { usePaneTitleYield } from "@/lib/panes/paneChrome";
@@ -56,7 +56,7 @@ export default function FeedTitlePage({ feed, knownCount, destinations, playback
   const authors = selectMediaAuthors(feed.contributors);
   const description = feed.description?.trim() || null;
   // The toggle shows only while it reveals something: the whole standfirst or a detail.
-  const toggled = description !== null || groupContributorCredits(feed.contributors).length > 0
+  const toggled = description !== null || feed.contributors.some(credit => creditName(credit) !== null)
     || feed.website_url !== null || feed.feed_url !== null || playbackSettings !== null;
   const ordered = destinations.toSorted((a, b) => Number(b.is_default) - Number(a.is_default)
     || compareLibraryNames({ id: a.library_id, name: a.name }, { id: b.library_id, name: b.name }));

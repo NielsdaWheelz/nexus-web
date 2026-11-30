@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useRef } from "react";
-import { ContributorName, CreditLink } from "@/components/contributors/ContributorCredits";
+import { ContributorName, CreditLabel } from "@/components/contributors/ContributorCredits";
 import { contributorCreditKey, creditName, selectMediaAuthors, type ContributorCredit } from "@/lib/contributors/credits";
 import { formatDisplayDate } from "@/lib/display/format";
 import type { MediaSummary } from "@/lib/media/mediaSummary";
@@ -22,7 +22,7 @@ function IndexAuthors({ authors, returnFocus }: {
         key={contributorCreditKey(credit, index)}
       >
         {index > 0 ? <span className={styles.comma} aria-hidden="true">, </span> : null}
-        <span className={styles.credit}><ContributorName credit={credit} className={styles.name} /></span>
+        <span className={styles.credit}><ContributorName credit={credit} /></span>
       </Fragment>)}
     </span>
     {authors.length > 3 ? <span className={styles.wideOverflow}>
@@ -44,7 +44,7 @@ function IndexShow({ show, returnFocus }: {
   const name = useRef<HTMLSpanElement>(null);
   useActionFocusRecovery(name, returnFocus);
   return <span ref={name} className={styles.credit}>
-    <CreditLink href={`/podcasts/${show.podcast_id}`} label={show.title} title={show.title} className={styles.name} />
+    <CreditLabel name={{ label: show.title, href: `/podcasts/${show.podcast_id}` }} />
   </span>;
 }
 

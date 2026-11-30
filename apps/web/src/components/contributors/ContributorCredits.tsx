@@ -10,49 +10,28 @@ import {
   creditName,
   groupContributorCredits,
   type ContributorCredit,
+  type CreditName,
 } from "@/lib/contributors/credits";
-import type { PaneHeaderCredit } from "@/lib/panes/paneHeaderModel";
 import { cx } from "@/lib/ui/cx";
 import styles from "./ContributorCredits.module.css";
 
-/** A credited name that opens its subject's pane: an author's, or an episode's show. */
-export function CreditLink({ href, label, title, className }: {
-  readonly href: string;
-  readonly label: string;
-  readonly title: string;
+/** A named pane destination, or plain text when its source supplies no route. */
+export function CreditLabel({ name, title = name.label, className = name.href ? styles.link : styles.name }: {
+  readonly name: CreditName;
+  readonly title?: string;
   readonly className?: string;
 }) {
-  return (
-    <a
-      href={href}
-      className={cx(styles.link, className)}
-      title={title}
-      dir="auto"
-      data-pane-label-hint={label}
-    >
-      {label}
-    </a>
-  );
+  return name.href
+    ? <a href={name.href} className={className} title={title} dir="auto" data-pane-label-hint={name.label}>{name.label}</a>
+    : <span className={className} title={title} dir="auto">{name.label}</span>;
 }
 
-export function ContributorName({ credit, className }: {
-  readonly credit: ContributorCredit;
-  readonly className?: string;
-}) {
+export function ContributorName({ credit }: { readonly credit: ContributorCredit }) {
   const name = creditName(credit);
   if (name === null) return null;
   const canonical = credit.contributor_display_name?.trim();
-  const title =
-    canonical && canonical !== name.label
-      ? `${name.label} (${canonical})`
-      : name.label;
-  return name.href ? (
-    <CreditLink href={name.href} label={name.label} title={title} className={className} />
-  ) : (
-    <span className={cx(styles.name, className)} title={title} dir="auto">
-      {name.label}
-    </span>
-  );
+  const title = canonical && canonical !== name.label ? `${name.label} (${canonical})` : name.label;
+  return <CreditLabel name={name} title={title} />;
 }
 
 /** A dense comma-separated credit line with a compact "+N" overflow. */
@@ -92,7 +71,7 @@ export function ContributorCreditList({
 
 /** Plain role-group names share punctuation and links across the feed and media facts. */
 export function CreditNames({ names, linkClassName }: {
-  readonly names: readonly PaneHeaderCredit[];
+  readonly names: readonly CreditName[];
   readonly linkClassName?: string;
 }) {
   return names.map((name, index) => (

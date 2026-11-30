@@ -5,7 +5,7 @@
 // a pdf asks for, and the reader's keys (g chords, focus mode).
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { mediaAuthorNames } from "@/lib/contributors/credits";
+import { creditNamesForRole } from "@/lib/contributors/credits";
 import ReaderNavigation from "@/lib/documentReader/chrome/ReaderNavigation";
 import { MAP_RAIL_WIDTH_PX, MapRail, type RailMarker } from "@/lib/documentReader/chrome/MapRail";
 import type { ReaderDestination } from "@/lib/documentReader/location";
@@ -99,7 +99,7 @@ export function useReaderChrome(input: {
     ];
   }, [editable, profile.theme, readable, setTheme]);
   const authors = summary
-    ? mediaAuthorNames(summary.contributors)
+    ? creditNamesForRole(summary.contributors, "author")
     : undefined;
   usePaneChrome(
     useMemo(
