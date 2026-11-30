@@ -41,7 +41,6 @@ from nexus.schemas.resource_graph import (
     ResolvedConnectionOut,
 )
 from nexus.schemas.resource_items import ResourceItemOut
-from nexus.services.reader_excerpts import text_parts
 from nexus.services.resource_graph import order
 from nexus.services.resource_graph.citations import citation_endpoint_match, edge_readable_filter
 from nexus.services.resource_graph.liveness import AUTHORED_LINK_ORIGINS, edge_live_sql
@@ -53,7 +52,7 @@ from nexus.services.resource_items.capabilities import (
     expand_owned_child_refs,
 )
 from nexus.services.resource_items.evidence import captured_citation_items
-from nexus.services.resource_items.items import resource_items_out, visible_refs
+from nexus.services.resource_items.items import preview_text, resource_items_out, visible_refs
 from nexus.services.tools import assistant_writes
 
 
@@ -208,20 +207,16 @@ def index_connections(
     edge_ids: list[UUID] = []
     matching: list[UUID] = []
     for batch in db.execute(ordered.execution_options(yield_per=100)).tuples().partitions():
-        others = _outline_others(db, viewer_id, batch, query.direction)
-        quotes = {
-            item: other.preview.body.excerpt.body
-            for item, (_, other, _) in enumerate(others)
-            if other.preview.body.kind == "passage" and other.preview.body.excerpt.kind == "content"
-        }
-        exact = dict(
-            zip(quotes, (parts.exact for parts in text_parts(list(quotes.values()))), strict=True)
-        )
-        for i, (edge, other, _) in enumerate(others):
+        for edge, other, _ in _outline_others(db, viewer_id, batch, query.direction):
             edge_ids.append(edge.id)
+            body = other.preview.body
+            exact = (
+                preview_text(other)
+                if body.kind == "passage" and body.excerpt.kind == "content"
+                else ""
+            )
             if not other.missing and any(
-                query_text in normalize("NFC", value).lower()
-                for value in (other.label, exact.get(i, ""))
+                query_text in normalize("NFC", value).lower() for value in (other.label, exact)
             ):
                 matching.append(edge.id)
     return ConnectionIndexOut(edge_ids=edge_ids, matching_edge_ids=matching)
