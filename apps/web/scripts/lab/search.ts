@@ -31,18 +31,18 @@ from nexus.db.session import get_session_factory, get_repeatable_read_db
 bind_database_role("maintenance")
 from nexus.services.bootstrap import ensure_user_and_default_library
 from nexus.services.content_chunking import Chunk, IndexableBlock
-from nexus.services.content_indexing import JOB_KIND, IndexOwner, _read_sections, index_phase, prepare_media_parts, publish_text_index
+from nexus.services.content_indexing import JOB_KIND, IndexOwner, _read_sections, index_phase, publish_text_index, request_media_content_reindex
 from nexus.services.contributor_taxonomy import ContributorObservation, ObservedRoleSlices
 from nexus.services.contributor_writes import MediaTarget, create_contributor
 from nexus.services.contributors import replace_observed_role_slices_batch
 from nexus.services.search import discovery, projection
-from nexus.services.reader_apparatus import replace_media_apparatus
-from nexus.services.reader_publication import advance_reader_publications, replace_reader_publication
+from nexus.services.reader_publication import read_publication_generation, replace_reader_publication
+from nexus.services.reader_text_slice import section_witness_key
+from nexus.services.section_preparation import prepare_media_parts
 from nexus.services.reader_document import read_reader_document
 from nexus.services.reader_navigation import read_media_navigation_proof
 from nexus.services.media import get_media_for_viewer, media_observations
 from nexus.services import authored, highlights, library_entries, library_members, libraries
-from nexus.services.canonicalize import generate_canonical_text
 from nexus.services.reader_excerpts import text_parts
 from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
 from nexus.services.web_article import replace_article_fragments
@@ -88,27 +88,39 @@ async def read(viewer, scope="all", q="labneedle", view="resources", kinds=("doc
     return (await discovery.search(viewer, query, phase="lexical", view=view, cursor=None,
         limit=50, deadline=asyncio.get_running_loop().time()+10)).model_dump(mode="json")
 
-def await_current_text(owner, *, witness, preparation):
+def await_current_text(preparation, generation, witness, source_revision):
+    owner = preparation.media_id
+
+    def current(db):
+        get_repeatable_read_db(db)
+        state = db.execute(text("""SELECT revision, lexical_revision, section_witness_key, section_bounds_key,
+            status, status_reason, updated_at FROM content_index_states WHERE owner_kind='media' AND owner_id=:id"""),
+            {"id":owner}).mappings().one_or_none()
+        return read_publication_generation(db, media_id=owner), _read_sections(db, owner), state
+
     until = time.monotonic() + 45
     while time.monotonic() < until:
         with factory() as db:
-            sections = _read_sections(db, owner)
-            state = db.execute(text("SELECT revision, lexical_revision, section_witness_key, section_bounds_key FROM content_index_states WHERE owner_kind='media' AND owner_id=:id"), {"id":owner}).one_or_none()
-            if sections is not None and state is not None and state.lexical_revision == state.revision and state.section_bounds_key == sections.bounds_key and (not witness or state.section_witness_key == sections.witness_key):
+            published, sections, state = current(db)
+            if (published == generation and sections is not None and state is not None
+                and state["lexical_revision"] == state["revision"] >= source_revision
+                and state["section_witness_key"] == witness and state["section_bounds_key"] == sections.bounds_key):
                 return
         time.sleep(.25)
     failure = AssertionError("source lexical revision, witness or partition did not publish")
     try:
         with factory() as db:
-            sections = _read_sections(db, owner)
-            state = db.execute(text("SELECT revision, lexical_revision, section_witness_key, section_bounds_key, status, status_reason, updated_at FROM content_index_states WHERE owner_kind='media' AND owner_id=:id"), {"id":owner}).mappings().one_or_none()
-            target = {"media_id":str(owner), "revision":None if state is None else state["revision"]}
-            jobs = db.execute(text("SELECT id, kind, payload->'revision' AS revision, status, error_code, last_error, available_at, attempts, failed_executions, claimed_by, lease_expires_at, started_at, finished_at, updated_at FROM background_jobs WHERE id=:job_id OR (kind=:kind AND payload @> CAST(:target AS jsonb)) ORDER BY created_at, id"), {"job_id":preparation.job_id, "kind":JOB_KIND, "target":json.dumps(target)}).mappings().all()
-        diagnostic = {"owner_ref":"media:"+str(owner), "require_witness":witness,
-            "preparation":{"job_id":str(preparation.job_id), "revision":preparation.revision},
-            "content_index_state":None if state is None else dict(state),
-            "observed_sections":None if sections is None else {"generation":sections.generation, "witness_key":sections.witness_key, "bounds_key":sections.bounds_key},
-            "jobs":[dict(job) for job in jobs]}
+            published, sections, state = current(db)
+            jobs = db.execute(text("""SELECT id, kind, payload, status, error_code, last_error, available_at, attempts,
+                failed_executions, claimed_by, lease_expires_at, started_at, finished_at, updated_at FROM background_jobs
+                WHERE id=:job_id OR (kind=:kind AND payload->>'media_id'=:owner
+                AND (payload->>'revision')::bigint IN (:initial, :current)) ORDER BY created_at, id"""),
+                {"job_id":preparation.job_id, "kind":JOB_KIND, "owner":str(owner), "initial":source_revision,
+                 "current":None if state is None else state["revision"]}).mappings().all()
+        diagnostic = {"owner_ref":"media:"+str(owner), "preparation_job_id":str(preparation.job_id),
+            "expected_generation":generation, "expected_witness":witness, "requested_index_revision":source_revision,
+            "observed_generation":published, "observed_bounds":None if sections is None else sections.bounds_key,
+            "content_index_state":None if state is None else dict(state), "jobs":[dict(job) for job in jobs]}
         diagnostic_file = Path(context["artifacts_dir"]) / ("search-text-readiness-"+str(owner)+".private.json")
         with os.fdopen(os.open(diagnostic_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as output:
             json.dump(diagnostic, output, default=str)
@@ -139,12 +151,19 @@ if mode == "seed":
     stale_term = "vermilionmargin"
     stale_quote = stale_term + " remembers an absent passage"
     source_html = "<section><h2>chosen passage</h2><p>" + inside + " belongs to this small section.</p></section><section><h2>neighbour passage</h2><p>" + neighbour + " stays outside the piece.</p></section>"
-    prepared = prepare_web_article_fragment(html=source_html, base_url="https://example.invalid/lab-piece", document_url="https://example.invalid/lab-piece", fragment_idx=0)
+    def article(html):
+        return prepare_web_article_fragment(html=html, base_url="https://example.invalid/lab-piece", document_url="https://example.invalid/lab-piece", fragment_idx=0)
+
+    def publish_article(db, media_id, html, fragment):
+        [fragment_id] = replace_reader_publication(db, media_id=media_id, expected_kind="web_article", issues=fragment.source_issues,
+                                   replace_projection=lambda media: replace_article_fragments(db, media_id=media.id, fragments=[(fragment, html)]))
+        return fragment_id
+
+    prepared = article(source_html)
     source_body = prepared.canonical_text
-    # The source first publishes a margin section; a later replacement removes its words.
     # Its leading prose keeps both needles outside the quote's 64-character context.
-    margin = "<section><h2>margin passage</h2><p>this ordinary margin prose is published once and later withdrawn. " + stale_quote + "</p></section>"
-    earlier = prepare_web_article_fragment(html=source_html + margin, base_url="https://example.invalid/lab-piece", document_url="https://example.invalid/lab-piece", fragment_idx=0)
+    earlier_html = source_html + "<section><h2>margin passage</h2><p>this ordinary margin prose is published once and later withdrawn. " + stale_quote + "</p></section>"
+    earlier = article(earlier_html)
     earlier_body = earlier.canonical_text
     bodies = ["labneedle " + " ".join(["filler"] * 200),
               "labneedle labneedle strongest literal evidence", "labneedle labneedle strongest literal evidence"]
@@ -154,28 +173,30 @@ if mode == "seed":
             db.execute(text("INSERT INTO libraries(id,owner_user_id,name) VALUES (:id,:owner,'search fixture')"), {"id":library,"owner":owner})
             db.execute(text("INSERT INTO memberships(library_id,user_id,role) VALUES (:id,:owner,'admin')"), {"id":library,"owner":owner})
         private = db.scalar(text("SELECT id FROM libraries WHERE owner_user_id=:id AND is_default"), {"id":other})
-        for media, owner, library, body in [(a,viewer,left,"\n\n".join(bodies)),(b,viewer,right,"labneedle second visible work"),(hidden,other,private,"labneedle secret forbidden evidence")]:
-            db.execute(text("INSERT INTO media(id,kind,title,processing_status,created_by_user_id,plain_text) VALUES (:id,'web_article','fixture work','ready_for_reading',:owner,:body)"), {"id":media,"owner":owner,"body":body})
-            db.execute(text("INSERT INTO fragments(media_id,idx,canonical_text,html_sanitized) VALUES (:id,0,:body,:html)"), {"id":media,"body":body,"html":"<p>"+body.replace("\n","<br>")+"</p>"})
+        for media, owner, library, body in [
+            (a, viewer, left, "\n\n".join(bodies)), (b, viewer, right, "labneedle second visible work"),
+            (hidden, other, private, "labneedle secret forbidden evidence"), (source, viewer, left, earlier_body),
+        ]:
+            if media == source:
+                html, fragment = earlier_html, earlier
+            else:
+                html = "<p>" + body.replace("\n", "<br>") + "</p>"
+                fragment = article(html)
+            title = "fixture source" if media == source else "fixture work"
+            db.execute(text("INSERT INTO media(id,kind,title,processing_status,created_by_user_id,plain_text) VALUES (:id,'web_article',:title,'ready_for_reading',:owner,:body)"), {"id":media,"title":title,"owner":owner,"body":body})
             assert library_entries.ensure_entry(db,library,library_entries.media_target(media))
-            assert generate_canonical_text("<p>"+body.replace("\n","<br>")+"</p>")==body, "fixture HTML differs from canonical body"
-            replace_media_apparatus(db,media_id=media,note_groups=[])
-            advance_reader_publications(db,media_ids=[media])
-            document=read_reader_document(db,owner,media)
+            published_fragment = publish_article(db, media, html, fragment)
+            document = read_reader_document(db,owner,media)
             assert document.kind=="web_article" and len(document.units)==1, "fixture has no canonical reader publication"
             assert document.units[0].canonical_text==body, "reader publication changed fixture body"
+            assert document.units[0].id == str(published_fragment), "reader addresses another fragment"
             if media==a:
-                fragment_id=str(document.units[0].id)
-            publish(db,media,bodies if media==a else [body])
-        db.execute(text("INSERT INTO media(id,kind,title,processing_status,created_by_user_id,plain_text) VALUES (:id,'web_article','fixture source','ready_for_reading',:owner,:body)"), {"id":source,"owner":viewer,"body":earlier_body})
-        db.execute(text("INSERT INTO fragments(media_id,idx,canonical_text,html_sanitized) VALUES (:id,0,:body,:html)"), {"id":source,"body":earlier_body,"html":earlier.html_sanitized})
-        assert library_entries.ensure_entry(db,left,library_entries.media_target(source))
-        replace_media_apparatus(db,media_id=source,note_groups=[])
-        advance_reader_publications(db,media_ids=[source])
-        assert read_reader_document(db,viewer,source).units[0].canonical_text==earlier_body
+                fragment_id=str(published_fragment)
+            if media == source:
+                earlier_fragment, earlier_generation = published_fragment, document.publication_generation
+            else:
+                publish(db,media,bodies if media==a else [body])
         # A persisted quote can outlive its location: capture it from the earlier publication.
-        earlier_fragment=db.scalar(text("SELECT id FROM fragments WHERE media_id=:id"),{"id":source})
-        earlier_generation=db.scalar(text("SELECT generation FROM reader_publications WHERE media_id=:id"),{"id":source})
         stale_start=earlier_body.index(stale_quote); stale_end=stale_start+len(stale_quote)
         stale_prefix, stale_suffix = earlier_body[max(0,stale_start-64):stale_start], earlier_body[stale_end:stale_end+64]
         assert all(needle not in stale_prefix+stale_suffix for needle in (inside,neighbour)), "stale quote context is not isolated"
@@ -186,20 +207,23 @@ if mode == "seed":
             db.execute(text("INSERT INTO contributor_credits(contributor_id,media_id,credited_name,role,ordinal,source) VALUES (:person,:media,'fixture writer','author',0,'user')"), {"person":person.contributor_id,"media":media})
         # Only fixture initialization refreshes manually. Changed writers below must own it.
         projection.refresh(db,"media",[a,b,hidden,source])
-        projection.refresh(db,"fragment",db.scalars(text("SELECT id FROM fragments WHERE media_id=ANY(:ids)"), {"ids":[a,b,hidden,source]}).all())
         db.commit()
     print("seed_stage=source_replacement", file=sys.stderr, flush=True)
     with factory() as db:
         # The source owner replaces its publication; the saved quote no longer locates.
-        replace_reader_publication(db,media_id=source,expected_kind="web_article",issues=prepared.source_issues,
-                                   replace_projection=lambda media: replace_article_fragments(db,media_id=media.id,fragments=[(prepared,source_html)]))
+        source_fragment = publish_article(db, source, source_html, prepared)
+        source_revision = request_media_content_reindex(db, media_id=source, reason="source_success")
         db.commit()
-    with factory() as db:
-        assert read_reader_document(db,viewer,source).units[0].canonical_text==source_body and stale_quote not in source_body
     print("seed_stage=section_choice", file=sys.stderr, flush=True)
     with factory() as db:
-        generation=db.scalar(text("SELECT generation FROM reader_publications WHERE media_id=:id"), {"id":source})
+        document = read_reader_document(db, viewer, source)
+        assert document.kind == "web_article"
+        [unit] = document.units
+        assert unit.id == str(source_fragment) and unit.canonical_text == source_body and stale_quote not in source_body
+        generation = document.publication_generation
+        assert generation == earlier_generation + 1
         proof=read_media_navigation_proof(db,media_id=source,kind="web_article",generation=generation)
+        witness=section_witness_key(format="web_article", generation=generation, sections=proof.sections)
         choice=next(section for section in proof.sections if section.label=="chosen passage")
         assert choice.end is not None and choice.start_cut is not None and choice.end_cut is not None
         assert choice.start.fragment_idx==choice.end.fragment_idx==0
@@ -207,8 +231,6 @@ if mode == "seed":
         assert inside in chosen and neighbour not in chosen, "fixture section boundary is not isolated"
         section_id, navigation_key = choice.section_id, proof.key
         start, end = choice.start.offset, choice.end.offset
-        source_fragment=db.scalar(text("SELECT id FROM fragments WHERE media_id=:id"),{"id":source})
-        assert source_fragment is not None
     print("seed_stage=source_highlight", file=sys.stderr, flush=True)
     highlight_start=source_body.index("small section.",start,end)
     highlight_end=highlight_start+len("small section.")
@@ -226,13 +248,13 @@ if mode == "seed":
         preparation=prepare_media_parts(db,viewer_id=viewer,source_media_id=source,request=PartPrepare(id=uuid4(),expected_source_generation=generation))
         assert preparation.media_id==source
     print("seed_stage=await_initial_text", file=sys.stderr, flush=True)
-    await_current_text(source,witness=True,preparation=preparation)
+    await_current_text(preparation, generation, witness, source_revision)
     print("seed_stage=create_part", file=sys.stderr, flush=True)
     with factory() as db:
         receipt=create_part(db,viewer_id=viewer,source_media_id=source,request=PartCreate(id=part,selection=SectionSelection(source_generation=generation,navigation_key=navigation_key,section_ids=[section_id]),title=inside+" piece"))
         assert receipt.media_id==part
     print("seed_stage=await_partition_text", file=sys.stderr, flush=True)
-    await_current_text(source,witness=True,preparation=preparation)
+    await_current_text(preparation, generation, witness, source_revision)
     print("seed_stage=share_part", file=sys.stderr, flush=True)
     with factory() as db:
         removal_revision=str(db.scalar(text("SELECT removal_revision FROM users WHERE id=:id"),{"id":viewer}))
