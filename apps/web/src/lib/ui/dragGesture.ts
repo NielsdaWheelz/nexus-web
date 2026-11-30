@@ -1,8 +1,8 @@
 /**
- * Physical release ownership outlives a cancelled drag and its mounted origin.
- * Only the matching trusted pointer-click is consumed; a fresh gesture retires it.
+ * Physical release ownership outlives the gesture and its mounted origin.
+ * Consume only its matching trusted click or auxiliary click.
  */
-export function suppressDragReleaseClick(pointerId: number): void {
+export function suppressPointerReleaseClick(pointerId: number, button = 0): void {
   const controller = new AbortController();
   const options = { capture: true, signal: controller.signal };
   const clear = () => controller.abort();
@@ -14,11 +14,11 @@ export function suppressDragReleaseClick(pointerId: number): void {
     if (event.pointerId === pointerId) clear();
   }, options);
   document.addEventListener("pointerdown", (event) => {
-    if (event.isPrimary && event.button === 0) clear();
+    if (event.isPrimary && (event.button === 0 || event.button === button)) clear();
   }, options);
   // next's document root runs react capture handlers before later document listeners.
-  window.addEventListener("click", (event) => {
-    if (!released || !event.isTrusted || event.detail === 0) return;
+  window.addEventListener(button === 0 ? "click" : "auxclick", (event) => {
+    if (!released || !event.isTrusted || event.detail === 0 || event.button !== button) return;
     if (event instanceof PointerEvent && event.pointerId !== pointerId) return;
     event.preventDefault();
     event.stopImmediatePropagation();

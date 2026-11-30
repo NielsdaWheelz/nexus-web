@@ -9,7 +9,7 @@ import AsterismMark from "@/components/AsterismMark";
 import { useMobileChromeSurface } from "@/lib/mobileShell/chrome";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { SWIPE_CHIP_MS } from "@/lib/nexus/policy";
-import { suppressDragReleaseClick } from "@/lib/ui/dragGesture";
+import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import type { WorkspaceAdjacentPaneDirection } from "@/lib/workspace/store";
 import styles from "./Switchboard.module.css";
 
@@ -85,7 +85,7 @@ export default function NexusButton({
           if (event.pointerType === "touch") {
             event.preventDefault();
             // The release can move or open the UI before its compatibility click.
-            suppressDragReleaseClick(event.pointerId);
+            suppressPointerReleaseClick(event.pointerId);
           }
           press.current = { phase: "Tracking", pointerId: event.pointerId, x: event.clientX, y: event.clientY };
           // keep release on this button when input blur moves its bottom band.

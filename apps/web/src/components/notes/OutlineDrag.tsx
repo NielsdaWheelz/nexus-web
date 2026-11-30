@@ -11,7 +11,7 @@ import {createPortal} from "react-dom";
 import {DndContext, DragOverlay, MouseSensor, TouchSensor, useDndContext, useDraggable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent} from "@dnd-kit/core";
 import type {OutlineController, OutlineRow} from "@/lib/notes/outlineController";
 import type {Destination} from "@/lib/notes/outlineSelection";
-import {suppressDragReleaseClick} from "@/lib/ui/dragGesture";
+import {suppressPointerReleaseClick} from "@/lib/ui/dragGesture";
 import {useOverlayContainer} from "@/lib/ui/overlay";
 import styles from "./OutlineDrag.module.css";
 
@@ -175,7 +175,7 @@ export default function OutlineDrag({controller, children}: {controller: Outline
   const start = (event: DragStartEvent) => {
     const press = held.current; if (!press) return;
     // Claim the physical gesture before asking whether its snapshot still lives.
-    suppressDragReleaseClick(press.pointerId);
+    suppressPointerReleaseClick(press.pointerId);
     const origin = point(event.activatorEvent), mount = controller.mounts.get(press.row_id);
     if (press.invalidated || !valid(press) || !origin || !mount) return;
     const content = mount.content.getBoundingClientRect(), bullet = press.bullet.getBoundingClientRect(), type = getComputedStyle(mount.content);
@@ -188,7 +188,7 @@ export default function OutlineDrag({controller, children}: {controller: Outline
   };
   /** A touch press the sensor abandons while the finger is down (a resize, a slip past tolerance) is no tap: its release
    * must not open the item. A tap's abort follows its pointerup, which has already cleared the press. */
-  const claim = () => {const press = held.current; if (press?.pointerType === "touch") suppressDragReleaseClick(press.pointerId);};
+  const claim = () => {const press = held.current; if (press?.pointerType === "touch") suppressPointerReleaseClick(press.pointerId);};
   const moved = (event: DragMoveEvent) => {
     const session = active.current; if (!session) return;
     if (!valid(session)) return invalidate();

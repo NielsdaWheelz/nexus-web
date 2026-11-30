@@ -29,7 +29,7 @@ import type { CollectionRowView, OrderPresentation } from "@/lib/collections/typ
 import { moveBefore, type OrderRevision } from "@/lib/collections/order";
 import { useOverlayContainer } from "@/lib/ui/overlay";
 import { isInteractiveTarget } from "@/lib/ui/eventTarget";
-import { suppressDragReleaseClick, TOUCH_DRAG_CLAIMED } from "@/lib/ui/dragGesture";
+import { suppressPointerReleaseClick, TOUCH_DRAG_CLAIMED } from "@/lib/ui/dragGesture";
 import styles from "./SortableList.module.css";
 import type { MeasuredIndexWindow } from "@/lib/collections/measuredIndexWindow";
 
@@ -382,7 +382,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     const press = held.current;
     if (!press) return;
     // Claim the physical gesture before asking whether its snapshot still lives.
-    suppressDragReleaseClick(press.pointerId);
+    suppressPointerReleaseClick(press.pointerId);
     if (press.pointerType === "touch") press.port.dispatchEvent(new Event(TOUCH_DRAG_CLAIMED));
     const latest = current.current;
     const id = press.id;
