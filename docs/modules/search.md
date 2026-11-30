@@ -615,6 +615,12 @@ both commits are source-revision/exact-claim fenced. retries resume existing tex
 completed ready/no-text/ocr-required outcomes are no-ops, including effects and
 timestamps. note edits increment revisions and coalesce unclaimed work.
 
+the prepared index runner owns text spooling, the current chunk snapshot,
+embedding io and vector publication order for media, authored text and x
+captures. each producer owns preparation, its transaction fences and its
+checkpoint and completion effects. embedding io runs between the fenced
+snapshot and vector transactions.
+
 the media text publisher takes the revision returned by its own state write and
 checks that the lexical update stored that same revision. it then projects only
 that owner's new chunks with the explicit owner and revision in the same
