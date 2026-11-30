@@ -1,4 +1,4 @@
-// The browser's one door to the api (docs/modules/api-edge.md): every call goes
+// The browser's one door to the api: every call goes
 // to a same-origin /api path, carries this build's wire revision, bypasses the
 // browser http cache, and answers the parsed json or throws ApiError. A request
 // sealed under another revision is refused here, never rewritten. A 426 means

@@ -10,7 +10,7 @@ the remaining boundary is observed refresh and identity behavior during an
 outage. qualify a healthy subscribed feed while its directory is unavailable,
 then an actual publisher failure and a changed enclosure. refresh must continue
 in the first case, expose the second and avoid duplicate or conflated episodes
-in the third. use the current [feed contract](../modules/feeds.md) and
+in the third. use the current feed contract and
 [paired release](release-feeds-selection.md), not the retired podcast plan.
 
 resolved after those observations on identified artifacts, or an explicit

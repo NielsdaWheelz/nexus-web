@@ -17,9 +17,9 @@ old wire `20` is refused. deployment alone does not establish installed browsing
 or catalogue reconnect behavior. this release's
 [desktop browser checks](release-browser-client-acceptance.md) are owner-deferred.
 
-contracts live in [feeds](../modules/feeds.md),
-[selections](../modules/suggestions.md) and
-[the saved catalogue](../modules/offline-catalog.md). recovery requires compatible
+contracts live in feeds,
+selections and
+the saved catalogue. recovery requires compatible
 paired assets and the actual durable-format contract, never an old reader against
 the migrated schema.
 

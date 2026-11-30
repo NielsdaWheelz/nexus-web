@@ -1,6 +1,6 @@
 # reauthoring campaign
 
-status: active · 2026-10-25, release source `3d81ef45e` · production `3d81ef45e` (schema 0317, wire 16; verified 2026-10-25 utc) · the campaign's one list of areas: the PR that changes an area updates its row.
+status: active · 2026-10-25, release source `3d81ef45e` · production `3d81ef45e` (schema 0317, wire 16; verified 2026-10-25 utc).
 
 ## goal
 
@@ -15,8 +15,8 @@ the reading record's byline projects names from credit labels.
 retired feed activity/exception fields and their one-use formatters are deleted.
 wire, schema, dependencies and stored preferences are unchanged. the three area
 rows below record these ownership changes; their earlier line totals retain
-their stated bases. contracts live in [visual system](modules/visual-system.md),
-[feeds](modules/feeds.md) and [workspace](modules/workspace.md).
+their stated bases. contracts live in visual system,
+feeds and workspace.
 
 thumb index against `42618db32`: -372 net authored runtime lines (509 added,
 881 deleted), in nexus/navigation. the phone reads down above a fixed legend
@@ -26,8 +26,8 @@ deleted the verb rail, placement mode, pane preview/expansion and separate
 closed disclosure, blank actions/resume, typed use-text continuation and dead
 close projections/controller surface. typed ranking, server, wire, schema,
 dependencies and workspace persistence are unchanged. contracts live in
-[app navigation](modules/app-navigation.md), [panes](modules/panes.md) and
-[visual system](modules/visual-system.md); handset limits belong to
+app navigation, panes and
+visual system; handset limits belong to
 [release-thumb-index](issues/release-thumb-index.md).
 
 collation against `8a16a039a`: -596 net authored runtime lines
@@ -40,9 +40,9 @@ sort controls and the completion filter. library type/text narrow locally;
 unfinished is a view, search kinds include, and reset preserves every view.
 wire 24 retires the removed query grammar and saved catalog shape; no migration,
 dependency or environment change. generated wire, documentation and disposable
-qualification inputs are excluded. contracts live in [workspace](modules/workspace.md),
-[panes](modules/panes.md), [library](modules/library.md) and
-[visual system](modules/visual-system.md).
+qualification inputs are excluded. contracts live in workspace,
+panes, library and
+visual system.
 
 lit rule against `405d045d1`: +74 net authored runtime lines (930 added, 856
 deleted): shared ui +107, workspace +2, stats -5, search +9, libraries +12, feeds
@@ -58,8 +58,8 @@ slots and in-view ticks, inspector glyph tabs and solo tab roles, buried view
 controls/chips, the settings index route/loader and its unused presenter arm,
 and the ordinary active-pane top hairline. documentation and disposable cases
 are excluded; wire, schema, dependencies, environment and workspace persistence
-are unchanged. contracts live in [visual system](modules/visual-system.md),
-[panes](modules/panes.md) and [workspace](modules/workspace.md).
+are unchanged. contracts live in visual system,
+panes and workspace.
 
 librarian leaves against `79feb68ab`: +189 net authored runtime lines
 (723 added, 534 deleted, with renames detected): chat +196, shared numeral and
@@ -70,9 +70,9 @@ and preview contracts replace bracketed markers. the bubble, per-message action
 rows, duplicate markdown presentation and delayed zone state are deleted.
 saved source headings preserve the leaf hierarchy without changing their words
 or drawing. no composer file, server, wire, schema or dependency changes; docs
-and disposable cases are excluded. contracts live in [chat](modules/chat.md),
-[resource references](modules/resource-references.md) and
-[visual system](modules/visual-system.md).
+and disposable cases are excluded. contracts live in chat,
+resource references and
+visual system.
 
 imports register against `5a48b345f`: -1,287 net authored runtime lines
 (1,221 added, 2,508 deleted): imports -1,334, shared visual primitives +27,
@@ -84,8 +84,8 @@ shared collection, summary and action owners retain focus, reading facts and
 recovery. deleted the toolbar, old list/row and separate opml section, duplicate
 copy and clock-driven dependent rereads. migration 0345 adds 33 lines separately;
 generated wire is +82/-15. documentation and disposable qualification inputs
-are excluded. contracts live in [imports](modules/imports.md),
-[feeds](modules/feeds.md) and [visual system](modules/visual-system.md).
+are excluded. contracts live in imports,
+feeds and visual system.
 
 composer against `8d1b19770`: -152 net authored runtime lines
 (589 added, 741 deleted): chat web +74, backend +2, shared controls -245,
@@ -94,8 +94,8 @@ acceptance visible before a timeline read; one generation panel replaces three
 pickers. shared context tokens align the writing line and transcript. deleted
 `ChoicePicker`, `EffortPicker`, `chooseRoute`, dead disabled paths and the false
 privacy promise. generated wire, configuration and documentation are excluded;
-no migration. contracts live in [chat](modules/chat.md),
-[visual system](modules/visual-system.md) and [llms](modules/llms.md).
+no migration. contracts live in chat,
+visual system and llms.
 
 email import against `125f1ab87`: +177 net authored runtime lines
 (484 added, 307 deleted). shared import discovery replaces the account placeholder;
@@ -106,8 +106,8 @@ mail-date publication inference, bespoke errors and the adjustable size cap.
 the shared overlay returns dismissal focus after react commits while preserving
 chosen-command handoff. migration 0343 adds 59 lines separately; generated wire,
 configuration examples and documentation are excluded. contracts live in
-[ingest](modules/ingest.md), [imports](modules/imports.md),
-[app navigation](modules/app-navigation.md) and [overlays](modules/overlays.md).
+ingest, imports,
+app navigation and overlays.
 
 librarian companion against `b9dfeabd3`: +1,149 net authored runtime lines
 (1,528 added, 379 deleted, with renames detected): chat web +631, backend +368,
@@ -117,8 +117,8 @@ live projections supply draft and sent figures, with viewer-bound interval
 admission. deleted bare quote markup, local saved-turn copies, duplicate margin
 placement and the global scroll workaround. generated wire, documentation and
 disposable cases are excluded; no migration. contracts live in
-[chat](modules/chat.md), [references](modules/resource-references.md),
-[reader](modules/reader-implementation.md) and [workspace](modules/workspace.md).
+chat, references,
+reader and workspace.
 
 librarian history search against `f73c5fedb`: +542 net authored runtime lines
 (688 added, 146 deleted): chat web +436, markdown renderer +18, pane/shared
@@ -127,7 +127,7 @@ shared query, search, visit and source-arrival owners supply message retrieval
 and return continuity. removed duplicate selected-passage quotations,
 obsolete chat-find markers and prose role fields. migration 0342, generated wire,
 dependency declarations, documentation and disposable cases are excluded.
-contracts live in [chat](modules/chat.md) and [search](modules/search.md).
+contracts live in chat and search.
 
 feeds and selection against `ab52bee11`: +3,721 net authored runtime lines
 (8,117 added, 4,396 deleted across 199 paths, with renames detected). migration
@@ -137,8 +137,8 @@ one source acquisition owner replaces podcast-only lifecycle routes, tables,
 controllers and duplicated UI. one selection policy composes suggestions, quick
 reads and fixed daily editions. durable opml uses the existing queue; articles
 use the existing publication and reader owners. historical area totals retain
-their stated bases. contracts live in [feeds](modules/feeds.md) and
-[suggestions](modules/suggestions.md).
+their stated bases. contracts live in feeds and
+suggestions.
 
 devbox frontend hosting replaces the vercel coordinator, environment publisher,
 firewall declarations, project configuration and cli dependency with sealed web
@@ -185,9 +185,7 @@ handoff copying. one bounded api retry loop serves read and exact chat writes;
 publication-owned table boundaries and bounded source/context/history preparation
 replace eager whole-source loading. neutral message-owned quotations retain live
 saved annotations and explicit review. dead reader state, mobile sheet/timer
-placement and duplicate source/quote projections are removed. module contracts
-live in [chat](modules/chat.md), [reader](modules/reader.md) and
-[resource references](modules/resource-references.md).
+placement and duplicate source/quote projections are removed.
 
 selection chat against `2b0c01c36`: +922 net authored runtime lines
 (1,407 added, 485 deleted), assigned once across six area rows below. the snapshot
@@ -237,7 +235,7 @@ retained authored capture and the existing native grant/chooser/back owners
 replace them. extension commands retain their ordered draft owner; shared
 feedback retains focused controls and producer-owned failure occurrences.
 no second uploader, compatibility reader, wire revision or schema change.
-contracts live in [imports](modules/imports.md) and [sharing](modules/sharing.md).
+contracts live in imports and sharing.
 
 import intake against `b115cbce7`: +35 net authored runtime lines
 (2,703 added, 2,668 deleted), attributed once across 54 paths and 14 areas.
@@ -245,7 +243,7 @@ the account intake owns acquisition, replay and accepted-source observation;
 the import page owns drafting and selection. the old add editor, session hook,
 placement overlay and duplicate URL parser are deleted. shared palette,
 placement, library creation and feedback owners retain their lifetimes.
-module contracts live in [imports](modules/imports.md) and [app navigation](modules/app-navigation.md).
+module contracts live in imports and app navigation.
 docs, temporary lab cases and evidence are excluded; earlier area counts retain
 their stated bases.
 
@@ -274,8 +272,8 @@ per-host feedback scopes, recovery disclosures, reserved busy slots and the old
 transient session are deleted. domain owners retain uncertain commands; one stage
 projects them into slips. the feedback module is 1,414 source lines plus 385 css
 lines, including comments and blanks; its roughly 400-line estimate was not met.
-menu hosting was extracted, not deleted. module contracts live in [visual system](modules/visual-system.md),
-[resource actions](modules/resource-actions.md) and [api edge](modules/api-edge.md).
+menu hosting was extracted, not deleted. module contracts live in visual system,
+resource actions and api edge.
 
 connections scroll against `97b32335`: +526 net authored runtime lines
 (1,020 added, 494 deleted): reader evidence +294, reader annotation data/chrome
@@ -1035,8 +1033,8 @@ chat citations recounts its 6 touched areas against `f2025d935`: net -187 author
 
 selection continuation recounts six touched rows against `021214b57`: +494
 authored runtime lines net (+882, -388). it removes the reader-only send transport
-and old annotation chat actions. contracts live in [chat](modules/chat.md) and
-[highlight](modules/highlight.md). other rows and aggregate totals retain their
+and old annotation chat actions. contracts live in chat and
+highlight. other rows and aggregate totals retain their
 stated bases.
 
 inline continuation updates the touched area counts against `94a367b57`; its net authored runtime is +468 lines. `ReferenceRowEditor` belongs to the notes outline area; the external campaign classifier includes that path.
@@ -1057,8 +1055,8 @@ resource insertion composes the notes outline/body owners, resource graph,
 collection row adapters and reader selection composer. mixed adjacency and
 versioned commands belong to the graph; one empty-input controller owns reference
 intent; the existing tab queue owns sending/retry. contracts live in
-[notes](modules/notes.md), [resource graph](modules/resource-graph.md) and
-[resource references](modules/resource-references.md).
+notes, resource graph and
+resource references.
 
 the owner PRs no row named, #670 to #702, are attributed at their merges with the same scripts; #682, #691, #692 and #696 fall under the floor below. `lines now` is recounted across all 62 areas at main `b3f81e349`. named entries are PRs: x threads #671, resource-first search #680, shift-open #681, resource insertion #683, resource metadata #684, empty-resource lifecycle #685, reader connections #687 #688, reference interaction #686, inline continuation #689, connection actions #690, shared outline #703, chat citations #707, selection continuation #708, unsaved work #709, python auth #710, db substrate #711.
 
@@ -1133,31 +1131,6 @@ the owner PRs no row named, #670 to #702, are attributed at their merges with th
 | codex agent host | 413 | reauthored #556 | db substrate -4 · current catalog +25 | keep |
 
 totals: reauthored 168,458 (66,407 of it due a re-slice) · partial 5,404 · not yet 17,484 · all 191,346 (the purge: -3,728; the chat web re-slice: -974; the resource references re-slice: -749; the python auth re-slice: -847; the db substrate re-slice: -1,432).
-
-## queue
-
-an area is cut only when no other session has an open PR, branch or worktree in it: check `gh pr list`, the remote branches and `git worktree list` first. the newest merged behaviour is the conservation contract. a re-slice takes its PRs' edits in every area they touched. an area the owner is still changing is audited in place (its regrowth cut against its contract) rather than re-sliced whole, the coordinator's recommended mode since 2026-10-19. one implementer per slice plus self-review; a migration is rehearsed on a restored production backup, on the mac only.
-
-1. docs purge: plans and receipts out, `docs/tickets` and `docs/outstanding-issues.md` folded into `docs/issues`.
-2. resource references + principal actions (#646 #651): resource items and the graph, with #646's edits to the search retriever, notes outline and document map and #651's to overlays. done on `cleanup/resource-references-reslice`.
-3. pane chrome (#578 #605 #607 #617 #625 #627 #628 #651 #655): workspace, the primitives they added (#617 #627), the mobile palette and its launcher edits (#655). done on `cleanup/pane-chrome-reslice`.
-4. chat web (#643 #644 #647): chat, its pickers and choice primitives (#643 #644 in visual primitives), the model-tools details: done in cleanup/chat-web-reslice-a and -b.
-5. libraries + suggestions + ordering (#626 #629 #632 #633 #648): libraries core, suggestions, lectern and collection order, the extension's chooser (#632): done in cleanup/libraries-ordering-reslice.
-6. selection composer + popup (#631 #645): reader web ui, note bodies, #631's edits to the notes outline and overlays.
-7. feedback admission recovery (#650): media core, consumption core, #650's edits to overlays.
-8. add content (#575 #577): re-sliced into the account intake and import page.
-9. x titles (#606 #611 #612): url acquisition; `ops/refresh_x_sources.py` left with the purge.
-10. python auth, with #607's session entry: supabase calls behind one module (`docs/modules/auth.md`). done in #710.
-11. repair purge, after the owner opened the gate 2026-10-18 (R3 live, R4 closed for the purge, R5 out of the gate, R7 closed): done in #674: the repair/cutover code and its repair-only branches are gone, and 0236–0292 are one `0292` baseline; 0292–0306 became one `0306` baseline after production reached 0306. `0304` dropped `model_cutover_archives` in production `99320b630` on 2026-10-22; the stopped-writer release backup retains its prior row (the owner waived the separate r2 retention read 2026-10-19).
-12. db substrate, after 11: `models.py` becomes query mapping; the baseline sql is the only ddl. done in #711.
-13. reader python, after 11's purge, in two halves:
-    - 13a, ingest: epub, apparatus, html substrate + web article structure, pdf. re-sliced in #716 (the write path); the read-path functions left in its rows go with 13b.
-    - 13b, read: read model, map/evidence, highlights, embeds, transcripts. deferred while the owner works there (x articles, reader connections, shared outline, selection chat, 10-19/20).
-14. android, late: shell, offline shelf, playback, share page, emulator-proven in the linux-runner container; the owner smokes playback and offline on the phone.
-15. releases: no end release. each slice ships in the next release the owner runs; its `docs/issues/release-<area>.md` lists only owed steps and goes once they ship. every migration is rehearsed on the newest production backup before merge.
-16. last: the release/backup tooling rewrite (after the last slice, rehearsed end to end on the devbox) and the architecture docs (a ~500-line first-principles explainer once the code settles).
-
-out of campaign: leaving supabase ([issue](issues/leave-supabase-auth.md)).
 
 ## decision log
 

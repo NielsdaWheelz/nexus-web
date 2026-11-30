@@ -8,7 +8,6 @@ from xml.sax.saxutils import escape
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from universal_memory.tools import ORIENTATION_GUIDANCE
 
 from nexus.db.models import ChatRun, Message, User
 from nexus.schemas.live_reference import QuestionAttachment
@@ -142,8 +141,7 @@ def assemble(
     instructions = SYSTEM_PROMPT
     if orientation is not None and not interactive:
         instructions += (
-            "\n\n" + ORIENTATION_GUIDANCE + "\n\n"
-            "shared memory is available throughout the session, across agents and projects. "
+            "\n\nshared memory is available throughout the session, across agents and projects. "
             "shared memory is knowledge available at execution time, not a snapshot at question submission. "
             "the initial view, when available, comes from preparation; later memory reads may see newer history. "
             "later-submitted settled questions, including cancelled ones, may inform the answer to the "

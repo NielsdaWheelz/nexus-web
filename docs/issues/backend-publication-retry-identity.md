@@ -5,7 +5,7 @@ status: open · area: release / publication provenance
 an infrastructure failure consumes the only publishable attempt for that
 workflow run. `.github/workflows/backend-images.yml:16–18` skips reruns, and
 `deploy/hetzner/release.py:242–259` checks the run's current `run_attempt == 1`.
-`deployment.md:35–38` consequently requires a new commit after a failed build.
+the former release instructions consequently required a new commit after a failed build.
 the disk admission failure at `backend-images.yml:66` exposes this recovery
 cost. rerunning an already successful run also makes its
 existing artifact fail the resolver's current-attempt check.

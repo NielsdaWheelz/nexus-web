@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-// In-tab change signals (docs/architecture.md §8.12). A writer publishes the
+// In-tab change signals. A writer publishes the
 // topics its committed write changed; a mounted view puts their stamp in its
 // `stale` token and refetches when it moves. Process-local: nothing crosses
 // tabs, and a remount compares the stamp its snapshot was taken at.

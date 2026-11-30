@@ -17,6 +17,4 @@ font families, weights, styles, CSS variables, and preload policy.
 | `cormorant-italic-latin.woff2` | Google Fonts, Cormorant v24 | `3c1ca32f6da662e7b2e6f6fa8f90993bbf59ca55fa672ac4833b1331d862d0af` |
 
 Each family is distributed under the SIL Open Font License included in
-`licenses/`. Update a font only as a reviewed asset change: replace the bytes,
-the corresponding license, and this digest in one commit, then run the strict
-standalone bundle proof.
+`licenses/`.

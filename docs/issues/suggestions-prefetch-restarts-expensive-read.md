@@ -3,7 +3,7 @@
 status: historical duplicate-attempt diagnosis; its exact database overlap remains
 unmeasured. current suggestions use a completed published read model and a
 separate observed refresh job, as owned by
-[the suggestion contract](../modules/suggestions.md). the historical 500 ms seed
+the suggestion contract. the historical 500 ms seed
 allowance below is not a current latency requirement.
 origin: 2026-10-14 lectern latency diagnosis, source `367da80e0`
 area: workspace / suggestions acquisition

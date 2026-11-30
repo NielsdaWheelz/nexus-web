@@ -17,8 +17,8 @@ tunnel declaration. the wire-24 release preserved the live postgres pin and
 every existing application value; its only addition was the null memory-capture
 publisher declaration. future publication must name its intended delta explicitly.
 
-`deploy/hetzner/sync-env.sh` owns input overrides and publication;
-`deployment.md` owns ordering and the no-use window. before another publication, compare
+`deploy/hetzner/sync-env.sh` owns input overrides and publication. coordinate
+publication with the no-use window. before another publication, compare
 the captured configuration hashes with the live pointers and verify the private
 inputs still produce only the reviewed digest change. never edit a sealed
 candidate or publish the unrelated scheduling changes implicitly.

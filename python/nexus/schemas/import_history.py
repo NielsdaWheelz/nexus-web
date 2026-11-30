@@ -1,4 +1,4 @@
-"""Import history vocabulary (`docs/modules/imports.md`).
+"""Import history vocabulary.
 
 Two append-only tables record what happened to one import: `media_upload_events` for an
 upload session, `media_processing_events` for a media's source and content-index work. A

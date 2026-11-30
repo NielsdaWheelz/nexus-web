@@ -15,7 +15,7 @@ resolved when p50, p95 and p99 are recorded for cold lists, media detail,
 or rejected on those measurements.
 
 2026-11-12 librarian scope: roughly 400 ms is an ordinary-interaction design
-target. the [implementation specification](../librarian-responsiveness-spec.md)
+target. the implementation specification
 records scope and accepted tradeoffs. controlled checks distinguish readable
 transcript, details, model readiness and durable admission; whole-app startup
 remains separate. this broader measurement issue remains open beyond librarian.

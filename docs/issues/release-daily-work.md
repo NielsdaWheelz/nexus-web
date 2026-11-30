@@ -19,7 +19,7 @@ the owner deferred this release's [desktop browser checks](release-browser-clien
 preserve local identity, source counters and pending bytes in later upgrades;
 never clear storage or rewrite commands to pass them.
 
-the durable contract lives in [notes](../modules/notes.md) and the
+the durable contract lives in notes and the
 [local-first cutover](release-local-first-writing.md). resolve after the remaining
 work-specific observations pass, distinguishing actual device observations from
 disposable proof in the release pr.

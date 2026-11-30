@@ -14,18 +14,13 @@ checks do not establish every retained dossier-adjacent flow.
 
 remaining deployed acceptance:
 
-- verify removed routes/actions and retained inspector, chat, search, citation,
-  ingest and media-intelligence flows through the paired production build.
-- verify note/reference and accepted research-media behavior at those boundaries;
-  the ordinary autosave check does not exercise them all.
-
 pre-release production and restored-backup censuses found no dossier heads,
 builds or ideas. this release does not claim a populated-production deletion.
 [0314](../../migrations/alembic/versions/0314_remove_dossiers.py) owns the strict
 reference conversion and internal postconditions; the retained product contract
-is [resource inspector and media intelligence](../architecture.md#78-resource-inspector-and-media-intelligence).
+is resource inspector and media intelligence.
 closed generation audit remains historical. shared media-projection recovery
 concerns retain their own records.
 
 delete this record when the remaining deployed checks are recorded. recovery
-continues through [the canonical runbook](../../deployment.md).
+continues through the canonical runbook.

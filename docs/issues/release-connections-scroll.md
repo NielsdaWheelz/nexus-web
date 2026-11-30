@@ -8,13 +8,6 @@ api from the merged revision. the phone's bundled interface keeps the old pane
 until an apk containing that revision is built and installed through the normal
 release process; api deployment alone does not update it.
 
-before merge, the owner must perform acceptance a16 on a real book: trackpad and
-mouse, fast and cold, upward and downward, in margin and all, including return,
-arrival, an open menu and annotation editing/emptying. only the owner's hardware
-can establish actual trackpad momentum. after merge and the apk build, repeat on
-the phone/webview, including return. desktop headless compositor and touch traces
-do not establish either hardware result.
-
 known limits stay in their own records: remote-anchor map delay, mobile browser
 back, server read admission and worker read backlog. the pr names any failed or
 unrun acceptance; no runtime or hardware pass is implied by static checks.

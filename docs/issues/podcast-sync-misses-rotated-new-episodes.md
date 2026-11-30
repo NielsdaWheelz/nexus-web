@@ -13,7 +13,7 @@ must remain an explicit coverage gap; publication timestamps cannot establish
 completeness. this is the unresolved proof boundary, not a newly reproduced
 missing-episode incident.
 
-contracts and activation requirements live in [feeds](../modules/feeds.md) and
+contracts and activation requirements live in feeds and
 [the release record](release-feeds-selection.md). resolve after those journeys
 on identified artifacts or an explicit owner disposition. no runtime or
 deployed qualification was performed in this cleanup.

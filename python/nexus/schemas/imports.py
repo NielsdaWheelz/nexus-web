@@ -1,4 +1,4 @@
-"""Imports wire contracts (`docs/modules/imports.md`).
+"""Imports wire contracts.
 
 One import is an unpublished unbound browser capture or local upload session
 (`upload:<session id>`), or a visible media with source or metadata work (`media:<id>`).

@@ -3,7 +3,7 @@
 status: source `191ae44612d22626251a0d17950d3077d89650da` is deployed with
 schema 0335 and wire 19; matching signed android and firefox artifacts are
 published under `android-v0.3.11`. the production chat smoke remains `NOT_RUN`.
-contracts: [chat](../modules/chat.md), [resource references](../modules/resource-references.md).
+contracts: chat, resource references.
 
 the paired release rejects old wire without translating pending commands.
 installed [android](android-0-3-11-installed-qualification.md) and

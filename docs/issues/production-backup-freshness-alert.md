@@ -5,8 +5,7 @@ automatic alerts and a new monitoring service are out of scope. this is an
 accepted detection limitation, not a fixed defect. the nominal nightly loss
 window can grow beyond a day if failed backups go unnoticed.
 
-`deployment.md`'s manual freshness contract and
-`deploy/hetzner/release.py::assert_backup_fresh` check listed archive age only;
+the manual release check in `deploy/hetzner/release.py::assert_backup_fresh` checks listed archive age only;
 with the timer enabled, `--check` fails after 36 hours. nightly failures or a dead host can therefore
 leave recovery points aging without notifying the owner between releases.
 this is a source-contract gap; live backup age was not inspected on 2026-11-15.

@@ -1,5 +1,5 @@
 /**
- * Import lines and feedback words (docs/modules/imports.md), composed from typed
+ * Import lines and feedback words, composed from typed
  * facts. Shared intake phrases live in words.ts; catalog actions own their labels.
  * The failure catalog is
  * also the runtime failure vocabulary: it is exhaustive over the generated

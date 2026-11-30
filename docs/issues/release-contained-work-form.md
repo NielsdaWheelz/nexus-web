@@ -1,8 +1,8 @@
 # release contained-work form removal
 
 the cutover discards stored literary classifications, including user edits.
-deploy the matching api/workers/web and paired clients through `deployment.md`;
-stop writers and take its verified backup before migration. downgrade refuses;
+deploy the matching api, workers, web, and paired clients.
+stop writers and take a verified backup before migration. downgrade refuses;
 recovery requires the matching backup/build, not a recreated empty column.
 
 on 2026-10-28 the public web/api `/version` both returned

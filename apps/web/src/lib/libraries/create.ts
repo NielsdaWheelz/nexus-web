@@ -1,4 +1,4 @@
-// Library creation (docs/modules/library.md): one frozen `{id, name, initial_items, expected_removal_revision}` per attempt;
+// Library creation: one frozen `{id, name, initial_items, expected_removal_revision}` per attempt;
 // resending the same id answers that library, so an unknown outcome is retried
 // under the same id and never under a new one. The pane dialog, form destinations
 // and "Libraries…" own their attempts' lifetimes; this module decides what an

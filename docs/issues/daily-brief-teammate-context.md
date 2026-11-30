@@ -1,6 +1,6 @@
 # teammate context for a later brief workflow
 
-deferred beyond [the selection contract](../modules/suggestions.md). the motivating example asks for
+deferred beyond the selection contract. the motivating example asks for
 evening teammate questions and a morning brief; v1 has no outbound questioning.
 
 resolve recipients, delivery channel, evening time, authorization, response

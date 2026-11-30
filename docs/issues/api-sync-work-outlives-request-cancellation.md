@@ -36,7 +36,7 @@ aggregate disconnect/deadline cancellation in `api/routes/search.py::_run`.
 controlled disconnects terminate the exact observed postgres backend and close
 the actual in-flight provider client; the operation joins its tasks. this fixes
 that read boundary, not the synchronous suggestions/write/sigterm paths described
-here. search's contract lives in [the search module](../modules/search.md).
+here. search's contract lives in the search module.
 
 `api/routes/resource_items.py:search_resource_targets` remains a synchronous
 request. its nonidentity picker search now waits for database-wide admission in

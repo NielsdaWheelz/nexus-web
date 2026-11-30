@@ -56,9 +56,7 @@ reading without committing.
 3. **progress and last place for works.** not on the workspace-presentation wire
    (`python/nexus/schemas/workspace_presentations.py:72-79` carries ref, title,
    kind, contributors, source label).
-4. the shipped headword's fixed page geometry
-   ([contract](../modules/app-navigation.md#nexus-content-grammar)); adding the
-   leaf must preserve its list and arming behavior.
+4. preserve the shipped headword's fixed page geometry, list, and arming behavior.
 
 ## cost and risk
 

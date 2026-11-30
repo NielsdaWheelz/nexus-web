@@ -1,7 +1,7 @@
 # launcher lexical requests can expire despite usable results
 
 status: open reliability follow-up. the historical release accepted measured
-visible results; current [reliability acceptance](../modules/search.md#qualification-contract)
+visible results; current reliability acceptance
 requires useful lexical and hybrid completion independently, without a new speed
 target or a campaign to erase the old failures.
 

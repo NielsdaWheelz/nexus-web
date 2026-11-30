@@ -6,7 +6,7 @@ import type { ApiJson, Schema } from "@/lib/api/wire";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 import { CHOICE_UNAVAILABLE } from "./selection";
 
-// Chat's names for the generated FastAPI wire (docs/local-rules/typed-wire.md).
+// Chat's names for the generated FastAPI wire.
 export type Message = Schema<"MessageOut">;
 export type Timeline = Schema<"TimelineOut">;
 export type TurnKey = Timeline["order"][number];

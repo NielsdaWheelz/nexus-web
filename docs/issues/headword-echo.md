@@ -2,7 +2,7 @@
 
 status: deferred by the owner 2026-11-14 in the headword interview. the desktop
 caret echo is not built; the phone's shipped `go · {armed name}` is a separate
-status line, described in [app navigation](../modules/app-navigation.md).
+status line, described in app navigation.
 direction sheet: https://claude.ai/artifact/NrP61YyH3wkVVFr6R5j5wX
 ("considered, and left out").
 
@@ -48,7 +48,7 @@ what is already in the fovea's edge.
 ## what it needs
 
 - the shipped desktop headword page (`components/nexus/desktop/DesktopNexus.tsx`
-  under `apps/web/src`; [contract](../modules/app-navigation.md#nexus-content-grammar)).
+  under `apps/web/src`; contract).
 - an overlay measured against the input's text width. the known traps are from
   florian schulz's typeahead notes
   (https://blog.florianschulz.info/2025/10/typeahead): safari kerns each span

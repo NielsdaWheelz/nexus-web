@@ -21,8 +21,6 @@ the normal lab owner, with separate enrollment custody.
 the shared lab host still needs its owner-led upgrade after attachments drain.
 do not replace it as a side effect of a production check.
 
-[native recovery](../modules/llms.md) and the
-[host runbook](../runbooks/codex-personal-agent-host.md) own the durable contract.
 keep one host per state volume. never recreate lost identity silently, rewind
 counters on database restore or overlap old and new hosts. the first-install
 option does not authorize recovery of a lost identity.

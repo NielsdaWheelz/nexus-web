@@ -1,4 +1,4 @@
-"""The oracle corpus: ``corpus.json`` and its database projection (docs/modules/oracle.md).
+"""The oracle corpus: ``corpus.json`` and its database projection.
 
 One system media per work, one anchor per passage with a cache pointer into its work's
 current index. ``seed`` converges the projection; readings heal and rank the anchors.
