@@ -12,6 +12,10 @@ unmeasured. read paths that pay it:
   (`services/source_excerpt.py:528`) runs `source_windows` once per distinct
   fragment (`:447`), then `excerpt_source_selections` (`:638`), `capture_excerpts`
   (`:729`) and `scope_excerpts`.
+- a synthetic seven-selection batch across four reading/fragment pairs on the mac
+  spent 653 ms in seven helper calls at `4bcbc43b3` (1,073 ms with call profiling).
+  four exact parent-fragment picker requests took 411–560 ms from request to
+  response over fresh local tls connections. these timings exclude browser paint.
 - librarian figure presentation no longer derives source words or starts the
   helper: `chat/references.py:present_attachments` only enriches annotations and
   bibliography. saved quotes removed `source_display_excerpts`, `reference_texts`
