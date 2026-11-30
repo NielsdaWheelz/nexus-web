@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from nexus.db.models import MediaKind
+from nexus.schemas.closed import Closed
 from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.services.contributor_taxonomy import parse_contributor_handle
 from nexus.services.resource_graph.refs import ResourceRefParseFailure, parse_resource_ref
@@ -57,9 +58,7 @@ WorkspacePresentationLocator = Annotated[
 ]
 
 
-class WorkspacePresentationsRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class WorkspacePresentationsRequest(Closed):
     locators: list[WorkspacePresentationLocator] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
@@ -79,14 +78,10 @@ class WorkspacePresentationOut(BaseModel):
     source_label: str | None = None
 
 
-class WorkspacePresentationItemOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class WorkspacePresentationItemOut(Closed):
     locator: WorkspacePresentationLocator
     presentation: WorkspacePresentationOut | None
 
 
-class WorkspacePresentationsOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class WorkspacePresentationsOut(Closed):
     items: list[WorkspacePresentationItemOut]

@@ -3,8 +3,9 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import Field, JsonValue, model_validator
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.reader import NavigationTextPointOut, NavigationTextRangeOut
 from nexus.schemas.retrieval import RetrievalLocator
 
@@ -28,12 +29,10 @@ ReaderApparatusConfidence = Literal["exact", "strong", "probable"]
 ReaderApparatusLocatorStatus = Literal["exact", "container", "missing"]
 
 
-class NotesGroup(BaseModel):
+class NotesGroup(Closed):
     range: NavigationTextRangeOut
     heading: NavigationTextPointOut | None
     provenance: Literal["Declared", "Inferred"]
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_range(self) -> "NotesGroup":
@@ -48,11 +47,9 @@ class NotesGroup(BaseModel):
         return self
 
 
-class NoteBodyRegion(BaseModel):
+class NoteBodyRegion(Closed):
     kind: Literal["Body"] = "Body"
     range: NavigationTextRangeOut
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_range(self) -> "NoteBodyRegion":
@@ -64,13 +61,11 @@ class NoteBodyRegion(BaseModel):
         return self
 
 
-class NoteGroupRegion(BaseModel):
+class NoteGroupRegion(Closed):
     kind: Literal["Group"] = "Group"
     range: NavigationTextRangeOut
     heading: NavigationTextPointOut | None
     provenance: Literal["Declared", "Inferred"]
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_range(self) -> "NoteGroupRegion":
@@ -81,7 +76,7 @@ class NoteGroupRegion(BaseModel):
 type NoteRegion = Annotated[NoteBodyRegion | NoteGroupRegion, Field(discriminator="kind")]
 
 
-class ReaderApparatusItem(BaseModel):
+class ReaderApparatusItem(Closed):
     """A validated summary or selected body; detail and share reads bind HTML in memory."""
 
     id: UUID
@@ -95,8 +90,6 @@ class ReaderApparatusItem(BaseModel):
     confidence: ReaderApparatusConfidence
     source_ref: dict[str, JsonValue]
     sort_key: str
-
-    model_config = ConfigDict(extra="forbid")
 
     @property
     def resource_ref(self) -> str:

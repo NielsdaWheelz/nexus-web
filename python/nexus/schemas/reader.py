@@ -13,6 +13,7 @@ from pydantic import (
     model_validator,
 )
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.source_issues import SourceIssue
 
 ThemeValue = Literal["light", "dark"]
@@ -139,20 +140,14 @@ class ReaderProfilePatch(BaseModel):
         return self
 
 
-class ReaderStateModel(BaseModel):
-    """Base model for persisted reader resume state payloads."""
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class ReaderTextLocations(ReaderStateModel):
+class ReaderTextLocations(Closed):
     text_offset: int | None = Field(ge=0)
     progression: float | None = Field(ge=0.0, le=1.0)
     total_progression: float | None = Field(ge=0.0, le=1.0)
     position: int | None = Field(ge=1)
 
 
-class ReaderQuoteContext(ReaderStateModel):
+class ReaderQuoteContext(Closed):
     quote: NonBlankStr | None = Field(max_length=QUOTE_MAX_CODE_POINTS)
     quote_prefix: NonBlankStr | None = Field(max_length=QUOTE_CONTEXT_MAX_CODE_POINTS)
     quote_suffix: NonBlankStr | None = Field(max_length=QUOTE_CONTEXT_MAX_CODE_POINTS)
@@ -164,17 +159,17 @@ class ReaderQuoteContext(ReaderStateModel):
         return self
 
 
-class ReaderFragmentTarget(ReaderStateModel):
+class ReaderFragmentTarget(Closed):
     fragment_id: NonBlankStr
 
 
-class ReaderEpubTarget(ReaderStateModel):
+class ReaderEpubTarget(Closed):
     fragment_id: UUID
     href_path: NonBlankStr
     anchor_id: Annotated[str, Field(min_length=1), AfterValidator(_non_blank)] | None
 
 
-class PdfReaderResumeState(ReaderStateModel):
+class PdfReaderResumeState(Closed):
     kind: Literal["pdf"]
     page: int = Field(ge=1)
     page_progression: float | None = Field(ge=0.0, le=1.0)
@@ -182,14 +177,14 @@ class PdfReaderResumeState(ReaderStateModel):
     position: int | None = Field(ge=1)
 
 
-class WebReaderResumeState(ReaderStateModel):
+class WebReaderResumeState(Closed):
     kind: Literal["web"]
     target: ReaderFragmentTarget
     locations: ReaderTextLocations
     text: ReaderQuoteContext
 
 
-class XReaderResumeState(ReaderStateModel):
+class XReaderResumeState(Closed):
     """A displayed occurrence of one canonical X post, inside its reading publication."""
 
     kind: Literal["x"]
@@ -201,14 +196,14 @@ class XReaderResumeState(ReaderStateModel):
     text: ReaderQuoteContext
 
 
-class TranscriptReaderResumeState(ReaderStateModel):
+class TranscriptReaderResumeState(Closed):
     kind: Literal["transcript"]
     target: ReaderFragmentTarget
     locations: ReaderTextLocations
     text: ReaderQuoteContext
 
 
-class EpubReaderResumeState(ReaderStateModel):
+class EpubReaderResumeState(Closed):
     kind: Literal["epub"]
     target: ReaderEpubTarget
     locations: ReaderTextLocations
@@ -240,10 +235,9 @@ class ReaderCursorPositioned(BaseModel):
     locator: ReaderResumeState
 
 
-class ReaderUnresolvedPosition(BaseModel):
+class ReaderUnresolvedPosition(Closed):
     """Frozen evidence of the last position, never replaced by a guessed current location."""
 
-    model_config = ConfigDict(extra="forbid")
     previous_locator: ReaderResumeState
     from_generation: int = Field(ge=1)
     capture_id: UUID | None
@@ -264,8 +258,7 @@ class ReaderCursorUnresolved(ReaderUnresolvedPosition):
     revision: int = Field(ge=1)
 
 
-class StoredReaderCursorPositioned(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class StoredReaderCursorPositioned(Closed):
     tag: Literal["Positioned"] = "Positioned"
     locator: ReaderResumeState
 
@@ -280,10 +273,9 @@ StoredReaderCursor = Annotated[
 ReaderCursorSnapshot = ReaderCursorEmpty | ReaderCursorPositioned | ReaderCursorUnresolved
 
 
-class CursorWrite(BaseModel):
+class CursorWrite(Closed):
     """Conditional cursor replacement against an acknowledged base revision."""
 
-    model_config = ConfigDict(extra="forbid")
     locator: ReaderResumeState
     base_revision: int = Field(ge=0)
     expected_reader_generation: int | None = Field(default=None, ge=1)
@@ -301,20 +293,14 @@ class ReadingCopyOut(BaseModel):
     generation: int
 
 
-class _Strict(BaseModel):
-    """Base for every closed model on this wire: an unknown key is rejected."""
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class MediaFileOut(_Strict):
+class MediaFileOut(Closed):
     """A short-lived signed url of the media's file; ``expires_at`` is ISO 8601."""
 
     url: str
     expires_at: str
 
 
-class ReaderNavigationFragmentOut(_Strict):
+class ReaderNavigationFragmentOut(Closed):
     """One unique canonical text unit in document order."""
 
     fragment_id: UUID
@@ -322,14 +308,14 @@ class ReaderNavigationFragmentOut(_Strict):
     char_count: int = Field(ge=0, strict=True)
 
 
-class NavigationTextPointOut(_Strict):
+class NavigationTextPointOut(Closed):
     """An exact canonical codepoint boundary within one source fragment."""
 
     fragment_id: UUID
     offset: int = Field(ge=0, strict=True)
 
 
-class NavigationTextRangeOut(_Strict):
+class NavigationTextRangeOut(Closed):
     """A semantic extent, potentially spanning several canonical fragments."""
 
     start: NavigationTextPointOut
@@ -341,7 +327,7 @@ ReaderSectionSource = Literal[
 ]
 
 
-class ReaderNavigationSectionOut(_Strict):
+class ReaderNavigationSectionOut(Closed):
     section_id: str
     label: str
     parent_section_id: str | None
@@ -351,7 +337,7 @@ class ReaderNavigationSectionOut(_Strict):
     source: ReaderSectionSource
 
 
-class ReaderNavigationTocNodeOut(_Strict):
+class ReaderNavigationTocNodeOut(Closed):
     """A published destination, independently linked to a reading section."""
 
     id: str
@@ -361,7 +347,7 @@ class ReaderNavigationTocNodeOut(_Strict):
     children: list["ReaderNavigationTocNodeOut"]
 
 
-class ReaderNavigationLocationOut(_Strict):
+class ReaderNavigationLocationOut(Closed):
     """A non-TOC reader navigation target."""
 
     id: str
@@ -369,7 +355,7 @@ class ReaderNavigationLocationOut(_Strict):
     target: NavigationTextPointOut | None
 
 
-class MediaNavigationOut(_Strict):
+class MediaNavigationOut(Closed):
     media_id: UUID
     kind: Literal["epub", "web_article"]
     generation: int = Field(ge=1, strict=True)

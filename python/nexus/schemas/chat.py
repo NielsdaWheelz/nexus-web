@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from nexus.jobs.queue import DurableExecutionPhase
 from nexus.schemas.assistant_writes import CreatedRefOut, MachineAuthorshipOut
 from nexus.schemas.authored import SelectionCapture
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_order import OrderRevision
 from nexus.schemas.highlights import HighlightAnnotationOut
 from nexus.schemas.live_reference import (
@@ -28,10 +29,6 @@ from nexus.services.tools.contract import ERROR_TYPES
 MAX_MESSAGE_CONTENT_LENGTH = 20_000
 EXECUTION_ADVISORY_EVENT_TYPE = "ExecutionAdvisory"
 ToolStatus = Literal["running", "complete", "error", "cancelled"]
-
-
-class Wire(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class Out(BaseModel):
@@ -56,7 +53,7 @@ class ChatCitationOut(ReferencePresentationOut):
     cited_edge_id: UUID | None
 
 
-class ReferenceAttachmentIn(Wire):
+class ReferenceAttachmentIn(Closed):
     kind: Literal["Reference"]
     reference: LiveReference
 
@@ -67,7 +64,7 @@ class ReferenceAttachmentIn(Wire):
         return self
 
 
-class SelectionAttachmentIn(Wire):
+class SelectionAttachmentIn(Closed):
     kind: Literal["Selection"]
     reading_ref: str
     source_ref: str
@@ -77,9 +74,7 @@ class SelectionAttachmentIn(Wire):
 AttachmentIn = Annotated[ReferenceAttachmentIn | SelectionAttachmentIn, Field(discriminator="kind")]
 
 
-class ResolveLibrarianAttachmentsRequest(Wire):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
+class ResolveLibrarianAttachmentsRequest(Closed, strict=True):
     attachments: list[AttachmentIn] = Field(min_length=1, max_length=16)
 
 
@@ -95,7 +90,7 @@ class ChatFailureOut(Out):
     ]
 
 
-class MessageOut(Wire):
+class MessageOut(Closed):
     id: UUID
     seq: OrderRevision
     role: Literal["user", "assistant"]
@@ -108,18 +103,14 @@ class MessageOut(Wire):
     updated_at: datetime
 
 
-class ChatRunCreateRequest(Wire):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
+class ChatRunCreateRequest(Closed, strict=True):
     content: str = Field(min_length=1, pattern=r"\S")
     selection: GenerationSelection
     attachments: list[AttachmentIn] = Field(max_length=16)
     expected_deletion_revision: OrderRevision
 
 
-class ChatRunRetryRequest(Wire):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
+class ChatRunRetryRequest(Closed, strict=True):
     selection: GenerationSelection
     expected_deletion_revision: OrderRevision
 
@@ -137,54 +128,54 @@ RejectionCode = Literal[
 ]
 
 
-class ChatAdmissionRejection(Wire):
+class ChatAdmissionRejection(Closed):
     code: RejectionCode
 
 
-class AcceptedChatAdmission(Wire):
+class AcceptedChatAdmission(Closed):
     kind: Literal["Accepted"] = "Accepted"
     turn: ChatRunResponse
 
 
-class RejectedChatAdmission(Wire):
+class RejectedChatAdmission(Closed):
     kind: Literal["Rejected"] = "Rejected"
     reason: ChatAdmissionRejection
 
 
-class ChatAdmissionReceipt(Wire):
+class ChatAdmissionReceipt(Closed):
     outcome: Annotated[AcceptedChatAdmission | RejectedChatAdmission, Field(discriminator="kind")]
 
 
-class ChatPublicationWarning(Wire):
+class ChatPublicationWarning(Closed):
     code: Literal["CitationsUnavailable"] = "CitationsUnavailable"
 
 
-class ChatPermissionOption(Wire):
+class ChatPermissionOption(Closed):
     id: str
     label: str
 
 
-class ChatPermission(Wire):
+class ChatPermission(Closed):
     id: UUID
     action: str
     target: str | None
     options: list[ChatPermissionOption]
 
 
-class SelectChatPermission(Wire):
+class SelectChatPermission(Closed):
     option_id: str = Field(min_length=1, max_length=1024)
 
 
-class ChatPermissionReceipt(Wire):
+class ChatPermissionReceipt(Closed):
     option_id: str
 
 
-class ReconcileChatTurn(Wire):
+class ReconcileChatTurn(Closed):
     decision: Literal["release", "discard"]
 
 
-class ChatRunExecutionOut(Wire):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+class ChatRunExecutionOut(Closed):
+    model_config = ConfigDict(frozen=True)
 
     phase: DurableExecutionPhase
     cancel_requested: bool
@@ -193,7 +184,7 @@ class ChatRunExecutionOut(Wire):
     waiting_for_viewer: bool
 
 
-class ChatRunResponse(Wire):
+class ChatRunResponse(Closed):
     run_id: UUID
     user_message: MessageOut
     assistant_message: MessageOut
@@ -205,7 +196,7 @@ class ChatRunResponse(Wire):
     needs_reconciliation: bool
 
 
-class TimelineTurnOut(Wire):
+class TimelineTurnOut(Closed):
     run_id: UUID
     user_message_id: UUID
     assistant_message_id: UUID
@@ -213,12 +204,12 @@ class TimelineTurnOut(Wire):
     created_at: datetime
 
 
-class TimelineOut(Wire):
+class TimelineOut(Closed):
     order: list[TimelineTurnOut]
     items: list[ChatRunResponse]
 
 
-class ResolveLibrarianTurnsRequest(Wire):
+class ResolveLibrarianTurnsRequest(Closed):
     run_ids: list[UUID] = Field(min_length=1, max_length=25)
 
     @model_validator(mode="after")
@@ -228,13 +219,13 @@ class ResolveLibrarianTurnsRequest(Wire):
         return self
 
 
-class ChatRunAssistantTextDeltaEventPayload(Wire):
+class ChatRunAssistantTextDeltaEventPayload(Closed):
     event_type: ClassVar[str] = "assistant_text_delta"
 
     text: str = Field(min_length=1)
 
 
-class ChatRunToolCallStartEventPayload(Wire):
+class ChatRunToolCallStartEventPayload(Closed):
     """Only lifecycle identity is stored here; the call owns its arguments."""
 
     event_type: ClassVar[str] = "tool_call_start"
@@ -307,7 +298,7 @@ class ChatRunToolResultEventOut(ChatRunToolCallStartEventOut):
     created_refs: list[CreatedRefOut]
 
 
-class ChatRunDoneEventPayload(Wire):
+class ChatRunDoneEventPayload(Closed):
     """The run's one terminal frame; the browser then re-reads the saved answer."""
 
     event_type: ClassVar[str] = "done"

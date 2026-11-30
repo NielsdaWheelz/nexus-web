@@ -1,12 +1,10 @@
 """The response envelope for genuinely paged collections."""
 
-from pydantic import BaseModel, ConfigDict
+from nexus.schemas.closed import Closed
 
 
-class CollectionPage[T](BaseModel):
+class CollectionPage[T](Closed):
     """One page in list order; ``next_cursor`` is null exactly at the end."""
 
     items: list[T]
     next_cursor: str | None
-
-    model_config = ConfigDict(extra="forbid")

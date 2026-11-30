@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.services.sealed_handles import DiscoveryTargetHandle
@@ -42,7 +43,7 @@ class BrowseSort(StrEnum):
     Newest = "Newest"
 
 
-class BrowseQuery(BaseModel):
+class BrowseQuery(Closed):
     """``GET /browse`` query parameters; unknown keys are refused."""
 
     q: str = Field(min_length=1, max_length=200)
@@ -52,15 +53,11 @@ class BrowseQuery(BaseModel):
     sort: BrowseSort | None = None
     cursor: str | None = None
 
-    model_config = ConfigDict(extra="forbid")
 
-
-class BrowsePreviewQuery(BaseModel):
+class BrowsePreviewQuery(Closed):
     """``GET /browse/preview`` accepts only one discovery target; unknown keys are refused."""
 
     target: str
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class InNexusMediaResolution(_Out):

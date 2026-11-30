@@ -7,22 +7,19 @@ client retains the exact request or acknowledged inverse, never a server replay 
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.collection_order import OrderRevision
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class FeedCollectionTarget(_Closed):
+class FeedCollectionTarget(Closed):
     kind: Literal["Feed"]
     feed_id: UUID
     feed_kind: Literal["podcast", "article"]
 
 
-class LibraryCollectionTarget(_Closed):
+class LibraryCollectionTarget(Closed):
     kind: Literal["Library"]
     library_id: UUID
 
@@ -44,28 +41,28 @@ type _Count = Annotated[int, Field(strict=True, ge=0)]
 type _Status = Literal["finished", "unread"]
 
 
-class StateItem(_Closed):
+class StateItem(Closed):
     media_id: UUID
     expected_override_revision: _Revision | None
 
 
-class UndoItem(_Closed):
+class UndoItem(Closed):
     media_id: UUID
     applied_override_revision: _Revision
     prior_status: _Status | None
     created_completion_id: UUID | None
 
 
-class CollectionConsumptionPrepareRequest(_Closed):
+class CollectionConsumptionPrepareRequest(Closed):
     selection: CollectionSelection
 
 
-class CollectionConsumptionPreparedOut(_Closed):
+class CollectionConsumptionPreparedOut(Closed):
     label: str
     items: list[StateItem]
 
 
-class CollectionConsumptionRequest(_Closed):
+class CollectionConsumptionRequest(Closed):
     target: CollectionTarget
     desired_state: _Status
     items: list[StateItem] = Field(min_length=1)
@@ -77,7 +74,7 @@ class CollectionConsumptionRequest(_Closed):
         return self
 
 
-class CollectionConsumptionUndoReceipt(_Closed):
+class CollectionConsumptionUndoReceipt(Closed):
     # The acknowledged inverse is exactly the next request body, in both schema modes.
     model_config = ConfigDict(json_schema_mode_override="validation")
 
@@ -96,21 +93,21 @@ class CollectionConsumptionUndoReceipt(_Closed):
         return self
 
 
-class CollectionConsumptionOut(_Closed):
+class CollectionConsumptionOut(Closed):
     matched_count: _Count
     changed_count: _Count
     undo: CollectionConsumptionUndoReceipt | None
 
 
-class CollectionConsumptionUndoOut(_Closed):
+class CollectionConsumptionUndoOut(Closed):
     restored_count: _Count
 
 
-class CollectionLecternPrepareRequest(_Closed):
+class CollectionLecternPrepareRequest(Closed):
     target: CollectionTarget
 
 
-class CollectionLecternPreparedOut(_Closed):
+class CollectionLecternPreparedOut(Closed):
     label: str
     media_ids: list[UUID]
     expected_order_revision: OrderRevision
@@ -118,7 +115,7 @@ class CollectionLecternPreparedOut(_Closed):
     available_slots: _Count
 
 
-class CollectionLecternRequest(_Closed):
+class CollectionLecternRequest(Closed):
     target: CollectionTarget
     media_ids: list[UUID] = Field(min_length=1)
     expected_order_revision: OrderRevision
@@ -130,7 +127,7 @@ class CollectionLecternRequest(_Closed):
         return self
 
 
-class CollectionLecternOut(_Closed):
+class CollectionLecternOut(Closed):
     order_revision: OrderRevision
     matched_count: _Count
     added_count: _Count

@@ -3,8 +3,9 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
+from nexus.schemas.closed import Closed
 from nexus.schemas.reader import MediaNavigationOut, NavigationTextRangeOut
 from nexus.schemas.reader_document import ReaderPartDocumentOut
 from nexus.schemas.resource_items import ResourceActivationOut
@@ -26,11 +27,7 @@ PartBlockReason = Literal[
 ]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class SectionSelection(_Closed):
+class SectionSelection(Closed):
     source_generation: int = Field(ge=1)
     navigation_key: str = Field(pattern=r"^[0-9a-f]{64}$")
     section_ids: list[str] = Field(min_length=1)
@@ -42,7 +39,7 @@ class SectionSelection(_Closed):
         return self
 
 
-class PartCreate(_Closed):
+class PartCreate(Closed):
     id: UUID
     selection: SectionSelection
     title: str = Field(min_length=1, max_length=1000)
@@ -54,7 +51,7 @@ class PartCreate(_Closed):
         return self
 
 
-class PartUpdate(_Closed):
+class PartUpdate(Closed):
     expected_version: int = Field(ge=1)
     title: str = Field(min_length=1, max_length=1000)
     selection: SectionSelection | None
@@ -66,22 +63,22 @@ class PartUpdate(_Closed):
         return self
 
 
-class PartPreview(_Closed):
+class PartPreview(Closed):
     selection: SectionSelection
 
 
-class PartPrepare(_Closed):
+class PartPrepare(Closed):
     id: UUID
     expected_source_generation: int = Field(ge=1)
 
 
-class PartDiscovery(_Closed):
+class PartDiscovery(Closed):
     id: UUID
     expected_source_generation: int = Field(ge=1)
     expected_latest_job_id: UUID | None
 
 
-class PartCandidateDecision(_Closed):
+class PartCandidateDecision(Closed):
     expected_version: int = Field(ge=1)
     decision: Literal["accepted", "rejected"]
     part_id: UUID | None
@@ -96,12 +93,12 @@ class PartCandidateDecision(_Closed):
         return self
 
 
-class PartEvidence(_Closed):
+class PartEvidence(Closed):
     section_id: str
     quote: str = Field(min_length=1, max_length=2000, pattern=r"\S")
 
 
-class PartContributor(_Closed):
+class PartContributor(Closed):
     credited_name: str = Field(min_length=1, max_length=200, pattern=r"\S")
     contributor_handle: str | None = Field(
         min_length=3, max_length=80, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
@@ -109,12 +106,12 @@ class PartContributor(_Closed):
     raw_role: str | None = Field(max_length=80)
 
 
-class PartContributorSlice(_Closed):
+class PartContributorSlice(Closed):
     role: ContributorRole
     credits: list[PartContributor] = Field(max_length=20)
 
 
-class PartFinding(_Closed):
+class PartFinding(Closed):
     section_ids: list[str] = Field(min_length=1)
     verdict: Literal["independent_work", "uncertain", "not_independent"]
     title: str | None = Field(min_length=1, max_length=1000, pattern=r"\S")
@@ -123,14 +120,14 @@ class PartFinding(_Closed):
     uncertainty_reason: str | None = Field(max_length=2000)
 
 
-class PartReceipt(_Closed):
+class PartReceipt(Closed):
     media_id: UUID
     version: int
     body_generation: int
     set_revision: int
 
 
-class CandidateRow(_Closed):
+class CandidateRow(Closed):
     kind: Literal["candidate"] = "candidate"
     id: UUID
     version: int
@@ -140,13 +137,13 @@ class CandidateRow(_Closed):
     bound_title: str | None
 
 
-class CandidateReceipt(_Closed):
+class CandidateReceipt(Closed):
     candidate: CandidateRow
     part: PartReceipt | None
     set_revision: int
 
 
-class PartOperation(_Closed):
+class PartOperation(Closed):
     job_id: UUID
     status: Literal["pending", "running", "failed", "succeeded", "dead", "held"]
     completed_sections: int
@@ -155,37 +152,37 @@ class PartOperation(_Closed):
     outcome: Literal["completed", "superseded"] | None
 
 
-class PartAction(_Closed):
+class PartAction(Closed):
     allowed: bool
     reason: PartBlockReason | None
 
 
-class PartCapabilities(_Closed):
+class PartCapabilities(Closed):
     create: PartAction
     discover: PartAction
     edit_bounds: PartAction
     edit_metadata: PartAction
 
 
-class PartCreationConflict(_Closed):
+class PartCreationConflict(Closed):
     reason: Literal["existing_piece", "bound_candidate"]
     media_id: UUID
 
 
-class PartSectionChoice(_Closed):
+class PartSectionChoice(Closed):
     section_id: str
     eligible: bool
     reason: PartBlockReason | None
     creation_conflict: PartCreationConflict | None
 
 
-class ContentsPlacement(_Closed):
+class ContentsPlacement(Closed):
     extent: NavigationTextRangeOut
     section_ids: list[str] | None
     anchor_node_id: str | None
 
 
-class ContentsPart(_Closed):
+class ContentsPart(Closed):
     kind: Literal["part"] = "part"
     media_id: UUID
     title: str
@@ -193,7 +190,7 @@ class ContentsPart(_Closed):
     placement: ContentsPlacement
 
 
-class ContentsRemovedPart(_Closed):
+class ContentsRemovedPart(Closed):
     kind: Literal["removed_part"] = "removed_part"
     media_id: UUID
     title: str
@@ -205,7 +202,7 @@ class ContentsRemovedPart(_Closed):
 ContentsWork = Annotated[ContentsPart | ContentsRemovedPart, Field(discriminator="kind")]
 
 
-class CandidateSummary(_Closed):
+class CandidateSummary(Closed):
     id: UUID
     version: int
     title: str | None
@@ -213,7 +210,7 @@ class CandidateSummary(_Closed):
     placement: ContentsPlacement
 
 
-class CandidateDetail(_Closed):
+class CandidateDetail(Closed):
     id: UUID
     version: int
     source_generation: int
@@ -223,12 +220,12 @@ class CandidateDetail(_Closed):
     accept: PartAction
 
 
-class SourceContentsCapabilities(_Closed):
+class SourceContentsCapabilities(Closed):
     create: PartAction
     discover: PartAction
 
 
-class SourceContentsOut(_Closed):
+class SourceContentsOut(Closed):
     navigation: MediaNavigationOut | None
     navigation_key: str | None
     set_revision: int
@@ -240,12 +237,12 @@ class SourceContentsOut(_Closed):
     capabilities: SourceContentsCapabilities
 
 
-class PartPreviewOut(_Closed):
+class PartPreviewOut(Closed):
     document: ReaderPartDocumentOut
     creation_conflict: PartCreationConflict | None
 
 
-class PartDefinition(_Closed):
+class PartDefinition(Closed):
     media_id: UUID
     source_media_id: UUID
     source_title: str

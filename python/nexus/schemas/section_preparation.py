@@ -4,21 +4,16 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
-
+from nexus.schemas.closed import Closed
 from nexus.schemas.imports import Classification, WaitingReason
 
 
-class SectionPreparationAdmission(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SectionPreparationAdmission(Closed):
     media_id: UUID
     job_id: UUID
 
 
-class SectionPreparationOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SectionPreparationOut(Closed):
     job_id: UUID
     classification: Classification
     status: Literal["Queued", "Processing"] | None

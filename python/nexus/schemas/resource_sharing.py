@@ -4,8 +4,9 @@ keys."""
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
+from nexus.schemas.closed import Closed
 from nexus.services.resource_items.capabilities import ShareMode
 
 AudienceUnavailableReason = Literal[
@@ -18,11 +19,7 @@ AudienceUnavailableReason = Literal[
 ]
 
 
-class _In(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class UserAudienceIn(_In):
+class UserAudienceIn(Closed):
     """`email` is the email the sharer typed to find the user (theirs, in any case), or
     null when found by name."""
 
@@ -31,11 +28,11 @@ class UserAudienceIn(_In):
     email: str | None
 
 
-class LinkAudienceIn(_In):
+class LinkAudienceIn(Closed):
     kind: Literal["Link"]
 
 
-class CreateResourceShareRequest(_In):
+class CreateResourceShareRequest(Closed):
     """Retry: resend the same client-minted id."""
 
     id: UUID
