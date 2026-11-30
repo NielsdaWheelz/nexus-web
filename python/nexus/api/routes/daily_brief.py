@@ -1,10 +1,8 @@
 """Account-wide editions use the ordinary shortlist publication and visit contract."""
 
-from typing import Annotated
+from fastapi import APIRouter
 
-from fastapi import APIRouter, Depends
-
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.suggestions import (
@@ -16,7 +14,6 @@ from nexus.schemas.suggestions import (
 from nexus.services import suggestion_shortlists
 
 router = APIRouter(tags=["daily selection"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.get("/daily-brief")

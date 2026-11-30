@@ -5,13 +5,12 @@ not swallow them.
 """
 
 from datetime import timedelta
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
 from nexus.api.search_operation import run_search_operation
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.reader_excerpts import ExcerptMode
@@ -29,8 +28,6 @@ from nexus.services.resource_graph.refs import require_ref
 from nexus.services.resource_items import actions, evidence, items
 from nexus.services.search import pickers
 from nexus.services.search.policy import FOREGROUND_SEARCH_SECONDS
-
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 router = APIRouter(prefix="/resource-items", tags=["resource-items"])
 

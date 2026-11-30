@@ -1,11 +1,10 @@
 """The oracle HTTP surface: ask, list, read, concordance. Plates are static web assets."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession
 from nexus.responses import Data
 from nexus.schemas.oracle import (
@@ -18,13 +17,12 @@ from nexus.schemas.oracle import (
 from nexus.services.oracle import readings
 
 router = APIRouter(tags=["oracle"])
-CurrentViewer = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/oracle/readings")
 def create_oracle_reading(
     body: OracleReadingCreateRequest,
-    viewer: CurrentViewer,
+    viewer: ViewerDep,
     db: DbSession,
 ) -> Data[OracleReadingCreatedOut]:
     return Data(
@@ -35,21 +33,19 @@ def create_oracle_reading(
 
 
 @router.get("/oracle/readings")
-def list_oracle_readings(
-    viewer: CurrentViewer, db: DbSession
-) -> Data[list[OracleReadingSummaryOut]]:
+def list_oracle_readings(viewer: ViewerDep, db: DbSession) -> Data[list[OracleReadingSummaryOut]]:
     return Data(data=readings.list_readings(db, viewer_id=viewer.user_id))
 
 
 @router.get("/oracle/readings/{reading_id}")
 def get_oracle_reading(
-    reading_id: UUID, viewer: CurrentViewer, db: DbSession
+    reading_id: UUID, viewer: ViewerDep, db: DbSession
 ) -> Data[OracleReadingOut]:
     return Data(data=readings.get_reading(db, viewer_id=viewer.user_id, reading_id=reading_id))
 
 
 @router.get("/oracle/readings/{reading_id}/concordance")
 def get_oracle_concordance(
-    reading_id: UUID, viewer: CurrentViewer, db: DbSession
+    reading_id: UUID, viewer: ViewerDep, db: DbSession
 ) -> Data[list[OracleConcordanceOut]]:
     return Data(data=readings.concordance(db, viewer_id=viewer.user_id, reading_id=reading_id))

@@ -1,13 +1,12 @@
 """Private immutable-source reading and guarded quote/image retry transport."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sqlalchemy import select
 from starlette.responses import Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.models import XPostCaptureAsset
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, NotFoundError
@@ -30,7 +29,6 @@ from nexus.tasks.archive_x_capture_assets import archive_status, retry_images
 from nexus.tasks.capture_x_quote import retry_quote
 
 router = APIRouter(tags=["x captures"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/x/captures/save-state")

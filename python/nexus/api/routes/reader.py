@@ -10,15 +10,14 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from io import BufferedIOBase
 from pathlib import Path
-from typing import Annotated
 from uuid import UUID, uuid4
 
 from anyio import to_thread
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Request, Response
 from sqlalchemy.orm import Session
 from starlette.types import Receive, Scope, Send
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.config import get_settings
 from nexus.db.session import (
     DbSession,
@@ -91,7 +90,7 @@ class _ReaderJsonResponse(Response):
 @router.get("/media/{media_id}/reader", response_model=ReaderDocumentResponseOut)
 def get_reader_document(
     media_id: UUID,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
 ) -> Response:
     """The whole publication the reader mounts, from one snapshot."""
 
@@ -106,7 +105,7 @@ def get_reader_document(
 def get_reader_document_map(
     request: Request,
     media_id: UUID,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
 ) -> Response:
     unsupported_params = sorted(request.query_params)
     if unsupported_params:
@@ -126,7 +125,7 @@ def get_reader_apparatus_detail(
     media_id: UUID,
     item_id: UUID,
     expected_identity: str,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[ReaderApparatusDetailOut]:
     """Complete source-note targets; no locator repair or reading-progress write."""
@@ -144,7 +143,7 @@ def get_reader_apparatus_detail(
 @router.get("/media/{media_id}/reader-state")
 def get_reader_state(
     media_id: UUID,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> Data[ReaderCursorSnapshot]:
     return Data(data=state.get_reader_cursor(db, viewer.user_id, media_id))
@@ -152,7 +151,7 @@ def get_reader_state(
 
 @router.put("/media/{media_id}/reader-state")
 def put_reader_state(
-    media_id: UUID, payload: CursorWrite, viewer: Annotated[Viewer, Depends(get_viewer)]
+    media_id: UUID, payload: CursorWrite, viewer: ViewerDep
 ) -> Data[ReaderCursorSnapshot]:
     return Data(data=state.put_reader_cursor(viewer.user_id, media_id, payload))
 
@@ -160,7 +159,7 @@ def put_reader_state(
 @router.get("/media/{media_id}/file")
 def get_media_file(
     media_id: UUID,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> Data[MediaFileOut]:
     """A short-lived signed download URL: url and expires_at."""
@@ -176,7 +175,7 @@ def get_media_file(
 @router.post("/media/{media_id}/reading-copy")
 def create_reading_copy(
     media_id: UUID,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[ReadingCopyOut]:
     """Build the offline reading copy, store it and hand back a signed url.

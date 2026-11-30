@@ -1,12 +1,12 @@
 """Shared source catalogue, exact acquisition commands and durable OPML admission."""
 
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import TypeAdapter, ValidationError
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
@@ -18,7 +18,6 @@ from nexus.services.consumption import observation
 from nexus.services.feeds import catalog, entries, opml, queries, subscriptions, sync
 
 router = APIRouter(tags=["feeds"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/feeds/resolve")

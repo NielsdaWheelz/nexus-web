@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiError, ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
@@ -41,7 +41,6 @@ def _each_key_once(request: Request) -> None:
 
 
 router = APIRouter(tags=["browse"], dependencies=[Depends(_each_key_once)])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 _NEWEST = (BrowseSort.Newest, BrowseKind.Video, BrowseSource.YouTube)  # the one sortable section
 _SOURCES = {
     BrowseKind.Pdf: {BrowseSource.Nexus},

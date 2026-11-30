@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from nexus.auth.bearer import parse_bearer_token
 from nexus.auth.extension import get_extension_viewer
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import Viewer, ViewerDep
 from nexus.db.session import DbSession
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.responses import Data
@@ -21,9 +21,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/extension-sessions", status_code=201)
-def create_session(
-    viewer: Annotated[Viewer, Depends(get_viewer)], db: DbSession
-) -> Data[ExtensionTokenOut]:
+def create_session(viewer: ViewerDep, db: DbSession) -> Data[ExtensionTokenOut]:
     """A new token per call; the extension keeps the last and may revoke any."""
     session, token = create_extension_session(db, viewer.user_id)
     return Data(data=ExtensionTokenOut(id=session.id, token=token, created_at=session.created_at))

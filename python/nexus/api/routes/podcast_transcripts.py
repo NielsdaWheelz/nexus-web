@@ -3,16 +3,15 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Response
+from fastapi import APIRouter, Body, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession
 from nexus.responses import Data
 from nexus.schemas import podcast as wire
 from nexus.services.podcasts import transcription
 
 router = APIRouter(tags=["media"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/media/transcript/forecasts")

@@ -1,12 +1,11 @@
 """Resource-graph routes: connection reads and machine-fact removal. Authored links
 have no route: devices replicate them as authored changes."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.resource_graph import (
@@ -19,8 +18,6 @@ from nexus.schemas.resource_graph import (
 )
 from nexus.services.resource_graph import connections, edges
 from nexus.services.suggestion_changes import record_input_change
-
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 router = APIRouter(tags=["resource-graph"])
 

@@ -1,10 +1,8 @@
 """Imports register, detail, record and reader-owned attention dismissal."""
 
-from typing import Annotated
+from fastapi import APIRouter, Request, Response
 
-from fastapi import APIRouter, Depends, Request, Response
-
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
@@ -34,7 +32,7 @@ router = APIRouter(tags=["imports"])
 @router.put("/imports/dismissals", status_code=204)
 def put_import_dismissals(
     body: DismissImportsRequest,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> Response:
     dismiss_imports(
@@ -47,7 +45,7 @@ def put_import_dismissals(
 
 @router.get("/imports/summary")
 def get_import_summary(
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[ImportSummary]:
     return Data(data=read_import_summary(db, viewer_id=viewer.user_id))
@@ -56,7 +54,7 @@ def get_import_summary(
 @router.get("/imports")
 def list_imports(
     request: Request,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[ImportIndex]:
     query = parse_index_query(request.query_params.multi_items(), domain_keys={"from"})
@@ -69,7 +67,7 @@ def list_imports(
 @router.get("/imports/recent")
 def get_recent_imports(
     request: Request,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[CollectionIndex[ImportItem]]:
     parse_index_query(request.query_params.multi_items(), domain_keys=set())
@@ -79,7 +77,7 @@ def get_recent_imports(
 @router.get("/imports/{ref}")
 def get_import(
     ref: str,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[ImportDetail]:
     return Data(data=read_import_detail(db, viewer_id=viewer.user_id, ref=parse_import_ref(ref)))
@@ -89,7 +87,7 @@ def get_import(
 def get_import_history(
     ref: str,
     request: Request,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: RepeatableReadDbSession,
 ) -> Data[ImportHistory]:
     parse_index_query(request.query_params.multi_items(), domain_keys=set())

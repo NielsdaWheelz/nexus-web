@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from nexus.api.deps import get_generation_catalog
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession, get_session_factory
 from nexus.responses import Data
 from nexus.schemas.chat import (
@@ -30,7 +30,6 @@ from nexus.services.generation.catalog import Catalog
 from nexus.services.tools.run import Toolbox
 
 router = APIRouter(tags=["chat"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 CatalogDep = Annotated[Catalog, Depends(get_generation_catalog)]
 KeyHeader = Annotated[str | None, Header(alias="Idempotency-Key")]
 

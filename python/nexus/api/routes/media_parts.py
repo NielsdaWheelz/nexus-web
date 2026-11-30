@@ -1,11 +1,10 @@
 """Piece command transport; domain owners retain transactions and retry semantics."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.media_parts import (
@@ -27,7 +26,6 @@ from nexus.schemas.section_preparation import SectionPreparationAdmission
 from nexus.services import media_parts, part_discovery, section_preparation
 
 router = APIRouter(tags=["media"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.get("/media/{source_media_id}/parts")

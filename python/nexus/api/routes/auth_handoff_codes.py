@@ -1,11 +1,9 @@
 """Single-use auth handoff codes for the native Android sign-in flow."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import DbSession
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.responses import Data
@@ -33,7 +31,7 @@ class MintHandoffCodeRequest(HandoffTokens):
 @router.post("/handoff-codes", status_code=201)
 def create_auth_handoff_code_route(
     payload: MintHandoffCodeRequest,
-    viewer: Annotated[Viewer, Depends(get_viewer)],
+    viewer: ViewerDep,
     db: DbSession,
 ) -> Data[HandoffCode]:
     code = create_auth_handoff_code(

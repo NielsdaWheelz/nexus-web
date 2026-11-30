@@ -1,13 +1,12 @@
 """Activity capture, session exclusions and personal history. "This device" is the one the bff
 names (``X-Nexus-Device``, I13); no body or query names the caller's device."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Request, Response
 
 from nexus.api.deps import DeviceId
-from nexus.auth.middleware import Viewer, get_viewer
+from nexus.auth.middleware import ViewerDep
 from nexus.db.session import RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.collection_index import CollectionIndex, parse_index_query
@@ -21,7 +20,6 @@ from nexus.schemas.consumption_activity import (
 from nexus.services.consumption import activity, stats
 
 router = APIRouter(tags=["consumption"])
-ViewerDep = Annotated[Viewer, Depends(get_viewer)]
 
 
 @router.post("/consumption/activity", status_code=204)
