@@ -42,11 +42,12 @@ from nexus.schemas.resource_graph import (
 )
 from nexus.schemas.resource_items import CitationSourceTargetKey, ResourceItemOut
 from nexus.services.reader_excerpts import text_parts
+from nexus.services.resource_graph import order
 from nexus.services.resource_graph.citations import citation_endpoint_match, edge_readable_filter
 from nexus.services.resource_graph.edges import Pair
 from nexus.services.resource_graph.liveness import AUTHORED_LINK_ORIGINS, edge_live_sql
 from nexus.services.resource_graph.owners import owner_rows_sql
-from nexus.services.resource_graph.refs import assert_resource_ref, require_ref
+from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref, require_ref
 from nexus.services.resource_items.capabilities import (
     PAGE_NOTE_BLOCKS_SQL,
     capability,
@@ -380,6 +381,19 @@ def query_remote_children(
         for index, present in db.execute(union_all(*batch)):
             items[index].has_children = present
     return RemoteChildrenOut(items=items)
+
+
+def read_incident_connections(
+    db: Session, *, viewer_id: UUID, endpoint: ResourceRef
+) -> list[ConnectionOut]:
+    """Read all live exact incident facts in the endpoint's order and caller's snapshot."""
+    return hydrate_connections(
+        db,
+        viewer_id,
+        [edge for edge, _ in order.ordered(db, viewer_id, endpoint)],
+        {(endpoint.scheme, endpoint.id)},
+        "both",
+    )
 
 
 def hydrate_connections(

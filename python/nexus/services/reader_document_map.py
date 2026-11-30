@@ -26,12 +26,12 @@ from nexus.services import (
     document_embeds,
     highlights,
     reader_apparatus,
-    reader_connections,
     reader_evidence,
 )
 from nexus.services.capabilities import is_document_status_ready
 from nexus.services.reader_document import admit_reading, transcript_identity
 from nexus.services.reader_publication import read_publication_generation
+from nexus.services.resource_graph.connections import read_incident_connections
 from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.resource_items.versions import versions_for_ref
 
@@ -163,8 +163,8 @@ def write_reader_document_map(
             embeds=embed_rows,
             highlights=highlights.list_highlights_for_media(db, reading),
             apparatus=apparatus,
-            connections=reader_connections.list_reader_connections(
-                db, viewer_id=viewer_id, media_id=media_id
+            connections=read_incident_connections(
+                db, viewer_id=viewer_id, endpoint=ResourceRef("media", media_id)
             ),
             fragment_indexes=fragment_indexes,
             fragment_ranges=fragment_ranges,
@@ -247,7 +247,6 @@ def get_capture_document_map(
     from nexus.auth.permissions import highlight_visibility_filter
     from nexus.db.models import Highlight, HighlightFragmentAnchor
     from nexus.schemas.reader_document_map import (
-        ReaderDirectFactOut,
         ReaderDocumentMapMarkerOut,
         ReaderEvidenceAnchorOut,
         ReaderEvidenceCountsOut,
@@ -260,8 +259,6 @@ def get_capture_document_map(
     from nexus.schemas.retrieval import XCaptureOffsetsLocator
     from nexus.services.reader_document import read_capture_document, reading_source_ranges
     from nexus.services.reader_evidence_markers import build_markers
-    from nexus.services.resource_graph import order
-    from nexus.services.resource_graph.connections import hydrate_connections
     from nexus.services.resource_items.items import resource_items_out
 
     document = read_capture_document(db, viewer_id, capture_id)
@@ -326,10 +323,7 @@ def get_capture_document_map(
         )
     for fragment_id in owners:
         endpoint = ResourceRef("fragment", fragment_id)
-        edges = [edge for edge, _ in order.ordered(db, viewer_id, endpoint)]
-        connections = hydrate_connections(
-            db, viewer_id, edges, {(endpoint.scheme, endpoint.id)}, "both"
-        )
+        connections = read_incident_connections(db, viewer_id=viewer_id, endpoint=endpoint)
         for connection in connections:
             cited = connection.origin == "citation" and connection.ordinal is not None
             if cited and owners[fragment_id] != capture_id:
@@ -344,18 +338,7 @@ def get_capture_document_map(
                     resolution=None,
                 )
                 roots[key] = root
-            if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
-                root.direct_facts.append(
-                    ReaderDirectFactOut(
-                        edge_id=connection.edge_id,
-                        origin=connection.origin,
-                        ordinal=connection.ordinal,
-                        rationale=connection.snapshot.rationale
-                        if connection.origin in ("assistant", "discovery")
-                        and connection.snapshot is not None
-                        else None,
-                    )
-                )
+            reader_evidence.add_direct_fact(root, connection)
     values = list(roots.values())
     counts = ReaderEvidenceCountsOut(
         highlights=len(rows),

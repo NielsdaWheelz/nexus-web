@@ -34,6 +34,7 @@ from nexus.schemas.reader_document_map import (
     ReaderEvidenceSourceReferenceOut,
     ReaderEvidenceUnavailableOut,
 )
+from nexus.schemas.resource_graph import ConnectionOut
 from nexus.schemas.resource_items import (
     CitationSourceTargetKey,
     LocatedSourceLocationOut,
@@ -43,7 +44,6 @@ from nexus.schemas.resource_items import (
     UnavailableSourceLocationOut,
 )
 from nexus.services.reader_apparatus import ReaderApparatusResponse, apparatus_resolution
-from nexus.services.reader_connections import ReaderConnections
 from nexus.services.reader_evidence_markers import build_markers
 from nexus.services.reader_locations import (
     highlight_locator,
@@ -74,6 +74,22 @@ class ReaderEvidenceProjection:
     markers: list[tuple[ReaderMarkerOrder, bytes]]
 
 
+def add_direct_fact(root: ReaderEvidenceRootOut, connection: ConnectionOut) -> None:
+    """Keep the first exact edge on the root and expose rationale for machine facts."""
+    if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
+        root.direct_facts.append(
+            ReaderDirectFactOut(
+                edge_id=connection.edge_id,
+                origin=connection.origin,
+                ordinal=connection.ordinal,
+                rationale=connection.snapshot.rationale
+                if connection.origin in ("assistant", "discovery")
+                and connection.snapshot is not None
+                else None,
+            )
+        )
+
+
 def build_reader_evidence(
     db: Session,
     *,
@@ -84,7 +100,7 @@ def build_reader_evidence(
     embeds: list[DocumentEmbedOut],
     highlights: list[TypedHighlightOut],
     apparatus: ReaderApparatusResponse,
-    connections: ReaderConnections,
+    connections: list[ConnectionOut],
     fragment_indexes: dict[str, int],
     fragment_ranges: dict[str, tuple[int, int]],
     fragment_times: dict[str, tuple[int, int]],
@@ -96,7 +112,7 @@ def build_reader_evidence(
     highlight_refs = {f"highlight:{highlight.id}" for highlight in highlights}
     direct_refs = {
         connection.other.ref
-        for connection in connections.items
+        for connection in connections
         if not (connection.origin == "citation" and connection.ordinal is not None)
     }
 
@@ -281,7 +297,7 @@ def build_reader_evidence(
     roots.update(connected_apparatus)
 
     first_facts: dict[str, int] = {}
-    for index, connection in enumerate(connections.items):
+    for index, connection in enumerate(connections):
         ref = connection.other.ref
         cited = connection.origin == "citation" and connection.ordinal is not None
         key = str(connection.edge_id) if cited else ref
@@ -319,18 +335,7 @@ def build_reader_evidence(
                 ),
             )
             roots[key] = root
-        if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
-            root.direct_facts.append(
-                ReaderDirectFactOut(
-                    edge_id=connection.edge_id,
-                    origin=connection.origin,
-                    ordinal=connection.ordinal,
-                    rationale=connection.snapshot.rationale
-                    if connection.origin in ("assistant", "discovery")
-                    and connection.snapshot is not None
-                    else None,
-                )
-            )
+        add_direct_fact(root, connection)
 
     standalone_count = len(packed_roots)
     counts = {"highlights": 0, "citations": standalone_count, "links": 0, "machine_links": 0}
