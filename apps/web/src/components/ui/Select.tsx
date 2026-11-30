@@ -3,15 +3,13 @@ import type { ComponentProps } from "react";
 import { cx } from "@/lib/ui/cx";
 import styles from "./Field.module.css";
 
-export type SelectSize = "sm" | "md" | "lg";
-
 /** A native select with the field appearance and a chevron. */
 export default function Select({
   size = "md",
   className,
   children,
   ...rest
-}: Omit<ComponentProps<"select">, "size"> & { size?: SelectSize }) {
+}: Omit<ComponentProps<"select">, "size"> & { size?: "sm" | "md" }) {
   return (
     <div className={cx(styles.selectWrap, styles[size], className)}>
       <select
@@ -21,7 +19,7 @@ export default function Select({
         {children}
       </select>
       <Icon.Choose
-        size={{ sm: 14, md: 16, lg: 20 }[size]}
+        size={size === "sm" ? 14 : 16}
         className={styles.chevron}
         aria-hidden="true"
       />

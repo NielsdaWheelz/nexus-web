@@ -17,7 +17,8 @@ how nexus says something happened. owners, under `apps/web/src/`:
   `Announcement.tsx` owns the short live region.
 - `components/ui/*` except the overlay kernel's files ([overlays](overlays.md));
   `Field.module.css` is the one appearance of `Input`, `Textarea`, `Select` and
-  `SelectField`.
+  `SelectField`. text inputs support three sizes, native selects use small or
+  medium, and textareas use medium. the reader switch has one size.
 - `lib/ui/{eventTarget,actionDescriptor,copyText,rovingIndex}.ts`.
 - `lib/ui/icons.tsx`, the glyph lexicon.
 - `scripts/check-css-tokens.mjs` (`bun run lint:css-tokens`) and

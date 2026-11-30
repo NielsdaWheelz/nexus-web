@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
-import { cx } from "@/lib/ui/cx";
 import styles from "./Toggle.module.css";
 
 /** A switch: a visually hidden checkbox drawn as a track and thumb. */
@@ -11,20 +10,18 @@ export default function Toggle({
   label,
   disabled = false,
   id,
-  size = "md",
 }: {
   checked: boolean;
   onCheckedChange: (next: boolean) => void;
   label?: ReactNode;
   disabled?: boolean;
   id?: string;
-  size?: "sm" | "md";
 }) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   return (
     <label
-      className={cx(styles.root, styles[size])}
+      className={styles.root}
       htmlFor={inputId}
     >
       <input

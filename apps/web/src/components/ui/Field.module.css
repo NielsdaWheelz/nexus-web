@@ -63,7 +63,7 @@
   height: var(--pane-control-block-size, var(--size-lg));
 }
 
-:where(.input, .select, .selectWrap).lg {
+.lg {
   height: var(--pane-control-block-size, var(--size-xl));
 }
 
@@ -71,10 +71,6 @@
   resize: vertical;
   padding: var(--space-2) var(--space-3);
   line-height: var(--leading-normal);
-}
-
-:where(.textarea).lg {
-  padding-block: var(--space-3);
 }
 
 .autoGrow {
