@@ -136,7 +136,7 @@ function useList<T, M>(
   const [held, setShown] = useState<ListSnapshot<T, M> | null>(restored);
   const shown = shownAccount === accountId ? held : null;
   shownRef.current = shown;
-  const [partial, setPartial] = useState<{key: string; stale: string; account: string | null; rows: readonly T[]} | null>(null);
+  const [partial, setPartial] = useState<{key: string; stale: string; generation: number; account: string | null; rows: readonly T[]} | null>(null);
   const [running, setRunning] = useState<Op | null>(null);
   const [failureAccount, setFailureAccount] = useState(accountId);
   const [heldFailure, setFailure] = useState<(NonNullable<ServerList<T, M>["failure"]> & { readonly key: string }) | null>(null);
@@ -173,6 +173,7 @@ function useList<T, M>(
       const generation = owner.generation;
       const controller = new AbortController();
       flight.current = controller;
+      setPartial(null);
       setRunning(op);
       const superseded = () => {
         if (latestAccount.current === accountId && generation === owner.generation && waiters.current.length === 0 && latest.current.key === key && latest.current.stale === stale) return false;
@@ -234,7 +235,7 @@ function useList<T, M>(
             latest.current.key !== key || latest.current.stale !== stale || !latest.current.active || !isVisible()) return;
           // A refresh replaces its prior complete prefix only after all its pages finish.
           if (op === "Refetch" && base !== null) return;
-          setPartial({key, stale, account: accountId, rows: unique(op === "More" && base !== null ? [...base.items, ...page.items] : page.items, id)});
+          setPartial({key, stale, generation, account: accountId, rows: unique(op === "More" && base !== null ? [...base.items, ...page.items] : page.items, id)});
         });
       })()
         .then(
@@ -362,6 +363,7 @@ function useList<T, M>(
   const active = input.active && visible;
   useEffect(() => {
     if (!active) {
+      setPartial(null);
       flight.current?.abort();
       demand.current = null;
       return;
@@ -378,7 +380,7 @@ function useList<T, M>(
     run("More");
   };
 
-  const verified = partial && partial.key === key && partial.stale === stale && partial.account === accountId ? partial.rows : null;
+  const verified = active && partial && partial.key === key && partial.stale === stale && partial.generation === owner.generation && partial.account === accountId ? partial.rows : null;
   return {
     requestedKey: key,
     status: ofKey !== null || verified !== null ? "ready" : failure !== null ? "failed" : "loading",

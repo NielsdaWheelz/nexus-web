@@ -119,8 +119,6 @@ interface ReadOwner extends ReadHandle {
   stale: string;
   listeners: Set<() => void>;
   requests: Map<string, SharedRequest>;
-  invalidate(stale?: string): void;
-  read<T>(key: string, request: (signal: AbortSignal, publish: (value: T) => void) => Promise<T>, signal: AbortSignal, observe?: (value: T) => void): Promise<T>;
 }
 const liveReads = new Map<string, ReadOwner>();
 
@@ -239,8 +237,8 @@ export function useReadOwner(key: string | null, policy: string, stale: string, 
   const handle = useMemo<ReadHandle>(() => ({
     get generation() { return binding.current?.generation ?? liveReads.get(identity)?.generation ?? 0; },
     invalidate(token) { binding.current?.invalidate(token); },
-    read(requestKey, request, signal) {
-      return binding.current?.read(requestKey, request, signal)
+    read(requestKey, request, signal, observe) {
+      return binding.current?.read(requestKey, request, signal, observe)
         ?? Promise.reject(new DOMException("read owner retired", "AbortError"));
     },
   }), [binding, identity]);
