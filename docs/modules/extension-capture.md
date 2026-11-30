@@ -2,7 +2,8 @@
 
 the firefox toolbar and x share row add one source to personal all. the popup is
 a receipt: published title/authors, immediate library edits and reviewed removal.
-there is no save step, destination draft, import selector or manual replacement.
+the receipt keeps outcomes, announcements and retry controls in flow. there is no
+save step, destination draft, import selector or manual replacement.
 
 owners: `apps/web/src/extension/background.ts` owns the memory-only operation;
 `capture.ts` owns local messages and state; `nexusClient.ts` decodes the versioned
