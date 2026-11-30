@@ -83,8 +83,8 @@ function shownSurface(
 export type CompanionController = ReturnType<typeof createCompanionController>;
 
 /**
- * Every Companion command of one pane, stable for its life and acting on its
- * latest facts. The durable Companion is the store's `secondary`; Find's
+ * Commands act on the current presentation. Durable patches belong to the
+ * companion occurrence that supplied the controls. Find's
  * results are this pane's transient tab. A command acts only on a surface the
  * pane publishes now, and nothing but a command opens, closes or retargets it.
  */
@@ -100,12 +100,9 @@ export function createCompanionController(input: {
     paneId: string,
     surfaceId: WorkspaceSecondarySurfaceId,
   ) => void;
-  readonly updateSecondaryPane: (
-    secondaryPaneId: string,
-    patch: SecondaryPanePatch,
-  ) => void;
+  readonly patchSecondary: ((patch: SecondaryPanePatch) => void) | null;
 }) {
-  const { paneId, chrome, latest } = input;
+  const { paneId, chrome, latest, patchSecondary } = input;
   const focusLater = (resolve: () => HTMLElement | null) => {
     const from = document.activeElement;
     requestAnimationFrame(() => {
@@ -115,10 +112,6 @@ export function createCompanionController(input: {
         (document.activeElement !== from && document.activeElement !== document.body)) return;
       target.focus({ preventScroll: true });
     });
-  };
-  const update = (patch: SecondaryPanePatch) => {
-    const { secondary } = latest();
-    if (secondary) input.updateSecondaryPane(secondary.id, patch);
   };
   const open = (surfaceId: WorkspaceSecondarySurfaceId) => {
     chrome.skipReturnFocus = false;
@@ -159,7 +152,7 @@ export function createCompanionController(input: {
         : opener?.isConnected
           ? opener
           : null;
-      update({ visibility: "collapsed" });
+      patchSecondary?.({ visibility: "collapsed" });
       // a covering frame returns focus to `returnFocus` as it closes.
       if (latest().presentation !== "Column") return;
       if (!chrome.skipReturnFocus) {
@@ -181,12 +174,12 @@ export function createCompanionController(input: {
       const { companion, results } = chrome.get();
       if (!published(companion, surfaceId)) return;
       if (results) open(surfaceId);
-      else update({ active_surface_id: surfaceId });
+      else patchSecondary?.({ active_surface_id: surfaceId });
     },
     /** One width per pane: the durable record's once it exists. */
     resize(widthPx: number) {
       const { results } = chrome.get();
-      if (latest().secondary) update({ width_px: widthPx });
+      if (patchSecondary) patchSecondary({ width_px: widthPx });
       else if (results) chrome.set({ results: { ...results, widthPx } });
     },
     showResults(opener: HTMLElement) {
@@ -204,7 +197,7 @@ export function createCompanionController(input: {
       chrome.skipReturnFocus = false;
       if (latest().presentation !== "Column") {
         // Collapse before ending Find, so its former durable tab never flashes.
-        update({ visibility: "collapsed" });
+        patchSecondary?.({ visibility: "collapsed" });
         chrome.set({ results: null });
         return;
       }
