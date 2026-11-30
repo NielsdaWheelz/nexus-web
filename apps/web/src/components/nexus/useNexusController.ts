@@ -985,6 +985,10 @@ export function useNexusController() {
     setLibraryName(name: string) {
       const current = currentPage.current;
       if (current.kind !== "CreateLibrary" || current.submit.kind === "Running" || name === current.name) return;
+      if (name.trim() === current.name.trim()) {
+        setPage({ ...current, name });
+        return;
+      }
       if (current.submit.kind === "Retryable" && current.submit.unconfirmed &&
         !guard.confirmLoss({ scopes: [], ownerIds: [pageOwner.id] })) return;
       setPage({
