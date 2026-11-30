@@ -76,7 +76,6 @@ import {
   usePaneIsActive,
   usePaneIsVisible,
   usePaneIsPresented,
-  usePaneParam,
   usePaneRuntime,
 } from "@/lib/panes/paneRuntime";
 import { usePlayerCommands } from "@/lib/player/playerRuntime";
@@ -123,9 +122,10 @@ import { useAnnotationVerbs, type AnnotationVerbs } from "./useAnnotationVerbs";
 import styles from "./media.module.css";
 
 export default function MediaPaneBody() {
-  const id = usePaneParam("id");
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
-  if (!id) throw new Error("media route requires an id");
+  const { id } = runtime.pathParams;
+  if (!id || runtime.resourceRef === null)
+    return <Fact line={{ fact: "nexus has no view for this address." }} speak />;
   const attemptId = runtime.searchParams.get("source_attempt_id");
   const target = sourceTargetFromHref(runtime.href);
   if (attemptId !== null && target?.kind !== "invalid_destination")

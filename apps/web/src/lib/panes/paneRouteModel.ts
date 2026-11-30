@@ -293,11 +293,7 @@ export function resolvePaneRouteModel(href: string): ResolvedPaneRouteModel {
   for (const { id, pattern, traits } of TABLE) {
     const params = matchPattern(pattern, segments);
     if (!params || id === "dailyDate" && !isLocalDate(params.localDate!)) continue;
-    if (id === "media") {
-      const mediaId = params.id!.toLowerCase();
-      if (!isCanonicalUuid(mediaId)) continue;
-      params.id = mediaId;
-    }
+    if (id === "media") params.id = params.id!.toLowerCase();
     const locator = locatorFor(id, params);
     // A reading id must be a resource ref, so retired literal paths stay
     // unsupported.
