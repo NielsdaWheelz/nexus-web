@@ -12,7 +12,6 @@ import { stampedRead, type StampedRead } from "@/lib/consumption/listening";
 export type FeedDetail = Schema<"FeedDetailOut">;
 export type FeedRow = Schema<"FeedIndexItemOut">;
 export type LibraryFeedIndex = Schema<"LibraryFeedIndexOut">;
-export type FeedEntryRow = Schema<"FeedEntryListItemOut">;
 export type FeedImport = Schema<"FeedImportOut">;
 export type FeedSection = Schema<"LibraryFeedsOut">;
 export type LibraryFeed = Schema<"LibraryFeedOut">;
@@ -21,7 +20,6 @@ export type FeedActionResult = Schema<"FeedActionResultOut">;
 export type FeedActionResolution = FeedActionResult["resolution"];
 export type FeedAdmission = Schema<"FeedAdmissionOut">;
 export type FeedRemovalPreview = Schema<"FeedRemovalPreviewOut">;
-export type FeedKind = Schema<"FeedIndexItemOut">["kind"];
 export type EntryState = "all" | "unread" | "in_progress" | "finished";
 export type FeedRefreshScope =
   | Schema<"FeedRefreshFeedScope">

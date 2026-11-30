@@ -77,10 +77,6 @@ export interface LocalIndex {
   readonly items: readonly LocalItem[];
 }
 
-export type EnqueueSubject =
-  | { readonly kind: "Episode"; readonly media_id: string; readonly title: string }
-  | { readonly kind: "ReadingCopy"; readonly media_id: string; readonly media_kind: Exclude<MediaKind, "podcast_episode">; readonly title: string };
-
 /** Loading is `index === null && error === null`; a failed read keeps the last good index. */
 export interface LocalContentState {
   readonly index: LocalIndex | null;

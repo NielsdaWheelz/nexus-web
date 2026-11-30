@@ -11,7 +11,6 @@ export type Message = Schema<"MessageOut">;
 export type Timeline = Schema<"TimelineOut">;
 export type TurnKey = Timeline["order"][number];
 export type Turn = Schema<"ChatRunResponse">;
-export type RunRead = ApiJson<"/chat-runs/{run_id}", "get">["data"];
 /** Create and repeat answer the same receipt. */
 export type Receipt = ApiJson<"/chat-runs", "post">["data"];
 type Outcome = Receipt["outcome"];

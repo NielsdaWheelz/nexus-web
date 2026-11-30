@@ -249,10 +249,6 @@ export function usePaneSearchParams(): URLSearchParams {
   return requirePaneRuntime(usePaneRuntime(), "usePaneSearchParams").searchParams;
 }
 
-export function usePaneHash(): string {
-  return requirePaneRuntime(usePaneRuntime(), "usePaneHash").hash;
-}
-
 export function usePaneParam(name: string): string | null {
   const runtime = requirePaneRuntime(usePaneRuntime(), "usePaneParam");
   return runtime.pathParams[name] ?? null;

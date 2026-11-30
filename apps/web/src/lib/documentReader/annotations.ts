@@ -470,7 +470,6 @@ export function createReaderAnnotations(store: AuthoredStore, mediaId: string) {
     annotation: (id: string) => state.annotations.find(annotation => annotation.id === id) ?? null,
   };
 }
-export type ReaderAnnotations = ReturnType<typeof createReaderAnnotations>;
 
 /** The selection bound to its passage: a known semantic binding wins; an unseen key mints its one id. */
 async function boundCapture(store: AuthoredStore, accountId: string, capture: Capture): Promise<{ selection: SelectionCapture; intents: Intent[] }> {

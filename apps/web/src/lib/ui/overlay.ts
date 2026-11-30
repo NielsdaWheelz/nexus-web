@@ -152,15 +152,6 @@ function dispatch(layer: Layer, reason: DismissReason): void {
   layer.options.current.onDismiss(reason);
 }
 
-export function hasActiveModal(): boolean {
-  return topModal() !== null;
-}
-
-/** Observe the existing stack; feedback never owns modal state. */
-export function useModalActive(): boolean {
-  return useSyncExternalStore(subscribeOverlayStack, hasActiveModal, () => false);
-}
-
 const openerElement = (layer: Layer) =>
   layer.opener instanceof HTMLElement ? layer.opener : layer.opener?.element ?? null;
 

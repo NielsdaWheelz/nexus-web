@@ -92,14 +92,6 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
-/** A collection view or cursor the server rejected. */
-export function isInvalidViewError(error: unknown): boolean {
-  return (
-    isApiError(error) &&
-    (error.code === "E_INVALID_REQUEST" || error.code === "E_INVALID_CURSOR")
-  );
-}
-
 export type SameSystemApiDefect = ApiError & {
   readonly code: "E_INVALID_RESPONSE" | "E_UNKNOWN" | "E_INTERNAL";
 };
