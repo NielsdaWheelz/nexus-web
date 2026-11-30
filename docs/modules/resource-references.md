@@ -11,7 +11,7 @@ librarian messages retain their message layout.
 | owner | responsibility |
 | --- | --- |
 | `schemas/resource_items.py` | generated wire for bounded bodies, attribution, capabilities and source targets |
-| `services/resource_items/items.py` | the one visibility gate (`_rows`, `visible_refs`) and batched current previews |
+| `services/resource_items/items.py` | the one visibility gate (`_admitted_rows`, `visible_refs`) and batched current previews |
 | `services/resource_items/routing.py` | activations: a route, an outside url or none; passage hrefs only where `locations` says the words land |
 | `services/resource_items/locations.py` | current resource location discovery, reading-owner choice and ordinary passage routing |
 | `schemas/resource_evidence.py` | frozen words, attribution and complete target |
@@ -49,7 +49,7 @@ full prompt body for each row.
 
 ## visibility
 
-one gate decides who may see a ref: the item rows (`items._rows`, exposed as
+one gate decides who may see a ref: the item rows (`items._admitted_rows`, exposed as
 `visible_refs`). the item read, the actions read, `resolve.assert_ref_visible` (every
 writer's endpoint check), prompt and read bodies (`resolve.load_resource_batch` loads
 only refs the gate admitted) and citation keys all ask it, so no two reads disagree on
