@@ -19,7 +19,9 @@ from nexus.services.resource_graph.liveness import edge_live_sql
 from nexus.services.resource_graph.refs import ResourceRef
 
 
-def statement(viewer_id: UUID, endpoint: ResourceRef):
+def ordered(
+    db: Session, viewer_id: UUID, endpoint: ResourceRef
+) -> list[tuple[ResourceEdge, bool | None, bool | None]]:
     at_source = or_(
         (ResourceEdge.source_scheme == endpoint.scheme) & (ResourceEdge.source_id == endpoint.id),
         citation_endpoint_match([endpoint], "source"),
@@ -28,7 +30,7 @@ def statement(viewer_id: UUID, endpoint: ResourceRef):
         (ResourceEdge.target_scheme == endpoint.scheme) & (ResourceEdge.target_id == endpoint.id),
         citation_endpoint_match([endpoint], "target"),
     )
-    return (
+    statement = (
         select(ResourceEdge, at_source, at_target)
         .outerjoin(
             ResourceViewState,
@@ -49,6 +51,4 @@ def statement(viewer_id: UUID, endpoint: ResourceRef):
         )
     )
 
-
-def ordered(db: Session, viewer_id: UUID, endpoint: ResourceRef):
-    return list(db.execute(statement(viewer_id, endpoint)).tuples())
+    return list(db.execute(statement).tuples())

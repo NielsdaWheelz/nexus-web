@@ -213,13 +213,13 @@ def index_connections(
         others = _outline_others(db, viewer_id, batch, query.direction)
         quotes = {
             item: other.preview.body.excerpt.body
-            for item, (other, _) in enumerate(others)
+            for item, (_, other, _) in enumerate(others)
             if other.preview.body.kind == "passage" and other.preview.body.excerpt.kind == "content"
         }
         exact = dict(
             zip(quotes, (parts.exact for parts in text_parts(list(quotes.values()))), strict=True)
         )
-        for i, ((edge, _, _), (other, _)) in enumerate(zip(batch, others, strict=True)):
+        for i, (edge, other, _) in enumerate(others):
             edge_ids.append(edge.id)
             if not other.missing and any(
                 query_text in normalize("NFC", value).lower()
@@ -259,7 +259,7 @@ def resolve_connections(
                 if edge.origin in ("discovery", "assistant") and edge.snapshot is not None
                 else None,
             )
-            for (edge, _, _), (other, _) in zip(rows, others, strict=True)
+            for edge, other, _ in others
         ]
     )
 
@@ -267,9 +267,9 @@ def resolve_connections(
 def _outline_others(
     db: Session,
     viewer_id: UUID,
-    rows: Sequence[tuple[ResourceEdge, bool, bool]],
+    rows: Sequence[tuple[ResourceEdge, bool | None, bool | None]],
     direction: ConnectionDirection,
-) -> list[tuple[ResourceItemOut, bool]]:
+) -> list[tuple[ResourceEdge, ResourceItemOut, bool]]:
     refs = {}
     sides = []
     captures = []
@@ -304,17 +304,15 @@ def _outline_others(
             captured_ids, evidence_items(db, viewer_id=viewer_id, occurrences=captures), strict=True
         )
     )
-    return [
-        (
-            captured[edge.id]
-            if edge.id in captured
-            else _source_occurrence(endpoints[ref], edge)
-            if incoming
-            else endpoints[ref],
-            incoming,
-        )
-        for (edge, _, _), (ref, incoming) in zip(rows, sides, strict=True)
-    ]
+    items = []
+    for (edge, _, _), (ref, incoming) in zip(rows, sides, strict=True):
+        if edge.id in captured:
+            other = captured[edge.id]
+        else:
+            item = endpoints[ref]
+            other = _source_occurrence(item, edge) if incoming else item
+        items.append((edge, other, incoming))
+    return items
 
 
 def list_relations(db: Session, *, viewer_id: UUID, query: RelationQuery) -> list[ConnectionOut]:
@@ -404,7 +402,7 @@ def read_incident_connections(
     rows = order.ordered(db, viewer_id, endpoint)
     others = _outline_others(db, viewer_id, rows, "both")
     incidents = []
-    for (edge, _, _), (other, incoming) in zip(rows, others, strict=True):
+    for edge, other, incoming in others:
         snapshot = (
             CitationSnapshot.model_validate(edge.snapshot) if edge.snapshot is not None else None
         )
@@ -445,8 +443,8 @@ def hydrate_connections(
     )
     endpoints = {item.ref: item for item in resource_items_out(db, viewer_id=viewer_id, refs=refs)}
     citation_rows = [row for row in rows if row.origin == "citation"]
-    # Reader inventory supplies its presentation refs. Resolve additional primary
-    # membership here too, so its direction agrees with paginated connection reads.
+    # Rich relation reads can match multiple refs. Include each citation's primary
+    # presentation membership in the combined direction.
     membership: dict[UUID, tuple[bool, bool]] = {}
     if citation_rows:
         queried = [assert_resource_ref(f"{scheme}:{id_}") for scheme, id_ in matched]
