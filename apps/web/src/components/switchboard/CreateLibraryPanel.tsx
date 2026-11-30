@@ -7,7 +7,7 @@ import { Hold, useResendFeedback } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
 import { TRANSPORT_LINES, transportOf, UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
-import type { ReplayableSubmitState } from "@/lib/nexus/model";
+import { trimLibraryName, type ReplayableSubmitState } from "@/lib/nexus/model";
 import { workspaceTargetActivationIntent, type OpenIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import styles from "./Switchboard.module.css";
 
@@ -31,6 +31,7 @@ export default function CreateLibraryPanel({
   const admission = useRemoteAdmission();
   const gated = admission === "UpdateRequired" || admission === "SignInRequired";
   const running = submit.kind === "Running";
+  const canSubmit = !running && !gated && trimLibraryName(name) !== "";
   const failed = submit.kind === "Running" || submit.kind === "Retryable" ? submit : null;
   const failure = failed?.failure ?? null;
   const fieldId = useId();
@@ -42,14 +43,14 @@ export default function CreateLibraryPanel({
     : failure?.kind === "Transport" && transport !== null ? TRANSPORT_LINES[transport].command(failure.fact) : null;
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (name.trim() && !running && !gated) onSubmit("default");
+    if (canSubmit) onSubmit("default");
   };
   const submitGesture = (event: TargetActivationEvent) => {
     const activation = workspaceTargetActivationIntent(event);
     if (activation.kind === "Consume") event.preventDefault();
     else if (activation.kind === "Open" && activation.intent === "new_pane") {
       event.preventDefault();
-      if (name.trim() && !running && !gated) onSubmit(activation.intent);
+      if (canSubmit) onSubmit(activation.intent);
     }
   };
   return (
@@ -75,7 +76,7 @@ export default function CreateLibraryPanel({
         {refusal ? <Field id={fieldId} line={refusal} verbs={transport ? transportVerbs(transport) ?? undefined : undefined} /> : null}
         {failure?.kind === "Unknown" ? <Hold id="create-library" attempt={failed?.failures} {...resendFeedback({ line: { fact: "not sure the library was created.", reason: UNKNOWN_OUTCOME_REASON }, resend: null })} /> : null}
         <Button emphasis="strong" type="submit" aria-busy={running || undefined}
-          disabled={!name.trim() || running || gated} onClick={submitGesture}>{mobile ? "create" : "Create"}</Button>
+          disabled={!canSubmit} onClick={submitGesture}>{mobile ? "create" : "Create"}</Button>
       </form>
     </div>
   );
