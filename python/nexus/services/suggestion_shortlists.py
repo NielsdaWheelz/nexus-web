@@ -80,11 +80,9 @@ def _feed(
 
 def _read(
     db: Session, *, viewer_id: UUID, library_id: UUID | None, mode: Mode
-) -> tuple[SuggestionStateOut, SuggestionShortlist | None, datetime]:
-    surface = (
-        mode
-        if mode in ("daily", "browse")
-        else suggestions.suggestion_surface(db, viewer_id=viewer_id, library_id=library_id)
+) -> tuple[SuggestionStateOut, SuggestionShortlist | None, datetime, suggestions.Surface | None]:
+    surface = suggestions.suggestion_surface(
+        db, viewer_id=viewer_id, library_id=library_id, mode=mode
     )
     observed_at = db.scalar(text("SELECT now()"))
     revision = suggestion_changes.input_revision(db)
@@ -100,6 +98,7 @@ def _read(
             ),
             None,
             observed_at,
+            None,
         )
     if surface == "lectern" and not has_capacity(db, viewer_id=viewer_id):
         capability = "LecternFull"
@@ -166,6 +165,7 @@ def _read(
         ),
         publication,
         observed_at,
+        surface,
     )
 
 
@@ -173,7 +173,7 @@ def read_suggestion_state(
     db: Session, *, viewer_id: UUID, library_id: UUID | None = None, mode: Mode = "suggestions"
 ) -> SuggestionStateOut:
     """Current eligibility and refresh advice without loading publication items."""
-    state, _, _ = _read(db, viewer_id=viewer_id, library_id=library_id, mode=mode)
+    state, _, _, _ = _read(db, viewer_id=viewer_id, library_id=library_id, mode=mode)
     return state
 
 
@@ -181,21 +181,21 @@ def read_suggestions(
     db: Session, *, viewer_id: UUID, library_id: UUID | None = None, mode: Mode = "suggestions"
 ) -> SuggestionsOut:
     """One read-only repeatable-read snapshot of latest ranking and current eligibility."""
-    state, publication, observed_at = _read(
+    state, publication, observed_at, surface = _read(
         db, viewer_id=viewer_id, library_id=library_id, mode=mode
     )
     hydrated = None
     if publication is not None:
         stored = _Curation.model_validate({"items": publication.items}).items
         rationales = {item.ref: item.rationale for item in stored}
-        refs = [item.ref for item in stored]
-        items = suggestions.hydrate_current_suggestions(
+        refs = suggestions.eligible_suggestion_refs(
             db,
             viewer_id=viewer_id,
             library_id=library_id,
-            refs=[assert_resource_ref(ref) for ref in refs],
-            mode=mode,
+            refs=[assert_resource_ref(item.ref) for item in stored],
+            surface=surface,
         )
+        items = suggestions.hydrate_suggestion_targets(db, viewer_id, refs)
         edition = None
         if mode == "daily":
             assert publication.edition_date is not None and publication.time_zone is not None
@@ -236,14 +236,17 @@ def reconcile_suggestions_view(
             ApiErrorCode.E_INVALID_REQUEST,
             "browse and daily views require media; daily permits five",
         )
-    state, _, observed_at = _read(db, viewer_id=viewer_id, library_id=library_id, mode=mode)
-    items = suggestions.hydrate_current_suggestions(
+    state, _, observed_at, surface = _read(
+        db, viewer_id=viewer_id, library_id=library_id, mode=mode
+    )
+    refs = suggestions.eligible_suggestion_refs(
         db,
         viewer_id=viewer_id,
         library_id=library_id,
         refs=[assert_resource_ref(ref) for ref in request.refs],
-        mode=mode,
+        surface=surface,
     )
+    items = suggestions.hydrate_suggestion_targets(db, viewer_id, refs)
     return SuggestionViewOut(observed_at=observed_at, state=state, items=items)
 
 
@@ -259,7 +262,7 @@ def request_suggestions_refresh(
 
     def attempt() -> SuggestionStateOut:
         users.lock_viewer(db, viewer_id)
-        state, publication, observed_at = _read(
+        state, publication, observed_at, _ = _read(
             db, viewer_id=viewer_id, library_id=library_id, mode=mode
         )
         if (
@@ -349,22 +352,15 @@ def _prefetch_daily(db: Session, *, viewer_id: UUID, edition_id: UUID, refs: lis
     enqueue_linked_articles(db, viewer_id=viewer_id, media_ids=media_ids, edition_id=edition_id)
 
 
-def _authorized(db: Session, feed: SuggestionFeed) -> bool:
-    if feed.mode in ("daily", "browse"):
-        return True
+def _authorized_surface(db: Session, feed: SuggestionFeed) -> suggestions.Surface | None:
     try:
-        return (
-            suggestions.suggestion_surface(
-                db,
-                viewer_id=feed.user_id,
-                library_id=feed.library_id,
-            )
-            is not None
+        return suggestions.suggestion_surface(
+            db, viewer_id=feed.user_id, library_id=feed.library_id, mode=feed.mode
         )
     except NotFoundError as exc:
         if exc.code != ApiErrorCode.E_LIBRARY_NOT_FOUND:
             raise
-        return False
+        return None
 
 
 class _CuratedItem(BaseModel):
@@ -436,7 +432,7 @@ def lock_native_repair_intent(db: Session, job: queue.JobRow) -> bool:
     db.refresh(feed)
     return (
         feed.current_job_id == job.id
-        and _authorized(db, feed)
+        and _authorized_surface(db, feed) is not None
         and _current_edition(db, feed, request)
     )
 
@@ -452,30 +448,23 @@ def run_suggestion_refresh_job(
 
         def snapshot(read_db: Session) -> _RefreshRead | None:
             feed = read_db.get(SuggestionFeed, request.feed_id)
-            if (
-                feed is None
-                or feed.current_job_id != context.job_id
-                or not _authorized(read_db, feed)
-                or not _current_edition(read_db, feed, request)
-            ):
+            if feed is None or feed.current_job_id != context.job_id:
+                return None
+            surface = _authorized_surface(read_db, feed)
+            if surface is None or not _current_edition(read_db, feed, request):
                 return None
             user = read_db.get(User, feed.user_id)
             assert user is not None
-            selection: suggestions.Selection
-            if request.edition is not None:
-                selection = suggestions.DailySelection(request.edition)
-            elif feed.mode == "browse":
-                selection = suggestions.BrowseSelection()
-            else:
-                selection = suggestions.SuggestionsSelection(feed.library_id)
-            refs = suggestions.select_refs(read_db, viewer_id=feed.user_id, selection=selection)
-            candidates = suggestions.hydrate_current_suggestions(
+            intent = selection_context.recent_intent(read_db, viewer_id=feed.user_id)
+            refs = suggestions.rank_suggestion_refs(
                 read_db,
                 viewer_id=feed.user_id,
+                surface=surface,
                 library_id=feed.library_id,
-                refs=refs,
-                mode=feed.mode,
+                edition=request.edition,
+                intent=intent,
             )
+            candidates = suggestions.hydrate_suggestion_targets(read_db, feed.user_id, refs)
             source_ids = dict(
                 read_db.execute(
                     text(f"""
@@ -491,7 +480,6 @@ def run_suggestion_refresh_job(
                 .tuples()
                 .all()
             )
-            intent = selection_context.recent_intent(read_db, viewer_id=feed.user_id)
             offered = frozenset(item.target.ref for item in candidates)
             return _RefreshRead(
                 viewer_id=feed.user_id,
@@ -591,19 +579,19 @@ def run_suggestion_refresh_job(
             if feed is not None and feed.current_job_id == context.job_id:
                 if (
                     captured is not None
-                    and _authorized(db, feed)
+                    and (surface := _authorized_surface(db, feed)) is not None
                     and _current_edition(db, feed, request)
                     and db.scalar(select(User.reading_brief_version).where(User.id == feed.user_id))
                     == captured.brief_version
                 ):
-                    current = suggestions.hydrate_current_suggestions(
+                    current = suggestions.eligible_suggestion_refs(
                         db,
                         viewer_id=feed.user_id,
                         library_id=feed.library_id,
                         refs=[assert_resource_ref(item.ref) for item in picked],
-                        mode=feed.mode,
+                        surface=surface,
                     )
-                    eligible = {item.target.ref for item in current}
+                    eligible = {ref.uri for ref in current}
                     if request.edition is not None:
                         eligible &= {
                             f"media:{media_id}"
