@@ -18,7 +18,8 @@ eligibility belongs to each row's `learns_selection`, not its displayed label.
 creation retains its own frozen command identity and accepted domain-error
 codes. domain reasons precede the total transport mapping; a same-system defect
 reaches the existing defect owner. changing the trimmed library name
-starts a fresh create. editing edge whitespace keeps its uuid and retry state. delayed creation and focus
+starts a fresh create. the launcher strips browser and python whitespace from
+both ends. edits confined to those characters keep the uuid and retry state. delayed creation and focus
 handoff follow the existing workspace activation contract.
 
 there is no retry-save action for local history. failed reads reread storage;
