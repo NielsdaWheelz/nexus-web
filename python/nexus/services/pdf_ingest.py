@@ -136,14 +136,14 @@ def normalize_pdf_text(raw_text: str) -> str:
 def prepare_pdf_source(
     *,
     media_id: UUID,
-    attempt_id: UUID,
+    execution_id: UUID,
     storage_path: str,
     source_size_bytes: int,
     expected_source_sha256: str,
     record_progress: Callable[[int, int, Literal["Page", "Chapter"]], None],
 ) -> PdfPlan:
     """Acquire and parse one immutable PDF source outside a DB transaction."""
-    with parser_attempt_directory(attempt_id) as attempt_directory:
+    with parser_attempt_directory(execution_id) as attempt_directory:
         pdf_path = attempt_directory / "source.pdf"
         try:
             stream_storage_object_to_file(

@@ -165,7 +165,7 @@ def run_job(*, payload: Mapping[str, Any], context: queue.JobExecutionContext) -
         return published
 
     return publish_prepared_index(
-        job_id=context.job_id,
+        execution_id=context.execution_id,
         owner=owner,
         phase="x_capture",
         result=result,

@@ -836,7 +836,7 @@ class _Work:
 
 def publish_prepared_index[Witness](
     *,
-    job_id: UUID,
+    execution_id: UUID,
     owner: IndexOwner,
     phase: Literal["media", "note", "x_capture"],
     result: dict[str, object],
@@ -855,7 +855,7 @@ def publish_prepared_index[Witness](
     spool iterator.
     """
     superseded = result | {"status": "superseded"}
-    with parser_attempt_directory(job_id) as directory:
+    with parser_attempt_directory(execution_id) as directory:
         chunks = directory / "chunks.jsonl"
         embeddings = directory / "embeddings.jsonl"
         try:
@@ -1040,7 +1040,7 @@ def run_media_reindex_job(
         return published
 
     return publish_prepared_index(
-        job_id=context.job_id,
+        execution_id=context.execution_id,
         owner=owner,
         phase="media",
         result=result,

@@ -129,9 +129,8 @@ class JobWorker:
             if self.executor is None:
                 outcome = run_in_process(d.handler, job.payload, context)
             else:
-                temp = None if d.parser_temp_key is None else str(job.payload[d.parser_temp_key])
                 outcome = self.executor.run(
-                    d.handler, job.payload, context, shutdown=self.stop, lost=lost, parser_temp=temp
+                    d.handler, job.payload, context, shutdown=self.stop, lost=lost
                 )
         except Exception as error:
             outcome = failure_of(error)

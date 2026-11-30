@@ -685,7 +685,7 @@ def _prepare(
     if kind == MediaKind.pdf.value:
         plan = prepare_pdf_source(
             media_id=media_id,
-            attempt_id=fence.attempt_id,
+            execution_id=fence.execution_id,
             storage_path=path,
             source_size_bytes=size,
             expected_source_sha256=sha256,
@@ -698,7 +698,7 @@ def _prepare(
             storage_path=path,
             source_size_bytes=size,
             expected_source_sha256=sha256,
-            attempt_directory=artifacts.enter_context(parser_attempt_directory(fence.attempt_id)),
+            attempt_directory=artifacts.enter_context(parser_attempt_directory(fence.execution_id)),
             record_progress=progress,
         )
     record_source_progress(

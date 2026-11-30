@@ -16,7 +16,7 @@ from shutil import rmtree
 from sys import getsizeof
 from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO, Literal, TypedDict, cast, overload
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -528,7 +528,7 @@ def run_job(*, payload: Mapping[str, Any], context: queue.JobExecutionContext) -
                 db, id
             ) == _witness_key(format, proof)
             directory = (
-                scratch.enter_context(parser_attempt_directory(context.job_id))
+                scratch.enter_context(parser_attempt_directory(context.execution_id))
                 if format == "epub" and not already_prepared
                 else None
             )
@@ -824,7 +824,7 @@ def preview_epub_repair(
     media_id: UUID, projection: Literal["navigation", "apparatus"], *, output: BinaryIO
 ) -> None:
     """Write the exact reviewed projections while their row readers remain live."""
-    with parser_attempt_directory(uuid4()) as directory:
+    with parser_attempt_directory() as directory:
         with TemporaryDirectory(dir=directory) as derivation_directory:
             derivation = Path(derivation_directory)
             with get_session_factory()() as db:
@@ -904,7 +904,7 @@ def _reviewed_base(
 
 def apply_epub_repair(review: EpubRepairReview) -> Literal["installed", "already_installed"]:
     """Apply exactly the reviewed projection. Replay checks the installed result first."""
-    with parser_attempt_directory(uuid4()) as directory:
+    with parser_attempt_directory() as directory:
         with get_session_factory()() as db:
 
             def capture() -> _RepairInput | None:
