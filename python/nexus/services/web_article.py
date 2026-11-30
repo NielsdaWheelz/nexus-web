@@ -230,11 +230,6 @@ def publish_prepared_article(
                 child = db.get(MediaSourceAttempt, child_attempt_id)
                 assert child is not None  # accepted in this transaction
                 enqueue_attempt(db, child, actor_id=owner, request_id=request_id)
-        if old_targets or prepared.document_embeds:
-            db.flush()
-            projection.refresh_viewer_contributors(
-                db, list(db.scalars(text("SELECT id FROM users")))
-            )
         if (metadata := article.metadata) is not None:
             title, excerpt = metadata.title.strip(), metadata.excerpt.strip()
             site_name = metadata.site_name.strip()
