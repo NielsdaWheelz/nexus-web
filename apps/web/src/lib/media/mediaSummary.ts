@@ -28,7 +28,7 @@ export type MediaSubject =
   | {
       readonly kind: "External";
       readonly target: string;
-      readonly media_kind: MediaSummary["media_kind"];
+      readonly media_kind: "epub" | "video" | "web_article";
       readonly title: string;
       readonly contributors: readonly Schema<"ContributorCreditOut">[];
     };

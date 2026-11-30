@@ -213,19 +213,14 @@ selection scope while execution keeps the same catalog command ids.
   resolution dedupes by source, creates no personal holding/rule and requests no
   transcript or model work. new identities still deliver to existing show rules.
   known local targets bypass resolution; preview/action-facts reads create nothing.
-- `mediaContinuation` retains explicit destination intent above row/picker lifetime.
-  url acquisition freezes source, retry id and removal/destination revisions before
-  provider i/o; its accepted library admission already filed the item. settlement
-  reads current membership and never reapplies an old filing.
-  episode saves freeze the removal fence before catalogue resolution, then read
-  canonical destination/order facts without replacing that fence. the account
-  command owner retains the exact `PlaceItemRequest`; all addresses the actual
-  default and never fans out. resolve, open and playback alone never save.
-  unknown writes retain exact-request recovery after dismissal; refusal requires
-  explicit review before fresh intent. acceptance identity survives later reads.
-  lectern membership waits for identity, not transcript readiness, and saves no
-  episode. libraries retarget only their current picker session; completion never
-  navigates or reopens a dismissed picker. account teardown/reload ends the
+- external book, article and video actions file a url into a library or the lectern.
+  `mediaContinuation` retains the destination above row and picker lifetime.
+  acquisition freezes the source url, retry id and removal/destination revisions.
+  an unanswered write retains the same request for retry. acceptance records
+  its source attempt before any more reads. after source settlement, a library
+  choice verifies current membership; a removed membership requires review.
+  a lectern choice hands the canonical media id to the lectern command owner.
+  libraries retarget only their current picker session. account teardown ends the
   continuation. pending destination creation blocks competing commands for that
   sealed target through the existing creation owner.
 - destination links and create commands carry explicit opening intent through

@@ -10,7 +10,7 @@ import { usePlaybackSource } from "./playbackSource";
 import { projectLecternAction, projectPlaybackAction } from "@/lib/actions/project";
 import { compareRevision } from "@/lib/collections/order";
 import { useLibraryPlacementController } from "@/lib/libraries/placementController";
-import { mediaSubjectKind, type MediaSubject } from "@/lib/media/mediaSummary";
+import type { MediaSubject } from "@/lib/media/mediaSummary";
 import type { PlayerDescriptor } from "@/lib/player/playerRuntime";
 import * as Icon from "@/lib/ui/icons";
 import { continuationRecovery } from "./mediaContinuation";
@@ -24,7 +24,6 @@ export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDe
   const admittedId = subject.kind === "External" && operation?.phase === "complete" ? operation.finalMediaId : null;
   const mediaId = subject.kind === "Stored" ? subject.summary.media_id : admittedId;
   const title = subject.kind === "Stored" ? subject.summary.title : subject.title;
-  const kind = mediaSubjectKind(subject);
   if (knownDescriptor !== null && (subject.kind !== "Stored" || knownDescriptor.media_id !== subject.summary.media_id))
     throw new Error("media actions descriptor does not match stored subject");
   const ref = subject.kind === "Stored" ? `media:${subject.summary.media_id}`
@@ -55,10 +54,11 @@ export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDe
     invoke: () => { if (!installedApp || remoteReady()) ctx.mediaContinuations.recover(operation.intentId); },
   } : null;
   const actions: ActionButtonSpec[] = [];
-  if (kind === "podcast_episode" && mediaId !== null) {
+  if (subject.kind === "Stored" && subject.summary.media_kind === "podcast_episode") {
+    const mediaId = subject.summary.media_id;
     const state = ctx.player.state;
     const loaded = state.kind === "Loaded" && state.source.descriptor.media_id === mediaId;
-    const available = ctx.player.pendingPlayback?.mediaId === mediaId || loaded || (subject.kind === "Stored" ? subject.summary.can_play : true);
+    const available = ctx.player.pendingPlayback?.mediaId === mediaId || loaded || subject.summary.can_play;
     const projected = projectPlaybackAction({ mediaId, title, descriptor, blocked: null, playbackSource: source, ctx, run });
     actions.push({ controlKey: "Playback", hasPopup: null, id: "Playback", menuLabel: projected.label, accessibleLabel: `${projected.label}: ${title}`, icon: projected.icon, busy: false,
       disabled: projected.disabled === true || !available,
@@ -90,22 +90,6 @@ export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDe
       disabled: holding || disconnected, disabledReason: disconnected ? admissionReason() : holding ? held.reason : null,
       waiting: !disconnected && holding && held.waiting, busy: holding && recovery === null,
       invoke: () => { if (subject.kind === "External" && !holding && (!installedApp || remoteReady())) ctx.mediaContinuations.start(subject, { kind: "Lectern" }, null); },
-    });
-  }
-  if (kind === "podcast_episode" && mediaId === null) {
-    const heldRecovery = recovery?.destination === "All" ? recovery : null;
-    const label = heldRecovery?.label ?? ACTION_CATALOG.AddEpisodeToAll.label;
-    actions.push({ controlKey: "AddEpisodeToAll", hasPopup: null, id: "AddEpisodeToAll", menuLabel: label,
-      accessibleLabel: `${label}: ${title}`, icon: createElement(heldRecovery?.retry ? Icon.Again : ACTION_CATALOG.AddEpisodeToAll.icon),
-      disabled: disconnected || holding && heldRecovery === null,
-      disabledReason: disconnected ? admissionReason() : holding && heldRecovery === null ? held.reason : null,
-      waiting: !disconnected && holding && heldRecovery === null && held.waiting,
-      busy: heldRecovery?.busy ?? (holding && heldRecovery === null),
-      invoke: () => {
-        if (heldRecovery) { heldRecovery.invoke(); return; }
-        if (subject.kind === "External" && !holding && (!installedApp || remoteReady()))
-          ctx.mediaContinuations.start(subject, { kind: "All" }, null);
-      },
     });
   }
   if (recovery?.destination === "Library") actions.push({ controlKey: "LibraryPlacement", hasPopup: operation?.failure?.review ? "dialog" : null, id: "LibraryPlacement",
