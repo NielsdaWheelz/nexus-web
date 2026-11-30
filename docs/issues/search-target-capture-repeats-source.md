@@ -23,6 +23,12 @@ standalone owner reads before and one after. two owners reached only through
 native passages used six before and two after. rich native capture still runs
 per traversed candidate.
 
+the standalone passage-owner check now reads resource admission directly. on a
+synthetic catalogue, an exact article’s owner took one sql statement
+instead of six; three owners on the mixed ranked page took three instead of 18.
+the owner of an immutable x passage still went through its stored capture
+admission. the 24 paired registered responses and refusals matched.
+
 a separate mounted chromium trial on the new fixture took 9.84 s from the
 filled-input event to an observed enabled frame after wire assertions, with
 concurrent macbook rehearsals. it measures neither the earliest enabled frame
