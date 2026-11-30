@@ -5,7 +5,7 @@ import type { components, paths } from "./wire.gen";
 export type Schema<Name extends keyof components["schemas"]> =
   components["schemas"][Name];
 
-type SuccessJson<Operation> = Operation extends { responses: infer Responses }
+export type SuccessJson<Operation> = Operation extends { responses: infer Responses }
   ? {
       [Status in keyof Responses & (200 | 201 | 202)]: Responses[Status] extends {
         content: { "application/json": infer Body };

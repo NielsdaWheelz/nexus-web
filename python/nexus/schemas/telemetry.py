@@ -20,3 +20,7 @@ class ClientDefectRequest(BaseModel):
     component_stack: str = Field(max_length=8000)
 
     model_config = ConfigDict(extra="forbid")
+
+
+class ClientDefectAccepted(BaseModel, extra="forbid"):
+    """The accepted beacon has no response fields."""

@@ -4265,6 +4265,11 @@ export interface components {
             side: "source" | "target";
         };
         /**
+         * ClientDefectAccepted
+         * @description The accepted beacon has no response fields.
+         */
+        ClientDefectAccepted: Record<string, never>;
+        /**
          * ClientDefectRequest
          * @description One bounded structural failure report; no exception or request payload.
          */
@@ -5027,6 +5032,10 @@ export interface components {
         Data_ChatSelectionOut_: {
             data: components["schemas"]["ChatSelectionOut"];
         };
+        /** Data[ClientDefectAccepted] */
+        Data_ClientDefectAccepted_: {
+            data: components["schemas"]["ClientDefectAccepted"];
+        };
         /** Data[CollectionConsumptionOut] */
         Data_CollectionConsumptionOut_: {
             data: components["schemas"]["CollectionConsumptionOut"];
@@ -5186,6 +5195,26 @@ export interface components {
         /** Data[GenerationCatalog] */
         Data_GenerationCatalog_: {
             data: components["schemas"]["GenerationCatalog"];
+        };
+        /** Data[HandoffCode] */
+        Data_HandoffCode_: {
+            data: components["schemas"]["HandoffCode"];
+        };
+        /** Data[HandoffTokens] */
+        Data_HandoffTokens_: {
+            data: components["schemas"]["HandoffTokens"];
+        };
+        /** Data[HealthStatus[Literal['alive']]] */
+        Data_HealthStatus_Literal__alive____: {
+            data: components["schemas"]["HealthStatus_Literal__alive___"];
+        };
+        /** Data[HealthStatus[Literal['ready']]] */
+        Data_HealthStatus_Literal__ready____: {
+            data: components["schemas"]["HealthStatus_Literal__ready___"];
+        };
+        /** Data[HealthStatus[Literal['unavailable']]] */
+        Data_HealthStatus_Literal__unavailable____: {
+            data: components["schemas"]["HealthStatus_Literal__unavailable___"];
         };
         /** Data[ImportDetail] */
         Data_ImportDetail_: {
@@ -5398,6 +5427,10 @@ export interface components {
         /** Data[ResourceTargetSearchResponse] */
         Data_ResourceTargetSearchResponse_: {
             data: components["schemas"]["ResourceTargetSearchResponse"];
+        };
+        /** Data[RuntimeIdentity] */
+        Data_RuntimeIdentity_: {
+            data: components["schemas"]["RuntimeIdentity"];
         };
         /** Data[SaveTargetOut] */
         Data_SaveTargetOut_: {
@@ -7489,6 +7522,42 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HandoffCode */
+        HandoffCode: {
+            /** Code */
+            code: string;
+        };
+        /** HandoffTokens */
+        HandoffTokens: {
+            /** Access Token */
+            access_token: string;
+            /** Refresh Token */
+            refresh_token: string;
+        };
+        /** HealthStatus[Literal['alive']] */
+        HealthStatus_Literal__alive___: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "alive";
+        };
+        /** HealthStatus[Literal['ready']] */
+        HealthStatus_Literal__ready___: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "ready";
+        };
+        /** HealthStatus[Literal['unavailable']] */
+        HealthStatus_Literal__unavailable___: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "unavailable";
         };
         /** HighlightAnnotationOffsetsLocator */
         HighlightAnnotationOffsetsLocator: {
@@ -12698,6 +12767,13 @@ export interface components {
             /** Selection */
             selection: components["schemas"]["CodexPersonalSelection"] | components["schemas"]["AntigravityPersonalSelection"] | components["schemas"]["ProviderApiSelection"];
         };
+        /** RuntimeIdentity */
+        RuntimeIdentity: {
+            /** Expected Database Revision */
+            expected_database_revision: string;
+            /** Source Sha */
+            source_sha: string;
+        };
         /** SaveTargetOut */
         SaveTargetOut: {
             expected_removal_revision: components["schemas"]["OrderRevision"];
@@ -15432,9 +15508,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Data_HandoffCode_"];
                 };
             };
             /** @description Validation Error */
@@ -15467,9 +15541,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Data_HandoffTokens_"];
                 };
             };
             /** @description Validation Error */
@@ -19045,9 +19117,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Data_HealthStatus_Literal__alive____"];
                 };
             };
         };
@@ -21412,7 +21482,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Data_HealthStatus_Literal__ready____"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_HealthStatus_Literal__unavailable____"];
                 };
             };
         };
@@ -21913,9 +21992,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Data_ClientDefectAccepted_"];
                 };
             };
             /** @description Validation Error */
@@ -21976,9 +22053,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Data_RuntimeIdentity_"];
                 };
             };
         };

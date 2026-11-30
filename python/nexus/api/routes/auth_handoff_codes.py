@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from nexus.auth.middleware import Viewer, get_viewer
 from nexus.db.session import DbSession
 from nexus.errors import ApiError, ApiErrorCode
-from nexus.responses import success_response
+from nexus.responses import Data
 from nexus.services.auth_handoff_codes import (
     consume_auth_handoff_code,
     create_auth_handoff_code,
@@ -17,9 +17,16 @@ from nexus.services.auth_handoff_codes import (
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-class MintHandoffCodeRequest(BaseModel):
+class HandoffTokens(BaseModel):
     access_token: str = Field(min_length=1)
     refresh_token: str = Field(min_length=1)
+
+
+class HandoffCode(BaseModel):
+    code: str = Field(min_length=1)
+
+
+class MintHandoffCodeRequest(HandoffTokens):
     challenge: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
 
 
@@ -28,7 +35,7 @@ def create_auth_handoff_code_route(
     payload: MintHandoffCodeRequest,
     viewer: Annotated[Viewer, Depends(get_viewer)],
     db: DbSession,
-) -> dict:
+) -> Data[HandoffCode]:
     code = create_auth_handoff_code(
         db=db,
         user_id=viewer.user_id,
@@ -36,11 +43,10 @@ def create_auth_handoff_code_route(
         refresh_token=payload.refresh_token,
         challenge=payload.challenge,
     )
-    return success_response({"code": code})
+    return Data(data=HandoffCode(code=code))
 
 
-class ConsumeHandoffCodeRequest(BaseModel):
-    code: str = Field(min_length=1)
+class ConsumeHandoffCodeRequest(HandoffCode):
     verifier: str = Field(min_length=1)
 
 
@@ -48,9 +54,9 @@ class ConsumeHandoffCodeRequest(BaseModel):
 def consume_auth_handoff_code_route(
     payload: ConsumeHandoffCodeRequest,
     db: DbSession,
-) -> dict:
+) -> Data[HandoffTokens]:
     result = consume_auth_handoff_code(db=db, code=payload.code, verifier=payload.verifier)
     if result is None:
         raise ApiError(ApiErrorCode.E_UNAUTHENTICATED, "Auth handoff code is invalid or expired")
     access_token, refresh_token = result
-    return success_response({"access_token": access_token, "refresh_token": refresh_token})
+    return Data(data=HandoffTokens(access_token=access_token, refresh_token=refresh_token))

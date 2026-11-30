@@ -1,13 +1,7 @@
 import { isApiError } from "@/lib/api/client";
+import type { Schema } from "@/lib/api/wire";
 import { RetryExhaustedError } from "@/lib/api/retry";
 
-interface ClientDefectReport {
-  pane_id: string;
-  visit_id: string;
-  error_code: string;
-  request_id: string | null;
-  component_stack: string;
-}
 const reported = new WeakSet<object>();
 let reports = 0;
 const MAX_REPORTS = 32;
@@ -26,7 +20,7 @@ export function reportClientDefect(
   const code =
     isApiError(error) && CODE.test(error.code) ? error.code : "E_CLIENT_DEFECT";
   const origin = error instanceof RetryExhaustedError ? error.cause : error;
-  const report: ClientDefectReport = {
+  const report: Omit<Schema<"ClientDefectRequest">, "release"> = {
     pane_id: view.paneId.slice(0, 128),
     visit_id: view.visitId.slice(0, 128),
     error_code: code,

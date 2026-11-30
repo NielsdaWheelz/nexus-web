@@ -8,8 +8,7 @@ its wire types are generated from FastAPI's OpenAPI schema, so tsc catches drift
 - a JSON route declares its response through its return annotation, which
   FastAPI uses as the response model, and returns that model. `Data[XOut]`
   (`nexus/responses.py`) is `{"data": X}`; `DataPage[XOut, PageOut]` is
-  `{"data": [X], "page": P}`; any other shape is its own model. `ok()`,
-  `ok_page()` and `success_response()` go route by route as routes are typed.
+  `{"data": [X], "page": P}`; any other shape is its own model.
 - typing a route keeps its JSON byte for byte. check it against the old route
   before merging.
 - every wire key is snake_case: the python field name. no wire model sets an
@@ -72,8 +71,7 @@ its wire types are generated from FastAPI's OpenAPI schema, so tsc catches drift
   and `ApiJson<"/path/{param}", "get">` (the success JSON body, envelope
   included; a method without one does not type-check). write
   `apiFetch<ApiJson<"/media/transcript/forecasts", "post">>("/api/media/transcript/forecasts", init)`
-  and read typed fields. an untyped route's `ApiJson` is `{[key: string]: unknown}`
-  (`unknown` for one that returns a raw `Response`): type the route first.
+  and read typed fields. file and stream readers use their transport contracts.
 - no hand decoder or hand-written interface for same-deploy FastAPI JSON.
   strict runtime decoding stays only where versions drift: the android bridge,
   the browser extension, persisted browser storage (sessionStorage,
@@ -82,12 +80,6 @@ its wire types are generated from FastAPI's OpenAPI schema, so tsc catches drift
   the workspace session is a pydantic model on its GET/PUT. only a missing row
   is null; a present invalid row raises `E_INTERNAL` without being modified. the
   web's state type is the generated schema.
-
-## migration
-
-a slice that rewrites routes types all of its routes and deletes their web
-decoders in the same PR. until every slice has run, typed and untyped routes
-coexist; [../reauthoring.md](../reauthoring.md) lists the areas still to run.
 
 ## authored replication
 
