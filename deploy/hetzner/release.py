@@ -219,17 +219,19 @@ def compose(
     *,
     profile: str = "",
     environment: str = "",
-    stdin: bytes | None = None,
+    manifest: bytes | None = None,
     timeout: int = 180,
 ) -> str:
-    """Run one mutating `docker compose` command against the release project."""
+    """Run Docker Compose against the release project and its captured configuration."""
 
     return host(
         f"sudo env API_IMAGE={candidate.images.api} WORKER_IMAGE={candidate.images.worker}"
         f" {environment}"
-        f" docker --host unix:///var/run/docker.sock compose --project-name nexus --env-file {CONFIG_FILE} --file {COMPOSE_FILE}"
-        f"{' --profile ' + profile if profile else ''} {arguments}",
-        stdin=stdin,
+        f" docker --host unix:///var/run/docker.sock compose --project-name nexus"
+        f" --project-directory {Path(COMPOSE_FILE).parent} --env-file {CONFIG_FILE}"
+        f" --file {COMPOSE_FILE if manifest is None else '-'}"
+        f"{' --profile ' + shlex.quote(profile) if profile else ''} {arguments}",
+        stdin=manifest,
         timeout=timeout,
     )
 
@@ -1185,6 +1187,14 @@ def release(
     enroll_retained_memory: tuple[UUID, int, int, int] | None,
 ) -> None:
     candidate = preflight(source_sha, workspace, deploying=True)
+    note("validating the candidate Compose manifest with every release profile")
+    compose(
+        candidate,
+        "config --quiet",
+        profile="*",
+        environment=f"NEXUS_BACKUP_CONFIG_FILE={BACKUP_CONFIG_FILE}",
+        manifest=(REPO_ROOT / "deploy/hetzner/docker-compose.yml").read_bytes(),
+    )
     if not initialize_native_host:
         present = host(
             f"if sudo test -f {CODEX_ACCOUNT_ROOT}/host-state.json; then echo present; fi"
