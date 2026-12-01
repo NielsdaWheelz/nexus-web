@@ -444,8 +444,7 @@ class MainActivity : AppCompatActivity() {
         playerBridge.setForeground(false)
         authoredBridge.setForeground(false)
         deviceSession.setForeground(false)
-        // leaving the app: a sync pass adopts what was read online here as the
-        // copies' baseline before the device can go offline (A2)
+        // Request a best-effort freshness check when the workspace leaves the foreground.
         if (Build.VERSION.SDK_INT >= 34) OfflineJobs.scheduleSync(this)
         super.onStop()
     }

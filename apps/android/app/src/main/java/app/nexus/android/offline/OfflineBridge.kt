@@ -154,10 +154,15 @@ internal class OfflineBridge(
             if (owner == store.account) OfflineJobs.scheduleSync(context)
             return JSONObject().put("ok", true)
         }
+        var policyChanged = false
         val result = store.command(owner) {
             when (op) {
                 "hello" -> Unit
-                "policy" -> store.policy = Policy.valueOf(request.text("value"))
+                "policy" -> {
+                    val next = Policy.valueOf(request.text("value"))
+                    policyChanged = store.policy != next
+                    store.policy = next
+                }
                 "pin" -> store.pins.pin(request.text("ref"), request.text("selection"), request.text("title"))
                 "unpin", "retry_pin" -> store.pins.remove(request.text("ref"), request.text("selection"), request.text("intent_id"), op == "retry_pin")
                 "check_pins" -> Unit
@@ -178,7 +183,7 @@ internal class OfflineBridge(
         if (result.optBoolean("ok")) when (op) {
             "pin", "retry_pin" -> OfflineJobs.scheduleSync(context, userRequested = true)
             "check_pins" -> OfflineJobs.scheduleSync(context)
-            "policy" -> OfflineJobs.schedule(context)
+            "policy" -> OfflineJobs.schedule(context, policyChanged = policyChanged)
         }
         return result
     }

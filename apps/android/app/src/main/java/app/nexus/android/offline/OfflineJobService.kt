@@ -36,14 +36,19 @@ internal object OfflineJobs {
     private var transfers = 0L
     private var lastUserCheck = 0L
     private const val USER_REQUESTED = "user_requested"
+    private const val REQUIRED_NETWORK = "required_network"
     fun waitingForUserCheck() = synchronized(lock) { lastUserCheck != 0L }
-    private val active = mutableSetOf<Int>()
+    private val active = mutableMapOf<Int, Int?>()
     fun generation(id: Int) = synchronized(lock) { if (id == SYNC_JOB_ID) checks else transfers }
 
-    fun begin(id: Int) = synchronized(lock) { active.add(id) }
+    fun begin(params: JobParameters, context: Context) = synchronized(lock) {
+        active[params.jobId] = if (params.extras.containsKey(REQUIRED_NETWORK)) params.extras.getInt(REQUIRED_NETWORK)
+            else context.getSystemService(JobScheduler::class.java).getPendingJob(params.jobId)?.networkType
+    }
     fun stopped(id: Int) = synchronized(lock) { active.remove(id) }
     fun finish(id: Int, observed: Long, finish: (Boolean) -> Unit) = synchronized(lock) {
         active.remove(id)
+        if (id == SYNC_JOB_ID && lastUserCheck <= observed) lastUserCheck = 0L
         finish(generation(id) != observed)
     }
 
@@ -64,27 +69,28 @@ internal object OfflineJobs {
         if (lastUserCheck <= generation) lastUserCheck = 0L
     }
 
-    fun schedule(context: Context, userRequested: Boolean = false) {
+    fun schedule(context: Context, userRequested: Boolean = false, policyChanged: Boolean = false) {
         if (Build.VERSION.SDK_INT < 34) return
         val store = OfflineStore.get(context)
         if (!store.pins.hasTransfer()) return
         val network = if (store.policy == Policy.AnyConnected) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED
         synchronized(lock) {
             transfers++
-            schedule(context, TRANSFER_JOB_ID, network, userRequested)
+            schedule(context, TRANSFER_JOB_ID, network, userRequested, policyChanged)
         }
     }
 
-    private fun schedule(context: Context, id: Int, network: Int, userRequested: Boolean) {
+    private fun schedule(context: Context, id: Int, network: Int, userRequested: Boolean, policyChanged: Boolean = false) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
+        // An executing job may disappear from getPendingJob. Its generation covers
+        // new work; only a changed transfer constraint needs to interrupt it.
+        if (id in active && (!policyChanged || active[id] == network)) return
         val existing = scheduler.getPendingJob(id)
-        if (existing?.networkType == network &&
-            (id in active || !userRequested || existing.isExpedited)) return
-        if (id == SYNC_JOB_ID && id in active) return
+        if (existing?.networkType == network && (!userRequested || existing.isExpedited)) return
         val urgent = userRequested || existing?.extras?.getBoolean(USER_REQUESTED) == true
         val job = JobInfo.Builder(id, ComponentName(context, OfflineJobService::class.java))
             .setRequiredNetworkType(network).setPersisted(true)
-            .setExtras(PersistableBundle().apply { putBoolean(USER_REQUESTED, urgent) })
+            .setExtras(PersistableBundle().apply { putBoolean(USER_REQUESTED, urgent); putInt(REQUIRED_NETWORK, network) })
         if (urgent && scheduler.schedule(job.setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS) return
         if (scheduler.schedule(job.setExpedited(false).build()) != JobScheduler.RESULT_SUCCESS)
             throw IOException("downloads could not be scheduled")
@@ -113,7 +119,7 @@ class OfflineJobService : JobService() {
                 override fun lookup(hostname: String) = network.getAllByName(hostname).toList()
             }).build()
         } ?: return false
-        OfflineJobs.begin(params.jobId)
+        OfflineJobs.begin(params, this)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var retry = false
             var generation = OfflineJobs.generation(params.jobId)
