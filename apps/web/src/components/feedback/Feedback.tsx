@@ -14,9 +14,8 @@ import { OverlayContext } from "@/lib/ui/overlay";
 import Slips from "./Slips";
 import { createStage, ShellContext, StageContext, useShell, useTransportVerbs, verbsForTransport, useStage, type Address, type CommandVerb, type Line, type Owner, type Retract, type Shell, type Verb, type Verbs } from "./stage";
 
-/** One account's presentation, above every owner that speaks. The geometry provider is above
- * this. `shell` is the host's: the workspace signs in, shelf and capture open the workspace. Its
- * sign-in command stays one value across renders; its separate busy state updates in-flow verbs. */
+/** One account's presentation, below geometry and above every owner that speaks.
+ * The host owns sign-in. Its busy state updates in-flow verbs without replacing the command. */
 export function FeedbackProvider({ shell, children }: { shell: Shell; children: ReactNode }) {
   const [stage] = useState(createStage);
   useEffect(() => stage.connect(), [stage]);

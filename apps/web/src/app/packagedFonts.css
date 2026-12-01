@@ -1,6 +1,6 @@
 /* The font families next/font publishes on the hosted root layout, resolved
-   to system stacks for the packaged bundles (the offline shelf, the Firefox
-   popup) that cannot import next/font. The one owner of that mapping; each
+   to system stacks for the Android workspace and the Firefox popup.
+   The one owner of that mapping; each
    packaged entry imports it right after globals.css. */
 :root {
   --font-inter: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
