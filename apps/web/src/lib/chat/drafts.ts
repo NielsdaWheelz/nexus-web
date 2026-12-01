@@ -38,7 +38,7 @@ function createDraft(accountId: string, viewId: string, guard: WorkGuard) {
     if (typeof window === "undefined") return;
     release = guard.register({ id: chatDraftOwnerId(accountId, viewId), scope: { kind: "pane", paneId: viewId },
       read: () => ({ changed: value.draft.text !== "" || value.draft.quote !== null, unconfirmed: false, stopsBrowserWork: false }),
-      readCopyText: () => value.draft.text, subscribe: owner.subscribe });
+      subscribe: owner.subscribe });
   };
   const owner = {
     accountId, viewId,
