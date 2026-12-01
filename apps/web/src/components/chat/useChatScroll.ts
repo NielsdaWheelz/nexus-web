@@ -398,11 +398,28 @@ function createScrollOwner(
         readerAtEnd = direction === "forward" && port.scrollHeight - port.clientHeight - port.scrollTop <= 1;
         capturePoint();
         report();
-      }, pending => {
-        readerClaim = pending;
-        // An inner editor can consume a wheel completely. Resume corrections once the
-        // claim expires, after any scroll event from the same dispatch has run.
-        if (!pending) queueMicrotask(() => { if (connected && canWrite()) resize(); });
+      }, {
+        onReaderClaim(pending) {
+          readerClaim = pending;
+          // An inner editor can consume a wheel completely. Resume corrections once the
+          // claim expires, after any scroll event from the same dispatch has run.
+          if (!pending) queueMicrotask(() => { if (connected && canWrite()) resize(); });
+        },
+        adoptUnclaimedMove() {
+          const active = document.activeElement;
+          if (active?.closest("[data-pane-dock]")) return false;
+          const selection = window.getSelection();
+          const selecting = selection && !selection.isCollapsed && transcript.current?.contains(selection.anchorNode);
+          const focusing = !inspection && active?.matches(":focus-visible") && transcript.current?.contains(active);
+          if (!selecting && !focusing) return false;
+          // Browser focus reveal and selection autoscroll change the reading
+          // point, but reaching the end this way cannot resume following.
+          releaseInspection();
+          lastReaderTop = null;
+          readerAtEnd = false;
+          onAttention(); capturePoint(); report();
+          return true;
+        },
       });
       const onScroll = () => {
         accountedTop = port.scrollTop;

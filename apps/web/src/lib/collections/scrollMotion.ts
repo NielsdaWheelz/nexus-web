@@ -31,7 +31,7 @@ const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home
 export function observeScrollMotion(port: HTMLElement, onMotion: (motion: ScrollMotion) => void,
   onForward?: (port: HTMLElement) => void, onAttention?: () => void,
   onReaderMove?: (port: HTMLElement, direction: "forward" | "backward") => void,
-  onReaderClaim?: (pending: boolean) => void): () => void {
+  native?: { onReaderClaim(pending: boolean): void; adoptUnclaimedMove(): boolean }): () => void {
   const hasScrollEnd = "onscrollend" in port;
   let motion: ScrollMotion = "still";
   let wheelTravel = false;
@@ -43,7 +43,7 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     const wasReader = claim !== null && claim.kind !== "incidental";
     claim = next;
     const reader = next !== null && next.kind !== "incidental";
-    if (reader !== wasReader) onReaderClaim?.(reader);
+    if (reader !== wasReader) native?.onReaderClaim(reader);
   };
   let quiet: ReturnType<typeof setTimeout> | null = null;
   let settle: number | null = null;
@@ -144,6 +144,7 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     const gesture = claim !== null && claim.kind !== "incidental";
     const demand = gesture || motion === "travel";
     const readerMoved = !clamped && distance !== 0 && claim?.kind !== "incidental" && (demand || press !== null);
+    const nativeReveal = !readerMoved && !clamped && distance !== 0 && native?.adoptUnclaimedMove();
     const incidentalMovement = press === null && claim?.kind === "incidental" && !demand;
     if (gesture) wheelTravel = claim?.kind === "wheel";
     clearClaim();
@@ -155,9 +156,9 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     else if (settle !== null) settleSoon();
     change(press === null && demand ? "travel" : "seek");
     clearQuiet();
-    // Firefox can deliver wheel travel without a completion event. Only wheel
-    // travel infers completion on a port with native scrollend support.
-    if (press === null && (wheelTravel || !hasScrollEnd)) {
+    // Wheel travel in Gecko and native selection autoscroll in Chromium can
+    // omit scrollend even on a port that supports it.
+    if (press === null && (wheelTravel || nativeReveal || !hasScrollEnd)) {
       quiet = setTimeout(() => {
         quiet = null;
         settleSoon();
