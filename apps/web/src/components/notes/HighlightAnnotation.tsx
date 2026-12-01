@@ -53,7 +53,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
   const writing = useWritingRuntime();
   const owned = useRef<string | null>(null);
   if (resource?.authored_by_viewer && resource.kind === "highlight") owned.current = highlightRef;
-  const draft = useEditorDraft<Draft | null>(`Highlight.Annotation:${occurrenceKey}`, () => null, risk, value => value?.body.body_text ?? null);
+  const draft = useEditorDraft<Draft | null>(`Highlight.Annotation:${occurrenceKey}`, () => null, risk);
   const [editing, setEditing] = useState(false);
   // a click before the document opened; the effect below finishes it.
   const [asked, setAsked] = useState(false);

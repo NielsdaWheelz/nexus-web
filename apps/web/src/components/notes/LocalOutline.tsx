@@ -59,7 +59,6 @@ const EMPTY_INTENTS: readonly Intent[] = [];
 const SharedOutline = createContext<OutlineController | null>(null);
 type Session = OutlineSession & {input: OutlinePendingInput; revision: number; remoteScopes: ReadonlyMap<string, OpenOutlineScope>};
 const pendingRisk = (value: {input: OutlinePendingInput}) => value.input.risk();
-const pendingCopy = (value: {input: OutlinePendingInput}) => value.input.copyText();
 
 export default function LocalOutline(props: Props) {
   const inherited = useContext(SharedOutline);
@@ -109,7 +108,7 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   }, [inherited, rootRef, entering]);
   const [revision, setRevision] = useState(0);
   const notify = useCallback(() => setRevision(value => value + 1), []);
-  const pending = useEditorDraft<Session>(`Outline.Session:${occurrencePrefix}`, () => ({input: new OutlinePendingInput(), revision: 0, opened: new Set(), identities: new Map(), remoteScopes: new Map()}), pendingRisk, pendingCopy);
+  const pending = useEditorDraft<Session>(`Outline.Session:${occurrencePrefix}`, () => ({input: new OutlinePendingInput(), revision: 0, opened: new Set(), identities: new Map(), remoteScopes: new Map()}), pendingRisk);
   const setPending = pending.set;
   const changed = useCallback(() => setPending(value => ({...value, revision: value.revision + 1})), [setPending]);
   const [failure, setFailure] = useState<unknown | null>(null);
@@ -175,7 +174,6 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   useLayoutEffect(() => controller.setMotion(motion), [controller, motion]);
   useLayoutEffect(() => controller.readLayout().geometry.refreshRange?.());
   controller.platform = useRenderEnvironment().platform;
-  const guard = useWorkGuard();
   const {say} = useOutcome();
   const [manualCopy, setManualCopy] = useState<string | null>(null);
   const copied = useCopyFeedback(pending.owner);
@@ -244,7 +242,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   const pendingError = pending.value.input.error instanceof LocalCommitError ? null : pending.value.input.error;
   const failed = failure instanceof LocalCommitError ? null : failure;
   const refusal = controller.error instanceof LocalCommitError ? null : controller.error;
-  const pendingCopyAvailable = pendingError !== null && guard.readCopyText({scopes: [], ownerIds: [pending.owner]}) !== null;
+  const pendingCopyAvailable = pendingError !== null && pending.value.input.copyText() !== null;
   const rootState = controller.branchRead(pending.value.input.root_id);
   const wordsAtRisk = useWordsAtRisk([rootRef, ...controller.documents.keys()]);
   // A command's outcome is one slip per error; no verb redoes a failed change, the person makes it
@@ -272,7 +270,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   // A retry keeps its slip, and the caret its danger, until the retry settles.
   const retryPending: CommandVerb = {label: "retry", commandKey: "RetryPendingOutline", busy: pending.value.input.retrying, run: () => pending.value.input.retry()};
   const copyPending: CommandVerb = {label: "copy text", commandKey: "CopyPendingOutline", copied: copied.occurrence ?? undefined, run: () => {
-    const text = guard.readCopyText({scopes: [], ownerIds: [pending.owner]});
+    const text = pending.read().input.copyText();
     if (text !== null) void copy(text);
   }};
   return <WorkHistoryContext value={history}><SharedOutline value={controller}>

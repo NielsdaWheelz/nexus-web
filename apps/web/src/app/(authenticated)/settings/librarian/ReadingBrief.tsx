@@ -43,7 +43,6 @@ export default function ReadingBrief({ profile, onSaved, reload }: {
   const draft = useResourceDraft<{ text: string | null; command: Command | null; refusal: Refusal | null }>(
     "Settings.ReadingBrief", () => ({ text: null, command: null, refusal: null }),
     value => ({ changed: value.text !== null && value.text !== (profile?.reading_brief ?? ""), unconfirmed: value.command !== null, stopsBrowserWork: false }),
-    value => value.text,
   );
   const value = draft.value.text ?? profile?.reading_brief ?? "";
   const command = draft.value.command;
