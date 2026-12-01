@@ -57,6 +57,7 @@ from nexus.services.tools.memory import (
     HTTP_TIMEOUT,
     MemoryClientConfig,
     load_memory_client_config,
+    valid_memory_transport,
 )
 
 _EXPORTS_PER_RUN = 64
@@ -70,6 +71,7 @@ class MemoryCaptureConfig(Closed):
     admit: bool
     base_url: AnyHttpUrl
     bearer: SecretStr = Field(repr=False)
+    unix_socket: Path | None = None
 
     @model_validator(mode="after")
     def valid_publisher(self) -> Self:
@@ -80,7 +82,7 @@ class MemoryCaptureConfig(Closed):
             or url.password is not None
             or url.query is not None
             or url.fragment is not None
-            or (url.scheme == "http" and url.host not in ("localhost", "127.0.0.1", "[::1]"))
+            or not valid_memory_transport(url, self.unix_socket)
             or len(str(url).encode()) > 4096
             or BEARER_PATTERN.fullmatch(self.bearer.get_secret_value()) is None
         ):
@@ -199,6 +201,21 @@ class _Error(Closed):
     error: MemoryToolFailure
 
 
+def _capture_client(config: MemoryCaptureConfig) -> httpx2.Client:
+    socket = str(config.unix_socket) if config.unix_socket is not None else None
+    return httpx2.Client(
+        base_url=str(config.base_url),
+        timeout=HTTP_TIMEOUT,
+        follow_redirects=False,
+        trust_env=False,
+        transport=httpx2.HTTPTransport(uds=socket, trust_env=False),
+        headers={
+            "authorization": "Bearer " + config.bearer.get_secret_value(),
+            "content-type": "application/json",
+        },
+    )
+
+
 class _InvalidResponse(Exception):
     """No valid acknowledgement: preserve the pending payload for a later attempt."""
 
@@ -285,16 +302,7 @@ def run_job(*, payload: Mapping[str, Any], context: JobExecutionContext) -> Mapp
 
         activation = retry_read_committed(db, "memory_capture_activation", activate)
     try:
-        with httpx2.Client(
-            base_url=str(config.base_url),
-            timeout=HTTP_TIMEOUT,
-            follow_redirects=False,
-            trust_env=False,
-            headers={
-                "authorization": "Bearer " + config.bearer.get_secret_value(),
-                "content-type": "application/json",
-            },
-        ) as http:
+        with _capture_client(config) as http:
             registration = _request(
                 http, "POST", "/v1/memory/nexus/activate", NexusRegistration, activation
             )
@@ -441,13 +449,7 @@ def status() -> dict[str, Any]:
     if not isinstance(config, MemoryCaptureConfig):
         return result
     try:
-        with httpx2.Client(
-            base_url=str(config.base_url),
-            timeout=HTTP_TIMEOUT,
-            follow_redirects=False,
-            trust_env=False,
-            headers={"authorization": "Bearer " + config.bearer.get_secret_value()},
-        ) as http:
+        with _capture_client(config) as http:
             result["central"] = _request(
                 http, "GET", "/v1/memory/nexus/state", NexusState
             ).model_dump(mode="json")
