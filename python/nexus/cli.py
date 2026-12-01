@@ -34,6 +34,14 @@ def main() -> None:
     )
     capture_retry.add_argument("capture_id", type=UUID)
     capture_retry.add_argument("export_seq", type=int)
+    capture_enroll = subparsers.add_parser(
+        "memory-capture-enroll-retained",
+        help="freeze one stopped owner's retained turns before first capture",
+    )
+    capture_enroll.add_argument("owner_user_id", type=UUID)
+    capture_enroll.add_argument("--expect-count", type=int, required=True)
+    capture_enroll.add_argument("--expect-next-seq", type=int, required=True)
+    capture_enroll.add_argument("--expect-deletion-revision", type=int, required=True)
     subparsers.add_parser(
         "sync-gutenberg-catalog",
         help="download the Project Gutenberg feed and reconcile the mirror",
@@ -48,12 +56,24 @@ def main() -> None:
     args = parser.parse_args()
 
     bind_database_role("maintenance")
-    if args.command in ("memory-capture-status", "memory-capture-retry"):
+    if args.command in (
+        "memory-capture-status",
+        "memory-capture-retry",
+        "memory-capture-enroll-retained",
+    ):
         from nexus.services import memory_capture
 
         try:
             if args.command == "memory-capture-retry":
                 memory_capture.retry(args.capture_id, args.export_seq)
+            elif args.command == "memory-capture-enroll-retained":
+                receipt = memory_capture.enroll_retained(
+                    args.owner_user_id,
+                    expected_count=args.expect_count,
+                    expected_next_seq=args.expect_next_seq,
+                    expected_deletion_revision=args.expect_deletion_revision,
+                )
+                print(json.dumps(receipt, sort_keys=True))
             else:
                 print(json.dumps(memory_capture.status(), sort_keys=True))
         except ValueError as error:

@@ -52,6 +52,7 @@ from nexus.jobs.queue import (
 )
 from nexus.schemas.live_reference import QuestionAttachment, SavedRetrievalTarget
 from nexus.services.chat.deletion import lock_revision
+from nexus.services.chat.events import TERMINAL
 from nexus.services.tools.memory import (
     BEARER_PATTERN,
     HTTP_TIMEOUT,
@@ -101,8 +102,11 @@ def load_memory_capture_config(path: Path | None) -> MemoryCaptureConfig | None:
 
 def append_turn(db: Session, run: ChatRun) -> None:
     """Freeze fresh canonical rows under the terminal writer's account/run locks."""
-    if run.memory_capture_id is None:
-        return
+    if run.memory_capture_id is not None:
+        _append_export(db, run, run.memory_capture_id)
+
+
+def _append_export(db: Session, run: ChatRun, capture_id: UUID) -> tuple[NexusTurnExport, str]:
     db.flush()
     terminal = db.execute(select(ChatRun.__table__).where(ChatRun.id == run.id)).mappings().one()
     messages = {
@@ -122,13 +126,13 @@ def append_turn(db: Session, run: ChatRun) -> None:
             "WHERE user_id=:owner AND memory_capture_id=:capture "
             "RETURNING memory_next_export_seq-1"
         ),
-        {"owner": run.owner_user_id, "capture": run.memory_capture_id},
+        {"owner": run.owner_user_id, "capture": capture_id},
     ).scalar_one()
     payload = NexusTurnExport.model_validate_json(
         canonical_json(
             {
                 "contract_revision": NEXUS_CONTRACT_REVISION,
-                "capture_id": str(run.memory_capture_id),
+                "capture_id": str(capture_id),
                 "owner_user_id": str(run.owner_user_id),
                 "run_id": str(run.id),
                 "export_seq": str(sequence),
@@ -183,18 +187,104 @@ def append_turn(db: Session, run: ChatRun) -> None:
             }
         )
     )
+    digest = payload_digest(payload)
     db.add(
         MemoryExport(
             owner_user_id=run.owner_user_id,
-            capture_id=run.memory_capture_id,
+            capture_id=capture_id,
             export_seq=sequence,
             run_id=run.id,
             payload=payload.model_dump(mode="json"),
-            payload_sha256=payload_digest(payload),
+            payload_sha256=digest,
             parked_code=None,
         )
     )
     db.flush()
+    return payload, digest
+
+
+def enroll_retained(
+    owner_user_id: UUID,
+    *,
+    expected_count: int,
+    expected_next_seq: int,
+    expected_deletion_revision: int,
+) -> dict[str, Any]:
+    """Freeze one stopped owner's retained history before starting the publisher."""
+    config = load_memory_capture_config(get_settings().memory_capture_config_path)
+    if config is None or not config.capture or not config.admit:
+        raise ValueError("retained enrollment requires an admitted capture declaration")
+    if config.owner_user_id != owner_user_id:
+        raise ValueError("capture declaration belongs to a different owner")
+    if expected_count < 1 or expected_next_seq < 1 or expected_deletion_revision < 1:
+        raise ValueError(
+            "expected retained count, next sequence and deletion revision must be positive"
+        )
+
+    with get_session_factory()() as db:
+
+        def freeze() -> dict[str, Any]:
+            revision = lock_revision(db, owner_user_id)
+            state = db.get_one(LibrarianState, owner_user_id)
+            if revision != expected_deletion_revision or state.next_seq != expected_next_seq:
+                raise ValueError("owner timeline changed since the retained enrollment census")
+            if (
+                state.memory_capture_id is not None
+                or state.memory_capture_after_message_seq is not None
+                or state.memory_next_export_seq != 1
+            ):
+                raise ValueError("owner already has capture enrollment or progress")
+
+            owned = ChatRun.owner_user_id == owner_user_id
+            pending = db.scalar(
+                select(MemoryExport.run_id)
+                .where(MemoryExport.owner_user_id == owner_user_id)
+                .limit(1)
+            )
+            if pending is not None:
+                raise ValueError("owner already has pending capture exports")
+            turns = db.execute(
+                select(ChatRun, Message.seq)
+                .join(Message, Message.id == ChatRun.user_message_id)
+                .where(owned)
+                .order_by(Message.seq)
+            ).all()
+            if any(run.status not in TERMINAL or run.completed_at is None for run, _ in turns):
+                raise ValueError("owner still has unsettled turns")
+            if any(run.memory_capture_id is not None for run, _ in turns):
+                raise ValueError("owner already has capture-eligible turns")
+            if len(turns) != expected_count:
+                raise ValueError("retained turn count changed since the enrollment census")
+            message_count = db.scalar(
+                select(func.count())
+                .select_from(Message)
+                .where(Message.owner_user_id == owner_user_id)
+            )
+            if message_count != 2 * len(turns) or any(
+                seq < 1 or seq + 1 >= expected_next_seq for _, seq in turns
+            ):
+                raise ValueError("retained messages do not match the owner's stopped timeline")
+
+            capture_id = uuid4()
+            cutoff = turns[0][1]
+            state.memory_capture_id = capture_id
+            state.memory_capture_after_message_seq = cutoff
+            for run, _ in turns:
+                try:
+                    payload, digest = _append_export(db, run, capture_id)
+                    _request_body(_ingest(payload, str(int(payload.export_seq) - 1), digest))
+                except (MemoryError, ValidationError) as error:
+                    code = error.code if isinstance(error, MemoryError) else "invalid_input"
+                    raise ValueError(f"retained run {run.id} cannot be exported: {code}") from None
+            return {
+                "owner_user_id": str(owner_user_id),
+                "capture_id": str(capture_id),
+                "capture_after_message_seq": str(cutoff),
+                "retained_count": len(turns),
+                "next_export_seq": str(len(turns) + 1),
+            }
+
+        return retry_read_committed(db, "memory_capture_enroll_retained", freeze)
 
 
 class _Error(Closed):
@@ -220,12 +310,26 @@ class _InvalidResponse(Exception):
     """No valid acknowledgement: preserve the pending payload for a later attempt."""
 
 
+def _ingest(payload: NexusTurnExport, through: str, digest: str) -> NexusIngest:
+    return NexusIngest(
+        contract_revision=NEXUS_CONTRACT_REVISION,
+        expected_through_export_seq=through,
+        payload=payload,
+        payload_sha256=digest,
+    )
+
+
+def _request_body(request: BaseModel) -> bytes:
+    body = canonical_json(request.model_dump(mode="json")).encode()
+    if len(body) > BODY_BYTES:
+        raise MemoryError("event_too_large")
+    return body
+
+
 def _request[T: BaseModel](
     http: httpx2.Client, method: str, path: str, result: type[T], request: BaseModel | None = None
 ) -> T:
-    body = None if request is None else canonical_json(request.model_dump(mode="json")).encode()
-    if body is not None and len(body) > BODY_BYTES:
-        raise MemoryError("event_too_large")
+    body = None if request is None else _request_body(request)
     try:
         with http.stream(method, path, content=body) as response:
             if response.status_code in (401, 403, 429) or response.status_code >= 500:
@@ -340,12 +444,7 @@ def run_job(*, payload: Mapping[str, Any], context: JobExecutionContext) -> Mapp
                         raise MemoryError("invalid_input") from None
                     digest = pending.payload_sha256
                 try:
-                    request = NexusIngest(
-                        contract_revision=NEXUS_CONTRACT_REVISION,
-                        expected_through_export_seq=through,
-                        payload=export,
-                        payload_sha256=digest,
-                    )
+                    request = _ingest(export, through, digest)
                 except ValidationError:
                     raise MemoryError("invalid_input") from None
                 try:
