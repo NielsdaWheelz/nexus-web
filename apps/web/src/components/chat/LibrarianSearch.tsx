@@ -72,9 +72,9 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
     setInput({ applied, text: "" });
     if (!searching) return;
     const entry = intent === "Clear" ? { kind: "FocusLibrarianSearch" as const, text: "", start: 0, end: 0, direction: "none" as const } : undefined;
-    if (hasOrigin) runtime.router.back({ disposition: { kind: "Follow" }, entry });
-    else runtime.router.replace("/librarian", { entry });
-  }, [applied, searching, hasOrigin, runtime.router]);
+    if (hasOrigin) router.back({ disposition: { kind: "Follow" }, entry });
+    else router.replace("/librarian", { entry });
+  }, [applied, searching, hasOrigin, router]);
   const apply = useCallback(() => {
     if (composing) return;
     const query = text.trim();
@@ -82,11 +82,11 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
     if (query === applied) return;
     const href = `/librarian?${new URLSearchParams({ q: query })}`;
     const field = inputRef.current;
-    const result = searching ? runtime.router.replace(href) : runtime.router.push(href, { entry: { kind: "FocusLibrarianSearch", text,
+    const result = searching ? router.replace(href) : router.push(href, { entry: { kind: "FocusLibrarianSearch", text,
       start: field?.selectionStart ?? text.length, end: field?.selectionEnd ?? text.length,
       direction: field?.selectionDirection ?? "none" } });
     if (result !== "cancelled") setInput({ applied: query, text });
-  }, [text, applied, searching, composing, clear, inputRef, runtime.router]);
+  }, [text, applied, searching, composing, clear, inputRef, router]);
   useEffect(() => {
     if (composing || text.trim() === applied) return;
     const timer = setTimeout(apply, QUERY_SETTLE_MS);
@@ -147,7 +147,7 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
       if (intent.kind !== "Open") return;
       saveSelection({ context: key, key: ref });
       if (intent.intent === "new_pane") runtime.activateTarget({ target: { href }, disposition: { kind: "Fork" } });
-      else runtime.router.push(href);
+      else router.push(href);
     },
   });
   const pending = eligible && !list.current && list.failure === null;
@@ -183,7 +183,7 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
       },
       verbs: [
         ...(backToResults ? [{ kind: "command" as const, id: "back-to-results", label: "back to results", icon: null,
-          onSelect: () => runtime.router.back({ disposition: { kind: "Follow" } }) }] : []),
+          onSelect: () => router.back({ disposition: { kind: "Follow" } }) }] : []),
         ...(searching ? [{ kind: "link" as const, id: "search-all-nexus", label: "search all nexus", icon: null,
           href: searchHref({ ...emptySearchQuery(), text: applied }) }] : []),
       ],
