@@ -151,7 +151,7 @@ internal class OfflineBridge(
     private fun dispatch(request: JSONObject, owner: UUID, generation: Long): JSONObject {
         val op = request.text("op")
         if (op == "hello") {
-            if (owner == store.account) OfflineJobs.scheduleSync(context, 0)
+            if (owner == store.account) OfflineJobs.scheduleSync(context)
             return JSONObject().put("ok", true)
         }
         val result = store.command(owner) {
@@ -176,7 +176,8 @@ internal class OfflineBridge(
             JSONObject().put("ok", true)
         }
         if (result.optBoolean("ok")) when (op) {
-            "pin","retry_pin","check_pins" -> OfflineJobs.scheduleSync(context,0)
+            "pin", "retry_pin" -> OfflineJobs.scheduleSync(context, userRequested = true)
+            "check_pins" -> OfflineJobs.scheduleSync(context)
             "policy" -> OfflineJobs.schedule(context)
         }
         return result

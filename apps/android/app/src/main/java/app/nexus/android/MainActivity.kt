@@ -446,7 +446,7 @@ class MainActivity : AppCompatActivity() {
         deviceSession.setForeground(false)
         // leaving the app: a sync pass adopts what was read online here as the
         // copies' baseline before the device can go offline (A2)
-        if (Build.VERSION.SDK_INT >= 34) OfflineJobs.scheduleSync(this, 0)
+        if (Build.VERSION.SDK_INT >= 34) OfflineJobs.scheduleSync(this)
         super.onStop()
     }
 
@@ -456,7 +456,7 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 OfflineStore.get(this@MainActivity).initialize()
                 OfflineJobs.schedule(this@MainActivity)
-                OfflineJobs.scheduleSync(this@MainActivity, 0)
+                OfflineJobs.scheduleSync(this@MainActivity)
             }
         }
         webView.onResume()

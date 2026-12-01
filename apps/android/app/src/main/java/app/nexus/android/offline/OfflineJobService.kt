@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.PersistableBundle
 import app.nexus.android.DeviceSession
 import app.nexus.android.NexusOriginClient
 import app.nexus.android.NexusOriginError
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -26,11 +28,15 @@ import okhttp3.OkHttpClient
 // Reuse the two existing scheduler slots across installation upgrades.
 internal const val TRANSFER_JOB_ID = 0x4e58444c
 internal const val SYNC_JOB_ID = 0x4e585359
+private val preparationDelays = longArrayOf(2_000, 5_000, 10_000)
 
 internal object OfflineJobs {
     private val lock = Any()
     private var checks = 0L
     private var transfers = 0L
+    private var lastUserCheck = 0L
+    private const val USER_REQUESTED = "user_requested"
+    fun waitingForUserCheck() = synchronized(lock) { lastUserCheck != 0L }
     private val active = mutableSetOf<Int>()
     fun generation(id: Int) = synchronized(lock) { if (id == SYNC_JOB_ID) checks else transfers }
 
@@ -41,25 +47,47 @@ internal object OfflineJobs {
         finish(generation(id) != observed)
     }
 
-    fun scheduleSync(context: Context, delayMs: Long) {
+    fun scheduleSync(context: Context, userRequested: Boolean = false) {
         if (Build.VERSION.SDK_INT < 34) return
-        synchronized(lock) { checks++; schedule(context,SYNC_JOB_ID, JobInfo.NETWORK_TYPE_ANY, delayMs) }
+        synchronized(lock) {
+            checks++
+            if (userRequested) lastUserCheck = checks
+            schedule(context, SYNC_JOB_ID, JobInfo.NETWORK_TYPE_ANY, userRequested)
+        }
     }
 
-    fun schedule(context: Context) {
+    fun userRequested(params: JobParameters) = synchronized(lock) {
+        params.extras.getBoolean(USER_REQUESTED) || lastUserCheck != 0L
+    }
+
+    fun checked(generation: Long) = synchronized(lock) {
+        if (lastUserCheck <= generation) lastUserCheck = 0L
+    }
+
+    fun schedule(context: Context, userRequested: Boolean = false) {
         if (Build.VERSION.SDK_INT < 34) return
         val store = OfflineStore.get(context)
         if (!store.pins.hasTransfer()) return
         val network = if (store.policy == Policy.AnyConnected) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED
-        synchronized(lock) { transfers++; schedule(context,TRANSFER_JOB_ID,network,0) }
+        synchronized(lock) {
+            transfers++
+            schedule(context, TRANSFER_JOB_ID, network, userRequested)
+        }
     }
 
-    private fun schedule(context: Context, id: Int, network: Int, delayMs: Long) {
+    private fun schedule(context: Context, id: Int, network: Int, userRequested: Boolean) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
-        if (id in active && scheduler.getPendingJob(id)?.networkType == network) return
-        val request = JobInfo.Builder(id, ComponentName(context, OfflineJobService::class.java))
-            .setRequiredNetworkType(network).setPersisted(true).setMinimumLatency(delayMs).build()
-        if (scheduler.schedule(request) != JobScheduler.RESULT_SUCCESS) throw IOException("downloads could not be scheduled")
+        val existing = scheduler.getPendingJob(id)
+        if (existing?.networkType == network &&
+            (id in active || !userRequested || existing.isExpedited)) return
+        if (id == SYNC_JOB_ID && id in active) return
+        val urgent = userRequested || existing?.extras?.getBoolean(USER_REQUESTED) == true
+        val job = JobInfo.Builder(id, ComponentName(context, OfflineJobService::class.java))
+            .setRequiredNetworkType(network).setPersisted(true)
+            .setExtras(PersistableBundle().apply { putBoolean(USER_REQUESTED, urgent) })
+        if (urgent && scheduler.schedule(job.setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS) return
+        if (scheduler.schedule(job.setExpedited(false).build()) != JobScheduler.RESULT_SUCCESS)
+            throw IOException("downloads could not be scheduled")
     }
 }
 
@@ -72,6 +100,7 @@ class OfflineJobService : JobService() {
             val running = workers.toList()
             running.forEach { it.cancel() }
             running.forEach { it.join() }
+            OfflineJobs.checked(OfflineJobs.generation(SYNC_JOB_ID))
         }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -96,13 +125,25 @@ class OfflineJobService : JobService() {
                 if (device.accountId() == null || device.accountId() != store.account) return@launch
                 if (!device.remotelyAdmitted()) { retry = device.remoteAdmission in setOf("Checking","Unavailable"); return@launch }
                 val origin = NexusOriginClient(http = http)
+                var pendingWait = 0
+                var waitForPreparation: Boolean
                 do {
+                    waitForPreparation = false
                     generation = OfflineJobs.generation(params.jobId)
                     if (params.jobId == SYNC_JOB_ID) {
                         retry = store.pins.check(origin)
-                        OfflineJobs.schedule(this@OfflineJobService)
+                        val urgent = OfflineJobs.userRequested(params)
+                        OfflineJobs.schedule(this@OfflineJobService, urgent)
+                        // A new pin may need the server to prepare its first edition. Bound
+                        // foreground probes, then return to JobScheduler's ordinary backoff.
+                        val wait = if (retry && OfflineJobs.waitingForUserCheck()) preparationDelays.getOrNull(pendingWait) else null
+                        if (wait != null) {
+                            delay(wait)
+                            pendingWait++
+                            waitForPreparation = true
+                        } else OfflineJobs.checked(generation)
                     } else store.pins.transfer(origin)
-                } while (generation != OfflineJobs.generation(params.jobId))
+                } while (waitForPreparation || generation != OfflineJobs.generation(params.jobId))
             } catch (e: CancellationException) { throw e }
             catch (e: IOException) { retry = true }
             catch (e: NexusOriginError) { retry = e.status >= 500 || e.status == 429 }
