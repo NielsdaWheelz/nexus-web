@@ -34,3 +34,12 @@ the 2026-11-29 mobile palette rehearsals reproduced this on macbook with pid
 owned runtimes. the checkout guard still found the virtualization process on
 recheck. receipts and independent evidence hashes for these runs are under
 `~/.local/state/nexus-web/mobile-palette-actions-20261129/`.
+
+the new-page baseline rehearsal `20261130-220808-ecd4d2a07069` reproduced
+the guard on macbook with virtualization pid `94716` after owned runtime
+teardown. the same process held the clean qualification checkouts after
+their owned runtimes were removed. when inspection stops checkout cleanup,
+the launcher leaves the receipt's evidence array empty. the receipts and
+independent evidence hashes are under
+`~/.local/state/nexus/new-page-authoring/`. resolve when the launcher can
+remove its clean checkout after an owned lab tears down.
