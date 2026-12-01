@@ -24,9 +24,21 @@ export function paneScrollRef(port: HTMLElement | null) {
   if (port !== null) return publishPaneScroll(port);
 }
 
-/** The part of a scroll port a reader can see, in viewport coordinates. The port's top padding is the
- * phone's opaque chrome (the mobile viewport contract), so what stands under it is not seen. */
+const paneDock = (port: HTMLElement): HTMLElement | null => port.querySelector(":scope > [data-pane-dock]");
+
+/** The pane's visible reading band in viewport coordinates, accounting for chrome and dock. */
 export function paneVisibleBand(port: HTMLElement): { top: number; bottom: number } {
   const bounds = port.getBoundingClientRect();
-  return { top: bounds.top + parseFloat(getComputedStyle(port).paddingTop), bottom: bounds.bottom };
+  const top = bounds.top + parseFloat(getComputedStyle(port).paddingTop);
+  const dockTop = paneDock(port)?.getBoundingClientRect().top ?? bounds.bottom;
+  return { top, bottom: Math.max(top, Math.min(bounds.bottom, dockTop)) };
+}
+
+/** Both the available space and the obstruction can resize independently. */
+export function observePaneVisibleBand(port: HTMLElement, onResize: () => void): () => void {
+  const observer = new ResizeObserver(onResize);
+  observer.observe(port);
+  const dock = paneDock(port);
+  if (dock) observer.observe(dock);
+  return () => observer.disconnect();
 }

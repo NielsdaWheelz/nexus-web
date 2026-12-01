@@ -8,7 +8,6 @@ import {
   type FocusEvent,
   type MouseEvent,
   type PointerEvent,
-  type WheelEvent,
 } from "react";
 import { buildDomTextCursor, type DomTextCursor } from "@/lib/canonicalText/domTextCursor";
 import { resolveDomTextRanges } from "@/lib/canonicalText/domTextRanges";
@@ -17,6 +16,7 @@ import type { MarkdownPassage } from "@/lib/chat/markdownPassages";
 import { flushSync } from "react-dom";
 import { observeScrollMotion, writeScrollPosition, type ScrollMotion } from "@/lib/collections/scrollMotion";
 import type { TurnKey } from "@/lib/chat/wire";
+import { observePaneVisibleBand, paneVisibleBand } from "@/lib/panes/paneScroll";
 import styles from "./messageInspection.module.css";
 
 // The one transcript scroll owner. A new question pins to the top inset
@@ -57,24 +57,21 @@ type WindowGeometry = {
 };
 
 function createScrollOwner(
-  scrollport: RefObject<HTMLDivElement | null>,
+  port: HTMLDivElement,
   transcript: RefObject<HTMLDivElement | null>,
   spacerElement: RefObject<HTMLDivElement | null>,
   setSpacer: (px: number) => void,
-  setLatestBelow: (below: boolean) => void,
+  setDetached: (detached: boolean) => void,
   onAttention: () => void,
   geometry: () => WindowGeometry,
 ) {
   let mode: PinMode = "released";
   let anchorId: string | null = null;
   let spacer = 0;
-  let previousSend: string | null = null;
   let previousOrder: readonly TurnKey[] = [];
-  let deferredSend: string | null = null;
   let motion: ScrollMotion = "still";
-  let nativeStart = 0;
-  let lastStillTop = 0;
-  let moved = false;
+  let lastReaderTop: number | null = null;
+  let readerAtEnd = false;
   let latestScope = false;
   let inspection: { trigger: HTMLElement; offset: number; top: number; focus: HTMLElement | null } | null = null;
   let laidOut = false;
@@ -101,15 +98,15 @@ function createScrollOwner(
     return null;
   };
   const capturePoint = () => {
-    const port = scrollport.current;
-    if (!port) return;
-    const top = port.getBoundingClientRect().top;
+    const band = paneVisibleBand(port);
+    if (band.bottom <= band.top) return;
+    const top = band.top;
     const eye = top + inset();
     const slot = [...transcript.current?.querySelectorAll<HTMLElement>("[data-chat-run]") ?? []]
       .find(row => row.getBoundingClientRect().bottom > eye);
     readingPoint = slot ? { runId: slot.dataset.chatRun!, slotOffsetPx: slot.getBoundingClientRect().top - top, line: null } : null;
     if (!readingPoint) return;
-    const bottom = Math.min(slot?.getBoundingClientRect().bottom ?? eye, port.getBoundingClientRect().bottom);
+    const bottom = Math.min(slot?.getBoundingClientRect().bottom ?? eye, band.bottom);
     for (const root of slot?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []) {
       const body = root.querySelector<HTMLElement>("[data-message-content]");
       if (!body || body.getBoundingClientRect().bottom <= eye) continue;
@@ -146,8 +143,8 @@ function createScrollOwner(
     }
   };
   const holdReadingPoint = () => {
-    const port = scrollport.current, point = readingPoint;
-    if (!port || !point) return;
+    const point = readingPoint;
+    if (!point) return;
     const view = geometry();
     let runId = point.runId;
     let offset = view.offset(runId);
@@ -167,18 +164,18 @@ function createScrollOwner(
       const rect = Array.from(cursor.emitted).slice(0, point.line.offset + 1).join("") === point.line.prefix
         ? rectAt(cursor, point.line.offset) : null;
       const drift = (rect ? rect.top - point.line.offsetPx : root.getBoundingClientRect().top - point.line.messageOffsetPx)
-        - port.getBoundingClientRect().top;
+        - paneVisibleBand(port).top;
       if (Math.abs(drift) > .5) jump(port.scrollTop + drift);
       return;
     }
     const slot = transcript.current?.querySelector<HTMLElement>(`[data-chat-run="${CSS.escape(runId)}"]`);
-    if (slot) jump(port.scrollTop + slot.getBoundingClientRect().top - port.getBoundingClientRect().top - point.slotOffsetPx);
+    if (slot) jump(port.scrollTop + slot.getBoundingClientRect().top - paneVisibleBand(port).top - point.slotOffsetPx);
     else if (offset !== null) jump(offset - point.slotOffsetPx);
   };
 
   const message = (id: string | null) =>
     id
-      ? (scrollport.current?.querySelector<HTMLElement>(
+      ? (transcript.current?.querySelector<HTMLElement>(
           `[data-message-id="${CSS.escape(id)}"]`,
         ) ?? null)
       : null;
@@ -194,38 +191,35 @@ function createScrollOwner(
   const paintedSpacer = () => spacerElement.current?.getBoundingClientRect().height ?? 0;
   /** Would the newest content end below the fold with the transcript scrolled to `top`? */
   const overflows = (top: number) => {
-    const port = scrollport.current, content = transcript.current;
-    return !!port && !!content && content.getBoundingClientRect().height - paintedSpacer() > top + port.clientHeight + 1;
+    const content = transcript.current;
+    return !!content && content.getBoundingClientRect().bottom - paintedSpacer()
+      + port.scrollTop - top > paneVisibleBand(port).bottom + 1;
   };
   const jump = (top: number) => {
-    const port = scrollport.current;
-    if (!port || motion !== "still") return;
+    if (motion !== "still") return;
     const target = clamp(port, top);
     if (Math.abs(port.scrollTop - target) < 0.5) return;
     writeScrollPosition(port, target);
-    lastStillTop = port.scrollTop;
     geometry().readViewport();
   };
   const measure = () => {
-    const port = scrollport.current, content = transcript.current, anchor = message(anchorId);
-    if (!port || !content || motion !== "still") return;
+    const content = transcript.current, anchor = message(anchorId);
+    if (!content || motion !== "still") return;
+    const band = paneVisibleBand(port);
     const below = anchor ? content.getBoundingClientRect().bottom - anchor.getBoundingClientRect().top - paintedSpacer() : 0;
-    const next = anchor ? Math.max(0, Math.round(port.clientHeight - inset() - below)) : 0;
+    const next = anchor ? Math.max(0, Math.round(band.bottom - band.top - inset() - below)) : 0;
     if (next !== spacer) setSpacer((spacer = next));
   };
-  /** Latest shows once the pin has had its say: never for growth the pin is about to follow. */
-  const report = () => {
-    const port = scrollport.current;
-    if (port) setLatestBelow(overflows(port.scrollTop));
-  };
+  const report = () => setDetached(laidOut && mode === "released");
+  const topFor = (element: HTMLElement) =>
+    port.scrollTop + element.getBoundingClientRect().top - paneVisibleBand(port).top - inset();
   const hold = () => {
-    const port = scrollport.current;
     const anchor = message(anchorId);
-    if (!port || motion !== "still") return;
+    if (motion !== "still") return;
     if (holdInspection()) return;
     if (mode === "released") { holdReadingPoint(); return; }
     if (mode === "top" && anchor) {
-      const top = clamp(port, anchor.offsetTop - inset());
+      const top = clamp(port, topFor(anchor));
       if (!overflows(top)) {
         if (Math.abs(port.scrollTop - top) > 1) jump(top);
         return;
@@ -239,16 +233,14 @@ function createScrollOwner(
       jump(port.scrollHeight);
   };
   const holdInspection = () => {
-    const port = scrollport.current;
-    if (!port) return false;
-    consumeFocusScroll(port);
+    consumeFocusScroll();
     if (!inspection) return false;
     const { trigger, offset } = inspection;
     if (!port.contains(trigger) || !trigger.getClientRects().length) {
       inspection = null;
       return false;
     }
-    const drift = trigger.getBoundingClientRect().top - port.getBoundingClientRect().top - offset;
+    const drift = trigger.getBoundingClientRect().top - paneVisibleBand(port).top - offset;
     if (Math.abs(drift) > 1) jump(port.scrollTop + drift);
     inspection.top = port.scrollTop;
     return true;
@@ -257,21 +249,14 @@ function createScrollOwner(
     inspection = null;
     mode = "released";
   };
-  const noteMovement = (port: HTMLElement) => {
-    if (motion === "still" || moved || Math.abs(port.scrollTop - nativeStart) < .5) return;
-    moved = true;
-    deferredSend = null;
-    onAttention();
-    releaseInspection();
-  };
-  const consumeFocusScroll = (port: HTMLElement) => {
+  const consumeFocusScroll = () => {
     if (!inspection?.focus) return;
     const target = inspection.focus;
     if (document.activeElement !== target || !port.contains(target)) {
       inspection.focus = null;
       return;
     }
-    const box = port.getBoundingClientRect();
+    const box = paneVisibleBand(port);
     if (port.scrollTop !== clamp(port, inspection.top)) {
       // Browsers scroll focused controls either before or after the focus event.
       inspection.offset = inspection.trigger.getBoundingClientRect().top - box.top;
@@ -283,12 +268,6 @@ function createScrollOwner(
     if (bounds.top >= box.top && bounds.bottom <= box.bottom)
       inspection.focus = null;
   };
-  const pinTop = (id: string) => {
-    mode = "top";
-    const anchor = message(id);
-    if (anchor) jump(anchor.offsetTop - inset());
-  };
-
   const handle: ChatScrollHandle = {
     inspectMessage(id, move, passage) {
       const root = message(id);
@@ -296,20 +275,17 @@ function createScrollOwner(
       if (!target) return null;
       if (passage && !(Number(target.dataset.messageSourceStart) <= passage.start && Number(target.dataset.messageSourceEnd) >= passage.end)) return null;
       releaseInspection();
-      const port = scrollport.current;
-      if (move && port) jump(port.scrollTop + target.getBoundingClientRect().top - port.getBoundingClientRect().top - inset());
-      capturePoint(); notifyGeometry();
+      if (move) jump(topFor(target));
+      capturePoint(); report(); notifyGeometry();
       return target;
     },
     inspectDisclosure(trigger) {
-      const port = scrollport.current;
-      if (!port || !port.contains(trigger)) return;
-      releaseInspection();
-      inspection = { trigger, offset: trigger.getBoundingClientRect().top - port.getBoundingClientRect().top, top: port.scrollTop, focus: null };
+      if (!port.contains(trigger)) return;
+      onAttention(); releaseInspection(); report();
+      inspection = { trigger, offset: trigger.getBoundingClientRect().top - paneVisibleBand(port).top, top: port.scrollTop, focus: null };
     },
     captureReadingPosition: () => {
-      const port = scrollport.current;
-      return port && { scrollTop: port.scrollTop, pinMode: mode, point: readingPoint };
+      return { scrollTop: port.scrollTop, pinMode: mode, point: readingPoint };
     },
     restoreReadingPosition(position) {
       releaseInspection();
@@ -317,18 +293,16 @@ function createScrollOwner(
       readingPoint = position.point;
       jump(position.scrollTop);
       if (mode === "released" && readingPoint) holdReadingPoint(); else hold();
-      capturePoint(); notifyGeometry();
+      capturePoint(); report(); notifyGeometry();
     },
     getTranscriptElement: () => transcript.current,
     subscribeGeometry(listener) { geometryListeners.add(listener); return () => { geometryListeners.delete(listener); }; },
-    releaseFollowing() { onAttention(); releaseInspection(); capturePoint(); },
+    releaseFollowing() { onAttention(); releaseInspection(); capturePoint(); report(); },
     revealControl(target) {
-      const port = scrollport.current;
-      if (!port) return;
-      releaseInspection();
-      const bounds = target.getBoundingClientRect(), viewport = port.getBoundingClientRect();
+      onAttention(); releaseInspection();
+      const bounds = target.getBoundingClientRect(), viewport = paneVisibleBand(port);
       if (bounds.top < viewport.top || bounds.bottom > viewport.bottom)
-        jump(port.scrollTop + bounds.top - viewport.top - inset());
+        jump(topFor(target));
       capturePoint(); report(); notifyGeometry();
     },
     inspectReference(id, citationId, marker) {
@@ -336,11 +310,10 @@ function createScrollOwner(
       const suffix = marker === null ? "" : `[data-citation-marker-start="${marker}"]`;
       const target = citationId === null ? root?.querySelector<HTMLElement>("[data-message-content]")
         : root?.querySelector<HTMLElement>(`[data-citation-id="${CSS.escape(citationId)}"]${suffix}`);
-      const port = scrollport.current;
-      if (!target || !port) return null;
+      if (!target) return null;
       onAttention(); releaseInspection();
-      jump(port.scrollTop + target.getBoundingClientRect().top - port.getBoundingClientRect().top - inset());
-      capturePoint(); notifyGeometry();
+      jump(topFor(target));
+      capturePoint(); report(); notifyGeometry();
       return citationId === null ? target : target.querySelector<HTMLElement>("a[href]") ?? target;
     },
 
@@ -348,20 +321,13 @@ function createScrollOwner(
 
   return {
     handle,
-    turn(userId: string | null, initialId: string | null, latest: boolean, sent: string | null) {
-      const port = scrollport.current;
-      if (!port) return;
+    turn(userId: string | null, initialId: string | null, latest: boolean) {
       latestScope = latest;
-      anchorId = userId;
-      const explicitSend = sent !== null && sent !== previousSend;
-      previousSend = sent;
-      if (motion !== "still") {
-        if (explicitSend) deferredSend = userId;
-        return;
-      }
+      // A receipt names the question it framed. Other tabs can append while that question is pinned.
+      if (mode !== "top" || !message(anchorId)) anchorId = userId;
+      if (motion !== "still") return;
       measure();
-      if (explicitSend && userId !== null) { laidOut = true; pinTop(userId); }
-      else if (!laidOut && geometry().shown.length > 0) {
+      if (!laidOut && geometry().shown.length > 0) {
         laidOut = true;
         if (latest) { mode = "bottom"; jump(port.scrollHeight); }
         else if (initialId !== null) jump(geometry().offset(initialId) ?? 0);
@@ -374,122 +340,105 @@ function createScrollOwner(
       if (motion === "still") { measure(); hold(); capturePoint(); }
       report(); notifyGeometry();
     },
-    observe() {
-      const port = scrollport.current;
-      const observer = new ResizeObserver(() => {
+    observe(savePosition: () => void) {
+      const resize = () => {
         if (motion === "still") { measure(); hold(); capturePoint(); }
         geometry().readViewport();
         report(); notifyGeometry();
-      });
-      if (port) observer.observe(port);
+      };
+      const observer = new ResizeObserver(resize);
       if (transcript.current) observer.observe(transcript.current);
-      const unobserve = port && observeScrollMotion(port, next => {
-        if (motion === "still") {
-          nativeStart = lastStillTop;
-          moved = false;
-          if (next === "seek") onAttention();
-        }
+      const unobserveBand = observePaneVisibleBand(port, resize);
+      const unobserveMotion = observeScrollMotion(port, next => {
         if (next === "still") {
-          noteMovement(port);
-          capturePoint();
-          if (moved && latestScope && !overflows(port.scrollTop)) mode = "bottom";
-          lastStillTop = port.scrollTop;
+          // Settle in the painted, frozen geometry. Unfreezing can itself clamp the port.
+          if (lastReaderTop !== null && clamp(port, port.scrollTop) === lastReaderTop) {
+            capturePoint();
+            if (latestScope && readerAtEnd && port.scrollHeight - port.clientHeight - port.scrollTop <= 1)
+              mode = "bottom";
+          }
+          lastReaderTop = null;
+          readerAtEnd = false;
         }
         motion = next;
-        if (next !== "still") noteMovement(port);
         flushSync(() => geometry().setMotion(next));
-        if (next === "still" && deferredSend !== null) {
-          pinTop(deferredSend);
-          deferredSend = null;
-        }
+      }, undefined, undefined, (_, direction) => {
+        releaseInspection();
+        onAttention();
+        lastReaderTop = clamp(port, port.scrollTop);
+        readerAtEnd = direction === "forward" && port.scrollHeight - port.clientHeight - port.scrollTop <= 1;
+        capturePoint();
+        report();
       });
-      return () => { unobserve?.(); observer.disconnect(); };
+      const onScroll = () => {
+        consumeFocusScroll();
+        // A browser can reveal the dock caret before its scroll event. Keep the place that
+        // preceded focus. Native reader movement is adopted above, including dock chaining.
+        if (motion === "still") hold();
+        geometry().readViewport();
+        notifyGeometry(); savePosition();
+      };
+      port.addEventListener("scroll", onScroll, { passive: true });
+      return () => {
+        unobserveMotion(); unobserveBand(); observer.disconnect();
+        port.removeEventListener("scroll", onScroll);
+      };
     },
-    toLatest() {
-      releaseInspection();
-      const port = scrollport.current;
-      const anchor = message(anchorId);
-      if (!port) return;
-      if (anchor && !overflows(anchor.offsetTop - inset())) pinTop(anchorId ?? "");
-      else { mode = "bottom"; jump(port.scrollHeight); }
-      capturePoint(); report(); notifyGeometry();
-    },
-    onScroll() {
-      const port = scrollport.current;
-      if (!port) return;
-      noteMovement(port);
-      consumeFocusScroll(port);
-      geometry().readViewport();
-      capturePoint(); setLatestBelow(overflows(port.scrollTop)); notifyGeometry();
+    toLatest(userId: string | null = geometry().shown.at(-1)?.user_message_id ?? null) {
+      if (motion !== "still") return false;
+      const anchor = message(userId);
+      if (userId !== null && !anchor) return false;
+      inspection = null;
+      anchorId = userId;
+      measure();
+      mode = anchor && !overflows(topFor(anchor)) ? "top" : "bottom";
+      hold(); capturePoint(); report(); notifyGeometry();
+      return true;
     },
     onFocus(event: FocusEvent<HTMLElement>) {
-      const port = scrollport.current;
-      if (!port || !inspection) return;
+      if (event.target.closest("[data-chat-run]") && event.target.matches(":focus-visible") && !inspection)
+        handle.revealControl(event.target);
+      if (!inspection) return;
       inspection.focus = event.target;
-      consumeFocusScroll(port);
+      consumeFocusScroll();
     },
     onPointerDown(event: PointerEvent<HTMLElement>) {
       if (inspection) inspection.focus = null;
       if (event.target !== event.currentTarget && event.isPrimary && !event.defaultPrevented) onAttention();
     },
     onClick(event: MouseEvent<HTMLElement>) {
-      if (event.target instanceof Element && event.target.closest("a[href]")) releaseInspection();
-    },
-    /** A wheel over the docked composer scrolls the transcript, unless the composer can scroll. */
-    onComposerWheel(event: WheelEvent<HTMLElement>) {
-      const port = scrollport.current;
-      if (!port || event.defaultPrevented || event.ctrlKey || event.deltaY === 0) return;
-      onAttention();
-      for (
-        let node = event.target instanceof Element ? event.target : null;
-        node;
-        node = node.parentElement
-      ) {
-        const canScroll =
-          event.deltaY < 0
-            ? node.scrollTop > 0
-            : node.scrollTop + node.clientHeight < node.scrollHeight;
-        if (node.scrollHeight > node.clientHeight && canScroll) return;
-        if (node === event.currentTarget) break;
-      }
-      const atEdge =
-        event.deltaY < 0
-          ? port.scrollTop <= 0
-          : port.scrollTop + port.clientHeight >= port.scrollHeight;
-      if (atEdge) return;
-      releaseInspection();
-      jump(port.scrollTop + event.deltaY);
-      event.preventDefault();
+      if (event.target instanceof Element && event.target.closest("a[href]")) { onAttention(); releaseInspection(); report(); }
     },
   };
 }
 
 export function useChatScroll(
-  scrollport: RefObject<HTMLDivElement | null>,
+  port: HTMLDivElement,
   transcript: RefObject<HTMLDivElement | null>,
   lastUserId: string | null,
   initialId: string | null,
   latest: boolean,
-  sent: string | null,
   onAttention: () => void,
+  savePosition: () => void,
   geometry: WindowGeometry,
 ) {
   const spacerElement = useRef<HTMLDivElement>(null);
   const [spacer, setSpacer] = useState(0);
-  const [latestBelow, setLatestBelow] = useState(false);
+  const [detached, setDetached] = useState(false);
   const attention = useRef(onAttention);
   attention.current = onAttention;
+  const save = useRef(savePosition); save.current = savePosition;
   const layout = useRef(geometry); layout.current = geometry;
   const [owner] = useState(() =>
-    createScrollOwner(scrollport, transcript, spacerElement, setSpacer, setLatestBelow, () => attention.current(), () => layout.current),
+    createScrollOwner(port, transcript, spacerElement, setSpacer, setDetached, () => attention.current(), () => layout.current),
   );
   useLayoutEffect(
-    () => owner.turn(lastUserId, initialId, latest, sent),
-    [owner, lastUserId, initialId, latest, sent, geometry.shown, geometry.motion],
+    () => owner.turn(lastUserId, initialId, latest),
+    [owner, lastUserId, initialId, latest, geometry.shown, geometry.motion],
   );
   useLayoutEffect(() => { owner.afterLayout(); });
-  useLayoutEffect(() => owner.observe(), [owner]);
-  return { ...owner, spacer, spacerElement, latestBelow };
+  useLayoutEffect(() => owner.observe(() => save.current()), [owner]);
+  return { ...owner, spacer, spacerElement, detached };
 }
 
 /** The transcript owns scrolling; inspection never changes its message content. */

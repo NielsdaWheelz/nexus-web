@@ -11,6 +11,7 @@ import { citedPassages, type CitationPassages, type CitedPassage } from "@/lib/c
 import type { SourceArrivalContext } from "@/lib/reader/sourceArrival";
 import { useMarginLayout, type MarginSource, type MarginMeasurement } from "@/lib/margin/useMarginLayout";
 import { usePaneCompanion } from "@/lib/panes/paneChrome";
+import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { getOverlayOpeners } from "@/lib/ui/overlay";
 import { definePaneVisitDataKey, usePaneVisitData, usePaneVisitDataWriter } from "@/lib/workspace/paneReturnMemento";
@@ -52,7 +53,7 @@ const keyOf = (element: Element): string | null => {
  * owner keeps only session presentation and occurrence identity across hosts. */
 export function useLibrarianReferences(input: {
   scope: string; queryKey: string; turns: readonly Turn[]; ready: boolean;
-  port: RefObject<HTMLDivElement | null>; transcript: RefObject<HTMLDivElement | null>; scroll: ChatScrollHandle;
+  port: HTMLDivElement; transcript: RefObject<HTMLDivElement | null>; scroll: ChatScrollHandle;
 }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "librarian references");
   const presentation = useCompanionPresentation();
@@ -145,9 +146,10 @@ export function useLibrarianReferences(input: {
   const source = useMemo<MarginSource>(() => ({
     subscribeGeometry: input.scroll.subscribeGeometry,
     measure(held) {
-      const port = current.current.port.current, transcript = current.current.transcript.current;
-      if (!port || !transcript || !current.current.ready) return null;
-      const viewport = port.getBoundingClientRect();
+      const port = current.current.port, transcript = current.current.transcript.current;
+      if (!transcript || !current.current.ready) return null;
+      const viewport = paneVisibleBand(port);
+      const height = viewport.bottom - viewport.top;
       if (demanded.current?.scrollTop === null) demanded.current.scrollTop = port.scrollTop;
       if (demanded.current && demanded.current.scrollTop !== port.scrollTop) demanded.current = null;
       const anchors = values.current.flatMap<MarginMeasurement["anchors"][number]>(occurrence => {
@@ -161,10 +163,10 @@ export function useLibrarianReferences(input: {
         }
         const range = document.createRange(); range.selectNodeContents(target);
         const rect = range.getClientRects()[0] ?? target.getBoundingClientRect();
-        return held.has(occurrence.key) || demanded.current?.messageId === occurrence.message.id || rect.bottom >= viewport.top - viewport.height && rect.top <= viewport.bottom + viewport.height
+        return held.has(occurrence.key) || demanded.current?.messageId === occurrence.message.id || rect.bottom >= viewport.top - height && rect.top <= viewport.bottom + height
           ? [{ key: occurrence.key, line: { top: rect.top, height: rect.height } }] : [];
       });
-      return { sourceIdentity: current.current.scope, positionKey: String(port.scrollTop), viewport: { top: viewport.top, bottom: viewport.bottom }, anchors };
+      return { sourceIdentity: current.current.scope, positionKey: String(port.scrollTop), viewport, anchors };
     },
   }), [input.scroll, invokedUse]);
   const reveal = (messageId: string, trigger: HTMLElement, keyboard: boolean) => {

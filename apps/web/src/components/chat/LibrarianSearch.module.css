@@ -1,13 +1,4 @@
-/* Search keeps its own scroll and row geometry; the pane supplies its resolved measure. */
-.scrollport {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  overflow-anchor: none;
-  scrollbar-gutter: stable;
-}
+/* The results use the pane's scrollport and reading measure. */
 .rows { min-inline-size: 0; }
 
 .searchResults {

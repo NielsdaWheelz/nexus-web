@@ -94,6 +94,8 @@ interface Scrollport {
   inputGeneration: number;
   motion: ScrollMotion;
   observedTop: number;
+  /** A shared dock keeps editing attention independent from travel in the reader. */
+  onReaderDisplacement?: () => void;
   clampedArrival: {anchor: Anchor; valid(): boolean} | null;
 }
 interface JournalHeading {
@@ -128,6 +130,7 @@ interface PendingRestore {
   port: Scrollport;
   memento: Memento | null;
   valid: () => boolean;
+  mayRestoreFocus: () => boolean;
   retainClampedArrival: boolean;
   frame: number | null;
   readonly mounted: Map<string, () => void>;
@@ -486,7 +489,7 @@ export function createPaneReturnMemento(guard: WorkGuard) {
     if (restore.frame !== null) cancelAnimationFrame(restore.frame);
     const focus = restore.memento?.focus;
     const {port} = restore;
-    if (restoreFocus && focus && restore.valid()) {
+    if (restoreFocus && focus && restore.valid() && restore.mayRestoreFocus()) {
       const row = focus.anchor && findAnchor(port.content, focus.anchor);
       const control = row?.matches("[data-row-focusable]") ? row : row?.querySelector<HTMLElement>("[data-row-focusable]");
       const landmark = port.element.closest<HTMLElement>("[data-pane-shell]");
@@ -511,10 +514,17 @@ export function createPaneReturnMemento(guard: WorkGuard) {
     return !(top < previous && clamped !== previous && Math.abs(top - clamped) <= 1);
   }
 
-  function inputLease(paneId: string, port: Scrollport): () => boolean {
+  function readerDisplaced(paneId: string, port: Scrollport): void {
+    if (scrollports.get(paneId) !== port) return;
+    port.inputGeneration++;
+    cancelPlacement(paneId);
+    port.onReaderDisplacement?.();
+  }
+
+  function inputLease(paneId: string, port: Scrollport, readerOnly = false): () => boolean {
     const generation = port.inputGeneration, interaction = getInteractionGeneration();
     return () => scrollports.get(paneId) === port && port.inputGeneration === generation &&
-      getInteractionGeneration() === interaction && !unreportedTravel(port);
+      (readerOnly || getInteractionGeneration() === interaction && !unreportedTravel(port));
   }
 
   function attempt(paneId: string, atFrame = false): void {
@@ -614,7 +624,9 @@ export function createPaneReturnMemento(guard: WorkGuard) {
     // An exact target establishes its own readiness. A numeric return needs the
     // settled extent so an early clamp does not throw away part of the offset.
     if (memento.eyeLine === null && !memento.focus?.anchor && !isReady(port)) return;
-    if (atFrame) {
+    // Let the native scroll event classify an offset first. Draft focus can also
+    // move the outer port, and only reader displacement cancels this return.
+    if (atFrame && !(port.onReaderDisplacement && unreportedTravel(port))) {
       flushSync(() => { place(restore, memento); finish(paneId, true); });
     } else if (restore.frame === null) {
       restore.frame = requestAnimationFrame(() => {
@@ -634,7 +646,12 @@ export function createPaneReturnMemento(guard: WorkGuard) {
 
   function requestRestore(paneId: string, port: Scrollport, memento: Memento | null, retainClampedArrival = false): void {
     cancelPlacement(paneId);
-    pending.set(paneId, {port, memento, valid: inputLease(paneId, port), retainClampedArrival, frame: null, mounted: new Map(),
+    const focused = document.activeElement;
+    const interaction = getInteractionGeneration();
+    const docked = port.onReaderDisplacement !== undefined;
+    pending.set(paneId, {port, memento, valid: inputLease(paneId, port, docked),
+      mayRestoreFocus: () => !docked || document.activeElement === focused && !focused?.closest("[data-pane-dock]") && interaction === getInteractionGeneration(),
+      retainClampedArrival, frame: null, mounted: new Map(),
       neighbors: new Map(), captured: memento?.order ? {eyeLine: memento.eyeLine, focus: memento.focus} : null, revision: null});
     attempt(paneId);
   }
@@ -784,6 +801,7 @@ export function createPaneReturnMemento(guard: WorkGuard) {
     const keyboard =
       active instanceof HTMLElement &&
       element.closest("[data-pane-shell]")?.contains(active) === true &&
+      (!port.onReaderDisplacement || content.contains(active)) &&
       active.matches(":focus-visible") &&
       !isEditableTarget(active);
     const row = keyboard ? active.closest<HTMLElement>(ANCHORS) : null;
@@ -848,31 +866,29 @@ export function createPaneReturnMemento(guard: WorkGuard) {
       workOwners.get(id)?.unregister();
       workOwners.delete(id);
     },
+    readerDisplaced,
     register(paneId: string, port: Scrollport, restore: boolean): () => void {
       scrollports.set(paneId, port);
-      const intent = () => {
-        port.inputGeneration++;
-        cancelPlacement(paneId);
-      };
+      const intent = () => readerDisplaced(paneId, port);
       const recordOffset = () => {port.observedTop = port.element.scrollTop;};
       const stop = observeScrollMotion(port.element, motion => {
         if (scrollports.get(paneId) !== port) return;
         recordOffset();
         port.motion = motion;
-        if (motion !== "still") {
-          port.inputGeneration++;
-          cancelPlacement(paneId);
-        }
+        if (motion !== "still" && !port.onReaderDisplacement) intent();
         announceMotion();
         if (motion === "still") resumeVisit(port.visitId);
       }, () => {
         for (const listen of forwardListeners) listen(paneId, port);
-      }, intent);
+      }, port.onReaderDisplacement ? undefined : intent, port.onReaderDisplacement ? intent : undefined);
       port.element.addEventListener("scroll", recordOffset, {passive: true});
       announceMotion();
       if (restore) {
-        const memento = mementos.get(port.visitId);
-        requestRestore(paneId, port, memento?.routeKey === port.routeKey ? memento : null);
+        const saved = mementos.get(port.visitId);
+        const memento = saved?.routeKey === port.routeKey ? saved : null;
+        // The docked port survives a mode change. Place its saved offset before paint.
+        if (port.onReaderDisplacement) writeTop(port, memento?.scrollTop ?? 0);
+        requestRestore(paneId, port, memento);
       }
       return () => {
         stop();
@@ -1057,25 +1073,31 @@ export function usePaneReturnScrollport(input: {
   /** The route's own content: the anchor search starts here, past any collection row. */
   contentRef: RefObject<HTMLElement | null>;
   continuityKey: string | null;
-}): void {
+  onReaderDisplacement?: () => void;
+}): () => void {
   const { memory, paneId, visitId, routeKey } = useScope();
-  const { enabled, scrollportRef, contentRef, continuityKey } = input;
+  const { enabled, scrollportRef, contentRef, continuityKey, onReaderDisplacement } = input;
   const registered = useRef<{memory: Memory; paneId: string; continuityKey: string | null; port: Scrollport; release(): void} | null>(null);
   useLayoutEffect(() => {
     const element = scrollportRef.current, content = contentRef.current, previous = registered.current;
     // A materialized page keeps its physical port, listeners and input generation. A
     // different visit, route or DOM owner still releases the previous registration.
     if (enabled && previous && previous.memory === memory && previous.paneId === paneId && previous.continuityKey === continuityKey &&
-      previous.port.visitId === visitId && previous.port.routeKey === routeKey && previous.port.element === element && previous.port.content === content) return;
+      previous.port.visitId === visitId && previous.port.routeKey === routeKey && previous.port.element === element && previous.port.content === content &&
+      previous.port.onReaderDisplacement === onReaderDisplacement) return;
     previous?.release(); registered.current = null;
     if (!enabled || !paneId || !element || !content) return;
     // An in-place query change (same continuity key) keeps the live scroll.
     const restore = continuityKey === null || previous?.continuityKey !== continuityKey;
     const port: Scrollport = {visitId, routeKey, element, content, inputGeneration: 0,
-      motion: "still", observedTop: element.scrollTop, clampedArrival: null};
+      motion: "still", observedTop: element.scrollTop, onReaderDisplacement, clampedArrival: null};
     registered.current = {memory, paneId, continuityKey, port, release: memory.register(paneId, port, restore)};
   });
   useLayoutEffect(() => () => {registered.current?.release(); registered.current = null;}, []);
+  return useCallback(() => {
+    const record = registered.current;
+    if (record) record.memory.readerDisplaced(record.paneId, record.port);
+  }, []);
 }
 
 const still = (): ScrollMotion => "still";

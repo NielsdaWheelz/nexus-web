@@ -48,12 +48,18 @@ export default function ChatComposer({ catalog: catalogRead, command, owner, foc
     if (!selected) return false;
     const submitted = draft;
     refuse(null);
-    void owner.execute({ kind: "Send", runId: createRandomId(), viewId: runtime.paneId,
+    const runId = createRandomId();
+    entry.armReveal(runtime.visitId, runId);
+    void owner.execute({ kind: "Send", runId, viewId: runtime.paneId,
       request: { content: submitted.text, selection: selected, attachments: submitted.quote ? [submitted.quote.attachment] : [] } }, receipt => {
       const visit = workspace().state.panes.find(pane => pane.id === runtime.paneId)?.current_visit;
       const currentVisit = visit?.id === runtime.visitId && new URL(visit.href, "https://nexus.invalid").pathname === "/librarian";
       entry.accept(receipt, submitted, currentVisit, runtime.visitId);
-    }).then(outcome => { if (outcome.kind === "Failed") refuse(refusalOf(outcome)); }).catch(error => owner.reportDefect(error));
+    }).then(outcome => {
+      if (outcome.kind === "Failed" || (outcome.kind === "Handled" && owner.getSnapshot().kind === "Idle"))
+        entry.clearReveal(runtime.visitId, runId);
+      if (outcome.kind === "Failed") refuse(refusalOf(outcome));
+    }).catch(error => owner.reportDefect(error));
     return true;
   };
   const sentEntry = useRef<string | null>(null);

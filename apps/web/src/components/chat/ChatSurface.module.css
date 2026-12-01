@@ -23,12 +23,18 @@
 /* Message offsetTop is measured here. Every ancestor below this port stays unpositioned. */
 .scrollport {
   position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   overflow-anchor: none;
   scrollbar-gutter: stable;
+}
+.visit { flex: 1 0 auto; min-block-size: 0; min-inline-size: 0; }
+.visit :is(a[href], button, [tabindex]) {
+  scroll-margin-block-end: calc(var(--librarian-dock-size, 0px) + var(--space-3));
 }
 .transcript {
   display: flex;
@@ -113,8 +119,6 @@
 .empty { margin: 0; }
 .spacer { flex: 0 0 auto; pointer-events: none; }
 .latest {
-  position: sticky;
-  bottom: var(--space-3);
   display: flex;
   height: 0;
   align-items: flex-end;
@@ -123,9 +127,21 @@
   pointer-events: none;
 }
 .latest > button { pointer-events: auto; }
-.composerAnchor { position: relative; flex: none; height: 0; }
-.composerSlot { flex: 0 1 auto; min-height: 0; max-height: 100%; overflow-y: auto; scrollbar-gutter: stable; background: color-mix(in srgb, var(--surface-canvas) 96%, transparent); }
-.composerSlot[data-has-messages] { max-height: 50%; }
+/* The dock is in the port's flow. Only the composer contents may scroll inside it. */
+.dock {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  max-block-size: 100%;
+  min-block-size: 0;
+  background: var(--surface-canvas);
+}
+.dock[data-has-messages] { max-block-size: 50%; }
+.dockAction, .composerAnchor { flex: none; height: 0; }
+.composerAnchor { position: relative; }
+.composerSlot { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 
 :global([data-theme="elvish"]) .dayLine {
   border-block-start-color: color-mix(in srgb, var(--edge-subtle) calc((1 - var(--ornament)) * 100%), transparent);

@@ -14,7 +14,7 @@ import { useServerList, type ListSnapshot, type ServerList } from "@/lib/api/use
 import type { ApiJson } from "@/lib/api/wire";
 import { librarianSearchQuery } from "@/lib/panes/indexPaneQuery";
 import { truncatePaneSearchQuery, type PaneQuery } from "@/lib/panes/paneChrome";
-import { publishPaneScroll } from "@/lib/panes/paneScroll";
+import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneIsVisible, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { emptySearchQuery, type SearchQuery } from "@/lib/search/query";
 import { fetchSearchResultPage } from "@/lib/search/searchApi";
@@ -34,7 +34,7 @@ const SELECTION = definePaneVisitDataKey<SearchActive>("Librarian.SearchSelectio
 const ATTEMPT = definePaneVisitDataKey<{ key: string; count: number }>("Librarian.SearchAttempt");
 const QUERY_SETTLE_MS = 120;
 
-export function useLibrarianSearch() {
+export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplacement: () => void) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "LibrarianSearch");
   const { accountId } = useAuthenticatedAccount();
   const active = usePaneIsVisible();
@@ -105,6 +105,9 @@ export function useLibrarianSearch() {
       return { items: page.results, next_cursor: page.page.next_cursor };
     },
   });
+  const content = useRef<HTMLDivElement>(null);
+  const inspect = usePaneReturnScrollport({ enabled: searching && port !== null, scrollportRef: { current: port },
+    contentRef: content, continuityKey: `${runtime.visitId}:${runtime.routeKey}`, onReaderDisplacement });
   const captured = useRef<SearchActive>(null);
   const restored = usePaneVisitData(SELECTION, () => captured.current);
   const saveSelection = usePaneVisitDataWriter(SELECTION);
@@ -123,8 +126,9 @@ export function useLibrarianSearch() {
   if (selected !== selection) setSelection(selected);
   captured.current = selected;
   const navigation = useSearchOptions<HTMLDivElement>({
-    listId: `${id}-messages`, label: "matching messages", open: current, options, activeKey: selected?.key ?? null,
+    viewport: content, readerPort: port, listId: `${id}-messages`, label: "matching messages", open: current, options, activeKey: selected?.key ?? null,
     onActiveChange: ref => setSelection({ context: key, key: ref }), allowShiftEnter: true,
+    onKeyboardInspect: inspect,
     onForward: () => { if (canContinue) list.fetchAhead(); },
     onActivate: (ref, event) => {
       if (!current) return;
@@ -177,31 +181,25 @@ export function useLibrarianSearch() {
   } };
   return {
     searching, query: controls, ready: !eligible || list.current || list.failure !== null, refresh,
-    content: searching ? <LibrarianSearchResults query={applied} eligible={eligible} list={list} current={current}
+    content: searching ? <LibrarianSearchResults port={port} query={applied} eligible={eligible} list={list} current={current}
       canContinue={canContinue} refresh={() => { void refresh().catch(() => {}); }} rows={rows} holdingWithdrawal={holdingWithdrawal} moving={motion !== "still"}
       navigation={navigation} announcement={feedback.announcement} /> : null,
   };
 }
 
-function LibrarianSearchResults({ query, eligible, list, current, canContinue, refresh, rows, holdingWithdrawal, moving, navigation, announcement }: {
+function LibrarianSearchResults({ port, query, eligible, list, current, canContinue, refresh, rows, holdingWithdrawal, moving, navigation, announcement }: {
+  port: HTMLDivElement | null;
   query: string; eligible: boolean; list: ServerList<Row>; current: boolean;
   canContinue: boolean; refresh: () => void; rows: readonly Row[]; holdingWithdrawal: boolean; moving: boolean;
   navigation: ReturnType<typeof useSearchOptions<HTMLDivElement>>;
   announcement: ReturnType<typeof useCollectionReadFeedback>["announcement"];
 }) {
-  const runtime = requirePaneRuntime(usePaneRuntime(), "LibrarianSearchResults");
-  const content = useRef<HTMLDivElement>(null);
+  const content = navigation.listRef;
   const slotHeights = useDiscoverySlotHeights(content, rows, moving, list.failure?.withdrawn === true);
-  usePaneReturnScrollport({ enabled: true, scrollportRef: navigation.listRef, contentRef: content,
-    continuityKey: `${runtime.visitId}:${runtime.routeKey}` });
-  useLayoutEffect(() => {
-    const port = navigation.listRef.current;
-    if (port) return publishPaneScroll(port);
-  }, [navigation.listRef]);
   const timeZone = useHydratedBrowserTimeZone();
-  usePaneForwardTravel(port => { if (canContinue && nearDiscoveryTail(port)) list.fetchAhead(); });
+  usePaneForwardTravel(port => { if (canContinue && nearDiscoveryTail(port, content.current, paneVisibleBand(port))) list.fetchAhead(); });
   useInitialDiscoveryDemand({ key: query, current: list.current, active: canContinue && list.active,
-    viewport: () => navigation.listRef.current, run: list.fetchAhead });
+    viewport: () => port, content, run: list.fetchAhead });
   const failure = list.failure?.error ?? null;
   const rejected = failure?.code === "E_INVALID_CURSOR";
   const repeated = failure?.code === "E_REPEATED_CURSOR";
@@ -209,8 +207,7 @@ function LibrarianSearchResults({ query, eligible, list, current, canContinue, r
     reason: repeated ? "the source repeated its continuation." : rejected ? "the ranking has changed." : undefined }}
     verbs={[{ label: rejected || repeated ? "refresh results" : "retry", commandKey: "search librarian", busy: list.running !== null,
       run: rejected || repeated ? refresh : list.retry }]} /> : null;
-  return <div ref={navigation.listRef} className={styles.scrollport}>
-    <PaneRefreshAnchor identity={query} value={rows} ready={current}>
+  return <PaneRefreshAnchor identity={query} value={rows} ready={current}>
     <div ref={content} className={styles.searchResults} data-pane-return-scope="Librarian.Search">
       {!eligible ? <Fact line={{ fact: "type at least two characters" }} />
         : holdingWithdrawal ? null
@@ -228,8 +225,7 @@ function LibrarianSearchResults({ query, eligible, list, current, canContinue, r
         busy={list.running !== null} show={rows.length === 0 || list.continuationNeedsAction} />
       {announcement}
     </div>
-    </PaneRefreshAnchor>
-  </div>;
+  </PaneRefreshAnchor>;
 }
 
 function MessageResult({ row, current, option, timeZone }: {

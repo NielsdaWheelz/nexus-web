@@ -29,7 +29,8 @@ const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home
 
 /** The gesture owns presentation until it settles. This observer never moves the port. */
 export function observeScrollMotion(port: HTMLElement, onMotion: (motion: ScrollMotion) => void,
-  onForward?: (port: HTMLElement) => void, onAttention?: () => void): () => void {
+  onForward?: (port: HTMLElement) => void, onAttention?: () => void,
+  onReaderMove?: (port: HTMLElement, direction: "forward" | "backward") => void): () => void {
   const hasScrollEnd = "onscrollend" in port;
   let motion: ScrollMotion = "still";
   let wheelTravel = false;
@@ -124,8 +125,9 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     const top = port.scrollTop;
     const maximum = Math.max(0, port.scrollHeight - port.clientHeight);
     const clamped = top < lastTop && Math.abs(top - maximum) <= 0.5 && maximum < lastMaximum;
+    // Rubber-band travel and its rebound can change scrollTop outside either physical edge.
+    const distance = Math.max(0, Math.min(maximum, top)) - Math.max(0, Math.min(lastMaximum, lastTop));
     lastMaximum = maximum;
-    const forward = top > lastTop;
     const moved = top !== lastTop;
     lastTop = top;
     const write = writes.get(port);
@@ -134,6 +136,7 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     if (!moved || clamped && press === null || write?.kind === "instant" && Math.abs(top - write.offset) <= 0.5) return;
     const gesture = claim !== null && claim.kind !== "incidental";
     const demand = gesture || motion === "travel";
+    const readerMoved = !clamped && distance !== 0 && claim?.kind !== "incidental" && (demand || press !== null);
     const incidentalMovement = press === null && claim?.kind === "incidental" && !demand;
     if (gesture) wheelTravel = claim?.kind === "wheel";
     clearClaim();
@@ -153,7 +156,10 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
         settleSoon();
       }, 180);
     }
-    if (forward && (demand || press !== null)) onForward?.(port);
+    if (readerMoved) {
+      onReaderMove?.(port, distance > 0 ? "forward" : "backward");
+      if (distance > 0) onForward?.(port);
+    }
   };
   const end = (event: Event) => {
     if (event.target !== port) return;

@@ -25,6 +25,7 @@ export type WorkspacePaneEntry =
   | { readonly kind: "FocusReadingBrief" }
   | { readonly kind: "FocusLibrarian"; readonly send: boolean }
   | { readonly kind: "FocusLibrarianSearch"; readonly text: string; readonly start: number; readonly end: number; readonly direction: "forward" | "backward" | "none" }
+  | { readonly kind: "RevealLibrarianLatest"; readonly runId: string | null; readonly focusTranscript: boolean }
   | { readonly kind: "ComposeChat"; readonly text: string }
   | { readonly kind: "FocusPageField"; readonly field: "title" | "first-line" }
   | { readonly kind: "RevealDailyDate"; readonly focus?: true }

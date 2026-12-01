@@ -1,22 +1,24 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Fact } from "@/components/feedback/Fact";
 import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { StageAnchor } from "@/components/feedback/Slips";
 import Button from "@/components/ui/Button";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { isApiError, isSameSystemApiDefect } from "@/lib/api/client";
-import { useServerValue } from "@/lib/api/serverState";
+import { useServerValue, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import { commandKey, getLibrarianCommands, IDLE_COMMAND, pendingReason, sayRefusal, unsureFact } from "@/lib/chat/commands";
 import { useChatSelection } from "@/lib/chat/selectionMemory";
 import { resolveSelection, type SelectionEditor } from "@/lib/chat/selection";
 import { createRandomId } from "@/lib/createRandomId";
 import { isAbortError } from "@/lib/errors";
-import { useChatDraft, type Draft } from "@/lib/chat/drafts";
+import { clearChatCommandReveal, useChatDraft, type Draft } from "@/lib/chat/drafts";
 import { useLibrarianEntryReads } from "@/lib/panes/indexPaneEntry";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
+import { observePaneVisibleBand, publishPaneScroll } from "@/lib/panes/paneScroll";
+import { writeScrollPosition } from "@/lib/collections/scrollMotion";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
 import { readerSurfaceStyle } from "@/lib/reader/typography";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneIsActive, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
@@ -26,7 +28,7 @@ import type { Visit } from "@/lib/api/serverState";
 import type { Catalog, Selection, Timeline, Turn } from "@/lib/chat/wire";
 import ChatOperationBoundary from "./ChatOperationBoundary";
 import ChatComposer from "./ChatComposer";
-import LibrarianTranscript, { type LibrarianTranscriptHandle } from "./LibrarianTranscript";
+import LibrarianTranscript, { type LibrarianReveal } from "./LibrarianTranscript";
 import { useLibrarianSearch } from "./LibrarianSearch";
 import styles from "./ChatSurface.module.css";
 
@@ -46,8 +48,17 @@ export default function Librarian() {
   const router = usePaneRouter();
   const workspace = useLatestWorkspace();
   const reads = useLibrarianEntryReads();
-  const search = useLibrarianSearch();
-  const transcript = useRef<LibrarianTranscriptHandle>(null);
+  const [port, setPort] = useState<HTMLDivElement | null>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (port === null) return;
+    const unpublish = publishPaneScroll(port);
+    const dock = port.querySelector<HTMLElement>(":scope > [data-pane-dock]");
+    const measure = () => port.style.setProperty("--librarian-dock-size", `${dock?.getBoundingClientRect().height ?? 0}px`);
+    measure();
+    const stop = observePaneVisibleBand(port, measure);
+    return () => { stop(); unpublish(); };
+  }, [port]);
   const commandOwner = useMemo(() => getLibrarianCommands(accountId), [accountId]);
   const command = useSyncExternalStore(commandOwner.subscribe, commandOwner.getSnapshot, () => IDLE_COMMAND);
   const defect = useSyncExternalStore(commandOwner.subscribe, commandOwner.getDefect, () => null);
@@ -83,52 +94,142 @@ export default function Librarian() {
   useLayoutEffect(() => {
     if (latest && timeline) settleAdopted(new Set(timeline.order.map(key => key.run_id)));
   }, [latest, timeline, settleAdopted]);
-  usePaneReturnReady(search.searching ? search.ready : reads.timeline === null || history.status !== "loading");
-  const [autoSend, setAutoSend] = useState<{ id: string; draft: Draft } | null>(null);
-  const [focus, setFocus] = useState<string | null>(null);
+  const [composerEntry, setComposerEntry] = useState<{ visitId: string; id: string; send: Draft | null } | null>(null);
+  const [arrival, setArrival] = useState<{ visitId: string; reveal: LibrarianReveal } | null>(null);
+  const retryFocus = useRef<{ runId: string; element: HTMLElement } | null>(null);
+  const visitId = runtime.visitId;
   const { delivery, claim } = usePaneEntryDelivery();
   useLayoutEffect(() => {
-    if (!delivery || (delivery.entry.kind !== "FocusLibrarian" && delivery.entry.kind !== "ComposeChat")) return;
+    setComposerEntry(null);
+    setArrival(null);
+    retryFocus.current = null;
+  }, [visitId]);
+  useLayoutEffect(() => {
+    if (!delivery) return;
+    const { entry } = delivery;
+    if (entry.kind === "RevealLibrarianLatest") {
+      if (latest && claim(delivery)) setArrival({ visitId, reveal: entry });
+      return;
+    }
+    if (entry.kind !== "FocusLibrarian" && entry.kind !== "ComposeChat") return;
     if (!claim(delivery)) return;
-    const entry = delivery.entry;
     if (entry.kind === "ComposeChat") draft.seed(entry.text);
-    if (entry.kind === "ComposeChat" || entry.send) setAutoSend({ id: delivery.activationId, draft: draft.entry.getSnapshot().draft });
-    setFocus(delivery.activationId);
-  }, [delivery, claim, draft]);
+    const send = entry.kind === "ComposeChat" || entry.send ? draft.entry.getSnapshot().draft : null;
+    setComposerEntry({ visitId, id: delivery.activationId, send });
+  }, [delivery, claim, draft, latest, visitId]);
+  const retireReveal = useCallback((reveal: LibrarianReveal) => {
+    setArrival(current => current?.reveal === reveal ? null : current);
+  }, []);
+  const onReaderDisplacement = useCallback(() => { draft.entry.clearReveal(visitId); }, [draft.entry, visitId]);
+
   const accepted = draft.accepted;
   useLayoutEffect(() => {
-    if (!accepted) return;
-    if (runtime.href !== "/librarian") router.push("/librarian");
-    else history.revalidate();
+    if (accepted === null || accepted.visitId !== visitId) return;
+    const runId = accepted.receipt.outcome.turn.run_id;
+    const pending = draft.entry.getSnapshot().pendingReveal;
+    const focusedRetry = retryFocus.current;
+    retryFocus.current = null;
     draft.accountFor(accepted);
-  }, [accepted, runtime.href, router, history, draft]);
+    if (latest) history.revalidate();
+    if (pending?.visitId !== visitId || pending.runId !== runId) return;
+    draft.clearReveal(visitId, runId);
+    const focusTranscript = !latest && focusedRetry?.runId === runId && document.activeElement === focusedRetry.element;
+    const reveal = { runId, focusTranscript };
+    if (latest) setArrival({ visitId, reveal });
+    else router.push("/librarian", { entry: { kind: "RevealLibrarianLatest", ...reveal } });
+  }, [accepted, visitId, latest, history, router, draft]);
+
   const slips = useOutcome();
   const resend = useResendFeedback();
-  const retryTurn = (runId: string) => {
+  const retryTurn = (sourceRunId: string) => {
     const selected = currentSelection();
-    if (retryBlocked !== null || !selected) return;
-    void commandOwner.execute({ kind: "RetryTurn", sourceRunId: runId, runId: createRandomId(), selection: selected, viewId: runtime.paneId },
+    if (retryBlocked !== null || !selected || !commandOwner.canExecute()) return;
+    const runId = createRandomId();
+    const element = document.activeElement;
+    retryFocus.current = element instanceof HTMLButtonElement && port?.contains(element) ? { runId, element } : null;
+    draft.armReveal(visitId, runId);
+    void commandOwner.execute({ kind: "RetryTurn", sourceRunId, runId, selection: selected, viewId: runtime.paneId },
       receipt => {
         const visit = workspace().state.panes.find(pane => pane.id === runtime.paneId)?.current_visit;
-        draft.accept(receipt, null, visit?.id === runtime.visitId && new URL(visit.href, "https://nexus.invalid").pathname === "/librarian", runtime.visitId);
+        const currentVisit = visit?.id === visitId && new URL(visit.href, "https://nexus.invalid").pathname === "/librarian";
+        draft.accept(receipt, null, currentVisit, visitId);
       })
-      .then(outcome => sayRefusal(slips, outcome))
+      .then(outcome => {
+        if (outcome.kind === "Failed" || outcome.kind === "Handled" && commandOwner.getSnapshot().kind === "Idle")
+          draft.clearReveal(visitId, runId);
+        sayRefusal(slips, outcome);
+      })
       .catch(error => commandOwner.reportDefect(error));
   };
-  const retryCommand = useCallback(() => void commandOwner.retry().then(outcome => sayRefusal(slips, outcome)), [commandOwner, slips]);
+  const retryCommand = useCallback(() => {
+    const current = commandOwner.getSnapshot();
+    if (current.kind === "Idle") return;
+    const { viewId, runId } = current.command;
+    void commandOwner.retry().then(outcome => {
+      if (outcome.kind === "Failed" || outcome.kind === "Handled" && commandOwner.getSnapshot().kind === "Idle")
+        clearChatCommandReveal(accountId, viewId, runId);
+      sayRefusal(slips, outcome);
+    });
+  }, [accountId, commandOwner, slips]);
   const recovery = command.kind !== "Idle" && command.standing?.kind === "Unknown"
     ? resend({ line: { fact: unsureFact(command.command), reason: "retry sends the same request." }, resend: { label: "retry", commandKey: commandKey(command.command), busy: command.kind === "Busy", run: retryCommand } }) : null;
+  const hold = recovery && command.kind !== "Idle" ? <Hold id={commandKey(command.command)} attempt={command.attempt} {...recovery} /> : null;
+  const commandFeedback = defect ? <ChatOperationBoundary failure={defect} paneId={runtime.paneId} visitId={runtime.visitId}
+    fallback={hold ?? <Fact line={{ fact: "this librarian action stopped unexpectedly." }} verbs={[{ label: "dismiss", commandKey: "dismiss librarian defect", run: commandOwner.clearDefect }]} />} /> : hold;
+  const searching = reads.query.kind === "Search";
+  const composer = composerEntry?.visitId === visitId ? composerEntry : null;
+  return <div className={styles.surface} style={readerSurfaceStyle(useReaderProfile())}>
+    <div ref={setPort} className={styles.scrollport} tabIndex={0} aria-label="librarian reading pane">
+      <LibrarianVisit key={visitId} port={port} history={history} onReaderDisplacement={onReaderDisplacement}>
+        {port && reads.timeline && reads.query.kind === "Timeline"
+          ? <LibrarianTranscript key={reads.timeline.key} queryKey={reads.timeline.key} messageId={reads.query.messageId}
+              scrollport={port} actionSlot={actionSlot} reveal={arrival?.visitId === visitId ? arrival.reveal : null} retireReveal={retireReveal}
+              history={history} adopted={adopted} retryBlocked={retryBlocked} onRetry={retryTurn} />
+          : reads.query.kind === "InvalidLink" ? <div className={styles.transcript}>
+              <Fact line={{ fact: "this conversation link is invalid." }} />
+              <Button className={styles.openLatest} onClick={() => router.replace("/librarian")}>open latest</Button>
+            </div> : null}
+      </LibrarianVisit>
+      <div className={styles.dock} data-pane-dock="" data-has-messages={searching || (timeline?.order.length ?? 0) > 0 || adopted.length > 0 || undefined}>
+        <div className={styles.dockAction} ref={setActionSlot} />
+        <div className={styles.composerAnchor}><StageAnchor kind="Pane" paneId={runtime.paneId} /></div>
+        <div className={styles.composerSlot}>
+          {commandFeedback}
+          {!searching && history.status === "ready" && history.error ? <Fact line={{ fact: "messages stopped updating." }} verbs={[{ label: "retry", commandKey: "refresh librarian", run: history.refetch }]} /> : null}
+          <ChatComposer choice={choice} refused={refused} currentSelection={currentSelection}
+            autoSend={composer?.send ? { id: composer.id, draft: composer.send } : null} catalog={catalog}
+            command={command} owner={commandOwner} focusKey={composer?.id ?? null} recall={recall} />
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
+function LibrarianVisit({ port, history, onReaderDisplacement, children }: {
+  port: HTMLDivElement | null;
+  history: ServerValue<Timeline>;
+  onReaderDisplacement(): void;
+  children: ReactNode;
+}) {
+  const runtime = requirePaneRuntime(usePaneRuntime(), "LibrarianVisit");
+  const reads = useLibrarianEntryReads();
+  const search = useLibrarianSearch(port, onReaderDisplacement);
+  const invalid = reads.query.kind === "InvalidLink";
+  useLayoutEffect(() => {
+    if (invalid && port) writeScrollPosition(port, 0);
+  }, [invalid, port]);
+  usePaneReturnReady(search.searching ? search.ready : reads.timeline === null || history.status !== "loading");
   usePaneChrome({ menuActions: [{
     kind: "command", id: "ReadingBrief.Edit", label: "Edit reading brief…", icon: null, restoreFocusOnClose: false,
     onSelect: ({ openIntent }) => {
       const entry = { kind: "FocusReadingBrief" } as const;
       switch (openIntent) {
-        case "default": router.push("/settings/librarian", { entry }); return;
+        case "default": runtime.router.push("/settings/librarian", { entry }); return;
         case "new_pane": runtime.activateTarget({ target: { href: "/settings/librarian" }, disposition: { kind: "Fork" }, entry }); return;
         default: assertNever(openIntent);
       }
     },
-  }], query: search.query, refresh: reads.query.kind === "InvalidLink" ? undefined : { kind: "Refreshable", sourceKey: search.searching ? "librarian-search" : "librarian",
+  }], query: search.query, refresh: invalid ? undefined : { kind: "Refreshable", sourceKey: search.searching ? "librarian-search" : "librarian",
     execute: async () => {
       try {
         if (search.searching) await search.refresh();
@@ -139,24 +240,5 @@ export default function Librarian() {
       }
       return null;
     } } });
-  const hold = recovery && command.kind !== "Idle" ? <Hold id={commandKey(command.command)} attempt={command.attempt} {...recovery} /> : null;
-  const commandFeedback = defect ? <ChatOperationBoundary failure={defect} paneId={runtime.paneId} visitId={runtime.visitId}
-    fallback={hold ?? <Fact line={{ fact: "this librarian action stopped unexpectedly." }} verbs={[{ label: "dismiss", commandKey: "dismiss librarian defect", run: commandOwner.clearDefect }]} />} /> : hold;
-  return <div className={styles.surface} style={readerSurfaceStyle(useReaderProfile())}>
-      {search.searching ? search.content : reads.timeline && reads.query.kind === "Timeline"
-        ? <LibrarianTranscript key={`${accountId}:${runtime.visitId}:${reads.timeline.key}`} queryKey={reads.timeline.key} messageId={reads.query.messageId}
-            ref={transcript} history={history} adopted={adopted} retryBlocked={retryBlocked} onRetry={retryTurn} />
-        : <div className={styles.scrollport} role="region" aria-label="librarian conversation">
-            <div className={styles.transcript}>
-              <Fact line={{ fact: "this conversation link is invalid." }} />
-              <Button className={styles.openLatest} onClick={() => router.replace("/librarian")}>open latest</Button>
-            </div>
-          </div>}
-      <div className={styles.composerAnchor}><StageAnchor kind="Pane" paneId={runtime.paneId} /></div>
-      <div className={styles.composerSlot} data-has-messages={search.searching || (timeline?.order.length ?? 0) > 0 || adopted.length > 0 || undefined} onWheel={event => transcript.current?.onComposerWheel(event)}>
-        {commandFeedback}
-        {!search.searching && history.status === "ready" && history.error ? <Fact line={{ fact: "messages stopped updating." }} verbs={[{ label: "retry", commandKey: "refresh librarian", run: history.refetch }]} /> : null}
-        <ChatComposer choice={choice} refused={refused} currentSelection={currentSelection} autoSend={autoSend} catalog={catalog} command={command} owner={commandOwner} focusKey={focus} recall={recall} />
-      </div>
-    </div>;
+  return <div className={styles.visit}>{search.searching ? search.content : children}</div>;
 }

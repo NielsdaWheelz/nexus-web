@@ -4,6 +4,7 @@
 // feature; this module owns no query, request, selection or mutation lifetime.
 import { useLayoutEffect, useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { discoveryViewport, nearDiscoveryTail } from "@/lib/search/discoveryBoundary";
+import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { revealCollectionItem } from "./collection";
 
 export type SearchOption = {
@@ -39,7 +40,7 @@ export function reconcileSearchActive({ context, admitted, options, initialKey, 
 }
 
 export function useSearchOptions<T extends HTMLElement = HTMLDivElement>({
-  listId, label, open, options, activeKey, onActiveChange, onActivate, onForward, viewport, allowShiftEnter = false,
+  listId, label, open, options, activeKey, onActiveChange, onActivate, onForward, viewport, readerPort, onKeyboardInspect, allowShiftEnter = false,
 }: {
   readonly listId: string;
   readonly label: string;
@@ -51,6 +52,9 @@ export function useSearchOptions<T extends HTMLElement = HTMLDivElement>({
   readonly allowShiftEnter?: boolean;
   readonly onForward?: () => void;
   readonly viewport?: RefObject<T | null>;
+  /** A docked reader keeps its own position until the user navigates the options. */
+  readonly readerPort?: HTMLElement | null;
+  readonly onKeyboardInspect?: () => void;
 }) {
   const ownViewport = useRef<T | null>(null);
   const listRef = viewport ?? ownViewport;
@@ -67,8 +71,8 @@ export function useSearchOptions<T extends HTMLElement = HTMLDivElement>({
   useLayoutEffect(() => {
     const list = listRef.current;
     const item = activeItemKey === null ? null : document.getElementById(searchOptionId(listId, activeItemKey));
-    if (list && item) revealCollectionItem(list, item);
-  }, [listId, open, activeItemKey, listRef]);
+    if (readerPort === undefined && list && item) revealCollectionItem(list, item);
+  }, [listId, open, activeItemKey, listRef, readerPort]);
   const activate = (key: string, event: SearchActivationEvent) => {
     const current = latest.current;
     const option = current.open ? current.options.find(option => option.key === key) : null;
@@ -97,12 +101,15 @@ export function useSearchOptions<T extends HTMLElement = HTMLDivElement>({
         : Math.max(0, Math.min(options.length - 1, activeIndex + (event.key === "ArrowDown" ? 1 : -1)));
       const key = options[next]?.key ?? null;
       const list = listRef.current;
-      if (onForward && event.key === "ArrowDown" && (next >= options.length - 1 || list && nearDiscoveryTail(discoveryViewport(list)))) onForward();
+      const nearTail = () => readerPort ? nearDiscoveryTail(readerPort, list, paneVisibleBand(readerPort))
+        : list && nearDiscoveryTail(discoveryViewport(list));
+      if (onForward && event.key === "ArrowDown" && (next >= options.length - 1 || nearTail())) onForward();
+      if (key !== null) onKeyboardInspect?.();
       onActiveChange(key);
-      if (key !== null && key === activeItemKey) {
-        const list = listRef.current;
+      if (key !== null && (readerPort || key === activeItemKey)) {
         const item = document.getElementById(searchOptionId(listId, key));
-        if (list && item) revealCollectionItem(list, item);
+        if (readerPort && item) revealCollectionItem(readerPort, item, paneVisibleBand(readerPort));
+        else if (list && item) revealCollectionItem(list, item);
       }
       return true;
     },

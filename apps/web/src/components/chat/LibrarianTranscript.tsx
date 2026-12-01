@@ -1,7 +1,7 @@
 "use client";
 
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref, type SyntheticEvent, type WheelEvent } from "react";
-import { flushSync } from "react-dom";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import Button from "@/components/ui/Button";
@@ -9,7 +9,7 @@ import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import type { ServerValue } from "@/lib/api/serverState";
 import { codepointLength, codepointToUtf16 } from "@nexus/authored/codepoints";
 import type { Timeline, Turn, TurnKey } from "@/lib/chat/wire";
-import { publishPaneScroll } from "@/lib/panes/paneScroll";
+import { useChatDraft } from "@/lib/chat/drafts";
 import { requirePaneRuntime, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
 import { useSourceArrival, useArrivalFailure } from "@/lib/reader/sourceArrival";
 import { useHydratedBrowserTimeZone } from "@/lib/time/browserTimeZone";
@@ -27,7 +27,7 @@ const EMPTY_ORDER: readonly TurnKey[] = [];
 
 const READING_POSITION = definePaneVisitDataKey<{ queryKey: string; position: ChatReadingPosition | null }>("Librarian.ReadingPosition");
 
-export interface LibrarianTranscriptHandle { onComposerWheel(event: WheelEvent<HTMLElement>): void }
+export type LibrarianReveal = Readonly<{ runId: string | null; focusTranscript: boolean }>;
 
 /** React portals retain ancestry; only this scrollport's DOM can affect its reading place. */
 function containsTarget(event: SyntheticEvent<HTMLElement>): boolean {
@@ -35,26 +35,26 @@ function containsTarget(event: SyntheticEvent<HTMLElement>): boolean {
 }
 
 /** The timeline's mounted scroll owner; search mounts a separate result surface. */
-export default function LibrarianTranscript({ history, adopted, messageId, queryKey, retryBlocked, onRetry, ref }: {
+export default function LibrarianTranscript({ history, adopted, messageId, queryKey, retryBlocked, onRetry, scrollport, actionSlot, reveal, retireReveal }: {
   queryKey: string;
   messageId: string | null;
   history: ServerValue<Timeline>;
   adopted: readonly Turn[];
   retryBlocked: string | null;
   onRetry(runId: string): void;
-  ref: Ref<LibrarianTranscriptHandle>;
+  scrollport: HTMLDivElement;
+  actionSlot: HTMLDivElement | null;
+  reveal: LibrarianReveal | null;
+  retireReveal(request: LibrarianReveal): void;
 }) {
   const { accountId } = useAuthenticatedAccount();
   const runtime = requirePaneRuntime(usePaneRuntime(), "librarian transcript");
   const scope = `${accountId}:${runtime.visitId}:${queryKey}`;
   const router = usePaneRouter();
   const timeZone = useHydratedBrowserTimeZone();
-  const scrollport = useRef<HTMLDivElement>(null);
+  const { clearReveal } = useChatDraft(runtime.paneId);
+  const region = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const port = scrollport.current;
-    if (port) return publishPaneScroll(port);
-  }, []);
   const timeline = history.status === "ready" ? history.data : null;
   const order = useMemo(() => {
     const canonical = timeline?.order ?? EMPTY_ORDER;
@@ -69,12 +69,19 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   const entry = useMemo(() => messageId === null ? null : order.find(key =>
     key.user_message_id === messageId || key.assistant_message_id === messageId)?.run_id ?? null, [messageId, order]);
   const scrollHandle = useRef<ChatScrollHandle | null>(null);
-  const retainedPosition = usePaneVisitData(READING_POSITION, () => history.status === "ready"
-    ? { queryKey, position: scrollHandle.current?.captureReadingPosition() ?? null } : null);
+  const pendingPosition = useRef<ChatReadingPosition | null>(null);
+  const retainedPosition = usePaneVisitData(READING_POSITION, () => {
+    const position = pendingPosition.current ?? (history.status === "ready" ? scrollHandle.current?.captureReadingPosition() : null);
+    return position ? { queryKey, position } : null;
+  });
   const readingPosition = retainedPosition?.queryKey === queryKey ? retainedPosition.position : null;
   const saveReadingPosition = usePaneVisitDataWriter(READING_POSITION);
-  const restoredPosition = useRef<ChatReadingPosition | null>(null);
-  const restoreId = restoredPosition.current === readingPosition ? null : readingPosition?.point?.runId ?? null;
+  const [restored, setRestored] = useState(readingPosition === null);
+  pendingPosition.current = restored ? null : readingPosition;
+  const restoreId = pendingPosition.current?.point?.runId ?? null;
+  const [requestedLatest, setRequestedLatest] = useState<LibrarianReveal | null>(null);
+  const requested = reveal ?? requestedLatest;
+  const revealId = requested?.runId ?? null;
   const [passage, setPassage] = useState<{ messageId: string; start: number; end: number; activationId: string } | null>(null);
   const [keyboard, setKeyboard] = useState<{ id: string; reverse: boolean; origin: HTMLElement } | null>(null);
   const keyboardId = keyboard?.id ?? null;
@@ -82,10 +89,11 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     ...(keyboardId === null ? [] : [keyboardId]),
     ...(entry === null ? [] : [entry]),
     ...(restoreId === null ? [] : [restoreId]),
+    ...(revealId === null ? [] : [revealId]),
     ...(timeline?.items ?? []).filter(turn => turn.assistant_message.status === "pending").map(turn => turn.run_id),
     ...adopted.map(turn => turn.run_id),
-  ], [keyboardId, entry, restoreId, timeline, adopted]);
-  const view = useTranscriptWindow(scrollport, transcript, order, restoreId ?? entry, pinned);
+  ], [keyboardId, entry, restoreId, revealId, timeline, adopted]);
+  const view = useTranscriptWindow(scrollport, transcript, order, restoreId ?? revealId ?? entry, pinned);
   const bodies = useTranscriptBodies(timeline, adopted, view.demand, history.revalidate);
   const last = view.shown.at(-1);
   const getBody = bodies.get;
@@ -94,17 +102,48 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     return body ? [body] : [];
   }), [view.rows, getBody]);
   const arrivalRef = useRef<ReturnType<typeof useSourceArrival> | null>(null);
+  const releaseRequests = () => {
+    clearReveal(runtime.visitId);
+    if (reveal) retireReveal(reveal);
+    if (requestedLatest) setRequestedLatest(null);
+    if (pendingPosition.current) { pendingPosition.current = null; setRestored(true); }
+    arrivalRef.current?.supersede({ preserveSignal: null, retireFailure: false });
+  };
   const scroll = useChatScroll(scrollport, transcript, last?.user_message_id ?? null, entry, messageId === null,
-    adopted.at(-1)?.run_id ?? null, () => arrivalRef.current?.supersede({ preserveSignal: null, retireFailure: false }), view);
+    releaseRequests, () => {
+      if (history.status !== "ready" || pendingPosition.current) return;
+      saveReadingPosition({ queryKey, position: scrollHandle.current?.captureReadingPosition() ?? null });
+    }, view);
   scrollHandle.current = scroll.handle;
-  useImperativeHandle(ref, () => ({ onComposerWheel: scroll.onComposerWheel }), [scroll.onComposerWheel]);
   const references = useLibrarianReferences({ scope, queryKey, turns, ready: history.status === "ready", port: scrollport, transcript, scroll: scroll.handle });
-  const restoreReady = restoreId === null || bodies.get(restoreId) !== null || !order.some(key => key.run_id === restoreId) || bodies.unavailable(restoreId);
+  const restoreReady = restoreId === null || bodies.get(restoreId) !== null || !order.some(key => key.run_id === restoreId)
+    || bodies.unavailable(restoreId) || bodies.error(restoreId) !== null;
+  const approach = useRef(false);
   useLayoutEffect(() => {
-    if (history.status !== "ready" || readingPosition === null || restoredPosition.current === readingPosition || !restoreReady) return;
-    restoredPosition.current = readingPosition;
-    scroll.handle.restoreReadingPosition(readingPosition);
-  }, [history.status, readingPosition, restoreReady, scroll.handle]);
+    const position = pendingPosition.current;
+    if (!position || history.status !== "ready" || view.motion !== "still") return;
+    if (restoreReady && timeZone !== null) {
+      scroll.handle.restoreReadingPosition(position);
+      pendingPosition.current = null;
+      setRestored(true);
+    } else if (!approach.current) {
+      // Land on the saved offset while the body containing the saved text line hydrates.
+      approach.current = true;
+      scroll.handle.restoreReadingPosition({ ...position, point: null });
+    }
+  }, [history.status, restoreReady, timeZone, view.motion, scroll.handle]);
+  const { toLatest } = scroll;
+  const requestedTurn = revealId === null ? last : view.shown.find(key => key.run_id === revealId);
+  const requestedBody = requestedTurn ? getBody(requestedTurn.run_id) : null;
+  useLayoutEffect(() => {
+    if (!requested || history.status !== "ready" || view.motion !== "still" || timeZone === null
+      || ((requestedTurn !== undefined || revealId !== null) && requestedBody === null)
+      || !toLatest(requestedTurn?.user_message_id ?? null)) return;
+    if (requested.focusTranscript && (document.activeElement === document.body || actionSlot?.contains(document.activeElement)))
+      region.current?.focus({ preventScroll: true });
+    if (reveal) retireReveal(reveal);
+    setRequestedLatest(null);
+  }, [requested, history.status, view.motion, timeZone, requestedTurn, requestedBody, revealId, toLatest, actionSlot, reveal, retireReveal]);
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
     const origin = event.target;
@@ -166,18 +205,18 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     time: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
   }, [timeZone]);
   const firstFailure = view.demand.find(id => bodies.error(id) !== null || bodies.unavailable(id));
-  return <div ref={scrollport} className={styles.scrollport} role="region" tabIndex={0} aria-label="librarian conversation"
+  const waiting = history.status === "loading" || (history.status === "ready" && !restored && (!restoreReady || timeZone === null));
+  return <div ref={region} role="region" tabIndex={-1} aria-label="librarian conversation"
     onFocusCapture={event => { if (containsTarget(event)) references.interactions.onFocusCapture(event); }}
     onPointerDownCapture={event => { if (containsTarget(event)) references.interactions.onPointerDownCapture(); }}
     onMouseOver={event => { if (containsTarget(event)) references.interactions.onMouseOver(event); }}
     onMouseLeave={event => { if (containsTarget(event)) references.interactions.onMouseLeave(); }}
-    onScroll={event => { if (containsTarget(event)) { scroll.onScroll(); saveReadingPosition({ queryKey, position: scroll.handle.captureReadingPosition() }); } }}
     onKeyDown={event => { if (containsTarget(event)) moveFocus(event); }}
     onFocus={event => { if (containsTarget(event)) scroll.onFocus(event); }}
     onPointerDown={event => { if (containsTarget(event)) scroll.onPointerDown(event); }}
     onClick={event => { if (containsTarget(event)) scroll.onClick(event); }}>
-    {history.status === "loading" ? <Ruling /> : history.status === "failed" ? <Failed error={history.error} noun="messages" retry={{ run: history.refetch, busy: history.retrying }} /> : null}
-    <div ref={transcript} className={styles.transcript} role="log" aria-label="librarian messages">
+    {waiting ? <Ruling /> : history.status === "failed" ? <Failed error={history.error} noun="messages" retry={{ run: history.refetch, busy: history.retrying }} /> : null}
+    <div ref={transcript} className={styles.transcript} style={waiting ? { visibility: "hidden" } : undefined} role="log" aria-label="librarian messages">
       {history.status === "ready" && order.length === 0 ? <div className={styles.absent}><p className={styles.empty}>read, think, and make connections with your librarian.</p></div> : null}
       {view.rows.map(({ rank, key, height, gap }) => {
         const turn = bodies.get(key.run_id);
@@ -207,6 +246,11 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
       })}
       <div ref={scroll.spacerElement} className={styles.spacer} aria-hidden="true" style={{ height: scroll.spacer }} />
     </div>
-    {scroll.latestBelow || messageId ? <div className={styles.latest}><Button icon={<Icon.Down />} onClick={() => messageId ? router.push("/librarian") : scroll.toLatest()}>latest</Button></div> : null}
+    {actionSlot && ((scroll.detached && view.shown.length > 0) || messageId !== null) ? createPortal(
+      <div className={styles.latest}><Button icon={<Icon.Down />} aria-label="go to latest turn and follow replies" onClick={event => {
+        const focusTranscript = event.currentTarget === document.activeElement;
+        if (messageId !== null) router.push("/librarian", { entry: { kind: "RevealLibrarianLatest", runId: null, focusTranscript } });
+        else setRequestedLatest({ runId: null, focusTranscript });
+      }}>latest</Button></div>, actionSlot) : null}
   </div>;
 }

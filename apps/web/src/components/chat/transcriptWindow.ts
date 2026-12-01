@@ -5,6 +5,7 @@ import { windowRanks } from "@/lib/collections/collectionWindow";
 import type { ScrollMotion } from "@/lib/collections/scrollMotion";
 import type { TurnKey } from "@/lib/chat/wire";
 import { getOverlayOpeners } from "@/lib/ui/overlay";
+import { paneVisibleBand } from "@/lib/panes/paneScroll";
 
 const ESTIMATED_TURN_HEIGHT = 160;
 
@@ -21,7 +22,7 @@ function firstAfter(ends: readonly number[], offset: number): number {
 /** The viewport retains geometry by run identity even when its body has left.
  * Scroll writes and the reading point belong exclusively to useChatScroll. */
 export function useTranscriptWindow(
-  port: RefObject<HTMLDivElement | null>,
+  port: HTMLDivElement,
   root: RefObject<HTMLDivElement | null>,
   order: readonly TurnKey[],
   target: string | null,
@@ -47,11 +48,11 @@ export function useTranscriptWindow(
     return { ranks, ends, height };
   }, [shown, heights]);
   const readViewport = useCallback(() => {
-    const scroll = port.current;
     const transcript = root.current;
-    if (!scroll || !transcript || scroll.clientHeight === 0) return;
+    if (!transcript || port.clientHeight === 0) return;
+    const band = paneVisibleBand(port);
     const inset = parseFloat(getComputedStyle(transcript).paddingTop) || 0;
-    const top = scroll.scrollTop - inset, height = scroll.clientHeight;
+    const top = band.top - transcript.getBoundingClientRect().top - inset, height = band.bottom - band.top;
     setFrame(previous => previous.top === top && previous.height === height && previous.positioned === current.current.nonempty
       ? previous : { top, height, positioned: current.current.nonempty });
   }, [port, root]);
@@ -144,7 +145,8 @@ export function useTranscriptWindow(
     offset(id: string) {
       const rank = layout.ranks.get(id);
       if (rank === undefined || !root.current) return null;
-      return topOf(rank) + (parseFloat(getComputedStyle(root.current).paddingTop) || 0);
+      return port.scrollTop + root.current.getBoundingClientRect().top - paneVisibleBand(port).top
+        + topOf(rank) + (parseFloat(getComputedStyle(root.current).paddingTop) || 0);
     },
   };
 }
