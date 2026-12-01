@@ -351,6 +351,7 @@ async def search_projected[T](
     cursor: str | None,
     limit: int,
     project: Callable[[Session, SearchResponse, bool], T],
+    require_search_admission: bool = False,
 ) -> T:
     """Capture a transport's targets in the snapshot which admitted and ranked its hits."""
     offset = 0
@@ -459,7 +460,8 @@ async def search_projected[T](
 
     async with (
         open_async_session()
-        if len(query.text) < 2 or not query.requests_read or not families
+        if not require_search_admission
+        and (len(query.text) < 2 or not query.requests_read or not families)
         else search_session_async(deadline=deadline, purpose="request")
     ) as database:
         embedding, failure = await _embedding(query, families, phase)
