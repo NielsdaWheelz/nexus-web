@@ -194,6 +194,7 @@ services:
     image: ${WORKER_IMAGE:?set an immutable candidate digest}
     group_add:
       - "10002"
+      - "28080"
     cgroup_parent: system-nexus.slice
     restart: unless-stopped
     mem_reservation: 128m
@@ -218,7 +219,6 @@ services:
       # must not prevent the interactive lane from serving unrelated jobs.
       nexus-codex-agent-host:
         condition: service_started
-    group_add: ["28080"]
     volumes:
       - *memory-socket
       - nexus_codex_run:/tmp/codex-daemon-10001
