@@ -68,6 +68,19 @@ records exact pins, image ids and the remaining deployment limits.
 - disable without deleting pending exports. repair a parked cause before
   `nexus memory-capture-retry <capture_id> <export_seq>`; never skip a sequence.
 
+for a first enrollment that includes retained turns, verify the owner against
+an authenticated librarian turn and review the retained count, next message
+sequence and deletion revision. publish the matching private declarations.
+pass `--enroll-retained-memory OWNER COUNT NEXT_SEQ DELETION_REVISION` to the
+paired release. it freezes the reviewed turns into the normal outbox with
+writers stopped before starting the publisher. the ordinary enrollment
+still starts at the next message sequence.
+
+retain the enrollment receipt. if the release stops after enrollment, verify
+the committed capture id, cutoff and outbox against the reviewed set before
+continuing the same release without the enrollment option. preserve queued
+exports and the published declarations during forward recovery.
+
 resolved when the installed paired release has that functional evidence and the
-owner's intended flags. historical import, backup/restore and usefulness/load
-evaluation remain separate work.
+owner's intended flags. backup/restore and usefulness/load evaluation remain
+separate work.
