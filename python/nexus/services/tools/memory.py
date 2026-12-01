@@ -73,6 +73,14 @@ HTTP_TIMEOUT = httpx2.Timeout(HTTP_TIMEOUT_SECONDS, connect=10.0)
 BEARER_PATTERN = re.compile(r"jmem_[0-9a-f]{64}")
 
 
+def valid_memory_transport(url: AnyHttpUrl, unix_socket: Path | None) -> bool:
+    if url.scheme == "https":
+        return unix_socket is None
+    return url.host in ("localhost", "127.0.0.1", "[::1]") and (
+        unix_socket is None or unix_socket.is_absolute()
+    )
+
+
 class MemoryClientConfig(BaseModel):
     """The private deployment file: one owner, one endpoint, one bearer, its processors."""
 
@@ -86,6 +94,7 @@ class MemoryClientConfig(BaseModel):
     admit: bool
     capture: bool
     processors: tuple[str, ...] = Field(max_length=16)
+    unix_socket: Path | None = None
 
     @model_validator(mode="after")
     def valid_client(self) -> Self:
@@ -96,7 +105,7 @@ class MemoryClientConfig(BaseModel):
             or url.password is not None
             or url.query is not None
             or url.fragment is not None
-            or (url.scheme == "http" and url.host not in ("localhost", "127.0.0.1", "[::1]"))
+            or not valid_memory_transport(url, self.unix_socket)
             or len(str(url).encode()) > 4096
         ):
             raise ValueError("memory endpoint must be private HTTPS or local HTTP /v1/mcp")
@@ -244,8 +253,10 @@ async def _call_memory(
             raise MemoryError("unsupported")
 
     submitted = False
+    socket = str(config.unix_socket) if config.unix_socket is not None else None
     try:
         async with httpx2.AsyncClient(
+            transport=httpx2.AsyncHTTPTransport(uds=socket, trust_env=False),
             headers={"authorization": "Bearer " + config.bearer.get_secret_value()},
             timeout=HTTP_TIMEOUT,
             follow_redirects=False,
