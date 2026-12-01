@@ -70,8 +70,7 @@ export function useSelectionComposer(input: {
   const catalogRead = useServerValue({ ...memory.catalog, visit: CATALOG_VISIT });
   const refreshCatalog = catalogRead.status === "ready" && !catalogRead.error ? () => catalogRead.revalidate() : catalogRead.refetch;
   const retained = useResourceDraft<ComposerDraft | null>("Reader.SelectionComposer", () => null,
-    entry => ({changed: entry !== null && (bodyHasContent(entry.body) || entry.referenceActive || entry.linkInputActive), unconfirmed: false, stopsBrowserWork: entry?.attachmentActive ?? false}),
-    entry => entry?.body.body_text ?? null);
+    entry => ({changed: entry !== null && (bodyHasContent(entry.body) || entry.referenceActive || entry.linkInputActive), unconfirmed: false, stopsBrowserWork: entry?.attachmentActive ?? false}));
   const {read, set, owner: draftOwner} = retained;
   const store = useMemo(() => ({
     put: (entry: ComposerDraft) => set(entry),

@@ -244,7 +244,7 @@ function Receipt({slot, completion, history, step, fail, recover}:{
 
 function TaskCapture({history,onClose}:{history:OutlineHistory;onClose():void}) {
   const runtime = useWritingRuntime();
-  const draft = useResourceDraft("Work.Capture", () => ({text:""}), value => ({changed:value.text.length>0,unconfirmed:false,stopsBrowserWork:false}), value => value.text);
+  const draft = useResourceDraft("Work.Capture", () => ({text:""}), value => ({changed:value.text.length>0,unconfirmed:false,stopsBrowserWork:false}));
   const guard = useWorkGuard();
   const [busy,setBusy] = useState(false);
   const submit = () => {

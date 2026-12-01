@@ -9,7 +9,6 @@ import { staleBuild } from "@/lib/api/failure";
 import { subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { getWritingRuntime, hasUncommittedWriting } from "@/lib/notes/runtime";
 import { authoredStoreStopped } from "@/lib/authored/client";
-import { useWorkGuard } from "@/lib/unsavedWork";
 import { ClipboardWriteUnavailableError, copyText } from "@/lib/ui/copyText";
 import styles from "./layout.module.css";
 
@@ -45,11 +44,7 @@ const noRuntime = () => () => {};
 const two = (first: Verb | null, second: Verb | null): Verbs | undefined =>
   first && second ? [first, second] : first ? [first] : second ? [second] : undefined;
 
-/** The account's guard retains visit input above this boundary. The writing runtime
- * separately retains uncommitted note edits; its guard, retry and export remain
- * necessary when AuthoredProvider unmounts. Their text exports may overlap. */
 function StoppedWorkspace({ stale, accountId }: { stale: boolean; accountId: string | null }) {
-  const guard = useWorkGuard();
   const owner = useOptionalAuthenticatedAccount()?.accountId ?? accountId;
   const runtime = owner === null ? null : getWritingRuntime(owner);
   const saveState = useSyncExternalStore(runtime?.subscribe ?? noRuntime, () => runtime?.snapshot() ?? null, () => null);
@@ -78,19 +73,9 @@ function StoppedWorkspace({ stale, accountId }: { stale: boolean; accountId: str
   const failed = saveState !== null && saveState.error !== null;
   const [retained, setRetained] = useState("");
   const [manual, setManual] = useState(false);
-  const [manualPending, setManualPending] = useState<string | null>(null);
-  const pendingText = guard.readCopyText({scopes: [{kind: "account"}], ownerIds: []});
-  const copyPending = () => {
-    const text = guard.readCopyText({scopes: [{kind: "account"}], ownerIds: []});
-    if (text === null) {setManualPending(null); return;}
-    void copyText(text).then(() => setManualPending(null), (error: unknown) => {
-      if (error instanceof ClipboardWriteUnavailableError) setManualPending(text); else reportError(error);
-    });
-  };
   // A stale build reloads only where reload can replace it; a defect's reload starts afresh.
   const remedy = useSyncExternalStore(subscribeAdmission, updateRemedy, updateRemedy);
   const reloadVerb: Verb | null = !stale || remedy === "Reload" ? { label: "reload", commandKey: "Reload", run: reload } : null;
-  const draftsVerb: Verb | null = pendingText !== null ? { label: "copy drafts", commandKey: "CopyDrafts", run: copyPending } : null;
   useEffect(() => {
     if (!failed || runtime === null) return;
     let live = true;
@@ -119,15 +104,10 @@ function StoppedWorkspace({ stale, accountId }: { stale: boolean; accountId: str
       className={styles.error}
     >
       <Fact line={{ fact: stale ? staleBuild() : "the workspace stopped unexpectedly." }} verbs={reloadVerb === null ? undefined : [reloadVerb]} speak />
-      {draftsVerb !== null ? <Fact line={{ fact: "your drafts are available." }} verbs={[draftsVerb]} speak /> : null}
       {failed && runtime !== null ? <Fact line={{ fact: stopped ? "local notes stopped." : "some note edits aren’t saved yet." }} verbs={saveVerbs(runtime)} speak /> : null}
       {manual && copyable !== "" ? <>
         <Fact line={{ fact: "copying isn’t available here.", reason: "select the text and copy it." }} />
         <textarea className={styles.retained} readOnly value={copyable} aria-label="unsaved note edits" />
-      </> : null}
-      {manualPending !== null ? <>
-        <Fact line={{ fact: "copying isn’t available here.", reason: "select the text and copy it." }} />
-        <textarea className={styles.retained} readOnly value={manualPending} aria-label="drafts" />
       </> : null}
     </main>
   );
