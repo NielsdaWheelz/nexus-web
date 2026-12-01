@@ -87,6 +87,12 @@ before recording that immutable path in the deployment descriptor. only the api 
 interactive worker mount this file at `/run/secrets/nexus-memory-client.json`.
 the background worker alone mounts the publisher file at
 `/run/secrets/nexus-memory-capture.json`; its upload credential grants no mcp tools.
+when jarvis and nexus share a host, both declarations can specify
+`unix_socket: /run/nexus-memory/http.sock` with the configured loopback http
+origin. the host must provide that socket in `/run/jarvis-nexus-memory` with
+group `28080`. compose mounts the directory read-only into the three memory
+roles. the socket carries normal authenticated memory requests.
+
 compose owns the mounts and `MEMORY_CLIENT_CONFIG_PATH` /
 `MEMORY_CAPTURE_CONFIG_PATH`; neither belongs in the three input env files.
 release helpers receive no memory credential. publishing a changed file,

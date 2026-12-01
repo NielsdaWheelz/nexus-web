@@ -181,17 +181,18 @@ if capture is not None and (
     config is None
     or (config.owner_user_id, config.capture, config.admit)
     != (capture.owner_user_id, capture.capture, capture.admit)
+    or config.unix_socket != capture.unix_socket
 ):
     raise SystemExit("memory client and publisher declarations disagree")
 value = (
     None
     if config is None
-    else config.model_dump(mode="json") | {
+    else config.model_dump(mode="json", exclude_defaults=True) | {
         "bearer": config.bearer.get_secret_value() if config.bearer is not None else None
     }
 )
 Path(sys.argv[2]).write_text(canonical_json(value) + "\n")
-value = None if capture is None else capture.model_dump(mode="json") | {
+value = None if capture is None else capture.model_dump(mode="json", exclude_defaults=True) | {
     "bearer": capture.bearer.get_secret_value()
 }
 Path(sys.argv[4]).write_text(canonical_json(value) + "\n")
