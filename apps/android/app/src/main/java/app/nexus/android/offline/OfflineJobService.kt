@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import androidx.annotation.RequiresApi
 import app.nexus.android.DeviceSession
 import app.nexus.android.NexusOriginClient
 import app.nexus.android.NexusOriginError
@@ -80,6 +81,7 @@ internal object OfflineJobs {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.S)
     private fun schedule(context: Context, id: Int, network: Int, userRequested: Boolean, policyChanged: Boolean = false) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
         // An executing job may disappear from getPendingJob. Its generation covers
