@@ -81,50 +81,9 @@ def get_epub_asset_for_viewer(
 ) -> EpubAssetOut:
     """Authorize, release the session, then copy the exact bytes to caller-owned storage."""
     with session_factory() as db:
-        if not can_read_media(db, viewer_id, media_id):
-            raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-        media = db.execute(
-            select(Media.kind, Media.processing_status).where(Media.id == media_id)
-        ).one_or_none()
-        if media is None:
-            raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-        source_media_id = media_id
-        if media.kind == MediaKind.text_part.value:
-            scope = read_media_text_scope(db, media_id)
-            if (
-                scope.source_format != "epub"
-                or web_paths.media_asset_url(scope.source_media_id, asset_key)
-                not in scope.permitted_assets
-            ):
-                raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "EPUB asset not found")
-            source_media_id = scope.source_media_id
-        elif media.kind != MediaKind.epub.value:
-            raise InvalidRequestError(
-                ApiErrorCode.E_INVALID_KIND, "Endpoint only supports EPUB media"
-            )
-        if not is_document_status_ready(media.processing_status):
-            raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
-        if not asset_key or not _ASSET_KEY_RE.match(asset_key):
-            raise InvalidRequestError(ApiErrorCode.E_INVALID_REQUEST, "Invalid asset key format")
-        if any(part in {"", ".", ".."} for part in asset_key.split("/")):
-            raise InvalidRequestError(ApiErrorCode.E_INVALID_REQUEST, "Invalid asset key format")
-        row = (
-            db.execute(
-                text("""
-                    SELECT storage_path, content_type, size_bytes
-                    FROM epub_resources
-                    WHERE media_id = :media_id AND asset_key = :asset_key
-                """),
-                {"media_id": source_media_id, "asset_key": asset_key},
-            )
-            .mappings()
-            .fetchone()
+        storage_path, content_type, size_bytes = resolve_epub_asset(
+            db, viewer_id, media_id, asset_key
         )
-        if row is None or str(row["content_type"]) not in SUPPORTED_IMAGE_TYPES:
-            raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "EPUB asset not found")
-        storage_path = str(row["storage_path"])
-        content_type = str(row["content_type"])
-        size_bytes = int(row["size_bytes"])
 
     try:
         for chunk in get_storage_client().stream_object(storage_path, expected_size=size_bytes):
@@ -146,3 +105,51 @@ def get_epub_asset_for_viewer(
             else None
         ),
     )
+
+
+def resolve_epub_asset(
+    db: Session, viewer_id: UUID, media_id: UUID, asset_key: str
+) -> tuple[str, str, int]:
+    if not can_read_media(db, viewer_id, media_id):
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    media = db.execute(
+        select(Media.kind, Media.processing_status).where(Media.id == media_id)
+    ).one_or_none()
+    if media is None:
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    source_media_id = media_id
+    if media.kind == MediaKind.text_part.value:
+        scope = read_media_text_scope(db, media_id)
+        if (
+            scope.source_format != "epub"
+            or web_paths.media_asset_url(scope.source_media_id, asset_key)
+            not in scope.permitted_assets
+        ):
+            raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "EPUB asset not found")
+        source_media_id = scope.source_media_id
+    elif media.kind != MediaKind.epub.value:
+        raise InvalidRequestError(ApiErrorCode.E_INVALID_KIND, "Endpoint only supports EPUB media")
+    if not is_document_status_ready(media.processing_status):
+        raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
+    if not asset_key or not _ASSET_KEY_RE.match(asset_key):
+        raise InvalidRequestError(ApiErrorCode.E_INVALID_REQUEST, "Invalid asset key format")
+    if any(part in {"", ".", ".."} for part in asset_key.split("/")):
+        raise InvalidRequestError(ApiErrorCode.E_INVALID_REQUEST, "Invalid asset key format")
+    row = (
+        db.execute(
+            text("""
+                SELECT storage_path, content_type, size_bytes
+                FROM epub_resources
+                WHERE media_id = :media_id AND asset_key = :asset_key
+            """),
+            {"media_id": source_media_id, "asset_key": asset_key},
+        )
+        .mappings()
+        .fetchone()
+    )
+    if row is None or str(row["content_type"]) not in SUPPORTED_IMAGE_TYPES:
+        raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "EPUB asset not found")
+    storage_path = str(row["storage_path"])
+    content_type = str(row["content_type"])
+    size_bytes = int(row["size_bytes"])
+    return storage_path, content_type, size_bytes

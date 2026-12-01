@@ -81,6 +81,9 @@ def registry() -> dict[str, JobDefinition]:
             "nexus.services.oracle.readings:run_job",
         ),
         # Background lane: one fresh, memory-bounded child per job.
+        "publish_device_pin": JobDefinition(
+            "background", "nexus.services.pins:publish_job", heavy=True
+        ),
         "suggestion_shortlist_refresh": JobDefinition(
             "background",
             "nexus.services.suggestion_shortlists:run_suggestion_refresh_job",

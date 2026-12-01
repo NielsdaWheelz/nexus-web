@@ -376,7 +376,13 @@ def read_reader_document(
 
 
 def write_hosted_reader(
-    db: Session, viewer_id: UUID, media_id: UUID, write: Callable[[bytes], int]
+    db: Session,
+    viewer_id: UUID,
+    media_id: UUID,
+    write: Callable[[bytes], int],
+    *,
+    pin_assets: bool = False,
+    observe: Callable[[bytes, bool], None] | None = None,
 ) -> None:
     """Prepare the authorized document and its navigation key in one snapshot."""
     if not can_read_media(db, viewer_id, media_id):
@@ -395,7 +401,7 @@ def write_hosted_reader(
             key,
             units,
         ):
-            _write_document_fields(document, units, write)
+            _write_document_fields(document, units, write, observe)
     elif text_reading is not None:
         scope = read_media_text_scope(db, media_id)
         document, source_key = build_part_document(db, scope=scope, title=text_reading.title)
@@ -404,64 +410,66 @@ def write_hosted_reader(
             if scope.source_format == "epub"
             else None
         )
-        write_reader_document(document, write)
+        write_reader_document(document, write, observe)
     else:
 
         def signed() -> ReaderPdfFileOut:
+            if pin_assets:
+                return ReaderPdfFileOut(url=f"/api/media/{media_id}/file", expires_at=None)
             file = get_signed_download_url(db, viewer_id, media_id)
             return ReaderPdfFileOut(url=file["url"], expires_at=file["expires_at"])
 
         document = build_reader_document(
-            db, media_id=media_id, viewer_id=viewer_id, pdf_file=signed
+            db,
+            media_id=media_id,
+            viewer_id=viewer_id,
+            pdf_file=signed,
+            materialize_x_assets=pin_assets,
         )
         key = None
-        write_reader_document(document, write)
+        write_reader_document(document, write, observe)
     write(b',"navigation_key":')
     write(json.dumps(key).encode())
     write(b"}")
-
-
-def write_epub_reading_copy(
-    db: Session,
-    *,
-    media_id: UUID,
-    viewer_id: UUID,
-    title: str,
-    generation: int,
-    write: Callable[[bytes], int],
-) -> None:
-    """Write an already authorized archive member without private citation occurrences."""
-    with _epub_reader(db, media_id, viewer_id, title, generation, citations=False) as (
-        document,
-        _,
-        units,
-    ):
-        _write_document_fields(document, units, write)
 
 
 _DOCUMENT_JSON = TypeAdapter[ReaderDocumentOut](ReaderDocumentOut)
 _UNIT_JSON = TypeAdapter[ReaderUnitOut | ReaderPartUnitOut](ReaderUnitOut | ReaderPartUnitOut)
 
 
-def write_reader_document(document: ReaderDocumentOut, write: Callable[[bytes], int]) -> None:
+def write_reader_document(
+    document: ReaderDocumentOut,
+    write: Callable[[bytes], int],
+    observe: Callable[[bytes, bool], None] | None = None,
+) -> None:
     """Encode one mounted document without copying all its units into a second graph."""
     if document.kind == "pdf":
-        write(_DOCUMENT_JSON.dump_json(document))
+        header = _DOCUMENT_JSON.dump_json(document)
+        if observe:
+            observe(header, True)
+        write(header)
         return
-    _write_document_fields(document, document.units, write)
+    _write_document_fields(document, document.units, write, observe)
 
 
 def _write_document_fields(
     document: ReaderDocumentOut,
     units: Iterable[ReaderUnitOut],
     write: Callable[[bytes], int],
+    observe: Callable[[bytes, bool], None] | None = None,
 ) -> None:
-    write(_DOCUMENT_JSON.dump_json(document, exclude={"units"})[:-1])
+    header = _DOCUMENT_JSON.dump_json(document, exclude={"units"})
+    if observe:
+        observe(header, True)
+    write(header[:-1])
     write(b',"units":[')
     for index, unit in enumerate(units):
         if index:
             write(b",")
-        write(_UNIT_JSON.dump_json(unit))
+        body = _UNIT_JSON.dump_json(unit)
+        if observe:
+            observe(body, False)
+        write(body)
     write(b"]}")
 
 
@@ -506,7 +514,7 @@ def _epub_reader(
         yield document, proof.key, units
 
 
-def x_document_identity(generation: int, units: list[ReaderUnitOut]) -> str:
+def x_document_identity(generation: int, units: Sequence[ReaderUnitOut | ReaderSourceUnit]) -> str:
     """Publication generation and its authorized visible capture manifest."""
     occurrences = [
         f"{unit.id}:{unit.x_post.owner.capture_id}"
@@ -1292,7 +1300,7 @@ def _capture_units[UnitT: ReaderUnitOut | ReaderSourceUnit](
 
 
 def read_capture_document(
-    db: Session, viewer_id: UUID, capture_id: UUID
+    db: Session, viewer_id: UUID, capture_id: UUID, *, materialize_x_assets: bool = False
 ) -> ReaderCaptureDocumentOut:
     units = _capture_units(
         db,
@@ -1304,6 +1312,7 @@ def read_capture_document(
         embed_occurrence_key=None,
         viewer_id=viewer_id,
         source_projection=_RICH_SOURCE,
+        materialize_x_assets=materialize_x_assets,
     )
     if not units:
         raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Source not found")

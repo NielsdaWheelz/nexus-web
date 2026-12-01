@@ -37,6 +37,10 @@ import { useFailedReadRepair, useThrowLater } from "@/lib/api/serverState";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { holdProgress } from "@/lib/consumption/state";
 import { publishChange } from "@/lib/api/changes";
+import { useAuthoredStore } from "@/lib/authored/provider";
+import { usePins } from "@/lib/offline/PinProvider";
+import { subscribeAdmission } from "@/lib/native/admission";
+import { downloadedEpisode } from "./downloadedEpisode";
 import { createBrowserSession, type QueueSavePhase, type QueueTerminal } from "@/lib/player/browserSession";
 import { BROWSER_COORDINATION_BOUND_MS, createBrowserOwnership, type BrowserPlayerCommand } from "@/lib/player/browserOwnership";
 import { QueueCommandError, captureQueue, currentQueueEntry, editQueue, queueHeader,
@@ -382,6 +386,31 @@ export function GlobalPlayerProvider({
     setQueueView(value);
   }, []);
   const browser = useRef<ReturnType<typeof createBrowserSession> | null>(null);
+  const store = useAuthoredStore();
+  const pins = usePins();
+  const pinAccess = useRef(pins);
+  pinAccess.current = pins;
+  const pinWaiters = useRef(new Set<() => void>());
+  useEffect(() => {
+    if (!pins.loading) for (const resolve of pinWaiters.current) resolve();
+  },[pins.loading]);
+  const openAudio = useCallback(async (mediaId:string) => {
+    if (pinAccess.current.loading) await new Promise<void>(resolve => {
+      const ready = () => { pinWaiters.current.delete(ready); resolve(); };
+      pinWaiters.current.add(ready);
+    });
+    const local = await downloadedEpisode(pinAccess.current,mediaId);
+    const place = browser.current?.place(mediaId);
+    if (local && place && place.sample.expected_reset_epoch >= local.descriptor.reset_epoch)
+      local.descriptor = {...local.descriptor,position_ms:place.sample.position_ms,reset_epoch:place.sample.expected_reset_epoch,
+        consumption_override_revision:place.overrideRevision,playback_rate:place.sample.episode_playback_rate ?? local.descriptor.playback_rate};
+    return local;
+  },[]);
+  const descriptorFor = useCallback(async (mediaId:string, signal:AbortSignal|null) => {
+    const local = await openAudio(mediaId);
+    if (!local) return freshDescriptor(mediaId,signal);
+    try { return local.descriptor; } finally { local.lease.release(); }
+  },[openAudio]);
   const ownership = useRef<ReturnType<typeof createBrowserOwnership> | null>(null);
   const executeRef = useRef<(command: BrowserPlayerCommand) => Promise<void>>(async () => {});
   const publishBrowser = useCallback(() => {
@@ -539,6 +568,12 @@ export function GlobalPlayerProvider({
           );
         })
       : createBrowserEngine({
+          open:openAudio,
+          checkpoint:(id,body,revision) => {
+            const session = browser.current;
+            if (!session) throw new Error("the playback owner is closed");
+            return session.checkpoint(id,body,revision);
+          },
           terminal: input => navigation.current?.terminal(input) ?? Promise.resolve(),
           fresh: mediaId => freshDescriptor(mediaId, null).catch(error => { if (descriptorUnavailable(error)) return null; throw error; }),
           deviceClass: () => (mobileRef.current ? "Mobile" : "Desktop"),
@@ -560,7 +595,7 @@ export function GlobalPlayerProvider({
         if (browser.current !== session) return;
         if (session.snapshot().known && observationDeadline !== null) clearTimeout(observationDeadline);
         publishBrowser();
-      });
+      }, store);
       browser.current = session;
       ownership.current = createBrowserOwnership({
         accountId,
@@ -581,6 +616,7 @@ export function GlobalPlayerProvider({
             await created.pause();
             if (!isCurrent()) throw new QueueCommandError("Superseded");
             if (engineRef.current === created) await created.dismiss();
+            session.close();
             if (!isCurrent()) throw new QueueCommandError("Superseded");
           });
           loads.current = transfer.catch(() => {});
@@ -612,7 +648,17 @@ export function GlobalPlayerProvider({
         publishQueue({ ...queueViewRef.current, index: { kind: "Failed", previous: null, error: failure } });
       });
     }
+    const repair = () => {
+      if (ownership.current?.owner()) void browser.current?.check().catch(error => navigation.current?.failure(error));
+    };
+    const waiters = pinWaiters.current;
+    const unsubscribe = subscribeAdmission(repair);
+    window.addEventListener("online",repair);
     return () => {
+      unsubscribe();
+      window.removeEventListener("online",repair);
+      for (const resolve of waiters) resolve();
+      browser.current?.close();
       if (observationDeadline !== null) clearTimeout(observationDeadline);
       engineRef.current = null;
       descriptorRead.current?.abort();
@@ -630,7 +676,7 @@ export function GlobalPlayerProvider({
       browser.current = null;
       created.close();
     };
-  }, [accountId, androidShell, throwLater, publishPreferences, publishBrowser, publishQueue, recordPlayback]);
+  }, [accountId, androidShell, throwLater, publishPreferences, publishBrowser, publishQueue, recordPlayback, store, openAudio]);
 
   const subscribe = useCallback(
     (listener: () => void) => engine?.subscribe(() => {
@@ -654,6 +700,10 @@ export function GlobalPlayerProvider({
     () => engine?.state() ?? IDLE_ENGINE_STATE,
     () => IDLE_ENGINE_STATE,
   );
+  useEffect(() => {
+    const id = observed.source?.packageId;
+    if (!androidShell && id && pins.retired.has(id)) void engine?.dismiss();
+  },[androidShell,engine,observed.source,pins.retired]);
   const s = !androidShell && !queueView.owner && mirroredEngine !== null ? mirroredEngine : observed;
   useEffect(syncPreferences, [engine, syncPreferences]);
   useEffect(() => {
@@ -731,7 +781,7 @@ export function GlobalPlayerProvider({
     failedOccurrence.current = null;
     publishQueue({ ...queueViewRef.current, error: null });
     let descriptor: PlayerDescriptor;
-    try { descriptor = await freshDescriptor(entry.media_id, null); }
+    try { descriptor = await descriptorFor(entry.media_id, null); }
     catch (error) {
       if (mine !== latest.current || target !== engineRef.current) return;
       if (!isApiError(error) && !isAbortError(error) || isSameSystemApiDefect(error)) throw error;
@@ -756,7 +806,7 @@ export function GlobalPlayerProvider({
       if (header !== null) loadedOccurrence.current = { queueId: header.queue_id, entryId: entry.id, subject: target.state().playbackSubject };
       ownership.current?.publish();
     }
-  }, [outcome, publishPreferences, publishQueue, syncPreferences]);
+  }, [outcome, publishPreferences, publishQueue, syncPreferences, descriptorFor]);
 
   /** The player says every press it refused, once; its callers say nothing. The unanswered
    * queue's held line is its own. A defect goes to the boundary. */
@@ -1017,7 +1067,7 @@ export function GlobalPlayerProvider({
     const read = async (mine: number) => {
       const request = new AbortController();
       descriptorRead.current = request;
-      try { return await freshDescriptor(mediaId, request.signal); }
+      try { return await descriptorFor(mediaId, request.signal); }
       catch (error) {
         if (mine !== latest.current || isAbortError(error)) throw new ApiError(409, "E_PLAYBACK_STALE", PLAYER_CHANGED);
         if (!descriptorUnavailable(error) || positionMs !== null || knownDescriptor === null) throw error;
@@ -1115,7 +1165,7 @@ export function GlobalPlayerProvider({
     };
     preparationRetry.current = attempt;
     return attempt();
-  }, [activate, androidShell, enqueue, mirroredEngine, nativeRefresh, outcome, publishQueue, replaceQueue, report, retainCurrent, retirePending, settleNative, unsettled]);
+  }, [activate, androidShell, enqueue, mirroredEngine, nativeRefresh, outcome, publishQueue, replaceQueue, report, retainCurrent, retirePending, settleNative, unsettled, descriptorFor]);
 
   const execute = useCallback(async (command: BrowserPlayerCommand) => {
     const target = engineRef.current;

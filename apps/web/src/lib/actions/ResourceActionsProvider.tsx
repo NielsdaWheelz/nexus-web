@@ -45,11 +45,7 @@ import {
 } from "@/lib/lectern/lectern";
 import type { LecternItem } from "@/lib/lectern/api";
 import { useLibraryPlacementController } from "@/lib/libraries/placementController";
-import {
-  localContentAvailable,
-  useLocalContent,
-  type LocalItem,
-} from "@/lib/offline/localContent";
+import { usePins } from "@/lib/offline/PinProvider";
 import {
   usePlayerCommands,
   usePlayerSession,
@@ -105,9 +101,7 @@ export interface ActionContext {
   readonly online: boolean;
   /** What can replace a stale build now: a stale verb offers reload only under `Reload`. */
   readonly remedy: UpdateRemedy;
-  readonly offline:
-    | { readonly kind: "Unavailable" | "Loading" }
-    | { readonly kind: "Ready"; readonly items: readonly LocalItem[] };
+  readonly pins: ReturnType<typeof usePins>;
   /** Shared lectern facts and the existing conditional-command owner. */
   readonly lectern: {
     readonly read: ReturnType<typeof useLectern>;
@@ -270,7 +264,7 @@ export default function ResourceActionsProvider({
   );
   const playerSession = usePlayerSession();
   const playerCommands = usePlayerCommands();
-  const localIndex = useLocalContent().index;
+  const pins = usePins();
   const connectivity = useConnectivity();
   const admission = useRemoteAdmission();
   const online = installedApp ? admission === "Ready" : connectivity === "Online";
@@ -337,11 +331,7 @@ export default function ResourceActionsProvider({
       accountId,
       online,
       remedy,
-      offline: !localContentAvailable
-        ? { kind: "Unavailable" }
-        : localIndex === null
-          ? { kind: "Loading" }
-          : { kind: "Ready", items: localIndex.items },
+      pins,
       lectern,
       player: { queue: playerSession.queue, state: playerSession.state, pendingPlayback: playerSession.pendingPlayback, commands: playerCommands },
       workspace,
@@ -365,7 +355,7 @@ export default function ResourceActionsProvider({
       accountId,
       online,
       remedy,
-      localIndex,
+      pins,
       lectern,
       playerSession.queue,
       playerSession.state,

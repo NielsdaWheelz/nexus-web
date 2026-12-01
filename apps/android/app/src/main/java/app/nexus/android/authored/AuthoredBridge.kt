@@ -10,8 +10,6 @@ import app.nexus.android.DeviceSession
 import app.nexus.android.NexusOriginClient
 import app.nexus.android.NexusOriginError
 import app.nexus.android.NexusNetworkError
-import app.nexus.android.offline.SHELF_ORIGIN
-import app.nexus.android.offline.SHELF_URL
 import app.nexus.android.webkit.OwnedOriginWebMessage
 import app.nexus.android.webkit.OwnedWebMessage
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +40,7 @@ private class AuthoredStorageError(cause: java.io.IOException) : java.io.IOExcep
 internal class AuthoredBridge(private val webView: WebView, private val session: DeviceSession) {
     private val context = webView.context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val framing = OwnedOriginWebMessage(webView, "nexusAuthored", setOf(BuildConfig.NEXUS_BASE_URL, SHELF_ORIGIN), ::message)
+    private val framing = OwnedOriginWebMessage(webView, "nexusAuthored", BuildConfig.NEXUS_BASE_URL, ::message)
     private val router = AppRouter(context, session)
     private val origin = NexusOriginClient()
     private val requests = mutableMapOf<Long, Job>()
@@ -95,7 +93,7 @@ internal class AuthoredBridge(private val webView: WebView, private val session:
     fun close() { setForeground(false); closed = true; unsubscribeAccount(); onPageStarted(); framing.close(); scope.cancel() }
     private fun admitted(): Boolean {
         val uri = Uri.parse(webView.url ?: return false)
-        return router.isAppRoute(uri) || uri.buildUpon().fragment(null).build().toString() == SHELF_URL
+        return router.isAppRoute(uri)
     }
     private fun current(message: OwnedWebMessage, account: UUID): Boolean = message.documentGeneration == framing.currentDocumentGeneration() && session.accountId() == account
     private fun message(message: OwnedWebMessage) {
@@ -260,6 +258,8 @@ internal class AuthoredBridge(private val webView: WebView, private val session:
         require(current(message, account))
         return when (request.getString("op")) {
             "hello", "replica" -> store!!.replica()
+            "device_rows" -> JSONObject().put("rows", store!!.deviceRows(request))
+            "device_change" -> JSONObject().put("changed", store!!.deviceChange(request))
             "read_snapshot" -> store!!.readSnapshot(request)
             "states" -> store!!.states(request.getJSONObject("selection"))
             "query" -> store!!.query(request.getJSONObject("query"), request.getJSONArray("plans"))
@@ -316,7 +316,11 @@ internal class AuthoredBridge(private val webView: WebView, private val session:
         }
         suspend fun requireDrained(context: android.content.Context, account: UUID) = commands.withLock {
             withContext(Dispatchers.IO) {
-                if (context.filesDir.resolve("authored/$account.sqlite3").exists() && bound(context, account).pending().length() > 0) throw app.nexus.android.LocalStateError("E_AUTHORED_PENDING", "sync your notes or deliberately discard them before signing out")
+                if (context.filesDir.resolve("authored/$account.sqlite3").exists()) {
+                    val store = bound(context,account)
+                    if (store.pending().length() > 0 || store.hasUnsettledDeviceWork())
+                        throw app.nexus.android.LocalStateError("E_AUTHORED_PENDING", "sync pending changes or deliberately discard them before signing out")
+                }
             }
         }
         suspend fun purge(context: android.content.Context) = commands.withLock {

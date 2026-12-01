@@ -30,7 +30,10 @@ from nexus.services.consumption import (
     viewer_txn,
 )
 from nexus.services.library_entries import lock_media_for_reference
-from nexus.services.reader_publication import lock_publication_generation
+from nexus.services.reader_publication import (
+    lock_publication_generation,
+    read_publication_generation,
+)
 from nexus.services.suggestion_changes import engagement_gate, record_input_change
 
 _EPISODE = "podcast_episode"
@@ -51,8 +54,42 @@ def get_player(db: Session, viewer_id: UUID, media_id: UUID) -> wire.PlayerActiv
     )
 
 
-def get_reader_cursor(db: Session, viewer_id: UUID, media_id: UUID) -> ReaderCursorSnapshot:
-    _cursor_kind(db, viewer_id, media_id)
+def _check_cursor_identity(
+    db: Session, user_id: UUID, media_id: UUID, kind: str, expected: str
+) -> None:
+    from nexus.services.media_text_scope import read_media_text_scope
+    from nexus.services.reader_document import (
+        read_reader_text_plan,
+        transcript_identity,
+        x_document_identity,
+    )
+
+    if kind in ("video", "podcast_episode"):
+        ids = db.execute(
+            text(
+                "SELECT id FROM fragments WHERE media_id=:id ORDER BY t_start_ms ASC NULLS LAST, idx ASC"
+            ),
+            {"id": media_id},
+        ).scalars()
+        identity = transcript_identity([str(id_) for id_ in ids])
+    elif kind == "text_part":
+        identity = f"g{read_media_text_scope(db, media_id).body_generation}"
+    elif kind == "web_article":
+        generation = read_publication_generation(db, media_id=media_id)
+        plan = read_reader_text_plan(db, user_id, media_id)
+        identity = x_document_identity(generation, plan.units) if generation is not None else None
+    else:
+        identity = f"g{read_publication_generation(db, media_id=media_id)}"
+    if identity != expected:
+        raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Reader publication changed")
+
+
+def get_reader_cursor(
+    db: Session, viewer_id: UUID, media_id: UUID, expected_identity: str | None = None
+) -> ReaderCursorSnapshot:
+    kind = _cursor_kind(db, viewer_id, media_id)
+    if expected_identity is not None:
+        _check_cursor_identity(db, viewer_id, media_id, kind, expected_identity)
     return reader_cursor.load(db, viewer_id=viewer_id, media_id=media_id)
 
 
@@ -79,6 +116,8 @@ def put_reader_cursor(viewer_id: UUID, media_id: UUID, write: CursorWrite) -> Re
         )
         if expected is not None and generation != expected:
             raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Reader publication changed")
+        if write.expected_identity is not None:
+            _check_cursor_identity(db, viewer_id, media_id, kind, write.expected_identity)
         gate = engagement_gate(db, viewer_id=viewer_id, media_id=media_id, listening=False)
         snapshot, accepted = reader_cursor.save(
             db, viewer_id=viewer_id, media_id=media_id, kind=kind, write=write

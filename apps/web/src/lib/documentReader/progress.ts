@@ -70,13 +70,14 @@ export function savedLocator(view: ProgressView): Locator | null {
 }
 
 /** Unresolved evidence stays authoritative even when an offline device has a stale position. */
-export function unresolvedPosition(view: ProgressView): Extract<CursorSnapshot, { state: "Unresolved" }> | null {
+export function unresolvedPosition(view: ProgressView): {excerpt:string} | null {
+  if (view.kind === "DeviceUnresolved") return view;
   if (view.kind === "Pending" && view.adoptUnresolved) return null;
   const snapshot = view.kind === "Canonical" ? view.snapshot : view.kind === "Conflict" ? view.canonical : view.baseline;
   return snapshot.state === "Unresolved" ? snapshot : null;
 }
 
-function sameLocator(a: Locator, b: Locator): boolean {
+export function sameLocator(a: Locator, b: Locator): boolean {
   if (a.kind === "pdf" || b.kind === "pdf") {
     return (
       a.kind === "pdf" &&

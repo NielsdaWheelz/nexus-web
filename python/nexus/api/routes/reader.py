@@ -1,4 +1,4 @@
-"""Reader routes: document, deep-link targets, map, state, file, reading copy.
+"""Reader routes: document, deep-link targets, map, state, file.
 
 The document response prepares its complete JSON in a temporary file before
 headers, releasing its snapshot and model before bounded body transfer.
@@ -7,10 +7,8 @@ headers, releasing its snapshot and model before bounded body transfer.
 import gzip
 import tempfile
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
 from io import BufferedIOBase
-from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from anyio import to_thread
 from fastapi import APIRouter, Request, Response
@@ -18,7 +16,6 @@ from sqlalchemy.orm import Session
 from starlette.types import Receive, Scope, Send
 
 from nexus.auth.middleware import ViewerDep
-from nexus.config import get_settings
 from nexus.db.session import (
     DbSession,
     RepeatableReadDbSession,
@@ -31,7 +28,6 @@ from nexus.schemas.reader import (
     CursorWrite,
     MediaFileOut,
     ReaderCursorSnapshot,
-    ReadingCopyOut,
 )
 from nexus.schemas.reader_document import ReaderDocumentResponseOut
 from nexus.schemas.reader_document_map import ReaderApparatusDetailOut, ReaderDocumentMapOut
@@ -40,11 +36,8 @@ from nexus.services import (
     reader_apparatus,
     reader_document,
     reader_document_map,
-    reading_copy,
 )
 from nexus.services.consumption import state
-from nexus.storage.client import get_storage_client
-from nexus.storage.paths import build_reading_copy_storage_path
 
 router = APIRouter(tags=["media"])
 _WRITE_CHUNK_BYTES = 64 * 1024
@@ -144,9 +137,10 @@ def get_reader_apparatus_detail(
 def get_reader_state(
     media_id: UUID,
     viewer: ViewerDep,
-    db: DbSession,
+    db: RepeatableReadDbSession,
+    expected_identity: str | None = None,
 ) -> Data[ReaderCursorSnapshot]:
-    return Data(data=state.get_reader_cursor(db, viewer.user_id, media_id))
+    return Data(data=state.get_reader_cursor(db, viewer.user_id, media_id, expected_identity))
 
 
 @router.put("/media/{media_id}/reader-state")
@@ -168,35 +162,5 @@ def get_media_file(
             media_file_access.get_signed_download_url(
                 db=db, viewer_id=viewer.user_id, media_id=media_id
             )
-        )
-    )
-
-
-@router.post("/media/{media_id}/reading-copy")
-def create_reading_copy(
-    media_id: UUID,
-    viewer: ViewerDep,
-    db: RepeatableReadDbSession,
-) -> Data[ReadingCopyOut]:
-    """Build the offline reading copy, store it and hand back a signed url.
-
-    Each call stores a fresh object under the media's prefix that no row owns, so the
-    storage orphan sweep reclaims it after its minimum age; a retry builds another.
-    """
-    key = build_reading_copy_storage_path(media_id, uuid4())
-    with tempfile.TemporaryDirectory(prefix="nexus-reading-copy-") as directory:
-        path = Path(directory) / "copy.zip"
-        generation = reading_copy.build_reading_copy(
-            db, viewer_id=viewer.user_id, media_id=media_id, path=path
-        )
-        storage = get_storage_client()
-        with path.open("rb") as file:
-            storage.put_object(key, file, content_type="application/zip")
-    expiry = get_settings().signed_url_expiry_s
-    return Data(
-        data=ReadingCopyOut(
-            url=storage.sign_download(key, expires_in=expiry),
-            expires_at=datetime.now(UTC) + timedelta(seconds=expiry),
-            generation=generation,
         )
     )

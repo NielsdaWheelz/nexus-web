@@ -1,11 +1,9 @@
 package app.nexus.android
 
-import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -34,7 +32,6 @@ import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.util.UnstableApi
@@ -49,15 +46,11 @@ import org.json.JSONObject
 import app.nexus.android.offline.OfflineBridge
 import app.nexus.android.offline.OfflineJobs
 import app.nexus.android.offline.OfflineStore
-import app.nexus.android.offline.SHELF_HOST
-import app.nexus.android.offline.SHELF_URL
-import app.nexus.android.offline.ShelfRouter
 import app.nexus.android.playback.NexusPlaybackService
 import app.nexus.android.playback.PlayerBridge
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
-import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 
@@ -76,20 +69,10 @@ class MainActivity : AppCompatActivity() {
     private var browserWasPaused = false
     private var pendingAppLink: Uri? = null
     private var pendingAppLinkSequence = 0L
-    private var pendingShelfExit: Uri? = null
     private var appDocumentGeneration = 0L
     private val googleSignInController by lazy { GoogleSignInController(this) }
-    // offline (android 14+): the bridge and the shelf router exist only there
     private var offline: OfflineBridge? = null
-    private var shelfRouter: ShelfRouter? = null
-    // the shelf is the main document: set at each main-frame request and at its commit
-    @Volatile private var shelfActive = false
 
-    private val notificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            // A denied notification permission hides the drawer notification but does
-            // not stop the user-started download job.
-        }
     private var playerController: MediaController? = null
     private var playerControllerFuture: ListenableFuture<MediaController>? = null
     private var playerLifecycleClosing = false
@@ -131,29 +114,7 @@ class MainActivity : AppCompatActivity() {
         val bridgeAvailable = appBridge.install() && authoredBridge.install()
         if (Build.VERSION.SDK_INT >= 34) {
             val store = OfflineStore.get(this)
-            shelfRouter = ShelfRouter(this, store)
-            offline = OfflineBridge(
-                webView,
-                store,
-                object : OfflineBridge.Host {
-                    override fun openReader(mediaId: java.util.UUID) = webView.loadUrl("$SHELF_URL#open=$mediaId")
-
-                    override fun openHosted(path: String) {
-                        webView.loadUrl(BuildConfig.NEXUS_BASE_URL.trimEnd('/') + path)
-                    }
-
-                    override fun requestNotificationPermission() {
-                        if (
-                            ContextCompat.checkSelfPermission(
-                                this@MainActivity,
-                                Manifest.permission.POST_NOTIFICATIONS,
-                            ) != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
-                },
-            ).also { it.install() }
+            offline = OfflineBridge(webView, store).also { it.install() }
         }
         playerBridge = PlayerBridge(webView) {
             if (playerController == null) {
@@ -173,12 +134,6 @@ class MainActivity : AppCompatActivity() {
                 if (!request.isForMainFrame) {
                     return false
                 }
-                if (uri.host == SHELF_HOST && uri.path?.startsWith("/shelf/copies/") == true) return true
-                if (shelfActive) {
-                    if (uri.host == SHELF_HOST) return false
-                    openFromShelf(uri, Intent(Intent.ACTION_VIEW, uri))
-                    return true
-                }
                 if (isNativeAuthUri(uri)) {
                     handleAuthUri(uri)
                     return true
@@ -197,16 +152,10 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 appDocumentGeneration += 1
-                shelfActive = url?.let { Uri.parse(it).host } == SHELF_HOST
                 appBridge.onPageStarted()
                 authoredBridge.onPageStarted()
                 offline?.onPageStarted()
                 playerBridge.onPageStarted()
-                if (url?.let { appRouter.isAppRoute(Uri.parse(it)) } == true) {
-                    val target = pendingShelfExit
-                    pendingShelfExit = null
-                    target?.let(::routeUrl)
-                }
             }
 
             override fun onReceivedHttpError(
@@ -224,14 +173,7 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?,
             ): WebResourceResponse? {
-                val ownedRequest = request ?: return null
-                // Parser preloads can precede onPageStarted. Their browser-owned
-                // referrer distinguishes the incoming app from the outgoing shelf;
-                // shelf requests and missing referrers keep the shelf's refusal.
-                val fromApp = ownedRequest.requestHeaders.entries
-                    .firstOrNull { it.key.equals("Referer", ignoreCase = true) }
-                    ?.value?.let { appRouter.isOwned(Uri.parse(it)) } == true
-                return shelfRouter?.intercept(ownedRequest, shelfActive && !fromApp) ?: appRouter.intercept(ownedRequest)
+                return request?.let(appRouter::intercept)
             }
         }
 
@@ -476,53 +418,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun routeNewIntent(intent: Intent) {
-        val uri = intent.data ?: return
-        if (shelfActive) {
-            openFromShelf(uri, intent)
-            return
-        }
-        loadUrlFromIntent(intent)
-    }
-
-    /**
-     * A link or intent while the shelf is the document: an owned `/media/{id}`
-     * whose copy is ready opens in the shelf; another owned or sign-in link asks
-     * before leaving; anything else goes to the browser.
-     */
-    private fun openFromShelf(uri: Uri, intent: Intent) {
-        val mediaId = mediaIdOf(uri)
-        if (mediaId != null && OfflineStore.get(this).isReadyCopy(mediaId)) {
-            webView.loadUrl("$SHELF_URL#open=$mediaId")
-            return
-        }
-        if (!isOwnedUrl(uri) && !isNativeAuthUri(uri)) {
-            if (uri.scheme == "http" || uri.scheme == "https") openExternalUrl(uri)
-            return
-        }
-        AlertDialog.Builder(this)
-            .setTitle("leave downloaded reading?")
-            .setMessage("return to your workspace to open this link.")
-            .setNegativeButton("stay here", null)
-            .setPositiveButton("open workspace") { _, _ ->
-                if (appRouter.isAppRoute(uri)) loadUrlFromIntent(intent)
-                else {
-                    pendingShelfExit = uri
-                    webView.loadUrl(BuildConfig.NEXUS_BASE_URL)
-                }
-            }.show()
-    }
-
-    private fun mediaIdOf(uri: Uri): UUID? {
-        if (!isOwnedUrl(uri)) return null
-        val segments = uri.pathSegments
-        if (segments.size != 2 || segments[0] != "media") return null
-        return try {
-            UUID.fromString(segments[1]).takeIf { it.toString() == segments[1] }
-        } catch (_: IllegalArgumentException) {
-            // justify-ignore-error: a path segment that is not a canonical UUID
-            // simply is not a local media link.
-            null
-        }
+        if (intent.data != null) loadUrlFromIntent(intent)
     }
 
     private fun isNativeAuthUri(uri: Uri): Boolean =

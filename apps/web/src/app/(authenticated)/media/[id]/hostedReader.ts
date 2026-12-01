@@ -15,12 +15,15 @@ import { publishChange } from "@/lib/api/changes";
 import type { Inspection, Reader } from "@/lib/documentReader/DocumentReader";
 import type { ReaderViewSnapshot } from "@/lib/documentReader/runtime";
 import { readerDocument, transcriptUnitAtTime, localPoint, localRange, sourceUnit, readingPublicationIdentity, type CursorSnapshot, type ReaderDocument, type ReaderTarget } from "@/lib/documentReader/model";
+import type { EditionLease } from "@/lib/offline/pins";
 import type { ReaderProgressPort, ReaderSource } from "@/lib/documentReader/ports";
 import type { SaveFailure } from "@/lib/documentReader/progress";
 import { serializeReaderDestination, type ReaderDestination } from "@/lib/documentReader/location";
 import { normalizeWorkspaceHref } from "@/lib/workspace/workspaceHref";
 import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
-import type { SourceLocator } from "@/lib/resources/sourceTarget";
+import { editionMember, readEdition } from "@/lib/offline/readerEdition";
+import type { SourceArrivalApplyTarget } from "@/lib/reader/sourceArrival";
+import type { SourceArrivalTarget, SourceLocator } from "@/lib/resources/sourceTarget";
 import { definePaneVisitDataKey, usePaneVisitData, usePaneVisitDataWriter } from "@/lib/workspace/paneReturnMemento";
 
 export function readerDestinationHref(mediaId: string, destination: ReaderDestination): string | null {
@@ -242,4 +245,58 @@ export function useReaderVisit(readerRef: { current: Reader | null }) {
     return () => controller.abort();
   }, [purpose, reader, runtime.visitId, saved, sourceIdentity]);
   return saved;
+}
+
+export function useDevicePositionObservation(reader: Reader, lease: EditionLease | null) {
+  useEffect(() => {
+    if (!lease) return;
+    const observe = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail === lease.manifest.ref)
+        void reader.reconcileProgressFence().catch(reportError);
+    };
+    window.addEventListener("nexus:reader-position-synced", observe);
+    return () => window.removeEventListener("nexus:reader-position-synced", observe);
+  }, [lease, reader]);
+}
+
+export async function resolveEditionArrival(
+  lease: EditionLease,
+  doc: ReaderDocument,
+  request: SourceArrivalTarget,
+  signal: AbortSignal,
+): Promise<SourceArrivalApplyTarget | null> {
+  const destination = (target: ReaderDestination["target"]): SourceArrivalApplyTarget => ({
+    kind: "reader_destination", destination: { source_identity: doc.identity, target },
+  });
+  if (request.kind === "resource" && request.resource_ref === lease.manifest.ref && request.field === null) return request;
+  if (request.kind === "x_post") {
+    if (doc.kind !== "text") return null;
+    const primary = doc.units.filter(unit => unit.xPost?.source_revision_id === request.revision_id && unit.xPost.relation === "primary");
+    return primary.length === 1 ? destination({ kind: "point", point: { kind: "text", unit: primary[0].id, offset: 0 } }) : null;
+  }
+  if (request.kind === "citation" && request.side === "target" && doc.kind === "text") {
+    const matches = doc.citationOccurrences.filter(value => value.citation.edge_id === request.edge_id && value.at !== null);
+    const at = matches.length === 1 ? matches[0].at : null;
+    if (at) return destination({ kind: "point", point: { kind: "text", ...at } });
+  }
+  if (request.kind === "resource" && request.resource_ref.startsWith("fragment:") && doc.kind === "text") {
+    const unit = sourceUnit(doc, request.resource_ref.slice("fragment:".length));
+    if (unit && unit.sourceStartOffset === 0) return destination({ kind: "point", point: { kind: "text", unit: unit.id, offset: 0 } });
+  }
+  if (request.kind !== "resource" && (request.kind !== "citation" || request.side !== "target")) return null;
+  const ref = lease.manifest.ref;
+  const path = ref.startsWith("media:") ? `/api/media/${ref.slice(6)}/document-map` : `/api/x/captures/${ref.slice(10)}/document-map`;
+  if (!editionMember(lease, "document_map", path)) return null;
+  const { data } = await readEdition<{ data: Schema<"ReaderDocumentMapOut"> | Schema<"ReaderCaptureDocumentMapOut"> }>(lease, "document_map", signal, path);
+  if (data.identity !== doc.identity) return null;
+  const matches = data.evidence.roots.filter(root => request.kind === "resource" ? root.ref === request.resource_ref
+    : root.direct_facts.some(fact => fact.edge_id === request.edge_id));
+  if (matches.length !== 1) return null;
+  const root = matches[0];
+  if (ref.startsWith("media:") && root.content.kind === "SourceReference")
+    return destination({ kind: "evidence_item", item_id: root.content.stable_key });
+  const target = root.resolution === null ? null : targetOfResolution(root.resolution, doc);
+  if (target?.kind === "point")
+    return target.point.kind === "text" ? destination({ kind: "point", point: target.point }) : null;
+  return target === null || target.kind === "pdfMatch" ? null : destination(target);
 }

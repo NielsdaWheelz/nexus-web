@@ -46,6 +46,7 @@ import { useChatWorkOwners } from "@/lib/chat/drafts";
 import { MobileChromeProvider } from "@/lib/mobileShell/chrome";
 import { MobileViewportProvider } from "@/lib/mobileShell/viewport";
 import { requestNexusOpen } from "@/lib/nexus/events";
+import { PinProvider } from "@/lib/offline/PinProvider";
 import { connectLocalContent } from "@/lib/offline/localContent";
 import { connectListening } from "@/lib/consumption/listening";
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
@@ -93,6 +94,7 @@ export default function AuthenticatedShell(props: {
         <MobileViewportProvider>
           <FeedbackProvider shell={boundShell}>
             <AuthoredProvider accountId={props.account.accountId}>
+              <PinProvider accountId={props.account.accountId} browserLifetime={props.browserLifetime}>
               <RecentProvider accountId={props.account.accountId} browserLifetime={props.browserLifetime ?? null}>
                 <UnauthenticatedApiBoundary>
                 <DeviceSettingsProvider browserLifetime={props.browserLifetime ?? null}>
@@ -110,6 +112,7 @@ export default function AuthenticatedShell(props: {
                 </DeviceSettingsProvider>
                 </UnauthenticatedApiBoundary>
               </RecentProvider>
+              </PinProvider>
             </AuthoredProvider>
           </FeedbackProvider>
         </MobileViewportProvider>

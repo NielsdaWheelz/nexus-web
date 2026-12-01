@@ -29,6 +29,8 @@ export const REBUILD_DEVICE_SQL = [
 ] as const;
 export const DEVICE_PRAGMAS = ["PRAGMA foreign_keys = ON", "PRAGMA synchronous = FULL"] as const;
 export const DEVICE_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS device_work (lane TEXT NOT NULL,key TEXT NOT NULL,revision TEXT NOT NULL,status TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(lane,key))`,
+  `CREATE INDEX IF NOT EXISTS device_work_status ON device_work(lane,status,key)`,
   `CREATE TABLE IF NOT EXISTS replica_state (singleton INTEGER PRIMARY KEY CHECK(singleton=1), account_id TEXT NOT NULL, replica_id TEXT NOT NULL, command_seq INTEGER NOT NULL, store_revision INTEGER NOT NULL, lamport INTEGER NOT NULL, server_cursor INTEGER NOT NULL, format_revision INTEGER NOT NULL, provisioning_complete INTEGER NOT NULL CHECK(provisioning_complete IN (0,1)))`,
   `CREATE TABLE IF NOT EXISTS resources (ref TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('note','page','highlight')), state_json TEXT NOT NULL, merge_bytes BLOB NOT NULL, projection_json TEXT NOT NULL, visible INTEGER NOT NULL, body_text TEXT, title TEXT, local_date TEXT UNIQUE, source_ref TEXT)`,
   `CREATE INDEX IF NOT EXISTS resources_visible_refs ON resources(ref) WHERE visible=1`,

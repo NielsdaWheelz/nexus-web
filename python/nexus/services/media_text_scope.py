@@ -293,15 +293,18 @@ def html_asset_urls(html: str) -> frozenset[str]:
     these are URLs, never asset keys or caller-authored locations. consumers map
     them to stored EPUB keys or saved HTML proxy URLs at their own serving edge.
     """
+    return rendered_asset_urls(fragment_fromstring(html, create_parent=True))
+
+
+def rendered_asset_urls(root) -> frozenset[str]:
     from nexus.services.epub_ingest import srcset_candidates
 
-    root = fragment_fromstring(html, create_parent=True)
     urls: set[str] = set()
     for node in root.iterdescendants():
         if not isinstance(node.tag, str):
             continue
         tag = node.tag.lower().rsplit("}", 1)[-1]
-        if tag == "img":
+        if tag in ("img", "source"):
             if node.get("src"):
                 urls.add(node.get("src"))
             urls.update(url for url, _ in srcset_candidates(node.get("srcset") or ""))

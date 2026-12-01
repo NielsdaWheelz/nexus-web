@@ -100,16 +100,7 @@ export const ACTION_CATALOG = {
     },
   },
   TranscribePodcastEpisodes: { label: "Transcribe all episodes…", icon: null, group: "Consume" },
-  Download: {
-    label: "Download for offline",
-    icon: Icon.Download,
-    group: "Consume",
-    states: {
-      Downloading: { label: "Cancel download", icon: Icon.Dismiss },
-      Failed: { label: "Retry download", icon: Icon.Again },
-      Ready: { label: "Remove download", icon: null },
-    },
-  },
+  Download: { label: "download", icon: Icon.Download, group: "Consume" },
   AddEpisodeToAll: { label: "Add to All", icon: Icon.Add, group: "Organize" },
   RemoveFeedEntry: { label: "Remove from All…", icon: Icon.Remove, group: "Danger" },
   LibraryPlacement: { label: "Libraries…", icon: Icon.Library, group: "Organize" },

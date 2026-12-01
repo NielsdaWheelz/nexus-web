@@ -14,7 +14,7 @@ import { conditionLine, MARK, useCondition, type Condition, type Mark } from "@/
 import { installedApp, publishAdmission, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { readDeviceStartup, sessionSignOut } from "@/lib/native/client";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
-import { useAuthoredSignIn, useAuthoredStatus, useAuthoredSyncDetail, useCommitFailed } from "@/lib/authored/provider";
+import { useAuthoredStore, useAuthoredSignIn, useAuthoredStatus, useAuthoredSyncDetail, useCommitFailed } from "@/lib/authored/provider";
 import { prepareAuthoredSignOut } from "@/lib/authored/signOut";
 import { STATUS_COPY } from "@/lib/authored/status";
 import { importAttentionDescription } from "@/lib/imports/copy";
@@ -143,6 +143,18 @@ export default function AccountMenu(props: {
   const signOut = useSignOut();
   const guard = useWorkGuard();
   const { summary } = useImports();
+  const local = useAuthoredStore();
+  const [heldPositions,setHeldPositions] = useState(false);
+  useEffect(() => {
+    let current=true;
+    const refresh = () => void local.deviceRows("cursor",{status:"blocked"}).then(rows=>{
+      if (current) setHeldPositions(rows.length>0);
+    },()=>{});
+    refresh();
+    window.addEventListener("focus",refresh);
+    window.addEventListener("nexus:reader-position-synced",refresh);
+    return () => {current=false;window.removeEventListener("focus",refresh);window.removeEventListener("nexus:reader-position-synced",refresh);};
+  },[local]);
   const status = useAuthoredStatus();
   const detail = useAuthoredSyncDetail();
   const condition = useCondition();
@@ -153,7 +165,7 @@ export default function AccountMenu(props: {
   const descriptionId = useId();
   const count = summary.status === "ready" ? summary.data.needs_attention_count : null;
   const attention = count !== null && count > 0 ? importAttentionDescription(count) : null;
-  const mark = mobile ? null : condition !== null && MARK[condition] === "Solid" || attention !== null ? "Solid" : condition !== null ? "Hollow" : null;
+  const mark = mobile ? null : condition !== null && MARK[condition] === "Solid" || attention !== null || heldPositions ? "Solid" : condition !== null ? "Hollow" : null;
   // The dot keeps its last shape through its fade out, so a healing mark never reads as another.
   const [shape, setShape] = useState<Mark>("Solid");
   if (mark !== null && mark !== shape) setShape(mark);
@@ -165,6 +177,8 @@ export default function AccountMenu(props: {
     update: updateVerb,
     restart: () => { if (guard.confirmDocumentExit()) window.location.reload(); },
   });
+  if (heldPositions) live.push({kind:"custom",id:"held-reading-position",label:"reading position needs review",render:()=>
+    <p className={accountStyles.status}>a reading position needs review.<span className={accountStyles.reason}> open the work to compare positions. a position for an unavailable work stays on this device.</span></p>});
   const [latched, setLatched] = useState<readonly ActionDescriptor[] | null>(null);
   const link = (item: NavItem, current: boolean): ActionDescriptor => ({
     kind: "custom",

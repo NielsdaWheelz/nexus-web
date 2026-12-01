@@ -49,13 +49,8 @@ const PDFJS = new Set([
 const BUNDLES = [
   [
     "the installed android application",
-    "../android/app/src/main/assets/app/assets",
+    "../android/app/build/generated/workspaceAssets/app/assets",
     "bun run build:android",
-  ],
-  [
-    "the android shelf",
-    "../android/app/src/main/assets/shelf/assets",
-    "bun run build:shelf",
   ],
   [
     "the Firefox extension popup",

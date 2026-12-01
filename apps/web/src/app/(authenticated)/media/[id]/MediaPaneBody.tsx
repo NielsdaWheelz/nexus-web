@@ -6,6 +6,7 @@
 // the reader's; this file only composes.
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -20,7 +21,6 @@ import { useActiveRegion, useTransportVerbs } from "@/components/feedback/stage"
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import type { Line, Retract } from "@/components/feedback/stage";
-import Button from "@/components/ui/Button";
 import ReaderCitation from "@/components/ui/ReaderCitation";
 import HostedContents from "./HostedContents";
 import { useShareController } from "@/lib/sharing/controller";
@@ -34,10 +34,11 @@ import { catalogLine } from "@/lib/catalog/copy";
 import { useCatalogState } from "@/lib/catalog/provider";
 import { catalogMedia } from "@/lib/catalog/selectors";
 import { creditNamesForRole, selectMediaAuthors } from "@/lib/contributors/credits";
-import { installedApp, remoteReady, remoteAdmission, subscribeAdmission } from "@/lib/native/admission";
-import { localContentAvailable } from "@/lib/offline/localContent";
-import { useOpenReadingCopy } from "@/lib/offline/useOpenReadingCopy";
-import DownloadedEpisode, { useSavedMedia } from "./DownloadedEpisode";
+import { remoteReady, remoteAdmission, subscribeAdmission } from "@/lib/native/admission";
+import { usePinnedEdition } from "@/lib/offline/PinProvider";
+import { editionHtml, editionMember, editionReader, readEdition } from "@/lib/offline/readerEdition";
+import { EditionOverlay, useEditionOverlay } from "@/lib/offline/EditionOverlay";
+import type { EditionLease } from "@/lib/offline/pins";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { paneScrollRef, publishPaneScroll } from "@/lib/panes/paneScroll";
@@ -49,7 +50,7 @@ import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneFreeServerValue, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import type { ApiJson } from "@/lib/api/wire";
-import { localRange, readingPublicationIdentity, sourceUnit } from "@/lib/documentReader/model";
+import { localRange, readingPublicationIdentity, sourceUnit, type CursorSnapshot } from "@/lib/documentReader/model";
 import { PositionRibbon } from "@/lib/documentReader/chrome/MapRail";
 import {
   ReaderRuling,
@@ -79,6 +80,7 @@ import {
 } from "@/lib/panes/paneRuntime";
 import { usePlayerCommands } from "@/lib/player/playerRuntime";
 import { useArrivalFailure, useSourceArrival, type SourceArrivalContext, type SourceArrivalOutcome } from "@/lib/reader/sourceArrival";
+import { deviceProgress, retainedProgress } from "@/lib/reader/deviceProgress";
 import { useReaderContext } from "@/lib/reader/ReaderContext";
 import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
@@ -112,6 +114,8 @@ import {
   targetOfLocator,
   targetOfSourcePoint, targetOfLiveLocation,
   useReaderVisit,
+  useDevicePositionObservation,
+  resolveEditionArrival,
   readerDestinationHref,
   destinationTarget,
 } from "./hostedReader";
@@ -187,16 +191,16 @@ function MediaRoute({ id }: { readonly id: string }) {
   const admission = useSyncExternalStore(subscribeAdmission, remoteAdmission, () => "Ready" as const);
   const admitted = admission === "Ready";
   const catalog = useCatalogState();
-  const saved = useSavedMedia(id);
-  const openReadingCopy = useOpenReadingCopy();
-  const view = runtime.searchParams.get("view");
-  const [openedOffline, setOpenedOffline] = useState(false);
-  const [interacted, setInteracted] = useState(false);
-  const pinSaved = useCallback(() => setInteracted(true), []);
+  const target = sourceTargetFromHref(runtime.href);
+  const exactIdentity = target?.kind === "reader_destination" ? target.destination.source_identity : null;
+  const choice = usePinnedEdition(`media:${id}`, runtime.visitId, exactIdentity);
+  const lease = choice.kind === "saved" ? choice.lease : null;
+  const overlay = useEditionOverlay(lease);
+  const remote = choice.kind === "remote";
   const metadataStamp = useChangeStamp("Metadata");
   const presented = usePaneIsPresented();
   const observing = useObservationDemand(presented);
-  const observation = useMediaObservation(id, presented);
+  const observation = useMediaObservation(id, presented && remote);
   const { ctx } = useActionRuntime();
   const { fail, say } = useOutcome();
   const linkedAttempt = observation.status === "ready" ? observation.observation?.processing.linked_article_attempt_id ?? null : null;
@@ -218,76 +222,35 @@ function MediaRoute({ id }: { readonly id: string }) {
   const isMobile = useIsMobileViewport();
   const { profile } = useReaderContext();
   const record = usePaneFreeServerValue({
-    key: `/media/${id}`,
-    enabled: observing,
-    stale: JSON.stringify([metadataStamp, metadata?.last_enriched_at ?? null, titleJob,
+    key: lease ? `saved-media:${lease.id}` : remote ? `/media/${id}` : null,
+    enabled: lease !== null || observing && remote,
+    stale: overlay?.manifest.overlay ?? JSON.stringify([metadataStamp, metadata?.last_enriched_at ?? null, titleJob,
       observation.status === "ready" ? observation.observation?.processing.reader_generation ?? null : null]),
     load: async (signal) =>
       mediaDetailFromResponse(
-        await apiFetch<ApiJson<"/media/{media_id}", "get">>(`/api/media/${encodeURIComponent(id)}`, { signal }),
+        overlay ? await readEdition<ApiJson<"/media/{media_id}", "get">>(overlay, "detail", signal)
+          : await apiFetch<ApiJson<"/media/{media_id}", "get">>(`/api/media/${encodeURIComponent(id)}`, { signal }),
         id,
       ),
   });
-  // only an installed device has a saved catalog to stand in for an unreachable server.
-  const catalogOnly = installedApp && !admitted && !catalog.loading;
+  const catalogOnly = !admitted && !catalog.loading && catalog.data !== null;
   usePaneReturnReady(record.status === "failed" || catalogOnly && record.status !== "ready");
   const failure = record.status === "loading" ? null : record.error;
   // media's own code comes ahead of transport: only E_MEDIA_NOT_FOUND says the item is gone, so a
   // mismatch 403 reads sign-in and any other refusal reads as one.
-  const gone = failure?.code === "E_MEDIA_NOT_FOUND" || observation.status === "ready" && observation.observation === null;
-  const savedReady = saved.kind === "Ready";
-  // Only an entry whose own record read failed with the server out of reach opens on the saved
-  // copy, and stays there once the record lands. Another read's dropped response, or a refresh
-  // failure over a live pane, latches nothing: it heals.
-  useEffect(() => {
-    if (savedReady && view !== "live" && record.status === "failed" && (admission === "Unavailable" || admission === "SignInRequired" || admission === "UpdateRequired")) setOpenedOffline(true);
-  }, [admission, record.status, savedReady, view]);
-  const showSaved = savedReady && (view === "downloaded" || record.status !== "ready" || view !== "live" && (openedOffline || interacted));
-  const switchView = (next: "live" | "downloaded") => {
-    const query = new URLSearchParams(runtime.searchParams); query.set("view", next);
-    runtime.router.push(`/media/${id}?${query}`);
-  };
-  if (showSaved && saved.kind === "Ready") return <div className={styles.layout}>
-    <div className={styles.strip} data-mobile={isMobile}>
-      <div className={styles.savedSwitch}>
-        <span>downloaded copy</span>
-        <Button aria-busy={view === "live" && record.status === "loading" && admitted || undefined} onClick={() => switchView("live")}>view current version</Button>
-      </div>
-      {gone ? <Fact line={{ fact: "the original isn’t available.", reason: "this downloaded copy is kept." }} speak={speak} />
-        : view === "live" && record.status === "failed" && admitted ? <Failed error={record.error} noun="the current version’s details"
-          retry={{ run: record.refetch, busy: record.retrying }} /> : null}
-    </div>
-    <DownloadedEpisode key={saved.manifest.package_id} saved={saved} onIntent={pinSaved} />
-  </div>;
-  const viewCurrent = { label: "view current version", commandKey: "ViewCurrentVersion", run: () => switchView("live") };
-  // a state page scrolls itself and, on the phone, takes the one chrome clearance.
+  const gone = remote && (failure?.code === "E_MEDIA_NOT_FOUND" || observation.status === "ready" && observation.observation === null);
+  // A state page scrolls itself and takes the ordinary pane clearance.
   const statePage = (content: ReactNode) => <div className={styles.stateScrollport} data-mobile={isMobile} ref={paneScrollRef}>{content}</div>;
-  const readingCopy = saved.kind === "ReadingCopy" ? saved.item : null;
-  const readCopyButton = readingCopy && <Button onClick={() => openReadingCopy(readingCopy)}>read downloaded copy</Button>;
-  if (readingCopy && (view === "downloaded" || gone || record.status !== "ready" && (!admitted || record.status === "failed"))) {
-    return statePage(<div className={styles.state}><h1>{readingCopy.title}</h1>{readCopyButton}</div>);
-  }
-  if (view === "downloaded" && !savedReady) return saved.kind === "Loading" ? <Ruling />
-    : saved.kind === "Failed" ? statePage(<Fact line={{ fact: "couldn’t open the downloaded copy." }} speak={speak}
-      verbs={[{ label: "retry", commandKey: "RetryDownloadedCopy", run: saved.retry }, viewCurrent]} />)
-    : statePage(<Fact line={{ fact: "this item isn’t downloaded." }} speak={speak} verbs={[viewCurrent]} />);
-  if (observation.status === "ready" && observation.observation === null) return statePage(
-    <Fact line={{ fact: "this item isn’t available to you." }} speak={speak} />);
-  if (record.status === "ready") return <div className={styles.layout}>
-    {savedReady || readingCopy || record.error !== null ? <div className={styles.strip} data-mobile={isMobile}>
-      {savedReady ? <div className={styles.savedSwitch}><Button onClick={() => switchView("downloaded")}>view downloaded copy</Button></div> : readCopyButton}
-      {record.error !== null ? <div className={styles.state}><Failed error={record.error} noun="the updated details"
-        retry={{ run: record.refetch, busy: record.refreshing }} /></div> : null}
-    </div> : null}
-    <MediaPane record={record} />
-  </div>;
-  if (localContentAvailable && saved.kind === "Loading") return <Ruling />;
-  if (localContentAvailable && saved.kind === "Failed") return statePage(<Fact speak={speak}
-    line={{ fact: "couldn’t open the downloaded copy.", reason: "saved files and listening history are kept." }}
-    verbs={[{ label: "retry", commandKey: "RetryDownloadedCopy", run: saved.retry }, { label: "manage downloads", href: "/downloads",
-      onActivate: (event) => activateTargetLink({ event, runtime, target: { href: "/downloads" } }) }]} />);
-  if (failure !== null && failure.status === 426) return statePage(<Failed error={failure} noun="this item’s details" />);
+  if (choice.kind === "loading") return <ReaderRuling profile={profile} />;
+  if (choice.kind === "unavailable") return statePage(<Fact line={{ fact: "this saved edition isn’t available." }} speak={speak} />);
   if (gone) return statePage(<Fact line={{ fact: "this item isn’t available to you." }} speak={speak} />);
+  if (record.status === "ready") return <div className={styles.layout}>
+    {record.error === null ? null : <div className={styles.strip} data-mobile={isMobile}><div className={styles.state}>
+      <Failed error={record.error} noun="the updated details" retry={{ run: record.refetch, busy: record.refreshing }} />
+    </div></div>}
+    <EditionOverlay value={overlay}><MediaPane record={record} lease={lease} /></EditionOverlay>
+  </div>;
+  if (failure !== null && failure.status === 426) return statePage(<Failed error={failure} noun="this item’s details" />);
   if (record.status === "loading" && (admitted || admission === "Checking")) return <ReaderRuling profile={profile} />;
   const summary = catalog.data === null ? null : catalogMedia(catalog.data, id);
   if (summary !== null) return statePage(<SavedMedia summary={summary} record={record} />);
@@ -328,7 +291,10 @@ function SavedMedia({ summary, record }: { readonly summary: MediaSummary; reado
 }
 
 /** The pane over a read record: its route renders it only once the record is ready. */
-function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetail>, { status: "ready" }> }) {
+function MediaPane({ record, lease }: {
+  readonly record: Extract<ServerValue<MediaDetail>, { status: "ready" }>;
+  readonly lease: EditionLease | null;
+}) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
   const { requestSecondarySurface } = runtime;
   const paneActive = usePaneIsActive();
@@ -342,7 +308,20 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
   const lectern = lecternItems(useLectern());
   const { ctx, run } = useActionRuntime();
   const { openShare } = useShareController();
-  const detail = record.data;
+  const overlay = useContext(EditionOverlay);
+  const detail = useMemo(() => {
+    const value = record.data;
+    if (!overlay) return value;
+    const artwork = editionMember(overlay, "artwork");
+    return {
+      ...value,
+      description_html: value.description_html === null ? null : editionHtml(value.description_html, overlay),
+      playerDescriptor: value.playerDescriptor === null ? null : {
+        ...value.playerDescriptor,
+        artwork_url: artwork ? overlay.memberUrl(artwork.key) : null,
+      },
+    };
+  }, [overlay, record.data]);
   const { id } = detail;
   // J4: the media's Lectern row (membership is the Lectern's) and its read state (the summary
   // owner's, which follows Consumption, so a reading auto-finish shows here at once).
@@ -355,8 +334,8 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
     [],
   );
 
-  const observation = useMediaObservation(detail.id, presented);
-  const snapshot = observation.status === "ready" ? observation.observation?.processing ?? null : null;
+  const observation = useMediaObservation(detail.id, presented && lease === null);
+  const snapshot = lease === null && observation.status === "ready" ? observation.observation?.processing ?? null : null;
   const media = useMemo(() => snapshot === null ? detail : {
       ...detail,
       processing_status: snapshot.processing_status,
@@ -370,6 +349,14 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
     }, [detail, snapshot]);
   const transcript = media.kind === "podcast_episode" || media.kind === "video";
   const readable = media.capabilities?.can_read === true;
+  const authored = useAuthoredStore();
+  const progress = useMemo(() => {
+    const identity = lease?.manifest.publication_identity;
+    if (!lease) return retainedProgress(authored, `media:${id}`, hostedProgress(id));
+    if (!identity) return null;
+    return deviceProgress(authored, `media:${id}`, identity, detail.reader_generation, async () =>
+      (await readEdition<{data: CursorSnapshot}>(lease, "cursor")).data, lease);
+  }, [authored, detail.reader_generation, id, lease]);
 
   // ---- the reader ----
   const readerRef = useRef<Reader | null>(null);
@@ -396,8 +383,8 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
     id,
     useMemo<ReaderOptions>(
       () => ({
-        source: hostedSource(id),
-        progress: hostedProgress(id),
+        source: lease ? editionReader(lease) : hostedSource(id),
+        progress,
         entry,
         host: { scrollport: (element: HTMLElement, geometryChanged: (reason: "Occlusion" | "Layout") => void) => {
           const releaseScroll = publishPaneScroll(element);
@@ -433,12 +420,13 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
           },
         } },
       }),
-      [chrome, viewport, entry, forkMiss, id],
+      [chrome, viewport, entry, forkMiss, id, lease, progress],
     ),
     readable,
     observing,
   );
   readerRef.current = reader;
+  useDevicePositionObservation(reader, lease);
   const restored = useReaderState(reader, (s) => s.restored);
   const viewRestoration = useReaderState(reader, (s) => s.viewRestoration);
   const navigationMode = useReaderState(reader, (s) => s.navigation.mode);
@@ -446,9 +434,8 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
   const postSaves = usePostSaveStates(doc);
   useEffect(() => { forkMiss(null); }, [doc?.identity, forkMiss, runtime.visitId]);
   const childIds = doc?.kind === "text" ? doc.embeds.flatMap(embed => embed.target.media_id === null ? [] : [embed.target.media_id]) : [];
-  const children = useMediaObservations(childIds, presented);
+  const children = useMediaObservations(childIds, presented && lease === null);
   const childPublications = useRef(new Map<string, string>());
-  const authored = useAuthoredStore();
   const [evidenceRevision, setEvidenceRevision] = useState(0);
   const citationStamp = useChangeStamp("Entries", "Metadata");
   const acceptedInputs = useRef<{
@@ -456,7 +443,7 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
   }>({ stamp: citationStamp, evidenceRevision, metadata: null, generation: null, navigationKey: null });
   useEffect(() => readable ? authored.evidence_changed(() => setEvidenceRevision(revision => revision + 1)) : undefined, [authored, readable]);
   useEffect(() => {
-    if (!observing || !readable || doc === null) return;
+    if (lease !== null || !observing || !readable || doc === null) return;
     const metadata = JSON.stringify([media.title, snapshot?.transcript_reader_key, snapshot?.transcript_coverage]);
     const metadataChanged = acceptedInputs.current.metadata === null
       ? !transcript && doc.title !== media.title || snapshot !== null && doc.kind === "text" && doc.format === "transcript"
@@ -489,7 +476,7 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
     if (generationChanged && media.reader_generation !== null && Number(doc.identity.slice(1).split(":", 1)[0]) !== media.reader_generation)
       reader.reload(media.reader_generation);
     else if (changed) reader.reload();
-  }, [children, citationStamp, doc, evidenceRevision, media.reader_generation, media.title, observing, readable, reader, snapshot, transcript]);
+  }, [children, citationStamp, doc, evidenceRevision, lease, media.reader_generation, media.title, observing, readable, reader, snapshot, transcript]);
   const pendingTranscriptFocus = useRef(false);
   const holdTranscriptFocus = useCallback(() => {
     const element = root.current;
@@ -524,12 +511,14 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
   );
 
   // ---- annotations ----
-  const [store] = useState(() => createMediaAnnotations(authored, id));
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
+  const [store] = useState(() => createMediaAnnotations(authored, id, () => overlayRef.current));
   const chatStamp = useChangeStamp("Chats");
   useEffect(() => store.invalidateChats(chatStamp), [store, chatStamp]);
   const documentFailed = useReaderState(reader, (s) => s.document.status === "failed");
   const sourceAbsent = documentFailed || !readable;
-  const apparatusVersion = snapshot?.apparatus_changed_at ?? null;
+  const apparatusVersion = overlay?.manifest.overlay ?? snapshot?.apparatus_changed_at ?? null;
   useEffect(() => {
     if (doc) store.bind(doc, apparatusVersion);
     else if (sourceAbsent) store.bind(null, null);
@@ -659,6 +648,7 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
     return "Applied";
   }
   const arrival = useSourceArrival({
+    resolveLocally: overlay && doc ? (target, signal) => resolveEditionArrival(overlay, doc, target, signal) : undefined,
     ready: restored || !readable,
     sourceIdentity: doc?.identity ?? null,
     restoreVisit: {
@@ -674,7 +664,11 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
     },
     apply: async (result, context) => {
       if (context.signal.aborted) return "Cancelled";
-      if (result.kind === "resource") return "Unavailable";
+      if (result.kind === "resource") {
+        if (result.resource_ref !== `media:${id}`) return "Unavailable";
+        if (context.mayFocus()) reader.focusSource();
+        return "Applied";
+      }
       if (result.kind === "highlight") return deliverHighlight(result.highlight_id, context);
       if (result.kind === "passage") return openSavedPassage(reader, doc, id, result, context, setInspection);
       const destination: ReaderDestination | null = result.kind === "reader_destination" ? result.destination : null;
@@ -911,7 +905,7 @@ function MediaPane({ record }: { readonly record: Extract<ServerValue<MediaDetai
   const sourceLine = mediaSourceLine(media.processing_status, media.last_error_code);
   const feedSourceHref = media.canonical_source_url;
   const transcriptChrome = transcript ? (
-    <TranscriptChrome media={media} paneActive={paneActive} videoAt={videoAt} onSeek={seek} reader={reader}
+    <TranscriptChrome media={media} connected={ctx.online} paneActive={paneActive} videoAt={videoAt} onSeek={seek} reader={reader}
       transcriptReaderKey={snapshot?.transcript_reader_key ?? null} />
   ) : null;
   if (!readable)

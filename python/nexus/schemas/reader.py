@@ -5,7 +5,6 @@ from uuid import UUID
 
 from pydantic import (
     AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -117,7 +116,7 @@ class ReaderProfileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True, frozen=True)
 
 
-class ReaderProfilePatch(BaseModel):
+class ReaderProfileFields(BaseModel):
     """Partial update; numeric strings must fail rather than silently coerce."""
 
     theme: ThemeValue | None = None
@@ -131,12 +130,23 @@ class ReaderProfilePatch(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     @model_validator(mode="after")
-    def validate_patch(self) -> "ReaderProfilePatch":
+    def validate_patch(self) -> "ReaderProfileFields":
         if not self.model_fields_set:
             raise ValueError("at least one field is required")
         for field_name in self.model_fields_set:
             if getattr(self, field_name) is None:
                 raise ValueError(f"{field_name} cannot be null")
+        return self
+
+
+class ReaderProfilePatch(Closed):
+    expected: ReaderProfileFields
+    changes: ReaderProfileFields
+
+    @model_validator(mode="after")
+    def same_fields(self) -> "ReaderProfilePatch":
+        if self.expected.model_fields_set != self.changes.model_fields_set:
+            raise ValueError("expected and changed fields must match")
         return self
 
 
@@ -239,7 +249,6 @@ class ReaderUnresolvedPosition(Closed):
     """Frozen evidence of the last position, never replaced by a guessed current location."""
 
     previous_locator: ReaderResumeState
-    from_generation: int = Field(ge=1)
     capture_id: UUID | None
     source_revision_id: str | None
     excerpt: str
@@ -253,6 +262,8 @@ class ReaderUnresolvedPosition(Closed):
 
 
 class ReaderCursorUnresolved(ReaderUnresolvedPosition):
+    # Standalone capture compositions have an opaque identity, without a media generation.
+    from_generation: int | None = Field(ge=1)
     model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
     state: Literal["Unresolved"] = "Unresolved"
     revision: int = Field(ge=1)
@@ -264,6 +275,7 @@ class StoredReaderCursorPositioned(Closed):
 
 
 class StoredReaderCursorUnresolved(ReaderUnresolvedPosition):
+    from_generation: int = Field(ge=1)
     tag: Literal["Unresolved"] = "Unresolved"
 
 
@@ -278,19 +290,18 @@ class CursorWrite(Closed):
 
     locator: ReaderResumeState
     base_revision: int = Field(ge=0)
+    expected_identity: NonBlankStr | None = None
     expected_reader_generation: int | None = Field(default=None, ge=1)
     """The displayed publication; required for X occurrences and offline writes."""
     adopt_unresolved: bool = False
     """Only the explicit read-from-here action may replace unresolved position evidence."""
 
 
-class ReadingCopyOut(BaseModel):
-    """An offline reading copy (a zip) in object storage: a signed url to fetch it without
-    credentials until ``expires_at``, and the publication generation it was built from."""
-
-    url: str
-    expires_at: AwareDatetime
-    generation: int
+class CaptureCursorWrite(Closed):
+    adopt_unresolved: bool = False
+    locator: XReaderResumeState
+    base_revision: int = Field(ge=0)
+    expected_identity: NonBlankStr
 
 
 class MediaFileOut(Closed):

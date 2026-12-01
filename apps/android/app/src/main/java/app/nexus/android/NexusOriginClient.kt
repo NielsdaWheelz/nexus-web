@@ -4,7 +4,6 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
 import app.nexus.android.authored.AUTHORED_FORMAT_REVISION
-import app.nexus.android.offline.RESERVE_BYTES
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -21,6 +20,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.Buffer
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -32,8 +32,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal const val NEXUS_ORIGIN_CALL_DEADLINE_MS = 20_000L
-// the server builds a reading copy before it answers
-private const val READING_COPY_DEADLINE_MINUTES = 5L
+private const val PIN_TRANSFER_TIMEOUT_MINUTES = 15L
 // a lectern answer carries at most 2,000 rows
 private const val MAX_ORIGIN_RESPONSE_BYTES = 4 * 1024 * 1024L
 
@@ -125,9 +124,9 @@ internal class NexusOriginClient(
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
-    private val copyClient = client.newBuilder()
-        .callTimeout(READING_COPY_DEADLINE_MINUTES, TimeUnit.MINUTES)
-        .readTimeout(READING_COPY_DEADLINE_MINUTES, TimeUnit.MINUTES)
+    private val componentClient = client.newBuilder()
+        .callTimeout(PIN_TRANSFER_TIMEOUT_MINUTES, TimeUnit.MINUTES)
+        .readTimeout(PIN_TRANSFER_TIMEOUT_MINUTES, TimeUnit.MINUTES)
         .build()
     private val catalogClient = client.newBuilder()
         .callTimeout(120, TimeUnit.SECONDS)
@@ -190,9 +189,6 @@ internal class NexusOriginClient(
         throw NexusOriginError(response.status, error?.optString("code"), error?.optJSONObject("details"))
     }
 
-    /** The account the WebView session cookie belongs to. */
-    suspend fun me(): UUID = UUID.fromString(data(Request.Builder().url(api("me")).get()).getString("user_id"))
-
     /** Complete metadata only; the caller owns staging and atomic publication. */
     suspend fun catalog(destination: OutputStream) {
         checkStatus(execute(Request.Builder().url(api("offline-catalog")).get(), catalogClient,
@@ -212,53 +208,33 @@ internal class NexusOriginClient(
         checkStatus(execute(Request.Builder().url(api("authored", "snapshot")).header("X-Nexus-Account", account.toString()).get(), snapshotClient, destination = destination, destinationLimit = Long.MAX_VALUE))
     }
 
-    /** Immutable capture; mutable progress is a separate canonical observation. */
-    suspend fun episodeDownload(mediaId: UUID): JSONObject =
-        data(Request.Builder().url(api("media", mediaId.toString(), "episode-download")).get())
+    suspend fun checkPins(account: UUID, entries: org.json.JSONArray): org.json.JSONArray =
+        data(Request.Builder().url(api("pins", "check")).header("X-Nexus-Account", account.toString())
+            .post(JSONObject().put("entries", entries).toString().toRequestBody(JSON))).getJSONArray("entries")
 
-    /** Exact pinned transcript bytes; only this fixed operation admits an 8-mib body. */
-    suspend fun episodeDownloadTranscript(mediaId: UUID, sourceKey: String, sha256: String, into: File) {
-        fun <T> save(action: () -> T): T = try { action() } catch (_: IOException) {
-            throw LocalStateError("E_LOCAL_CONTENT_IO", "downloaded transcript could not be saved")
-        }
-        val file = save { into.outputStream() }
-        val destination = object : OutputStream() {
-            override fun write(value: Int) = save {
-                if (into.usableSpace - 1 < RESERVE_BYTES) throw IOException("storage reserve reached")
-                file.write(value)
-            }
-            override fun write(bytes: ByteArray, offset: Int, length: Int) = save {
-                if (into.usableSpace - length < RESERVE_BYTES) throw IOException("storage reserve reached")
-                file.write(bytes, offset, length)
-            }
-            override fun close() = save { file.close() }
-        }
-        destination.use { output ->
-            checkStatus(execute(Request.Builder().url(api("media", mediaId.toString(), "episode-download", "transcript")
-                .newBuilder().addQueryParameter("source_key", sourceKey).addQueryParameter("sha256", sha256).build()).get(),
-                catalogClient, destination = output, destinationLimit = 8L * 1024 * 1024))
-            save { file.fd.sync() }
-        }
+    suspend fun verifyMigration(account: UUID, body: JSONObject): JSONObject =
+        data(Request.Builder().url(api("pins","migration","verify")).header("X-Nexus-Account",account.toString())
+            .post(body.toString().toRequestBody(JSON)))
+
+    suspend fun pinManifest(account: UUID, ref: String, selection: String, id: String): JSONObject =
+        data(Request.Builder().url(api("pins", "manifest").newBuilder().addQueryParameter("ref", ref)
+            .addQueryParameter("selection", selection).addQueryParameter("manifest_id", id).build())
+            .header("X-Nexus-Account", account.toString()).get(), catalogClient)
+
+    /** A resumable pin names immutable bytes by digest. Check the strong validator and the exact
+     * returned extent before the caller writes any of this response into its staging file. */
+    suspend fun pinComponent(account: UUID, manifestId: String, key: String, digest: String, size: Long, offset: Long, output: OutputStream) {
+        val request = Request.Builder().url(api("pins", "component").newBuilder()
+            .addQueryParameter("manifest_id", manifestId).addQueryParameter("key", key).build())
+            .header("X-Nexus-Account", account.toString()).header("Accept-Encoding","identity").get()
+        if (offset > 0) request.header("Range","bytes=$offset-").header("If-Range","\"$digest\"")
+        checkStatus(execute(request, componentClient, destination = output, destinationLimit = size-offset, validateBody = { response ->
+            val range = if (offset == 0L) null else "bytes $offset-${size-1}/$size"
+            if (response.code != (if (offset == 0L) 200 else 206) || response.header("Content-Range") != range ||
+                response.header("ETag") != "\"$digest\"" || response.body?.contentLength() != size-offset)
+                throw LocalStateError("Invalid","component validator or byte range changed")
+        }))
     }
-
-    /** A fresh offline reading copy `{url, expires_at, generation}`; the url needs no credentials. */
-    suspend fun readingCopy(mediaId: UUID): JSONObject =
-        data(
-            Request.Builder().url(api("media", mediaId.toString(), "reading-copy"))
-                .post("{}".toRequestBody(JSON)),
-            copyClient,
-        )
-
-    /** The reader cursor snapshot `{state, revision, locator?}`. */
-    suspend fun getReaderState(mediaId: UUID): JSONObject =
-        data(Request.Builder().url(api("media", mediaId.toString(), "reader-state")).get())
-
-    suspend fun putReaderState(mediaId: UUID, body: JSONObject): JSONObject =
-        data(
-            Request.Builder()
-                .url(api("media", mediaId.toString(), "reader-state"))
-                .put(body.toString().toRequestBody(JSON)),
-        )
 
     /** Fresh activation: presentation descriptor and canonical consumption observation. */
     suspend fun player(mediaId: UUID): JSONObject =
@@ -269,10 +245,16 @@ internal class NexusOriginClient(
         data(Request.Builder().url(api("media", mediaId.toString(), "listening-state"))
             .put(body.toString().toRequestBody(JSON)))
 
-    /** One batch of activity spans; 204. The BFF adds the device id. */
-    suspend fun postActivity(body: JSONObject) {
-        call(Request.Builder().url(api("consumption", "activity")).post(body.toString().toRequestBody(JSON)))
+    /** Bind observed spans at capture time. Only the BFF's current cookie admits them on delivery. */
+    fun activityBinding(account: UUID): String? {
+        val id = cookies.cookiesFor(origin)?.split(';')?.map { it.trim() }
+            ?.firstOrNull { it.startsWith("nx_device=") }?.substringAfter('=')?.takeIf { it.isNotEmpty() } ?: return null
+        val uuid = java.nio.ByteBuffer.allocate(16).putLong(account.mostSignificantBits).putLong(account.leastSignificantBits).array()
+        return java.security.MessageDigest.getInstance("SHA-256").digest(uuid + id.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
+
+    suspend fun postActivity(body: JSONObject): JSONArray =
+        data(Request.Builder().url(api("consumption", "activity")).post(body.toString().toRequestBody(JSON))).getJSONArray("receipts")
 
     /** Receipt observes the terminal sample; local queue continuation has its own owner. */
     suspend fun settleNaturalEnd(mediaId: UUID, body: JSONObject): JSONObject =
@@ -315,6 +297,7 @@ internal class NexusOriginClient(
         capturedCookie: String? = null,
         destination: OutputStream? = null,
         destinationLimit: Long = MAX_ORIGIN_RESPONSE_BYTES,
+        validateBody: ((Response) -> Unit)? = null,
     ): NexusOriginResponse = suspendCancellableCoroutine { continuation ->
         if (requestBuilder.build().header("X-Nexus-Account") == null) DeviceSession.current()?.accountId()?.let { requestBuilder.header("X-Nexus-Account", it.toString()) }
         if (current == null && sendCookies && DeviceSession.current()?.remotelyAdmitted() != true) {
@@ -352,7 +335,7 @@ internal class NexusOriginClient(
                 override fun onResponse(call: Call, response: Response) {
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
-                            val result = response.use { decodeResponse(it, current, unlimited, destination, destinationLimit) }
+                            val result = response.use { if (it.isSuccessful) validateBody?.invoke(it); decodeResponse(it, current, unlimited, destination, destinationLimit) }
                             if (continuation.isActive) {
                                 continuation.resume(result)
                             }

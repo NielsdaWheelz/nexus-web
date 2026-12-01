@@ -42,7 +42,8 @@ import {
 } from "@/lib/media/mediaMetadataOperations";
 import { deletePage } from "@/lib/notes/api";
 import { getWritingRuntime } from "@/lib/notes/runtime";
-import { LocalMutationObservationError, localMutation, readyDownload, type LocalItem } from "@/lib/offline/localContent";
+import { LocalMutationObservationError } from "@/lib/offline/localContent";
+import { pinSelection, type PinKey } from "@/lib/offline/pins";
 import type { PlaybackSource } from "./playbackSource";
 import { queueBlock, type PlayerDescriptor } from "@/lib/player/playerRuntime";
 import { requestFeedRefresh } from "@/lib/feeds/api";
@@ -205,7 +206,7 @@ export function projectPlaybackAction({ mediaId, title, descriptor, blocked, pla
   const pausing = phase === "Playing" || phase === "Buffering";
   const state = ACTION_CATALOG.Playback.states[phase];
   // Native plays a ready download from its own package; nothing remote gates that start.
-  const downloaded = ctx.offline.kind === "Ready" && readyDownload(ctx.offline, mediaId)?.kind === "podcast_episode";
+  const downloaded = ctx.pins.rows?.some(row => row.ref === `media:${mediaId}` && row.selection === "episode" && row.manifest_id !== null) === true;
   const needsRemote = installedApp && !loaded && !pending && !downloaded && descriptor === null;
   const disabledReason = blocked !== null ? BLOCKED_COPY[blocked]
     : player.kind === "Unavailable" && player.reason === "UpdateRequired" ? staleBuild()
@@ -660,8 +661,8 @@ export function projectResourceActions(
 
   // A present download's commands are device actions, composed beside these remote facts.
   const download = (action: Extract<Action, { kind: "Download" }>): ActionDescriptor | null =>
-    ctx.offline.kind === "Ready" && ctx.offline.items.some(item => item.media_id === id) ? null
-      : projectDownloadActions({ mediaId: id, title: facts.label, ctx, busy, run, server: action })[0] ?? null;
+    ctx.pins.rows?.some(row => row.ref === `media:${id}`) ? null
+      : projectDownloadActions({ ref: `media:${id}`, title: facts.label, ctx, busy, run, offer: action })[0] ?? null;
 
   const pendingAdmission = (
     kind: "SourceRefresh" | "MetadataResearch",
@@ -919,82 +920,45 @@ export function projectConsumptionUndoActions(target: ActionContext["consumption
  * absent item uses the server's `Download` fact and current admission. The native
  * owner resolves the episode's audio itself; the title is only a provisional label.
  */
-export function projectDownloadActions(input: {
-  readonly mediaId: string;
+export function projectDownloadActions({ ref, title, ctx, busy, run, offer }: {
+  readonly ref: PinKey["ref"];
   readonly title: string;
   readonly ctx: ActionContext;
   readonly busy: ReadonlySet<ActionId>;
   readonly run: (command: ActionCommand) => void;
-  readonly server: Extract<Action, { kind: "Download" }> | null;
+  readonly offer: { readonly media_kind: string; readonly blocked: BlockedReason | null } | null;
 }): Extract<ActionDescriptor, { kind: "command" }>[] {
-  const { mediaId, title, ctx, busy, run, server } = input;
-  const states = ACTION_CATALOG.Download.states;
-  const command = (
-    state: { readonly label: string; readonly icon: Icon.Glyph | null },
-    execute: () => Promise<void>,
-    options: { readonly id?: string; readonly confirmation?: Confirmation; readonly disabledReason?: string; readonly waiting?: boolean; readonly tone?: "danger" } = {},
-  ): Extract<ActionDescriptor, { kind: "command" }> => {
-    const disabledReason = busy.has("Download") ? BLOCKED_COPY.Busy : options.disabledReason;
-    return {
-      kind: "command", id: options.id ?? "Download", label: state.label, icon: state.icon && createElement(state.icon, { "aria-hidden": true }),
-      tone: options.tone ?? "default", disabled: disabledReason !== undefined || undefined, disabledReason,
-      waiting: busy.has("Download") || options.waiting || undefined,
-      onSelect: () => run({ ref: `media:${mediaId}`, id: "Download", label: state.label, feedbackLabel: state.label.toLowerCase(), title,
-        confirmation: options.confirmation ?? null, tracked: true, execute }),
+  const { rows, mutate, available, loading } = ctx.pins;
+  const item = rows?.find(candidate => candidate.ref === ref);
+  if (item === undefined && offer === null) return [];
+  const key: PinKey = item ?? { ref, selection: pinSelection(offer?.media_kind ?? "publication") };
+  const command = (label: string, op: "pin" | "unpin" | "retry_pin", id = "Download", reason?: string): Extract<ActionDescriptor, { kind: "command" }> => {
+    const blocked = busy.has("Download") ? BLOCKED_COPY.Busy : reason;
+    return { kind: "command", id, label, icon: op === "unpin" ? null : <Icon.Download aria-hidden="true" />,
+      tone: op === "unpin" ? "danger" : "default", disabled: blocked !== undefined, disabledReason: blocked,
+      waiting: busy.has("Download"), onSelect: () => run({ ref, id: "Download", label, feedbackLabel: label.toLowerCase(), title,
+        confirmation: null, tracked: true, execute: async () => {
+          try {
+            if (!mutate) throw new Error("Unsupported");
+            await mutate(op, { ref: key.ref, selection: key.selection }, title, item?.intent_id ?? null);
+          } catch (error) {
+            if (!ctx.isActive()) return;
+            if (error instanceof LocalMutationObservationError) {
+              if (error.observation.receipt !== null) return;
+              throw new ResourceActionUnknown({ fact: `not sure the download change for “${title}” saved.`, reason: UNKNOWN_OUTCOME_REASON });
+            }
+            throw new ResourceActionFailure({ fact: `couldn’t change the download of “${title}”.` });
+          }
+        } }),
     };
   };
-  // Android answers on the bridge; its modeled refusal is an advisory.
-  const mutate = (op: string, args: Record<string, unknown>) => async () => {
-    try {
-      await localMutation(op, args);
-    } catch (error) {
-      if (!ctx.isActive()) return;
-      if (error instanceof LocalMutationObservationError) {
-        if (error.observation.receipt !== null) return;
-        throw new ResourceActionUnknown({ fact: `not sure the download change for “${title}” saved.`, reason: UNKNOWN_OUTCOME_REASON });
-      }
-      const code = error instanceof Error ? error.message : "";
-      throw new ResourceActionFailure(code === "Storage" ? { fact: `couldn’t download “${title}”.`, reason: "couldn’t save to device storage." }
-        : { fact: `couldn’t change the download of “${title}”.`, reason: code === "Unsupported" ? "this item can’t be downloaded."
-          : code === "Scheduler" ? "android couldn’t schedule it." : undefined });
-    }
-  };
-  const { offline } = ctx;
-  if (offline.kind !== "Ready") {
-    if (server === null) return [];
-    return [command(ACTION_CATALOG.Download, async () => {}, {
-      disabledReason: offline.kind === "Loading" ? BLOCKED_COPY.Loading : BLOCKED_COPY.UnsupportedOnDevice, waiting: offline.kind === "Loading" })];
-  }
-  const item: LocalItem | undefined = offline.items.find(candidate => candidate.media_id === mediaId);
-  const remove = mutate("remove", { media_id: mediaId });
-  switch (item?.state) {
-    case undefined: {
-      if (server === null) return [];
-      const subject = server.media_kind === "podcast_episode"
-        ? { kind: "Episode", media_id: mediaId, title: server.title }
-        : { kind: "ReadingCopy", media_id: mediaId, media_kind: server.media_kind, title: server.title };
-      const reason = server.blocked !== null ? BLOCKED_COPY[server.blocked] : !ctx.online ? BLOCKED_COPY.RequiresOnline : undefined;
-      return [command(ACTION_CATALOG.Download, mutate("enqueue", { subject }), {
-        disabledReason: reason,
-        confirmation: server.media_kind === "web_article"
-          ? { title: "Download text-only copy?", body: "Downloaded web articles include readable text but not images." } : undefined,
-      })];
-    }
-    case "Queued":
-    case "Downloading":
-      return [command(states.Downloading, mutate("cancel", { media_id: mediaId }))];
-    case "Ready":
-      return [command(states.Ready, remove, { tone: "danger",
-        confirmation: item.progress !== null && item.progress.kind !== "Canonical" ? {
-          title: "Remove downloaded copy?",
-          body: "Remove this copy and its position saved on this device. That position has not reached Nexus.",
-        } : undefined })];
-    case "Failed":
-      return [
-        command(states.Failed, mutate("retry", { media_id: mediaId })),
-        command(states.Ready, remove, { id: "Download.Remove", tone: "danger" }),
-      ];
-    case "Removing":
-      return [command(states.Ready, remove, { disabledReason: `removal waits until this ${item.kind === "podcast_episode" ? "episode" : "copy"} is closed.` })];
-  }
+  if (!item) return [command(key.selection === "transcript" ? "download transcript" : "download", "pin", "Download",
+    loading ? BLOCKED_COPY.Loading : !available ? BLOCKED_COPY.UnsupportedOnDevice :
+    offer?.blocked ? BLOCKED_COPY[offer.blocked] : !ctx.online ? BLOCKED_COPY.RequiresOnline : undefined)];
+  const remove = command("remove download", "unpin", item.state === "failed" || item.state === "partial" ? "Download.Remove" : "Download");
+  if (item.state === "failed") return [command(item.manifest_id ? "retry update" : "retry download", "retry_pin"), remove];
+  if (item.state === "partial") return [command("retry missing content", "retry_pin"), remove];
+  if (!item.manifest_id && (item.state === "downloading" || item.state === "queued"))
+    return [command("cancel download", "unpin")];
+  return [remove];
 }

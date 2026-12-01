@@ -15,6 +15,7 @@ import type { PassageState } from "@nexus/authored/types";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { selectStates } from "@/lib/notes/runtime";
 import { apiFetch, isApiError, isSameSystemApiDefect, type ApiError } from "@/lib/api/client";
+import { remoteReady } from "@/lib/native/admission";
 import { assertNever } from "@/lib/assertNever";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 import type { ApiJson } from "@/lib/api/wire";
@@ -84,6 +85,7 @@ export function useSourceArrival(input: {
     readonly sourceIdentity: string | null;
     readonly outcome: "Pending" | "Restored" | "Absent" | "Failed";
   };
+  readonly resolveLocally?: (target: SourceArrivalTarget, signal: AbortSignal) => Promise<SourceArrivalApplyTarget | null>;
   readonly apply: (target: SourceArrivalApplyTarget, context: SourceArrivalContext) => Promise<SourceArrivalOutcome>;
   readonly onAttempt?: (signal: AbortSignal, target: SourceArrivalTarget) => void;
 }) {
@@ -271,28 +273,33 @@ export function useSourceArrival(input: {
           target = passage ? { kind: "passage", passage, canonical_source_ref } : null;
         }
         else {
-          const destination = latest.current.runtime;
-          const readingMediaId = destination.routeId === "media" && destination.resourceRef?.startsWith("media:")
-            ? destination.resourceRef.slice("media:".length) : null;
-          const citation = intent.target.kind === "message_citation" ? intent.target : null;
-          const resolveTarget = citation ? { kind: "citation", edge_id: citation.edge_id, side: "source" } : intent.target;
-          const { data } = await apiFetch<ApiJson<"/resource-items/source-targets/resolve", "post">>(
-            "/api/resource-items/source-targets/resolve",
-            { method: "POST", body: JSON.stringify({ target: resolveTarget, reading_media_id: readingMediaId }), signal },
-          );
+          const resolveLocally = latest.current.input.resolveLocally;
+          target = resolveLocally ? await resolveLocally(intent.target, signal) : null;
           if (!current()) return;
-          const source = data.source_activation;
-          if (citation) {
-            target = data.location.kind === "resource" && source?.resource_ref === `message:${citation.message_id}` ? citation : null;
-          } else {
-            // Endpoint queries never change the source ownership.
-            const sameOwner = source?.resource_ref && destination.resourceRef
-              ? source.resource_ref === destination.resourceRef
-              : (data.location.kind === "resource" || destination.routeId === "xCapture" || destination.routeId === "librarian") && source?.kind === "route" && source.href !== null && resolveWorkspaceActivationRouteId(source.href) === resolveWorkspaceActivationRouteId(destination.href);
-            // The destination validates its typed locator and publication identity;
-            // current() separately fences the complete mounted view for this attempt.
-            target = data.location.kind === "unavailable" || !sameOwner || ((data.location.kind === "located" || data.location.kind === "point") && sourceIdentity === null)
-              ? null : { kind: "source", source: data };
+          if (target === null && (!resolveLocally || remoteReady() && navigator.onLine)) {
+            const destination = latest.current.runtime;
+            const readingMediaId = destination.routeId === "media" && destination.resourceRef?.startsWith("media:")
+              ? destination.resourceRef.slice("media:".length) : null;
+            const citation = intent.target.kind === "message_citation" ? intent.target : null;
+            const resolveTarget = citation ? { kind: "citation", edge_id: citation.edge_id, side: "source" } : intent.target;
+            const { data } = await apiFetch<ApiJson<"/resource-items/source-targets/resolve", "post">>(
+              "/api/resource-items/source-targets/resolve",
+              { method: "POST", body: JSON.stringify({ target: resolveTarget, reading_media_id: readingMediaId }), signal },
+            );
+            if (!current()) return;
+            const source = data.source_activation;
+            if (citation) {
+              target = data.location.kind === "resource" && source?.resource_ref === `message:${citation.message_id}` ? citation : null;
+            } else {
+              // Endpoint queries never change the source ownership.
+              const sameOwner = source?.resource_ref && destination.resourceRef
+                ? source.resource_ref === destination.resourceRef
+                : (data.location.kind === "resource" || destination.routeId === "xCapture" || destination.routeId === "librarian") && source?.kind === "route" && source.href !== null && resolveWorkspaceActivationRouteId(source.href) === resolveWorkspaceActivationRouteId(destination.href);
+              // The destination validates its typed locator and publication identity;
+              // current() separately fences the complete mounted view for this attempt.
+              target = data.location.kind === "unavailable" || !sameOwner || ((data.location.kind === "located" || data.location.kind === "point") && sourceIdentity === null)
+                ? null : { kind: "source", source: data };
+            }
           }
         }
         const outcome = target === null ? "Unavailable" : await latest.current.input.apply(target, {
@@ -320,7 +327,9 @@ export function useSourceArrival(input: {
           case "Unavailable":
             controller.abort();
             remember({ ...pinnedIntent, phase: "Pending" });
-            publishStatus({ ...pending, pending: false, failure: { title: intent.target.kind === "reader_destination" && (intent.target.destination.target.kind === "range" || intent.target.destination.target.kind === "pdf_find") ? "couldn’t find that match here." : "couldn’t open that location.", error: null } });
+            publishStatus({ ...pending, pending: false, failure: { title: latest.current.input.resolveLocally ? "couldn’t locate this passage in this version."
+              : intent.target.kind === "reader_destination" && (intent.target.destination.target.kind === "range" || intent.target.destination.target.kind === "pdf_find")
+                ? "couldn’t find that match here." : "couldn’t open that location.", error: null } });
             break;
           case "Cancelled":
           case "FailureHandled":

@@ -2,6 +2,7 @@
 /** Elective signout freezes new local commands, drains its accepted prefix or
  * obtains explicit discard, then retires before purge. Cancel resumes deferred
  * preparation unchanged. A durable retirement marker owns interrupted cleanup. */
+import { mediaDatabaseName } from "@/lib/offline/browserDatabase";
 import { FORMAT_REVISION } from "@nexus/authored/types";
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
@@ -39,6 +40,12 @@ async function purgeBrowser(accountId: string, alreadyRetired: boolean, onBlocke
     // transition lock until success/error; releasing either queues a second delete.
     request.onblocked = onBlocked;
   });
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(mediaDatabaseName(accountId));
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    request.onblocked = onBlocked;
+  });
   await clearBrowserRetiring();
 }
 export async function finishBrowserRetirement(alreadyRetired: boolean, onPending: (phase: BrowserRetirementPending | null) => void): Promise<boolean> {
@@ -71,7 +78,10 @@ export async function prepareAuthoredSignOut(accountId: string, confirm: (messag
       try { await store.whenUploaded(replica.command_seq, AbortSignal.timeout(3000)); accepted = true; }
       catch { accepted = false; }
     }
-    const unfinished = !accepted || hasUncommittedWriting();
+    const lanes = ["profile", "cursor", "activity", "playback"] as const;
+    const pending = await Promise.all(lanes.flatMap(lane => (["pending", "blocked"] as const).map(status => store.deviceRows(lane, {status}))));
+    const listening = !browser && await (await import("@/lib/native/client")).pendingNativeListening();
+    const unfinished = !accepted || hasUncommittedWriting() || listening || pending.some(rows => rows.length > 0);
     const message = browser || unfinished
       ? unfinished
         ? "some changes haven’t been confirmed as synced. signing out removes them from this device and closes your notes in all nexus tabs.\n\ndiscard these changes and sign out?"

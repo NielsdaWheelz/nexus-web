@@ -29,34 +29,31 @@ import java.util.UUID
 internal class OfflineBridge(
     private val webView: WebView,
     private val store: OfflineStore,
-    private val host: Host,
 ) {
-    interface Host {
-        fun openReader(mediaId: UUID)
-        fun openHosted(path: String)
-        fun requestNotificationPermission()
-    }
-
     private val context = webView.context.applicationContext
+    private val router = app.nexus.android.AppRouter(context, DeviceSession.get(context))
     private val framing = OwnedOriginWebMessage(webView, "nexusLocalContent",
-        setOf(BuildConfig.NEXUS_BASE_URL, SHELF_ORIGIN), ::onMessage)
+        BuildConfig.NEXUS_BASE_URL, ::onMessage)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val commands = Mutex()
     private var subscriber: JavaScriptReplyProxy? = null
     private var subscriberAccount: UUID? = null
-    private val leaseLifetimes = java.util.concurrent.ConcurrentHashMap<Pair<Long, UUID>, Long>()
-    private val acknowledged = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Long, UUID>>()
-    private val leases = java.util.concurrent.ConcurrentHashMap<Pair<Long, UUID>, AutoCloseable>()
+    private val leases = java.util.concurrent.ConcurrentHashMap<UUID, Long>()
     private val unsubscribe = store.addListener { webView.post {
         if (subscriberAccount != store.account || subscriberAccount != DeviceSession.current()?.accountId()) {
-            subscriber = null; subscriberAccount = null
-            leases.clear(); leaseLifetimes.clear(); acknowledged.clear()
+            val old = subscriber
+            val retired = leases.keys.toList()
+            if (retired.isNotEmpty()) old?.postMessage(JSONObject().put("revision", store.revision.toString())
+                .put("retired_leases", org.json.JSONArray(retired.map(UUID::toString))).toString())
+            subscriber = null
+            subscriberAccount = null
+            retireDocument()
         } else push()
     } }
     private val unsubscribeDevice = DeviceSession.get(context).subscribe {
         if (subscriberAccount != DeviceSession.current()?.accountId()) {
             subscriber = null; subscriberAccount = null
-            leases.clear(); leaseLifetimes.clear(); acknowledged.clear()
+            retireDocument()
         }
     }
 
@@ -65,9 +62,13 @@ internal class OfflineBridge(
     fun onPageStarted() {
         framing.onDocumentStarted()
         subscriber = null; subscriberAccount = null
-        acknowledged.clear(); leaseLifetimes.clear()
-        val closed = leases.entries.toList()
-        scope.launch { withContext(NonCancellable + Dispatchers.IO) { closed.forEach { closeRetiredLease(it.key, it.value) } } }
+        retireDocument()
+    }
+
+    private fun retireDocument() {
+        val ids = leases.keys.toList()
+        ids.forEach(leases::remove)
+        if (ids.isNotEmpty()) scope.launch(NonCancellable + Dispatchers.IO) { ids.forEach(store.pins::release) }
     }
 
     fun close() {
@@ -77,11 +78,17 @@ internal class OfflineBridge(
     }
 
     private fun push() {
-        subscriber?.postMessage(JSONObject().put("revision", store.revision.toString()).toString())
+        val retired = leases.keys.filter { !store.pins.held(it) }
+        val push = JSONObject().put("revision", store.revision.toString())
+        if (retired.isNotEmpty()) {
+            retired.forEach(leases::remove)
+            push.put("retired_leases", org.json.JSONArray(retired.map(UUID::toString)))
+        }
+        subscriber?.postMessage(push.toString())
     }
 
     private fun onMessage(message: OwnedWebMessage) {
-        if (message.documentGeneration != framing.currentDocumentGeneration()) return
+        if (message.documentGeneration != framing.currentDocumentGeneration() || webView.url?.let { router.isAppRoute(android.net.Uri.parse(it)) } != true) return
         var id: Any = JSONObject.NULL
         try {
             val request = JSONObject(message.data)
@@ -99,12 +106,12 @@ internal class OfflineBridge(
             val requestId = id
             scope.launch {
                 commands.withLock {
-                    if (!current(message, owner, lifetime, op == "hello" || op == "purge")) return@withLock
+                    if (!current(message, owner, lifetime, op == "hello")) return@withLock
                     val result = try {
                         if (op == "hello") {
                             subscriber = message.replyProxy; subscriberAccount = owner
                         }
-                        withContext(Dispatchers.IO) { store.initialize(); dispatch(request, owner, message.documentGeneration, lifetime) }
+                        withContext(Dispatchers.IO) { store.initialize(); dispatch(request, owner, message.documentGeneration) }
                     } catch (error: LocalStateError) { failure(error.code) }
                     catch (_: IOException) {
                         // justify-ignore-error: failed durable mutation grants no success receipt.
@@ -116,21 +123,11 @@ internal class OfflineBridge(
                         // justify-ignore-error: malformed command fields are refused.
                         failure("Invalid")
                     }
-                    if (!current(message, owner, lifetime, op == "hello" || op == "purge")) {
-                        withContext(Dispatchers.IO) { retireLeases(message.documentGeneration) }
+                    if (!current(message, owner, lifetime, op == "hello")) {
+                        withContext(Dispatchers.IO) { leases.entries.filter { it.value == message.documentGeneration }.forEach {
+                            leases.remove(it.key); store.pins.release(it.key)
+                        } }
                         return@withLock
-                    }
-                    if (result.optBoolean("ok") && op == "opened") {
-                        val mediaId = mediaId(request)
-                        val key = message.documentGeneration to mediaId
-                        if (leases.containsKey(key) && acknowledged.add(key)) {
-                            runCatching { DeviceSession.get(context).recordRecentMedia(mediaId, current = { current(message, owner, lifetime, false) }) }
-                        }
-                    }
-                    if (result.optBoolean("ok")) when (op) {
-                        "enqueue" -> host.requestNotificationPermission()
-                        "open_reader" -> host.openReader(mediaId(request))
-                        "open_hosted" -> host.openHosted(request.text("path"))
                     }
                     push()
                     if (result.getBoolean("ok")) result.put("revision", store.revision.toString())
@@ -151,19 +148,7 @@ internal class OfflineBridge(
             (detached || owner == store.account) && owner == DeviceSession.current()?.accountId() &&
             lifetime == DeviceSession.current()?.recentLifetime()
 
-    private fun retireLeases(generation: Long) {
-        leases.entries.filter { it.key.first == generation }.forEach { closeRetiredLease(it.key, it.value) }
-    }
-
-    private fun closeRetiredLease(key: Pair<Long, UUID>, lease: AutoCloseable) {
-        try { lease.close(); leases.remove(key, lease); leaseLifetimes.remove(key); acknowledged.remove(key) }
-        catch (error: IOException) {
-            // Keep the handle: the next document retirement can retry its durable close.
-            android.util.Log.e("NexusDownloads", "reading-copy lease could not close", error)
-        }
-    }
-
-    private fun dispatch(request: JSONObject, owner: UUID, generation: Long, lifetime: Long): JSONObject {
+    private fun dispatch(request: JSONObject, owner: UUID, generation: Long): JSONObject {
         val op = request.text("op")
         if (op == "hello") {
             if (owner == store.account) OfflineJobs.scheduleSync(context, 0)
@@ -172,92 +157,42 @@ internal class OfflineBridge(
         val result = store.command(owner) {
             when (op) {
                 "hello" -> Unit
-                "enqueue" -> {
-                    val subject = request.getJSONObject("subject")
-                    val kind = if (subject.text("kind") == "Episode") AUDIO else subject.text("media_kind")
-                    if (android.os.Build.VERSION.SDK_INT < 34) return@command failure("Unsupported")
-                    store.enqueue(UUID.fromString(subject.text("media_id")), kind, subject.text("title"))?.let { return@command failure(it) }
-                }
-                "cancel", "remove" -> if (!store.remove(mediaId(request))) return@command failure("NotFound")
-                "retry" -> if (!store.retry(mediaId(request))) return@command failure("NotFound")
-                "retry_extras" -> if (!store.retryExtras(mediaId(request), UUID.fromString(request.text("package_id")))) return@command failure("NotFound")
                 "policy" -> store.policy = Policy.valueOf(request.text("value"))
-                "open_reader" -> if (!store.isReadyCopy(mediaId(request))) return@command failure("NotFound")
-                "open" -> {
-                    val mediaId = mediaId(request)
-                    val key = generation to mediaId
-                    if (!leases.containsKey(key)) {
-                        leases[key] = store.openReadingCopy(mediaId) ?: return@command failure("NotFound")
-                        leaseLifetimes[key] = lifetime
-                    }
+                "pin" -> store.pins.pin(request.text("ref"), request.text("selection"), request.text("title"))
+                "unpin", "retry_pin" -> store.pins.remove(request.text("ref"), request.text("selection"), request.text("intent_id"), op == "retry_pin")
+                "check_pins" -> Unit
+                "lease" -> {
+                    val id = UUID.fromString(request.text("lease_id"))
+                    if (!store.pins.lease(request.text("ref"), request.text("selection"), request.text("edition"), id) { generation == framing.currentDocumentGeneration() })
+                        return@command failure("NotFound")
+                    leases[id] = generation
                 }
-                "opened" -> if (!leases.containsKey(generation to mediaId(request)) || leaseLifetimes[generation to mediaId(request)] != lifetime) return@command failure("NotFound")
-                "close" -> {
-                    val key = generation to mediaId(request)
-                    leases[key]?.let { lease ->
-                        lease.close()
-                        leases.remove(key, lease)
-                        acknowledged.remove(key); leaseLifetimes.remove(key)
-                    }
+                "release" -> {
+                    val id = UUID.fromString(request.text("lease_id"))
+                    if (leases.remove(id, generation)) store.pins.release(id)
                 }
-                "save" -> {
-                    val error = store.save(mediaId(request), request.getJSONObject("locator"), request.getLong("base_revision"),
-                        request.getLong("expected_reader_generation"), request.getBoolean("adopt_unresolved"))
-                    if (error != null) return@command failure(error)
-                }
-                "resolve" -> if (!store.resolve(mediaId(request), request.text("choice") == "Device")) return@command failure("NotFound")
-                "open_hosted" -> Unit
-                "purge" -> store.purge()
                 else -> return@command failure("Invalid")
             }
             JSONObject().put("ok", true)
         }
         if (result.optBoolean("ok")) when (op) {
-            "hello", "resolve" -> OfflineJobs.scheduleSync(context, 0)
-            "save" -> OfflineJobs.scheduleSync(context, 10_000)
-            "enqueue", "retry", "retry_extras", "policy" -> {
-                if (!OfflineJobs.schedule(context, replace = op == "policy")) return failure("Scheduler")
-            }
+            "pin","retry_pin","check_pins" -> OfflineJobs.scheduleSync(context,0)
+            "policy" -> OfflineJobs.schedule(context)
         }
         return result
     }
 
-    private fun mediaId(request: JSONObject): UUID = UUID.fromString(request.text("media_id"))
-
     private fun validateFrame(request: JSONObject, op: String) {
         val fields = when (op) {
-            "hello", "purge" -> emptySet()
-            "enqueue" -> setOf("subject")
-            "cancel", "retry", "remove", "open_reader", "open", "opened", "close" -> setOf("media_id")
-            "retry_extras" -> setOf("media_id", "package_id")
+            "hello", "check_pins" -> emptySet()
+            "pin" -> setOf("ref", "selection", "title")
+            "unpin", "retry_pin" -> setOf("ref", "selection", "intent_id")
+            "lease" -> setOf("ref", "selection", "edition", "lease_id")
+            "release" -> setOf("lease_id")
             "policy" -> setOf("value")
-            "save" -> setOf("media_id", "locator", "base_revision", "expected_reader_generation", "adopt_unresolved")
-            "resolve" -> setOf("media_id", "choice")
-            "open_hosted" -> setOf("path")
             else -> throw IllegalArgumentException("operation")
         }
         require(request.keys().asSequence().toSet() == fields + setOf("id", "op"))
-        when (op) {
-            "enqueue" -> {
-                val subject = request.getJSONObject("subject")
-                val kind = subject.text("kind")
-                val keys = when (kind) {
-                    "Episode" -> setOf("kind", "media_id", "title")
-                    "ReadingCopy" -> setOf("kind", "media_id", "title", "media_kind")
-                    else -> throw IllegalArgumentException("subject")
-                }
-                require(subject.keys().asSequence().toSet() == keys)
-                UUID.fromString(subject.text("media_id")); subject.text("title")
-                if (kind == "ReadingCopy") require(subject.text("media_kind") in setOf("pdf", "epub", "web_article"))
-            }
-            "open_hosted" -> require(request.text("path").startsWith("/") && !request.text("path").startsWith("//"))
-            "policy" -> Policy.valueOf(request.text("value"))
-            "resolve" -> require(request.text("choice") in setOf("Device", "Canonical"))
-            "save" -> {
-                require(request.get("adopt_unresolved") is Boolean)
-                require(request.get("base_revision") is Number && request.get("expected_reader_generation") is Number)
-            }
-        }
     }
 
     private fun failure(code: String): JSONObject = JSONObject().put("ok", false).put("error", code)

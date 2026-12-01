@@ -428,45 +428,46 @@ def ref_visible(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> bool:
     before any of their words leave the system. A readable part does not authorize
     its whole canonical source. The prompt owner composes both checks.
     """
-    from nexus.auth.permissions import requested_media_ids_cte_sql
-    from nexus.services.media_text_scope import text_scope_rows_sql
+    return ref.uri in readable_identity_refs(db, viewer_id=viewer_id, refs=[ref])
+
+
+def readable_identity_refs(
+    db: Session, *, viewer_id: UUID, refs: Sequence[ResourceRef]
+) -> set[str]:
+    """Batch the identity gate, including native passages reached through a readable piece."""
+    from nexus.services.media_text_scope import apparatus_scope_rows_sql, text_scope_rows_sql
     from nexus.services.x_source import readable_x_capture_ids_sql
 
-    parameters = {"ids": [ref.id], "id": ref.id, "viewer_id": viewer_id}
-    if ref.scheme not in ("fragment", "oracle_passage_anchor") and db.scalar(
-        text(f"SELECT EXISTS (SELECT 1 FROM ({_query(ref.scheme)}) visible)"), parameters
-    ):
-        return True
+    grouped: dict[ResourceScheme, list[UUID]] = {}
+    for ref in refs:
+        grouped.setdefault(ref.scheme, []).append(ref.id)
+    allowed: set[str] = set()
     readings = requested_media_ids_cte_sql()
     captured = readable_x_capture_ids_sql()
-    if ref.scheme == "fragment":
-        sql = f"""SELECT EXISTS (
-            SELECT 1 FROM fragments f WHERE f.id=:id AND (
-                f.x_post_capture_id IN (SELECT capture_id FROM ({captured}) captures)
-                OR EXISTS (SELECT 1 FROM ({text_scope_rows_sql(readings)}) scope
-                           WHERE scope.fragment_id=f.id AND scope.end_offset>scope.start_offset)))"""
-    elif ref.scheme in ("content_chunk", "evidence_span"):
-        table = "content_chunks" if ref.scheme == "content_chunk" else "evidence_spans"
-        sql = f"""SELECT EXISTS (
-            SELECT 1 FROM {table} t WHERE t.id=:id AND (
-                t.owner_kind='fragment' AND EXISTS (SELECT 1 FROM fragments f WHERE f.id=t.owner_id
-                    AND f.x_post_capture_id IN (SELECT capture_id FROM ({captured}) captures))
-                OR t.owner_kind='media' AND EXISTS (
-                    SELECT 1 FROM ({readings}) reading
-                    LEFT JOIN media_parts part ON part.media_id=reading.media_id
-                    WHERE COALESCE(part.source_media_id,reading.media_id)=t.owner_id)))"""
-    elif ref.scheme == "reader_apparatus_item":
-        from nexus.services.media_text_scope import apparatus_scope_rows_sql
-
-        sql = f"""SELECT EXISTS (SELECT 1 FROM ({apparatus_scope_rows_sql(readings)}) scope
-            WHERE scope.apparatus_item_id=:id)"""
-    elif ref.scheme == "oracle_passage_anchor":
-        sql = f"""SELECT EXISTS (SELECT 1 FROM oracle_passage_anchors a
-            JOIN oracle_corpus_sources s ON s.id=a.corpus_source_id
-            JOIN ({readings}) reading ON reading.media_id=s.media_id WHERE a.id=:id)"""
-    else:
-        return False
-    return bool(db.scalar(text(sql), parameters))
+    for scheme, ids in grouped.items():
+        queries = []
+        if scheme not in ("fragment", "oracle_passage_anchor"):
+            queries.append(f"SELECT id FROM ({_query(scheme)}) visible")
+        if scheme == "fragment":
+            queries.append(f"""SELECT f.id FROM fragments f WHERE f.id=ANY(:ids) AND (
+                f.x_post_capture_id IN ({captured}) OR EXISTS (SELECT 1 FROM ({text_scope_rows_sql(readings)}) scope
+                WHERE scope.fragment_id=f.id AND scope.end_offset>scope.start_offset))""")
+        elif scheme in ("content_chunk", "evidence_span"):
+            table = "content_chunks" if scheme == "content_chunk" else "evidence_spans"
+            queries.append(f"""SELECT t.id FROM {table} t WHERE t.id=ANY(:ids) AND (
+                t.owner_kind='fragment' AND EXISTS (SELECT 1 FROM fragments f WHERE f.id=t.owner_id AND f.x_post_capture_id IN ({captured}))
+                OR t.owner_kind='media' AND EXISTS (SELECT 1 FROM ({readings}) reading LEFT JOIN media_parts part ON part.media_id=reading.media_id
+                    WHERE COALESCE(part.source_media_id,reading.media_id)=t.owner_id))""")
+        elif scheme == "reader_apparatus_item":
+            queries.append(
+                f"""SELECT apparatus_item_id AS id FROM ({apparatus_scope_rows_sql(readings)}) scope WHERE apparatus_item_id=ANY(:ids)"""
+            )
+        elif scheme == "oracle_passage_anchor":
+            queries.append(f"""SELECT a.id FROM oracle_passage_anchors a JOIN oracle_corpus_sources s ON s.id=a.corpus_source_id
+                JOIN ({readings}) reading ON reading.media_id=s.media_id WHERE a.id=ANY(:ids)""")
+        rows = db.scalars(text(" UNION ".join(queries)), {"ids": ids, "viewer_id": viewer_id})
+        allowed.update(f"{scheme}:{id}" for id in rows)
+    return allowed
 
 
 def source_attributions(

@@ -3,7 +3,7 @@
 // Only opened references read their complete targets, in authored order and at
 // the map's publication identity. Source activation/reader.inspect holds the
 // departure; this disclosure neither adopts a reading place nor writes progress.
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useContext, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import HtmlRenderer from "@/components/HtmlRenderer";
 import { useOutcome } from "@/components/feedback/Feedback";
 import { useActiveRegion } from "@/components/feedback/stage";
@@ -11,6 +11,8 @@ import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import Button from "@/components/ui/Button";
 import { assertNever } from "@/lib/assertNever";
+import { EditionOverlay } from "@/lib/offline/EditionOverlay";
+import { editionHtml, readEdition } from "@/lib/offline/readerEdition";
 import { apiFetch, isApiError } from "@/lib/api/client";
 import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import type { ApiJson, Schema } from "@/lib/api/wire";
@@ -71,14 +73,16 @@ function SourceNoteDetail({ occurrenceKey, referenceRef, mediaId, identity, read
   const runtime = usePaneRuntime();
   const item = parseResourceRef(referenceRef);
   if (item?.scheme !== "reader_apparatus_item") throw new Error("Source note needs its apparatus resource");
+  const overlay = useContext(EditionOverlay);
   const detail = usePaneFreeServerValue({
     key: `reader-apparatus:${mediaId}:${item.id}:${identity}`,
-    stale: "",
+    stale: overlay?.manifest.overlay ?? "",
     load: async (signal) => {
       try {
-        const { data } = await apiFetch<ApiJson<"/media/{media_id}/reader-apparatus/{item_id}", "get">>(
-          `/api/media/${mediaId}/reader-apparatus/${item.id}?expected_identity=${encodeURIComponent(identity)}`, { signal },
-        );
+        const path = `/api/media/${mediaId}/reader-apparatus/${item.id}?expected_identity=${encodeURIComponent(identity)}` as const;
+        const { data } = overlay
+          ? await readEdition<ApiJson<"/media/{media_id}/reader-apparatus/{item_id}", "get">>(overlay, "apparatus", signal, path)
+          : await apiFetch<ApiJson<"/media/{media_id}/reader-apparatus/{item_id}", "get">>(path, { signal });
         return data;
       } catch (error) {
         if (!signal.aborted && isApiError(error) && error.code === "E_READER_CONTENT_CHANGED") onContentChanged();
@@ -96,7 +100,7 @@ function SourceNoteDetail({ occurrenceKey, referenceRef, mediaId, identity, read
     const { content, item } = target;
     let body: ReactNode;
     switch (content.kind) {
-      case "Html": body = <HtmlRenderer htmlSanitized={content.html_sanitized} />; break;
+      case "Html": body = <HtmlRenderer htmlSanitized={overlay ? editionHtml(content.html_sanitized, overlay) : content.html_sanitized} />; break;
       case "Text": body = <div className={styles.text}>{content.text}</div>; break;
       case "Unavailable": body = <p className={styles.text}>this text isn’t available.</p>; break;
       default: return assertNever(content);

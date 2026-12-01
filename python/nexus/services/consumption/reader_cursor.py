@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from nexus.auth.permissions import can_read_media
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError
 from nexus.schemas.reader import (
+    CaptureCursorWrite,
     CursorWrite,
     EpubReaderResumeState,
     ReaderCursorEmpty,
@@ -340,6 +341,138 @@ def load(db: Session, *, viewer_id: UUID, media_id: UUID) -> ReaderCursorSnapsho
     if isinstance(cursor, StoredReaderCursorPositioned):
         return ReaderCursorPositioned(revision=row.revision, locator=cursor.locator)
     return ReaderCursorUnresolved(revision=row.revision, **cursor.model_dump(exclude={"tag"}))
+
+
+def load_capture(
+    db: Session, *, viewer_id: UUID, capture_id: UUID, expected_identity: str | None = None
+) -> ReaderCursorSnapshot:
+    from nexus.services.reader_document import read_capture_document
+    from nexus.services.x_source import require_readable_x_capture
+
+    require_readable_x_capture(db, viewer_id=viewer_id, capture_id=capture_id)
+    row = db.execute(
+        text(
+            "SELECT locator, revision FROM reader_capture_state WHERE user_id=:viewer AND capture_id=:capture"
+        ),
+        {"viewer": viewer_id, "capture": capture_id},
+    ).one_or_none()
+    if row is None and expected_identity is None:
+        return ReaderCursorEmpty()
+    document = read_capture_document(db, viewer_id, capture_id)
+    if expected_identity is not None and document.identity != expected_identity:
+        raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Capture composition changed")
+    if row is None:
+        return ReaderCursorEmpty()
+    before = XReaderResumeState.model_validate(row.locator)
+    same = _unit_for(before, document.units)
+    offset = before.locations.text_offset
+    if (
+        same
+        and same.x_post
+        and same.x_post.owner
+        and same.x_post.owner.capture_id == before.capture_id
+        and same.x_post.owner.fragment_id == before.fragment_id
+        and same.x_post.source_revision_id == before.source_revision_id
+        and offset is not None
+        and 0 <= offset <= same.char_count
+    ):
+        return ReaderCursorPositioned(revision=row.revision, locator=before)
+    quote = before.text
+    prefix = quote.quote_prefix or ""
+    excerpt = prefix + (quote.quote or "") + (quote.quote_suffix or "")
+    candidates = [
+        unit
+        for unit in document.units
+        if unit.x_post and unit.x_post.owner and unit.x_post.owner.capture_id == before.capture_id
+    ]
+    match = _unique_match(excerpt, candidates) if quote.quote else None
+    if match:
+        unit, start = match
+        post = unit.x_post
+        assert post and post.owner
+        at = start + len(prefix)
+        after = XReaderResumeState(
+            kind="x",
+            occurrence_id=unit.id,
+            capture_id=post.owner.capture_id,
+            fragment_id=post.owner.fragment_id,
+            source_revision_id=post.source_revision_id,
+            locations=ReaderTextLocations(
+                text_offset=at,
+                progression=None,
+                total_progression=_progress(document.units, unit.id, at),
+                position=None,
+            ),
+            text=quote,
+        )
+        return ReaderCursorPositioned(revision=row.revision, locator=after)
+    return ReaderCursorUnresolved(
+        revision=row.revision,
+        previous_locator=before,
+        from_generation=None,
+        capture_id=before.capture_id,
+        source_revision_id=before.source_revision_id,
+        excerpt=excerpt,
+        offset_in_excerpt=len(prefix),
+    )
+
+
+def save_capture(
+    viewer_id: UUID, capture_id: UUID, write: CaptureCursorWrite
+) -> ReaderCursorSnapshot:
+    from nexus.services.consumption import viewer_txn
+    from nexus.services.reader_document import read_capture_document
+
+    def run(db: Session) -> ReaderCursorSnapshot:
+        current = load_capture(db, viewer_id=viewer_id, capture_id=capture_id)
+        document = read_capture_document(db, viewer_id, capture_id)
+        if write.expected_identity != document.identity:
+            raise ConflictError(
+                ApiErrorCode.E_READER_CONTENT_CHANGED, "Capture composition changed"
+            )
+        locator = write.locator
+        unit = _unit_for(locator, document.units)
+        post = unit.x_post if unit else None
+        offset = locator.locations.text_offset
+        if (
+            unit is None
+            or post is None
+            or post.owner is None
+            or post.owner.capture_id != locator.capture_id
+            or post.owner.fragment_id != locator.fragment_id
+            or post.source_revision_id != locator.source_revision_id
+            or offset is None
+            or offset > unit.char_count
+        ):
+            raise InvalidRequestError(message="Cursor must address this capture occurrence")
+        if isinstance(current, ReaderCursorPositioned) and current.locator == locator:
+            return current
+        if (
+            current.revision != write.base_revision
+            or isinstance(current, ReaderCursorUnresolved)
+            and not write.adopt_unresolved
+        ):
+            raise ConflictError(
+                ApiErrorCode.E_READER_STATE_CONFLICT,
+                "Capture position changed",
+                details={"current": current.model_dump(mode="json")},
+            )
+        db.execute(
+            text("""
+            INSERT INTO reader_capture_state(user_id,capture_id,locator,revision)
+            VALUES (:viewer,:capture,:locator,:revision)
+            ON CONFLICT (user_id,capture_id) DO UPDATE SET locator=excluded.locator,revision=excluded.revision
+        """).bindparams(bindparam("locator", type_=JSONB)),
+            {
+                "viewer": viewer_id,
+                "capture": capture_id,
+                "locator": locator.model_dump(mode="json"),
+                "revision": current.revision + 1,
+            },
+        )
+        return ReaderCursorPositioned(revision=current.revision + 1, locator=locator)
+
+    return viewer_txn("capture_cursor_write", viewer_id, run)
 
 
 def save(

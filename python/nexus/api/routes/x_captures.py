@@ -11,6 +11,7 @@ from nexus.db.models import XPostCaptureAsset
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, NotFoundError
 from nexus.responses import Data
+from nexus.schemas.reader import CaptureCursorWrite, ReaderCursorSnapshot
 from nexus.schemas.reader_document import ReaderCaptureDocumentOut
 from nexus.schemas.reader_document_map import ReaderCaptureDocumentMapOut
 from nexus.schemas.x_captures import (
@@ -20,6 +21,7 @@ from nexus.schemas.x_captures import (
     XPostSaveStateOut,
     XPostSaveStateRequest,
 )
+from nexus.services.consumption import reader_cursor
 from nexus.services.reader_document import read_capture_document
 from nexus.services.reader_document_map import get_capture_document_map
 from nexus.services.x_post_saves import read_x_post_save_states
@@ -46,6 +48,27 @@ def read_capture(
 ) -> Data[ReaderCaptureDocumentOut]:
     require_readable_x_capture(db, viewer_id=viewer.user_id, capture_id=capture_id)
     return Data(data=read_capture_document(db, viewer.user_id, capture_id))
+
+
+@router.get("/x/captures/{capture_id}/reader-state")
+def get_capture_cursor(
+    capture_id: UUID,
+    viewer: ViewerDep,
+    db: RepeatableReadDbSession,
+    expected_identity: str | None = None,
+) -> Data[ReaderCursorSnapshot]:
+    return Data(
+        data=reader_cursor.load_capture(
+            db, viewer_id=viewer.user_id, capture_id=capture_id, expected_identity=expected_identity
+        )
+    )
+
+
+@router.put("/x/captures/{capture_id}/reader-state")
+def put_capture_cursor(
+    capture_id: UUID, body: CaptureCursorWrite, viewer: ViewerDep
+) -> Data[ReaderCursorSnapshot]:
+    return Data(data=reader_cursor.save_capture(viewer.user_id, capture_id, body))
 
 
 @router.get("/x/captures/{capture_id}/assets/{asset_key}")
