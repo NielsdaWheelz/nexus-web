@@ -100,7 +100,7 @@ class MemoryClientConfig(BaseModel):
     def valid_client(self) -> Self:
         url = self.mcp_url
         if (
-            url.path != "/v1/mcp"
+            url.path != "/v1/mcp/"
             or url.username is not None
             or url.password is not None
             or url.query is not None
@@ -108,7 +108,7 @@ class MemoryClientConfig(BaseModel):
             or not valid_memory_transport(url, self.unix_socket)
             or len(str(url).encode()) > 4096
         ):
-            raise ValueError("memory endpoint must be private HTTPS or local HTTP /v1/mcp")
+            raise ValueError("memory endpoint must be private HTTPS or local HTTP /v1/mcp/")
         if (self.bearer is not None) != self.connect or (
             self.bearer is not None
             and BEARER_PATTERN.fullmatch(self.bearer.get_secret_value()) is None
