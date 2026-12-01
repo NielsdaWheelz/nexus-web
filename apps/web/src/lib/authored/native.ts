@@ -4,7 +4,7 @@ import { bindingQueries, changedResourceRefs, excerptQuery, invalidatesQuery, se
 import { decodeBytes } from "@nexus/authored/documents";
 import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
-import { FORMAT_REVISION, type AuthoredQuery, type AuthoredStore, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { emptyCorpus, FORMAT_REVISION, type AuthoredQuery, type AuthoredStore, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
 import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationInterval, ScopeRawChunk, ScopeNormalizationObservation, NormalizedScopeChunk } from "@nexus/authored/scope";
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
@@ -244,7 +244,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     stage: async (states: MergeResult) => {
       const ceiling = 16 * 1024 * 1024 - 1024;
       const encoder = new TextEncoder();
-      const empty: MergeResult = {resources: [], links: [], passages: [], source_stubs: [], projections: []};
+      const empty: MergeResult = {...emptyCorpus(), projections: []};
       const byRef = new Map(states.projections.map(projection => [projection.ref, projection]));
       // Each stage is unpublished until finishProvisioning commits its exact counts.
       const stage = async <T,>(records: readonly T[], corpus: (rows: T[]) => MergeResult,
@@ -272,6 +272,10 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         await flush();
       };
       await stage(states.resources, resources => ({...empty, resources}), row => byRef.get(row.ref));
+      await stage(states.work_selections, work_selections => ({...empty, work_selections}), () => undefined);
+      await stage(states.todos, todos => ({...empty, todos}), () => undefined);
+      await stage(states.habits, habits => ({...empty, habits}), () => undefined);
+      await stage(states.habit_checks, habit_checks => ({...empty, habit_checks}), () => undefined);
       await stage(states.passages, passages => ({...empty, passages}), row => byRef.get(`passage_anchor:${row.anchor_id}`));
       await stage(states.source_stubs, source_stubs => ({...empty, source_stubs}), () => undefined);
       await stage(states.links, links => ({...empty, links}), () => undefined);
@@ -340,7 +344,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     readSnapshot: selection => serialize(async () => {
       type StateRecord = {[K in keyof Corpus]: {kind: K; value: Corpus[K][number]}}[keyof Corpus];
       for (;;) {
-        const states: Corpus = {resources: [], links: [], passages: [], source_stubs: []};
+        const states = emptyCorpus();
         let replica: ReplicaState | null = null, start: number | null = 0;
         while (start !== null) {
           const part: {replica: ReplicaState; records?: StateRecord[]; next: number | null} =
@@ -353,6 +357,10 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
               case "links": states.links.push(record.value); break;
               case "passages": states.passages.push(record.value); break;
               case "source_stubs": states.source_stubs.push(record.value); break;
+              case "work_selections": states.work_selections.push(record.value); break;
+              case "todos": states.todos.push(record.value); break;
+              case "habits": states.habits.push(record.value); break;
+              case "habit_checks": states.habit_checks.push(record.value); break;
             }
           }
           start = part.next;

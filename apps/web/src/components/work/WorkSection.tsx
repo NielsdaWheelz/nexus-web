@@ -17,12 +17,12 @@ import {INDEX_WINDOW_THRESHOLD} from "@/lib/collections/measuredIndexWindow";
 import {useVariableIndex} from "@/lib/collections/variableIndex";
 import { IndexRowWindow } from "@/lib/collections/indexRowWindow";
 import { useAccountToday } from "@/lib/notes/accountDay";
-import { captureTaskToday } from "@/lib/notes/api";
+import { captureTodoToday } from "@/lib/notes/api";
 import { useAuthoredQuery, useWorkLabel, useWritingDocument, useWritingRuntime } from "@/lib/notes/hooks";
 import { useAuthoredAccountId } from "@/lib/authored/provider";
 import { LocalCommitError, type LocalCommit } from "@/lib/notes/runtime";
-import type { OutlineHistory } from "@/lib/notes/structure";
-import { WorkOverlayContext, tryWorkCommand } from "@/lib/notes/work";
+import { inverseWork, type OutlineHistory } from "@/lib/notes/structure";
+import { WorkOverlayContext, todoFacts, tryWorkCommand } from "@/lib/notes/work";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import * as Icon from "@/lib/ui/icons";
@@ -50,7 +50,7 @@ const WORK_ROWS_SCOPE = "work-rows";
  * A record is deleted when its write is refused (the row returns); when a pending page at or after its commit
  * lists the row again (a later change outranks it); when expired, by a page at or after its commit; and when
  * restored, by a page at or after the undo. */
-type Pressed = { press: symbol; date: string; snapshot: WorkIndexItem; write: Promise<LocalCommit | null>; commit: LocalCommit | null };
+type Pressed = { press: symbol; snapshot: WorkIndexItem; write: Promise<LocalCommit | null>; commit: LocalCommit | null };
 type Completion =
   | Pressed & { phase: "dwell"; at: number }
   | Pressed & { phase: "receipt"; undoing: boolean }
@@ -58,7 +58,7 @@ type Completion =
   | { phase: "restored"; press: symbol; snapshot: WorkIndexItem; undo: LocalCommit };
 type Step = (ref: string, press: symbol, next: (completion: Completion) => Completion | null) => void;
 
-const pressed = ({press, date, snapshot, write, commit}: Pressed): Pressed => ({press, date, snapshot, write, commit});
+const pressed = ({press, snapshot, write, commit}: Pressed): Pressed => ({press, snapshot, write, commit});
 const reached = (revision: string, commit: LocalCommit) => BigInt(revision) >= BigInt(commit.store_revision);
 
 export default function WorkSection({history}:{history:OutlineHistory}) {
@@ -119,7 +119,7 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
     refocusAdd.current = false;
     add.current?.focus({preventScroll:true});
   }, [adding]);
-  // The first live sign among `refs`, in order, else `add a task`.
+  // The first live sign among `refs`, in order, else `add a todo`.
   const signOf = useCallback((refs:readonly string[]) => {
     for (const ref of refs) {
       const sign = list.current?.querySelector<HTMLElement>(`[data-work-ref="${CSS.escape(ref)}"] [role="checkbox"]:not([aria-disabled="true"])`);
@@ -161,7 +161,7 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
     if (today === null) return;
     const ref = resource.ref, press = Symbol(ref);
     const write = tryWorkCommand(history, intent, say);
-    setCompletions(previous => new Map(previous).set(ref, {phase:"dwell", press, date:today, snapshot:resource, write, commit:null, at}));
+    setCompletions(previous => new Map(previous).set(ref, {phase:"dwell", press, snapshot:resource, write, commit:null, at}));
     void write.then(
       commit => step(ref, press, current => current.phase === "restored" ? current : commit === null ? null : {...current, commit}),
       error => {step(ref, press, () => null); fail(error);});
@@ -175,8 +175,8 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
     </div>
     <div id={contentId} hidden={!open}>
       {today === null ? <AccountCalendarUnavailable /> : null}
-      <AuthoredReadFailure {...reply} noun="unfinished work" />
-      <ResourceList ref={list} returnScope={WORK_ROWS_SCOPE} ariaLabel="unfinished work" busy={read.pending && read.data === null}
+      <AuthoredReadFailure {...reply} noun="your work" />
+      <ResourceList ref={list} returnScope={WORK_ROWS_SCOPE} ariaLabel="todos and daily habits" busy={read.pending && read.data === null}
         windowed={index.windowed} height={index.height}>
         {index.slots.map(({id, rank, top, size}) => {
           const resource = visible.get(id);
@@ -193,9 +193,9 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
               recover={() => list.current?.querySelector<HTMLElement>(`[data-work-ref="${CSS.escape(resource.ref)}"] [data-receipt-undo]`) ?? signOf(around(position))} />;
         })}
       </ResourceList>
-      {adding ? <TaskCapture history={history} onClose={() => {refocusAdd.current = true; setAdding(false);}} />
+      {adding ? <TodoCapture history={history} onClose={() => {refocusAdd.current = true; setAdding(false);}} />
         : <div className={styles.add} data-collection-row-id="capture">
-          <Button ref={add} disabled={today === null} onClick={() => setAdding(true)}>add a task</Button>
+          <Button ref={add} disabled={today === null} onClick={() => setAdding(true)}>add a todo</Button>
         </div>}
     </div>
   </section></PaneRefreshAnchor>;
@@ -215,7 +215,7 @@ function Receipt({slot, completion, history, step, fail, recover}:{
 }) {
   const {say} = useOutcome();
   const root = useRef<HTMLLIElement>(null);
-  const {press, date, snapshot, write, undoing} = completion, ref = snapshot.ref;
+  const {press, snapshot, write, undoing} = completion, ref = snapshot.ref;
   // Removed while focused (expiry, undo, refusal, or a later change), the receipt hands focus to this row's sign, else the next.
   useActionFocusRecovery(root, recover);
   // RECEIPT_MS from display. A pressed undo owns settlement and focus until it settles; refused, it is offered again.
@@ -225,24 +225,32 @@ function Receipt({slot, completion, history, step, fail, recover}:{
     return () => clearTimeout(timer);
   }, [ref, press, undoing, step]);
   const {label: line, read} = useWorkLabel(snapshot);
-  // The inverse is the completion's own civil day cleared, sent only once the completion itself is durable. A refused
-  // completion sends nothing: its record is already gone and the row is back. A completion's defect is the section's.
+  // Undo only this completion, even if another edit arrived before the press.
   const undo = () => {
     if (undoing) return;
     step(ref, press, current => current.phase === "receipt" ? {...current, undoing:true} : current);
-    void write.then(commit => commit === null ? null : tryWorkCommand(history, {kind:"clear_work_day", ref, local_date:date}, say), () => null).then(
+    void write.then(async commit => {
+      const inverse = commit && inverseWork(commit).find(action => action.kind === "restore_todo_lifecycle" && action.ref === ref);
+      if (inverse?.kind !== "restore_todo_lifecycle") return null;
+      const undone = await tryWorkCommand(history, inverse, say);
+      if (undone && !undone.change.todos.some(row => row.ref === ref && row.lifecycle !== null)) {
+        say({fact:"this todo changed after completion."});
+        return null;
+      }
+      return undone;
+    }, () => null).then(
       undone => step(ref, press, current => current.phase !== "receipt" ? current
-        : undone === null ? {...current, undoing:false} : {phase:"restored", press, snapshot:current.snapshot, undo:undone}),
+        : undone === null ? null : {phase:"restored", press, snapshot:current.snapshot, undo:undone}),
       error => {step(ref, press, current => current.phase === "receipt" ? {...current, undoing:false} : current); fail(error);});
   };
   return <li {...slot} ref={node => {root.current = node; if (typeof slot.ref === "function") slot.ref(node);}} className={styles.receipt} data-work-ref={ref} data-collection-row-id={ref}>
     <span className={styles.receiptLine}>completed<span aria-hidden="true"> · </span>{line}</span>
-    <AuthoredReadFailure {...read} noun="this task name" />
+    <AuthoredReadFailure {...read} noun="this todo name" />
     <Button className={styles.undo} data-receipt-undo="" aria-label={`undo: ${line}`} aria-busy={undoing} onClick={undo}>undo</Button>
   </li>;
 }
 
-function TaskCapture({history,onClose}:{history:OutlineHistory;onClose():void}) {
+function TodoCapture({history,onClose}:{history:OutlineHistory;onClose():void}) {
   const runtime = useWritingRuntime();
   const draft = useResourceDraft("Work.Capture", () => ({text:""}), value => ({changed:value.text.length>0,unconfirmed:false,stopsBrowserWork:false}));
   const guard = useWorkGuard();
@@ -256,7 +264,7 @@ function TaskCapture({history,onClose}:{history:OutlineHistory;onClose():void}) 
       setBusy(false);
       if (draft.read() === submitted) {draft.set({text:""}); onClose();}
     };
-    void captureTaskToday(runtime, today, crypto.randomUUID(), text, history).then(accepted, error => {
+    void captureTodoToday(runtime, today, crypto.randomUUID(), text, history).then(accepted, error => {
       if (error instanceof LocalCommitError) void error.completion.then(accepted, () => setBusy(false));
       else {setBusy(false); setFailure({error});}
     });
@@ -265,7 +273,7 @@ function TaskCapture({history,onClose}:{history:OutlineHistory;onClose():void}) 
   const [failure,setFailure] = useState<{error:unknown}|null>(null);
   if (failure) throw failure.error;
   return <form className={styles.capture} data-collection-row-id="capture" onSubmit={event => {event.preventDefault(); submit();}}>
-    <Input autoFocus aria-label="task" placeholder="task" value={draft.value.text} onChange={event => draft.set({text:event.target.value})} />
+    <Input autoFocus aria-label="todo" placeholder="todo" value={draft.value.text} onChange={event => draft.set({text:event.target.value})} />
     <Button type="submit" disabled={!draft.value.text.trim() || busy || today === null} aria-busy={busy}>add</Button>
     <Button disabled={busy} onClick={() => {if (guard.confirmLoss({scopes:[],ownerIds:[draft.owner]})) {draft.set({text:""}); onClose();}}}>cancel</Button>
   </form>;
@@ -341,14 +349,14 @@ function WorkRow({slot,resource:initial,retained,today,history,hold,completion,s
       queueMicrotask(() => {if (!root.current?.contains(window.document.activeElement)) setFocus("none");});
     }}>
     <span className={styles.sign}>{deleted ? null : <WorkCheckbox resource={{...resource, label}} today={today} history={history} presentDone={presentDone}
-      onComplete={press => onComplete({...resource, label}, press)} />}</span>
+      onComplete={resource.work.designation.kind === "todo" ? press => onComplete({...resource, label}, press) : undefined} />}</span>
     <div className={styles.writing}>
       {deleted ? <p className={styles.muted}>this note was deleted.</p> : null}
-      <AuthoredReadFailure {...opened} noun="this task" />
+      <AuthoredReadFailure {...opened} noun="this note" />
       <AuthoredReadFailure {...read} noun="this work" />
       {document ? <BoundNoteEditor noteRef={resource.ref} document={document} session={history} onAttachmentActiveChange={setAttachment} onLinkInputActiveChange={setReference} /> : null}
     </div>
-    {resource.work?.designation.kind === "habit" ? <span className={styles.tail}>daily</span> : null}
+    <span className={styles.tail}>{resource.work.designation.kind === "habit" ? "daily" : todoFacts(resource.work, today)}</span>
     <span className={styles.menu}>{deleted ? null : <ContextualActionMenu subjectKey={`work:${resource.ref}`} resourceRef={canonicalResourceRef({scheme:"note_block",id:resource.ref.slice(11)})}
       title={label || "note"} navigation={null} sections={[]} onOpenChange={setMenuOpen} />}</span>
   </li></IndexRowWindow>;

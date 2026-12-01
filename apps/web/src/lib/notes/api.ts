@@ -31,7 +31,7 @@ export function createTitledPage(runtime: WritingRuntime, id: string, title: str
 export async function captureToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string): Promise<string> {
   return capture(runtime, localDate, noteId, text, null);
 }
-export async function captureTaskToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string, history: OutlineHistory): Promise<string> {
+export async function captureTodoToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string, history: OutlineHistory): Promise<string> {
   if (history.runtime !== runtime) throw new Error("capture history belongs to another writing account");
   return capture(runtime, localDate, noteId, text, history);
 }
@@ -41,8 +41,8 @@ async function capture(runtime: WritingRuntime, localDate: string, noteId: strin
   const link = await prepareLink(runtime, {source_ref:page.ref,target_ref:ref,source_label:null,target_label:null,after:null});
   const intents: Intent[] = [...page.prelude,createNoteIntent(ref,bodyText(text)),...link.intents];
   if (history) {
-    intents.push({kind:"set_work_designation",ref,designation:{kind:"task",enabled:true}});
-    await history.captureTask(ref,link.link_id,intents);
+    intents.push({kind:"set_work_designation",ref,designation:{kind:"todo",enabled:true}});
+    await history.captureTodo(ref,link.link_id,intents);
   } else await runtime.run({kind:"batch",intents});
   return page.ref.slice("page:".length);
 }

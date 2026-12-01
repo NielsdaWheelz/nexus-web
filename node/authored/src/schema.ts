@@ -1,6 +1,6 @@
 /** One device schema. Canonical JSON and derived columns commit together; projections
  * are never an independent authority. Both hosts require FTS5 and synchronous FULL. */
-import { PAGE_TITLE_SQL, PAGE_WORK_RANK_SQL, WORK_ACTIVE_HABIT, WORK_CAPTURE_ORDER, WORK_DESIGNATED_HABIT, WORK_OPEN_TASK, WORK_HABIT_HISTORY, WORK_HABIT_HISTORY_ONLY, WORK_TASK_DAY, WORK_TASK_HISTORY } from "./queries.ts";
+import { PAGE_TITLE_SQL, PAGE_WORK_RANK_SQL } from "./queries.ts";
 import { FORMAT_REVISION } from "./types.ts";
 /** Both outboxes read the server's maximum 64 changes in immutable source order;
  * each host then takes the prefix fitting the existing upload byte budget. */
@@ -8,6 +8,12 @@ export const PENDING_CHANGES_SQL = "SELECT change_json,byte_length FROM pending_
 /** Empty-outbox cutover: preserve replica/source counters and re-enter verified
  * snapshot provisioning. Neither host may expose old grammar while awaiting it. */
 export const REBUILD_DEVICE_SQL = [
+  "DROP INDEX IF EXISTS resources_habit_history",
+  "DROP INDEX IF EXISTS resources_open_tasks",
+  "DROP INDEX IF EXISTS resources_task_days",
+  "DROP INDEX IF EXISTS resources_designated_habits",
+  "DROP INDEX IF EXISTS resources_habit_history_only",
+  "DROP INDEX IF EXISTS resources_active_habits",
   "DELETE FROM resources",
   "DELETE FROM links",
   "DELETE FROM passages",
@@ -35,7 +41,6 @@ export const DEVICE_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS resources (ref TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('note','page','highlight')), state_json TEXT NOT NULL, merge_bytes BLOB NOT NULL, projection_json TEXT NOT NULL, visible INTEGER NOT NULL, body_text TEXT, title TEXT, local_date TEXT UNIQUE, source_ref TEXT)`,
   `CREATE INDEX IF NOT EXISTS resources_visible_refs ON resources(ref) WHERE visible=1`,
   `CREATE INDEX IF NOT EXISTS resources_daily_pages ON resources(local_date,ref) WHERE kind='page' AND visible=1 AND local_date IS NOT NULL`,
-  `CREATE INDEX IF NOT EXISTS resources_habit_history ON resources(ref) WHERE ${WORK_HABIT_HISTORY}`,
   `CREATE INDEX IF NOT EXISTS resources_annotations ON resources(source_ref,ref) WHERE visible=1`,
   `CREATE INDEX IF NOT EXISTS resources_register ON resources(${PAGE_TITLE_SQL} COLLATE NOCASE,ref) WHERE kind='page' AND visible=1 AND local_date IS NULL`,
   `CREATE INDEX IF NOT EXISTS resources_worked ON resources(${PAGE_WORK_RANK_SQL},${PAGE_TITLE_SQL} COLLATE NOCASE,ref) WHERE kind='page' AND visible=1 AND local_date IS NULL`,
@@ -43,11 +48,28 @@ export const DEVICE_SCHEMA = [
     token TEXT NOT NULL, rank INTEGER NOT NULL, ref TEXT NOT NULL, group_name TEXT NOT NULL,
     PRIMARY KEY(token,rank), UNIQUE(token,ref)
   ) WITHOUT ROWID`,
-  `CREATE INDEX IF NOT EXISTS resources_open_tasks ON resources(${WORK_CAPTURE_ORDER}) WHERE ${WORK_OPEN_TASK}`,
-  `CREATE INDEX IF NOT EXISTS resources_task_days ON resources(${WORK_TASK_DAY},${WORK_CAPTURE_ORDER}) WHERE ${WORK_TASK_HISTORY}`,
-  `CREATE INDEX IF NOT EXISTS resources_designated_habits ON resources(${WORK_CAPTURE_ORDER}) WHERE ${WORK_DESIGNATED_HABIT}`,
-  `CREATE INDEX IF NOT EXISTS resources_habit_history_only ON resources(${WORK_CAPTURE_ORDER}) WHERE ${WORK_HABIT_HISTORY_ONLY}`,
-  `CREATE INDEX IF NOT EXISTS resources_active_habits ON resources(${WORK_CAPTURE_ORDER}) WHERE ${WORK_ACTIVE_HABIT}`,
+  `CREATE TABLE IF NOT EXISTS work_selections (
+    ref TEXT PRIMARY KEY REFERENCES resources(ref) ON DELETE CASCADE, state_json TEXT NOT NULL,
+    role TEXT GENERATED ALWAYS AS (json_extract(state_json,'$.designation.value.kind')) STORED NOT NULL CHECK(role IN ('todo','habit')),
+    enabled INTEGER GENERATED ALWAYS AS (json_extract(state_json,'$.designation.value.enabled')) STORED NOT NULL CHECK(enabled IN (0,1)),
+    captured_lamport INTEGER GENERATED ALWAYS AS (CAST(json_extract(state_json,'$.captured.lamport') AS INTEGER)) STORED NOT NULL,
+    captured_replica TEXT GENERATED ALWAYS AS (json_extract(state_json,'$.captured.replica_id')) STORED NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS work_capture_order ON work_selections(captured_lamport,captured_replica,ref)`,
+  `CREATE TABLE IF NOT EXISTS todos (
+    ref TEXT PRIMARY KEY REFERENCES work_selections(ref) ON DELETE CASCADE, state_json TEXT NOT NULL,
+    lifecycle_state TEXT GENERATED ALWAYS AS (coalesce(json_extract(state_json,'$.lifecycle.value.state'),'backlog')) STORED NOT NULL,
+    completed_on TEXT GENERATED ALWAYS AS (json_extract(state_json,'$.lifecycle.value.completed_on')) STORED,
+    due_date TEXT GENERATED ALWAYS AS (json_extract(state_json,'$.due_date.value')) STORED)`,
+  `CREATE INDEX IF NOT EXISTS todo_completion_days ON todos(completed_on,ref) WHERE completed_on IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS habits (ref TEXT PRIMARY KEY REFERENCES work_selections(ref) ON DELETE CASCADE, state_json TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS habit_checks (
+    ref TEXT NOT NULL REFERENCES habits(ref) ON DELETE CASCADE, local_date TEXT NOT NULL, state_json TEXT NOT NULL,
+    checked INTEGER GENERATED ALWAYS AS (json_extract(state_json,'$.checked.value')) STORED NOT NULL CHECK(checked IN (0,1)),
+    PRIMARY KEY(ref,local_date))`,
+  `CREATE INDEX IF NOT EXISTS checked_habit_days ON habit_checks(local_date,ref) WHERE checked=1`,
+  `CREATE VIEW IF NOT EXISTS work_index AS
+    SELECT r.ref,r.body_text,r.projection_json,w.role,w.enabled,w.captured_lamport,w.captured_replica,t.lifecycle_state,t.completed_on
+    FROM work_selections w JOIN resources r ON r.ref=w.ref LEFT JOIN todos t ON t.ref=w.ref WHERE r.visible=1`,
   `CREATE TABLE IF NOT EXISTS links (link_id TEXT PRIMARY KEY, endpoint_a TEXT NOT NULL, endpoint_b TEXT NOT NULL, position_a TEXT, position_b TEXT, visible INTEGER NOT NULL, state_json TEXT NOT NULL, UNIQUE(endpoint_a,endpoint_b), CHECK(endpoint_a<endpoint_b))`,
   `CREATE INDEX IF NOT EXISTS links_a ON links(endpoint_a,position_a,link_id)`,
   `CREATE INDEX IF NOT EXISTS links_b ON links(endpoint_b,position_b,link_id)`,

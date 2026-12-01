@@ -3,31 +3,42 @@
 /** Work surfaces borrow the same visit history as their writing. No separate writer. */
 import {createContext, useLayoutEffect, useContext, useState, type KeyboardEvent} from "react";
 import type {Intent} from "@nexus/authored/commands";
-import type {ResourceProjection} from "@nexus/authored/types";
+import type {ResourceProjection, WorkView} from "@nexus/authored/types";
 import {WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {useActionRuntime} from "@/lib/actions/ResourceActionsProvider";
 import {useRenderEnvironment} from "@/lib/renderEnvironment/provider";
 import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 import {ACCOUNT_DAY_UNAVAILABLE} from "./accountDay";
+import {calendarDateAtUtcNoon, formatDay, shiftLocalDate} from "@/lib/localDate";
 import {useWritingRuntime} from "./hooks";
 import {LocalCommitError, type LocalCommit} from "./runtime";
 import {OutlineHistory} from "./structure";
 import {OutlineHistoryAllowance} from "./outlineHistoryAllowance";
 import {useWorkHistoryKeys, workHistoryKey} from "./useWorkHistoryKeys";
 
-export type WorkIntent = Extract<Intent, {kind:"set_work_designation"|"set_task_completion"|"set_habit_completion"|"clear_work_day"}>;
+export type WorkIntent = Extract<Intent, {kind:"set_work_designation"|"set_todo"|"restore_todo_lifecycle"|"set_habit_completion"|"clear_work_day"}>;
 export const WorkHistoryContext = createContext<OutlineHistory | null>(null);
 export const WorkOverlayContext = createContext<string | null>(null);
 
-export function useWorkHistory(suppliedAllowance?: OutlineHistoryAllowance): {history: OutlineHistory | null; error: unknown | null} {
+const weekday = new Intl.DateTimeFormat("en", {weekday: "long", timeZone: "UTC"});
+
+export function todoFacts(work: WorkView, today: string | null): string {
+  const state = (work.lifecycle?.state ?? "backlog").replaceAll("_", " ");
+  const due = work.due_date;
+  if (due === null) return state;
+  const label = due === today ? "today" : today !== null && due > today && due <= shiftLocalDate(today, 6)
+    ? weekday.format(calendarDateAtUtcNoon(due)) : formatDay(due, today);
+  return `${state} · due ${label.toLowerCase()}`;
+}
+
+export function useLocalWorkHistory(suppliedAllowance?: OutlineHistoryAllowance): {history: OutlineHistory | null; error: unknown | null} {
   const runtime = useWritingRuntime(), {say} = useOutcome();
   const [ownAllowance] = useState(() => new OutlineHistoryAllowance());
   const allowance = suppliedAllowance ?? ownAllowance;
   const [history, setHistory] = useState<OutlineHistory | null>(null);
   const [error, setError] = useState<unknown | null>(null);
   const [, changed] = useState(0);
-  useWorkHistoryKeys(history);
   useLayoutEffect(() => {
     if (runtime === null) return;
     const owner = new OutlineHistory(runtime, error => {
@@ -39,6 +50,12 @@ export function useWorkHistory(suppliedAllowance?: OutlineHistoryAllowance): {hi
     return () => {owner.close(); setHistory(current => current === owner ? null : current);};
   }, [runtime, allowance, say]);
   return {history,error};
+}
+
+export function useWorkHistory(suppliedAllowance?: OutlineHistoryAllowance) {
+  const owner = useLocalWorkHistory(suppliedAllowance);
+  useWorkHistoryKeys(owner.history);
+  return owner;
 }
 
 /** Runs one work command; resolves with its local commit once it is durable on this device. */
@@ -75,20 +92,22 @@ export interface WorkCheck {
 }
 
 /** The one owner of what a press on a work sign does. Null when the resource is not designated work. */
-export function useWorkCheck({ref, work, label}: {ref: string; work: ResourceProjection["work"]; label: string}, today: string | null, history: OutlineHistory): WorkCheck | null {
+export function useWorkCheck({ref, work, label}: {ref: string; work: ResourceProjection["work"]; label: string}, today: string | null, history: OutlineHistory, date: string | null = today): WorkCheck | null {
   const [busy, setBusy] = useState(false), [defect, setDefect] = useState<{error: unknown} | null>(null);
   const {say} = useOutcome();
   const {platform} = useRenderEnvironment();
   if (defect) throw defect.error;
   if (!work?.designation.enabled) return null;
   const habit = work.designation.kind === "habit";
-  const done = habit ? today !== null && work.habit_dates.includes(today) : work.task_completed_on !== null;
-  const action = habit ? done ? "clear today's check" : "mark done today" : done ? "reopen" : "complete";
-  const intent: WorkIntent | null = busy || today === null ? null
-    : habit ? {kind: "set_habit_completion", ref, local_date: today, completed: !done, today}
-    : {kind: "set_task_completion", ref, local_date: done ? null : today, today};
+  const done = habit ? date !== null && work.habit_dates.includes(date) : work.lifecycle?.state === "done";
+  const day = date === null ? "" : date === today ? "today" : formatDay(date, today).toLowerCase();
+  const action = habit ? done ? `clear check for ${day}` : `mark done ${day}` : done ? "reopen" : `complete ${day}`;
+  const disabled = today === null || date === null || date > today;
+  const intent: WorkIntent | null = busy || disabled ? null
+    : habit ? {kind: "set_habit_completion", ref, local_date: date, completed: !done, today}
+    : {kind: "set_todo", ref, lifecycle: done ? {state: "backlog", completed_on: null} : {state: "done", completed_on: date}, today};
   return {
-    checked: habit && today === null ? "mixed" : done, disabled: today === null, busy, intent,
+    checked: habit && date === null ? "mixed" : done, disabled, busy, intent,
     label: today === null ? `${ACCOUNT_DAY_UNAVAILABLE} ${label}` : `${action}: ${label}`,
     toggle: async () => {
       if (intent === null) return null;

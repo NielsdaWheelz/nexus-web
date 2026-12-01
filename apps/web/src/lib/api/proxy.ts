@@ -231,6 +231,9 @@ export async function proxySession(
   lane: SessionLane,
 ): Promise<Response> {
   const id = requestId(request);
+  if (/^bearer nx_work_/i.test(request.headers.get("authorization") ?? "")) {
+    return finish(failure(id, 401, "E_UNAUTHENTICATED", "Work grant requires the work route"));
+  }
   const trace = path === "/search" && new URL(request.url).searchParams.get("phase") === "hybrid";
   const started = performance.now();
   const mark = (stage: string, facts: Record<string, unknown> = {}) => {
@@ -361,4 +364,33 @@ export async function proxyExtension(
   return finish(
     await forward({ request, path, id, headers, out, deadlineMs: 30_000 }),
   );
+}
+
+export async function proxyJarvisWork(request: Request, segments: string[]): Promise<Response> {
+  const id = requestId(request);
+  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const [resource, key, action] = segments;
+  const allowed = request.method === "GET"
+    ? (resource === "items" && (segments.length === 1 || (segments.length === 2 && uuid.test(key!)))) ||
+      (segments.length === 3 && resource === "claims" && uuid.test(key!) && action === "text")
+    : request.method === "POST" && (
+      (segments.length === 1 && (resource === "commands" || resource === "claims")) ||
+      (segments.length === 3 && resource === "claims" && uuid.test(key!) && action === "ack")
+    );
+  if (!allowed) return finish(failure(id, 404, "E_NOT_FOUND", "Not found"));
+  const headers = pick(request.headers, "authorization content-type accept");
+  if (!/^bearer nx_work_/i.test(headers.get("authorization") ?? "")) {
+    return finish(failure(id, 401, "E_UNAUTHENTICATED", "Work grant required"));
+  }
+  headers.set("x-nexus-wire", String(WIRE_REVISION));
+  headers.set("accept-encoding", "identity");
+  const response = await forward({
+    request, path: `/integrations/jarvis/work/${segments.join("/")}`, id, headers,
+    out: "content-type retry-after", deadlineMs: 30_000,
+  });
+  if ([502, 504].includes(response.status)) {
+    void response.body?.cancel();
+    return finish(unreachable(id, 503));
+  }
+  return finish(response);
 }

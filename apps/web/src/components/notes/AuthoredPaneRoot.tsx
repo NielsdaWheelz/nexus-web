@@ -17,6 +17,10 @@ import AuthoredNoteEditor from "./AuthoredNoteEditor";
 import BoundPageTitleEditor from "./BoundPageTitleEditor";
 import styles from "./AuthoredPaneRoot.module.css";
 import WorkCheckbox from "./WorkCheckbox";
+import Button from "@/components/ui/Button";
+import {useActionRuntime} from "@/lib/actions/ResourceActionsProvider";
+import {todoFacts} from "@/lib/notes/work";
+import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 import {useAccountToday} from "@/lib/notes/accountDay";
 
 export type RootPresentation = "paper" | "inline";
@@ -148,7 +152,22 @@ export function useAuthoredPaneRoot(controller: OutlineController | null, field:
         reference={controller.projection.reference(controller.pending.root_id)} inspection={inspection}
         onEditorReady={ready} onSelectionChange={selectionChanged}/>
     </div></RootAttachment>
+    {resource?.work?.designation.kind === "todo" && resource.work.designation.enabled ?
+      <TodoDetails controller={controller} facts={todoFacts(resource.work, today)}/> : null}
   </PaperRoot>};
+}
+
+function TodoDetails({controller, facts}: {controller: OutlineController; facts: string}) {
+  const {ctx} = useActionRuntime();
+  return <Button className={styles.todoFacts} aria-haspopup="dialog" aria-label={`edit todo details, ${facts}`}
+    onClick={event => {
+      const trigger = event.currentTarget;
+      const paneId = trigger.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null;
+      ctx.overlays.open({kind: "TaskCompletion", ref: controller.rootRef, history: controller.history}, {
+        anchor: () => trigger.isConnected ? trigger : null,
+        returnFocusFallback: () => findPaneLandmarkFocusTarget(paneId),
+      });
+    }}>{facts}</Button>;
 }
 
 /** The paper's root yields the header's title while its top is in view. It owns the element it

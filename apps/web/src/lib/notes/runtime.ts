@@ -10,7 +10,7 @@ import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type Comm
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeVector } from "@nexus/authored/merge";
-import { MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type NoteWork } from "@nexus/authored/types";
+import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HabitCheck, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type TodoRow, type Vector, type WorkSelection } from "@nexus/authored/types";
 import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
 import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
@@ -55,7 +55,13 @@ export async function remoteWritingDependency<T>(local: Promise<T>, signal: Abor
 }
 export interface LocalCommit {
   command_seq: string; store_revision: string; change: Change;
-  before: { resources: { ref: string; touch_vv: Vector; delete_vv: Vector; work: NoteWork | null }[]; links: { link_id: string; add_vv: Vector; remove_vv: Vector }[] };
+  before: {
+    resources: {ref: string; touch_vv: Vector; delete_vv: Vector}[];
+    links: {link_id: string; add_vv: Vector; remove_vv: Vector}[];
+    work_selections: WorkSelection[];
+    todos: TodoRow[];
+    habit_checks: HabitCheck[];
+  };
 }
 export interface LocalGraphCommit extends LocalCommit {states: MergeResult}
 export type GraphIntent = Exclude<Intent, {kind: "batch" | "create_note" | "create_page" | "create_highlight" | "edit_body" | "edit_title"}>;
@@ -322,7 +328,7 @@ export class WritingRuntime {
       void owner.settled.then(release,release);
     }
     for (const note of initializers) {
-      const resource: ResourceState = {kind:"note",ref:note.ref,touch_vv:{},delete_vv:{},body_state:note.intent.body_update,work:null};
+      const resource: ResourceState = {kind:"note",ref:note.ref,touch_vv:{},delete_vv:{},body_state:note.intent.body_update,wake_invalidation_vv:{}};
       const document = this.cacheDocument(note.ref,resource,note.doc,[],null,null);
       const release = document.retain();
       document.track(owner.settled,note.origin);
@@ -637,11 +643,11 @@ export class WritingRuntime {
         const counter = "9223372036854775807", replica_id = "ffffffff-ffff-4fff-bfff-ffffffffffff";
         const causal = {ref, touch_vv: {[replica_id]: counter}, delete_vv: {}};
         const patch = current.kind === "page" ? {...causal, kind: "page" as const, local_date: current.local_date, title_update: "", last_work_at_ms: null}
-          : current.kind === "note" ? {...causal, kind: "note" as const, body_update: "", work: null}
+          : current.kind === "note" ? {...causal, kind: "note" as const, body_update: "", wake_invalidation_vv: {}}
           : {...causal, kind: "highlight" as const, source_ref: current.source_ref, selection: current.selection, color: current.color, body_update: ""};
         const prelude = creating ? cached.prelude : [];
         const frame = prepareChange({replica_id, command_seq: counter, lamport: counter}, {kind: "batch", intents: [...prelude]},
-          {resources: prelude.some(intent => intent.kind === "create_page") ? [] : [current], links: [], passages: [], source_stubs: []});
+          {...emptyCorpus(), resources: prelude.some(intent => intent.kind === "create_page") ? [] : [current]});
         frame.resources.push(patch);
         if (credit) {
           const page = frame.resources.find((value): value is PagePatch => value.ref === credit.ref && value.kind === "page");
@@ -654,7 +660,7 @@ export class WritingRuntime {
         const ref = `note_block:${crypto.randomUUID()}`;
         const link = this.firstNoteLink(cached.ref, ref), context = {replica_id: "ffffffff-ffff-4fff-bfff-ffffffffffff", command_seq: "9223372036854775807", lamport: "9223372036854775807"};
         const resources = cached.prelude.some(intent => intent.kind === "create_page") ? [] : [current];
-        const states = {resources, links: [], passages: [], source_stubs: []};
+        const states = {...emptyCorpus(), resources};
         // Measure the frame with a valid tiny note. The real initializer's
         // maximal client id contributes only ASCII base64url bytes.
         const initializer = createNoteIntent(ref, emptyBody());
@@ -824,12 +830,15 @@ function commitBefore(change: Change, states: Corpus, requested: Pick<StateSelec
   return {
     resources: [...new Set(change.resources.map(resource => resource.ref))].flatMap(ref => {
       const resource = resources.get(ref);
-      return resource || requested.refs.includes(ref) ? [{ ref, touch_vv: { ...resource?.touch_vv }, delete_vv: { ...resource?.delete_vv }, work: resource?.kind === "note" ? structuredClone(resource.work) : null }] : [];
+      return resource || requested.refs.includes(ref) ? [{ ref, touch_vv: { ...resource?.touch_vv }, delete_vv: { ...resource?.delete_vv } }] : [];
     }),
     links: [...new Set(change.links.map(link => link.link_id))].flatMap(link_id => {
       const link = links.get(link_id);
       return link || requested.link_ids.includes(link_id) ? [{ link_id, add_vv: { ...link?.add_vv }, remove_vv: { ...link?.remove_vv } }] : [];
     }),
+    work_selections: states.work_selections.filter(prior=>change.work_selections.some(row=>row.ref===prior.ref)),
+    todos: states.todos.filter(prior=>change.todos.some(row=>row.ref===prior.ref)),
+    habit_checks: states.habit_checks.filter(prior=>change.habit_checks.some(row=>row.ref===prior.ref&&row.local_date===prior.local_date)),
   };
 }
 
@@ -850,12 +859,14 @@ function intentSelection(intent: Intent, credit: PageCredit): StateSelection {
 /** Lower one complete graph payload without making oversized work exceptional.
  * Shared with reversible-capacity admission; no sequence is consumed here. */
 export function lowerGraph(context: CommandContext, intents: readonly GraphIntent[], corpus: Corpus, credit: PageCredit): {change: Change; states: MergeResult} | null {
-  const change: Change = {command_seq: context.command_seq, lamport: context.lamport, resources: [], links: [], passages: [], source_stubs: []};
+  const change: Change = {...emptyCorpus(), command_seq: context.command_seq, lamport: context.lamport, resources: []};
   let states = mergeChanges(corpus, []);
   for (const intent of intents) {
     const patch = prepareChange(context, intent, states);
     change.resources.push(...patch.resources); change.links.push(...patch.links);
     change.passages.push(...patch.passages); change.source_stubs.push(...patch.source_stubs);
+    change.work_selections.push(...patch.work_selections); change.todos.push(...patch.todos);
+    change.habits.push(...patch.habits); change.habit_checks.push(...patch.habit_checks);
     if (new TextEncoder().encode(JSON.stringify(change)).byteLength > MAX_COMMAND_BYTES) return null;
     states = mergeChanges(states, [patch]);
   }

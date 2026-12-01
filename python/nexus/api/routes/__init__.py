@@ -19,6 +19,7 @@ from nexus.api.routes.extension_items import router as extension_items_router
 from nexus.api.routes.extension_sessions import router as extension_sessions_router
 from nexus.api.routes.feeds import router as feeds_router
 from nexus.api.routes.imports import router as imports_router
+from nexus.api.routes.jarvis_work import router as jarvis_work_router
 from nexus.api.routes.libraries import router as libraries_router
 from nexus.api.routes.library_members import router as library_members_router
 from nexus.api.routes.llm import router as llm_router
@@ -49,6 +50,7 @@ from nexus.api.routes.x_captures import router as x_captures_router
 
 def create_api_router() -> APIRouter:
     api_router = APIRouter()
+    api_router.include_router(jarvis_work_router)
     api_router.include_router(authored_router)
     api_router.include_router(assistant_writes_router)
     api_router.include_router(operational_router)

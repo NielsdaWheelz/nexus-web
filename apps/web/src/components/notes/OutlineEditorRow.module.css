@@ -103,7 +103,9 @@
 
 .trailing {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  max-inline-size: 45%;
+  min-inline-size: 0;
   align-items: center;
   gap: var(--space-1);
   min-height: 1lh;
@@ -123,7 +125,8 @@
   font: var(--apparatus-font);
   font-variant-numeric: tabular-nums lining-nums;
   letter-spacing: var(--tracking-wider);
-  white-space: nowrap;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .repeat {
@@ -217,7 +220,7 @@
 }
 
 /* a task's sign is a control: it rests one step darker, and falls to faint once done. */
-.bullet:is([data-marker="task"], [data-marker="habit"]) {
+.bullet:is([data-marker="todo"], [data-marker="habit"]) {
   color: var(--ink-muted);
 }
 

@@ -5,7 +5,7 @@
  * explicit restore. */
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { Change, Corpus, HighlightColor, PassageCapture, SourceCapture, LinkState, PageCredit, ResourcePatch, ResourceState, SelectionCapture, Stamp, Vector } from "./types.ts";
-import { WorkJoinError, WorkUnavailableError } from "./types.ts";
+import { emptyCorpus, WorkJoinError, WorkUnavailableError } from "./types.ts";
 import { createNote, createTitle } from "./documents.ts";
 import { canonicalSelection } from "./geometry.ts";
 import { mergeChanges, readChangePrefix, counter, isVisible, projectResource } from "./merge.ts";
@@ -13,7 +13,7 @@ import { canonicalSerialization } from "./canonical.ts";
 import { validatePageWorkTime } from "./validate.ts";
 import { sortedEndpoints } from "./identity.ts";
 import type { NoteBody } from "./body.ts";
-import { prepareWorkPatch, type WorkIntent } from "./work.ts";
+import { lowerWork, type WorkIntent } from "./work.ts";
 export type { WorkIntent } from "./work.ts";
 export interface CommandContext { replica_id:string; command_seq:string; lamport:string }
 export type Intent =
@@ -48,14 +48,14 @@ function newSelection(selection:SelectionCapture):SelectionCapture {
 }
 function patchOf(r:ResourceState):ResourcePatch {
   switch(r.kind) {
-    case "note": return {ref:r.ref,kind:"note",touch_vv:{},delete_vv:{},body_update:null,work:null};
+    case "note": return {ref:r.ref,kind:"note",touch_vv:{},delete_vv:{},body_update:null,wake_invalidation_vv:{}};
     case "page": return {ref:r.ref,kind:"page",touch_vv:{},delete_vv:{},local_date:r.local_date,title_update:null,last_work_at_ms:null};
     case "highlight": return {ref:r.ref,kind:"highlight",source_ref:r.source_ref,selection:r.selection,color:r.color,touch_vv:{},delete_vv:{},body_update:null};
   }
 }
 export function prepareChange(context:CommandContext,intent:Intent,states:Corpus):Change {
   if(counter(context.command_seq)<1n||counter(context.lamport)<1n) throw new TypeError("Commands need positive causal counters");
-  const change:Change={command_seq:context.command_seq,lamport:context.lamport,resources:[],links:[],passages:[],source_stubs:[]};
+  const change:Change={...emptyCorpus(),command_seq:context.command_seq,lamport:context.lamport,resources:[]};
   const stamp={lamport:context.lamport,replica_id:context.replica_id};
   const dot:Vector={[context.replica_id]:context.command_seq};
   const read = readChangePrefix(states, change);
@@ -71,7 +71,7 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
       case "create_note": {
         const known=knownResource(action.ref);
         if(known){if(known.kind!=="note")throw new TypeError("Resource kind is immutable");return;}
-        change.resources.push({kind:"note",ref:action.ref,touch_vv:dot,delete_vv:{},body_update:action.body_update,work:null});return;
+        change.resources.push({kind:"note",ref:action.ref,touch_vv:dot,delete_vv:{},body_update:action.body_update,wake_invalidation_vv:{}});return;
       }
       case "create_page": {
         const known=knownResource(action.ref);
@@ -82,37 +82,43 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
         const old=resource(action.ref);
         if(old.kind==="page")throw new TypeError("Body edit addresses a note or highlight");
         change.resources.push(old.kind==="note"
-          ? {kind:"note",ref:old.ref,touch_vv:dot,delete_vv:{},body_update:action.body_update,work:null}
+          ? {kind:"note",ref:old.ref,touch_vv:dot,delete_vv:{},body_update:action.body_update,wake_invalidation_vv:{}}
           : {kind:"highlight",ref:old.ref,source_ref:old.source_ref,selection:old.selection,color:old.color,touch_vv:dot,delete_vv:{},body_update:action.body_update});return;
       }
       case "edit_title": {
         const old=resource(action.ref);if(old.kind!=="page")throw new TypeError("Title edit addresses a page");
         change.resources.push({kind:"page",ref:old.ref,local_date:old.local_date,title_update:action.title_update,touch_vv:dot,delete_vv:{},last_work_at_ms:null});return;
       }
-      case "delete_resource":change.resources.push({...patchOf(resource(action.ref)),delete_vv:action.observed_touch});return;
+      case "delete_resource":
       case "delete_joined_note": {
         const old=resource(action.ref);
-        if(old.kind!=="note")throw new TypeError("Join deletion addresses a note");
-        if(old.work!==null)throw new WorkJoinError();
-        change.resources.push({...patchOf(old),delete_vv:action.observed_touch});return;
+        if(action.kind==="delete_joined_note") {
+          if(old.kind!=="note")throw new TypeError("Join deletion addresses a note");
+          if(read().work_selections.some(row=>row.ref===old.ref))throw new WorkJoinError();
+        }
+        const removed = {...patchOf(old),delete_vv:action.observed_touch};
+        if (removed.kind === "note") removed.wake_invalidation_vv = dot;
+        change.resources.push(removed);return;
       }
       case "restore_resource":change.resources.push({...patchOf(resource(action.ref)),touch_vv:dot});return;
       case "set_work_designation":
-      case "set_task_completion":
+      case "set_todo":
       case "set_habit_completion":
       case "clear_work_day":
       case "restore_work_designation":
-      case "restore_task_completion":
+      case "restore_todo_lifecycle":
+      case "restore_todo_due_date":
       case "restore_habit_completion": {
         const old=knownResource(action.ref);
         if(old!==null&&old.kind!=="note")throw new TypeError("Work addresses an owned note");
         if(old===null||!isVisible(old.touch_vv,old.delete_vv)) {
           // Conditional history cannot restore the existence of its note.
-          if(action.kind==="restore_work_designation"||action.kind==="restore_task_completion"||action.kind==="restore_habit_completion")return;
+          if("expected" in action)return;
           throw new WorkUnavailableError();
         }
-        const work=prepareWorkPatch(old.work,action,stamp);
-        if(work!==null)change.resources.push({kind:"note",ref:old.ref,touch_vv:dot,delete_vv:{},body_update:null,work});
+        const invalidates = lowerWork(read(), action, stamp, change);
+        if (invalidates !== null)
+          change.resources.push({kind:"note",ref:old.ref,touch_vv:dot,delete_vv:{},body_update:null,wake_invalidation_vv:invalidates ? dot : {}});
         return;
       }
       case "add_link": {
@@ -157,11 +163,15 @@ function isPageWorkMarker(patch: ResourcePatch): boolean {
  * first substantive same-page patch. The caller seals and budgets the result. */
 export function foldPageCredit(change: Change, states: Corpus, credit: PageCredit): Change {
   if (credit === null) return change;
-  const refs = new Set(change.resources.filter(patch => !isPageWorkMarker(patch) &&
-    !(patch.kind === "note" && patch.body_update === null && patch.work !== null)).map(patch => patch.ref));
+  const beforeResources = new Map(states.resources.map(resource => [resource.ref, resource]));
+  const refs = new Set(change.resources.filter(patch => {
+    if (isPageWorkMarker(patch)) return false;
+    if (patch.kind !== "note" || patch.body_update !== null || Object.keys(patch.delete_vv).length > 0) return true;
+    const before = beforeResources.get(patch.ref);
+    return before === undefined || !isVisible(before.touch_vv,before.delete_vv);
+  }).map(patch => patch.ref));
   const links = new Set(change.links.map(link => link.link_id));
   if (!refs.size && !links.size) return change;
-  const beforeResources = new Map(states.resources.map(resource => [resource.ref, resource]));
   const beforeLinks = new Map(states.links.map(link => [link.link_id, link]));
   const after = mergeChanges(states, [change]);
   const page = after.resources.find(resource => resource.ref === credit.ref);

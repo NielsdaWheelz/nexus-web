@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from nexus.errors import ApiErrorCode, ConflictError
 from nexus.schemas.authored import MergeResult, ResourceProjection
 from nexus.schemas.retrieval import (
     EpubFragmentOffsetsLocator,
@@ -69,8 +70,6 @@ def project(
         if (bool(previous[1]) if previous is not None else False) != item.visible:
             visibility_changes.append(item.ref)
         if existing is not None and existing != account_id:
-            from nexus.errors import ApiErrorCode, ConflictError
-
             raise ConflictError(
                 ApiErrorCode.E_RESOURCE_CONFLICT, "Resource id belongs to another account"
             )
@@ -78,12 +77,13 @@ def project(
             words_changed = previous is None or previous[2] != item.body_text
             if words_changed or item.ref in visibility_changes:
                 changed_notes.append(ref.id)
-            db.execute(
+            written = db.execute(
                 text(
                     "INSERT INTO note_blocks(id,user_id,body_pm_json,body_text,authored_visible) "
                     "VALUES (:id,:a,CAST(:body AS jsonb),:words,:visible) "
                     "ON CONFLICT(id) DO UPDATE SET body_pm_json=excluded.body_pm_json, "
-                    "body_text=excluded.body_text,authored_visible=excluded.authored_visible,updated_at=now()"
+                    "body_text=excluded.body_text,authored_visible=excluded.authored_visible,updated_at=now() "
+                    "WHERE note_blocks.user_id=excluded.user_id RETURNING id"
                 ),
                 {
                     "id": ref.id,
@@ -92,7 +92,11 @@ def project(
                     "words": item.body_text,
                     "visible": item.visible,
                 },
-            )
+            ).scalar_one_or_none()
+            if written is None:
+                raise ConflictError(
+                    ApiErrorCode.E_RESOURCE_CONFLICT, "Resource id belongs to another account"
+                )
             from nexus.services.note_bodies import project_body_embeds
 
             project_body_embeds(

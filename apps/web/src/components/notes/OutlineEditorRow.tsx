@@ -30,6 +30,7 @@ import {ResourceTypeIcon} from "@/components/resources/ResourceType";
 import {usePaneRuntime} from "@/lib/panes/paneRuntime";
 import {activateTargetLink} from "@/lib/panes/targetLinkActivation";
 import {workspaceTargetActivationIntent} from "@/lib/ui/targetActivation";
+import {canonicalResourceRef} from "@/lib/sharing/targets";
 import {parseResourceRef} from "@/lib/resourceGraph/resourceRef";
 import {resourceType, resourceTypeName} from "@/lib/resources/type";
 import type {ActionDescriptor} from "@/lib/ui/actionDescriptor";
@@ -38,22 +39,22 @@ import factualStyles from "@/components/resources/ResourceContent.module.css";
 import type {OutlineHistory} from "@/lib/notes/structure";
 import {useAccountToday} from "@/lib/notes/accountDay";
 import {useResolvedRefs} from "@/lib/notes/hooks";
-import {useWorkCheck} from "@/lib/notes/work";
+import {todoFacts, useWorkCheck} from "@/lib/notes/work";
 import {useTouchCapable} from "@/lib/renderEnvironment/provider";
 
 /** What a row's sign is. Written on the bullet as `data-marker`; the css reads it, never the drawing. */
-type Marker = "terminal" | "task" | "habit" | "note" | "page" | "day" | "highlight" | "passage" | "other";
+type Marker = "terminal" | "todo" | "habit" | "note" | "page" | "day" | "highlight" | "passage" | "other";
 
 /** A task's or a live habit's sign is its row's bullet. A plain click or Space checks it; a modified click is the
  * selection's; Enter opens the item, as its bullet's link did; a press and drag lifts the row, so no press is cancelled.
  * It names a check, not a menu: the menu still opens by context menu and Shift+F10. */
-function WorkSign({resource, today, history, context, anchorRef, className, marker, href, label, extended}: {
-  resource: ResourceProjection; today: string | null; history: OutlineHistory; context: ActionMenuContextAnchorProps;
+function WorkSign({resource, today, date, history, context, anchorRef, className, marker, href, label, extended}: {
+  resource: ResourceProjection; today: string | null; date: string | null; history: OutlineHistory; context: ActionMenuContextAnchorProps;
   anchorRef(node: HTMLElement | null): void; className: string; marker: Marker; href: string | null; label: string;
   extended(event: ReactMouseEvent): boolean;
 }) {
   const runtime = usePaneRuntime();
-  const check = useWorkCheck({ref: resource.ref, work: resource.work, label}, today, history);
+  const check = useWorkCheck({ref: resource.ref, work: resource.work, label}, today, history, date);
   if (check === null) return null;
   return <button ref={anchorRef} id={context.id} type="button" role="checkbox" aria-checked={check.checked} aria-disabled={check.disabled || check.busy || undefined}
     aria-busy={context["aria-busy"] || check.busy} aria-label={check.label} className={className} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
@@ -66,7 +67,7 @@ function WorkSign({resource, today, history, context, anchorRef, className, mark
       // read before the check cancels Enter: a cancelled key is no one's to open.
       const activation = workspaceTargetActivationIntent(event, "activate");
       check.onKeyDown(event);
-      if (!check.disabled && !check.busy && activation.kind === "Open" && href !== null)
+      if (activation.kind === "Open" && href !== null)
         runtime?.activateTarget({target: {href, labelHint: label}, disposition: {kind: activation.intent === "new_pane" ? "Fork" : "Follow"}});
     }}><Icon.Task checked={check.checked} className={styles.glyph}/></button>;
 }
@@ -102,6 +103,7 @@ export interface OutlineRowChrome {
   parent_id: string | null;
   label: string;
   href: string | null;
+  parentRef: string;
   parentLabel: string;
   childrenAvailable: boolean;
   read: BranchRead;
@@ -144,8 +146,7 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     const identity = resourceTypeName(type);
     const resource = row.resource;
     const work = resource?.kind === "note" && resource.work?.designation.enabled ? resource.work.designation.kind : null;
-    // a habit under another day's page is a note there: it draws no check and offers none.
-    const check = row.terminal || work === "habit" && row.day !== null && today !== null && row.day !== today ? null : work;
+    const check = row.terminal ? null : work;
     const marker: Marker = row.terminal ? "terminal" : check ?? (scheme === "note_block" ? "note" : scheme === "page" ? resource?.local_date ? "day" : "page"
       : scheme === "highlight" ? "highlight" : ["evidence_span", "content_chunk", "fragment", "passage_anchor", "oracle_passage_anchor"].includes(scheme) ? "passage" : "other");
     const glyph = marker === "terminal" ? <Icon.Locate className={styles.glyph} aria-hidden="true"/> : marker === "note" ? null
@@ -153,13 +154,13 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       : marker === "highlight" ? <Icon.Highlight className={`${styles.glyph} ${styles.forced}`} aria-hidden="true"/> : <ResourceTypeIcon type={type}/>;
     const actions: ActionDescriptor[] = [];
     // a checked sign opens nothing by its click, so its menu carries the way in.
-    if (check !== null && row.href) actions.push({kind: "link", id: "Outline.Open", label: "Open", icon: null, href: row.href,
+    if (check !== null && row.href) actions.push({kind: "link", id: "Outline.Open", label: "open", icon: null, href: row.href,
       onActivate: event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})});
-    actions.push({kind: "command", id: "Outline.SelectBlock", label: "Select item", icon: null, restoreFocusOnClose: false, onSelect: row.select});
+    actions.push({kind: "command", id: "Outline.SelectBlock", label: "select item", icon: null, restoreFocusOnClose: false, onSelect: row.select});
     if (row.childrenAvailable) actions.push(row.open
-      ? {kind: "command", id: "Outline.CollapseBlock", label: "Collapse", icon: null, restoreFocusOnClose: false, onSelect: row.toggle}
-      : {kind: "command", id: "Outline.ExpandBlock", label: "Expand", icon: null, restoreFocusOnClose: false, onSelect: row.toggle});
-    if (row.ref !== null) actions.push({kind: "command", id: "Resource.Relation.unlink", label: `Unlink from ${row.parentLabel}`, icon: <Icon.Remove aria-hidden="true" />, restoreFocusOnClose: false, onSelect: row.unlink});
+      ? {kind: "command", id: "Outline.CollapseBlock", label: "collapse", icon: null, restoreFocusOnClose: false, onSelect: row.toggle}
+      : {kind: "command", id: "Outline.ExpandBlock", label: "expand", icon: null, restoreFocusOnClose: false, onSelect: row.toggle});
+    if (row.ref !== null) actions.push({kind: "command", id: "Resource.Relation.unlink", label: row.parentRef.startsWith("page:") ? "remove from this page" : `unlink from ${row.parentLabel}`, icon: <Icon.Remove aria-hidden="true" />, restoreFocusOnClose: false, onSelect: row.unlink});
     const control = `${styles.control} ${styles.bullet}`;
     // a touch tap on a bullet extends a standing selection to its row; a fine pointer keeps click to open and shift-click to range.
     const extended = (event: ReactMouseEvent) => {
@@ -171,12 +172,13 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
       onPointerUp={event => event.stopPropagation()} onPointerCancel={event => event.stopPropagation()}
       onContextMenu={event => event.stopPropagation()}>
-      <ContextualActionMenu navigation={null} linkSource={resource?.visible && !sourceMissing ? directLinkSource(resource.ref, row.label) : null} title={row.label} subjectKey={`outline:${row.row_id}`} label={`actions for ${row.label}`} hold="external"
+      <ContextualActionMenu navigation={null} resourceRef={resource?.kind === "note" && resource.visible && parsed ? canonicalResourceRef(parsed) : undefined}
+        omitResourceActions={check !== null && row.href ? ["Open"] : undefined} linkSource={resource?.visible && !sourceMissing ? directLinkSource(resource.ref, row.label) : null} title={row.label} subjectKey={`outline:${row.row_id}`} label={`actions for ${row.label}`} hold="external"
         sections={[{id: "Occurrence", actions}]} renderContextAnchor={(context, menu) => {
           const ref = (node: HTMLElement | null) => {context.ref(node); mount.openMenu = node ? menu.open : null;};
           return row.terminal ? <button {...context} ref={ref} type="button" className={control} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
             aria-label={`show earlier occurrence of ${row.label}`} onClick={event => {event.stopPropagation(); if (!extended(event)) row.reveal();}}>{glyph}</button>
-          : check !== null ? <WorkSign resource={resource!} today={today} history={history} context={context} anchorRef={ref} className={control} marker={marker}
+          : check !== null ? <WorkSign resource={resource!} today={today} date={row.day ?? today} history={history} context={context} anchorRef={ref} className={control} marker={marker}
             href={row.href} label={row.label} extended={extended}/>
           : row.href ? <a {...context} ref={ref} className={control} href={row.href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
             aria-label={`open ${identity}: ${row.label}`} data-workspace-rich-target="true"
@@ -191,8 +193,8 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); row.toggle();}}><Icon.Disclose open={row.open} size={12}/></button> : null;
     // tails never change on hover. a repeat's figure is a floor: the links loaded here, not all there are.
     const trailing = <>
-      {work === "habit" || row.terminal || row.mirrors > 1 ? <span className={styles.tail}>
-        {work === "habit" ? <span>daily</span> : null}
+      {work || row.terminal || row.mirrors > 1 ? <span className={styles.tail}>
+        {work === "habit" ? <span>daily</span> : work === "todo" && resource?.work ? <span>{todoFacts(resource.work, today)}</span> : null}
         {row.terminal ? <span>see above</span> : null}
         {row.mirrors > 1 ? <span className={styles.repeat}><Icon.Repeat size={12} aria-hidden="true"/><span aria-hidden="true">{row.mirrors}+</span>
           <span className="sr-only">appears under at least {row.mirrors} parents</span></span> : null}

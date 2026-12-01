@@ -44,6 +44,7 @@ TABLES = {
     "passages": ("authored_passages", "anchor_id"),
     "source_stubs": ("authored_source_stubs", "source_ref"),
 }
+WORK_TABLES = ("work_selections", "todos", "habits", "habit_checks")
 
 
 def _state_sql(table: str) -> str:
@@ -206,6 +207,20 @@ def read_states(
                 {"a": account_id, "keys": selectors if name == "resources" else _json(selectors)},
             )
             values[name] = list({row[key]: row for row in [*values[name], *extra]}.values())
+    note_refs = [row["ref"] for row in values["resources"] if row["kind"] == "note"]
+    for name in WORK_TABLES:
+        values[name] = (
+            list(
+                db.scalars(
+                    text(
+                        f"SELECT state FROM authored_{name} WHERE account_id=:a AND ref=ANY(:refs)"
+                    ),
+                    {"a": account_id, "refs": note_refs},
+                )
+            )
+            if note_refs
+            else []
+        )
     return Corpus.model_validate(values)
 
 
@@ -375,6 +390,7 @@ def _validate_source(change: Change, replica_id: str, frontier: dict[str, int]) 
             ApiErrorCode.E_INVALID_REQUEST, "Command counters must be positive"
         )
     vectors = [v for patch in change.resources for v in (patch.touch_vv, patch.delete_vv)]
+    vectors += [patch.wake_invalidation_vv for patch in change.resources if patch.kind == "note"]
     vectors += [v for link in change.links for v in (link.add_vv, link.remove_vv)]
     for vector in vectors:
         for source, dot in vector.items():
@@ -397,13 +413,16 @@ def _validate_source(change: Change, replica_id: str, frontier: dict[str, int]) 
     ]
     stamps += [passage.capture.stamp for passage in change.passages]
     stamps += [stub.capture.stamp for stub in change.source_stubs]
-    for resource in change.resources:
-        if resource.kind == "note" and resource.work is not None:
-            work = resource.work
-            stamps += [work.captured, work.designation.stamp]
-            if work.task_completed_on is not None:
-                stamps.append(work.task_completed_on.stamp)
-            stamps += [check.stamp for check in work.habit_checks.values()]
+    stamps += [
+        stamp for row in change.work_selections for stamp in (row.captured, row.designation.stamp)
+    ]
+    stamps += [
+        register.stamp
+        for row in change.todos
+        for register in (row.lifecycle, row.due_date)
+        if register is not None
+    ]
+    stamps += [row.checked.stamp for row in change.habit_checks]
     for stamp in stamps:
         if int(stamp.lamport) > int(change.lamport) or (
             str(stamp.replica_id) != replica_id and str(stamp.replica_id) not in frontier
@@ -416,11 +435,16 @@ def _touched(merged: MergeResult, changes: list[Change]) -> MergeResult:
     links = {patch.link_id for change in changes for patch in change.links}
     passages = {patch.anchor_id for change in changes for patch in change.passages}
     stubs = {patch.source_ref for change in changes for patch in change.source_stubs}
+    check_keys = {(row.ref, row.local_date) for change in changes for row in change.habit_checks}
     return MergeResult(
         resources=[r for r in merged.resources if r.ref in refs],
         links=[r for r in merged.links if r.link_id in links],
         passages=[r for r in merged.passages if r.anchor_id in passages],
         source_stubs=[r for r in merged.source_stubs if r.source_ref in stubs],
+        work_selections=[r for r in merged.work_selections if r.ref in refs],
+        todos=[r for r in merged.todos if r.ref in refs],
+        habits=[r for r in merged.habits if r.ref in refs],
+        habit_checks=[r for r in merged.habit_checks if (r.ref, r.local_date) in check_keys],
         projections=[
             r
             for r in merged.projections
@@ -586,6 +610,20 @@ def _persist_unchecked(
                 ),
                 {"a": account_id, "k": str(value[key]), "v": _json(value)},
             )
+    for name in WORK_TABLES:
+        date_column = ",local_date" if name == "habit_checks" else ""
+        date_value = ",CAST(:day AS date)" if date_column else ""
+        statement = text(
+            f"INSERT INTO authored_{name}(account_id,ref{date_column},state) "
+            f"VALUES (:a,:ref{date_value},CAST(:value AS jsonb)) "
+            f"ON CONFLICT(account_id,ref{date_column}) DO UPDATE SET state=excluded.state"
+        )
+        for state in getattr(result, name):
+            value = state.model_dump(mode="json")
+            params = {"a": account_id, "ref": state.ref, "value": _json(value)}
+            if date_column:
+                params["day"] = value["local_date"]
+            db.execute(statement, params)
     for projection in result.projections:
         db.execute(
             text("UPDATE authored_resources SET visible=:v WHERE account_id=:a AND ref=:r"),
@@ -799,7 +837,7 @@ def snapshot(db: Session, account_id: UUID) -> Iterator[str]:
         )
         + "\n"
     )
-    counts = {}
+    counts: dict[str, int] = dict.fromkeys(WORK_TABLES, 0)
     for name, (table, key) in TABLES.items():
         count = 0
         kind = {
@@ -808,14 +846,28 @@ def snapshot(db: Session, account_id: UUID) -> Iterator[str]:
             "passages": "passage",
             "source_stubs": "source_stub",
         }[name]
-        for state in db.scalars(
-            text(f"SELECT {_state_sql(table)} FROM {table} WHERE account_id=:a ORDER BY {key}"),
+        work_columns = (
+            "".join(
+                f",coalesce((SELECT jsonb_agg(w.state{' ORDER BY w.local_date' if name == 'habit_checks' else ''}) "
+                f"FROM authored_{name} w WHERE w.account_id={table}.account_id AND w.ref={table}.ref),'[]') AS {name}"
+                for name in WORK_TABLES
+            )
+            if kind == "resource"
+            else ""
+        )
+        for row in db.execute(
+            text(
+                f"SELECT {_state_sql(table)} AS state{work_columns} FROM {table} WHERE account_id=:a ORDER BY {key}"
+            ),
             {"a": account_id},
             # Bound buffering by one encoded state, even for heavily edited notes.
             execution_options={"yield_per": 1},
-        ):
+        ).mappings():
             count += 1
-            yield _json({"type": kind, "state": state}) + "\n"
+            if kind == "resource":
+                for work_table in WORK_TABLES:
+                    counts[work_table] += len(row[work_table])
+            yield _json({"type": kind, **row}) + "\n"
         counts[name] = count
     yield (
         _json(

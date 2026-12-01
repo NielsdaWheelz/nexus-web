@@ -2265,7 +2265,7 @@ export class OutlineController {
   chrome(): ReadonlyMap<string, OutlineRowChrome> {
     return new Map([...this.rows.values()].filter(row => !row.root && !row.seed && !row.gap).map(row => [row.row_id, {row_id: row.row_id, ref: row.ref, resource: row.resource, kind: row.kind === "body" ? "note" : row.kind,
       depth: row.depth, parent_id: row.parent_id, label: this.label(row), href: this.href(row), mirrors: this.mirrors(row),
-      parentLabel: this.labelOf(row.parent_id), day: this.day(row), oversized: row.oversized === true,
+      parentRef: row.parent_ref, parentLabel: this.labelOf(row.parent_id), day: this.day(row), oversized: row.oversized === true,
       childrenAvailable: !row.terminal && (row.children?.available === true || this.requests.has(row.row_id)), read: this.branchRead(row.row_id), open: row.open, terminal: row.terminal, selected: this.selected.has(row.row_id),
       workOwners: owners => this.workOwners.set(row.row_id, owners),
       annotation: row.resource?.kind === "highlight" && !row.oversized && !row.terminal && !this.filter.trim() ? this.annotation(row.row_id) : null,
@@ -2375,8 +2375,8 @@ export class OutlineController {
       if (!(row.children?.available === true || this.requests.has(row.row_id)) && document.activeElement && disclose.contains(document.activeElement))
         leading.querySelector<HTMLElement>("[data-outline-bullet]")?.focus({preventScroll: true});
       const work = row.resource?.work?.designation.enabled ? row.resource.work : null;
-      trailing.hidden = this.branchRead(id).error === null && this.mirrors(row) <= 1 && work?.designation.kind !== "habit" && !row.terminal;
-      if (work?.designation.kind === "task" && work.task_completed_on !== null) dom.dataset.done = "true"; else delete dom.dataset.done;
+      trailing.hidden = this.branchRead(id).error === null && this.mirrors(row) <= 1 && work === null && !row.terminal;
+      if (work?.designation.kind === "todo" && work.lifecycle?.state === "done") dom.dataset.done = "true"; else delete dom.dataset.done;
       if (row.resource?.kind === "highlight" && row.resource.color !== null) dom.dataset.highlightColor = row.resource.color; else delete dom.dataset.highlightColor;
       if (row.ref) dom.dataset.resourceRef = row.ref; else delete dom.dataset.resourceRef;
       if (row.parent_id) dom.dataset.parentRow = row.parent_id;

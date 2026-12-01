@@ -52,7 +52,6 @@ export default defineConfig({
           pragmas: DEVICE_PRAGMAS, create: DEVICE_SCHEMA, rebuild: REBUILD_DEVICE_SQL,
         }));
         const cursor = JSON.stringify(["a0", ""]);
-        const index = {start: 0, limit: 100, expected_revision: null};
         type PackagedQuery = Exclude<AuthoredQuery, {kind: "search_preview" | "search_admission"}>;
         const workDate = "2026-11-11";
         const capturedSamples = (source: CapturedIndexSource): PackagedQuery[] => [
@@ -77,7 +76,7 @@ export default defineConfig({
           ],
           work_pending: [...capturedSamples({kind:"work_pending", local_date:workDate}),
             {kind: "work_pending", local_date: workDate, at: {kind: "place", rows: []}, expected_revision: "0"}],
-          work_completed: capturedSamples({kind:"work_completed", local_date:workDate}),
+          work_completed: [false, true].flatMap(include_active_habits => capturedSamples({kind:"work_completed", local_date:workDate, include_active_habits})),
           work_row: [{kind: "work_row", ref: "", local_date: workDate}],
           habits: capturedSamples({kind: "habits"}),
           habit_days: [{kind: "habit_days", ref: "", year: 2026}],

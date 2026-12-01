@@ -65,7 +65,7 @@
 }
 .sign { inline-size: var(--outline-sign); }
 .writing { flex: 1; min-width: 0; }
-.tail { flex: none; }
+.tail { flex: 0 1 auto; max-inline-size: 42%; text-wrap: pretty; }
 .tail,
 .row > .menu { margin-inline-start: var(--space-2); }
 /* The receipt keeps the row's one line in the paper's type, and its height: only its words are apparatus, and
@@ -126,5 +126,6 @@
   min-height: var(--size-lg);
 }
 .day[aria-pressed="true"] { background: var(--accent); color: var(--ink-on-accent); }
-.day:disabled { color: var(--ink-muted); cursor: default; }
+.day:disabled, .day[aria-disabled="true"] { cursor: default; }
+.day:disabled { color: var(--ink-muted); }
 .day:focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: var(--focus-ring-offset); }

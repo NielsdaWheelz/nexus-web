@@ -56,20 +56,28 @@ export function splitDisplayed(displayed: DisplayedSplit, first?: NoteBody): {su
   } finally {clone.destroy();}
 }
 
-function inverseWork(receipt: LocalCommit): Intent[] {
-  return receipt.change.resources.flatMap(patch => {
-    if (patch.kind !== "note" || patch.work === null) return [];
-    const before = receipt.before.resources.find(resource => resource.ref === patch.ref)?.work ?? null;
-    const work = patch.work, result: Intent[] = [];
-    const changed = (prior: {stamp: unknown} | null | undefined, next: {stamp: unknown}) => canonicalSerialization(prior?.stamp ?? null) !== canonicalSerialization(next.stamp);
-    if (changed(before?.designation, work.designation)) result.push({kind:"restore_work_designation",ref:patch.ref,expected:work.designation.stamp,
-      designation:before?.designation.value ?? {...work.designation.value,enabled:false}});
-    if (work.task_completed_on && changed(before?.task_completed_on, work.task_completed_on)) result.push({kind:"restore_task_completion",ref:patch.ref,
-      expected:work.task_completed_on.stamp,local_date:before?.task_completed_on?.value ?? null});
-    for (const [local_date, check] of Object.entries(work.habit_checks)) if (changed(before?.habit_checks[local_date], check))
-      result.push({kind:"restore_habit_completion",ref:patch.ref,local_date,expected:check.stamp,completed:before?.habit_checks[local_date]?.value ?? false});
-    return result;
-  });
+/** Only written registers own inverses. Each restore compares its own stamp. */
+export function inverseWork(receipt: LocalCommit) {
+  type Restore = Extract<Intent, {kind: "restore_work_designation" | "restore_todo_lifecycle" | "restore_todo_due_date" | "restore_habit_completion"}>;
+  const result: Restore[] = [];
+  for (const {ref, designation} of receipt.change.work_selections) {
+    const before = receipt.before.work_selections.find(row => row.ref === ref);
+    result.push({kind: "restore_work_designation", ref, expected: designation.stamp,
+      designation: before?.designation.value ?? {...designation.value, enabled: false}});
+  }
+  for (const {ref, lifecycle, due_date} of receipt.change.todos) {
+    const before = receipt.before.todos.find(row => row.ref === ref);
+    if (lifecycle) result.push({kind: "restore_todo_lifecycle", ref, expected: lifecycle.stamp,
+      lifecycle: before?.lifecycle?.value ?? {state: "backlog", completed_on: null}});
+    if (due_date) result.push({kind: "restore_todo_due_date", ref, expected: due_date.stamp,
+      due_date: before?.due_date?.value ?? null});
+  }
+  for (const {ref, local_date, checked} of receipt.change.habit_checks) {
+    const before = receipt.before.habit_checks.find(row => row.ref === ref && row.local_date === local_date);
+    result.push({kind: "restore_habit_completion", ref, local_date, expected: checked.stamp,
+      completed: before?.checked.value ?? false});
+  }
+  return result;
 }
 
 export interface EditorHistory {
@@ -395,23 +403,28 @@ export class OutlineHistory {
     return {result: admitted.result, committed};
   }
 
-  /** Capture uses the same prepared page/note/link transaction as ordinary daily capture. */
-  captureTask(ref: string, link_id: string, intents: readonly Intent[]): Promise<LocalCommit> {
+  /** Undo covers only the new writing, its placement, and any newly created passage highlight. */
+  captureTodo(ref: string, link_id: string, intents: readonly Intent[]): Promise<LocalCommit> {
     this.boundary();
     const group = this.reserve({before: this.focus?.capture() ?? null, after: null});
-    group.refs.push(ref); group.coverage.resources.set(ref, {}); group.coverage.links.set(link_id, {});
+    const created = [ref, ...intents.flatMap(intent => intent.kind === "create_highlight" ? [intent.ref] : [])];
+    group.refs.push(...created);
+    for (const id of created) group.coverage.resources.set(id, {});
+    group.coverage.links.set(link_id, {});
     const eligible = this.groups(), result = this.runtime.run({kind:"batch",intents:[...intents]});
     group.apply = (redo, lower) => {
       const eligible = this.groups();
       const admitted = this.runtime.admitWriting({credit: null, existing: [], notes: [], mutate: () => {}, prepare: async () => {
         await lower;
-        return redo ? [{kind:"restore_resource",ref},{kind:"restore_link",link_id}]
-          : [{kind:"delete_resource",ref,observed_touch:{...group.coverage.resources.get(ref)!}},
+        return redo ? [...created.map(ref => ({kind:"restore_resource" as const,ref})),{kind:"restore_link",link_id}]
+          : [...created.map(ref => ({kind:"delete_resource" as const,ref,observed_touch:{...group.coverage.resources.get(ref)!}})),
             {kind:"unlink",link_id,observed_add:{...group.coverage.links.get(link_id)!}}];
       }});
       return {result: admitted.result, committed: this.track(group, admitted.result, eligible)};
     };
-    return this.track(group, result, eligible);
+    // Keep the retry barrier in history. The caller owns first-attempt feedback.
+    void this.track(group, result, eligible).catch(() => this.release(group));
+    return result;
   }
 
   editor(document: WritingDocument, suppliedOrigin?: unknown): EditorHistory {
@@ -437,7 +450,7 @@ export class OutlineHistory {
     return {origin, admitText: (baseline, write) => admitDisplayedText(document, baseline, origin, write, history.lastOrigin === origin ? history.manager : null),
       retain: () => {history.active++; return () => {history.active--; this.pruneText(history);};},
       undo: this.undo, redo: this.redo, boundary: () => history.manager.stopCapturing(),
-      taskPrefix: body_state => {void this.work({kind:"set_work_designation", ref:document.ref, designation:{kind:"task",enabled:true}}, {document,body_state}).result.catch(() => {});},
+      taskPrefix: body_state => {void this.work({kind:"set_work_designation", ref:document.ref, designation:{kind:"todo",enabled:true}}, {document,body_state}).result.catch(() => {});},
       record: (edit, _admission, bookmark) => {
         const current = bookmark ?? this.focus?.capture() ?? null;
         // A resolver captured after an edit cannot describe its numeric before.

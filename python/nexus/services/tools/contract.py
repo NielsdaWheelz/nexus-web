@@ -27,7 +27,7 @@ from universal_memory.tools import MEMORY_READ_SPECS, MEMORY_SAVE_NOTE_SPEC
 
 from nexus.db.models import MediaKind
 from nexus.schemas.assistant_writes import MachineAuthorshipOut
-from nexus.schemas.authored import LocalDate, WorkDesignation
+from nexus.schemas.authored import LocalDate, TodoLifecycle, WorkDesignation
 from nexus.schemas.collection_order import OrderRevision
 from nexus.schemas.feed import FeedAdmissionOut
 from nexus.schemas.highlights import HIGHLIGHT_COLORS
@@ -237,7 +237,8 @@ class ResourceReadInput(_Closed):
 
 class ResourceWork(_Closed):
     designation: WorkDesignation
-    task_completed_on: LocalDate | None
+    lifecycle: TodoLifecycle | None
+    due_date: LocalDate | None
     has_habit_completions: bool
     work_date_range: WorkDateRange | None
     habit_dates: Annotated[list[LocalDate], Field(max_length=366)] | None

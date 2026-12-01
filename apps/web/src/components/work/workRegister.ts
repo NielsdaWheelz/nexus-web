@@ -14,9 +14,11 @@ type WorkRanks = Omit<RankedIndex, "heads" | "returnOrder"> & {
   returnOrder?: ReturnOrder & Pick<CapturedOrder<WorkIndexItem>, "find">;
 };
 
-export function useWorkRegister(kind: WorkRegisterSource["kind"], date: string | null) {
+export function useWorkRegister(kind: WorkRegisterSource["kind"], date: string | null, includeActiveHabits = false) {
   const account = useAuthoredAccountId();
-  const source = useMemo<WorkRegisterSource>(() => ({kind, local_date: date ?? ""}), [kind, date]);
+  const source = useMemo<WorkRegisterSource>(() => kind === "work_completed" && includeActiveHabits
+    ? {kind, local_date: date ?? "", include_active_habits: true}
+    : {kind, local_date: date ?? ""}, [kind, date, includeActiveHabits]);
   const read = useAuthoredQuery(date === null ? null : {...source, at: {kind: "describe"}, expected_revision: null});
   const answer = read.data?.work_index;
   const description = answer?.kind === "description" ? answer : null;
