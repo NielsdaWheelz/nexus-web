@@ -75,7 +75,7 @@ function SourceNoteDetail({ occurrenceKey, referenceRef, mediaId, identity, read
   if (item?.scheme !== "reader_apparatus_item") throw new Error("Source note needs its apparatus resource");
   const overlay = useContext(EditionOverlay);
   const detail = usePaneFreeServerValue({
-    key: `reader-apparatus:${mediaId}:${item.id}:${identity}`,
+    key: `reader-apparatus:${mediaId}:${item.id}:${identity}:${overlay?.id ?? "live"}`,
     edition: overlay !== null,
     stale: overlay?.manifest.overlay ?? "",
     load: async (signal) => {
