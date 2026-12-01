@@ -6,7 +6,6 @@
 // the reader's; this file only composes.
 import {
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -249,7 +248,7 @@ function MediaRoute({ id }: { readonly id: string }) {
     {record.error === null ? null : <div className={styles.strip} data-mobile={isMobile}><div className={styles.state}>
       <Failed error={record.error} noun="the updated details" retry={{ run: record.refetch, busy: record.refreshing }} />
     </div></div>}
-    <EditionOverlay value={overlay}><MediaPane record={record} lease={lease} /></EditionOverlay>
+    <MediaPane record={record} lease={lease} overlay={overlay} />
   </div>;
   if (failure !== null && failure.status === 426) return statePage(<Failed error={failure} noun="this item’s details" />);
   if (record.status === "loading" && (lease !== null || admitted || admission === "Checking")) return <ReaderRuling profile={profile} />;
@@ -292,9 +291,10 @@ function SavedMedia({ summary, record }: { readonly summary: MediaSummary; reado
 }
 
 /** The pane over a read record: its route renders it only once the record is ready. */
-function MediaPane({ record, lease }: {
+function MediaPane({ record, lease, overlay }: {
   readonly record: Extract<ServerValue<MediaDetail>, { status: "ready" }>;
   readonly lease: EditionLease | null;
+  readonly overlay: EditionLease | null;
 }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
   const { requestSecondarySurface } = runtime;
@@ -309,7 +309,6 @@ function MediaPane({ record, lease }: {
   const lectern = lecternItems(useLectern());
   const { ctx, run } = useActionRuntime();
   const { openShare } = useShareController();
-  const overlay = useContext(EditionOverlay);
   const detail = useMemo(() => {
     const value = record.data;
     if (!overlay) return value;
@@ -845,17 +844,19 @@ function MediaPane({ record, lease }: {
   );
   const evidence = useMemo(
     () => (
-      <EvidencePane
-        key={runtime.visitId}
-        state={annotations}
-        reader={reader}
-        actions={actions}
-        openKey={openKey}
-        onRetry={store.refresh}
-        sourceAbsent={sourceAbsent}
-      />
+      <EditionOverlay value={overlay}>
+        <EvidencePane
+          key={runtime.visitId}
+          state={annotations}
+          reader={reader}
+          actions={actions}
+          openKey={openKey}
+          onRetry={store.refresh}
+          sourceAbsent={sourceAbsent}
+        />
+      </EditionOverlay>
     ),
-    [actions, annotations, openKey, reader, runtime.visitId, sourceAbsent, store],
+    [actions, annotations, openKey, overlay, reader, runtime.visitId, sourceAbsent, store],
   );
   const contents = useMemo(
     () =>
