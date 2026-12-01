@@ -1043,19 +1043,22 @@ def set_item(
             expected_removal_revision=expected_removal_revision,
             allowed_kinds=allowed_kinds,
         )
-        record_input_change(db, owners=(f"library:{library_id}", f"media:{target.id}"))
-        projection.refresh_viewer_contributors(
-            db,
-            list(
-                db.scalars(
-                    text("SELECT user_id FROM memberships WHERE library_id=:id"),
-                    {"id": library_id},
-                )
-            ),
-        )
+        refresh_placement_projections(db, library_id, target)
         return placement
 
     return retry_serializable(db, "set_library_item", attempt)
+
+
+def refresh_placement_projections(db: Session, library_id: UUID, target: EntryTarget) -> None:
+    record_input_change(db, owners=(f"library:{library_id}", f"media:{target.id}"))
+    projection.refresh_viewer_contributors(
+        db,
+        list(
+            db.scalars(
+                text("SELECT user_id FROM memberships WHERE library_id=:id"), {"id": library_id}
+            )
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)

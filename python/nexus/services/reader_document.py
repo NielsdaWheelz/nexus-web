@@ -247,7 +247,9 @@ _RICH_SOURCE = _SourceProjection("f.html_sanitized,f.canonical_text,c.payload", 
 _CANONICAL_SOURCE = _SourceProjection("NULL AS unused", _source_unit)
 
 
-def read_reader_text_plan(db: Session, viewer_id: UUID, media_id: UUID) -> ReaderTextPlan:
+def read_reader_text_plan(
+    db: Session, viewer_id: UUID, media_id: UUID, *, include_sections: bool = True
+) -> ReaderTextPlan:
     """Authorize a canonical composition without loading source bodies or native markup.
 
     The native reader owns membership, one-hop expansion and ordering. These same
@@ -318,19 +320,21 @@ def read_reader_text_plan(db: Session, viewer_id: UUID, media_id: UUID) -> Reade
                 viewer_id=viewer_id,
                 source_projection=_CANONICAL_SOURCE,
             )
-        navigation = read_media_navigation(
-            db, media_id=media_id, kind=media.kind, generation=generation
-        )
-        sections = [
-            ReaderSectionOut(
-                id=section.section_id,
-                label=section.label,
-                depth=0,
-                at=_point(section.target),
-                anchor_id=section.anchor_id,
+        sections = []
+        if include_sections:
+            navigation = read_media_navigation(
+                db, media_id=media_id, kind=media.kind, generation=generation
             )
-            for section in navigation.sections
-        ]
+            sections = [
+                ReaderSectionOut(
+                    id=section.section_id,
+                    label=section.label,
+                    depth=0,
+                    at=_point(section.target),
+                    anchor_id=section.anchor_id,
+                )
+                for section in navigation.sections
+            ]
         capture = None
     return ReaderTextPlan(str(media.title), units, sections, capture, links)
 

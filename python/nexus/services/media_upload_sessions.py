@@ -57,6 +57,7 @@ from nexus.schemas.extension_capture import (
     BrowserSource,
     BrowserSourcePayload,
     CreateCaptureRequest,
+    JarvisAttachment,
     LocalFile,
     decode_article_packet,
 )
@@ -105,7 +106,7 @@ from nexus.storage.paths import (
 
 logger = get_logger(__name__)
 
-OriginKind = Literal["LocalFile", "BrowserCapture"]
+OriginKind = Literal["LocalFile", "BrowserCapture", "JarvisAttachment"]
 _EXTENSIONS = {"pdf": "pdf", "epub": "epub", "web_article": "json"}
 _SOURCE_TYPES = {
     ("pdf", "LocalFile"): st.UPLOADED_PDF_FILE,
@@ -117,7 +118,7 @@ _SOURCE_TYPES = {
 
 
 @dataclass(frozen=True, slots=True)
-class _Generation:
+class UploadGeneration:
     """One generation's facts, carried out of its transaction so signing and
     verification run with none open."""
 
@@ -129,6 +130,7 @@ class _Generation:
     expires_at: datetime
     candidate_media_id: UUID
     capture: BrowserCapture | None
+    expected_sha256: str | None
 
     @property
     def import_ref(self) -> str:
@@ -139,7 +141,7 @@ class _Generation:
         return format_import_ref(UploadImportRef(session_id=self.session_id))
 
     @classmethod
-    def of(cls, session: MediaUploadSession) -> _Generation:
+    def of(cls, session: MediaUploadSession) -> UploadGeneration:
         origin = session.input_origin
         capture = None
         if origin["kind"] == "BrowserCapture":
@@ -153,6 +155,13 @@ class _Generation:
             session.upload_url_expires_at,
             session.candidate_media_id,
             capture,
+            capture.sha256
+            if capture
+            else (
+                JarvisAttachment.model_validate(origin).sha256
+                if origin["kind"] == "JarvisAttachment"
+                else None
+            ),
         )
 
     @property
@@ -188,7 +197,7 @@ def create_session(
     *,
     viewer_id: UUID,
     request: CreateUploadRequest | CreateCaptureRequest,
-    origin: LocalFile | BrowserCapture,
+    origin: LocalFile | BrowserCapture | JarvisAttachment,
 ) -> UploadSessionOut:
     """Accept an intent, or advance the same session's generation, and sign its PUT.
 
@@ -198,15 +207,20 @@ def create_session(
     intent is 409 ``E_UPLOAD_INTENT_MISMATCH``; another user's id is 409
     ``E_RESOURCE_CONFLICT``. Local upload destinations are the first create's.
     """
-    answer = _admit(db, viewer_id, request, origin, *_validated_intent(request, origin))
-    if not isinstance(answer, _Generation):
+    with transaction(db):
+        answer = admit_in_current_transaction(db, viewer_id, request, origin)
+    if not isinstance(answer, UploadGeneration):
         return answer
+    return sign_generation(answer, get_settings().signed_url_expiry_s)
+
+
+def sign_generation(answer: UploadGeneration, lifetime_seconds: int) -> UploadRequired:
     try:
         upload_url = get_storage_client().sign_upload(
             answer.staging_path,
             content_type=answer.content_type,
             size_bytes=answer.size_bytes,
-            expires_in=get_settings().signed_url_expiry_s,
+            expires_in=lifetime_seconds,
         )
     except StorageError as exc:
         raise ApiError(ApiErrorCode.E_SIGN_UPLOAD_FAILED, "Failed to initialize upload.") from exc
@@ -220,97 +234,102 @@ def create_session(
     )
 
 
-def _admit(
+def admit_in_current_transaction(
     db: Session,
     viewer_id: UUID,
     request: CreateUploadRequest | CreateCaptureRequest,
-    origin: LocalFile | BrowserCapture,
-    kind: str,
-    filename: str,
-    content_type: str,
-) -> UploadSessionOut | _Generation:
-    with transaction(db):
-        users.lock_viewer(db, viewer_id)
-        # a racing first create of the same id waits here, then finds the row
-        sa.lock_identity(db, f"upload_session:{request.id}")
-        now = _now(db)
-        expires_at = now + timedelta(seconds=get_settings().signed_url_expiry_s)
+    origin: LocalFile | BrowserCapture | JarvisAttachment,
+    *,
+    previous_generation: int | None = None,
+) -> UploadSessionOut | UploadGeneration:
+    kind, filename, content_type = _validated_intent(request, origin)
+    users.lock_viewer(db, viewer_id)
+    # a racing first create of the same id waits here, then finds the row
+    sa.lock_identity(db, f"upload_session:{request.id}")
+    session = db.get(MediaUploadSession, request.id, with_for_update=True, populate_existing=True)
+    now = _now(db)
+    expires_at = now + timedelta(seconds=get_settings().signed_url_expiry_s)
+    if isinstance(origin, JarvisAttachment):
+        if session is None and previous_generation is not None:
+            raise NotFoundError(
+                ApiErrorCode.E_UPLOAD_SESSION_NOT_FOUND, "Upload session was removed"
+            )
+        if session is not None and previous_generation is None:
+            raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Upload session id is taken")
+    if session is not None:
+        if session.created_by_user_id != viewer_id:
+            raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Upload session id is taken.")
+        if (
+            session.kind,
+            session.filename,
+            session.content_type,
+            session.expected_size_bytes,
+            session.input_origin,
+        ) != (kind, filename, content_type, request.size_bytes, origin.model_dump(mode="json")):
+            raise ConflictError(
+                ApiErrorCode.E_UPLOAD_INTENT_MISMATCH, "This file does not match the upload."
+            )
+        if session.published_at is not None:
+            return _published(db, viewer_id, session)
+        if session.verification_error_code is not None:
+            return _rejected(session)
+        if isinstance(origin, JarvisAttachment) and session.upload_url_expires_at > now:
+            return UploadGeneration.of(session)
+    if isinstance(origin, BrowserCapture):
+        _lock_capture_target(db, viewer_id=viewer_id, capture=origin, kind=kind)
+    if session is not None:
         session = db.get(
             MediaUploadSession, request.id, with_for_update=True, populate_existing=True
         )
-        if session is not None:
-            if session.created_by_user_id != viewer_id:
-                raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Upload session id is taken.")
-            if (
-                session.kind,
-                session.filename,
-                session.content_type,
-                session.expected_size_bytes,
-                session.input_origin,
-            ) != (kind, filename, content_type, request.size_bytes, origin.model_dump(mode="json")):
-                raise ConflictError(
-                    ApiErrorCode.E_UPLOAD_INTENT_MISMATCH, "This file does not match the upload."
-                )
-            if session.published_at is not None:
-                return _published(db, viewer_id, session)
-            if session.verification_error_code is not None:
-                return _rejected(session)
-        if isinstance(origin, BrowserCapture):
-            _lock_capture_target(db, viewer_id=viewer_id, capture=origin, kind=kind)
-        if session is not None:
-            session = db.get(
-                MediaUploadSession, request.id, with_for_update=True, populate_existing=True
-            )
-        if session is None:
-            library_ids = (
-                sorted(set(request.library_ids)) if isinstance(request, CreateUploadRequest) else []
-            )
-            libraries.resolve_writable_destinations(db, viewer_id, library_ids)
-            session = MediaUploadSession(
-                id=request.id,
-                created_by_user_id=viewer_id,
-                candidate_media_id=new_uuid7(),
-                kind=kind,
-                filename=filename,
-                content_type=content_type,
-                expected_size_bytes=request.size_bytes,
-                input_origin=origin.model_dump(mode="json"),
-                upload_generation=1,
-                upload_url_expires_at=expires_at,
-                created_at=now,
-                updated_at=now,
-            )
-            db.add(session)
-            db.flush()
-            db.add_all(
-                MediaUploadSessionDestination(
-                    upload_session_id=session.id, library_id=library_id, created_at=now
-                )
-                for library_id in library_ids
-            )
-            facts: UploadAccepted | UploadRecoveryAccepted = UploadAccepted(generation=1)
-        else:
-            if session.published_at is not None:
-                return _published(db, viewer_id, session)
-            if session.verification_error_code is not None:
-                return _rejected(session)
-            session.upload_generation += 1
-            session.upload_url_expires_at = expires_at
-            session.updated_at = now
-            facts = UploadRecoveryAccepted(generation=session.upload_generation)
-        append_upload_event(
-            db, session_id=session.id, facts=facts, stage="Upload", failure_code=None
+    if session is None:
+        library_ids = (
+            sorted(set(request.library_ids)) if isinstance(request, CreateUploadRequest) else []
         )
-        return _Generation.of(session)
+        libraries.resolve_writable_destinations(db, viewer_id, library_ids)
+        session = MediaUploadSession(
+            id=request.id,
+            created_by_user_id=viewer_id,
+            candidate_media_id=new_uuid7(),
+            kind=kind,
+            filename=filename,
+            content_type=content_type,
+            expected_size_bytes=request.size_bytes,
+            input_origin=origin.model_dump(mode="json"),
+            upload_generation=1,
+            upload_url_expires_at=expires_at,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(session)
+        db.flush()
+        db.add_all(
+            MediaUploadSessionDestination(
+                upload_session_id=session.id, library_id=library_id, created_at=now
+            )
+            for library_id in library_ids
+        )
+        facts: UploadAccepted | UploadRecoveryAccepted = UploadAccepted(generation=1)
+    else:
+        if session.published_at is not None:
+            return _published(db, viewer_id, session)
+        if session.verification_error_code is not None:
+            return _rejected(session)
+        session.upload_generation += 1
+        session.upload_url_expires_at = expires_at
+        session.updated_at = now
+        facts = UploadRecoveryAccepted(generation=session.upload_generation)
+    append_upload_event(db, session_id=session.id, facts=facts, stage="Upload", failure_code=None)
+    return UploadGeneration.of(session)
 
 
 def _validated_intent(
-    request: CreateUploadRequest | CreateCaptureRequest, origin: LocalFile | BrowserCapture
+    request: CreateUploadRequest | CreateCaptureRequest,
+    origin: LocalFile | BrowserCapture | JarvisAttachment,
 ) -> tuple[str, str, str]:
     """(kind, filename, content type), normalized; a refusal is a 400 before any write."""
     content_type = request.content_type.split(";", 1)[0].strip().lower()
     filename = request.filename.strip().replace("\\", "/").rsplit("/", 1)[-1].strip()
-    if not filename or len(filename) > 255:
+    if not filename or "\0" in request.filename or len(filename) > 255:
         raise InvalidRequestError(ApiErrorCode.E_INVALID_REQUEST, "Invalid upload filename.")
     if request.kind == "web_article":
         if not isinstance(origin, BrowserCapture) or content_type != "application/json":
@@ -337,7 +356,7 @@ def _validated_intent(
 
 
 @dataclass(frozen=True, slots=True)
-class _Candidate:
+class UploadCandidate:
     storage_path: str
     size_bytes: int
     sha256: str
@@ -364,15 +383,12 @@ def confirm_session(
     it cannot resolve an earlier confirmation, so the client retains that command.
     """
 
-    def read_current() -> Published | _Generation:
-        session = _owned(db, viewer_id, origin_kind, session_id)
-        if session.published_at is not None:
-            return _published(db, viewer_id, session)
-        _require_current(db, session, generation)
-        return _Generation.of(session)
-
     try:
-        current = retry_read_committed(db, "upload.confirm.read", read_current)
+        current = retry_read_committed(
+            db,
+            "upload.confirm.read",
+            lambda: read_generation(db, viewer_id, origin_kind, session_id, generation),
+        )
     except DatabaseBusyError as exc:
         logger.warning("db.resource_busy", exc_info=True)
         raise ApiError(
@@ -380,118 +396,35 @@ def confirm_session(
         ) from exc
     if isinstance(current, Published):
         return current
-    client = get_storage_client()
-    candidate_path = build_upload_verification_candidate_storage_path(
-        current.candidate_media_id, new_uuid7(), _EXTENSIONS[current.kind]
-    )
     try:
-        try:
-            client.copy_object(current.staging_path, candidate_path)
-        except StorageError as exc:
-            raise _storage_error(exc) from exc
-        candidate = _measure(client, candidate_path, current)
+        candidate = verify_generation(current)
     except ApiError as exc:
         if exc.code.value in get_args(UploadVerificationFailureCode):
             code = cast(UploadVerificationFailureCode, exc.code.value)
-            _record_rejection(db, session_id, generation, code)
+            with transaction(db):
+                record_rejection_in_current_transaction(db, session_id, generation, code)
         logger.info(
             "upload_confirm_failed", upload_session_id=str(session_id), error_code=exc.code.value
         )
         raise
 
-    def publish() -> Published:
-        users.lock_viewer(db, viewer_id)
-        sa.lock_identity(db, f"upload_session:{session_id}")
-        session = _owned(db, viewer_id, origin_kind, session_id)
-        if session.published_at is not None:
-            return _published(db, viewer_id, session)
-        _require_current(db, session, generation)
-        now = _now(db)
-        capture = current.capture
-        media = None
-        targeted_capture = False
-        if capture is not None:
-            media = _lock_capture_target(
-                db, viewer_id=viewer_id, capture=capture, kind=current.kind
-            )
-            targeted_capture = media is not None
-        session = _owned(db, viewer_id, origin_kind, session_id)
-        _require_current(db, session, generation)
-        if media is not None:
-            media_locks.lock_media_rows_in_order(db, [media.id])
-        library_entries.validate_acquisition_destinations(
-            db,
-            viewer_id=viewer_id,
-            expected_removal_revision=expected_removal_revision,
-            library_ids=destinations,
-        )
-        destination_ids = destinations
-        if media is None:
-            media = _new_media(db, session, current, candidate, now)
-        prior = sa.latest_attempt(db, media.id, lock=False) if targeted_capture else None
-        carrier_id = classify_x_article_carrier_url(capture.source_url) if capture else None
-        attempt = sa.create_attempt(
-            db,
-            id=new_uuid7(),
-            media=media,
-            actor_id=viewer_id,
-            source_type=_SOURCE_TYPES[(current.kind, "BrowserCapture" if capture else "LocalFile")],
-            requested_url=capture.source_url if capture else media.requested_url,
-            canonical_source_url=media.canonical_source_url,
-            provider=media.provider,
-            provider_target_ref=carrier_id or (prior.provider_target_ref if prior else None),
-            payload=BrowserSourcePayload(
-                source_binding=capture.source_binding,
-                base_reader_generation=lock_publication_generation(db, media_id=media.id),
-                storage_path=candidate.storage_path,
-                content_type=current.content_type,
-                size_bytes=candidate.size_bytes,
-                sha256=candidate.sha256,
-            ).model_dump(mode="json")
-            if capture
-            else {},
-        )
-        if prior is not None and prior.job_id is not None:
-            supersede_unclaimed_job(db, job_id=prior.job_id, kind="ingest_media_source")
-        mark_extracting(db, media)
-        sa.enqueue_attempt(db, attempt, actor_id=viewer_id, request_id=request_id)
-        published_attempt_id = attempt.id
-        library_entries.assign_libraries_for_media_in_current_transaction(
-            db, viewer_id, media.id, destination_ids, individually_saved=True
-        )
-        db.execute(
-            delete(MediaUploadSessionDestination).where(
-                MediaUploadSessionDestination.upload_session_id == session.id
-            )
-        )
-        db.add_all(
-            MediaUploadSessionDestination(
-                upload_session_id=session.id, library_id=library_id, created_at=now
-            )
-            for library_id in destination_ids
-        )
-        session.published_media_id = media.id
-        session.published_source_attempt_id = published_attempt_id
-        session.published_at = session.updated_at = now
-        append_upload_event(
-            db,
-            session_id=session.id,
-            facts=UploadPublished(generation=generation),
-            stage="Upload",
-            failure_code=None,
-        )
-        logger.info("upload_published", upload_session_id=str(session_id), media_id=str(media.id))
-        result = _published(db, viewer_id, session)
-        shared_viewers = db.scalars(
-            text("SELECT DISTINCT user_id FROM memberships WHERE library_id=ANY(:ids)"),
-            {"ids": destination_ids},
-        ).all()
-        projection.refresh_viewer_contributors(db, [viewer_id, *shared_viewers])
-        record_input_change(db, owners=(f"media:{media.id}",))
-        return result
-
     try:
-        return retry_serializable(db, "upload.confirm", publish)
+        return retry_serializable(
+            db,
+            "upload.confirm",
+            lambda: publish_in_current_transaction(
+                db,
+                viewer_id,
+                origin_kind,
+                session_id,
+                generation,
+                expected_removal_revision,
+                destinations,
+                request_id,
+                current,
+                candidate,
+            ),
+        )
     except DatabaseBusyError as exc:
         logger.warning("db.resource_busy", exc_info=True)
         raise ApiError(
@@ -499,11 +432,135 @@ def confirm_session(
         ) from exc
 
 
+def read_generation(
+    db: Session, viewer_id: UUID, origin_kind: OriginKind, session_id: UUID, generation: int
+) -> Published | UploadGeneration:
+    session = _owned(db, viewer_id, origin_kind, session_id)
+    if session.published_at is not None:
+        return _published(db, viewer_id, session)
+    _require_current(db, session, generation)
+    return UploadGeneration.of(session)
+
+
+def verify_generation(current: UploadGeneration) -> UploadCandidate:
+    client = get_storage_client()
+    candidate_path = build_upload_verification_candidate_storage_path(
+        current.candidate_media_id, new_uuid7(), _EXTENSIONS[current.kind]
+    )
+    try:
+        client.copy_object(current.staging_path, candidate_path)
+    except StorageError as exc:
+        raise _storage_error(exc) from exc
+    return _measure(client, candidate_path, current)
+
+
+def publish_in_current_transaction(
+    db: Session,
+    viewer_id: UUID,
+    origin_kind: OriginKind,
+    session_id: UUID,
+    generation: int,
+    expected_removal_revision: int,
+    destinations: list[UUID],
+    request_id: str | None,
+    current: UploadGeneration,
+    candidate: UploadCandidate,
+) -> Published:
+    users.lock_viewer(db, viewer_id)
+    sa.lock_identity(db, f"upload_session:{session_id}")
+    session = _owned(db, viewer_id, origin_kind, session_id)
+    if session.published_at is not None:
+        return _published(db, viewer_id, session)
+    _require_current(db, session, generation)
+    now = _now(db)
+    capture = current.capture
+    media = None
+    targeted_capture = False
+    if capture is not None:
+        media = _lock_capture_target(db, viewer_id=viewer_id, capture=capture, kind=current.kind)
+        targeted_capture = media is not None
+    session = _owned(db, viewer_id, origin_kind, session_id)
+    _require_current(db, session, generation)
+    if media is not None:
+        media_locks.lock_media_rows_in_order(db, [media.id])
+    library_entries.validate_acquisition_destinations(
+        db,
+        viewer_id=viewer_id,
+        expected_removal_revision=expected_removal_revision,
+        library_ids=destinations,
+    )
+    destination_ids = destinations
+    if media is None:
+        media = _new_media(db, session, current, candidate, now)
+    prior = sa.latest_attempt(db, media.id, lock=False) if targeted_capture else None
+    carrier_id = classify_x_article_carrier_url(capture.source_url) if capture else None
+    attempt = sa.create_attempt(
+        db,
+        id=new_uuid7(),
+        media=media,
+        actor_id=viewer_id,
+        source_type=_SOURCE_TYPES[(current.kind, "BrowserCapture" if capture else "LocalFile")],
+        requested_url=capture.source_url if capture else media.requested_url,
+        canonical_source_url=media.canonical_source_url,
+        provider=media.provider,
+        provider_target_ref=carrier_id or (prior.provider_target_ref if prior else None),
+        payload=BrowserSourcePayload(
+            source_binding=capture.source_binding,
+            base_reader_generation=lock_publication_generation(db, media_id=media.id),
+            storage_path=candidate.storage_path,
+            content_type=current.content_type,
+            size_bytes=candidate.size_bytes,
+            sha256=candidate.sha256,
+        ).model_dump(mode="json")
+        if capture
+        else {},
+    )
+    if prior is not None and prior.job_id is not None:
+        supersede_unclaimed_job(db, job_id=prior.job_id, kind="ingest_media_source")
+    mark_extracting(db, media)
+    sa.enqueue_attempt(db, attempt, actor_id=viewer_id, request_id=request_id)
+    published_attempt_id = attempt.id
+    library_entries.assign_libraries_for_media_in_current_transaction(
+        db, viewer_id, media.id, destination_ids, individually_saved=True
+    )
+    db.execute(
+        delete(MediaUploadSessionDestination).where(
+            MediaUploadSessionDestination.upload_session_id == session.id
+        )
+    )
+    db.add_all(
+        MediaUploadSessionDestination(
+            upload_session_id=session.id, library_id=library_id, created_at=now
+        )
+        for library_id in destination_ids
+    )
+    session.published_media_id = media.id
+    session.published_source_attempt_id = published_attempt_id
+    session.published_at = session.updated_at = now
+    append_upload_event(
+        db,
+        session_id=session.id,
+        facts=UploadPublished(generation=generation),
+        stage="Upload",
+        failure_code=None,
+    )
+    logger.info("upload_published", upload_session_id=str(session_id), media_id=str(media.id))
+    result = _published(db, viewer_id, session)
+    shared_viewers = db.scalars(
+        text("SELECT DISTINCT user_id FROM memberships WHERE library_id=ANY(:ids)"),
+        {"ids": destination_ids},
+    ).all()
+    projection.refresh_viewer_contributors(db, [viewer_id, *shared_viewers])
+    record_input_change(db, owners=(f"media:{media.id}",))
+    _require_current(db, session, generation)
+    return result
+
+
 def _new_media(
     db: Session,
     session: MediaUploadSession,
-    current: _Generation,
-    candidate: _Candidate,
+    current: UploadGeneration,
+    candidate: UploadCandidate,
     now: datetime,
 ) -> Media:
     capture = current.capture
@@ -547,7 +604,7 @@ def _new_media(
     return media
 
 
-def _measure(client: StorageClient, path: str, current: _Generation) -> _Candidate:
+def _measure(client: StorageClient, path: str, current: UploadGeneration) -> UploadCandidate:
     """Head, then stream, the candidate: size, content type, digest, and the file
     signature or the strict article packet. A packet that disagrees with its intent
     is an invalid object; a file that does is a source-integrity failure."""
@@ -586,7 +643,7 @@ def _measure(client: StorageClient, path: str, current: _Generation) -> _Candida
         raise _storage_error(exc) from exc
     sha256 = digest.hexdigest()
     if measured != current.size_bytes or (
-        current.capture is not None and sha256 != current.capture.sha256
+        current.expected_sha256 is not None and sha256 != current.expected_sha256
     ):
         raise InvalidRequestError(mismatch, "Uploaded source does not match its intent.")
     packet = None
@@ -600,33 +657,30 @@ def _measure(client: StorageClient, path: str, current: _Generation) -> _Candida
         raise InvalidRequestError(
             ApiErrorCode.E_INVALID_FILE_TYPE, "Uploaded source has an invalid file signature."
         )
-    return _Candidate(path, measured, sha256, packet)
+    return UploadCandidate(path, measured, sha256, packet)
 
 
-def _record_rejection(
+def record_rejection_in_current_transaction(
     db: Session, session_id: UUID, generation: int, code: UploadVerificationFailureCode
 ) -> None:
     """A deterministic refusal settles the session, fenced like publication: only
     the current generation of an unpublished session is rejected."""
-    with transaction(db):
-        session = db.get(
-            MediaUploadSession, session_id, with_for_update=True, populate_existing=True
-        )
-        if (
-            session is None
-            or session.published_at is not None
-            or session.upload_generation != generation
-        ):
-            return
-        session.verification_error_code = code
-        session.verification_failed_at = session.updated_at = _now(db)
-        append_upload_event(
-            db,
-            session_id=session_id,
-            facts=UploadFailed(generation=generation),
-            stage="Validate",
-            failure_code=code,
-        )
+    session = db.get(MediaUploadSession, session_id, with_for_update=True, populate_existing=True)
+    if (
+        session is None
+        or session.published_at is not None
+        or session.upload_generation != generation
+    ):
+        return
+    session.verification_error_code = code
+    session.verification_failed_at = session.updated_at = _now(db)
+    append_upload_event(
+        db,
+        session_id=session_id,
+        facts=UploadFailed(generation=generation),
+        stage="Validate",
+        failure_code=code,
+    )
 
 
 # --- remove and support teardown -----------------------------------------------------
@@ -641,15 +695,19 @@ def delete_session(
     ``BrowserCapture``; the account passes ``None`` and removes either origin.
     """
     with transaction(db):
-        try:
-            session = _owned(db, viewer_id, origin_kind, session_id)
-        except NotFoundError:
-            return
-        if session.published_at is not None:
-            raise ConflictError(
-                ApiErrorCode.E_UPLOAD_ALREADY_PUBLISHED, "Upload is already published."
-            )
-        _delete_rows(db, [session.id])
+        discard_in_current_transaction(db, viewer_id, origin_kind, session_id)
+
+
+def discard_in_current_transaction(
+    db: Session, viewer_id: UUID, origin_kind: OriginKind | None, session_id: UUID
+) -> None:
+    try:
+        session = _owned(db, viewer_id, origin_kind, session_id)
+    except NotFoundError:
+        return
+    if session.published_at is not None:
+        raise ConflictError(ApiErrorCode.E_UPLOAD_ALREADY_PUBLISHED, "Upload is already published.")
+    _delete_rows(db, [session.id])
 
 
 def delete_library_destination_support_in_current_transaction(
@@ -773,7 +831,7 @@ def _rejected(session: MediaUploadSession) -> Rejected:
 
 
 def _now(db: Session) -> datetime:
-    return db.execute(select(func.now())).scalar_one()
+    return db.execute(select(func.clock_timestamp())).scalar_one()
 
 
 def _storage_error(exc: StorageError) -> ApiError:

@@ -53,13 +53,16 @@ def main() -> None:
     preview.add_argument("--projection", choices=("navigation", "apparatus"), required=True)
     apply = epub_commands.add_parser("apply")
     apply.add_argument("review_file", type=Path)
-    grants = subparsers.add_parser("work-grant", help="manage the jarvis work bearer")
-    actions = grants.add_subparsers(dest="action", required=True)
-    mint = actions.add_parser("mint", help="read signed-in owner's access token on stdin")
-    mint.add_argument("--account", type=UUID, required=True)
-    revoke = actions.add_parser("revoke")
-    revoke.add_argument("--account", type=UUID, required=True)
-    revoke.add_argument("--grant", type=UUID, required=True)
+    for name in ("work", "library"):
+        grants = subparsers.add_parser(f"{name}-grant", help=f"manage the jarvis {name} bearer")
+        actions = grants.add_subparsers(dest="action", required=True)
+        mint = actions.add_parser("mint", help="read signed-in owner's access token on stdin")
+        mint.add_argument("--account", type=UUID, required=True)
+        if name == "library":
+            mint.add_argument("--tier", choices=("read", "curate"), required=True)
+        revoke = actions.add_parser("revoke")
+        revoke.add_argument("--account", type=UUID, required=True)
+        revoke.add_argument("--grant", type=UUID, required=True)
     args = parser.parse_args()
 
     bind_database_role("maintenance")
@@ -115,11 +118,13 @@ def main() -> None:
         raise SystemExit(1 if result["status"] == "still_held" else 0)
     db = get_session_factory()()
     try:
-        if args.command == "work-grant":
-            from nexus.services.work import grants
+        if args.command in ("work-grant", "library-grant"):
+            from nexus.services import integration_grants as grants
+
+            family = grants.WORK if args.command == "work-grant" else grants.LIBRARY
 
             if args.action == "revoke":
-                grants.revoke(db, args.account, args.grant)
+                grants.revoke(db, args.account, args.grant, family)
             else:
                 import asyncio
 
@@ -135,7 +140,9 @@ def main() -> None:
                 owner, _ = asyncio.run(verifier.verify(sys.stdin.readline().strip()))
                 if owner != args.account:
                     raise SystemExit("signed-in account differs from requested account")
-                grant, token = grants.mint(db, owner)
+                grant, token = grants.mint(
+                    db, owner, "jarvis" if family == grants.WORK else f"jarvis-library-{args.tier}"
+                )
                 print(f"grant {grant}", file=sys.stderr)
                 print(token)
             return

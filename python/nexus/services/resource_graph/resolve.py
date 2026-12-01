@@ -81,6 +81,13 @@ def load_resource_batch(
     return out
 
 
+ORACLE_BODY_SQL = """'Question: '||question_text
+            ||CASE WHEN folio_motto IS NOT NULL AND folio_motto<>'' THEN E'\\nMotto: '||folio_motto
+                ||CASE WHEN folio_motto_gloss IS NOT NULL AND folio_motto_gloss<>'' THEN ' — '||folio_motto_gloss ELSE '' END ELSE '' END
+            ||CASE WHEN argument_text IS NOT NULL AND argument_text<>'' THEN E'\\nArgument: '||argument_text ELSE '' END
+            ||CASE WHEN interpretation_text IS NOT NULL AND interpretation_text<>'' THEN E'\\n\\nInterpretation:\\n'||interpretation_text ELSE '' END"""
+
+
 def read_resource(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> ResolvedResource:
     """An exact tool body, authorized and measured before its loader hydrates it."""
     if not ref_visible(db, viewer_id=viewer_id, ref=ref):
@@ -90,11 +97,7 @@ def read_resource(db: Session, *, viewer_id: UUID, ref: ResourceRef) -> Resolved
     elif ref.scheme == "page":
         size_sql = f"SELECT char_length({page_title_sql('p')}) FROM pages p WHERE id=:id"
     elif ref.scheme == "oracle_reading":
-        size_sql = """SELECT char_length('Question: '||question_text
-            ||CASE WHEN folio_motto IS NOT NULL AND folio_motto<>'' THEN E'\\nMotto: '||folio_motto
-                ||CASE WHEN folio_motto_gloss IS NOT NULL AND folio_motto_gloss<>'' THEN ' — '||folio_motto_gloss ELSE '' END ELSE '' END
-            ||CASE WHEN argument_text IS NOT NULL AND argument_text<>'' THEN E'\\nArgument: '||argument_text ELSE '' END
-            ||CASE WHEN interpretation_text IS NOT NULL AND interpretation_text<>'' THEN E'\\n\\nInterpretation:\\n'||interpretation_text ELSE '' END) FROM oracle_readings WHERE id=:id"""
+        size_sql = f"SELECT char_length({ORACLE_BODY_SQL}) FROM oracle_readings WHERE id=:id"
     else:
         sql, _ = _LOADERS[ref.scheme]
         body = "exact" if ref.scheme == "passage_anchor" else "body"

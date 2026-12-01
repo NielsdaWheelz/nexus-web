@@ -83,7 +83,8 @@ async def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
     code = (
         ApiErrorCode.E_INVALID_GENERATION_SELECTION if selection else ApiErrorCode.E_INVALID_REQUEST
     )
-    return JSONResponse(error_response(code, "Invalid request body"), status_code=code.status)
+    status = 422 if request.url.path.startswith("/integrations/jarvis/library/") else code.status
+    return JSONResponse(error_response(code, "Invalid request body"), status_code=status)
 
 
 def create_app() -> FastAPI:

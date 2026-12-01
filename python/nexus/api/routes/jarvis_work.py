@@ -14,15 +14,17 @@ from nexus.db.retries import DatabaseBusyError, is_transient_database_error
 from nexus.db.session import DbSession
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.schemas.authored import LocalDate
-from nexus.services import authored
-from nexus.services.work import claims, commands, grants, reads
+from nexus.services import authored, integration_grants
+from nexus.services.work import claims, commands, reads
 
 router = APIRouter(prefix="/integrations/jarvis/work", tags=["jarvis work"])
 
 
 def owner(request: Request, db: DbSession) -> Iterator[UUID]:
     try:
-        yield grants.resolve(db, parse_bearer_token(request.headers.get("authorization")))
+        yield integration_grants.resolve(
+            db, parse_bearer_token(request.headers.get("authorization")), integration_grants.WORK
+        ).account_id
     except (DBAPIError, DatabaseBusyError) as error:
         if is_transient_database_error(error):
             raise ApiError(ApiErrorCode.E_DATABASE_BUSY, "work temporarily unavailable") from error

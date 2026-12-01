@@ -1246,6 +1246,227 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integrations/jarvis/library/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Account */
+        get: operations["account_integrations_jarvis_library_account_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit */
+        post: operations["submit_integrations_jarvis_library_commands_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/commands/{command_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lookup */
+        get: operations["lookup_integrations_jarvis_library_commands__command_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/commands/{command_id}/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Abort */
+        post: operations["abort_integrations_jarvis_library_commands__command_id__abort_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/commands/{command_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm */
+        post: operations["confirm_integrations_jarvis_library_commands__command_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/document-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Document Search */
+        post: operations["document_search_integrations_jarvis_library_document_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/filing-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Filing Context */
+        post: operations["filing_context_integrations_jarvis_library_filing_context_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/imports/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Import Status */
+        get: operations["import_status_integrations_jarvis_library_imports__ref__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect */
+        post: operations["inspect_integrations_jarvis_library_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read */
+        post: operations["read_integrations_jarvis_library_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/relations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Relations */
+        post: operations["relations_integrations_jarvis_library_relations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve */
+        post: operations["resolve_integrations_jarvis_library_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/library/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search */
+        post: operations["search_integrations_jarvis_library_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/integrations/jarvis/work/claims": {
         parameters: {
             query?: never;
@@ -3706,6 +3927,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Abort */
+        Abort: {
+            /** Arguments */
+            arguments: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "place" | "undo_filing" | "import_url" | "import_file";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "source_unavailable" | "attachment_unavailable" | "attachment_changed";
+        };
         /** AcceptedChanges */
         AcceptedChanges: {
             /** Accepted Command Seq */
@@ -4694,6 +4932,34 @@ export interface components {
              */
             operation: "create" | "edit_text" | "set_todo" | "set_check" | "stop_tracking" | "delete" | "undo";
         };
+        /** CommandResult */
+        CommandResult: {
+            /**
+             * Command Id
+             * Format: uuid
+             */
+            command_id: string;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "place" | "undo_filing" | "import_url" | "import_file";
+            /** Outcome */
+            outcome: components["schemas"]["Prepared"] | components["schemas"]["Imported"] | components["schemas"]["Filing"] | components["schemas"]["Undone"] | components["schemas"]["Refusal"];
+            /** Request Digest */
+            request_digest: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "prepared" | "committed" | "refused";
+            upload?: components["schemas"]["SignedPut"] | null;
+        };
+        /** Confirm */
+        Confirm: {
+            /** Generation */
+            generation: number;
+        };
         /** ConfirmCaptureRequest */
         ConfirmCaptureRequest: {
             expected_removal_revision: components["schemas"]["OrderRevision"];
@@ -5372,6 +5638,10 @@ export interface components {
         Data_CollectionLecternPreparedOut_: {
             data: components["schemas"]["CollectionLecternPreparedOut"];
         };
+        /** Data[CommandResult] */
+        Data_CommandResult_: {
+            data: components["schemas"]["CommandResult"];
+        };
         /** Data[ConnectionDiscoveryScanOut] */
         Data_ConnectionDiscoveryScanOut_: {
             data: components["schemas"]["ConnectionDiscoveryScanOut"];
@@ -5460,6 +5730,10 @@ export interface components {
         Data_FeedStopOut_: {
             data: components["schemas"]["FeedStopOut"];
         };
+        /** Data[FilingContext] */
+        Data_FilingContext_: {
+            data: components["schemas"]["FilingContext"];
+        };
         /** Data[Finish] */
         Data_Finish_: {
             data: components["schemas"]["Finish"];
@@ -5475,6 +5749,10 @@ export interface components {
         /** Data[GenerationCatalog] */
         Data_GenerationCatalog_: {
             data: components["schemas"]["GenerationCatalog"];
+        };
+        /** Data[Grant] */
+        Data_Grant_: {
+            data: components["schemas"]["Grant"];
         };
         /** Data[HandoffCode] */
         Data_HandoffCode_: {
@@ -5507,6 +5785,10 @@ export interface components {
         /** Data[ImportIndex] */
         Data_ImportIndex_: {
             data: components["schemas"]["ImportIndex"];
+        };
+        /** Data[ImportStatus] */
+        Data_ImportStatus_: {
+            data: components["schemas"]["ImportStatus"];
         };
         /** Data[ImportSummary] */
         Data_ImportSummary_: {
@@ -5660,6 +5942,10 @@ export interface components {
         Data_QuoteRetrieval_: {
             data: components["schemas"]["QuoteRetrieval"];
         };
+        /** Data[ReadResult] */
+        Data_ReadResult_: {
+            data: components["schemas"]["ReadResult"];
+        };
         /** Data[ReaderApparatusDetailOut] */
         Data_ReaderApparatusDetailOut_: {
             data: components["schemas"]["ReaderApparatusDetailOut"];
@@ -5680,6 +5966,10 @@ export interface components {
         Data_ReaderProfileOut_: {
             data: components["schemas"]["ReaderProfileOut"];
         };
+        /** Data[Receipt] */
+        Data_Receipt_: {
+            data: components["schemas"]["Receipt"];
+        };
         /** Data[RecordOut] */
         Data_RecordOut_: {
             data: components["schemas"]["RecordOut"];
@@ -5687,6 +5977,10 @@ export interface components {
         /** Data[RemoteChildrenOut] */
         Data_RemoteChildrenOut_: {
             data: components["schemas"]["RemoteChildrenOut"];
+        };
+        /** Data[ResolveResult] */
+        Data_ResolveResult_: {
+            data: components["schemas"]["ResolveResult"];
         };
         /** Data[ResolvedMediaObservationsOut] */
         Data_ResolvedMediaObservationsOut_: {
@@ -5849,6 +6143,28 @@ export interface components {
              * Format: date
              */
             date: string;
+        };
+        /** Destination */
+        Destination: {
+            /**
+             * Audience
+             * @enum {string}
+             */
+            audience: "only_you" | "shared";
+            /** Blocked */
+            blocked: ("SystemManaged" | "FeedSubscription" | "RequiresAdmin") | null;
+            /** Can Manage */
+            can_manage: boolean;
+            /** Included */
+            included: boolean | null;
+            /**
+             * Library Id
+             * Format: uuid
+             */
+            library_id: string;
+            /** Name */
+            name: string;
+            order_revision: components["schemas"]["OrderRevision"];
         };
         /** @enum {string} */
         DiscoveryKind: "documents" | "notes" | "highlights" | "messages" | "people" | "libraries" | "readings" | "saved_passages";
@@ -6013,6 +6329,18 @@ export interface components {
             status: "present" | "malformed" | "absent";
             /** Value */
             value: string | null;
+        };
+        /** DocumentSearchRequest */
+        DocumentSearchRequest: {
+            /**
+             * Limit
+             * @default 8
+             */
+            limit: number;
+            /** Query */
+            query: string;
+            /** Ref */
+            ref: string;
         };
         /**
          * DownloadAction
@@ -7579,6 +7907,45 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** Filing */
+        Filing: {
+            /**
+             * Library Id
+             * Format: uuid
+             */
+            library_id: string;
+            /** Library Name */
+            library_name: string;
+            /** Media Ref */
+            media_ref: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "inserted" | "already_present" | "removed" | "already_absent";
+            /** Undoable At Commit */
+            undoable_at_commit: boolean;
+        };
+        /** FilingContext */
+        FilingContext: {
+            /** Destinations */
+            destinations: components["schemas"]["Destination"][];
+            /**
+             * Personal Library Id
+             * Format: uuid
+             */
+            personal_library_id: string;
+            removal_revision: components["schemas"]["OrderRevision"];
+            /** Undo Eligible */
+            undo_eligible: boolean | null;
+        };
+        /** FilingContextRequest */
+        FilingContextRequest: {
+            /** Media Ref */
+            media_ref?: string | null;
+            /** Original Command Id */
+            original_command_id?: string | null;
+        };
         /**
          * Finish
          * @description A finish's answer and its undo's body: the revision it wrote, the status it replaced, the
@@ -7806,6 +8173,21 @@ export interface components {
             mode_label: string | null;
             /** Readiness */
             readiness: components["schemas"]["Ready"] | components["schemas"]["OperatorActionRequired"] | components["schemas"]["TemporarilyUnavailable"];
+        };
+        /** Grant */
+        Grant: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Grant Id
+             * Format: uuid
+             */
+            grant_id: string;
+            /** Integration */
+            integration: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -8173,6 +8555,26 @@ export interface components {
             search: components["schemas"]["ImportObligation"] | null;
             source: components["schemas"]["ImportObligation"] | null;
         };
+        /** ImportStatus */
+        ImportStatus: {
+            /** Can Read */
+            can_read: boolean;
+            /**
+             * Classification
+             * @enum {string}
+             */
+            classification: "Active" | "NeedsAttention" | "Complete";
+            /** Current Issue */
+            current_issue: string | null;
+            /** Import Ref */
+            import_ref: string;
+            /** Media Ref */
+            media_ref: string | null;
+            obligations: components["schemas"]["ImportObligations"];
+            placements: components["schemas"]["LibraryPlacementsOut"] | null;
+            /** Text Search Ready */
+            text_search_ready: boolean;
+        };
         /** ImportSummary */
         ImportSummary: {
             /** Active Count */
@@ -8188,6 +8590,26 @@ export interface components {
             observed_at: string;
             /** Work In Flight */
             work_in_flight: boolean;
+        };
+        /** Imported */
+        Imported: {
+            /** Import Ref */
+            import_ref: string;
+            /** Library Id */
+            library_id: string | null;
+            /** Media Ref */
+            media_ref: string;
+            /**
+             * Result
+             * @default accepted
+             * @constant
+             */
+            result: "accepted";
+            /**
+             * Source Attempt Id
+             * Format: uuid
+             */
+            source_attempt_id: string;
         };
         /** InNexusMediaResolution */
         InNexusMediaResolution: {
@@ -8306,6 +8728,19 @@ export interface components {
              */
             kind: "Ineligible";
         };
+        /** InspectRequest */
+        InspectRequest: {
+            /** Cursor */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @default 16
+             */
+            limit: number;
+            /** Ref */
+            ref: string;
+        };
+        JsonValue: unknown;
         /** LecternItemOut */
         LecternItemOut: {
             /** Activation */
@@ -8380,6 +8815,23 @@ export interface components {
              * Format: uuid
              */
             library_id: string;
+        };
+        /** LibraryCommand */
+        LibraryCommand: {
+            /** Arguments */
+            arguments: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Command Id
+             * Format: uuid4
+             */
+            command_id: string;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "place" | "undo_filing" | "import_url" | "import_file";
         };
         /** LibraryDestinationOut */
         LibraryDestinationOut: {
@@ -8653,6 +9105,50 @@ export interface components {
             query: string;
             /** Sort */
             sort: ("title_asc" | "title_desc" | "creator_asc" | "creator_desc" | "published_asc" | "published_desc" | "remaining_asc" | "remaining_desc" | "added_asc" | "added_desc") | null;
+        };
+        /**
+         * LibrarySourceTarget
+         * @description Persist identity, extent and proof. A retained locator carries no quotation.
+         */
+        "LibrarySourceTarget-Input": {
+            /** Content Digest */
+            content_digest?: string | null;
+            /** Field */
+            field?: "annotation" | null;
+            /** Locator */
+            locator?: (components["schemas"]["XCaptureOffsetsLocator"] | components["schemas"]["WebTextOffsetsLocator"] | components["schemas"]["EpubFragmentOffsetsLocator"] | components["schemas"]["NoteBlockOffsetsLocator"] | components["schemas"]["HighlightAnnotationOffsetsLocator"] | components["schemas"]["PdfPageGeometryLocator"] | components["schemas"]["PdfPageLocator"] | components["schemas"]["TranscriptTimeRangeLocator"] | components["schemas"]["PlaybackTimeRangeLocator"] | components["schemas"]["MessageOffsetsLocator"] | components["schemas"]["ExternalUrlLocator"]) | null;
+            /** Occurrence Id */
+            occurrence_id?: string | null;
+            /** Precision */
+            precision?: ("exact" | "approximate" | "page" | "time") | null;
+            /** Reading Ref */
+            reading_ref: string;
+            /** Ref */
+            ref: string;
+            /** Source Identity */
+            source_identity?: string | null;
+        };
+        /**
+         * LibrarySourceTarget
+         * @description Persist identity, extent and proof. A retained locator carries no quotation.
+         */
+        "LibrarySourceTarget-Output": {
+            /** Content Digest */
+            content_digest?: string | null;
+            /** Field */
+            field?: "annotation" | null;
+            /** Locator */
+            locator?: (components["schemas"]["XCaptureOffsetsLocator"] | components["schemas"]["WebTextOffsetsLocator"] | components["schemas"]["EpubFragmentOffsetsLocator"] | components["schemas"]["NoteBlockOffsetsLocator"] | components["schemas"]["HighlightAnnotationOffsetsLocator"] | components["schemas"]["PdfPageGeometryLocator"] | components["schemas"]["PdfPageLocator"] | components["schemas"]["TranscriptTimeRangeLocator"] | components["schemas"]["PlaybackTimeRangeLocator"] | components["schemas"]["MessageOffsetsLocator"] | components["schemas"]["ExternalUrlLocator"]) | null;
+            /** Occurrence Id */
+            occurrence_id?: string | null;
+            /** Precision */
+            precision?: ("exact" | "approximate" | "page" | "time") | null;
+            /** Reading Ref */
+            reading_ref: string;
+            /** Ref */
+            ref: string;
+            /** Source Identity */
+            source_identity?: string | null;
         };
         /** LinkAudienceIn */
         LinkAudienceIn: {
@@ -9839,6 +10335,29 @@ export interface components {
             wake_invalidation_vv: {
                 [key: string]: string;
             };
+        };
+        /** Observation */
+        Observation: {
+            /** Child Ref */
+            child_ref?: string | null;
+            /** Filing Media Ref */
+            filing_media_ref?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "verbatim" | "preview" | "metadata";
+            /** Location Label */
+            location_label?: string | null;
+            /** Occurrence Id */
+            occurrence_id?: string | null;
+            /** Ref */
+            ref: string;
+            target?: components["schemas"]["LibrarySourceTarget-Output"] | null;
+            /** Text */
+            text?: string | null;
+            /** Title */
+            title: string;
         };
         /** OfflineCatalogOut */
         OfflineCatalogOut: {
@@ -11250,6 +11769,32 @@ export interface components {
             /** Source Identity */
             source_identity: string;
         };
+        /** Prepared */
+        Prepared: {
+            /**
+             * Attachment Id
+             * Format: uuid
+             */
+            attachment_id: string;
+            /** Content Type */
+            content_type: string;
+            expected_removal_revision: components["schemas"]["OrderRevision"];
+            /** Filename */
+            filename: string;
+            /** Generation */
+            generation: number;
+            /** Library Id */
+            library_id?: string | null;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
         /** PreviewResolution */
         PreviewResolution: {
             /**
@@ -11518,6 +12063,44 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "recovering" | "failed" | "succeeded";
+        };
+        /** ReadRequest */
+        ReadRequest: {
+            /** Cursor */
+            cursor?: string | null;
+            /** Field */
+            field?: "annotation" | null;
+            /**
+             * Limit
+             * @default 8
+             */
+            limit: number;
+            /** Ref */
+            ref?: string | null;
+            target?: components["schemas"]["LibrarySourceTarget-Input"] | null;
+        };
+        /** ReadResult */
+        ReadResult: {
+            /**
+             * Coverage
+             * @default complete
+             * @enum {string}
+             */
+            coverage: "complete" | "more" | "limited";
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Observations */
+            observations: components["schemas"]["Observation"][];
+            /**
+             * Observed State
+             * @default ready
+             * @enum {string}
+             */
+            observed_state: "ready" | "processing" | "unavailable" | "metadata_only" | "partial";
+            /** Phase */
+            phase?: ("lexical" | "hybrid") | null;
+            /** Semantic Status */
+            semantic_status?: ("not_requested" | "used") | null;
         };
         /** ReadableActivation */
         ReadableActivation: {
@@ -12536,6 +13119,28 @@ export interface components {
              */
             last_checked: string;
         };
+        /** Receipt */
+        Receipt: {
+            /**
+             * Command Id
+             * Format: uuid
+             */
+            command_id: string;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "place" | "undo_filing" | "import_url" | "import_file";
+            /** Outcome */
+            outcome: components["schemas"]["Prepared"] | components["schemas"]["Imported"] | components["schemas"]["Filing"] | components["schemas"]["Undone"] | components["schemas"]["Refusal"];
+            /** Request Digest */
+            request_digest: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "prepared" | "committed" | "refused";
+        };
         /** ReceivedUserShareOut */
         ReceivedUserShareOut: {
             /**
@@ -12671,6 +13276,15 @@ export interface components {
              */
             expected_attempt_id: string;
         };
+        /** Refusal */
+        Refusal: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Status */
+            status: number;
+        };
         /** Register[Annotated[bool, FieldInfo(annotation=NoneType, required=True, metadata=[Strict(strict=True)])]] */
         Register_Annotated_bool__FieldInfo_annotation_NoneType__required_True__metadata__Strict_strict_True_____: {
             stamp: components["schemas"]["Stamp"];
@@ -12778,6 +13392,24 @@ export interface components {
              * @enum {string}
              */
             relation: "article" | "thread";
+        };
+        /** RelationsRequest */
+        RelationsRequest: {
+            /**
+             * Direction
+             * @default both
+             * @enum {string}
+             */
+            direction: "incoming" | "outgoing" | "both";
+            /** Kinds */
+            kinds?: ("context" | "supports" | "contradicts")[] | null;
+            /**
+             * Limit
+             * @default 8
+             */
+            limit: number;
+            /** Ref */
+            ref: string;
         };
         /** RememberedChatSelection */
         RememberedChatSelection: {
@@ -12918,6 +13550,20 @@ export interface components {
         ResolveMediaSummariesIn: {
             /** Media Ids */
             media_ids: string[];
+        };
+        /** ResolveRequest */
+        ResolveRequest: {
+            target: components["schemas"]["LibrarySourceTarget-Input"];
+        };
+        /** ResolveResult */
+        ResolveResult: {
+            /** Href */
+            href: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "exact" | "whole_source" | "unavailable";
         };
         /** ResolveSourceTargetRequest */
         ResolveSourceTargetRequest: {
@@ -13563,6 +14209,40 @@ export interface components {
              */
             kind: "Search";
         };
+        /** SearchRequest */
+        SearchRequest: {
+            /** Authors */
+            authors?: string[] | null;
+            /** Cursor */
+            cursor?: string | null;
+            /** Formats */
+            formats?: ("article" | "pdf" | "epub" | "video" | "episode" | "podcast")[] | null;
+            /** Kinds */
+            kinds?: ("documents" | "notes" | "highlights" | "messages" | "people" | "libraries" | "readings" | "saved_passages")[] | null;
+            /**
+             * Limit
+             * @default 8
+             */
+            limit: number;
+            /**
+             * Phase
+             * @default lexical
+             * @enum {string}
+             */
+            phase: "lexical" | "hybrid";
+            /** Query */
+            query: string;
+            /** Roles */
+            roles?: ("author" | "editor" | "translator" | "host" | "guest" | "narrator" | "creator" | "producer" | "publisher" | "channel" | "organization" | "unknown")[] | null;
+            /** Scope */
+            scope?: string | null;
+            /**
+             * View
+             * @default resources
+             * @enum {string}
+             */
+            view: "resources" | "passages";
+        };
         /** SearchResourceOut */
         SearchResourceOut: {
             item: components["schemas"]["ResourceItemOut"];
@@ -13748,6 +14428,22 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** SignedPut */
+        SignedPut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Generation */
+            generation: number;
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            };
+            /** Url */
+            url: string;
         };
         /** SimpleAction */
         SimpleAction: {
@@ -14885,6 +15581,29 @@ export interface components {
              */
             media_id: string;
             prior_status: components["schemas"]["_Status"] | null;
+        };
+        /** Undone */
+        Undone: {
+            /**
+             * Library Id
+             * Format: uuid
+             */
+            library_id: string;
+            /** Library Name */
+            library_name: string;
+            /** Media Ref */
+            media_ref: string;
+            /**
+             * Original Command Id
+             * Format: uuid
+             */
+            original_command_id: string;
+            /**
+             * Result
+             * @default undone
+             * @constant
+             */
+            result: "undone";
         };
         /** UnitOut */
         UnitOut: {
@@ -18233,6 +18952,424 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_Annotated_Union_EmailAccepted__EmailSuppressed___FieldInfo_annotation_NoneType__required_True__discriminator__outcome____"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    account_integrations_jarvis_library_account_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Grant_"];
+                };
+            };
+        };
+    };
+    submit_integrations_jarvis_library_commands_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_CommandResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_integrations_jarvis_library_commands__command_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Receipt_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    abort_integrations_jarvis_library_commands__command_id__abort_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Abort"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Receipt_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_integrations_jarvis_library_commands__command_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Receipt_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    document_search_integrations_jarvis_library_document_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ReadResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    filing_context_integrations_jarvis_library_filing_context_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilingContextRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_FilingContext_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_status_integrations_jarvis_library_imports__ref__get: {
+        parameters: {
+            query?: {
+                source_attempt_id?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ImportStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_integrations_jarvis_library_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ReadResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_integrations_jarvis_library_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ReadResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    relations_integrations_jarvis_library_relations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelationsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ReadResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_integrations_jarvis_library_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ResolveResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_integrations_jarvis_library_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ReadResult_"];
                 };
             };
             /** @description Validation Error */

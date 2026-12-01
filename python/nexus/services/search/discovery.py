@@ -329,6 +329,30 @@ async def search(
     cursor: str | None,
     limit: int,
 ) -> SearchResponse:
+    return await search_projected(
+        viewer_id,
+        query,
+        phase=phase,
+        deadline=deadline,
+        view=view,
+        cursor=cursor,
+        limit=limit,
+        project=lambda _db, result, _limited: result,
+    )
+
+
+async def search_projected[T](
+    viewer_id: UUID,
+    query: DiscoveryQuery,
+    *,
+    phase: SearchPhase,
+    deadline: float,
+    view: SearchView,
+    cursor: str | None,
+    limit: int,
+    project: Callable[[Session, SearchResponse, bool], T],
+) -> T:
+    """Capture a transport's targets in the snapshot which admitted and ranked its hits."""
     offset = 0
     if cursor is not None:
         payload = decode_cursor(cursor)
@@ -346,7 +370,12 @@ async def search(
         offset = position
     families = _families(query, passages=view == "passages", direct=len(query.text) < 2)
 
+    limited = False
+
     def page(more: bool) -> SearchPageInfo:
+        nonlocal limited
+        limited = more and not is_offset(offset + limit)
+        more = more and not limited
         return SearchPageInfo(
             has_more=more,
             next_cursor=encode_cursor(
@@ -411,7 +440,7 @@ async def search(
                     hits = _rank(facts, r, families, group=True)
                     rows = _resources(_classify_owners(facts, hits, families))
                     selected = _enrich(facts, rows[offset : offset + limit], families)
-            more = len(rows) > offset + limit and is_offset(offset + limit)
+            more = len(rows) > offset + limit
             resources, _ = _present(db, facts, viewer_id, query.text, selected, ())
             return SearchResourcesResponse(
                 phase=phase, results=resources, page=page(more), semantic_status=status
@@ -420,7 +449,7 @@ async def search(
         for hit in hits:
             distinct.setdefault(hit.ref, hit)
         unique = list(distinct.values())
-        more = len(unique) > offset + limit and is_offset(offset + limit)
+        more = len(unique) > offset + limit
         _, passages = _present(
             db, facts, viewer_id, query.text, (), unique[offset : offset + limit]
         )
@@ -435,7 +464,9 @@ async def search(
     ) as database:
         embedding, failure = await _embedding(query, families, phase)
         status: SemanticStatus = "used" if embedding is not None else "not_requested"
-        return await database.run_sync(lambda db: _snapshot(db, deadline, read))
+        return await database.run_sync(
+            lambda db: _snapshot(db, deadline, lambda snap: project(snap, read(snap), limited))
+        )
 
 
 async def preview(
