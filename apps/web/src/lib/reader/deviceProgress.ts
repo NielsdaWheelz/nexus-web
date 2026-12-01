@@ -71,12 +71,14 @@ export async function observePinCursors(store:AuthoredStore, pins:ReturnType<typ
   if (!pins.rows || !pins.lease) return;
   for (const pin of pins.rows) {
     if (signal.aborted || !remoteReady() || navigator.onLine === false) return;
-    if (!pin.edition || !pin.manifest_id) continue;
+    if (!pin.edition || !pin.manifest_id || pin.error === "unverified_access") continue;
     const key = "observation/"+pin.ref;
     const [old] = await store.deviceRows("cursor",{key});
     const prior:PinObservation|null = old ? JSON.parse(old.body) : null;
     if (prior?.intent === pin.intent_id && prior.edition === pin.edition) continue;
-    const lease = await pins.lease(pin);
+    let lease:EditionLease;
+    try {lease=await pins.lease(pin);}
+    catch {continue;} // A removed or withdrawn pin does not suppress independent observations.
     try {
       const identity = lease.manifest.publication_identity;
       if (!identity || !editionMember(lease,"cursor")) continue;
@@ -125,9 +127,22 @@ export function deviceProgress(store: AuthoredStore, ref: PinRef, identity: stri
       ? {value:{...old,transferredTo:key},status:"clean"} : null);
   }
   async function load(signal?:AbortSignal) {
-    const [row] = await store.deviceRows("cursor", {key});
-    if (row) {const cursor:Cursor = JSON.parse(row.body); await finishTransfer(cursor); refresh(signal); return cursor.view;}
-    let snapshot = typeof baseline === "function" ? await baseline() : baseline;
+    const family = lease || publication
+      ? await store.deviceRows("cursor",{prefix:JSON.stringify([ref]).slice(0,-1)+","})
+      : await store.deviceRows("cursor",{key});
+    const row = family.find(entry=>entry.key === key);
+    const current:Cursor|null = row ? JSON.parse(row.body) : null;
+    if (current) await finishTransfer(current);
+    const candidates = family.filter(entry=>entry.key !== key && entry.status !== "clean").map(entry=>({
+      row:entry,cursor:JSON.parse(entry.body) as Cursor
+    })).filter(({row,cursor})=>row.key !== current?.from?.key || cursor.sequence !== current.from.sequence);
+    const predecessor = candidates.length === 1 ? candidates[0] : null;
+    // An active edit keeps its own coordinate system. A clean row may still predate
+    // a parked legacy import or movement in an older open pane.
+    if (current && (!predecessor || current.transferredTo || current.view.kind !== "Canonical")) {
+      refresh(signal);return current.view;
+    }
+    let snapshot = current?.view.kind === "Canonical" ? current.view.snapshot : typeof baseline === "function" ? await baseline() : baseline;
     const [observation] = await store.deviceRows("cursor",{key:"observation/"+ref});
     if (observation) {
       const observed = JSON.parse(observation.body) as PinObservation;
@@ -135,9 +150,6 @@ export function deviceProgress(store: AuthoredStore, ref: PinRef, identity: stri
     }
     let view:ProgressView = {kind:"Canonical",snapshot};
     const pdfDigest = lease && editionMember(lease,"pdf")?.digest;
-    const family = lease || publication ? await store.deviceRows("cursor",{prefix:JSON.stringify([ref]).slice(0,-1)+","}) : [];
-    const prior = family.filter(row => row.key !== key && row.status !== "clean").map(row => ({row,cursor:JSON.parse(row.body) as Cursor}));
-    const predecessor = prior.length === 1 ? prior[0] : null;
     if ((lease || publication) && predecessor && predecessor.cursor.view.kind !== "Canonical") {
       const before = predecessor.cursor.view;
       const doc = publication ?? await editionReader(lease!).load(signal ?? new AbortController().signal);
@@ -153,9 +165,12 @@ export function deviceProgress(store: AuthoredStore, ref: PinRef, identity: stri
         view = {kind:"Pending",baseline:snapshot,device,adoptUnresolved:false};
       }
     }
-    const value = await updateDeviceWork<Cursor>(store, "cursor", key, old => old ? null : {
-      status:status(view), value:{ref,identity,generation,pdfDigest,view,sequence:crypto.randomUUID(),sending:null,
-        from:predecessor ? {key:predecessor.row.key,sequence:predecessor.cursor.sequence} : undefined}});
+    const value = await updateDeviceWork<Cursor>(store, "cursor", key, old => {
+      if (old && (!current || old.sequence !== current.sequence || old.view.kind !== "Canonical" ||
+        current.view.kind !== "Canonical" || old.view.snapshot.revision !== current.view.snapshot.revision)) return null;
+      return {status:status(view),value:{ref,identity,generation,pdfDigest,view,sequence:crypto.randomUUID(),sending:null,
+        from:predecessor ? {key:predecessor.row.key,sequence:predecessor.cursor.sequence} : undefined}};
+    });
     await finishTransfer(value!);
     if (value!.view.kind === "Pending") wake();
     refresh(signal);
@@ -177,7 +192,7 @@ export function deviceProgress(store: AuthoredStore, ref: PinRef, identity: stri
         const held = current.view;
         const view: ProgressView = held.kind === "Canonical" || held.kind === "Pending" || (held.kind === "Conflict" || held.kind === "DeviceUnresolved") && adopt
           ? {kind:"Pending", baseline, device:locator, adoptUnresolved:adopt} : {...held, device:locator};
-        return {value:{...current, view, sequence:crypto.randomUUID()},status:status(view)};
+        return {value:{...current, view, transferredTo:undefined, sequence:crypto.randomUUID()},status:status(view)};
       });
       if (stale) return {kind:"Stale",canonical:stale};
       wake(); return {kind:"Device",view:result!.view};
@@ -220,6 +235,22 @@ export function retainedProgress(store:AuthoredStore,ref:PinRef,ordinary:ReaderP
     async save(locator,base) {return (await choose()).save(locator,base);},
     async resolve(side,conflict) {return (await choose()).resolve(side,conflict);},
   };
+}
+
+export async function heldReadingPositions(store:AuthoredStore) {
+  const rows = await store.deviceRows("cursor",{status:"blocked"});
+  return rows.flatMap(row=>{
+    const cursor:Cursor=JSON.parse(row.body),view=cursor.view;
+    if (view.kind === "Canonical") return [];
+    const position = view.device;
+    let place = "previous passage";
+    if (position.kind === "pdf") place = `page ${position.page}`;
+    else if (position.text.quote) place = `“${Array.from(position.text.quote.trim().replace(/\s+/g," ")).slice(0,60).join("")}”`;
+    else if (position.locations.total_progression !== null) place = `${Math.round(100*position.locations.total_progression)}% through`;
+    const media=cursor.ref.startsWith("media:");
+    const id=cursor.ref.slice(media ? 6 : 10);
+    return [{key:row.key,ref:cursor.ref,id,place,href:media ? `/media/${id}` : `/x/captures/${id}`,unavailable:view.kind === "SourceUnavailable"}];
+  });
 }
 
 /** Drains positions even after closing their panes or removing their downloads. */

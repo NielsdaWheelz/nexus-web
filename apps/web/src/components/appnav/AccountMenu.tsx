@@ -1,6 +1,8 @@
 "use client";
 import * as Icon from "@/lib/ui/icons";
 
+import { useCatalogState } from "@/lib/catalog/provider";
+import { heldReadingPositions } from "@/lib/reader/deviceProgress";
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import ImportsBadge from "@/components/imports/ImportsBadge";
@@ -144,11 +146,13 @@ export default function AccountMenu(props: {
   const guard = useWorkGuard();
   const { summary } = useImports();
   const local = useAuthoredStore();
-  const [heldPositions,setHeldPositions] = useState(false);
+  const [positions,setPositions] = useState<Awaited<ReturnType<typeof heldReadingPositions>>>([]);
+  const heldPositions=positions.length>0;
+  const {data:catalog}=useCatalogState();
   useEffect(() => {
     let current=true;
-    const refresh = () => void local.deviceRows("cursor",{status:"blocked"}).then(rows=>{
-      if (current) setHeldPositions(rows.length>0);
+    const refresh = () => void heldReadingPositions(local).then(rows=>{
+      if (current) setPositions(rows);
     },()=>{});
     refresh();
     window.addEventListener("focus",refresh);
@@ -177,8 +181,23 @@ export default function AccountMenu(props: {
     update: updateVerb,
     restart: () => { if (guard.confirmDocumentExit()) window.location.reload(); },
   });
-  if (heldPositions) live.push({kind:"custom",id:"held-reading-position",label:"reading position needs review",render:()=>
-    <p className={accountStyles.status}>a reading position needs review.<span className={accountStyles.reason}> open the work to compare positions. a position for an unavailable work stays on this device.</span></p>});
+  if (heldPositions) {
+    live.push({kind:"custom",id:"held-reading-position",label:"reading positions to review",render:()=>
+      <p className={accountStyles.status}>reading positions to review</p>});
+    for (const position of positions) {
+      const title = catalog?.media.get(position.id)?.summary.title;
+      if (position.unavailable) {
+        live.push({kind:"custom",id:position.key,label:"previous position retained",render:()=>
+          <p className={accountStyles.reason}>previous position retained · work unavailable</p>});
+        continue;
+      }
+      const label=[title,position.place].filter(Boolean).join(" · ");
+      live.push({kind:"link",id:position.key,label,href:position.href,icon:null,
+        onActivate:event=>activateTargetLink({event,target:{href:position.href},runtime:{
+          activateTarget:({target,disposition})=>workspace.activateWorkspaceTarget({originPaneId:workspace.state.active_primary_pane_id,target,disposition})
+        }})});
+    }
+  }
   const [latched, setLatched] = useState<readonly ActionDescriptor[] | null>(null);
   const link = (item: NavItem, current: boolean): ActionDescriptor => ({
     kind: "custom",
