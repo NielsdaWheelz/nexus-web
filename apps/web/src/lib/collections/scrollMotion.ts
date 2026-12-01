@@ -29,7 +29,9 @@ const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home
 
 /** The gesture owns presentation until it settles. This observer never moves the port. */
 export function observeScrollMotion(port: HTMLElement, onMotion: (motion: ScrollMotion) => void,
-  onForward?: (port: HTMLElement) => void, onAttention?: () => void): () => void {
+  onForward?: (port: HTMLElement) => void, onAttention?: () => void,
+  onReaderMove?: (port: HTMLElement, direction: "forward" | "backward") => void,
+  native?: { onReaderClaim(pending: boolean): void; adoptUnclaimedMove(): boolean }): () => void {
   const hasScrollEnd = "onscrollend" in port;
   let motion: ScrollMotion = "still";
   let wheelTravel = false;
@@ -37,6 +39,12 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
   let lastMaximum = Math.max(0, port.scrollHeight - port.clientHeight);
   let press: number | null = null;
   let claim: { cancel(): void; kind: ScrollClaim } | null = null;
+  const setClaim = (next: typeof claim) => {
+    const wasReader = claim !== null && claim.kind !== "incidental";
+    claim = next;
+    const reader = next !== null && next.kind !== "incidental";
+    if (reader !== wasReader) native?.onReaderClaim(reader);
+  };
   let quiet: ReturnType<typeof setTimeout> | null = null;
   let settle: number | null = null;
   const change = (next: ScrollMotion) => {
@@ -47,7 +55,7 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
   };
   const clearClaim = () => {
     claim?.cancel();
-    claim = null;
+    setClaim(null);
   };
   const clearQuiet = () => {
     if (quiet !== null) clearTimeout(quiet);
@@ -69,15 +77,15 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
   const arm = (kind: ScrollClaim) => {
     if (press !== null || kind === "incidental" && claim !== null && claim.kind !== "incidental") return;
     clearClaim();
-    const expire = () => {claim = null;};
+    const expire = () => setClaim(null);
     if (kind !== "incidental") writes.delete(port);
     if (kind === "wheel" || kind === "touch") {
       let frame = requestAnimationFrame(() => {frame = requestAnimationFrame(expire);});
-      claim = {kind, cancel: () => cancelAnimationFrame(frame)};
+      setClaim({kind, cancel: () => cancelAnimationFrame(frame)});
     } else {
       // Gecko can begin a key’s default smooth scroll after two paint frames.
       const timer = setTimeout(expire, 150);
-      claim = {kind, cancel: () => clearTimeout(timer)};
+      setClaim({kind, cancel: () => clearTimeout(timer)});
     }
   };
   const wheel = (event: WheelEvent) => {
@@ -124,8 +132,9 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     const top = port.scrollTop;
     const maximum = Math.max(0, port.scrollHeight - port.clientHeight);
     const clamped = top < lastTop && Math.abs(top - maximum) <= 0.5 && maximum < lastMaximum;
+    // Rubber-band travel and its rebound can change scrollTop outside either physical edge.
+    const distance = Math.max(0, Math.min(maximum, top)) - Math.max(0, Math.min(lastMaximum, lastTop));
     lastMaximum = maximum;
-    const forward = top > lastTop;
     const moved = top !== lastTop;
     lastTop = top;
     const write = writes.get(port);
@@ -134,6 +143,8 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     if (!moved || clamped && press === null || write?.kind === "instant" && Math.abs(top - write.offset) <= 0.5) return;
     const gesture = claim !== null && claim.kind !== "incidental";
     const demand = gesture || motion === "travel";
+    const readerMoved = !clamped && distance !== 0 && claim?.kind !== "incidental" && (demand || press !== null);
+    const nativeReveal = !readerMoved && !clamped && distance !== 0 && native?.adoptUnclaimedMove();
     const incidentalMovement = press === null && claim?.kind === "incidental" && !demand;
     if (gesture) wheelTravel = claim?.kind === "wheel";
     clearClaim();
@@ -145,15 +156,18 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     else if (settle !== null) settleSoon();
     change(press === null && demand ? "travel" : "seek");
     clearQuiet();
-    // Firefox can deliver wheel travel without a completion event. Only wheel
-    // travel infers completion on a port with native scrollend support.
-    if (press === null && (wheelTravel || !hasScrollEnd)) {
+    // Wheel travel in Gecko and native selection autoscroll in Chromium can
+    // omit scrollend even on a port that supports it.
+    if (press === null && (wheelTravel || nativeReveal || !hasScrollEnd)) {
       quiet = setTimeout(() => {
         quiet = null;
         settleSoon();
       }, 180);
     }
-    if (forward && (demand || press !== null)) onForward?.(port);
+    if (readerMoved) {
+      onReaderMove?.(port, distance > 0 ? "forward" : "backward");
+      if (distance > 0) onForward?.(port);
+    }
   };
   const end = (event: Event) => {
     if (event.target !== port) return;

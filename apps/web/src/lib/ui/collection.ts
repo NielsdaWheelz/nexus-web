@@ -6,14 +6,14 @@
 import {writeScrollPosition} from "@/lib/collections/scrollMotion";
 import { useLayoutEffect, useState, type RefObject } from "react";
 
-export function revealCollectionItem(viewport: HTMLElement, item: HTMLElement): void {
+export function revealCollectionItem(viewport: HTMLElement, item: HTMLElement, band?: {top: number; bottom: number}): void {
   const body = viewport.closest<HTMLElement>('[data-collection-constrained="true"]');
   const scrollport = body ?? viewport;
   if (!scrollport.contains(item)) return;
   const box = scrollport.getBoundingClientRect();
   const row = item.getBoundingClientRect();
-  const top = box.top + scrollport.clientTop;
-  const bottom = top + scrollport.clientHeight;
+  const top = band?.top ?? box.top + scrollport.clientTop;
+  const bottom = band?.bottom ?? top + scrollport.clientHeight;
   if (row.top < top) writeScrollPosition(scrollport, Math.floor(scrollport.scrollTop + row.top - top));
   else if (row.bottom > bottom) writeScrollPosition(scrollport, Math.ceil(scrollport.scrollTop + Math.min(row.bottom - bottom, row.top - top)));
 }

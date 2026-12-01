@@ -230,8 +230,8 @@ function WorkspacePlayer({ accountId, children }: { accountId: string; children:
 }
 
 function WorkspaceNavigation({ children }: { children: ReactNode }) {
-  const { state } = useWorkspaceStore();
-  return <NavigationIdentity value={state.panes.find(pane => pane.id === state.active_primary_pane_id)!.current_visit.href}>{children}</NavigationIdentity>;
+  const { navigationKeys } = useWorkspaceStore();
+  return <NavigationIdentity value={`shell:${navigationKeys.shell}`}>{children}</NavigationIdentity>;
 }
 
 /** A route selects the shell composition before loading or mounting its reader. */

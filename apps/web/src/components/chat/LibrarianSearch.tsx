@@ -14,7 +14,7 @@ import { useServerList, type ListSnapshot, type ServerList } from "@/lib/api/use
 import type { ApiJson } from "@/lib/api/wire";
 import { librarianSearchQuery } from "@/lib/panes/indexPaneQuery";
 import { truncatePaneSearchQuery, type PaneQuery } from "@/lib/panes/paneChrome";
-import { publishPaneScroll } from "@/lib/panes/paneScroll";
+import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneIsVisible, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { emptySearchQuery, type SearchQuery } from "@/lib/search/query";
 import { fetchSearchResultPage } from "@/lib/search/searchApi";
@@ -34,22 +34,28 @@ const SELECTION = definePaneVisitDataKey<SearchActive>("Librarian.SearchSelectio
 const ATTEMPT = definePaneVisitDataKey<{ key: string; count: number }>("Librarian.SearchAttempt");
 const QUERY_SETTLE_MS = 120;
 
-export function useLibrarianSearch() {
+export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplacement: () => void) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "LibrarianSearch");
   const { accountId } = useAuthenticatedAccount();
   const active = usePaneIsVisible();
   const workspace = useLatestWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
   // The shell mounts the field after its body; the ref claims entry focus there.
+  const { paneEntryDelivery: delivery, claimPaneEntryDelivery, router } = runtime;
   const bindInput = useCallback((field: HTMLInputElement | null) => {
     inputRef.current = field;
-    const delivery = runtime.paneEntryDelivery;
-    if (field === null || delivery?.entry.kind !== "FocusLibrarianSearch" || !runtime.claimPaneEntryDelivery(delivery)) return;
+    if (field === null || delivery?.entry.kind !== "FocusLibrarianSearch" || !claimPaneEntryDelivery(delivery)) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(delivery.entry.start, delivery.entry.end, delivery.entry.direction);
-  }, [runtime]);
+  }, [delivery, claimPaneEntryDelivery]);
   const id = useId();
   const queryText = librarianSearchQuery(runtime.href);
+  const previousQuery = useRef(queryText);
+  useLayoutEffect(() => {
+    // Replacing the query keeps its visit id. A receipt from the old query has lost its reveal.
+    if (previousQuery.current !== queryText) onReaderDisplacement();
+    previousQuery.current = queryText;
+  }, [queryText, onReaderDisplacement]);
   const searching = queryText !== null;
   const applied = queryText ?? "";
   const entry = runtime.paneEntryDelivery?.entry;
@@ -66,9 +72,9 @@ export function useLibrarianSearch() {
     setInput({ applied, text: "" });
     if (!searching) return;
     const entry = intent === "Clear" ? { kind: "FocusLibrarianSearch" as const, text: "", start: 0, end: 0, direction: "none" as const } : undefined;
-    if (hasOrigin) runtime.router.back({ disposition: { kind: "Follow" }, entry });
-    else runtime.router.replace("/librarian", { entry });
-  }, [applied, searching, hasOrigin, runtime.router]);
+    if (hasOrigin) router.back({ disposition: { kind: "Follow" }, entry });
+    else router.replace("/librarian", { entry });
+  }, [applied, searching, hasOrigin, router]);
   const apply = useCallback(() => {
     if (composing) return;
     const query = text.trim();
@@ -76,11 +82,11 @@ export function useLibrarianSearch() {
     if (query === applied) return;
     const href = `/librarian?${new URLSearchParams({ q: query })}`;
     const field = inputRef.current;
-    const result = searching ? runtime.router.replace(href) : runtime.router.push(href, { entry: { kind: "FocusLibrarianSearch", text,
+    const result = searching ? router.replace(href) : router.push(href, { entry: { kind: "FocusLibrarianSearch", text,
       start: field?.selectionStart ?? text.length, end: field?.selectionEnd ?? text.length,
       direction: field?.selectionDirection ?? "none" } });
     if (result !== "cancelled") setInput({ applied: query, text });
-  }, [text, applied, searching, composing, clear, inputRef, runtime.router]);
+  }, [text, applied, searching, composing, clear, inputRef, router]);
   useEffect(() => {
     if (composing || text.trim() === applied) return;
     const timer = setTimeout(apply, QUERY_SETTLE_MS);
@@ -105,6 +111,9 @@ export function useLibrarianSearch() {
       return { items: page.results, next_cursor: page.page.next_cursor };
     },
   });
+  const content = useRef<HTMLDivElement>(null);
+  const inspect = usePaneReturnScrollport({ enabled: searching && port !== null, scrollportRef: { current: port },
+    contentRef: content, continuityKey: `${runtime.visitId}:${runtime.routeKey}`, onReaderDisplacement });
   const captured = useRef<SearchActive>(null);
   const restored = usePaneVisitData(SELECTION, () => captured.current);
   const saveSelection = usePaneVisitDataWriter(SELECTION);
@@ -123,8 +132,9 @@ export function useLibrarianSearch() {
   if (selected !== selection) setSelection(selected);
   captured.current = selected;
   const navigation = useSearchOptions<HTMLDivElement>({
-    listId: `${id}-messages`, label: "matching messages", open: current, options, activeKey: selected?.key ?? null,
+    viewport: content, readerPort: port, listId: `${id}-messages`, label: "matching messages", open: current, options, activeKey: selected?.key ?? null,
     onActiveChange: ref => setSelection({ context: key, key: ref }), allowShiftEnter: true,
+    onKeyboardInspect: inspect,
     onForward: () => { if (canContinue) list.fetchAhead(); },
     onActivate: (ref, event) => {
       if (!current) return;
@@ -137,7 +147,7 @@ export function useLibrarianSearch() {
       if (intent.kind !== "Open") return;
       saveSelection({ context: key, key: ref });
       if (intent.intent === "new_pane") runtime.activateTarget({ target: { href }, disposition: { kind: "Fork" } });
-      else runtime.router.push(href);
+      else router.push(href);
     },
   });
   const pending = eligible && !list.current && list.failure === null;
@@ -154,7 +164,11 @@ export function useLibrarianSearch() {
     words: {
       label: "search messages", value: text, applied, input: bindInput,
       requestOpen: entry?.kind === "FocusLibrarianSearch",
-      onChange: value => setInput({ applied, text: truncatePaneSearchQuery(value) }), onClear: clear,
+      onChange: value => {
+        const next = truncatePaneSearchQuery(value);
+        if (next !== text) onReaderDisplacement();
+        setInput({ applied, text: next });
+      }, onClear: clear,
       standing: false, onSubmit: null, rows: null, notice: null,
       field: {
         ...navigation.inputProps, "aria-keyshortcuts": "ArrowDown ArrowUp Enter Shift+Enter Escape",
@@ -169,7 +183,7 @@ export function useLibrarianSearch() {
       },
       verbs: [
         ...(backToResults ? [{ kind: "command" as const, id: "back-to-results", label: "back to results", icon: null,
-          onSelect: () => runtime.router.back({ disposition: { kind: "Follow" } }) }] : []),
+          onSelect: () => router.back({ disposition: { kind: "Follow" } }) }] : []),
         ...(searching ? [{ kind: "link" as const, id: "search-all-nexus", label: "search all nexus", icon: null,
           href: searchHref({ ...emptySearchQuery(), text: applied }) }] : []),
       ],
@@ -177,31 +191,25 @@ export function useLibrarianSearch() {
   } };
   return {
     searching, query: controls, ready: !eligible || list.current || list.failure !== null, refresh,
-    content: searching ? <LibrarianSearchResults query={applied} eligible={eligible} list={list} current={current}
+    content: searching ? <LibrarianSearchResults port={port} query={applied} eligible={eligible} list={list} current={current}
       canContinue={canContinue} refresh={() => { void refresh().catch(() => {}); }} rows={rows} holdingWithdrawal={holdingWithdrawal} moving={motion !== "still"}
       navigation={navigation} announcement={feedback.announcement} /> : null,
   };
 }
 
-function LibrarianSearchResults({ query, eligible, list, current, canContinue, refresh, rows, holdingWithdrawal, moving, navigation, announcement }: {
+function LibrarianSearchResults({ port, query, eligible, list, current, canContinue, refresh, rows, holdingWithdrawal, moving, navigation, announcement }: {
+  port: HTMLDivElement | null;
   query: string; eligible: boolean; list: ServerList<Row>; current: boolean;
   canContinue: boolean; refresh: () => void; rows: readonly Row[]; holdingWithdrawal: boolean; moving: boolean;
   navigation: ReturnType<typeof useSearchOptions<HTMLDivElement>>;
   announcement: ReturnType<typeof useCollectionReadFeedback>["announcement"];
 }) {
-  const runtime = requirePaneRuntime(usePaneRuntime(), "LibrarianSearchResults");
-  const content = useRef<HTMLDivElement>(null);
+  const content = navigation.listRef;
   const slotHeights = useDiscoverySlotHeights(content, rows, moving, list.failure?.withdrawn === true);
-  usePaneReturnScrollport({ enabled: true, scrollportRef: navigation.listRef, contentRef: content,
-    continuityKey: `${runtime.visitId}:${runtime.routeKey}` });
-  useLayoutEffect(() => {
-    const port = navigation.listRef.current;
-    if (port) return publishPaneScroll(port);
-  }, [navigation.listRef]);
   const timeZone = useHydratedBrowserTimeZone();
-  usePaneForwardTravel(port => { if (canContinue && nearDiscoveryTail(port)) list.fetchAhead(); });
+  usePaneForwardTravel(port => { if (canContinue && nearDiscoveryTail(port, content.current, paneVisibleBand(port))) list.fetchAhead(); });
   useInitialDiscoveryDemand({ key: query, current: list.current, active: canContinue && list.active,
-    viewport: () => navigation.listRef.current, run: list.fetchAhead });
+    viewport: () => port, content, run: list.fetchAhead });
   const failure = list.failure?.error ?? null;
   const rejected = failure?.code === "E_INVALID_CURSOR";
   const repeated = failure?.code === "E_REPEATED_CURSOR";
@@ -209,8 +217,7 @@ function LibrarianSearchResults({ query, eligible, list, current, canContinue, r
     reason: repeated ? "the source repeated its continuation." : rejected ? "the ranking has changed." : undefined }}
     verbs={[{ label: rejected || repeated ? "refresh results" : "retry", commandKey: "search librarian", busy: list.running !== null,
       run: rejected || repeated ? refresh : list.retry }]} /> : null;
-  return <div ref={navigation.listRef} className={styles.scrollport}>
-    <PaneRefreshAnchor identity={query} value={rows} ready={current}>
+  return <PaneRefreshAnchor identity={query} value={rows} ready={current}>
     <div ref={content} className={styles.searchResults} data-pane-return-scope="Librarian.Search">
       {!eligible ? <Fact line={{ fact: "type at least two characters" }} />
         : holdingWithdrawal ? null
@@ -228,8 +235,7 @@ function LibrarianSearchResults({ query, eligible, list, current, canContinue, r
         busy={list.running !== null} show={rows.length === 0 || list.continuationNeedsAction} />
       {announcement}
     </div>
-    </PaneRefreshAnchor>
-  </div>;
+  </PaneRefreshAnchor>;
 }
 
 function MessageResult({ row, current, option, timeZone }: {

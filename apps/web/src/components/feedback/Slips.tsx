@@ -95,9 +95,36 @@ function RootAnchor() {
   return <div ref={element} className={styles.anchor} />;
 }
 
-function PaneAnchor({ paneId, floor }: { paneId: string; floor?: true }) {
+function PaneAnchor({ paneId, floor, below }: { paneId: string; floor?: true; below?: HTMLElement | null }) {
   const element = useRoom(useMemo(() => ({ kind: "Pane", paneId }), [paneId]), floor);
   useProjection(element);
+  useLayoutEffect(() => {
+    const anchor = element.current;
+    if (!anchor || !below) return;
+    const controls = `.${styles.frame}, .${styles.tab}`;
+    const measure = () => {
+      const top = anchor.getBoundingClientRect().top;
+      const clearance = [...anchor.querySelectorAll<HTMLElement>(controls)].reduce(
+        (height, control) => Math.max(height, top - control.getBoundingClientRect().top), 0,
+      );
+      below.style.setProperty("--pane-notice-clearance", `${clearance}px`);
+    };
+    const boxes = new ResizeObserver(measure);
+    const observe = () => {
+      boxes.disconnect();
+      boxes.observe(anchor);
+      anchor.querySelectorAll(controls).forEach(control => boxes.observe(control));
+      measure();
+    };
+    const changes = new MutationObserver(observe);
+    changes.observe(anchor, { childList: true, subtree: true });
+    observe();
+    return () => {
+      changes.disconnect();
+      boxes.disconnect();
+      below.style.removeProperty("--pane-notice-clearance");
+    };
+  }, [below, element]);
   return <div ref={element} className={styles.anchor} />;
 }
 
@@ -227,10 +254,10 @@ function ModalAnchor({ panel, content, motionElement }: { panel: HTMLElement | n
  * focus back from a frame whose origin is gone. Modal sits beside its panel, borrowing only scrollable content when constrained. Pane sits above its
  * content: `floor` is the shell's own, and any composer's stands over it while it stands, the
  * latest of them winning. A composer's is a zero-height box at its top edge, outside any clip. */
-export function StageAnchor(props: { kind: "Root" } | { kind: "Pane"; paneId: string; floor?: true } | { kind: "Modal"; panel: HTMLElement | null; content: RefObject<HTMLElement | null>; motionElement?: RefObject<HTMLElement | null> }) {
+export function StageAnchor(props: { kind: "Root" } | { kind: "Pane"; paneId: string; floor?: true; below?: HTMLElement | null } | { kind: "Modal"; panel: HTMLElement | null; content: RefObject<HTMLElement | null>; motionElement?: RefObject<HTMLElement | null> }) {
   switch (props.kind) {
     case "Root": return <RootAnchor />;
-    case "Pane": return <PaneAnchor paneId={props.paneId} floor={props.floor} />;
+    case "Pane": return <PaneAnchor paneId={props.paneId} floor={props.floor} below={props.below} />;
     case "Modal": return <ModalAnchor panel={props.panel} content={props.content} motionElement={props.motionElement} />;
   }
 }

@@ -364,6 +364,7 @@ export function paneMountKey(
   visitId: string,
 ): string {
   if (route.id === "pageNew" || route.id === "page") return `${visitId}:page-authoring`;
+  if (route.id === "librarian") return route.id;
   if (route.queryNavigation) return `${visitId}:${route.id}:${route.pathname}`;
   if (route.returnKind === "ShellScroll") return `${visitId}:${route.routeKey}`;
   return route.resourceKey ? `${route.id}:${route.resourceKey}` : route.routeKey;

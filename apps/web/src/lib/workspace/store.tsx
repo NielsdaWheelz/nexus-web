@@ -93,6 +93,8 @@ interface Data {
   desktopMaximized: boolean;
   /** Session-local: leaving a foreground source permanently revokes its async opening. */
   readonly foregroundGeneration: number;
+  /** Menu lifetimes follow real navigation, including query and fragment changes. */
+  readonly navigationKeys: { shell: number; panes: ReadonlyMap<string, number> };
   columnWidthPx: number;
   recentlyClosedPanes: readonly ClosedPane[];
   pendingPaneEntryDeliveryByPaneId: ReadonlyMap<string, PaneEntryDelivery>;
@@ -209,6 +211,7 @@ function createWorkspaceStore(
     state: initial,
     desktopMaximized: false,
     foregroundGeneration: 0,
+    navigationKeys: { shell: 0, panes: new Map(initial.panes.map(pane => [pane.id, 0])) },
     columnWidthPx,
     recentlyClosedPanes: [],
     pendingPaneFocus: null,
@@ -234,13 +237,13 @@ function createWorkspaceStore(
     if (href !== `${window.location.pathname}${window.location.search}${window.location.hash}`) projectHref(href, replace);
   }
 
-  function admit(next: WorkspaceState, ownerIds: readonly string[] = [], retainedVisit: string | null = null): boolean {
+  function admit(next: WorkspaceState, ownerIds: readonly string[] = []): boolean {
     const reachable = reachableVisits(next);
     const scopes: WorkScope[] = data.state.panes
       .filter(pane => !next.panes.some(current => current.id === pane.id))
       .map(pane => ({ kind: "pane", paneId: pane.id }));
     for (const [visitId, routeKey] of reachableVisits(data.state)) {
-      if (visitId !== retainedVisit && reachable.get(visitId) !== routeKey) scopes.push({ kind: "visit", visitId, routeKey });
+      if (reachable.get(visitId) !== routeKey) scopes.push({ kind: "visit", visitId, routeKey });
     }
     return guard.confirmLoss({ scopes, ownerIds });
   }
@@ -298,8 +301,20 @@ function createWorkspaceStore(
       const entry = retainedEntry(pane.current_visit);
       if (entry) deliveries.set(pane.id, entry);
     }
-    const foregroundGeneration = (patch.foregroundGeneration ?? data.foregroundGeneration) +
-      (foregroundKey(data.state) === foregroundKey(next) ? 0 : 1);
+    const foregroundGeneration = data.foregroundGeneration +
+      (!materializedPage && foregroundKey(data.state) !== foregroundKey(next) ? 1 : 0);
+    let navigationKeys = data.navigationKeys;
+    if (!materializedPage && next !== data.state) {
+      const panes = new Map<string, number>();
+      for (const pane of next.panes) {
+        const previous = find(pane.id)?.current_visit;
+        const changed = previous && (previous.id !== pane.current_visit.id || previous.href !== pane.current_visit.href);
+        panes.set(pane.id, (navigationKeys.panes.get(pane.id) ?? 0) + (changed ? 1 : 0));
+      }
+      const oldHref = find(data.state.active_primary_pane_id)!.current_visit.href;
+      const newHref = next.panes.find(pane => pane.id === next.active_primary_pane_id)!.current_visit.href;
+      navigationKeys = { shell: navigationKeys.shell + (oldHref !== newHref ? 1 : 0), panes };
+    }
     let focus = patch.pendingPaneFocus === undefined ? data.pendingPaneFocus : patch.pendingPaneFocus;
     if (focus && (visitOf.get(focus.paneId) !== focus.visitId || next.active_primary_pane_id !== focus.paneId ||
       (patch.pendingPaneFocus === undefined && foregroundGeneration !== data.foregroundGeneration))) focus = null;
@@ -316,6 +331,7 @@ function createWorkspaceStore(
       ...patch,
       state: next,
       foregroundGeneration,
+      navigationKeys,
       pendingPaneEntryDeliveryByPaneId: deliveries,
       pendingPaneFocus: focus,
     });
@@ -512,6 +528,21 @@ function createWorkspaceStore(
       } else set({ pendingPaneFocus: null });
       return true;
     },
+    /** The first local save assigns this authoring visit its address without leaving it. */
+    materializePage({ paneId, visitId, page }: { paneId: string; visitId: string; page: NewPageIdentity }): void {
+      const pane = find(paneId);
+      if (!pane || pane.current_visit.id !== visitId) return;
+      const previousRoute = resolvePaneRouteModel(pane.current_visit.href);
+      if (previousRoute.id !== "pageNew") return;
+      // justify-type-assertion: PageAccount alone writes this closed visit-data key.
+      const retained = memento.read(visitId, previousRoute.routeKey, NEW_PAGE_IDENTITY.name) as NewPageIdentity | null;
+      if (retained?.accountId !== page.accountId || retained.id !== page.id) return;
+      const visit = replaceVisit(pane.current_visit, `/pages/${page.id}`);
+      const updated = { ...pane, current_visit: visit };
+      const state = updatePane(data.state, paneId, () => updated);
+      commit(state, {}, null, { visitId, previousRoute: previousRoute.routeKey, routeKey: resolvePaneRouteModel(visit.href).routeKey });
+      if (state.active_primary_pane_id === paneId) record(updated, pane);
+    },
     navigatePane(
       paneId: string,
       href: string,
@@ -541,11 +572,7 @@ function createWorkspaceStore(
         ? replaceVisit(pane.current_visit, target, options.labelHint)
         : newVisit(target, options.labelHint);
       const state = trimHistory(moved(data.state, paneId, visit, options.activate ?? true));
-      const previousRoute = resolvePaneRouteModel(pane.current_visit.href);
-      // justify-type-assertion: PageAccount alone writes this closed visit-data key.
-      const authoring = memento.read(visit.id, previousRoute.routeKey, NEW_PAGE_IDENTITY.name) as NewPageIdentity | null;
-      const materializing = options.replace === true && previousRoute.id === "pageNew" && authoring !== null && target === `/pages/${authoring.id}`;
-      if (!admit(state, options.discardOwnerIds, materializing ? visit.id : null)) return "cancelled";
+      if (!admit(state, options.discardOwnerIds)) return "cancelled";
       const deliveries = new Map(data.pendingPaneEntryDeliveryByPaneId);
       const arrival = sourceTargetFromHref(target, true);
       const entry: WorkspacePaneEntry | null = options.entry ?? (resolvePaneRouteModel(target).id === "dailyDate" ? {kind: "RevealDailyDate"}
@@ -555,9 +582,8 @@ function createWorkspaceStore(
       else deliveries.delete(paneId);
       const previousForeground = find(data.state.active_primary_pane_id);
       commit(state, { pendingPaneEntryDeliveryByPaneId: deliveries,
-        ...(isFieldFocusDelivery(delivery) ? {pendingPaneFocus: delivery} : {}) }, arrival ? visit.id : null,
-        materializing ? { visitId: visit.id, previousRoute: previousRoute.routeKey, routeKey: resolvePaneRouteModel(target).routeKey } : null);
-      if (options.activate !== false || materializing && state.active_primary_pane_id === paneId) record(find(paneId), previousForeground);
+        ...(isFieldFocusDelivery(delivery) ? {pendingPaneFocus: delivery} : {}) }, arrival ? visit.id : null);
+      if (options.activate !== false) record(find(paneId), previousForeground);
       else if (options.replace) {
         const from = recentValueForHref(pane.current_visit.href, pane.current_visit.title_hint);
         const to = recentValueForHref(target, options.labelHint ?? null);

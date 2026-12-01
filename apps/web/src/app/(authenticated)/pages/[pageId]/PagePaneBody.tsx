@@ -74,7 +74,8 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
   rootRef: string; id: string; page: ResourceProjection | null;
   date: string | null; newPage: boolean; prelude: readonly Intent[]; mayFocus: (() => boolean) | null;
 }) {
-  const pane = requirePaneRuntime(usePaneRuntime(), "PagePaneBody");
+  const { visitId, materializePage } = requirePaneRuntime(usePaneRuntime(), "PagePaneBody");
+  const accountId = useAuthoredAccountId();
   const params = usePaneSearchParams();
   const { delivery, claim } = usePaneEntryDelivery();
   const { say } = useOutcome();
@@ -100,9 +101,10 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
       dimensions: [], order: null, reset: null,
     } },
   });
+  const visible = page !== null;
   useEffect(() => {
-    if (newPage && page !== null && id !== null) pane.router.replace(`/pages/${id}`, { activate: false });
-  }, [id, newPage, page, pane.router]);
+    if (newPage && visible) materializePage({ visitId, page: { accountId, id } });
+  }, [newPage, visible, materializePage, visitId, accountId, id]);
   useEffect(() => {
     if (!delivery) return;
     const entry = delivery.entry;
