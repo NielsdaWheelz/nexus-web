@@ -147,16 +147,16 @@ function createScrollOwner(
   };
   const holdReadingPoint = () => {
     const point = readingPoint;
-    if (!point) return;
+    if (!point) { capturePoint(); return; }
     const view = geometry();
     let runId = point.runId;
     let offset = view.offset(runId);
     if (offset === null) {
       const rank = previousOrder.findIndex(key => key.run_id === runId);
-      if (rank < 0) return;
+      if (rank < 0) { capturePoint(); return; }
       const neighbor = [...previousOrder.slice(rank + 1), ...previousOrder.slice(0, rank).reverse()]
         .find(key => view.offset(key.run_id) !== null);
-      if (!neighbor) return;
+      if (!neighbor) { capturePoint(); return; }
       runId = neighbor.run_id;
       offset = view.offset(runId);
     }
@@ -169,11 +169,21 @@ function createScrollOwner(
       const drift = (rect ? rect.top - point.line.offsetPx : root.getBoundingClientRect().top - point.line.messageOffsetPx)
         - paneVisibleBand(port).top;
       if (Math.abs(drift) > .5) jump(port.scrollTop + drift);
+      if (rect) {
+        // Rewrapping changes the first glyph on this line. Keep the reader's
+        // original character and update only the fallback geometry.
+        const top = paneVisibleBand(port).top;
+        const slot = root.closest<HTMLElement>("[data-chat-run]")!;
+        readingPoint = { ...point, slotOffsetPx: slot.getBoundingClientRect().top - top,
+          line: { ...point.line, messageOffsetPx: root.getBoundingClientRect().top - top } };
+      } else capturePoint();
       return;
     }
     const slot = transcript.current?.querySelector<HTMLElement>(`[data-chat-run="${CSS.escape(runId)}"]`);
     if (slot) jump(port.scrollTop + slot.getBoundingClientRect().top - paneVisibleBand(port).top - point.slotOffsetPx);
     else if (offset !== null) jump(offset - point.slotOffsetPx);
+    // An offscreen or unhydrated slot may still regain its exact source text.
+    if (runId !== point.runId || !point.line || slot?.hasAttribute("data-chat-measured")) capturePoint();
   };
 
   const message = (id: string | null) =>
@@ -229,12 +239,13 @@ function createScrollOwner(
   const hold = () => {
     const anchor = message(anchorId);
     if (!canWrite()) return;
-    if (holdInspection()) return;
+    if (holdInspection()) { capturePoint(); return; }
     if (mode === "released") { holdReadingPoint(); return; }
     if (mode === "top" && anchor) {
       const top = clamp(port, topFor(anchor));
       if (!overflows(top)) {
         if (Math.abs(port.scrollTop - top) > 1) jump(top);
+        capturePoint();
         return;
       }
       mode = "bottom";
@@ -244,6 +255,7 @@ function createScrollOwner(
       Math.abs(port.scrollTop - clamp(port, port.scrollHeight)) > 1
     )
       jump(port.scrollHeight);
+    capturePoint();
   };
   const holdInspection = () => {
     consumeFocusScroll();
@@ -306,8 +318,7 @@ function createScrollOwner(
       mode = position.pinMode;
       readingPoint = position.point;
       jump(position.scrollTop);
-      if (mode === "released" && readingPoint) holdReadingPoint(); else hold();
-      capturePoint(); report(); notifyGeometry();
+      hold(); report(); notifyGeometry();
       return true;
     },
     getTranscriptElement: () => transcript.current,
@@ -346,18 +357,19 @@ function createScrollOwner(
         laidOut = true;
         if (latest) { mode = "bottom"; jump(port.scrollHeight); }
         else if (initialId !== null) jump(geometry().offset(initialId) ?? 0);
+        capturePoint();
       } else hold();
       previousOrder = geometry().shown;
-      capturePoint(); report(); notifyGeometry();
+      report(); notifyGeometry();
     },
     // A terminal replacement can move the footer without changing total height.
     afterLayout() {
-      if (canWrite()) { measure(); hold(); capturePoint(); setPlacementBlocked(false); }
+      if (canWrite()) { measure(); hold(); setPlacementBlocked(false); }
       report(); notifyGeometry();
     },
     observe(savePosition: () => void) {
       const resize = () => {
-        if (canWrite()) { measure(); hold(); capturePoint(); setPlacementBlocked(false); }
+        if (canWrite()) { measure(); hold(); setPlacementBlocked(false); }
         geometry().readViewport();
         report(); notifyGeometry();
       };
@@ -428,7 +440,7 @@ function createScrollOwner(
       anchorId = userId;
       measure();
       mode = anchor && !overflows(topFor(anchor)) ? "top" : "bottom";
-      hold(); capturePoint(); report(); notifyGeometry();
+      hold(); report(); notifyGeometry();
       return true;
     },
     onFocus(event: FocusEvent<HTMLElement>) {

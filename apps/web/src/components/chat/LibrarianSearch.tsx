@@ -2,7 +2,7 @@
 
 // History retrieval owns its query and adopted prefix. Message text is immutable;
 // explicit refresh adopts new ranking, while returning keeps the inspected order.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import useCollectionReadFeedback from "@/components/collections/useCollectionReadFeedback";
@@ -154,42 +154,41 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
   const feedback = useCollectionReadFeedback({ list, unit: { singular: "message", plural: "messages" }, waiting: pending,
     outcome: list.current ? `${rows.length} messages shown.` : null });
   const rejected = list.failure?.error.code === "E_INVALID_CURSOR" || list.failure?.error.code === "E_REPEATED_CURSOR";
-  const { refetch } = list;
-  const refresh = useCallback(async () => {
+  const refresh = async () => {
     if (rejected) restart(value => ({ key, count: value.key === key ? value.count + 1 : 1 }));
-    else await refetch();
+    else await list.refetch();
     return null;
-  }, [key, refetch, rejected]);
-  const { inputProps, handleKey } = navigation;
-  const keyboard = useRef(handleKey);
-  useLayoutEffect(() => { keyboard.current = handleKey; }, [handleKey]);
-  const requestOpen = entry?.kind === "FocusLibrarianSearch";
-  const controls = useMemo<PaneQuery>(() => ({ kind: "Collation", collation: {
+  };
+  const controls: PaneQuery = { kind: "Collation", collation: {
     dimensions: [], order: null, reset: null,
     words: {
       label: "search messages", value: text, applied, input: bindInput,
-      requestOpen,
-      onChange: value => setInput({ applied, text: truncatePaneSearchQuery(value) }), onClear: clear,
+      requestOpen: entry?.kind === "FocusLibrarianSearch",
+      onChange: value => {
+        const next = truncatePaneSearchQuery(value);
+        if (next !== text) onReaderDisplacement();
+        setInput({ applied, text: next });
+      }, onClear: clear,
       standing: false, onSubmit: null, rows: null, notice: null,
       field: {
-        ...inputProps, "aria-keyshortcuts": "ArrowDown ArrowUp Enter Shift+Enter Escape",
+        ...navigation.inputProps, "aria-keyshortcuts": "ArrowDown ArrowUp Enter Shift+Enter Escape",
         onCompositionStart: () => setComposing(true), onCompositionEnd: () => setComposing(false),
         onKeyDown: event => {
           if (event.nativeEvent.isComposing || composing || event.nativeEvent.keyCode === 229) return;
           if (event.key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey && text.trim() !== applied) {
             event.preventDefault(); event.stopPropagation(); if (!event.repeat) apply(); return;
           }
-          if (keyboard.current(event.nativeEvent, composing)) { event.preventDefault(); event.stopPropagation(); }
+          if (navigation.handleKey(event.nativeEvent, composing)) { event.preventDefault(); event.stopPropagation(); }
         },
       },
       verbs: [
         ...(backToResults ? [{ kind: "command" as const, id: "back-to-results", label: "back to results", icon: null,
-          onSelect: () => router.back({ disposition: { kind: "Follow" } }) }] : []),
+          onSelect: () => runtime.router.back({ disposition: { kind: "Follow" } }) }] : []),
         ...(searching ? [{ kind: "link" as const, id: "search-all-nexus", label: "search all nexus", icon: null,
           href: searchHref({ ...emptySearchQuery(), text: applied }) }] : []),
       ],
     },
-  } }), [text, applied, bindInput, requestOpen, clear, inputProps, composing, apply, backToResults, router, searching]);
+  } };
   return {
     searching, query: controls, ready: !eligible || list.current || list.failure !== null, refresh,
     content: searching ? <LibrarianSearchResults port={port} query={applied} eligible={eligible} list={list} current={current}

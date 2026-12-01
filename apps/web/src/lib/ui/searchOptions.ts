@@ -80,15 +80,14 @@ export function useSearchOptions<T extends HTMLElement = HTMLDivElement>({
     current.onActiveChange(key);
     if (option.disabledReason === null) current.onActivate(key, event);
   };
-  const inputProps = useMemo(() => ({
-    role: "combobox", "aria-autocomplete": "list", "aria-expanded": open,
-    "aria-controls": open ? listId : undefined,
-    "aria-activedescendant": activeItemKey === null ? undefined : searchOptionId(listId, activeItemKey),
-  }) as const, [open, listId, activeItemKey]);
   return {
     listRef,
     listProps: { id: listId, role: "listbox", "aria-label": label, "data-collection-viewport": "" } as const,
-    inputProps,
+    inputProps: {
+      role: "combobox", "aria-autocomplete": "list", "aria-expanded": open,
+      "aria-controls": open ? listId : undefined,
+      "aria-activedescendant": active ? searchOptionId(listId, active.key) : undefined,
+    } as const,
     handleKey(event: SearchKeyEvent, composing: boolean): boolean {
       if (!open || event.defaultPrevented || composing || event.isComposing || event.keyCode === 229 ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey && !(allowShiftEnter && event.key === "Enter")) return false;

@@ -16,7 +16,7 @@ import { createRandomId } from "@/lib/createRandomId";
 import { isAbortError } from "@/lib/errors";
 import { clearChatCommandReveal, useChatDraft, type Draft } from "@/lib/chat/drafts";
 import { useLibrarianEntryReads } from "@/lib/panes/indexPaneEntry";
-import { usePaneChrome, type PaneChrome } from "@/lib/panes/paneChrome";
+import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { observePaneVisibleBand, publishPaneScroll } from "@/lib/panes/paneScroll";
 import { writeScrollPosition } from "@/lib/collections/scrollMotion";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
@@ -223,7 +223,7 @@ function LibrarianVisit({ port, history, onReaderDisplacement, children }: {
     if (invalid && port) writeScrollPosition(port, 0);
   }, [invalid, port]);
   usePaneReturnReady(search.searching ? search.ready : reads.timeline === null || history.status !== "loading");
-  usePaneChrome(useMemo<PaneChrome>(() => ({ menuActions: [{
+  usePaneChrome({ menuActions: [{
     kind: "command", id: "ReadingBrief.Edit", label: "Edit reading brief…", icon: null, restoreFocusOnClose: false,
     onSelect: ({ openIntent }) => {
       const entry = { kind: "FocusReadingBrief" } as const;
@@ -243,6 +243,6 @@ function LibrarianVisit({ port, history, onReaderDisplacement, children }: {
         // justify-ignore-error: the displayed read retains its failure and heals on demand.
       }
       return null;
-    } } }), [activateTarget, invalid, query, refresh, refetch, router, searching]));
+    } } });
   return <div className={styles.visit}>{search.searching ? search.content : children}</div>;
 }
