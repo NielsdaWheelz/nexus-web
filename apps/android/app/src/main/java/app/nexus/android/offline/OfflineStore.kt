@@ -175,7 +175,9 @@ internal class OfflineStore private constructor(private val context: Context) {
     fun openDownloads(): InputStream = ByteArrayInputStream(snapshot().toString().toByteArray())
 
     fun holdsDirtyPosition(owner: UUID) = synchronized(lock) {
-        account == owner && legacy.holdsDirtyPosition(owner)
+        // An unreadable original index may still contain unsent work. Only explicit
+        // discard can release it when the importer could not establish an account.
+        error != null && root.exists() || account == owner && legacy.holdsDirtyPosition(owner)
     }
 
     fun openEpisode(mediaId: UUID): EpisodeLease? = synchronized(lock) {
