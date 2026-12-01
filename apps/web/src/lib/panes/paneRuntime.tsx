@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { NavigationIdentity } from "@/lib/host/policy";
+import type { NewPageIdentity } from "@/lib/panes/pageAuthoring";
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import type { WorkspaceSecondarySurfaceId } from "@/lib/panes/paneSecondaryModel";
 import type {
@@ -74,6 +75,7 @@ interface PaneRuntimeFacts {
 }
 interface PaneRuntimeCommands {
   router: PaneScopedRouter;
+  materializePage(input: { visitId: string; page: NewPageIdentity }): void;
   activateTarget(input: {
     target: WorkspaceTarget;
     disposition: WorkspaceTargetDisposition;
@@ -142,6 +144,7 @@ export function PaneRuntimeProvider(props: {
     };
     const commands: PaneRuntimeCommands = {
       router,
+      materializePage: ({ visitId, page }) => now().store.materializePage({ paneId: pane.id, visitId, page }),
       activateTarget: (input) =>
         now().store.activateWorkspaceTarget({ originPaneId: pane.id, ...input }),
       setPreviewTitleHint: (input) => {
@@ -199,7 +202,7 @@ export function PaneRuntimeProvider(props: {
       <ActiveContext value={props.isActive}>
         <VisibleContext value={props.isVisible}>
           <PresentedContext value={props.isPresented}>
-            <RuntimeContext value={value}><NavigationIdentity value={`${pane.id}:${visitId}:${href}`}>{props.children}</NavigationIdentity></RuntimeContext>
+            <RuntimeContext value={value}><NavigationIdentity value={`${pane.id}:${store.navigationKeys.panes.get(pane.id) ?? 0}`}>{props.children}</NavigationIdentity></RuntimeContext>
           </PresentedContext>
         </VisibleContext>
       </ActiveContext>
