@@ -317,7 +317,9 @@ def rendered_asset_urls(root) -> frozenset[str]:
     return frozenset(urls)
 
 
-def read_media_text_scope(db: Session, media_id: UUID) -> MediaTextScope:
+def _publication_bounds(
+    db: Session, media_id: UUID
+) -> tuple[int, UUID, int, Literal["epub", "web_article"], _TextRange | None]:
     """resolve one already-authorized publication inside the caller's stable snapshot."""
     media = db.get(Media, media_id)
     if media is None:
@@ -343,13 +345,32 @@ def read_media_text_scope(db: Session, media_id: UUID) -> MediaTextScope:
             DomCut(tuple(part.end_dom_path), part.end_dom_edge),
         )
     )
+    return (
+        generation,
+        source_id,
+        source_generation,
+        cast(Literal["epub", "web_article"], source.kind),
+        bounds,
+    )
+
+
+def read_published_text_intervals(
+    db: Session, media_id: UUID
+) -> tuple[int, UUID, Literal["epub", "web_article"], list[FragmentInterval]]:
+    """The current reader's source and text intervals, without loading assets or apparatus."""
+    generation, source_id, _, kind, bounds = _publication_bounds(db, media_id)
+    return generation, source_id, kind, _fragment_intervals(db, source_id, bounds, assets=None)
+
+
+def read_media_text_scope(db: Session, media_id: UUID) -> MediaTextScope:
+    generation, source_id, source_generation, kind, bounds = _publication_bounds(db, media_id)
     return _resolve_scope(
         db,
         reading_media_id=media_id,
         generation=generation,
         source_id=source_id,
         source_generation=source_generation,
-        source_format=cast(Literal["epub", "web_article"], source.kind),
+        source_format=kind,
         bounds=bounds,
     )
 
@@ -369,30 +390,27 @@ def read_part_preview_scope(db: Session, *, selection: ProvedPartSelection) -> M
     )
 
 
-def _resolve_scope(
-    db: Session,
-    *,
-    reading_media_id: UUID,
-    generation: int,
-    source_id: UUID,
-    source_generation: int,
-    source_format: Literal["epub", "web_article"],
-    bounds: _TextRange | None,
-) -> MediaTextScope:
+def _fragment_intervals(
+    db: Session, source_id: UUID, bounds: _TextRange | None, *, assets: set[str] | None
+) -> list[FragmentInterval]:
+    # Only boundary fragments need DOM cuts. A rich reader also collects each unit's assets.
     rows = db.execute(
         text("""
-        SELECT id,idx,canonical_text,html_sanitized FROM fragments
+        SELECT id,idx,char_length(canonical_text) AS size,
+            CASE WHEN :rich OR idx IN (:first,:last) THEN canonical_text END AS canonical_text,
+            CASE WHEN :rich OR idx IN (:first,:last) THEN html_sanitized END AS html_sanitized
+        FROM fragments
         WHERE media_id=:source
           AND (CAST(:first AS integer) IS NULL OR idx BETWEEN :first AND :last) ORDER BY idx
     """),
         {
             "source": source_id,
+            "rich": assets is not None,
             "first": None if bounds is None else bounds.start.fragment_idx,
             "last": None if bounds is None else bounds.end.fragment_idx,
         },
     ).all()
     intervals: list[FragmentInterval] = []
-    assets: set[str] = set()
     for row in rows:
         if (
             bounds is not None
@@ -407,7 +425,7 @@ def _resolve_scope(
         end = (
             bounds.end.offset
             if bounds is not None and row.idx == bounds.end.fragment_idx
-            else len(row.canonical_text)
+            else row.size
         )
         start_cut = (
             bounds.start_cut
@@ -421,7 +439,7 @@ def _resolve_scope(
         )
         clipped_html = row.html_sanitized
         slice_start, slice_length = start, end - start
-        if bounds is not None:
+        if bounds is not None and row.html_sanitized is not None:
             clipped = clip_reader_fragment(
                 html_sanitized=row.html_sanitized,
                 canonical_text=row.canonical_text,
@@ -437,7 +455,23 @@ def _resolve_scope(
                 row.id, row.idx, start, end, start_cut, end_cut, slice_start, slice_length
             )
         )
-        assets.update(html_asset_urls(clipped_html))
+        if assets is not None:
+            assets.update(html_asset_urls(clipped_html))
+    return intervals
+
+
+def _resolve_scope(
+    db: Session,
+    *,
+    reading_media_id: UUID,
+    generation: int,
+    source_id: UUID,
+    source_generation: int,
+    source_format: Literal["epub", "web_article"],
+    bounds: _TextRange | None,
+) -> MediaTextScope:
+    assets: set[str] = set()
+    intervals = _fragment_intervals(db, source_id, bounds, assets=assets)
     scope = MediaTextScope(
         reading_media_id,
         generation,

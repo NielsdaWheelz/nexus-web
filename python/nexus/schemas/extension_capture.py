@@ -61,6 +61,11 @@ class LocalFile(Closed):
     kind: Literal["LocalFile"] = "LocalFile"
 
 
+class JarvisAttachment(Closed):
+    kind: Literal["JarvisAttachment"] = "JarvisAttachment"
+    sha256: Sha256Hex
+
+
 class SourceBinding(Closed):
     x_article_id: XDecimalId | None
     target: SourceTarget | None

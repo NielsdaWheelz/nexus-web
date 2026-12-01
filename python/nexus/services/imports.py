@@ -201,14 +201,14 @@ WITH visible_media AS (
         published_media_id AS media_id, upload_kind, filename, origin_kind, capture_url,
         derived_state, session_created_at, session_updated_at, verification_error_code,
         verification_failed_at, upload_url_expires_at
-    FROM upload_sessions WHERE origin_kind='LocalFile'
+    FROM upload_sessions WHERE origin_kind IN ('LocalFile','JarvisAttachment')
         OR (derived_state <> 'Published' AND target_media_id IS NULL)
     UNION ALL
     SELECT 'media:' || media_id::text, NULL, media_id, NULL, NULL, NULL, NULL, NULL, NULL,
         NULL, NULL, NULL, NULL
     FROM import_media w
     WHERE NOT EXISTS (SELECT 1 FROM upload_sessions s WHERE s.published_media_id = w.media_id
-        AND s.origin_kind='LocalFile')
+        AND s.origin_kind IN ('LocalFile','JarvisAttachment'))
 ), import_work AS (
     SELECT r.ref_key, r.session_id, r.media_id, r.derived_state, r.origin_kind,
         pending.derived_state AS pending_state, w.requested_url,
@@ -606,7 +606,7 @@ def _obligation(
         status = "Queued" if active else None
     elif facts is None:
         rejected = row["derived_state"] == "VerificationFailed"
-        offer = None if rejected or row["origin_kind"] == "BrowserCapture" else RetryUploadOffer()
+        offer = None if rejected or row["origin_kind"] != "LocalFile" else RetryUploadOffer()
         restriction = "UploadRejected" if rejected else None
         waiting = "AwaitingUploadConfirmation" if active else None
         status = "Queued" if active else None

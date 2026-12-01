@@ -96,6 +96,7 @@ async function forward(input: {
   out: string;
   deadlineMs: number;
   cutMs?: number;
+  integration?: boolean;
 }): Promise<NextResponse> {
   const { request, path, id, headers } = input;
   const searchPhase = new URL(request.url).searchParams.get("phase");
@@ -148,7 +149,10 @@ async function forward(input: {
     mark("fetch_start");
     const upstream = await fetch(
       `${fastApiBaseUrl}${path}${new URL(request.url).search}`,
-      { method, headers, body, signal: controller.signal },
+      {
+        method, headers, body, signal: controller.signal,
+        ...(input.integration ? { redirect: "manual" as const, cache: "no-store" as const } : {}),
+      },
     );
     mark("headers", {
       status: upstream.status, upstream_request_id: upstream.headers.get("x-request-id"),
@@ -231,8 +235,11 @@ export async function proxySession(
   lane: SessionLane,
 ): Promise<Response> {
   const id = requestId(request);
-  if (/^bearer nx_work_/i.test(request.headers.get("authorization") ?? "")) {
-    return finish(failure(id, 401, "E_UNAUTHENTICATED", "Work grant requires the work route"));
+  const integration = /^bearer nx_(work|lib)_/i.exec(request.headers.get("authorization") ?? "");
+  if (integration) {
+    const message = integration[1]!.toLowerCase() === "work"
+      ? "Work grant requires the work route" : "Library grant requires the library route";
+    return finish(failure(id, 401, "E_UNAUTHENTICATED", message));
   }
   const trace = path === "/search" && new URL(request.url).searchParams.get("phase") === "hybrid";
   const started = performance.now();
@@ -366,31 +373,49 @@ export async function proxyExtension(
   );
 }
 
-export async function proxyJarvisWork(request: Request, segments: string[]): Promise<Response> {
+const integrationUuid = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
+const integrationPaths = {
+  work: {
+    GET: new RegExp(`^(?:items(?:/${integrationUuid})?|claims/${integrationUuid}/text)$`),
+    POST: new RegExp(`^(?:commands|claims(?:/${integrationUuid}/ack)?)$`),
+  },
+  library: {
+    GET: new RegExp(`^(?:account|commands/${integrationUuid}|imports/(?:media|upload):${integrationUuid})$`),
+    POST: new RegExp(`^(?:search|inspect|read|document-search|relations|resolve|filing-context|commands(?:/${integrationUuid}/(?:confirm|abort))?)$`),
+  },
+};
+
+export async function proxyJarvisIntegration(
+  request: Request, segments: string[], lane: "work" | "library",
+): Promise<Response> {
   const id = requestId(request);
-  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-  const [resource, key, action] = segments;
-  const allowed = request.method === "GET"
-    ? (resource === "items" && (segments.length === 1 || (segments.length === 2 && uuid.test(key!)))) ||
-      (segments.length === 3 && resource === "claims" && uuid.test(key!) && action === "text")
-    : request.method === "POST" && (
-      (segments.length === 1 && (resource === "commands" || resource === "claims")) ||
-      (segments.length === 3 && resource === "claims" && uuid.test(key!) && action === "ack")
-    );
-  if (!allowed) return finish(failure(id, 404, "E_NOT_FOUND", "Not found"));
+  const { method } = request;
+  const path = segments.join("/");
+  if ((method !== "GET" && method !== "POST") || segments.some(part => part.includes("/")) ||
+      !integrationPaths[lane][method].test(path)) {
+    return finish(failure(id, 404, "E_NOT_FOUND", "Not found"));
+  }
   const headers = pick(request.headers, "authorization content-type accept");
-  if (!/^bearer nx_work_/i.test(headers.get("authorization") ?? "")) {
-    return finish(failure(id, 401, "E_UNAUTHENTICATED", "Work grant required"));
+  const prefix = lane === "work" ? /^bearer nx_work_/i : /^bearer nx_lib_/i;
+  if (!prefix.test(headers.get("authorization") ?? "")) {
+    return finish(failure(id, 401, "E_UNAUTHENTICATED", lane === "work" ? "Work grant required" : "Library grant required"));
   }
   headers.set("x-nexus-wire", String(WIRE_REVISION));
   headers.set("accept-encoding", "identity");
   const response = await forward({
-    request, path: `/integrations/jarvis/work/${segments.join("/")}`, id, headers,
+    request, path: `/integrations/jarvis/${lane}/${path}`, id, headers, integration: lane === "library",
     out: "content-type retry-after", deadlineMs: 30_000,
   });
   if ([502, 504].includes(response.status)) {
     void response.body?.cancel();
     return finish(unreachable(id, 503));
+  }
+  if (lane === "library") {
+    if (response.status >= 300 && response.status < 400) {
+      void response.body?.cancel();
+      return finish(unreachable(id, 503));
+    }
+    response.headers.set("cache-control", "private, no-store");
   }
   return finish(response);
 }

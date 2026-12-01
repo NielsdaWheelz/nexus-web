@@ -42,6 +42,7 @@ PUBLIC_PATHS = frozenset(
 _ROUTE_AUTHENTICATED = re.compile(
     r"/auth/handoff-codes/consume|/auth/extension-sessions/current|/extension/.*"
     r"|/integrations/jarvis/work/(?:items(?:/[^/]+)?|commands|claims(?:/[^/]+/(?:text|ack))?)"
+    r"|/integrations/jarvis/library/(?:account|search|inspect|read|document-search|relations|resolve|filing-context|commands(?:/[^/]+(?:/(?:confirm|abort))?)?|imports/[^/]+)"
     r"|/public/resource-share(/.*)?"
 )
 

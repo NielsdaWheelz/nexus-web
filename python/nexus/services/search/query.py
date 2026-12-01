@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypeGuard, get_args
 from uuid import UUID
@@ -158,10 +159,10 @@ class DiscoveryQuery:
 def build_discovery_query(
     *,
     text: str,
-    raw_kinds: list[str] | None,
-    raw_formats: list[str] | None,
-    raw_authors: list[str] | None,
-    raw_roles: list[str] | None,
+    raw_kinds: Sequence[str] | None,
+    raw_formats: Sequence[str] | None,
+    raw_authors: Sequence[str] | None,
+    raw_roles: Sequence[str] | None,
     scope: SearchScope,
 ) -> DiscoveryQuery:
     return DiscoveryQuery(
@@ -177,10 +178,10 @@ def build_discovery_query(
 def build_search_query(
     *,
     text: str,
-    raw_kinds: list[str] | None,
-    raw_formats: list[str] | None,
-    raw_authors: list[str] | None,
-    raw_roles: list[str] | None,
+    raw_kinds: Sequence[str] | None,
+    raw_formats: Sequence[str] | None,
+    raw_authors: Sequence[str] | None,
+    raw_roles: Sequence[str] | None,
     scope: SearchScope,
     cursor: str | None,
     limit: int,
@@ -200,7 +201,9 @@ def build_search_query(
     )
 
 
-def _tokens[T: str](raw: list[str] | None, vocabulary: tuple[T, ...], label: str) -> tuple[T, ...]:
+def _tokens[T: str](
+    raw: Sequence[str] | None, vocabulary: tuple[T, ...], label: str
+) -> tuple[T, ...]:
     by_name: dict[str, T] = {token: token for token in vocabulary}
     out: dict[T, None] = {}
     for token in raw or ():

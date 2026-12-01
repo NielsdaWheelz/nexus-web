@@ -65,6 +65,8 @@ def is_public_ip(ip: IPv4Address | IPv6Address) -> bool:
 
 def validate_requested_url(url: str) -> None:
     """Raise ``InvalidRequestError`` unless the URL is an absolute public http(s) URL."""
+    if "\0" in url:
+        raise _invalid("URL contains a null character")
     if len(url) > MAX_URL_LENGTH:
         raise _invalid(f"URL exceeds maximum length of {MAX_URL_LENGTH} characters")
     try:

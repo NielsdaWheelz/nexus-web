@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from nexus.errors import ApiError, ApiErrorCode, ConflictError
 from nexus.schemas.authored import LocalDate, PageCredit, TodoLifecycle
 from nexus.schemas.closed import Closed
-from nexus.services import authored
+from nexus.services import authored, integration_receipts
 from nexus.services.work import content, reads
 
 
@@ -325,17 +325,10 @@ def _apply(db, account, request, today):
 
 def execute(db: Session, account: UUID, command: Command, today: str) -> tuple[int, dict]:
     try:
-        fingerprint = content.digest(
-            {"operation": command.operation, "arguments": command.arguments}
-        )
+        fingerprint = integration_receipts.request_digest(command.operation, command.arguments)
     except (UnicodeError, ValueError):
         raise HTTPException(400, "invalid JSON scalar") from None
-    params = {"a": account, "id": command.command_id}
-    old = db.execute(
-        text("""SELECT digest,status,outcome FROM integration_command_receipts
-        WHERE account_id=:a AND integration='jarvis' AND command_id=:id"""),
-        params,
-    ).one_or_none()
+    old = integration_receipts.find(db, account, "jarvis", command.command_id)
     if old is not None:
         if old.digest != fingerprint:
             raise ConflictError(
@@ -361,17 +354,8 @@ def execute(db: Session, account: UUID, command: Command, today: str) -> tuple[i
                 "message": message,
             }
         }
-    db.execute(
-        text("""INSERT INTO integration_command_receipts
-        (account_id,integration,command_id,digest,status,outcome,undo)
-        VALUES (:a,'jarvis',:id,:digest,:status,cast(:outcome as jsonb),cast(:undo as jsonb))"""),
-        {
-            **params,
-            "digest": fingerprint,
-            "status": status,
-            "outcome": content.canonical(outcome),
-            "undo": content.canonical(undo) if undo else None,
-        },
+    integration_receipts.save(
+        db, account, "jarvis", command.command_id, fingerprint, status, outcome, undo
     )
     db.commit()
     return status, outcome

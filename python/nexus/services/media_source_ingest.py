@@ -325,46 +325,72 @@ def accept_url_source(
     another user's id is a 409.
     """
 
-    def admit() -> FromUrlOut:
-        users.lock_viewer(db, viewer_id)
-        sa.lock_identity(db, f"attempt:{id}")
-        # A replay only reads after this: keep teardown from removing its
-        # media between the attempt and destination reads.
-        if (sent := db.get(MediaSourceAttempt, id, with_for_update={"read": True})) is not None:
-            if sent.created_by_user_id != viewer_id:
-                raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Attempt id is taken.")
-            if _capture_receipt_id(sent) is not None:
-                raise ConflictError(
-                    ApiErrorCode.E_RESOURCE_CONFLICT, "attempt id already saved a captured post"
-                )
-        if mapped := _mapped_url_out(db, viewer_id, id):
-            return mapped
-        if sent is not None:
-            return _from_url_out(db, sent, id)
-        result = _accept_url(
-            db,
-            viewer_id,
-            id,
-            url,
-            destinations,
-            {},
-            request_id,
-            expected_removal_revision=expected_removal_revision,
-        )
-        shared_viewers = db.scalars(
-            text("SELECT DISTINCT user_id FROM memberships WHERE library_id=ANY(:ids)"),
-            {"ids": destinations},
-        ).all()
-        projection.refresh_viewer_contributors(db, [viewer_id, *shared_viewers])
-        record_input_change(db, owners=(f"media:{result.media_id}",))
-        return result
-
     # justify-retry-schedule: lab-scale evidence only. there, with tables small enough that
     # every serializable read locks its whole relation, the account's own background
     # settlement cancelled acceptance as a pivot in bursts: 8 of 449 exhausted three
     # immediate attempts, 0 of 877 exhausted six. production's rate is unknown, and the wide
     # reads that cause it stay open in lone-acquisition-exhausts-serializable-retry.
-    return retry_serializable(db, "accept_url_source", admit, retries=6)
+    return retry_serializable(
+        db,
+        "accept_url_source",
+        lambda: accept_url_in_current_transaction(
+            db=db,
+            viewer_id=viewer_id,
+            id=id,
+            url=url,
+            expected_removal_revision=expected_removal_revision,
+            destinations=destinations,
+            request_id=request_id,
+        ),
+        retries=6,
+    )
+
+
+def accept_url_in_current_transaction(
+    *,
+    db: Session,
+    viewer_id: UUID,
+    id: UUID,
+    url: str,
+    expected_removal_revision: int,
+    destinations: list[UUID],
+    request_id: str | None,
+    require_new_attempt: bool = False,
+) -> FromUrlOut:
+    users.lock_viewer(db, viewer_id)
+    sa.lock_identity(db, f"attempt:{id}")
+    # A replay only reads after this: keep teardown from removing its
+    # media between the attempt and destination reads.
+    if (sent := db.get(MediaSourceAttempt, id, with_for_update={"read": True})) is not None:
+        if sent.created_by_user_id != viewer_id:
+            raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Attempt id is taken.")
+        if _capture_receipt_id(sent) is not None:
+            raise ConflictError(
+                ApiErrorCode.E_RESOURCE_CONFLICT, "attempt id already saved a captured post"
+            )
+    if require_new_attempt and (sent is not None or db.get(MediaSourceDestination, id) is not None):
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "source attempt id is already in use")
+    if mapped := _mapped_url_out(db, viewer_id, id):
+        return mapped
+    if sent is not None:
+        return _from_url_out(db, sent, id)
+    result = _accept_url(
+        db,
+        viewer_id,
+        id,
+        url,
+        destinations,
+        {},
+        request_id,
+        expected_removal_revision=expected_removal_revision,
+    )
+    shared_viewers = db.scalars(
+        text("SELECT DISTINCT user_id FROM memberships WHERE library_id=ANY(:ids)"),
+        {"ids": destinations},
+    ).all()
+    projection.refresh_viewer_contributors(db, [viewer_id, *shared_viewers])
+    record_input_change(db, owners=(f"media:{result.media_id}",))
+    return result
 
 
 def accept_extension_source(
