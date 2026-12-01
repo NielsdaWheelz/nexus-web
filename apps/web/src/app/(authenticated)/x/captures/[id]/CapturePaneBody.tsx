@@ -221,6 +221,9 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     if (context.signal.aborted) return "Cancelled";
     const current = reader.getState().document;
     if (current.status !== "ready" || current.doc.identity !== doc.identity) return "Unavailable";
+    if (!paint && destination.kind === "range") {
+      paint = { identity: doc.identity, anchors: [{ kind: "text", unit: destination.unit, start: destination.start, end: destination.end }], pages: [], precision: "exact" };
+    }
     if (paint) {
       setInspection({ ...paint, activationId: context.activationId });
       context.signal.addEventListener("abort", () => {
