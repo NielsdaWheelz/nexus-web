@@ -30,7 +30,7 @@ export type SessionLane = "Json" | "Asset" | "Stream" | "Copy";
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const LONG_MS = 280_000;
 const SESSION_IN =
-  "content-type accept range if-none-match if-modified-since idempotency-key x-nexus-wire x-nexus-account";
+  "content-type accept range if-range if-none-match if-modified-since idempotency-key x-nexus-wire x-nexus-account";
 const SESSION_OUT =
   "content-type cache-control etag vary content-disposition x-content-type-options content-security-policy accept-ranges content-range location retry-after";
 const SHARE_OUT =
@@ -285,7 +285,7 @@ export async function proxySession(
   if (lane === "Asset" || streams) {
     headers.set("accept-encoding", "identity");
   }
-  if (lane === "Asset") headers.set("x-nexus-wire", String(WIRE_REVISION));
+  if (lane === "Asset" && !headers.has("x-nexus-wire")) headers.set("x-nexus-wire", String(WIRE_REVISION));
   const response = await forward({
     request,
     path,

@@ -46,9 +46,7 @@ shellcheck "${shell_files[@]}"
 
 (
   cd apps/web
-  # the android shelf and the firefox extension are build outputs; building
-  # them here proves both packages and feeds the CSS-token closure check below.
-  bun run build:shelf
+  # Build both packages before checking their emitted CSS.
   bun run build:android
   bun run build:extension
   bun run lint:css-tokens

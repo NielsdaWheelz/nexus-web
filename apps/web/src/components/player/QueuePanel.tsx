@@ -21,7 +21,7 @@ import * as Icon from "@/lib/ui/icons";
 import { useCatalogState } from "@/lib/catalog/provider";
 import { catalogMedia } from "@/lib/catalog/selectors";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
-import { useLocalContent } from "@/lib/offline/localContent";
+import { usePins } from "@/lib/offline/PinProvider";
 import { playingEpisode, queueBlock, usePlayerCommands, usePlayerSession, type QueueBlock } from "@/lib/player/playerRuntime";
 import { QueueCommandError, type QueueCommand, type QueueEntry, type QueueManifest, type QueueRequest } from "@/lib/player/queue";
 import { activateTargetAnchor, type TargetLinkActivationRuntime } from "@/lib/panes/targetLinkActivation";
@@ -133,9 +133,10 @@ export default function QueuePanel({ scrollport, runtime, onOpened, revealOnOpen
     ? entries.get(header.current_entry_id)?.index ?? null : null;
   const online = useRemoteAdmission() === "Ready";
   const catalog = useCatalogState();
-  const downloads = useLocalContent();
+  const { rows: downloads } = usePins();
   const loadedDescriptor = playingEpisode(state);
-  const downloadTitles = useMemo(() => new Map(downloads.index?.items.map(item => [item.media_id, item.title]) ?? []), [downloads.index]);
+  const downloadTitles = useMemo(() => new Map(downloads?.flatMap(pin =>
+    pin.selection === "episode" && pin.manifest_id !== null && pin.ref.startsWith("media:") ? [[pin.ref.slice(6), pin.title] as const] : []) ?? []), [downloads]);
   const mediaIds = queueWindow.demand.map(entry => entry.media_id);
   const currentEntry = header?.current_entry_id === null || header === null ? null : entries.get(header.current_entry_id)?.entry;
   if (currentEntry !== null && currentEntry !== undefined) mediaIds.push(currentEntry.media_id);

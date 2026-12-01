@@ -1,41 +1,27 @@
 "use client";
 
-// The reader profile: one user's seven typography preferences. Changes apply at
-// once and reach the server as one debounced PATCH (300ms), one request in
-// flight, latest wins; a failed save keeps the change and holds a slip until a save
-// lands, with the verb its transport allows. Nothing resends it on reconnect.
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { ReaderProfileProvider } from "./ReaderProfileContext";
-import { remoteAdmission, remoteReady } from "@/lib/native/admission";
-import { useRemoteAdmission } from "@/lib/native/admissionHooks";
-import { useSettingsRefresh } from "@/lib/native/settingsRefresh";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
-import type { CommandVerb } from "@/components/feedback/stage";
-import { admissionError, apiFetch, isApiError, isSameSystemApiDefect, type ApiError } from "@/lib/api/client";
-import { admissionReason, admissionTransport, UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
-import { useHeldSaveFailure } from "@/lib/media/admissions";
+import { apiFetch, isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
-import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
+import { updateDeviceWork } from "@/lib/authored/deviceWork";
+import { useAuthoredAccountId, useAuthoredStore } from "@/lib/authored/provider";
+import { remoteReady, subscribeAdmission } from "@/lib/native/admission";
+import { usePins } from "@/lib/offline/PinProvider";
+import { drainCursors, observePinCursors } from "./deviceProgress";
+import { ReaderProfileProvider } from "./ReaderProfileContext";
 
 export type ReaderProfile = Schema<"ReaderProfileOut">;
-
+type Field = keyof ReaderProfile;
+type Value = ReaderProfile[Field];
+type Preference = {value: Value; base: Value; conflict: Value | null; edit: string};
+interface SavedProfile {
+  account: ReaderProfile;
+  edits: Partial<Record<Field, Preference>>;
+}
 export interface ReaderProfileCapability {
   readonly profile: ReaderProfile;
-  readonly persistence:
-    | { readonly state: "Clean" | "Pending" }
-    /** `offline`: the device was offline when the save failed. */
-    | { readonly state: "SaveFailed"; readonly failure: ApiError; readonly attempt: number };
   readonly editable: boolean;
-  readonly saving: boolean;
   readonly unavailableReason: string | null;
   setTheme(value: ReaderProfile["theme"]): void;
   setFontFamily(value: ReaderProfile["font_family"]): void;
@@ -44,141 +30,185 @@ export interface ReaderProfileCapability {
   setFontSize(value: number): void;
   setLineHeight(value: number): void;
   setColumnWidth(value: number): void;
-  retrySave(): void;
 }
-
 const ReaderContext = createContext<ReaderProfileCapability | null>(null);
-const SAVE_DELAY_MS = 300;
-
-export function ReaderProvider({
-  initialProfile,
-  children,
-}: {
-  readonly initialProfile: ReaderProfile;
-  readonly children: ReactNode;
-}) {
-  const refreshSettings = useSettingsRefresh();
-  const { fail, say } = useOutcome();
-  const heldSaveFailure = useHeldSaveFailure();
-  const admission = useRemoteAdmission();
-  const editable = admission === "Ready";
-  const unavailableReason = admission === "Checking" ? "still checking the connection." : admissionReason();
-  const [profile, setProfile] = useState(initialProfile);
-  const [persistence, setPersistence] = useState<
-    ReaderProfileCapability["persistence"]
-  >({ state: "Clean" });
-  const [saving, setSaving] = useState(false);
-  const unsent = useRef<Partial<ReaderProfile>>({});
-  const timer = useRef<number | undefined>(undefined);
-  const sending = useRef(false);
-  const live = useRef(true);
-  const [defect, setDefect] = useState<{ error: unknown } | null>(null);
-
-  useEffect(() => {
-    if (!sending.current) setProfile(Object.keys(unsent.current).length === 0 ? initialProfile : { ...initialProfile, ...unsent.current });
-  }, [initialProfile]);
-
-  const send = useCallback(async () => {
-    window.clearTimeout(timer.current);
-    const patch = unsent.current;
-    if (!live.current || sending.current || Object.keys(patch).length === 0) return;
-    unsent.current = {};
-    sending.current = true;
-    setSaving(true);
-    try {
-      const saved = await apiFetch<ApiJson<"/me/reader-profile", "patch">>(
-        "/api/me/reader-profile",
-        { method: "PATCH", body: JSON.stringify(patch), keepalive: true },
-      );
-      if (!live.current) return;
-      await refreshSettings();
-      if (!live.current) return;
-      // Fields changed while this request flew stay as the user set them.
-      setProfile({ ...saved.data, ...unsent.current });
-      sending.current = false;
-      setSaving(false);
-      if (Object.keys(unsent.current).length > 0) void send();
-      else setPersistence({ state: "Clean" });
-    } catch (failure) {
-      sending.current = false;
-      setSaving(false);
-      if (!live.current) return;
-      unsent.current = { ...patch, ...unsent.current };
-      handleUnauthenticatedApiError(failure);
-      if (!isApiError(failure) || isSameSystemApiDefect(failure)) return setDefect({ error: failure });
-      setPersistence((current) => ({ state: "SaveFailed", failure, attempt: current.state === "SaveFailed" ? current.attempt + 1 : 0 }));
-    }
-  }, [refreshSettings]);
-
-  const intend = useCallback(
-    (patch: Partial<ReaderProfile>) => {
-      if (!remoteReady()) {
-        const current = remoteAdmission();
-        const fact = "couldn’t change reader settings.";
-        if (admissionTransport(current) === null) say({ fact });
-        else fail(admissionError(current), fact);
-        return;
-      }
-      setProfile((current) => ({ ...current, ...patch }));
-      unsent.current = { ...unsent.current, ...patch };
-      setPersistence((current) => current.state === "SaveFailed" ? current : { state: "Pending" });
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => void send(), SAVE_DELAY_MS);
-    },
-    [fail, say, send],
-  );
-
-  useEffect(() => {
-    live.current = true;
-    const flush = () => void send();
-    window.addEventListener("pagehide", flush);
-    return () => {
-      live.current = false;
-      window.clearTimeout(timer.current);
-      window.removeEventListener("pagehide", flush);
-    };
-  }, [send]);
-
-  const value = useMemo<ReaderProfileCapability>(
-    () => ({
-      profile,
-      persistence,
-      editable,
-      saving,
-      unavailableReason,
-      setTheme: (theme) => intend({ theme }),
-      setFontFamily: (font_family) => intend({ font_family }),
-      setFocusMode: (focus_mode) => intend({ focus_mode }),
-      setHyphenation: (hyphenation) => intend({ hyphenation }),
-      setFontSize: (font_size_px) => intend({ font_size_px }),
-      setLineHeight: (line_height) => intend({ line_height }),
-      setColumnWidth: (column_width_ch) => intend({ column_width_ch }),
-      retrySave: () => void send(),
-    }),
-    [editable, intend, persistence, profile, send, saving, unavailableReason],
-  );
-  if (defect) throw defect.error;
-  const retry: CommandVerb = { label: "retry", commandKey: "RetryReaderSettings", run: () => void send(), busy: saving };
-  const failed = persistence.state === "SaveFailed"
-    ? { attempt: persistence.attempt, ...heldSaveFailure(persistence.failure, retry, SAVE_COPY) } : null;
-  return (
-    <ReaderContext.Provider value={value}><ReaderProfileProvider profile={profile}>
-      {children}
-      {failed ? <Hold id="reader-settings" attempt={failed.attempt} line={failed.line} verbs={failed.verbs ?? undefined} /> : null}
-    </ReaderProfileProvider></ReaderContext.Provider>
-  );
+function status(state: SavedProfile) {
+  const edits = Object.values(state.edits);
+  return !edits.length ? "clean" : edits.some(edit => edit.conflict === null) ? "pending" : "blocked";
 }
-
+export function ReaderProvider({initialProfile, children}: {initialProfile: ReaderProfile; children: ReactNode}) {
+  const store = useAuthoredStore();
+  const accountId = useAuthoredAccountId();
+  const pins = usePins();
+  const currentPins = useRef(pins);
+  currentPins.current = pins;
+  useEffect(() => {
+    if (!pins.rows?.length) return;
+    const controller = new AbortController();
+    let running = false;
+    async function observe() {
+      if (running || controller.signal.aborted || !remoteReady()) return;
+      running=true;
+      try {await observePinCursors(store,currentPins.current,controller.signal);}
+      catch(error) {if (!controller.signal.aborted && !isApiError(error)) console.warn("could not observe downloaded positions",error);}
+      finally {running=false;}
+    }
+    void observe();
+    const unsubscribe = subscribeAdmission(() => void observe());
+    return () => {controller.abort(); unsubscribe();};
+  },[store,pins.rows]);
+  const {fail} = useOutcome();
+  const [state, setState] = useState<SavedProfile>({account: initialProfile, edits: {}});
+  const [optimistic, setOptimistic] = useState<Partial<ReaderProfile>>({});
+  const [opened, setOpened] = useState(false);
+  const initial = useRef(initialProfile);
+  const optimisticEdits = useRef<Partial<Record<Field,string>>>({});
+  const life = useRef<AbortController | null>(null);
+  const queue = useRef(Promise.resolve());
+  const wake = useRef<() => void>(() => {});
+  const channel = useRef<BroadcastChannel | null>(null);
+  const commit = useCallback(async (change: (state: SavedProfile) => SavedProfile | null) => {
+    const saved = await updateDeviceWork<SavedProfile>(store, "profile", "preferences", previous => {
+      const value = change(previous ?? { account: initial.current, edits: {} });
+      return value === null ? null : {value, status: status(value)};
+    });
+    if (saved && !life.current?.signal.aborted) setState(saved);
+    return saved;
+  }, [store]);
+  useEffect(() => {
+    const abort = new AbortController();
+    life.current = abort;
+    const updates = new BroadcastChannel("nexus-reader-profile-" + accountId);
+    channel.current = updates;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let sending = false, requested = false, readAccount = true;
+    async function refreshLocal() {
+      const [row] = await store.deviceRows("profile", {key: "preferences"});
+      if (abort.signal.aborted) return;
+      if (row) setState(JSON.parse(row.body));
+      setOpened(true);
+    }
+    function schedule(ms = 250) {
+      if (abort.signal.aborted || !remoteReady()) return;
+      requested = true;
+      if (!sending) {clearTimeout(timer); timer = setTimeout(() => void sync(), ms);}
+    }
+    async function sync() {
+      if (abort.signal.aborted || !remoteReady() || sending) return;
+      sending = true; requested = false;
+      let retry = false;
+      try {
+        await navigator.locks.request("nexus-profile-sync-" + accountId, {signal: abort.signal}, async () => {
+          if (readAccount) {
+            const {data} = await apiFetch<ApiJson<"/me/reader-profile","get">>("/api/me/reader-profile", {signal: abort.signal});
+            if (abort.signal.aborted) return;
+            await commit(current => JSON.stringify(current.account) === JSON.stringify(data) ? null : {...current, account: data});
+            readAccount = false;
+          }
+          for (;;) {
+            const [row] = await store.deviceRows("profile", {key: "preferences"});
+            if (!row || abort.signal.aborted || !remoteReady()) break;
+            const current: SavedProfile = JSON.parse(row.body);
+            const field = (Object.keys(current.edits) as Field[]).find(name => current.edits[name]?.conflict === null);
+            if (!field) break;
+            const edit = current.edits[field]!;
+            let account: ReaderProfile, conflict = false;
+            try {
+              const response = await apiFetch<ApiJson<"/me/reader-profile","patch">>("/api/me/reader-profile", {
+                method: "PATCH", signal: abort.signal, body: JSON.stringify({expected:{[field]:edit.base}, changes:{[field]:edit.value}}),
+              });
+              account = response.data;
+            } catch (error) {
+              if (!isApiError(error) || error.code !== "E_READER_PROFILE_CONFLICT" || !error.details?.current) throw error;
+              account = error.details.current as ReaderProfile;
+              conflict = true;
+            }
+            if (abort.signal.aborted) return;
+            await commit(latest => {
+              const newer = latest.edits[field];
+              const edits = {...latest.edits};
+              if (newer?.edit === edit.edit && newer.value === account[field]) delete edits[field];
+              else if (newer) edits[field] = conflict ? {...newer, conflict: account[field]} : {...newer, base: account[field]};
+              return {account, edits};
+            });
+            updates.postMessage("updated");
+          }
+          await drainCursors(store, abort.signal);
+        });
+      } catch (error) {
+        if (!abort.signal.aborted) {
+          if (!isApiError(error) || isSameSystemApiDefect(error)) fail(error, "couldn’t sync reader settings.");
+          retry = true;
+        }
+      } finally {
+        sending = false;
+        if (requested || retry) schedule(retry ? 5000 : 0);
+      }
+    }
+    const resume = () => { readAccount = true; schedule(0); };
+    const refresh = () => void refreshLocal().catch(error => fail(error, "couldn’t read settings on this device."));
+    const broadcastPosition = (event:Event) => updates.postMessage({position:(event as CustomEvent<string>).detail});
+    window.addEventListener("nexus:reader-position-stored",broadcastPosition);
+    updates.onmessage = ({data}) => {
+      if (typeof data?.position === "string") window.dispatchEvent(new CustomEvent("nexus:reader-position-synced",{detail:data.position}));
+      else refresh();
+    };
+    wake.current = () => schedule();
+    refresh(); resume();
+    const release = subscribeAdmission(resume);
+    const cursorWake = () => schedule();
+    window.addEventListener("nexus:reader-cursor", cursorWake);
+    window.addEventListener("focus", resume);
+    return () => {
+      abort.abort(); clearTimeout(timer); updates.close(); channel.current = null;
+      window.removeEventListener("nexus:reader-cursor",cursorWake);
+      window.removeEventListener("nexus:reader-position-stored",broadcastPosition);
+      release(); window.removeEventListener("focus", resume); wake.current = () => {};
+    };
+  }, [accountId, commit, fail, store]);
+  const change = (field: Field, value: Value, choice?: "mine" | "account") => {
+    const signal = life.current?.signal;
+    if (!signal || signal.aborted) return;
+    const serial = crypto.randomUUID();
+    optimisticEdits.current[field] = serial;
+    const offered = state.edits[field];
+    setOptimistic(previous => ({...previous, [field]:value}));
+    queue.current = queue.current.then(async () => {
+      await commit(current => {
+        const old = current.edits[field];
+        if (choice && (!old || old.edit !== offered?.edit || old.conflict !== offered.conflict)) return null;
+        const edits = {...current.edits};
+        if (choice === "account") delete edits[field];
+        else edits[field] = {value, base: choice === "mine" ? current.account[field] : old?.base ?? current.account[field],
+          edit: serial, conflict: choice === "mine" ? null : old?.conflict ?? null};
+        return {...current, edits};
+      });
+      if (!signal.aborted) {channel.current?.postMessage("updated"); wake.current();}
+    }).catch(error => { if (!signal.aborted) fail(error, "couldn’t save reader settings on this device."); })
+      .finally(() => {
+        if (signal.aborted) return;
+        setOptimistic(previous => {
+          if (optimisticEdits.current[field] !== serial) return previous;
+          const next = {...previous}; delete next[field]; return next;
+        });
+      });
+  };
+  const profile = {...state.account, ...Object.fromEntries(Object.entries(state.edits).map(([name,edit]) => [name,edit.value])), ...optimistic};
+  const value = {profile, editable: opened, unavailableReason: opened ? null : "opening settings on this device.",
+    setTheme: (v: ReaderProfile["theme"]) => change("theme",v), setFontFamily: (v: ReaderProfile["font_family"]) => change("font_family",v),
+    setFocusMode: (v: ReaderProfile["focus_mode"]) => change("focus_mode",v), setHyphenation: (v: ReaderProfile["hyphenation"]) => change("hyphenation",v),
+    setFontSize: (v: number) => change("font_size_px",v), setLineHeight: (v: number) => change("line_height",v),
+    setColumnWidth: (v: number) => change("column_width_ch",v)};
+  return <ReaderContext.Provider value={value}><ReaderProfileProvider profile={profile}>{children}
+    {(Object.entries(state.edits) as [Field,Preference][]).map(([field,edit]) => edit.conflict === null ? null :
+      <Hold key={field} id={"reader-settings-"+field} attempt={0} line={{fact:`reader setting changed on another device.`,
+        reason:`${field.replaceAll("_"," ")} · this device ${edit.value} · account ${edit.conflict}`}}
+        verbs={[{label:"apply my change",commandKey:"ApplyReaderSetting",run:()=>change(field,edit.value,"mine")},
+          {label:"use account setting",commandKey:"AdoptReaderSetting",run:()=>change(field,edit.conflict!,"account")}]} />)}
+  </ReaderProfileProvider></ReaderContext.Provider>;
+}
 export function useReaderContext(): ReaderProfileCapability {
   const context = useContext(ReaderContext);
-  // The profile is a required bootstrap seed; absence is a wiring defect.
   if (!context) throw new Error("useReaderContext requires a ReaderProvider");
   return context;
 }
-
-/** The change applies here whatever its save met. */
-const SAVE_COPY = {
-  fact: "couldn’t save reader settings.",
-  unsure: { fact: "not sure reader settings saved.", reason: UNKNOWN_OUTCOME_REASON },
-  kept: { fact: "couldn’t save reader settings.", reason: "they apply in this tab only." },
-};

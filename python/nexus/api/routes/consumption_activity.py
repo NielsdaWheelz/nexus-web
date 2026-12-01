@@ -11,6 +11,7 @@ from nexus.db.session import RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.collection_index import CollectionIndex, parse_index_query
 from nexus.schemas.consumption_activity import (
+    ActivityReceiptsOut,
     ActivityRecordIn,
     ExcludeSessionIn,
     RecordOut,
@@ -22,10 +23,16 @@ from nexus.services.consumption import activity, stats
 router = APIRouter(tags=["consumption"])
 
 
-@router.post("/consumption/activity", status_code=204)
-def post_activity(body: ActivityRecordIn, device_id: DeviceId, viewer: ViewerDep) -> Response:
-    activity.record(viewer.user_id, device_id, body)
-    return Response(status_code=204)
+@router.get("/consumption/activity/device")
+def get_activity_device(device_id: DeviceId, viewer: ViewerDep) -> Data[str]:
+    return Data(data=activity.device_binding(viewer.user_id, device_id))
+
+
+@router.post("/consumption/activity")
+def post_activity(
+    body: ActivityRecordIn, device_id: DeviceId, viewer: ViewerDep
+) -> Data[ActivityReceiptsOut]:
+    return Data(data=ActivityReceiptsOut(receipts=activity.record(viewer.user_id, device_id, body)))
 
 
 @router.put("/consumption/exclusions/{exclusion_id}", status_code=204)

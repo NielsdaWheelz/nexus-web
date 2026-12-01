@@ -4,15 +4,11 @@
   gap: var(--space-5);
   padding: var(--space-6) var(--space-4);
 }
-.summary,
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-}
-.summary {
-  justify-content: space-between;
 }
 .status {
   margin: 0;

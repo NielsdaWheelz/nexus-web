@@ -643,6 +643,16 @@ class MediaFile(Base):
     source_sha256: Mapped[str]
 
 
+class PinObject(Base):
+    """A retained immutable publication member in account-private object storage."""
+
+    __tablename__ = "pin_objects"
+    account_id: Mapped[UUID] = mapped_column(primary_key=True)
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    storage_path: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
+
+
 class ReaderPublication(Base):
     """Current document publication generation for offline fencing."""
 

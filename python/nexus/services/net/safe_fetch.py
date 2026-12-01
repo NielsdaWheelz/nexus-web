@@ -76,6 +76,8 @@ class SafeStreamHeaders:
     content_type: str  # media type only, lowercased
     raw_content_type: str
     encoding: str  # the declared charset when Python knows it, else utf-8
+    strong_etag: str | None = None
+    not_modified: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,14 +98,19 @@ def safe_stream(
     max_redirects: int = 3,
     allowed_ports: frozenset[int] | None = None,
     media_types: frozenset[str] | None = None,
+    revalidate: tuple[str, str] | None = None,
 ) -> SafeStreamHeaders:
     """Stream one bounded response body into ``sink``, vetting and pinning every hop."""
     deadline = monotonic() + timeout_s
     cookies = httpx.Cookies()  # a cookie set on one hop goes to the later hops it is scoped to
     current = url
-    for _hop in range(max_redirects + 1):
+    redirects = 0
+    while redirects <= max_redirects:
         target, addresses = _vetted_target(current, allowed_ports)
         request = httpx.Request("GET", target, headers={**_DEFAULT_HEADERS, **(headers or {})})
+        conditional = revalidate is not None and str(target) == revalidate[0]
+        if revalidate and conditional:
+            request.headers["If-None-Match"] = revalidate[1]
         cookies.set_cookie_header(request)
         try:
             # One pool per hop: its connections reach only this hop's vetted addresses.
@@ -125,7 +132,17 @@ def safe_stream(
                 response = httpx.Response(raw.status, headers=raw.headers, request=request)
                 cookies.extract_cookies(response)
                 status = response.status_code
+                etag = response.headers.get("etag", "")
+                strong_etag = etag if re.fullmatch(r'"[!#-~]*"', etag) else None
+                if status == 304 and revalidate and conditional and strong_etag == revalidate[1]:
+                    return SafeStreamHeaders(str(target), "", "", "utf-8", strong_etag, True)
+                if status == 304 and conditional:
+                    # Weak equivalence does not establish byte identity. Retry this hop
+                    # once unconditionally under the same overall deadline and vetting.
+                    revalidate = None
+                    continue
                 if status in _REDIRECT_STATUS:
+                    redirects += 1
                     location = response.headers.get("location")
                     if not location:
                         raise SafeFetchFailed("Status", "Redirect without a Location header")
@@ -142,6 +159,10 @@ def safe_stream(
                         status=status,
                         retry_after=response.headers.get("retry-after"),
                     )
+                if "range" not in request.headers and (
+                    status == 206 or "content-range" in response.headers
+                ):
+                    raise SafeFetchFailed("Status", "Partial response to a whole-resource request")
                 raw_type = response.headers.get("content-type", "")
                 media_type = raw_type.split(";")[0].strip().lower()
                 if media_types is not None and media_type not in media_types:
@@ -155,14 +176,27 @@ def safe_stream(
                 pending = bytearray()
                 for read in raw.iter_stream():
                     wire += len(read)
-                    body = inflate.decompress(read, max_bytes - received + 1) if inflate else read
-                    received += len(body)
-                    if wire > max_bytes or received > max_bytes:
+                    if wire > max_bytes:
                         raise SafeFetchFailed("TooLarge", f"Response exceeded {max_bytes} bytes")
-                    pending += body
-                    if len(pending) >= _CHUNK_BYTES:
-                        sink(bytes(pending))
-                        pending.clear()
+                    while read:
+                        # A gzip representation can contain several concatenated members.
+                        if inflate and inflate.eof:
+                            inflate = zlib.decompressobj(zlib.MAX_WBITS | 32)
+                        body = (
+                            inflate.decompress(read, max_bytes - received + 1) if inflate else read
+                        )
+                        read = inflate.unused_data if inflate else b""
+                        received += len(body)
+                        if received > max_bytes:
+                            raise SafeFetchFailed(
+                                "TooLarge", f"Response exceeded {max_bytes} bytes"
+                            )
+                        pending += body
+                        if len(pending) >= _CHUNK_BYTES:
+                            sink(bytes(pending))
+                            pending.clear()
+                if inflate and not inflate.eof:
+                    raise SafeFetchFailed("Type", "Incomplete compressed response")
                 if pending:
                     sink(bytes(pending))
                 return SafeStreamHeaders(
@@ -170,6 +204,7 @@ def safe_stream(
                     content_type=media_type,
                     raw_content_type=raw_type,
                     encoding=response.encoding or "utf-8",
+                    strong_etag=strong_etag,
                 )
         except httpcore.TimeoutException as exc:
             raise SafeFetchFailed("Timeout", "Fetch timed out") from exc

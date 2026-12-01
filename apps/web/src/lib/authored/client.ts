@@ -188,6 +188,8 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
       if (signal.aborted) { aborted(); return; }
       queries.add(check); uploadWaiters.add(stop); signal.addEventListener("abort", aborted, { once: true }); check();
     }),
+    deviceRows: (lane, filter) => call("device_rows", {lane, ...filter}),
+    deviceChange: (lane, key, expected, row) => call("device_change", {lane, key, expected, row}),
     readSnapshot: selection => call("read_snapshot", { selection }),
     readReplica: () => call("replica"),
     readStates: selection => call("states", { selection }),

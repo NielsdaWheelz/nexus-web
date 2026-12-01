@@ -41,8 +41,3 @@ def build_epub_attempt_asset_storage_path(
     if asset_key.startswith("/") or any(p in ("", ".", "..") for p in asset_key.split("/")):
         raise ValueError(f"unsafe EPUB asset key: {asset_key!r}")
     return f"media/{media_id}/source/{attempt_id}/assets/{asset_key}"
-
-
-def build_reading_copy_storage_path(media_id: UUID, copy_id: UUID) -> str:
-    """An offline reading copy. No row owns it: the sweep reclaims it after its min age."""
-    return f"media/{media_id}/reading-copies/{copy_id}.zip"

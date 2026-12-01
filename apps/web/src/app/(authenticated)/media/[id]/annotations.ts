@@ -9,6 +9,8 @@ import { excerptTextParts } from "@nexus/authored/excerpt";
 // occurrences at that publication generation. Authored echoes never replace local rows.
 // Restored admission retries mounted remote evidence under its original account binding.
 // A failed re-read over a shown section says nothing: the section stands until a read lands.
+import { readEdition } from "@/lib/offline/readerEdition";
+import type { EditionLease } from "@/lib/offline/pins";
 import { apiFetch, captureApiAccount, isCurrentApiAccount } from "@/lib/api/client";
 import { changeStamp } from "@/lib/api/changes";
 import { requestWithRetry } from "@/lib/api/retry";
@@ -113,7 +115,7 @@ async function readAll(store: AuthoredStore, query: (cursor: string | null) => E
   }
 }
 
-export function createMediaAnnotations(store: AuthoredStore, mediaId: string) {
+export function createMediaAnnotations(store: AuthoredStore, mediaId: string, overlay: () => EditionLease | null) {
   const account = captureApiAccount();
   const sourceRef = `media:${mediaId}`;
   const local = createReaderAnnotations(store, mediaId);
@@ -202,10 +204,16 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string) {
     try {
       const primaryCaptures = new Set(mounted.kind === "text" ? mounted.units.flatMap(unit => unit.xPost?.owner && unit.xPost.relation === "primary" ? [unit.xPost.owner.capture_id] : []) : []);
       const captureIds = mounted.kind === "text" ? [...new Set(mounted.units.flatMap(unit => unit.xPost?.owner && (unit.xPost.relation === "primary" || unit.xPost.relation === "embedded") ? [unit.xPost.owner.capture_id] : []))] : [];
+      const saved = overlay();
+      const mapPath = `/api/media/${mediaId}/document-map` as const;
       const [{ data: media }, captures] = await Promise.all([
-        requestWithRetry(attempt => apiFetch<ApiJson<"/media/{media_id}/document-map", "get">>(`/api/media/${mediaId}/document-map`, { signal: attempt }), signal),
+        saved ? readEdition<ApiJson<"/media/{media_id}/document-map", "get">>(saved, "document_map", signal, mapPath)
+          : requestWithRetry(attempt => apiFetch<ApiJson<"/media/{media_id}/document-map", "get">>(mapPath, { signal: attempt }), signal),
         Promise.all(captureIds.map(async id => {
-          const { data } = await requestWithRetry(attempt => apiFetch<ApiJson<"/x/captures/{capture_id}/document-map", "get">>(`/api/x/captures/${id}/document-map`, { signal: attempt }), signal);
+          const path = `/api/x/captures/${id}/document-map` as const;
+          const { data } = saved
+            ? await readEdition<ApiJson<"/x/captures/{capture_id}/document-map", "get">>(saved, "document_map", signal, path)
+            : await requestWithRetry(attempt => apiFetch<ApiJson<"/x/captures/{capture_id}/document-map", "get">>(path, { signal: attempt }), signal);
           // An embedded post's annotations belong here; its own citations do not.
           const roots = primaryCaptures.has(id) ? data.evidence.roots : data.evidence.roots.flatMap(root => {
             const direct_facts = root.direct_facts.filter(fact => fact.origin !== "citation" || fact.ordinal === null);

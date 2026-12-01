@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0360"
-down_revision = "0359"
+revision = "0362"
+down_revision = "0361"
 branch_labels = None
 depends_on = None
 
@@ -26,7 +26,7 @@ def upgrade() -> None:
         )
     ).one_or_none()
     if invalid is not None:
-        raise RuntimeError(f"0360 cannot convert authored metadata: {invalid}")
+        raise RuntimeError(f"0362 cannot convert authored metadata: {invalid}")
     op.execute("""
         CREATE TABLE authored_work_selections (
             account_id uuid NOT NULL,
@@ -118,4 +118,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("0360 requires restoring the verified backup and matching clients")
+    raise NotImplementedError("0362 requires restoring the verified backup and matching clients")

@@ -50,7 +50,7 @@ internal class ListeningRecorder(
         var active = false
         var ended = false
     }
-    private class Span(val startElapsed: Long, val startPositionMs: Long)
+    private class Span(val startElapsed: Long, val startPositionMs: Long, val binding: String?)
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val wallOffsetMs = System.currentTimeMillis() - SystemClock.elapsedRealtime()
     private var account: UUID? = null
@@ -74,7 +74,6 @@ internal class ListeningRecorder(
         unbind()
         store = playback
         account = accountId
-        outbox.retain(accountId)
         kick()
     }
     suspend fun unbind() {
@@ -327,15 +326,16 @@ internal class ListeningRecorder(
                 try {
                     val spans = JSONObject().put("modality", "Listening").put("spans", JSONArray(batch.spans))
                     val body = JSONObject().put("media_id", batch.mediaId.toString()).put("device_class", "Mobile")
-                    origin.postActivity(body.put("batch", spans))
+                    val receipts = origin.postActivity(body.put("batch", spans).put("device_binding", batch.deviceBinding))
+                    outbox.settle(batch, receipts)
                 } catch (error: NexusOriginError) {
                     if (retryable(error.status)) return@launch retryLater()
-                    Log.w(TAG, "dropped a refused activity batch", error)
+                    Log.w(TAG, "activity delivery refused; local facts retained", error)
+                    return@launch
                 } catch (_: IOException) {
                     // justify-ignore-error: offline or unreachable; the spans stay in the outbox.
                     return@launch retryLater()
                 }
-                outbox.remove(batch)
             }
         }
     }
@@ -359,7 +359,7 @@ internal class ListeningRecorder(
         onSynced(value)
     }
 
-    private fun openSpan() = Span(SystemClock.elapsedRealtime(), sample().positionMs)
+    private fun openSpan() = Span(SystemClock.elapsedRealtime(), sample().positionMs, account?.let(origin::activityBinding))
 
     private fun closeSpan(ep: Episode, endPositionMs: Long? = null) {
         val span = ep.span ?: return
@@ -378,7 +378,7 @@ internal class ListeningRecorder(
             .put("progress_end", progress(endMs, now.durationMs))
             .put("media_position_start_ms", span.startPositionMs)
             .put("media_position_end_ms", endMs)
-        outbox.add(accountId, ep.mediaId, record)
+        outbox.add(accountId, ep.mediaId, span.binding, record)
         upload()
     }
 

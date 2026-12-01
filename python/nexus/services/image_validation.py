@@ -73,13 +73,14 @@ def fetch_validated_image(url: str) -> ValidatedImage:
         )
     except SafeFetchFailed as exc:
         raise _image_error(exc) from exc
-    if headers.content_type in _REJECTED_CONTENT_TYPES:
-        raise ApiError(
-            ApiErrorCode.E_INVALID_REQUEST, f"Invalid content type: {headers.content_type}"
-        )
-    data = bytes(body)
+    return validate_image(bytes(body), headers.content_type)
+
+
+def validate_image(data: bytes, media_type: str) -> ValidatedImage:
+    if media_type in _REJECTED_CONTENT_TYPES:
+        raise ApiError(ApiErrorCode.E_INVALID_REQUEST, f"Invalid content type: {media_type}")
     _reject_markup(data)
-    content_type, width, height = _decode_image(data, headers.content_type)
+    content_type, width, height = _decode_image(data, media_type)
     return ValidatedImage(data=data, content_type=content_type, width=width, height=height)
 
 

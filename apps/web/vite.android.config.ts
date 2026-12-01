@@ -5,7 +5,7 @@
 import path from "node:path";
 import { cpSync, readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { defineConfig } from "vite";
+import { build, defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { compileQuery, compileOutlineWindows, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_READ_SQL, SEARCH_MATCH_SQL, LITERAL_SOURCE_SQL, LITERAL_MISSING_SQL, LITERAL_WRITE_SQL } from "../../node/authored/src/queries";
@@ -20,7 +20,7 @@ import { BRAND_BG_DARK } from "./src/lib/brand";
 import { assertPdfJsRuntimeClosure, copyPdfJsRuntime } from "./scripts/copy-pdfjs.mjs";
 
 const outDir = path.resolve(__dirname, "public/_nexus/app");
-const nativeOutDir = path.resolve(__dirname, "../android/app/src/main/assets/app");
+const nativeOutDir = path.resolve(__dirname, "../android/app/build/generated/workspaceAssets/app");
 const storage = process.env.R2_S3_API_ORIGIN;
 const connect = storage ? [new URL(storage).origin] : [];
 
@@ -122,7 +122,14 @@ export default defineConfig({
         }
         const assets = [...closure(outDir, "/_nexus/app"), ...closure(path.resolve(__dirname, "public/_nexus/authored"), "/_nexus/authored")].filter(asset => !asset.endsWith("security-headers.json"));
         const policy = appCsp({ nonce: "__NEXUS_NONCE__", dev: false, https: true, ws: [], connect });
-        writeFileSync(path.resolve(__dirname, "public/workspace-sw.js"), serviceWorker(assets, policy));
+        const routing = await build({ configFile: false, publicDir: false, build: {
+          write: false,
+          lib: { entry: path.resolve(__dirname, "src/lib/offline/browserPinRoute.ts"), name: "NexusPinRoute", formats: ["iife"] },
+        } });
+        const bundle = Array.isArray(routing) ? routing[0] : routing;
+        if (!bundle || !("output" in bundle) || bundle.output[0]?.type !== "chunk")
+          throw new Error("workspace member route was not bundled");
+        writeFileSync(path.resolve(__dirname, "public/workspace-sw.js"), bundle.output[0].code + "\n" + serviceWorker(assets, policy));
       },
     },
   ],

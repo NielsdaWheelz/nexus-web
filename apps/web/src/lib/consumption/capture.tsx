@@ -1,19 +1,16 @@
 "use client";
 
-/**
- * The tab's activity capture: observers report eligibility, closed spans queue in memory and
- * upload in batches. Each (media, modality) group accrues at most one span at a time, from its
- * single eligible observer; two eligible observers of one group record nothing (ambiguous). A
- * span closes at every 10 s checkpoint, on ineligibility (at the idle deadline once passed), on a
- * change of observer or device class, and when the page goes. Listening counts in a hidden tab;
- * Reading and Viewing need sight. Network, 408, 429 and 5xx failures retry with backoff; other
- * refusals drop their batch. A tab closed offline loses what it held (accepted).
- */
-
+/** The ordinary activity observer owns eligibility. Closed spans keep their
+ * immutable facts and admitted device binding in account SQLite until receipt. */
+import type { AuthoredStore } from "@nexus/authored/types";
+import { useAuthoredStore } from "@/lib/authored/provider";
+import { updateDeviceWork } from "@/lib/authored/deviceWork";
+import { publishChange } from "@/lib/api/changes";
+import { useOutcome } from "@/components/feedback/Feedback";
 import { remoteReady, subscribeAdmission } from "@/lib/native/admission";
 import { useEffect } from "react";
-import { apiFetch, isApiError, isUnauthenticatedApiError } from "@/lib/api/client";
-import type { Schema } from "@/lib/api/wire";
+import { apiFetch, isApiError } from "@/lib/api/client";
+import type { ApiJson, Schema } from "@/lib/api/wire";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 import { useViewportState } from "@/lib/renderEnvironment/provider";
 
@@ -36,7 +33,6 @@ export interface ActivityObserver {
   close(): void;
 }
 type Request = Schema<"ActivityRecordIn">;
-type Span = Request["batch"]["spans"][number];
 interface Observer {
   group: string;
   mediaId: string;
@@ -53,9 +49,6 @@ interface Accrual {
 
 const SPAN_MAX_MS = 30_000;
 const CHECKPOINT_MS = 10_000;
-const BATCH_SPANS = 120;
-const BATCH_BYTES = 40_000;
-const KEEPALIVE_BYTES = 60_000; // browsers cap keepalive bodies in flight at 64 KiB
 const RETRY_MS = [2_000, 5_000, 15_000, 60_000];
 const PATH = "/api/consumption/activity";
 
@@ -63,14 +56,9 @@ const observers = new Set<Observer>();
 const accruals = new Map<string, Accrual>();
 let ready = false;
 let checkpoint: number | undefined;
-let queue: {
-  lane: string;
-  request: Omit<Request, "batch"> & { modality: ActivityModality };
-  span: Span;
-}[] = [];
-let sending = false;
-let attempt = 0;
-let upload: ReturnType<typeof setTimeout> | undefined;
+let owner: {
+  store: AuthoredStore; binding: string | null; wake(): void; fail(error: unknown): void;
+} | null = null;
 
 const valid = (value: number | undefined, max: number) =>
   value !== undefined && Number.isFinite(value) && value >= 0 && value <= max
@@ -111,13 +99,13 @@ function emit(
       end?.mediaPositionMs,
       Number.MAX_SAFE_INTEGER,
     );
-  const request = {
-    media_id: observer.mediaId,
-    device_class: accrual.deviceClass,
-    modality: observer.modality,
-  };
-  queue.push({ lane: JSON.stringify(request), request, span: span as Span });
-  if (attempt === 0) schedule(2_000);
+  const current = owner;
+  if (!current?.binding) return;
+  const body = { media_id: observer.mediaId, device_class: accrual.deviceClass, device_binding: current.binding,
+    batch: { modality: observer.modality, spans: [span] } };
+  const key = String(span.occurred_at) + "/" + String(span.capture_key);
+  void current.store.deviceChange("activity", key, null, { status: "pending", revision: crypto.randomUUID(), body: JSON.stringify(body) })
+    .then(() => current.wake(), current.fail);
 }
 
 /** Emit the accrual's span ended at `endMono` and restart (`reopen`) or drop it. A span longer
@@ -242,116 +230,103 @@ export function registerActivityObserver(
   };
 }
 
-/** The oldest lane's next batch, off the queue. */
-function take(): Request | null {
-  const lane = queue[0]?.lane;
-  if (lane === undefined) return null;
-  const spans = queue
-    .filter((entry) => entry.lane === lane)
-    .sort(
-      (a, b) => Date.parse(a.span.occurred_at) - Date.parse(b.span.occurred_at),
-    )
-    .slice(0, BATCH_SPANS);
-  while (spans.length > 1 && JSON.stringify(spans).length > BATCH_BYTES)
-    spans.pop();
-  queue = queue.filter((entry) => !spans.includes(entry));
-  const { modality, ...head } = spans[0].request;
-  return {
-    ...head,
-    batch: { modality, spans: spans.map((entry) => entry.span) },
-  } as Request;
-}
-
-async function send(): Promise<void> {
-  if (sending || !remoteReady()) return;
-  sending = true;
-  try {
-    for (let request = take(); request !== null; request = take()) {
-      try {
-        await apiFetch<void>(PATH, {
-          method: "POST",
-          body: JSON.stringify(request),
-        });
-        attempt = 0;
-      } catch (error) {
-        handleUnauthenticatedApiError(error);
-        const signingIn = isUnauthenticatedApiError(error);
-        const status = isApiError(error) ? error.status : 0;
-        if (signingIn || status === 0 || status === 408 || status === 429 || status >= 500) {
-          const { modality } = request.batch;
-          const head = {
-            media_id: request.media_id,
-            device_class: request.device_class,
-            modality,
-          };
-          queue.push(
-            ...request.batch.spans.map((span) => ({
-              lane: JSON.stringify(head),
-              request: head,
-              span,
-            })),
-          );
-          schedule(RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]);
-          return;
-        }
-        console.warn("activity_batch_refused", {
-          status,
-          spans: request.batch.spans.length,
-        });
-      }
+/** Delivery may retry after any response is lost. Only the exact submitted rows
+ * are cleared. A policy or data refusal remains reviewable at sign-out. */
+async function deliverActivity(store: AuthoredStore, signal: AbortSignal) {
+  while (!signal.aborted && remoteReady()) {
+    const rows = await store.deviceRows("activity", {status: "pending"});
+    if (!rows.length) return;
+    const entries = rows.map(row => ({row, request: JSON.parse(row.body) as Request}));
+    const first = entries[0].request;
+    const lane = entries.filter(({request}) => request.media_id === first.media_id && request.device_class === first.device_class
+      && request.batch.modality === first.batch.modality && request.device_binding === first.device_binding);
+    const spans = lane.map(({request}) => request.batch.spans[0]);
+    const {data: {receipts: data}} = await apiFetch<ApiJson<"/consumption/activity", "post">>(PATH, {
+      method: "POST", signal, body: JSON.stringify({...first, batch: {modality: first.batch.modality, spans}}),
+    });
+    if (signal.aborted) return;
+    if (data.length !== lane.length || data.some((receipt, index) => receipt.capture_key !== spans[index].capture_key))
+      throw new Error("activity receipts do not cover the submitted spans");
+    for (const [index, receipt] of data.entries()) {
+      const {row, request} = lane[index];
+      const blocked = receipt.status === "refused" ? { status: "blocked" as const, revision: crypto.randomUUID(),
+        body: JSON.stringify({request, reason: receipt.reason}) } : null;
+      await store.deviceChange("activity", row.key, row.revision, blocked);
     }
-  } finally {
-    sending = false;
+    if (data.some(receipt => receipt.status !== "refused")) publishChange("Consumption");
   }
 }
 
-function schedule(delayMs: number): void {
-  clearTimeout(upload);
-  upload = setTimeout(() => void send(), delayMs);
-}
-
-/** Close every span and hand what fits in the keepalive budget to the browser. */
-function leave(): void {
-  ready = false;
-  for (const [group, accrual] of accruals)
-    close(group, accrual, false, performance.now());
-  settle();
-  if (!remoteReady()) return;
-  let budget = KEEPALIVE_BYTES;
-  for (let request = take(); request !== null; request = take()) {
-    const body = JSON.stringify(request);
-    if ((budget -= body.length) < 0) break;
-    void apiFetch<void>(PATH, { method: "POST", keepalive: true, body }).catch(
-      () => undefined,
-    );
-  }
-}
-
-/** Mounted once by the shell: capture runs once the viewport is hydrated. */
 export function ActivityCapture(): null {
   const hydrated = useViewportState().hydrated;
+  const store = useAuthoredStore();
+  const {fail} = useOutcome();
   useEffect(() => {
-    ready = hydrated && remoteReady();
-    settle();
     if (!hydrated) return;
-    const resume = () => {
-      ready = remoteReady();
-      settle();
-    };
-    const online = () => { if (remoteReady()) schedule(0); };
-    const unsubscribe = subscribeAdmission(() => { resume(); if (remoteReady()) schedule(0); });
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = false, requested = false, failures = 0, checkBinding = true;
+    const current = { store, binding: null as string | null, wake: () => wake(1500),
+      fail: (error: unknown) => { if (!abort.signal.aborted) fail(error, "couldn’t save reading activity on this device."); } };
+    const active = () => owner === current && !abort.signal.aborted;
+    function wake(delay = 0) {
+      if (!active() || !remoteReady()) return;
+      requested = true;
+      if (running) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void run(), delay);
+    }
+    async function run() {
+      if (!active() || running || !remoteReady()) return;
+      running = true;
+      requested = false;
+      try {
+        if (checkBinding) {
+          const {data} = await apiFetch<ApiJson<"/consumption/activity/device", "get">>("/api/consumption/activity/device", {signal: abort.signal});
+          if (!active()) return;
+          if (data !== current.binding) {
+            // Finish any live observation under its original admitted device.
+            ready = false; settle();
+            await updateDeviceWork<string>(store, "activity_device", "binding", () => ({value: data, status: "clean"}));
+            if (!active()) return;
+            current.binding = data;
+            ready = true; settle();
+          }
+          checkBinding = false;
+        }
+        await deliverActivity(store, abort.signal);
+        failures = 0;
+      } catch (error) {
+        if (!active()) return;
+        handleUnauthenticatedApiError(error);
+        if (!isApiError(error)) current.fail(error);
+        requested = true;
+        failures++;
+      } finally {
+        running = false;
+        if (requested && active() && remoteReady()) wake(failures ? RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)] : 0);
+      }
+    }
+    function leave() { ready = false; settle(); }
+    function resume() {
+      if (!active()) return;
+      checkBinding = true; ready = current.binding !== null; settle(); wake();
+    }
+    owner = current;
+    void store.deviceRows("activity_device", {key: "binding"}).then(([row]) => {
+      if (!active()) return;
+      current.binding = row ? JSON.parse(row.body) : null; resume();
+    }, current.fail);
+    const unsubscribe = subscribeAdmission(resume);
     document.addEventListener("visibilitychange", settle);
     window.addEventListener("pagehide", leave);
     window.addEventListener("pageshow", resume);
-    window.addEventListener("online", online);
+    window.addEventListener("online", resume);
     return () => {
-      unsubscribe();
-      document.removeEventListener("visibilitychange", settle);
-      window.removeEventListener("pagehide", leave);
-      window.removeEventListener("pageshow", resume);
-      window.removeEventListener("online", online);
-      leave();
+      unsubscribe(); document.removeEventListener("visibilitychange", settle);
+      window.removeEventListener("pagehide", leave); window.removeEventListener("pageshow", resume); window.removeEventListener("online", resume);
+      leave(); owner = null; abort.abort(); clearTimeout(timer);
     };
-  }, [hydrated]);
+  }, [fail, hydrated, store]);
   return null;
 }

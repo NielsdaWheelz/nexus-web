@@ -2,6 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutcome } from "@/components/feedback/Feedback";
+import { Fact } from "@/components/feedback/Fact";
+import { Ruling } from "@/components/feedback/Ruling";
+import Button from "@/components/ui/Button";
+import { projectDownloadActions } from "@/lib/actions/project";
+import { usePinnedEdition } from "@/lib/offline/PinProvider";
+import { useEditionOverlay } from "@/lib/offline/EditionOverlay";
+import { editionReader, readEdition } from "@/lib/offline/readerEdition";
+import type { EditionLease } from "@/lib/offline/pins";
+import { deviceProgress, retainedProgress } from "@/lib/reader/deviceProgress";
+import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { convertReaderQuestion } from "@nexus/authored/markdown";
 import { captureReaderQuote, launchReaderChat } from "@/lib/chat/readerIntent";
@@ -18,7 +28,7 @@ import type { ApiJson } from "@/lib/api/wire";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import DocumentReaderView, { useDocumentReader, useReaderState, type Inspection, type Reader } from "@/lib/documentReader/DocumentReader";
 import { openSavedPassage, placeSelection, type ActiveInspection } from "@/lib/documentReader/annotations";
-import { readerDocument } from "@/lib/documentReader/model";
+import { readerDocument, type CursorSnapshot } from "@/lib/documentReader/model";
 import { serializeReaderDestination, type ReaderDestination } from "@/lib/documentReader/location";
 import { useCompactAnnotations } from "@/lib/documentReader/chrome/CompactAnnotations";
 import { useMobileChrome } from "@/lib/mobileShell/chrome";
@@ -32,7 +42,7 @@ import { useWorkGuard } from "@/lib/unsavedWork";
 import { usePaneLayout } from "@/lib/panes/paneChrome";
 import { publishPaneScroll } from "@/lib/panes/paneScroll";
 import { MapRail, MAP_RAIL_WIDTH_PX } from "@/lib/documentReader/chrome/MapRail";
-import { destinationTarget, inspectionOfLocator, targetOfLocator, targetOfResolution, targetOfSourcePoint, targetOfLiveLocation, useReaderVisit } from "@/app/(authenticated)/media/[id]/hostedReader";
+import { destinationTarget, inspectionOfLocator, targetOfLocator, targetOfResolution, targetOfSourcePoint, targetOfLiveLocation, resolveEditionArrival, useDevicePositionObservation, useReaderVisit } from "@/app/(authenticated)/media/[id]/hostedReader";
 import { PostActions, PostSaveReadFailure } from "@/app/(authenticated)/media/[id]/Embeds";
 import { usePostSaveStates } from "@/lib/media/xPostSaves";
 import { evidenceRootKey, factFacet } from "@/app/(authenticated)/media/[id]/evidence/model";
@@ -40,13 +50,24 @@ import { evidenceRootKey, factFacet } from "@/app/(authenticated)/media/[id]/evi
 export default function CapturePaneBody() {
   const id = usePaneParam("id");
   if (!id) throw new Error("capture route requires an id");
-  return <CaptureReader key={id} id={id} />;
+  return <CaptureRoute key={id} id={id} />;
 }
 
-function CaptureReader({ id }: { readonly id: string }) {
+function CaptureRoute({ id }: { readonly id: string }) {
+  const runtime = requirePaneRuntime(usePaneRuntime(), "CapturePaneBody");
+  const target = sourceTargetFromHref(runtime.href);
+  const choice = usePinnedEdition(`x_capture:${id}`, runtime.visitId,
+    target?.kind === "reader_destination" ? target.destination.source_identity : null);
+  if (choice.kind === "loading") return <Ruling />;
+  if (choice.kind === "unavailable") return <Fact line={{ fact: "this saved edition isn’t available." }} speak />;
+  return <CaptureReader key={choice.kind === "saved" ? choice.lease.id : id} id={id} lease={choice.kind === "saved" ? choice.lease : null} />;
+}
+
+function CaptureReader({ id, lease }: { readonly id: string; readonly lease: EditionLease | null }) {
   const recent = useRecent();
   const runtime = requirePaneRuntime(usePaneRuntime(), "CaptureReader");
-  const { ctx } = useActionRuntime();
+  const { ctx, run } = useActionRuntime();
+  const overlay = useEditionOverlay(lease);
   const guard = useWorkGuard();
   const memory = useChatSelection();
   const catalog = usePaneFreeServerValue(memory.catalog);
@@ -61,14 +82,20 @@ function CaptureReader({ id }: { readonly id: string }) {
   const arrivalRef = useRef<ReturnType<typeof useSourceArrival> | null>(null);
   const [inspection, setInspection] = useState<ActiveInspection | null>(null);
   const savedView = useReaderVisit(readerRef);
-  const source = useMemo(() => ({
+  const source = useMemo(() => lease ? editionReader(lease) : ({
     async load(signal: AbortSignal) {
       const { data } = await apiFetch<ApiJson<"/x/captures/{capture_id}/reader", "get">>(`/api/x/captures/${id}/reader`, { signal });
       return readerDocument(data);
     },
     async refreshPdf() { throw new Error("capture has no pdf"); },
-  }), [id]);
-  const reader = useDocumentReader(id, useMemo(() => ({ source, progress: null, entry: { fresh: null, cold: null, view: savedView }, host: {
+  }), [id, lease]);
+  const progress = useMemo(() => {
+    if (!lease) return retainedProgress(store, `x_capture:${id}`, null);
+    const identity = lease.manifest.publication_identity;
+    return identity ? deviceProgress(store, `x_capture:${id}`, identity, null, async () =>
+      (await readEdition<{ data: CursorSnapshot }>(lease, "cursor")).data, lease) : null;
+  }, [id, lease, store]);
+  const reader = useDocumentReader(id, useMemo(() => ({ source, progress, entry: { fresh: null, cold: null, view: savedView }, host: {
     scrollport: (element: HTMLElement, geometryChanged: (reason: "Occlusion" | "Layout") => void) => {
       const releaseScroll = publishPaneScroll(element);
       const releaseChrome = chrome.registerReaderScrollport(element);
@@ -84,16 +111,17 @@ function CaptureReader({ id }: { readonly id: string }) {
         return runtime.activateTarget({ target: { href }, disposition: { kind: "Fork" } }).kind === "Cancelled" ? "Refused" as const : "Accepted" as const;
       },
     },
-  } }), [source, savedView, id, runtime, chrome, viewport]));
+  } }), [source, progress, savedView, id, runtime, chrome, viewport]));
   readerRef.current = reader;
+  useDevicePositionObservation(reader, lease);
   const citationStamp = useChangeStamp("Entries", "Metadata");
-  useEffect(() => store.evidence_changed(() => reader.reload()), [reader, store]);
+  useEffect(() => lease === null ? store.evidence_changed(() => reader.reload()) : undefined, [lease, reader, store]);
   useEffect(() => {
-    if (reader.getState().document.status === "ready") reader.reload();
-  }, [citationStamp, reader]);
+    if (!lease && reader.getState().document.status === "ready") reader.reload();
+  }, [citationStamp, lease, reader]);
   useEffect(() => {
-    if (active && reader.getState().document.status === "ready") reader.reload();
-  }, [active, reader]);
+    if (!lease && active && reader.getState().document.status === "ready") reader.reload();
+  }, [active, lease, reader]);
   const state = useReaderState(reader, value => value);
   const retriedSequence = useRef("0");
   const missing = state.document.status === "failed" && !state.document.retrying && isApiError(state.document.error) && state.document.error.status === 404;
@@ -137,8 +165,12 @@ function CaptureReader({ id }: { readonly id: string }) {
     recent.reconcile({ target: entry.target, expected_used_revision: entry.used_revision, replacement: { target: entry.target, href: entry.href, title_hint: title, detail_hint: "post" } });
   }, [doc, id, recent]);
   const stamp = useChangeStamp("Notes", "NoteBodies", "Chats", "Entries", "Metadata");
-  const map = usePaneFreeServerValue({ key: `capture-map:${id}`, stale: stamp, load: async signal =>
-    (await apiFetch<ApiJson<"/x/captures/{capture_id}/document-map", "get">>(`/api/x/captures/${id}/document-map`, { signal })).data });
+  const mapPath = `/api/x/captures/${id}/document-map` as const;
+  const map = usePaneFreeServerValue({ key: `capture-map:${lease?.id ?? id}`, edition: lease !== null, stale: overlay?.manifest.overlay ?? stamp, load: async signal => {
+    type MapReply = ApiJson<"/x/captures/{capture_id}/document-map", "get">;
+    return (overlay ? await readEdition<MapReply>(overlay, "document_map", signal, mapPath)
+      : await apiFetch<MapReply>(mapPath, { signal })).data;
+  } });
   const refreshMap = useRef(map.refetch);
   refreshMap.current = map.refetch;
   useEffect(() => store.evidence_changed(() => refreshMap.current()), [store]);
@@ -148,7 +180,7 @@ function CaptureReader({ id }: { readonly id: string }) {
     const stops = fragments.map(fragment => store.subscribe({ kind: "annotations", source_ref: `fragment:${fragment}`, cursor: null, limit: 100 }, () => refreshMap.current(), () => {}));
     return () => { for (const stop of stops) stop(); };
   }, [doc, store]);
-  const arrival = useSourceArrival({ ready: state.restored, sourceIdentity: doc?.identity ?? null, apply: async (target, context) => {
+  const arrival = useSourceArrival({ resolveLocally: overlay && doc ? (target, signal) => resolveEditionArrival(overlay, doc, target, signal) : undefined, ready: state.restored, sourceIdentity: doc?.identity ?? null, apply: async (target, context) => {
     if (!doc || context.signal.aborted) return "Cancelled";
     if (target.kind === "resource") {
       if (context.mayFocus()) reader.focusSource();
@@ -189,6 +221,9 @@ function CaptureReader({ id }: { readonly id: string }) {
     if (context.signal.aborted) return "Cancelled";
     const current = reader.getState().document;
     if (current.status !== "ready" || current.doc.identity !== doc.identity) return "Unavailable";
+    if (!paint && destination.kind === "range") {
+      paint = { identity: doc.identity, anchors: [{ kind: "text", unit: destination.unit, start: destination.start, end: destination.end }], pages: [], precision: "exact" };
+    }
     if (paint) {
       setInspection({ ...paint, activationId: context.activationId });
       context.signal.addEventListener("abort", () => {
@@ -248,7 +283,11 @@ function CaptureReader({ id }: { readonly id: string }) {
   // An arrival's failure is its command's outcome: one slip, retracted when it clears.
   const arrivalFailure = arrival.failure?.title ?? null;
   useEffect(() => arrivalFailure === null ? undefined : say({ fact: arrivalFailure }), [arrivalFailure, say]);
+  const downloads = doc ? projectDownloadActions({ ref: `x_capture:${id}`, title: doc.title, ctx,
+    busy: new Set(), run, offer: { media_kind: "publication", blocked: null } }) : [];
   const footer = <>
+    {downloads.map(action => <Button key={action.id} disabled={action.disabled}
+      onClick={event => action.onSelect({ triggerEl: event.currentTarget, openIntent: "default" })}>{action.label}</Button>)}
     {annotations.list}
     {doc?.kind === "text" ? <ResourceOutlineList scope={`capture-sources:${id}`} ariaLabel="source connections">
       {[...new Set(doc.units.flatMap(unit => unit.xPost?.owner ? [unit.xPost.owner.fragment_id] : []))].map(fragment =>

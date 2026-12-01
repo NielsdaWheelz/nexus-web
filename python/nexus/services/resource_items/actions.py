@@ -185,9 +185,8 @@ def _media(db: Session, viewer_id: UUID, media: MediaFacts) -> list[ResourceActi
     item_ids = lectern.item_ids_for_media(db, viewer_id=viewer_id, media_ids=[media_id])
     actions.append(LecternMembershipAction(blocked=None, lectern_item_id=item_ids.get(media_id)))
     actions.append(_simple("LibraryPlacement"))
-    # A document's copy is its readable publication, the one the reading copy builds from.
-    readable_copy = kind in ("web_article", "epub", "pdf") and media.can_read
-    if media.audio_url is not None or readable_copy:
+    readable = kind in ("web_article", "epub", "pdf", "text_part", "video") and media.can_read
+    if kind == "podcast_episode" and media.audio_url is not None or readable:
         actions.append(
             DownloadAction(
                 blocked=None,

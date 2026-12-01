@@ -195,7 +195,7 @@ export function groupUnits(units: readonly TextUnit[]): {
   return { childrenOf: parent => byParent.get(parent) ?? [], byEmbed };
 }
 
-/** The one wire→model mapping, shared by the hosted, shelf and public sources. */
+/** The one wire→model mapping, shared by ordinary and public readers. */
 export function readerDocument(out: ReaderDocumentOut, navigationKey: string | null = null): ReaderDocument {
   if (out.kind === "pdf") {
     const { url, expires_at } = out.file;
@@ -428,7 +428,13 @@ export function locatorAt(
       : Math.min(1, structure.fraction({ kind: "text", ...at })),
     position: null,
   };
-  const text = { quote: null, quote_prefix: null, quote_suffix: null };
+  // Capture the exact passage in the same Unicode code-point coordinates as the reader.
+  const chars = Array.from(unit.text);
+  const start = at.offset;
+  const nonblank = (value:string) => value.trim() ? value : null;
+  const quote = nonblank(chars.slice(start,start+40).join(""));
+  const text = {quote,quote_prefix:quote && nonblank(chars.slice(Math.max(0,start-24),start).join("")),
+    quote_suffix:quote && nonblank(chars.slice(start+40,start+64).join(""))};
   if (unit?.xPost?.owner) {
     return { kind: "x", occurrence_id: at.unit, capture_id: unit.xPost.owner.capture_id, fragment_id: unit.xPost.owner.fragment_id,
       source_revision_id: unit.xPost.source_revision_id, locations, text };

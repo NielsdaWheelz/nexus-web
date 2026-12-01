@@ -260,7 +260,7 @@ class ResolveSourceTargetRequest(Closed):
 TranscriptState = Literal[
     "not_requested", "queued", "running", "ready", "partial", "unavailable", "failed_provider"
 ]
-DownloadKind = Literal["podcast_episode", "pdf", "epub", "web_article"]
+DownloadKind = Literal["podcast_episode", "pdf", "epub", "web_article", "text_part", "video"]
 
 SimpleActionKind = Literal[
     "Open",
@@ -334,7 +334,7 @@ class RecoveryAction(_Action):
 
 
 class DownloadAction(_Action):
-    """An admitted acquisition subject; native resolves its source and playback authority."""
+    """A downloadable media representation."""
 
     kind: Literal["Download"] = "Download"
     media_kind: DownloadKind

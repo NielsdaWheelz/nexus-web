@@ -11,13 +11,11 @@
     "lint:icons": "bun scripts/check-icons.ts",
     "lint": "eslint src/ scripts/lab/ scripts/package-standalone.mjs scripts/serve.mjs scripts/probe-web.mjs --max-warnings 0",
     "typecheck": "rm -rf .next/types && next typegen && tsc --noEmit && tsc -p src/extension/tsconfig.json --noEmit",
-    "build:shelf": "vite build --config vite.shelf.config.ts",
     "build:extension": "node scripts/build-extension.mjs",
     "gen:wire": "node scripts/gen-wire.mjs",
     "gen:chat-citations": "node scripts/gen-chat-citations.mjs",
     "gen:authored-helper": "node scripts/gen-authored-helper.mjs",
     "build:android": "bun run build:authored && vite build --config vite.android.config.ts",
-    "build:packaged": "bun run build:shelf && bun run build:android",
     "build:authored": "vite build --config vite.authored.config.ts"
   },
   "dependencies": {
@@ -26,6 +24,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@journeyapps/wa-sqlite": "2.0.8",
     "@nexus/authored": "file:../../node/authored",
+    "@noble/hashes": "2.4.0",
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.108.2",
     "@tanstack/react-virtual": "3.14.26",

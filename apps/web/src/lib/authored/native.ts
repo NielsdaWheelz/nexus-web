@@ -339,6 +339,8 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       if (signal.aborted) { aborted(); return; }
       queries.add(check); closedWaiters.add(aborted); signal.addEventListener("abort", aborted, { once: true }); check();
     }),
+    deviceRows: (lane, filter) => serialize(async () => (await call<{ rows: Awaited<ReturnType<AuthoredStore["deviceRows"]>> }>("device_rows", {lane, ...filter})).rows),
+    deviceChange: (lane, key, expected, row) => serialize(async () => (await call<{ changed: boolean }>("device_change", {lane, key, expected, row})).changed),
     readSnapshot: selection => serialize(async () => {
       type StateRecord = {[K in keyof Corpus]: {kind: K; value: Corpus[K][number]}}[keyof Corpus];
       for (;;) {

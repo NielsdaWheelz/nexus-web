@@ -236,7 +236,17 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
+export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback";
+export interface DeviceRow {
+  key: string;
+  revision: string;
+  status: "clean" | "pending" | "blocked";
+  body: string;
+}
 export interface AuthoredStore {
+  /** Device work lives in the account database, outside the authored replication stream. */
+  deviceRows(lane: DeviceLane, filter: { key: string } | { prefix:string } | { status: DeviceRow["status"] }): Promise<DeviceRow[]>;
+  deviceChange(lane: DeviceLane, key: string, expected: string | null, row: Omit<DeviceRow, "key"> | null): Promise<boolean>;
   withCommand<T>(work: () => Promise<T>): Promise<T>;
   readSnapshot(selection: StateSelection): Promise<{ replica: ReplicaState; states: Corpus }>;
   readReplica(): Promise<ReplicaState>;

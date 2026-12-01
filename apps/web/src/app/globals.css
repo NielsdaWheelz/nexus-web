@@ -637,9 +637,8 @@ textarea {
   }
 }
 
-/* The overlay kernel's: a kept-mounted closed frame takes no space; the page
-   behind an open modal does not scroll (panes scroll; the shelf's body does);
-   a covered frame's scrim outranks every component scrim. */
+/* Closed overlays take no space. An open modal locks body scrolling.
+   A covered frame's scrim outranks every component scrim. */
 [data-modal-backdrop="true"][hidden] {
   display: none;
 }

@@ -10,6 +10,7 @@
 // styles, form controls and hidden subtrees; handler, style and data-*
 // attributes and srcdoc; urls in schemes that never leave the browser.
 
+import { SRCSET_CANDIDATES } from "../lib/text/srcset";
 import { extractArticle } from "@nexus-ingest/article_extraction";
 import { extractXArticle } from "@nexus-ingest/x_article";
 import {
@@ -63,9 +64,6 @@ const URL_ATTRIBUTES = new Set([
   "longdesc",
   "xlink:href",
 ]);
-/** srcset candidates: a url (it may hold commas, never ends in one), then its
-    descriptors up to the next comma. */
-const SRCSET_CANDIDATES = /[\s,]*(\S*[^\s,])(?:,+|([^,]*))/g;
 const EVIDENCE =
   'iframe[src], blockquote.twitter-tweet, [role="doc-footnote"], [role="doc-endnote"], ' +
   '[role="doc-endnotes"], [role="doc-biblioentry"], [role="doc-bibliography"], ' +
