@@ -89,7 +89,7 @@ export default function HabitsPaneBody() {
   const failure = read.error ? read : order.error ? order : window;
   return <WorkHistoryContext.Provider value={history}><div {...type}>
     <div className={styles.head}>
-      <p ref={title} className="reader-display">{year === null ? "Habits" : `Habits, ${year}`}</p>
+      <p ref={title} className="reader-display">{year === null ? "habits" : `habits, ${year}`}</p>
       {year === null ? null : <div role="group" aria-label="habit years" className={styles.step}>
         <Button aria-label={`previous year, ${year - 1}`} disabled={year <= 1} onClick={() => setYear(year - 1)}>{year - 1}</Button>
         <Button aria-label={`next year, ${year + 1}`} disabled={year >= Math.max(currentYear ?? 0, latestYear ?? 0)} onClick={() => setYear(year + 1)}>{year + 1}</Button>
@@ -100,7 +100,7 @@ export default function HabitsPaneBody() {
     <AuthoredReadFailure {...latest} noun="the latest habit year"/>
     <div data-pane-return-scope="Habits">
       <PaneSurface measured={index.windowed} state={description === null && failure.error === null ? <Ruling/> : <AuthoredReadFailure {...failure} noun="habits"/>}
-        empty={description !== null && index.count === 0 ? <p>no daily habits yet. choose repeat daily on a note.</p> : null}>
+        empty={description !== null && index.count === 0 ? <p>no daily habits yet. choose “make daily habit” on a note.</p> : null}>
         {index.count > 0 ? <ResourceList ref={list} ariaLabel="habits" busy={read.pending || admitted === null && order.error === null} height={index.height} windowed={index.windowed}>
           {index.slots.map(({id, rank, top, size}) => {
             const item = items.get(id);
@@ -144,7 +144,7 @@ function HabitRow({item, today, year, history}: {
   return <ResourceRow as="div" primary={{kind: "link", href: `/notes/${item.ref.slice(11)}`}} title={title}
     content={{kind: "Details", body: <>
       <span ref={marker} hidden/>
-      {!item.enabled ? <p className={styles.muted}>daily repetition is off</p> : null}
+      {!item.enabled ? <p className={styles.muted}>tracking has stopped</p> : null}
       <AuthoredReadFailure {...name} noun="this habit name"/>
       <AuthoredReadFailure {...read} noun="this habit’s dates"/>
       {today !== null && year !== null ? <div className={styles.calendar} aria-busy={read.pending}>

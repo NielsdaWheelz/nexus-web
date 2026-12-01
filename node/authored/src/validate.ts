@@ -4,8 +4,8 @@ import { validateExcerpt } from "./excerpt.ts";
 import { isResourceRef, normalizeQuote, validateLocalDate } from "./identity.ts";
 import { canonicalQuads } from "./geometry.ts";
 import { counter } from "./merge.ts";
-import type { Change, Locator, NoteWork, Publication, Register, SelectionCapture, Stamp, Vector } from "./types.ts";
-import { MAX_PAGE_WORK_AT_MS } from "./types.ts";
+import type { Change, Locator, Publication, Register, SelectionCapture, Stamp, TodoLifecycle, Vector } from "./types.ts";
+import { MAX_PAGE_WORK_AT_MS, WORK_TABLES } from "./types.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 export function uuid(value: string): void {
   if (typeof value !== "string" || !UUID.test(value)) throw new TypeError("Expected canonical UUID");
@@ -28,21 +28,18 @@ export function validatePageWorkTime(value: number | null, local_date: string | 
     throw new TypeError("Page work time requires positive UTC epoch milliseconds on an undated page");
   }
 }
-function work(value: NoteWork | null): void {
-  if (value === null) return;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Expected note work or null");
-  stamp(value.captured); register(value.designation);
-  const designation = value.designation.value;
-  if (!designation || !["task", "habit"].includes(designation.kind) || typeof designation.enabled !== "boolean") throw new TypeError("Invalid work designation");
-  if (value.task_completed_on !== null) {
-    register(value.task_completed_on);
-    if (value.task_completed_on.value !== null) validateLocalDate(value.task_completed_on.value);
+export function validateTodoLifecycle(value: TodoLifecycle): void {
+  if (!value || !["backlog", "next_up", "doing_now", "blocked", "done", "cancelled"].includes(value.state))
+    throw new TypeError("Invalid todo state");
+  if (value.completed_on !== null) {
+    if (value.state !== "done") throw new TypeError("Only done todos carry a completion date");
+    validateLocalDate(value.completed_on);
   }
-  if (!value.habit_checks || typeof value.habit_checks !== "object" || Array.isArray(value.habit_checks)) throw new TypeError("Expected independent habit date checks");
-  for (const [date, check] of Object.entries(value.habit_checks)) {
-    validateLocalDate(date); register(check);
-    if (typeof check.value !== "boolean") throw new TypeError("A habit date is checked or unchecked");
-  }
+}
+function utcInstant(value: string): void {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/u.test(value) || !Number.isFinite(Date.parse(value)))
+    throw new TypeError("Expected UTC import instant");
+  validateLocalDate(value.slice(0, 10));
 }
 function publication(value: Publication | null): void {
   if (value === null) return;
@@ -154,8 +151,27 @@ export function validateChange(change: Change, origin: "fresh" | "accepted_feed"
     } else if (resource.kind === "page") {
       if (resource.local_date !== null) validateLocalDate(resource.local_date);
       validatePageWorkTime(resource.last_work_at_ms, resource.local_date);
-    } else if (resource.kind === "note") work(resource.work);
+    } else if (resource.kind === "note") vector(resource.wake_invalidation_vv);
     else throw new TypeError("Unknown resource kind");
+  }
+  const notePatches = new Set(change.resources.filter(row => row.kind === "note").map(row => row.ref));
+  for (const table of WORK_TABLES) for (const row of change[table]) {
+    if (!notePatches.has(row.ref)) throw new TypeError("Work writes require their note patch");
+  }
+  for (const row of change.work_selections) {
+    stamp(row.captured); register(row.designation);
+    const value = row.designation.value;
+    if (!value || !["todo", "habit"].includes(value.kind) || typeof value.enabled !== "boolean") throw new TypeError("Invalid work designation");
+    if ((row.imported_created_at === null) !== (row.imported_updated_at === null)) throw new TypeError("Import times must be paired");
+    if (row.imported_created_at !== null) { utcInstant(row.imported_created_at); utcInstant(row.imported_updated_at!); }
+  }
+  for (const row of change.todos) {
+    if (row.lifecycle !== null) { register(row.lifecycle); validateTodoLifecycle(row.lifecycle.value); }
+    if (row.due_date !== null) { register(row.due_date); if (row.due_date.value !== null) validateLocalDate(row.due_date.value); }
+  }
+  for (const row of change.habit_checks) {
+    validateLocalDate(row.local_date); register(row.checked);
+    if (typeof row.checked.value !== "boolean") throw new TypeError("A habit date is checked or unchecked");
   }
   for (const link of change.links) {
     uuid(link.link_id); vector(link.add_vv); vector(link.remove_vv);

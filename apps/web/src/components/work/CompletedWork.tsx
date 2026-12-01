@@ -3,6 +3,7 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { WorkUnavailableError, type WorkIndexItem } from "@nexus/authored/types";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+import WorkCheckbox from "@/components/notes/WorkCheckbox";
 import Button from "@/components/ui/Button";
 import {useVariableIndex} from "@/lib/collections/variableIndex";
 import { formatDay } from "@/lib/localDate";
@@ -43,12 +44,13 @@ function CompletedLine({date,work,history}:{date:string; work:ReturnType<typeof 
     estimate: 32, pinned: pins});
   const layout = useMemo(() => ({read: work.read.data, windowed: index.windowed}), [work.read.data, index.windowed]);
   if (failure) throw failure.error;
-  const day = formatDay(date, today);
+  const day = formatDay(date, today).toLowerCase();
+  const heading = date === today ? "completed" : "habits and completions";
   return <PaneRefreshAnchor identity={scope} value={layout} ready={work.revision !== null}>
-    <section ref={root} className={styles.completed} aria-label={`completed on ${day}`} data-pane-return-scope={scope}>
+    <section ref={root} className={styles.completed} aria-label={`${heading} on ${day}`} data-pane-return-scope={scope}>
       <div>
-        <span className={styles.completedLabel}>completed</span>
-        <ul ref={list} className={index.windowed ? styles.completedWindow : styles.completedList} aria-label={`completed work on ${day}`}
+        <span className={styles.completedLabel}>{heading}</span>
+        <ul ref={list} className={index.windowed ? styles.completedWindow : styles.completedList} aria-label={`work on ${day}`}
           style={index.windowed ? {height:index.height} : undefined}
           onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);}}>
           {index.slots.map(({id, rank, top, size}) => {
@@ -60,7 +62,7 @@ function CompletedLine({date,work,history}:{date:string; work:ReturnType<typeof 
               aria-posinset={index.windowed ? rank+1 : undefined} aria-setsize={index.windowed ? index.count : undefined}
               onFocus={() => setFocused(id)} style={style} className={styles.completedItem}>
               {index.windowed || rank === 0 ? null : <span aria-hidden="true" className={styles.dot}> · </span>}
-              <CompletedName resource={resource} date={date} day={day} history={history} fail={error => setFailure({error})} />
+              <DatedWork resource={resource} date={date} today={today} day={day} history={history} fail={error => setFailure({error})} />
             </li>;
           })}
         </ul>
@@ -69,18 +71,20 @@ function CompletedLine({date,work,history}:{date:string; work:ReturnType<typeof 
   </PaneRefreshAnchor>;
 }
 
-function CompletedName({resource,date,day,history,fail}: {
-  resource: WorkIndexItem; date: string; day: string; history: OutlineHistory; fail(error: unknown): void;
+function DatedWork({resource,date,today,day,history,fail}: {
+  resource: WorkIndexItem; date: string; today: string | null; day: string; history: OutlineHistory; fail(error: unknown): void;
 }) {
   const {label, read} = useWorkLabel(resource);
+  const activeHabit = resource.work.designation.kind === "habit" && resource.work.designation.enabled;
   return <>
+    {activeHabit ? <WorkCheckbox resource={{...resource, label}} today={today} date={date} history={history}/> : null}
     <a href={`/notes/${resource.ref.slice(11)}`}>{label}</a>
-    <AuthoredReadFailure {...read} noun="this task name" />
-    <Button className={styles.clear} aria-label={`clear completion on ${day}: ${label}`} onClick={event => {
+    <AuthoredReadFailure {...read} noun="this note name" />
+    {activeHabit ? null : <Button className={styles.clear} aria-label={`clear completion on ${day}: ${label}`} onClick={event => {
       if (document.activeElement === event.currentTarget) event.currentTarget.closest("article")?.focus({preventScroll:true});
       void workCommand(history,{kind:"clear_work_day",ref:resource.ref,local_date:date}).catch(error=>{
         if (!(error instanceof WorkUnavailableError)) fail(error);
       });
-    }}>clear</Button>
+    }}>clear</Button>}
   </>;
 }

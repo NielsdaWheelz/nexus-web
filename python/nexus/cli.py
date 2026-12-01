@@ -53,6 +53,13 @@ def main() -> None:
     preview.add_argument("--projection", choices=("navigation", "apparatus"), required=True)
     apply = epub_commands.add_parser("apply")
     apply.add_argument("review_file", type=Path)
+    grants = subparsers.add_parser("work-grant", help="manage the jarvis work bearer")
+    actions = grants.add_subparsers(dest="action", required=True)
+    mint = actions.add_parser("mint", help="read signed-in owner's access token on stdin")
+    mint.add_argument("--account", type=UUID, required=True)
+    revoke = actions.add_parser("revoke")
+    revoke.add_argument("--account", type=UUID, required=True)
+    revoke.add_argument("--grant", type=UUID, required=True)
     args = parser.parse_args()
 
     bind_database_role("maintenance")
@@ -108,6 +115,30 @@ def main() -> None:
         raise SystemExit(1 if result["status"] == "still_held" else 0)
     db = get_session_factory()()
     try:
+        if args.command == "work-grant":
+            from nexus.services.work import grants
+
+            if args.action == "revoke":
+                grants.revoke(db, args.account, args.grant)
+            else:
+                import asyncio
+
+                from nexus.auth.verifier import TokenVerifier
+                from nexus.config import get_settings
+
+                settings = get_settings()
+                verifier = TokenVerifier(
+                    settings.supabase_jwks_url,
+                    settings.supabase_issuer,
+                    settings.supabase_audiences,
+                )
+                owner, _ = asyncio.run(verifier.verify(sys.stdin.readline().strip()))
+                if owner != args.account:
+                    raise SystemExit("signed-in account differs from requested account")
+                grant, token = grants.mint(db, owner)
+                print(f"grant {grant}", file=sys.stderr)
+                print(token)
+            return
         if args.command == "generation-history":
             db.execute(text("SET TRANSACTION READ ONLY"))
             try:

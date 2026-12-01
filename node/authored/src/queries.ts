@@ -8,23 +8,15 @@ import { AUTHORED_INDEX_RANGE, type AuthoredQuery, type CapturedIndexDemand, typ
 import { normalizeQuote, validateLocalDate } from "./identity.ts";
 import { foldFilterText } from "./filter.ts";
 import { clippedHighlightFields, highlightFitsReading, ScopeQuoteScanner, SCOPE_SQL, SEARCH_FAMILIES, type ScopeInterval, type ScopeReading } from "./scope.ts";
-const WORK_CAPTURE_LAMPORT = "CAST(json_extract(state_json,'$.work.captured.lamport') AS INTEGER)";
-const WORK_CAPTURE_REPLICA = "json_extract(state_json,'$.work.captured.replica_id')";
-export const WORK_CAPTURE_ORDER = `${WORK_CAPTURE_LAMPORT},${WORK_CAPTURE_REPLICA},ref`;
 const WORK_LABEL_SQL = "trim(substr(COALESCE(body_text,'')||char(10),1,instr(COALESCE(body_text,'')||char(10),char(10))-1))";
 const workIndexItem = (work: string) => `'ref',ref,'label',CASE WHEN length(CAST(json_quote(label) AS BLOB))<=512 THEN label END,
         'work',${work}`;
-export const WORK_REGISTER_MEMBERSHIP = `kind='note' AND visible=1 AND json_type(state_json,'$.work')='object'`;
-const WORK_KIND = "json_extract(state_json,'$.work.designation.value.kind')";
-const WORK_ENABLED = "json_extract(state_json,'$.work.designation.value.enabled')=1";
-export const WORK_TASK_DAY = "json_extract(state_json,'$.work.task_completed_on.value')";
-const WORK_HABIT_CHECKS = "json_extract(state_json,'$.work.habit_checks')";
-export const WORK_OPEN_TASK = `${WORK_REGISTER_MEMBERSHIP} AND ${WORK_ENABLED} AND ${WORK_KIND}='task' AND ${WORK_TASK_DAY} IS NULL`;
-export const WORK_TASK_HISTORY = `${WORK_REGISTER_MEMBERSHIP} AND ${WORK_TASK_DAY} IS NOT NULL`;
-export const WORK_ACTIVE_HABIT = `${WORK_REGISTER_MEMBERSHIP} AND ${WORK_ENABLED} AND ${WORK_KIND}='habit'`;
-export const WORK_DESIGNATED_HABIT = `${WORK_REGISTER_MEMBERSHIP} AND ${WORK_KIND}='habit'`;
-export const WORK_HABIT_HISTORY = `${WORK_REGISTER_MEMBERSHIP} AND ${WORK_HABIT_CHECKS}<>'{}'`;
-export const WORK_HABIT_HISTORY_ONLY = `${WORK_HABIT_HISTORY} AND ${WORK_KIND} IS NOT 'habit'`;
+const WORK_KEYS = "r.ref,r.captured_lamport AS lamport,r.captured_replica AS replica";
+const WORK_OPEN_TODO = "r.enabled=1 AND r.role='todo' AND r.lifecycle_state NOT IN ('done','cancelled')";
+const WORK_ACTIVE_HABIT = "r.enabled=1 AND r.role='habit'";
+const checkedHabit = (day: string) => `EXISTS(SELECT 1 FROM habit_checks h WHERE h.ref=r.ref AND h.checked=1${day})`;
+const workOnDay = (date: string) => `json_set(json_extract(r.projection_json,'$.work'),'$.habit_dates',
+  json(CASE WHEN ${checkedHabit(` AND h.local_date=${date}`)} THEN json_array(${date}) ELSE '[]' END))`;
 export interface CompiledQuery { sql: string; params: (string | number | null)[] }
 const COMPLETE_REGISTER_ROWS = 200;
 const HIGHLIGHT_TEXT_FIELDS = ["prefix", "quote_exact", "suffix"] as const;
@@ -454,10 +446,10 @@ export function compileOutlineWindows(query: Extract<AuthoredQuery, {kind: "outl
 
 /** Preserve order and headers only. A held slice joins current authorized presentation. */
 function compileCapturedIndex(at: CapturedIndexDemand["at"], {
-  members, order, group, visible, details, item, matches, params,
+  members, order, group, visible, details, item, matches, params, source = "resources",
 }: {
   members: string; order: string; group: string; visible: string; details: string; item: string;
-  matches: string; params: string[];
+  matches: string; params: string[]; source?: "resources" | "work_index";
 }): CompiledQuery {
   const first = params.length + 1;
   switch (at.kind) {
@@ -469,7 +461,7 @@ function compileCapturedIndex(at: CapturedIndexDemand["at"], {
       if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > AUTHORED_INDEX_RANGE)
         throw new RangeError("Invalid held index range");
       return {sql: `WITH slice AS (
-        SELECT o.group_name,r.ref${details ? `,${details}` : ""} FROM captured_index_orders o LEFT JOIN resources r
+        SELECT o.group_name,r.ref${details ? `,${details}` : ""} FROM captured_index_orders o LEFT JOIN ${source} r
           ON r.ref=o.ref AND ${visible}${matches}
           WHERE o.token=?${first} AND o.rank>=?${first + 1} AND o.rank<?${first + 1}+?${first + 2} ORDER BY o.rank)
         SELECT json_object('kind','held','start',?${first + 1},'items',json_group_array(
@@ -482,7 +474,7 @@ function compileCapturedIndex(at: CapturedIndexDemand["at"], {
       if (at.kind === "landing" && (!Number.isSafeInteger(at.rank) || at.rank < 0)) throw new RangeError("Invalid index landing rank");
       const eye = at.kind === "landing" ? from : `CASE WHEN ${from} IS NULL THEN -1
         ELSE (SELECT rank FROM captured_index_orders WHERE token=${token} AND ref=${from}) END`;
-      const live = `FROM captured_index_orders o CROSS JOIN resources r ON r.ref=o.ref
+      const live = `FROM captured_index_orders o CROSS JOIN ${source} r ON r.ref=o.ref
         WHERE o.token=${token} AND ${visible}${matches}`;
       return {sql: `WITH eye(rank) AS (SELECT ${eye})
         SELECT json_object('kind','successor','from_rank',(SELECT rank FROM eye),'occurrence',json(coalesce(
@@ -571,19 +563,18 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
       for (const date of query.retained) validateLocalDate(date);
       const params = [query.arrival, JSON.stringify(query.retained)];
       const pages = `FROM resources INDEXED BY resources_daily_pages WHERE kind='page' AND visible=1 AND local_date IS NOT NULL`;
-      const taskDates = `SELECT ${WORK_TASK_DAY} FROM resources INDEXED BY resources_task_days WHERE ${WORK_TASK_HISTORY}`;
+      const taskDates = `SELECT t.completed_on FROM todos t INDEXED BY todo_completion_days
+        JOIN resources r ON r.ref=t.ref WHERE t.completed_on IS NOT NULL AND r.visible=1`;
       // Seek the next distinct day; a single date can cover thousands of tasks.
       const calendar = `WITH RECURSIVE added(local_date) AS (SELECT ?1 UNION SELECT value FROM json_each(?2)),
         task_dates(local_date) AS (
-          SELECT (${taskDates} ORDER BY ${WORK_TASK_DAY} DESC LIMIT 1)
-          UNION ALL SELECT (${taskDates} AND ${WORK_TASK_DAY}<task_dates.local_date ORDER BY ${WORK_TASK_DAY} DESC LIMIT 1)
+          SELECT (${taskDates} ORDER BY t.completed_on DESC LIMIT 1)
+          UNION ALL SELECT (${taskDates} AND t.completed_on<task_dates.local_date ORDER BY t.completed_on DESC LIMIT 1)
             FROM task_dates WHERE local_date IS NOT NULL
         ), recorded(local_date) AS MATERIALIZED (
           SELECT local_date ${pages}
           UNION SELECT local_date FROM task_dates WHERE local_date IS NOT NULL
-          UNION SELECT day.key FROM resources INDEXED BY resources_habit_history
-            CROSS JOIN json_each(state_json,'$.work.habit_checks') day
-            WHERE ${WORK_HABIT_HISTORY} AND json_extract(day.value,'$.value')=1
+          UNION SELECT h.local_date FROM habit_checks h JOIN resources r ON r.ref=h.ref WHERE h.checked=1 AND r.visible=1
         ), dates(local_date) AS MATERIALIZED (SELECT local_date FROM recorded UNION SELECT local_date FROM added)`;
       const item = `json_object('local_date',d.local_date,
         'ref',(SELECT ref ${pages} AND local_date=d.local_date),
@@ -619,21 +610,16 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
       }
     }
     case "habits": {
-      const enabled = `${WORK_KIND}='habit' AND ${WORK_ENABLED}`;
-      const checked = "EXISTS(SELECT 1 FROM json_each(state_json,'$.work.habit_checks') day WHERE json_extract(day.value,'$.value')=1)";
-      const visible = `${WORK_REGISTER_MEMBERSHIP} AND (${WORK_KIND}='habit' OR ${checked})`;
-      const keys = `ref,${WORK_CAPTURE_LAMPORT} AS lamport,${WORK_CAPTURE_REPLICA} AS replica`;
-      const members = `FROM (SELECT ${keys} FROM resources INDEXED BY resources_designated_habits WHERE ${WORK_DESIGNATED_HABIT}
-        UNION ALL SELECT ${keys} FROM resources INDEXED BY resources_habit_history_only
-          WHERE ${WORK_HABIT_HISTORY_ONLY} AND ${checked})`;
+      const visible = `(r.role='habit' OR ${checkedHabit("")})`;
+      const members = `FROM (SELECT ${WORK_KEYS} FROM work_index r WHERE ${visible})`;
       const order = "lamport,replica,ref";
-      const details = `${WORK_LABEL_SQL} AS label,CASE WHEN ${enabled} THEN 'true' ELSE 'false' END AS enabled`;
+      const details = `${WORK_LABEL_SQL} AS label,CASE WHEN ${WORK_ACTIVE_HABIT} THEN 'true' ELSE 'false' END AS enabled`;
       const item = "'ref',ref,'label',CASE WHEN length(CAST(json_quote(label) AS BLOB))<=512 THEN label END,'enabled',json(enabled)";
       const slice = (bounds: string) => `SELECT r.ref,${details}
-        FROM (SELECT * ${members} ORDER BY ${order} ${bounds}) k CROSS JOIN resources r ON r.ref=k.ref
+        FROM (SELECT * ${members} ORDER BY ${order} ${bounds}) k CROSS JOIN work_index r ON r.ref=k.ref
         ORDER BY k.lamport,k.replica,k.ref`;
       if ("token" in query.at) return compileCapturedIndex(query.at, {
-        members, order, group: "''", visible, details, item, matches: "", params: [],
+        members, order, group: "''", visible, details, item, matches: "", params: [], source: "work_index",
       });
       switch (query.at.kind) {
         case "describe":
@@ -651,8 +637,8 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
         }
         case "locate": {
           if (query.at.refs.length > 100) throw new RangeError("Too many habit locations");
-          return {sql: `WITH targets AS (SELECT ${keys},${details} FROM resources
-              WHERE ref IN (SELECT value FROM json_each(?1)) AND ${visible}),
+          return {sql: `WITH targets AS (SELECT ${WORK_KEYS},${details} FROM work_index r
+              WHERE r.ref IN (SELECT value FROM json_each(?1)) AND ${visible}),
             ranked AS (SELECT targets.*, (SELECT count(*) ${members} WHERE (${order}) <
               (targets.lamport,targets.replica,targets.ref)) AS rank FROM targets)
             SELECT json_object('kind','locations','items',json_group_array(json_object(${item},'rank',rank))) AS register FROM ranked`,
@@ -663,11 +649,8 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
     case "work_row": {
       if (query.local_date !== null) validateLocalDate(query.local_date);
       return {sql: `WITH detail AS (
-        SELECT ref,${WORK_LABEL_SQL} AS label,
-          json_set(json_extract(projection_json,'$.work'),'$.habit_dates',json(
-            CASE WHEN json_extract(state_json,'$.work.habit_checks.'||?2||'.value')=1
-              THEN json_array(?2) ELSE '[]' END)) AS work
-        FROM resources WHERE ref=?1 AND kind='note' AND visible=1)
+        SELECT r.ref,${WORK_LABEL_SQL} AS label,${workOnDay("?2")} AS work
+        FROM work_index r WHERE r.ref=?1)
         SELECT json_object('kind','row','item',
           json((SELECT json_object(${workIndexItem("json(work)")}) FROM detail WHERE work IS NOT NULL))) AS register`,
         params: [query.ref,query.local_date]};
@@ -676,24 +659,19 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
     case "work_completed": {
       validateLocalDate(query.local_date);
       const completed = query.kind === "work_completed";
-      const sameDay = "EXISTS(SELECT 1 FROM json_each(state_json,'$.work.habit_checks') day WHERE day.key=?1 AND json_extract(day.value,'$.value')=1)";
-      const taskMatch = completed ? `${WORK_TASK_HISTORY} AND ${WORK_TASK_DAY}=?1` : WORK_OPEN_TASK;
-      const habitMatch = completed ? `${WORK_HABIT_HISTORY} AND ${WORK_TASK_DAY} IS NOT ?1 AND ${sameDay}` : `${WORK_ACTIVE_HABIT} AND NOT ${sameDay}`;
-      const tasks = completed
-        ? `FROM resources INDEXED BY resources_task_days WHERE ${taskMatch}`
-        : `FROM resources INDEXED BY resources_open_tasks WHERE ${taskMatch}`;
-      const habits = completed
-        ? `FROM resources INDEXED BY resources_habit_history WHERE ${habitMatch}`
-        : `FROM resources INDEXED BY resources_active_habits WHERE ${habitMatch}`;
-      const rankKeys = `SELECT ref,${WORK_CAPTURE_LAMPORT} AS lamport,${WORK_CAPTURE_REPLICA} AS replica`;
-      const members = `${rankKeys} ${tasks} UNION ALL ${rankKeys} ${habits}`;
+      const current = `(${WORK_OPEN_TODO}) OR (${WORK_ACTIVE_HABIT})`;
+      const history = `r.completed_on=?1 OR ${checkedHabit(" AND h.local_date=?1")}`;
+      const matches = completed
+        ? query.include_active_habits ? `${history} OR (${WORK_ACTIVE_HABIT})` : `(${history}) AND NOT (${current})`
+        : current;
+      const members = `SELECT ${WORK_KEYS} FROM work_index r WHERE (${matches})`;
       const eligible = `eligible AS NOT MATERIALIZED (${members})`;
       const order = "lamport,replica,ref";
       // Visit the slice first. A reordered join scans bodies to find their keys.
-      const fields = `${WORK_LABEL_SQL} AS label,json_extract(projection_json,'$.work') AS work`;
+      const fields = `${WORK_LABEL_SQL} AS label,${workOnDay("?1")} AS work`;
       const detail = `detail AS (SELECT slice.*,${fields}
-        FROM slice CROSS JOIN resources ON resources.ref=slice.ref)`;
-      const item = workIndexItem("json_set(work,'$.habit_dates',json('[]'))");
+        FROM slice CROSS JOIN resources r ON r.ref=slice.ref)`;
+      const item = workIndexItem("json(work)");
       switch (query.at.kind) {
         case "retain":
         case "held":
@@ -701,10 +679,10 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
         case "landing":
         case "release":
           return compileCapturedIndex(query.at, {members: `FROM (${members})`, order, group: "''",
-            visible: "r.kind='note' AND r.visible=1", details: fields, item,
-            matches: ` AND ((${taskMatch}) OR (${habitMatch}))`, params: [query.local_date]});
+            visible: `(${matches}) AND ?1 IS NOT NULL`, details: fields, item,
+            matches: "", params: [query.local_date], source: "work_index"});
         case "describe":
-          return {sql: `WITH ${eligible},extent AS (SELECT (SELECT count(*) ${tasks})+(SELECT count(*) ${habits}) AS total),
+          return {sql: `WITH ${eligible},extent AS (SELECT count(*) AS total FROM eligible),
             slice AS (SELECT * FROM eligible ORDER BY ${order}
               LIMIT (SELECT CASE WHEN total<=${COMPLETE_REGISTER_ROWS} THEN total ELSE 24 END FROM extent)),${detail}
             SELECT json_object('kind','description','total',total,'groups',json('[]'),
@@ -773,13 +751,13 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
     case "habit_days": {
       if (!Number.isInteger(query.year) || query.year < 1 || query.year > 9999) throw new RangeError("Invalid habit year");
       const year = String(query.year).padStart(4, "0");
-      return {sql: `SELECT day.key AS local_date FROM resources r,json_each(r.state_json,'$.work.habit_checks') day
-        WHERE r.ref=?1 AND r.kind='note' AND r.visible=1 AND day.key BETWEEN ?2 AND ?3 AND json_extract(day.value,'$.value')=1
-        ORDER BY day.key`, params: [query.ref, `${year}-01-01`, `${year}-12-31`]};
+      return {sql: `SELECT h.local_date FROM habit_checks h JOIN resources r ON r.ref=h.ref
+        WHERE h.ref=?1 AND r.visible=1 AND h.local_date BETWEEN ?2 AND ?3 AND h.checked=1
+        ORDER BY h.local_date`, params: [query.ref, `${year}-01-01`, `${year}-12-31`]};
     }
-    case "latest_habit_date": return {sql: `SELECT max(day.key) AS local_date
-      FROM resources r,json_each(r.state_json,'$.work.habit_checks') day
-      WHERE r.kind='note' AND r.visible=1 AND json_extract(day.value,'$.value')=1`, params: []};
+    case "latest_habit_date": return {sql: `SELECT max(h.local_date) AS local_date
+      FROM habit_checks h JOIN resources r ON r.ref=h.ref
+      WHERE r.visible=1 AND h.checked=1`, params: []};
     case "outline_children": {
       if(query.occurrences.length>100||query.occurrences.some(item=>item.refs.length>2||item.excluded_link_ids.length>1000))throw new RangeError("Child occurrence batch exceeds bound");
       const eligible=eligibleChildren("endpoint.value", "EXISTS(SELECT 1 FROM json_each(occurrence.value,'$.excluded_link_ids') excluded WHERE excluded.value=l.link_id)");

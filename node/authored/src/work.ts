@@ -1,86 +1,120 @@
-/** Work belongs to a note. Designation, task completion and each habit date
- * merge independently; conversion never translates or removes completion facts.
- * Null patch fields leave existing state alone. False checks remain tombstones. */
-import type { LocalDate, NoteWork, Register, Stamp, WorkDesignation, WorkView } from "./types.ts";
-import { WorkConversionError } from "./types.ts";
-import { counter, mergeRegister } from "./merge.ts";
+/** Work facts merge independently of the note and of each other. */
+import type { HabitCheck, LocalDate, Register, Stamp, TodoLifecycle, TodoRow, WorkDesignation, WorkRows, WorkSelection, WorkView } from "./types.ts";
+import { WorkConversionError, WorkUnavailableError } from "./types.ts";
+import { counter } from "./merge.ts";
 import { validateLocalDate } from "./identity.ts";
+import { validateTodoLifecycle } from "./validate.ts";
 
 export type WorkIntent =
-  | { kind: "set_work_designation"; ref: string; designation: WorkDesignation }
-  | { kind: "set_task_completion"; ref: string; local_date: LocalDate | null; today: LocalDate }
+  | { kind: "set_work_designation"; ref: string; designation: WorkDesignation; imported_created_at?: string; imported_updated_at?: string }
+  | { kind: "set_todo"; ref: string; lifecycle: TodoLifecycle | null; due_date?: LocalDate | null; today: LocalDate }
   | { kind: "set_habit_completion"; ref: string; local_date: LocalDate; completed: boolean; today: LocalDate }
   | { kind: "clear_work_day"; ref: string; local_date: LocalDate }
   | { kind: "restore_work_designation"; ref: string; expected: Stamp; designation: WorkDesignation }
-  | { kind: "restore_task_completion"; ref: string; expected: Stamp; local_date: LocalDate | null }
+  | { kind: "restore_todo_lifecycle"; ref: string; expected: Stamp; lifecycle: TodoLifecycle }
+  | { kind: "restore_todo_due_date"; ref: string; expected: Stamp; due_date: LocalDate | null }
   | { kind: "restore_habit_completion"; ref: string; expected: Stamp; local_date: LocalDate; completed: boolean };
 
-export function mergeWork(old: NoteWork | null, patch: NoteWork | null): NoteWork | null {
-  if (patch === null) return old;
-  const habit_checks: Record<LocalDate, Register<boolean>> = {...old?.habit_checks};
-  for (const [date, check] of Object.entries(patch.habit_checks)) habit_checks[date] = mergeRegister(habit_checks[date] ?? null, check)!;
-  const captured = old === null || counter(patch.captured.lamport) < counter(old.captured.lamport) ||
-    patch.captured.lamport === old.captured.lamport && patch.captured.replica_id < old.captured.replica_id ? patch.captured : old.captured;
-  return {captured, designation: mergeRegister(old?.designation ?? null, patch.designation)!,
-    task_completed_on: mergeRegister(old?.task_completed_on ?? null, patch.task_completed_on), habit_checks};
+export const BACKLOG: TodoLifecycle = {state: "backlog", completed_on: null};
+
+export function firstCapture(first: Stamp, second: Stamp): Stamp {
+  const a = counter(first.lamport), b = counter(second.lamport);
+  return a < b || (a === b && first.replica_id < second.replica_id) ? first : second;
 }
 
-export function projectWork(work: NoteWork | null): WorkView | null {
-  if (work === null) return null;
-  return {captured: work.captured, designation: work.designation.value, task_completed_on: work.task_completed_on?.value ?? null,
-    habit_dates: Object.entries(work.habit_checks).filter(([, check]) => check.value).map(([date]) => date).sort()};
+export function projectWork(selection: WorkSelection, todo: TodoRow | undefined, checks: HabitCheck[]): WorkView {
+  return {
+    captured: selection.captured,
+    designation: selection.designation.value,
+    lifecycle: todo === undefined ? null : todo.lifecycle?.value ?? BACKLOG,
+    due_date: todo?.due_date?.value ?? null,
+    habit_dates: checks.filter(check => check.checked.value).map(check => check.local_date).sort(),
+  };
 }
 
 function sameStamp(current: Stamp | undefined, expected: Stamp): boolean {
   return current?.lamport === expected.lamport && current.replica_id === expected.replica_id;
 }
 
-/** Preconditions apply once to the observed local state. Retry merges this
- * frozen patch, including its date, rather than rerunning the gesture. */
-export function prepareWorkPatch(work: NoteWork | null, action: WorkIntent, stamp: Stamp): NoteWork | null {
+/** Lower one gesture against the observed state. Subsequent merges use frozen rows. */
+export function lowerWork(rows: WorkRows, action: WorkIntent, stamp: Stamp, change: WorkRows): boolean | null {
+  const ref = action.ref;
+  const selection = rows.work_selections.find(row => row.ref === ref);
+  const todo = rows.todos.find(row => row.ref === ref);
+  const checks = rows.habit_checks.filter(row => row.ref === ref);
   const register = <T>(value: T): Register<T> => ({value, stamp});
-  if (action.kind === "set_work_designation") {
-    if (work === null && !action.designation.enabled) return null;
-    if (work !== null) {
-      if (action.designation.kind !== work.designation.value.kind &&
-        (work.task_completed_on !== null && work.task_completed_on.value !== null || Object.values(work.habit_checks).some(check => check.value))) throw new WorkConversionError();
-      if (action.designation.kind === work.designation.value.kind && action.designation.enabled === work.designation.value.enabled) return null;
+  const designation = selection?.designation.value;
+  if (action.kind === "set_work_designation" || action.kind === "restore_work_designation") {
+    const value = action.designation;
+    if (action.kind === "restore_work_designation" && !sameStamp(selection?.designation.stamp, action.expected)) return null;
+    if (designation !== undefined && designation.kind !== value.kind &&
+      (todo?.lifecycle?.value.state === "done" || checks.some(check => check.checked.value))) {
+      if (action.kind === "restore_work_designation") return null;
+      throw new WorkConversionError();
     }
-    return {captured: work?.captured ?? stamp, designation: register(action.designation), task_completed_on: null, habit_checks: {}};
+    if (value.kind === designation?.kind && value.enabled === designation.enabled || !selection && !value.enabled) return null;
+    const imported_created_at = action.kind === "set_work_designation" ? action.imported_created_at : undefined;
+    const imported_updated_at = action.kind === "set_work_designation" ? action.imported_updated_at : undefined;
+    if ((imported_created_at === undefined) !== (imported_updated_at === undefined) || selection && imported_created_at !== undefined)
+      throw new TypeError("Import times belong to a new work item");
+    change.work_selections.push({ref, captured: selection?.captured ?? stamp, designation: register(value),
+      imported_created_at: imported_created_at ?? selection?.imported_created_at ?? null,
+      imported_updated_at: imported_updated_at ?? selection?.imported_updated_at ?? null});
+    if (value.kind === "habit" && !rows.habits.some(row => row.ref === ref)) change.habits.push({ref});
+    if (value.kind === "todo" && !todo) change.todos.push({ref, lifecycle:null, due_date:null});
+    return designation !== undefined && (value.kind !== designation.kind || designation.enabled && !value.enabled);
   }
-  if (work === null) throw new TypeError("designate this note before recording work");
-  const patch: NoteWork = {captured: work.captured, designation: work.designation, task_completed_on: null, habit_checks: {}};
+  const current = todo?.lifecycle?.value ?? BACKLOG;
   switch (action.kind) {
-    case "set_task_completion": {
+    case "set_todo": {
+      if (!designation?.enabled || designation.kind !== "todo" || !todo) throw new WorkUnavailableError();
       validateLocalDate(action.today);
-      if (action.local_date !== null) {
-        validateLocalDate(action.local_date);
-        if (action.local_date > action.today) throw new TypeError("choose today or an earlier date");
+      let lifecycle: TodoRow["lifecycle"] = null, due_date: TodoRow["due_date"] = null;
+      if (action.lifecycle !== null) {
+        validateTodoLifecycle(action.lifecycle);
+        if (action.lifecycle.completed_on !== null && action.lifecycle.completed_on > action.today) throw new TypeError("choose today or an earlier date");
+        if (action.lifecycle.state !== current.state || action.lifecycle.completed_on !== current.completed_on) lifecycle = register(action.lifecycle);
       }
-      if ((work.task_completed_on?.value ?? null) === action.local_date) return null;
-      return {...patch, task_completed_on: register(action.local_date)};
+      if (action.due_date !== undefined) {
+        if (action.due_date !== null) validateLocalDate(action.due_date);
+        if (action.due_date !== (todo.due_date?.value ?? null)) due_date = register(action.due_date);
+      }
+      if (lifecycle === null && due_date === null) return null;
+      change.todos.push({ref, lifecycle, due_date});
+      return lifecycle?.value.state !== current.state && (lifecycle?.value.state === "done" || lifecycle?.value.state === "cancelled");
     }
     case "set_habit_completion": {
+      if (!designation?.enabled || designation.kind !== "habit") throw new WorkUnavailableError();
       validateLocalDate(action.local_date); validateLocalDate(action.today);
-      if (action.completed && action.local_date > action.today) throw new TypeError("choose today or an earlier date");
-      if ((work.habit_checks[action.local_date]?.value ?? false) === action.completed) return null;
-      return {...patch, habit_checks: {[action.local_date]: register(action.completed)}};
+      if (action.local_date > action.today) throw new TypeError("choose today or an earlier date");
+      const before = checks.find(check => check.local_date === action.local_date)?.checked.value;
+      if (before === action.completed) return null;
+      change.habit_checks.push({ref, local_date: action.local_date, checked: register(action.completed)});
+      return false;
     }
     case "clear_work_day": {
       validateLocalDate(action.local_date);
-      const task = work.task_completed_on?.value === action.local_date;
-      const habit = work.habit_checks[action.local_date]?.value === true;
-      if (!task && !habit) return null;
-      return {...patch, task_completed_on: task ? register(null) : null,
-        habit_checks: habit ? {[action.local_date]: register(false)} : {}};
+      const completed = current.completed_on === action.local_date;
+      const checked = checks.some(check => check.local_date === action.local_date && check.checked.value);
+      if (!completed && !checked) return null;
+      if (completed) change.todos.push({ref, lifecycle: register(BACKLOG), due_date: null});
+      if (checked) change.habit_checks.push({ref, local_date: action.local_date, checked: register(false)});
+      return false;
     }
-    case "restore_work_designation":
-      return sameStamp(work.designation.stamp, action.expected) ? {...patch, designation: register(action.designation)} : null;
-    case "restore_task_completion":
-      if (action.local_date !== null) validateLocalDate(action.local_date);
-      return sameStamp(work.task_completed_on?.stamp, action.expected) ? {...patch, task_completed_on: register(action.local_date)} : null;
+    case "restore_todo_lifecycle":
+      if (!sameStamp(todo?.lifecycle?.stamp, action.expected)) return null;
+      validateTodoLifecycle(action.lifecycle);
+      change.todos.push({ref, lifecycle: register(action.lifecycle), due_date: null});
+      return current.state !== action.lifecycle.state && (action.lifecycle.state === "done" || action.lifecycle.state === "cancelled");
+    case "restore_todo_due_date":
+      if (!sameStamp(todo?.due_date?.stamp, action.expected)) return null;
+      if (action.due_date !== null) validateLocalDate(action.due_date);
+      change.todos.push({ref, lifecycle:null, due_date: register(action.due_date)});
+      return false;
     case "restore_habit_completion":
       validateLocalDate(action.local_date);
-      return sameStamp(work.habit_checks[action.local_date]?.stamp, action.expected) ? {...patch, habit_checks: {[action.local_date]: register(action.completed)}} : null;
+      if (!sameStamp(checks.find(check => check.local_date === action.local_date)?.checked.stamp, action.expected)) return null;
+      change.habit_checks.push({ref, local_date: action.local_date, checked: register(action.completed)});
+      return false;
   }
 }

@@ -66,9 +66,9 @@ export function useAuthoredActions(ref: string | null): {
     const id = parseResourceRef(owned)!.id;
 
     const command = (actionId: ActionId, execute: (detail: ActionSelectDetail) => unknown,
-      options: { tracked: boolean; confirmation: Confirmation | null; blocked?: string }): ActionDescriptor => {
+      options: { tracked: boolean; confirmation: Confirmation | null; blocked?: string; label?: string }): ActionDescriptor => {
       const entry = ACTION_CATALOG[actionId];
-      const label = entry.label;
+      const label = options.label ?? entry.label;
       const disabledReason = busy.has(actionId) ? BLOCKED_COPY.Busy : options.blocked;
       return {
         kind: "command", id: actionId, label,
@@ -91,6 +91,7 @@ export function useAuthoredActions(ref: string | null): {
     // A failed commit for this resource blocks later commands until its own retry lands.
     const pending = saving.error !== null && saving.error_refs.includes(owned) ? "an earlier change isn’t saved yet." : undefined;
     const settle = () => { if (ctx.isActive()) settleDeletedResourcePanes({ workspace: ctx.workspace(), deletedRef: owned, fallbackHref: "/notes" }); };
+    const workKind = resource.kind === "note" ? resource.work?.designation.kind : null;
     const remove = (actionId: "DeleteNote" | "DeletePage" | "DeleteHighlight") => command(actionId, async () => {
       try {
         await deleteResource(writing, { ref: owned });
@@ -106,14 +107,17 @@ export function useAuthoredActions(ref: string | null): {
         throw new ResourceActionFailure({ fact: "it was already deleted." });
       }
       settle();
-    }, { tracked: true, confirmation: ACTION_CATALOG[actionId].confirmation, blocked: pending });
+    }, { tracked: true, blocked: pending, label: workKind ? `delete this ${workKind}` : undefined,
+      confirmation: workKind ? {title: `delete this ${workKind}?`,
+        body: "deletes the note “{title}” everywhere, including every page where it appears. sync ends jarvis access and cancels any reminder."}
+        : ACTION_CATALOG[actionId].confirmation });
 
     switch (resource.kind) {
       case "note": {
         const work = resource.work, designation = work?.designation ?? null;
-        const recorded = work !== null && (work.task_completed_on !== null || work.habit_dates.length > 0);
+        const recorded = work !== null && (work.lifecycle?.state === "done" || work.habit_dates.length > 0);
         const conversion = "use a new note to change work type while completion history exists.";
-        const change = (id: ActionId, intent: WorkIntent | null, blocked?: string) => command(id, async () => {
+        const change = (id: ActionId, label: string, intent: WorkIntent | null, blocked?: string) => command(id, async () => {
           if (intent === null) throw new ResourceActionFailure({fact:ACCOUNT_DAY_UNAVAILABLE});
           try {
             if (history) await workCommand(history,intent);
@@ -123,16 +127,27 @@ export function useAuthoredActions(ref: string | null): {
             if (error instanceof WorkUnavailableError) throw new ResourceActionFailure({fact:error.message});
             throw error;
           }
-        }, {tracked:true,confirmation:null,blocked:pending ?? (intent === null ? ACCOUNT_DAY_UNAVAILABLE : blocked)});
+        }, {label,tracked:true,confirmation:null,blocked:pending ?? (intent === null ? ACCOUNT_DAY_UNAVAILABLE : blocked)});
         const actions: ActionDescriptor[] = [];
-        if (designation?.kind === "task") {
-          actions.push({...change(designation.enabled ? "StopTask" : "ResumeTask",{kind:"set_work_designation",ref:owned,designation:{kind:"task",enabled:!designation.enabled}}),
-            description:designation.enabled ? "completion date is kept" : undefined});
-          actions.push(change(work!.task_completed_on === null ? "CompleteTask" : "ReopenTask",today === null ? null : {kind:"set_task_completion",ref:owned,local_date:work!.task_completed_on === null ? today : null,today}));
-        } else actions.push(change("MakeTask",{kind:"set_work_designation",ref:owned,designation:{kind:"task",enabled:true}},recorded ? conversion : undefined));
-        actions.push(change(designation?.kind === "habit" && designation.enabled ? "StopDaily" : "RepeatDaily",{kind:"set_work_designation",ref:owned,
-          designation:{kind:"habit",enabled:!(designation?.kind === "habit" && designation.enabled)}},designation?.kind === "task" && recorded ? conversion : undefined));
-        if (history && work?.task_completed_on) actions.push(command("TaskCompletionDate",() => ctx.overlays.open({kind:"TaskCompletion",ref:owned,history}),{tracked:false,confirmation:null}));
+        if (designation) {
+          const toggleId = designation.kind === "todo" ? designation.enabled ? "StopTask" : "ResumeTask" :
+            designation.enabled ? "StopDaily" : "RepeatDaily";
+          actions.push({...change(toggleId, designation.enabled ? "stop tracking" : "resume tracking", {
+            kind: "set_work_designation", ref: owned, designation: {...designation, enabled: !designation.enabled},
+          }), description: designation.enabled ? "keeps the note and history in nexus. sync ends jarvis access and cancels any reminder." : undefined});
+        }
+        if (designation?.kind !== "todo") actions.push(change("MakeTask", "make todo",
+          {kind: "set_work_designation", ref: owned, designation: {kind: "todo", enabled: true}}, recorded ? conversion : undefined));
+        if (designation?.kind !== "habit") actions.push(change("RepeatDaily", "make daily habit",
+          {kind: "set_work_designation", ref: owned, designation: {kind: "habit", enabled: true}}, recorded ? conversion : undefined));
+        if (designation?.kind === "todo" && designation.enabled) {
+          const done = work?.lifecycle?.state === "done";
+          actions.push(change(done ? "ReopenTask" : "CompleteTask", done ? "reopen" : "complete", today === null ? null : {
+            kind: "set_todo", ref: owned, today, lifecycle: done ? {state: "backlog", completed_on: null} : {state: "done", completed_on: today},
+          }));
+          if (history) actions.push(command("TaskCompletionDate", () => ctx.overlays.open({kind: "TaskCompletion", ref: owned, history}),
+            {label: "edit todo details", tracked: false, confirmation: null}));
+        }
         if (history && work !== null && (designation?.kind === "habit" || work.habit_dates.length)) actions.push(command("HabitHistory",() => {
           const date = today ?? work.habit_dates.at(-1);
           if (date === undefined) throw new ResourceActionFailure({fact:ACCOUNT_DAY_UNAVAILABLE});

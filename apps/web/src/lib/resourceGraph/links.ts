@@ -4,15 +4,18 @@
 import { apiFetch } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import type { Line } from "@/components/feedback/stage";
-import { insertionPositions, type Intent } from "@nexus/authored/commands";
+import { createHighlightIntent, createNoteIntent, insertionPositions, type Intent } from "@nexus/authored/commands";
+import { bodyText, emptyBody } from "@nexus/authored/body";
 import { isVisible } from "@nexus/authored/merge";
 import { linkId, sortedEndpoints, normalizeQuote, passageId, passageKey } from "@nexus/authored/identity";
 import type { ResourceItem } from "@/lib/resources/items";
-import type { PassageCapture } from "@nexus/authored/types";
+import type { HighlightColor, PassageCapture, SelectionCapture } from "@nexus/authored/types";
 import type { LinkState } from "@nexus/authored/types";
 import { type WritingRuntime, selectStates } from "@/lib/notes/runtime";
 import { parseResourceRef, resourceTypeLabel } from "./resourceRef";
 import { RESOURCE_CAPABILITIES } from "@/lib/resources/resourceCapabilities";
+import { createRandomId } from "@/lib/createRandomId";
+import type { OutlineHistory } from "@/lib/notes/structure";
 export type ResolvedConnection = Schema<"ResolvedConnectionOut">;
 export type ConnectionMutation = NonNullable<ResolvedConnection["mutation"]>;
 export type ConnectionCommand = { kind: "unlink"; link_id: string } | { kind: "remove_fact"; edge_id: string };
@@ -153,6 +156,37 @@ export async function createLink(runtime: WritingRuntime, input: LinkRequest): P
   const intents = [...input.prelude ?? [], ...prepared.intents];
   if (intents.length) await runtime.run({ kind: "batch", intents });
   return prepared.link_id;
+}
+
+export type LinkedTodoPassage =
+  | { kind: "highlight"; ref: string; revision: string }
+  | { kind: "selection"; sourceRef: string; selection: SelectionCapture; color: HighlightColor; sourceLabel: string | null };
+
+/** Equal quotations can have the same semantic key on different pages. A highlight
+ * addresses the selected occurrence, including its fragment offsets or PDF quads. */
+export async function captureLinkedTodo(history: OutlineHistory, passage: LinkedTodoPassage, title: string): Promise<void> {
+  if (!title.trim()) return;
+  const runtime = history.runtime;
+  const ref = `note_block:${createRandomId()}`;
+  const source = passage.kind === "highlight" ? passage.ref : `highlight:${createRandomId()}`;
+  const intents: Intent[] = [];
+  if (passage.kind === "selection") {
+    const store = await runtime.store;
+    const known = await store.readStates(selectStates({source_refs: [passage.sourceRef]}));
+    if (!known.source_stubs.length) {
+      const owner = parseResourceRef(passage.sourceRef);
+      if (!owner) throw new TypeError("invalid reader source");
+      intents.push({kind: "capture_source", source_ref: passage.sourceRef, capture: {kind: owner.scheme,
+        label: passage.sourceLabel ?? resourceTypeLabel(owner.scheme), publication: passage.selection.publication}});
+    }
+    intents.push(createHighlightIntent(source, passage.sourceRef, passage.selection, passage.color, emptyBody()));
+  } else {
+    const row = (await (await runtime.store).query({kind: "resource", ref: source})).rows[0];
+    if (row?.resource.capture_revision !== passage.revision) throw new LinkInputRefusal();
+  }
+  const link = await prepareLink(runtime, {source_ref: ref, target_ref: source, source_label: null, target_label: null, after: null});
+  intents.push(createNoteIntent(ref, bodyText(title)), {kind: "set_work_designation", ref, designation: {kind: "todo", enabled: true}}, ...link.intents);
+  await history.captureTodo(ref, link.link_id, intents);
 }
 export async function deleteLink(runtime: WritingRuntime, { linkId }: { linkId: string }): Promise<void> {
   const state = await (await runtime.store).readStates(selectStates({ link_ids: [linkId] }));

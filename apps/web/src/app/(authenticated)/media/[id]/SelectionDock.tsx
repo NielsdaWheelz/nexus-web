@@ -9,6 +9,7 @@ import type { Retract, Verb, Verbs } from "@/components/feedback/stage";
 import NoteEditor, { type NoteEditorHandle } from "@/components/notes/NoteEditor";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
+import {useLinkedTodoCapture} from "@/components/notes/LinkedTodoDialog";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import FloatingActionSurface from "@/components/ui/FloatingActionSurface";
@@ -119,6 +120,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   const paneActive = usePaneIsActive();
   const viewport = useMobileViewport();
   const { draft, opening, annotation } = composer;
+  const {say} = useOutcome();
+  const linkedTodo = useLinkedTodoCapture(opening?.id ?? null, returnFocus);
   const copying = usePassageCopy(draft?.id);
   const copy = copying.copy;
   const fieldId = useId();
@@ -377,6 +380,17 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       : command(draft.highlightId ? "ShareHighlight" : "SharePassage", draft.highlightId ? "share highlight" : "share passage", <Icon.Share aria-hidden="true" />,
         ({ triggerEl }) => verbs.share(triggerEl), draft.highlightId ? null : blockedReason)), hasPopup: "dialog" as const };
     const options: ActionDescriptor[] = isMobile ? [copyAction, shareAction] : [];
+    options.push({kind: "command", id: "AddLinkedTodo", label: "add linked todo", icon: null,
+      hasPopup: "dialog", restoreFocusOnClose: false, disabled: blockedReason !== null || !linkedTodo.history,
+      disabledReason: blockedReason ?? (!linkedTodo.history ? "opening local writing." : undefined),
+      onSelect: () => {
+        const passage = composer.linkedTodoPassage();
+        if (passage) linkedTodo.open(passage, () => moreTrigger.current ? {element: moreTrigger.current, preventScroll: true} : null);
+        else say({fact: "select the passage again."});
+      }});
+    const history = linkedTodo.history;
+    if (history?.canUndo()) options.push({kind: "command", id: "UndoLinkedTodo", label: "undo linked todo", icon: null, onSelect: () => history.undo()});
+    if (history?.canRedo()) options.push({kind: "command", id: "RedoLinkedTodo", label: "redo linked todo", icon: null, onSelect: () => history.redo()});
     if (isMobile && draft.highlightId === null) options.push({ kind: "command", id: "RefinePassage", label: "adjust selection", icon: null,
       onSelect: composer.reselect, disabled: localReason !== null || confirming, disabledReason: localReason ?? (confirming ? "apply or cancel the selection first." : undefined) });
     if (draft.highlightId) {
@@ -434,7 +448,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         ? <Hold id={`preparation:${draft.id}`} attempt={failed.attempt} risk line={UNSAVED} verbs={[retrySave(failed.retry, saving), copyText]} /> : null}
       {canQuote && chatField ? <Field id={chatFieldId} line={chatField.line} verbs={chatField.verbs} /> : null}
     </>;
-    return <div data-mobile={isMobile} className={styles.selectionComposer}>
+    return <div data-mobile={isMobile} className={styles.selectionComposer} onKeyDown={linkedTodo.onKeyDown}>
       {toolbar}
       {isMobile ? <div className={styles.selectionDetails} data-fresh={fresh}>{refinementControls}{savedAnnotation}{feedback}</div> : <>{savedAnnotation}</>}
       <div className={isMobile ? styles.selectionInputRow : undefined}>
@@ -458,6 +472,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       </div>
       {!isMobile ? feedback : null}
       {copying.notice}
+      {linkedTodo.dialog}
     </div>;
   };
   const recolouring = verbs.recolouring ? store.annotation(verbs.recolouring) : null;

@@ -10,8 +10,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-internal const val AUTHORED_FORMAT_REVISION = 7
+internal const val AUTHORED_FORMAT_REVISION = 8
 internal const val AUTHORED_TRANSFER_BYTES = 16 * 1024 * 1024
+private val workTables = listOf("work_selections", "todos", "habits", "habit_checks")
 
 /** One serialized bundled-SQLite connection per bound account. Kotlin owns SQL
  * transactions, never CRDT merging. Every projection accompanies merged states
@@ -50,7 +51,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
                 if (state != null) {
                     check(state.getString("account_id") == account.toString())
                     val format = state.getInt("format_revision")
-                    rebuild = format in 4..6
+                    rebuild = format in 4 until AUTHORED_FORMAT_REVISION
                     check(rebuild || format == AUTHORED_FORMAT_REVISION) { "authored format mismatch; drain the previous client before reprovisioning this device" }
                     if (rebuild && rows("SELECT 1 FROM pending_changes LIMIT 1").length() > 0)
                         throw LocalStateError("E_AUTHORED_UPGRADE_PENDING", "sync all writing with the previous client before updating this device")
@@ -119,7 +120,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         if (!request.isNull("revision") && request.getString("revision") != replica.getString("store_revision")) return result
         val states = states(request.getJSONObject("selection"))
         val records = buildList {
-            for (key in listOf("resources", "links", "passages", "source_stubs")) {
+            for (key in listOf("resources", "links", "passages", "source_stubs") + workTables) {
                 val rows = states.getJSONArray(key)
                 for (index in 0 until rows.length()) add(JSONObject().put("kind", key).put("value", rows.getJSONObject(index)))
             }
@@ -149,7 +150,9 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
     }
     fun states(selection: JSONObject): JSONObject {
         val result = JSONObject()
-        for ((table, key, selector) in listOf(Triple("resources", "ref", "refs"), Triple("links", "link_id", "link_ids"), Triple("passages", "anchor_id", "anchor_ids"), Triple("source_stubs", "source_ref", "source_refs"))) {
+        val tables = listOf(Triple("resources", "ref", "refs"), Triple("links", "link_id", "link_ids"), Triple("passages", "anchor_id", "anchor_ids"), Triple("source_stubs", "source_ref", "source_refs")) +
+            workTables.map { Triple(it, "ref", "refs") }
+        for ((table, key, selector) in tables) {
             val ids = selection.optJSONArray(selector) ?: JSONArray()
             require(ids.length() <= 1000)
             val values = Array(ids.length()) { ids.getString(it) }
@@ -179,6 +182,18 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             run("DELETE FROM reference_index WHERE owner_ref=?", ref)
             val refs = projection.getJSONArray("embedded_refs")
             for (at in 0 until refs.length()) run("INSERT OR IGNORE INTO reference_index VALUES(?,?)", ref, refs.getString(at))
+        }
+        for (table in workTables) {
+            val work = states.getJSONArray(table)
+            for (index in 0 until work.length()) {
+                val row = work.getJSONObject(index)
+                val ref = row.getString("ref")
+                if (table == "habit_checks") {
+                    run("INSERT INTO habit_checks(ref,local_date,state_json) VALUES(?,?,?) ON CONFLICT(ref,local_date) DO UPDATE SET state_json=excluded.state_json", ref, row.getString("local_date"), row.toString())
+                } else {
+                    run("INSERT INTO $table(ref,state_json) VALUES(?,?) ON CONFLICT(ref) DO UPDATE SET state_json=excluded.state_json", ref, row.toString())
+                }
+            }
         }
         val links = states.getJSONArray("links")
         for (index in 0 until links.length()) {
@@ -273,7 +288,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
     }
     fun stage(states: JSONObject, literalFields: JSONArray?) = transaction { require(!replica().getBoolean("provisioning_complete")); write(states, literalFields) }
     fun finishProvisioning(cursor: String, counts: JSONObject, lamport: String) = transaction {
-        for (table in listOf("resources", "links", "passages", "source_stubs")) require(rows("SELECT COUNT(*) AS count FROM $table").getJSONObject(0).getString("count").toLong() == counts.getLong(table))
+        for (table in listOf("resources", "links", "passages", "source_stubs") + workTables) require(rows("SELECT COUNT(*) AS count FROM $table").getJSONObject(0).getString("count").toLong() == counts.getLong(table))
         run("UPDATE replica_state SET provisioning_complete=1,server_cursor=?,store_revision=store_revision+1,lamport=MAX(lamport,?) WHERE singleton=1", cursor.toLong(), lamport.toLong())
     }
     private fun sql(name: String): String = queries.getValue(name).sql

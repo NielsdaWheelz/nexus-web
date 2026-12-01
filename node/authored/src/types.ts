@@ -1,7 +1,7 @@
 /** Shared authored state and replication vocabulary. Decimal counters are exact signed
  * 64-bit SQL values. Patches carry causal evidence, never replacement projections. */
 import type { FrozenExcerpt, ExcerptView } from "./excerpt.ts";
-export const FORMAT_REVISION = 7;
+export const FORMAT_REVISION = 8;
 export const MAX_PAGE_WORK_AT_MS = 253402300799999;
 export const MAX_COMMAND_BYTES = 2 * 1024 * 1024;
 export function encodedAuthoredBytes(value: Change | PassageCapture): number {
@@ -32,17 +32,29 @@ export type Vector = Readonly<Record<string, Counter>>;
 export interface Stamp { lamport: Counter; replica_id: string }
 export interface Register<T> { value: T; stamp: Stamp }
 export type LocalDate = string;
-export interface WorkDesignation { kind: "task" | "habit"; enabled: boolean }
-export interface NoteWork {
+export interface WorkDesignation { kind: "todo" | "habit"; enabled: boolean }
+export type TodoState = "backlog" | "next_up" | "doing_now" | "blocked" | "done" | "cancelled";
+export interface TodoLifecycle { state: TodoState; completed_on: LocalDate | null }
+export interface WorkSelection {
+  ref: ResourceRef;
   captured: Stamp;
   designation: Register<WorkDesignation>;
-  task_completed_on: Register<LocalDate | null> | null;
-  habit_checks: Readonly<Record<LocalDate, Register<boolean>>>;
+  imported_created_at: string | null;
+  imported_updated_at: string | null;
+}
+export interface TodoRow { ref: ResourceRef; lifecycle: Register<TodoLifecycle> | null; due_date: Register<LocalDate | null> | null }
+export interface HabitRow { ref: ResourceRef }
+export interface HabitCheck extends HabitRow { local_date: LocalDate; checked: Register<boolean> }
+export interface WorkRows { work_selections: WorkSelection[]; todos: TodoRow[]; habits: HabitRow[]; habit_checks: HabitCheck[] }
+export const WORK_TABLES = ["work_selections", "todos", "habits", "habit_checks"] as const;
+export function emptyCorpus(): Corpus {
+  return { resources: [], links: [], passages: [], source_stubs: [], work_selections: [], todos: [], habits: [], habit_checks: [] };
 }
 export interface WorkView {
   captured: Stamp;
   designation: WorkDesignation;
-  task_completed_on: LocalDate | null;
+  lifecycle: TodoLifecycle | null;
+  due_date: LocalDate | null;
   habit_dates: LocalDate[];
 }
 export type Publication = { kind: "reader"; generation: number } | { kind: "note_text"; sha256: string } | { kind: "x_capture"; capture_id: string };
@@ -64,11 +76,11 @@ export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "purple";
 export type HighlightLocator = Extract<Locator, {type:"x_capture_offsets" | "web_text_offsets" | "epub_fragment_offsets" | "pdf_page_geometry"}>;
 export interface SelectionCapture { excerpt: FrozenExcerpt; publication: Publication | null; locator: HighlightLocator; quote_exact: string; prefix: string | null; suffix: string | null; passage_ref: ResourceRef | null }
 interface ResourceCausality { ref: ResourceRef; touch_vv: Vector; delete_vv: Vector }
-export interface NotePatch extends ResourceCausality { kind: "note"; body_update: string | null; work: NoteWork | null }
+export interface NotePatch extends ResourceCausality { kind: "note"; body_update: string | null; wake_invalidation_vv: Vector }
 export interface PagePatch extends ResourceCausality { kind: "page"; local_date: string | null; title_update: string | null; last_work_at_ms: number | null }
 export interface HighlightPatch extends ResourceCausality { kind: "highlight"; source_ref: ResourceRef; selection: Register<SelectionCapture>; color: Register<HighlightColor>; body_update: string | null }
 export type ResourcePatch = NotePatch | PagePatch | HighlightPatch;
-export interface NoteState extends ResourceCausality { kind: "note"; body_state: string; work: NoteWork | null }
+export interface NoteState extends ResourceCausality { kind: "note"; body_state: string; wake_invalidation_vv: Vector }
 export interface PageState extends ResourceCausality { kind: "page"; local_date: string | null; title_state: string; last_work_at_ms: number | null }
 export interface HighlightState extends ResourceCausality { kind: "highlight"; source_ref: ResourceRef; selection: Register<SelectionCapture>; color: Register<HighlightColor>; body_state: string }
 export type ResourceState = NoteState | PageState | HighlightState;
@@ -77,8 +89,8 @@ export interface PassageCapture { excerpt: FrozenExcerpt; quote_exact: string; p
 export interface PassageState { anchor_id: string; source_ref: ResourceRef; normalized_exact: string; prefix: string; suffix: string; capture: Register<PassageCapture> }
 export interface SourceCapture { kind: string; label: string; publication: Publication | null }
 export interface SourceStub { source_ref: ResourceRef; capture: Register<SourceCapture> }
-export interface Change { command_seq: Counter; lamport: Counter; resources: ResourcePatch[]; links: LinkState[]; passages: PassageState[]; source_stubs: SourceStub[] }
-export interface Corpus { resources: ResourceState[]; links: LinkState[]; passages: PassageState[]; source_stubs: SourceStub[] }
+export interface Change extends WorkRows { command_seq: Counter; lamport: Counter; resources: ResourcePatch[]; links: LinkState[]; passages: PassageState[]; source_stubs: SourceStub[] }
+export interface Corpus extends WorkRows { resources: ResourceState[]; links: LinkState[]; passages: PassageState[]; source_stubs: SourceStub[] }
 export type SelectionLocation = Omit<SelectionCapture, "excerpt">;
 export interface ResourceProjection { excerpt: ExcerptView | null; capture_revision: string | null; authored_by_viewer: boolean; ref: ResourceRef; kind: ResourceState["kind"] | "source"; visible: boolean; body_pm_json: import("./body.ts").BodyJson | null; body_text: string | null; title: string | null; local_date: string | null; last_work_at_ms: number | null; source_ref: ResourceRef | null; source_publication: Publication | null; selection: SelectionLocation | null; color: HighlightColor | null; embedded_refs: string[]; work: WorkView | null }
 /** Local read metadata, absent unless this passage names an authored source. */
@@ -147,7 +159,7 @@ export type DailyIndexResult = RankedIndexResult<DailyIndexEntry, {
 export type HabitIndexRequest = Extract<CapturedIndexSource, {kind: "habits"}> & (RankedIndexRequest | CapturedIndexDemand);
 export type MentionIndexRequest = Extract<CapturedIndexSource, {kind: "mentions"}> & (RankedIndexRequest | CapturedIndexDemand);
 export type MentionIndexResult = RankedIndexResult<{ref: ResourceRef}> | CapturedIndexResult<{ref: ResourceRef}>;
-export type WorkRegisterSource = {local_date: LocalDate} & ({kind: "work_pending"} | {kind: "work_completed"});
+export type WorkRegisterSource = {local_date: LocalDate} & ({kind: "work_pending"} | {kind: "work_completed"; include_active_habits?: boolean});
 export type WorkRegisterRequest = (WorkRegisterSource & (RankedIndexRequest | CapturedIndexDemand)) | {
   kind: "work_pending"; local_date: LocalDate; expected_revision: Counter;
   at: {kind: "place"; rows: {ref: ResourceRef; captured: Stamp}[]};

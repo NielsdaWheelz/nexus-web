@@ -1229,6 +1229,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integrations/jarvis/work/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim */
+        post: operations["claim_integrations_jarvis_work_claims_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/work/claims/{occurrence_id}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ack */
+        post: operations["ack_integrations_jarvis_work_claims__occurrence_id__ack_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/work/claims/{occurrence_id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Claim Text */
+        get: operations["claim_text_integrations_jarvis_work_claims__occurrence_id__text_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/work/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Command */
+        post: operations["command_integrations_jarvis_work_commands_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/work/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Items */
+        get: operations["items_integrations_jarvis_work_items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/jarvis/work/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Item */
+        get: operations["item_integrations_jarvis_work_items__item_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/lectern": {
         parameters: {
             query?: never;
@@ -3574,6 +3676,14 @@ export interface components {
             kind: "Accepted";
             turn: components["schemas"]["ChatRunResponse"];
         };
+        /** Ack */
+        Ack: {
+            /**
+             * Disposition
+             * @enum {string}
+             */
+            disposition: "published" | "discarded";
+        };
         /**
          * ActivityRecordIn
          * @description A batch of one media, modality and device class; the device is the header the bff
@@ -4015,6 +4125,10 @@ export interface components {
         "Change-Input": {
             /** Command Seq */
             command_seq: string;
+            /** Habit Checks */
+            habit_checks: components["schemas"]["HabitCheck-Input"][];
+            /** Habits */
+            habits: components["schemas"]["HabitRow"][];
             /** Lamport */
             lamport: string;
             /** Links */
@@ -4022,14 +4136,22 @@ export interface components {
             /** Passages */
             passages: components["schemas"]["PassageState-Input"][];
             /** Resources */
-            resources: (components["schemas"]["NotePatch-Input"] | components["schemas"]["PagePatch"] | components["schemas"]["HighlightPatch-Input"])[];
+            resources: (components["schemas"]["NotePatch"] | components["schemas"]["PagePatch"] | components["schemas"]["HighlightPatch-Input"])[];
             /** Source Stubs */
             source_stubs: components["schemas"]["SourceStub-Input"][];
+            /** Todos */
+            todos: components["schemas"]["TodoRow-Input"][];
+            /** Work Selections */
+            work_selections: components["schemas"]["WorkSelection-Input"][];
         };
         /** Change */
         "Change-Output": {
             /** Command Seq */
             command_seq: string;
+            /** Habit Checks */
+            habit_checks: components["schemas"]["HabitCheck-Output"][];
+            /** Habits */
+            habits: components["schemas"]["HabitRow"][];
             /** Lamport */
             lamport: string;
             /** Links */
@@ -4037,9 +4159,13 @@ export interface components {
             /** Passages */
             passages: components["schemas"]["PassageState-Output"][];
             /** Resources */
-            resources: (components["schemas"]["NotePatch-Output"] | components["schemas"]["PagePatch"] | components["schemas"]["HighlightPatch-Output"])[];
+            resources: (components["schemas"]["NotePatch"] | components["schemas"]["PagePatch"] | components["schemas"]["HighlightPatch-Output"])[];
             /** Source Stubs */
             source_stubs: components["schemas"]["SourceStub-Output"][];
+            /** Todos */
+            todos: components["schemas"]["TodoRow-Output"][];
+            /** Work Selections */
+            work_selections: components["schemas"]["WorkSelection-Output"][];
         };
         /** ChapterOut */
         ChapterOut: {
@@ -4287,6 +4413,28 @@ export interface components {
              */
             side: "source" | "target";
         };
+        /** Claim */
+        Claim: {
+            /** Expected Vector */
+            expected_vector: {
+                [key: string]: string;
+            };
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /**
+             * Schedule Id
+             * Format: uuid
+             */
+            schedule_id: string;
+        };
         /**
          * ClientDefectAccepted
          * @description The accepted beacon has no response fields.
@@ -4443,6 +4591,23 @@ export interface components {
         };
         CollectionSelection: components["schemas"]["FeedCollectionSelection"] | components["schemas"]["LibraryCollectionTarget"];
         CollectionTarget: components["schemas"]["FeedCollectionTarget"] | components["schemas"]["LibraryCollectionTarget"];
+        /** Command */
+        Command: {
+            /** Arguments */
+            arguments: {
+                [key: string]: unknown;
+            };
+            /**
+             * Command Id
+             * Format: uuid
+             */
+            command_id: string;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "create" | "edit_text" | "set_todo" | "set_check" | "stop_tracking" | "delete" | "undo";
+        };
         /** ConfirmCaptureRequest */
         ConfirmCaptureRequest: {
             expected_removal_revision: components["schemas"]["OrderRevision"];
@@ -7546,6 +7711,27 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HabitCheck */
+        "HabitCheck-Input": {
+            checked: components["schemas"]["Register_Annotated_bool__FieldInfo_annotation_NoneType__required_True__metadata__Strict_strict_True_____"];
+            /** Local Date */
+            local_date: string;
+            /** Ref */
+            ref: string;
+        };
+        /** HabitCheck */
+        "HabitCheck-Output": {
+            checked: components["schemas"]["Register_Annotated_bool__FieldInfo_annotation_NoneType__required_True__metadata__Strict_strict_True_____"];
+            /** Local Date */
+            local_date: string;
+            /** Ref */
+            ref: string;
+        };
+        /** HabitRow */
+        HabitRow: {
+            /** Ref */
+            ref: string;
+        };
         /** HandoffCode */
         HandoffCode: {
             /** Code */
@@ -9471,7 +9657,7 @@ export interface components {
             type: "note_block_offsets";
         };
         /** NotePatch */
-        "NotePatch-Input": {
+        NotePatch: {
             /** Body Update */
             body_update: string | null;
             /** Delete Vv */
@@ -9489,28 +9675,10 @@ export interface components {
             touch_vv: {
                 [key: string]: string;
             };
-            work: components["schemas"]["NoteWork-Input"] | null;
-        };
-        /** NotePatch */
-        "NotePatch-Output": {
-            /** Body Update */
-            body_update: string | null;
-            /** Delete Vv */
-            delete_vv: {
+            /** Wake Invalidation Vv */
+            wake_invalidation_vv: {
                 [key: string]: string;
             };
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "note";
-            /** Ref */
-            ref: string;
-            /** Touch Vv */
-            touch_vv: {
-                [key: string]: string;
-            };
-            work: components["schemas"]["NoteWork-Output"] | null;
         };
         /** NotePublication */
         NotePublication: {
@@ -9541,27 +9709,10 @@ export interface components {
             touch_vv: {
                 [key: string]: string;
             };
-            work: components["schemas"]["NoteWork-Output"] | null;
-        };
-        /** NoteWork */
-        "NoteWork-Input": {
-            captured: components["schemas"]["Stamp"];
-            designation: components["schemas"]["Register_WorkDesignation_"];
-            /** Habit Checks */
-            habit_checks: {
-                [key: string]: components["schemas"]["Register_Annotated_bool__FieldInfo_annotation_NoneType__required_True__metadata__Strict_strict_True_____"];
+            /** Wake Invalidation Vv */
+            wake_invalidation_vv: {
+                [key: string]: string;
             };
-            task_completed_on: components["schemas"]["Register_Union_Annotated_str__AfterValidator___NoneType__"] | null;
-        };
-        /** NoteWork */
-        "NoteWork-Output": {
-            captured: components["schemas"]["Stamp"];
-            designation: components["schemas"]["Register_WorkDesignation_"];
-            /** Habit Checks */
-            habit_checks: {
-                [key: string]: components["schemas"]["Register_Annotated_bool__FieldInfo_annotation_NoneType__required_True__metadata__Strict_strict_True_____"];
-            };
-            task_completed_on: components["schemas"]["Register_Union_Annotated_str__AfterValidator___NoneType__"] | null;
         };
         /** OfflineCatalogOut */
         OfflineCatalogOut: {
@@ -12338,6 +12489,11 @@ export interface components {
             stamp: components["schemas"]["Stamp"];
             value: components["schemas"]["SourceCapture"];
         };
+        /** Register[TodoLifecycle] */
+        Register_TodoLifecycle_: {
+            stamp: components["schemas"]["Stamp"];
+            value: components["schemas"]["TodoLifecycle"];
+        };
         /** Register[Union[Annotated[str, AfterValidator], NoneType]] */
         Register_Union_Annotated_str__AfterValidator___NoneType__: {
             stamp: components["schemas"]["Stamp"];
@@ -13431,6 +13587,10 @@ export interface components {
         };
         /** SnapshotCounts */
         SnapshotCounts: {
+            /** Habit Checks */
+            habit_checks: number;
+            /** Habits */
+            habits: number;
             /** Links */
             links: number;
             /** Passages */
@@ -13439,6 +13599,10 @@ export interface components {
             resources: number;
             /** Source Stubs */
             source_stubs: number;
+            /** Todos */
+            todos: number;
+            /** Work Selections */
+            work_selections: number;
         };
         /** SnapshotFooter */
         SnapshotFooter: {
@@ -13447,7 +13611,7 @@ export interface components {
              * Format Revision
              * @constant
              */
-            format_revision: 7;
+            format_revision: 8;
             /** Head Cursor */
             head_cursor: string;
             /** Lamport */
@@ -13464,7 +13628,7 @@ export interface components {
              * Format Revision
              * @constant
              */
-            format_revision: 7;
+            format_revision: 8;
             /** Head Cursor */
             head_cursor: string;
             /** Lamport */
@@ -13495,13 +13659,21 @@ export interface components {
         };
         /** SnapshotResource */
         SnapshotResource: {
+            /** Habit Checks */
+            habit_checks: components["schemas"]["HabitCheck-Output"][];
+            /** Habits */
+            habits: components["schemas"]["HabitRow"][];
             /** State */
             state: components["schemas"]["NoteState"] | components["schemas"]["PageState"] | components["schemas"]["HighlightState"];
+            /** Todos */
+            todos: components["schemas"]["TodoRow-Output"][];
             /**
              * Type
              * @constant
              */
             type: "resource";
+            /** Work Selections */
+            work_selections: components["schemas"]["WorkSelection-Output"][];
         };
         /** SnapshotSourceStub */
         SnapshotSourceStub: {
@@ -14168,6 +14340,30 @@ export interface components {
             user_message_id: string;
             user_seq: components["schemas"]["OrderRevision"];
         };
+        /** TodoLifecycle */
+        TodoLifecycle: {
+            /** Completed On */
+            completed_on: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "backlog" | "next_up" | "doing_now" | "blocked" | "done" | "cancelled";
+        };
+        /** TodoRow */
+        "TodoRow-Input": {
+            due_date: components["schemas"]["Register_Union_Annotated_str__AfterValidator___NoneType__"] | null;
+            lifecycle: components["schemas"]["Register_TodoLifecycle_"] | null;
+            /** Ref */
+            ref: string;
+        };
+        /** TodoRow */
+        "TodoRow-Output": {
+            due_date: components["schemas"]["Register_Union_Annotated_str__AfterValidator___NoneType__"] | null;
+            lifecycle: components["schemas"]["Register_TodoLifecycle_"] | null;
+            /** Ref */
+            ref: string;
+        };
         /**
          * TooManyNotes
          * @description A web article whose notes exceed the apparatus budget: they stay inline body text.
@@ -14518,7 +14714,7 @@ export interface components {
              * Format Revision
              * @constant
              */
-            format_revision: 7;
+            format_revision: 8;
             /**
              * Replica Id
              * Format: uuid
@@ -14971,7 +15167,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "task" | "habit";
+            kind: "todo" | "habit";
         };
         /** WorkLengthOut */
         WorkLengthOut: {
@@ -15011,6 +15207,28 @@ export interface components {
             units: components["schemas"]["UnitOut"][];
             /** Words */
             words: number | null;
+        };
+        /** WorkSelection */
+        "WorkSelection-Input": {
+            captured: components["schemas"]["Stamp"];
+            designation: components["schemas"]["Register_WorkDesignation_"];
+            /** Imported Created At */
+            imported_created_at: string | null;
+            /** Imported Updated At */
+            imported_updated_at: string | null;
+            /** Ref */
+            ref: string;
+        };
+        /** WorkSelection */
+        "WorkSelection-Output": {
+            captured: components["schemas"]["Stamp"];
+            designation: components["schemas"]["Register_WorkDesignation_"];
+            /** Imported Created At */
+            imported_created_at: string | null;
+            /** Imported Updated At */
+            imported_updated_at: string | null;
+            /** Ref */
+            ref: string;
         };
         /** WorkspaceCaptureLocator */
         WorkspaceCaptureLocator: {
@@ -17735,6 +17953,219 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_Annotated_Union_EmailAccepted__EmailSuppressed___FieldInfo_annotation_NoneType__required_True__discriminator__outcome____"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_integrations_jarvis_work_claims_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Claim"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ack_integrations_jarvis_work_claims__occurrence_id__ack_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                occurrence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ack"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_text_integrations_jarvis_work_claims__occurrence_id__text_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                occurrence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    command_integrations_jarvis_work_commands_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Command"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    items_integrations_jarvis_work_items_get: {
+        parameters: {
+            query?: {
+                kind?: ("todo" | "habit") | null;
+                state?: string;
+                date?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    item_integrations_jarvis_work_items__item_id__get: {
+        parameters: {
+            query?: {
+                date?: string | null;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

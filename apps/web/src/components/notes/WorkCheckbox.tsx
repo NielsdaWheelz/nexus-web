@@ -16,12 +16,12 @@ export interface WorkCompletion { intent: WorkIntent; keyboard: boolean; at: num
  * its outcome, so a refusal or defect is not lost when the sign unmounts. A reopening press stays the sign's.
  * `presentDone`: the host's presentation of a completion its projection has not shown yet. The sign is drawn
  * done, is named for what it shows (`completed: {line}`), and takes no press. */
-export default function WorkCheckbox({resource,today,history,presentDone = false,onComplete}: {
-  resource:WorkIndexItem | ResourceProjection; today:string|null; history:OutlineHistory; presentDone?:boolean;
+export default function WorkCheckbox({resource,today,date = today,history,presentDone = false,onComplete}: {
+  resource:WorkIndexItem | ResourceProjection; today:string|null; date?:string|null; history:OutlineHistory; presentDone?:boolean;
   onComplete?:(completion:WorkCompletion)=>void;
 }) {
   const label = "label" in resource ? (resource.label ?? "note") || "empty note" : localResourceLabel(resource);
-  const check = useWorkCheck({...resource, label},today,history);
+  const check = useWorkCheck({...resource, label},today,history,date);
   if (check === null) return null;
   const checked = presentDone || check.checked;
   return <button type="button" role="checkbox" className={styles.checkbox} aria-checked={checked} aria-disabled={presentDone || check.busy || check.disabled}

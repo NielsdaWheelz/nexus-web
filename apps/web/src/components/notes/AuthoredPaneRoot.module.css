@@ -44,3 +44,24 @@
 .sign:empty {
   display: none;
 }
+
+.todoFacts {
+  margin-inline-start: calc(var(--outline-disclose) + var(--outline-sign) - var(--space-2));
+  color: var(--ink-muted);
+  --control-font-family: var(--font-mono);
+  --control-font-size: var(--text-xs);
+}
+
+.todoForm {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.todoForm > label > input {
+  display: block;
+  margin-block-start: var(--space-1);
+}
+
+.optional {
+  color: var(--ink-muted);
+}

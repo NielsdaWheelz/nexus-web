@@ -15,7 +15,7 @@ import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authore
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
 import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
-import { FORMAT_REVISION, MAX_COMMAND_BYTES, type AuthoredQuery, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
+import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, type AuthoredQuery, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
 import type { Database } from "./sqlite";
 import { SCOPE_SQL, type ScopeInputsPage, type ScopeProgress, type ScopeTextPage, type ScopeNormalizationInterval, type ScopeRawChunk, type ScopeNormalizationObservation, type NormalizedScopeChunk } from "@nexus/authored/scope";
 
@@ -62,7 +62,7 @@ export class Persistence {
         if (state) {
           if (state.account_id !== accountId) throw new Error("authored account mismatch");
           const format = Number(state.format_revision);
-          rebuild = format === 4 || format === 5 || format === 6;
+          rebuild = format >= 4 && format < FORMAT_REVISION;
           if (!rebuild && format !== FORMAT_REVISION)
             throw new Error("authored format mismatch; drain the previous client before reprovisioning this device");
           if (rebuild && await this.hasPending())
@@ -72,7 +72,6 @@ export class Persistence {
       for (const sql of DEVICE_SCHEMA) await this.db.run(sql);
       await this.db.run("INSERT OR IGNORE INTO replica_state VALUES (1,?,?,0,0,0,0,?,0)", [accountId, crypto.randomUUID(), FORMAT_REVISION]);
       if (rebuild) for (const sql of REBUILD_DEVICE_SQL) await this.db.run(sql);
-      // Format 7 devices can gain the derived table without reprovisioning local edits.
       for (;;) {
         const missing = await this.db.all(LITERAL_MISSING_SQL);
         if (!missing.length) break;
@@ -107,7 +106,10 @@ export class Persistence {
         return state as T;
       });
     };
-    return { resources: await read("resources", "ref", selection.refs), links: await read("links", "link_id", selection.link_ids), passages: await read("passages", "anchor_id", selection.anchor_ids), source_stubs: await read("source_stubs", "source_ref", selection.source_refs) };
+    return { resources: await read("resources", "ref", selection.refs), links: await read("links", "link_id", selection.link_ids),
+      passages: await read("passages", "anchor_id", selection.anchor_ids), source_stubs: await read("source_stubs", "source_ref", selection.source_refs),
+      work_selections: await read("work_selections", "ref", selection.refs), todos: await read("todos", "ref", selection.refs),
+      habits: await read("habits", "ref", selection.refs), habit_checks: await read("habit_checks", "ref", selection.refs) };
   }
   async changeStates(change: Change): Promise<Corpus> {
     const selection = selectionFor(change);
@@ -205,6 +207,13 @@ export class Persistence {
       await this.db.run("DELETE FROM reference_index WHERE owner_ref=?", [state.ref]);
       for (const ref of new Set(projection.embedded_refs)) await this.db.run("INSERT INTO reference_index(owner_ref,target_ref) VALUES(?,?)", [state.ref, ref]);
     }
+    for (const table of WORK_TABLES) for (const row of states[table]) {
+      if ("local_date" in row) {
+        await this.db.run("INSERT INTO habit_checks(ref,local_date,state_json) VALUES(?,?,?) ON CONFLICT(ref,local_date) DO UPDATE SET state_json=excluded.state_json", [row.ref, row.local_date, JSON.stringify(row)]);
+      } else {
+        await this.db.run(`INSERT INTO ${table}(ref,state_json) VALUES(?,?) ON CONFLICT(ref) DO UPDATE SET state_json=excluded.state_json`, [row.ref, JSON.stringify(row)]);
+      }
+    }
     for (const state of states.links) {
       const visible = Object.entries(state.add_vv).some(([id, value]) => BigInt(value) > BigInt(state.remove_vv[id] ?? "0"));
       await this.db.run("INSERT INTO links VALUES(?,?,?,?,?,?,?) ON CONFLICT(link_id) DO UPDATE SET position_a=excluded.position_a,position_b=excluded.position_b,visible=excluded.visible,state_json=excluded.state_json", [state.link_id, state.endpoint_a, state.endpoint_b, state.position_a?.value ?? null, state.position_b?.value ?? null, Number(visible), JSON.stringify(state)]);
@@ -277,7 +286,7 @@ export class Persistence {
   async stage(states: MergeResult) { await this.db.transaction(() => this.write(states)); }
   async finishProvisioning(cursor: string, counts: Record<string, number>, lamport: string) {
     await this.db.transaction(async () => {
-      for (const table of ["resources", "links", "passages", "source_stubs"]) {
+      for (const table of ["resources", "links", "passages", "source_stubs", ...WORK_TABLES]) {
         const [row] = await this.db.all(`SELECT COUNT(*) AS count FROM ${table}`);
         if (Number(row.count) !== counts[table]) throw new Error("authored snapshot contains duplicate identities");
       }

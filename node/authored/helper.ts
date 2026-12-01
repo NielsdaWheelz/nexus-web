@@ -10,7 +10,7 @@ import { mergeChanges, isVisible } from "./src/merge.ts";
 import * as Y from "yjs";
 import { applyBodyEdits, bodyInline, encodeBytes, hydrateNote, readBody } from "./src/documents.ts";
 import { createHighlightIntent, createNoteIntent, foldPageCredit, prepareChange, type CommandContext, type Intent } from "./src/commands.ts";
-import { bodyHasContent, parseBody } from "./src/body.ts";
+import { bodyHasContent, parseBody, type InlineNode } from "./src/body.ts";
 import { dailyId, linkId, validateBindings } from "./src/identity.ts";
 import { generateKeyBetween } from "fractional-indexing";
 import type { Change, Corpus, PageCredit } from "./src/types.ts";
@@ -19,20 +19,23 @@ type ServerCommand =
   | { kind: "create_note"; ref: string; body_pm_json: unknown }
   | (Omit<Extract<Intent, {kind:"create_highlight"}>, "body_update"> & {body_pm_json:unknown})
   | { kind: "clear_annotation"; ref: string }
+  | { kind: "edit_work_text"; ref: string; from: number; to: number; content: InlineNode[] }
   | (Omit<Extract<Intent, { kind: "add_link" }>, "link_id" | "position_a" | "position_b"> & { link_id: null; position_a: string | null; position_b: string | null })
   | { kind: "batch"; intents: ServerCommand[] };
 const commandKeys = new Map<string, string>(Object.entries({
   create_note: "ref body_pm_json", create_page: "ref title local_date",
   edit_body: "ref body_update", edit_title: "ref title_update",
+  edit_work_text: "ref from to content",
   delete_resource: "ref observed_touch", delete_joined_note: "ref observed_touch", restore_resource: "ref",
   add_link: "link_id endpoint_a endpoint_b position_a position_b", restore_link: "link_id",
   unlink: "link_id observed_add", restore_position: "link_id endpoint_ref expected position",
   move_link: "link_id endpoint_ref position", create_highlight: "ref source_ref selection color body_pm_json", clear_annotation: "ref",
   update_highlight: "ref selection color", capture_source: "source_ref capture",
   batch: "intents",
-  set_work_designation: "ref designation", set_task_completion: "ref local_date today",
+  set_work_designation: "ref designation", set_todo: "ref lifecycle today",
   set_habit_completion: "ref local_date completed today", clear_work_day: "ref local_date",
-  restore_work_designation: "ref expected designation", restore_task_completion: "ref expected local_date",
+  restore_work_designation: "ref expected designation", restore_todo_lifecycle: "ref expected lifecycle",
+  restore_todo_due_date: "ref expected due_date",
   restore_habit_completion: "ref expected local_date completed",
 } satisfies Record<ServerCommand["kind"], string>));
 function object(value: unknown): Record<string, unknown> {
@@ -53,24 +56,28 @@ function serverCommand(value: unknown): ServerCommand {
   const command = object(value), kind = text(command.kind);
   const fields = commandKeys.get(kind);
   if (fields === undefined) throw new TypeError("Unknown semantic command kind");
-  closed(command, `kind ${fields}`);
+  const optional = kind === "set_work_designation" ? ["imported_created_at", "imported_updated_at"] : kind === "set_todo" ? ["due_date"] : [];
+  closed(command, ["kind", fields, ...optional.filter(field => field in command)].join(" "));
   for (const field of ["ref", "title", "body_update", "title_update", "endpoint_a", "endpoint_b", "endpoint_ref", "position", "source_ref"]) if (field in command) text(command[field]);
-  for (const field of ["local_date", "position_a", "position_b"]) if (field in command && command[field] !== null) text(command[field]);
+  for (const field of ["local_date", "position_a", "position_b", "due_date", "imported_created_at", "imported_updated_at"]) if (field in command && command[field] !== null) text(command[field]);
   if (kind === "add_link") { if (command.link_id !== null) throw new TypeError("Server link identity must be unresolved"); }
   else if ("link_id" in command) text(command.link_id);
   if ("color" in command && !(kind === "update_highlight" && command.color === null)) text(command.color);
   for (const field of ["observed_touch", "observed_add", "capture"]) if (field in command) object(command[field]);
   if ("selection" in command && !(kind === "update_highlight" && command.selection === null)) object(command.selection);
   if ("designation" in command) object(command.designation);
+  if ("lifecycle" in command && command.lifecycle !== null) closed(command.lifecycle, "state completed_on");
   if ("today" in command) text(command.today);
   if ("completed" in command && typeof command.completed !== "boolean") throw new TypeError("Expected completion boolean");
   if ("expected" in command) { const stamp = closed(command.expected, "lamport replica_id"); text(stamp.lamport); text(stamp.replica_id); }
   if (kind === "batch" && !Array.isArray(command.intents)) throw new TypeError("Expected semantic batch intents");
+  if (kind === "edit_work_text" && (!Number.isSafeInteger(command.from) || !Number.isSafeInteger(command.to) || !Array.isArray(command.content)))
+    throw new TypeError("Expected an inline text range");
   // justify-type-assertion: keys/scalars are checked above; nested records are trusted Python inputs, whose effects shared merge and the closed Python result decoder validate.
   return command as ServerCommand;
 }
 function corpus(value: unknown): Corpus {
-  const states = closed(value, "resources links passages source_stubs");
+  const states = closed(value, "resources links passages source_stubs work_selections todos habits habit_checks");
   if (Object.values(states).some(items => !Array.isArray(items))) throw new TypeError("Expected semantic state arrays");
   // justify-type-assertion: Python's closed Corpus decoder owns these nested state records.
   return states as unknown as Corpus;
@@ -89,6 +96,18 @@ function serverIntent(value: unknown, states: Corpus, account_id: string, contex
   }
   if (command.kind === "create_note") return createNoteIntent(command.ref, parseBody(command.body_pm_json));
   if (command.kind === "create_highlight") return createHighlightIntent(command.ref,command.source_ref,command.selection,command.color,parseBody(command.body_pm_json));
+  if (command.kind === "edit_work_text") {
+    const note = states.resources.find(row => row.ref === command.ref);
+    if (note?.kind !== "note" || !isVisible(note.touch_vv,note.delete_vv)) throw new TypeError("Text edit requires a visible note");
+    const doc = hydrateNote(note.body_state);
+    try {
+      const before = Y.encodeStateVector(doc);
+      const content = parseBody({type:"body",content:command.content}).body_pm_json.content ?? [];
+      if (content.some(node => node.type !== "text" && node.type !== "hard_break")) throw new TypeError("Work edits insert only text and line breaks");
+      applyBodyEdits(doc,[{kind:"replace",from:command.from,to:command.to,content}]);
+      return {kind:"edit_body",ref:note.ref,body_update:encodeBytes(Y.encodeStateAsUpdate(doc,before))};
+    } finally { doc.destroy(); }
+  }
   if (command.kind === "clear_annotation") {
     const resource=states.resources.find(item=>item.ref===command.ref);
     if (!resource) return {kind:"batch",intents:[]};

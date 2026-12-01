@@ -29,7 +29,7 @@ import type { Reader } from "@/lib/documentReader/runtime";
 import { type HighlightColor } from "@/lib/documentReader/model";
 import { captureSelection, createHighlight, recolorHighlight, type SourceLabel, type Capture } from "@/lib/documentReader/annotations";
 import { LocalCommitError, isAuthoredStorageFailure, type LocalCommit } from "@/lib/notes/runtime";
-import { createLink, prepareTarget } from "@/lib/resourceGraph/links";
+import { createLink, prepareTarget, type LinkedTodoPassage } from "@/lib/resourceGraph/links";
 import type { ReferenceInputHost } from "@/lib/resourceGraph/useReferenceInput";
 import { bodyHasContent, emptyBody } from "@nexus/authored/body";
 import { useAuthoredQuery, useWritingRuntime } from "@/lib/notes/hooks";
@@ -457,6 +457,18 @@ export function useSelectionComposer(input: {
   return {
     protectOwners(owners: readonly string[]) {annotationOwners.current = owners;},
     draft, opening, copyQuote, copyUnavailable, prepareInteraction, selectionBlocked,
+    linkedTodoPassage(): LinkedTodoPassage | null {
+      if (!prepareInteraction() || !activeRef.current) return null;
+      const entry = read(), shown = reader.getState().document;
+      if (!entry || entry.operation || entry.issue || shown.status !== "ready" || shown.doc.identity !== entry.passage.identity) return null;
+      if (entry.highlightId) {
+        const highlight = annotations.annotation(entry.highlightId), revision = highlight?.projection.capture_revision;
+        return highlight && revision ? {kind: "highlight", ref: highlight.ref, revision} : null;
+      }
+      const capture = entry.capture;
+      return capture ? {kind: "selection", sourceRef: capture.sourceRef, selection: capture.selection,
+        color: entry.color, sourceLabel: sourceLabel(capture.sourceRef)?.label ?? null} : null;
+    },
     hiddenPreparationFailures: hidden && hidden.issue?.kind === "Failed" && hidden.issue.phase === "Preparation"
       ? [{id: hidden.id, issue: hidden.issue, busy: hidden.operation !== null, text: bodyHasContent(hidden.body) ? hidden.body.body_text : null}] : [],
     annotation: copyAnnotation,

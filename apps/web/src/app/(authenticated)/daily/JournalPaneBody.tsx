@@ -316,7 +316,7 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
     begin(date);
     return () => release(date);
   }, [date, ownsOpening, begin, release]);
-  const completed = useWorkRegister("work_completed", started && day !== null ? date : null);
+  const completed = useWorkRegister("work_completed", started && day !== null ? date : null, date !== today);
   const completedError = completed.read.error ?? completed.error;
   const completedFirst = completed.presentation !== null || completedError !== null;
   const bindingFailed = value === null && bound.error !== null;
@@ -391,7 +391,7 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
           {bindingFailed ? <AuthoredReadFailure error={bound.error} pending={bound.pending} retry={bound.retry} noun="this day" />
             : waiting ? <Ruling /> : null}
           <AuthoredReadFailure error={outlineResult.error} retry={() => outlineRetry.current()} noun="linked items" />
-          <AuthoredReadFailure error={completedError} pending={completed.read.pending} retry={completed.read.error === null ? completed.retry : completed.read.retry} noun="completed work" />
+          <AuthoredReadFailure error={completedError} pending={completed.read.pending} retry={completed.read.error === null ? completed.retry : completed.read.retry} noun="work for this day" />
         </RulingRegion>
       </div> : null}
     </article>;

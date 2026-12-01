@@ -1,6 +1,6 @@
 /** Causal observed-delete graph plus Yjs text. Applying identical changes is
  * idempotent. Merging never invents a touch, repairs text, or removes neighbors. */
-import type { Change, Corpus, FeedChange, HighlightState, LinkState, MergeResult, PassageState, Register, ReplicaState, ResourcePatch, ResourceProjection, ResourceState, SourceStub, Vector } from "./types.ts";
+import type { Change, Corpus, FeedChange, HabitCheck, HighlightState, LinkState, MergeResult, PassageState, Register, ReplicaState, ResourcePatch, ResourceProjection, ResourceState, SourceStub, Vector, WorkView } from "./types.ts";
 import { canonicalSerialization } from "./canonical.ts";
 import { captureRevision, excerptView, excerptTextParts } from "./excerpt.ts";
 import { validateChange, validatePageWorkTime } from "./validate.ts";
@@ -8,7 +8,7 @@ import { encodedAuthoredBytes, MAX_COMMAND_BYTES, CommandTooLargeError } from ".
 import { bodyHasContent } from "./body.ts";
 import { mergeNote, mergeTitle } from "./documents.ts";
 import { isResourceRef, sortedEndpoints, validateBindings, validateLocalDate } from "./identity.ts";
-import { mergeWork, projectWork } from "./work.ts";
+import { firstCapture, projectWork } from "./work.ts";
 
 /** The feed republishes this replica's submitted causal change. Its durable
  * command prefix already contains the change, regardless of acknowledgement. */
@@ -53,7 +53,7 @@ export function mergeRegister<T>(a:Register<T>|null,b:Register<T>|null):Register
   return first>second || (first===second && a.stamp.replica_id>b.stamp.replica_id)?a:b;
 }
 function requiredRegister<T>(a:Register<T>|null,b:Register<T>):Register<T> { return mergeRegister(a,b)!; }
-export function projectResource(state:ResourceState):ResourceProjection {
+export function projectResource(state:ResourceState, work: WorkView | null = null):ResourceProjection {
   const common={excerpt:null,capture_revision:null,authored_by_viewer:true,ref:state.ref,kind:state.kind,visible:isVisible(state.touch_vv,state.delete_vv),body_pm_json:null,body_text:null,title:null,local_date:null,last_work_at_ms:null,source_ref:null,source_publication:null,selection:null,color:null,embedded_refs:[],work:null};
   switch(state.kind) {
     case "note":
@@ -64,7 +64,7 @@ export function projectResource(state:ResourceState):ResourceProjection {
       if(Array.isArray(content)) for(const node of content) if(node.type==="resource_embed" && typeof node.attrs?.resource_ref==="string") embedded_refs.push(node.attrs.resource_ref);
       const projected=state.kind==="highlight"&&!bodyHasContent(body)?{body_pm_json:null,body_text:null}:body;
       const bodyProjection={...common,...projected,embedded_refs:[...new Set(embedded_refs)]};
-      if(state.kind==="note") return {...bodyProjection,work:projectWork(state.work)};
+      if(state.kind==="note") return {...bodyProjection,work};
       const {excerpt,...selection}=state.selection.value;
       return {...bodyProjection,source_ref:state.source_ref,source_publication:state.selection.value.publication,selection,color:state.color.value,excerpt:excerptView(excerpt,"compact",{kind:"capture"}),capture_revision:captureRevision(state.source_ref,{kind:"selection",value:state.selection.value})};
     }
@@ -89,7 +89,8 @@ function resourceMerge(old:ResourceState|null,patch:ResourcePatch):ResourceState
   if(old && old.kind!==patch.kind) throw new TypeError("Resource kind is immutable");
   const causal={ref:patch.ref,touch_vv:mergeVector(old?.touch_vv??{},patch.touch_vv),delete_vv:mergeVector(old?.delete_vv??{},patch.delete_vv)};
   switch(patch.kind) {
-    case "note": return {...causal,kind:"note",body_state:mergeNote(old?.kind==="note"?old.body_state:null,patch.body_update).body_state,work:mergeWork(old?.kind==="note"?old.work:null,patch.work)};
+    case "note": return {...causal,kind:"note",body_state:mergeNote(old?.kind==="note"?old.body_state:null,patch.body_update).body_state,
+      wake_invalidation_vv:mergeVector(old?.kind==="note" ? old.wake_invalidation_vv : {},patch.wake_invalidation_vv)};
     case "page": {
       const prior = old?.kind === "page" ? old : null;
       if (prior && prior.local_date !== patch.local_date) throw new TypeError("Daily binding is immutable");
@@ -115,10 +116,47 @@ function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh"
   const links=new Map(states.links.map(l=>[l.link_id,l]));
   const passages=new Map(states.passages.map(p=>[p.anchor_id,p]));
   const stubs=new Map(states.source_stubs.map(s=>[s.source_ref,s]));
+  const selections = new Map(states.work_selections.map(row => [row.ref, row]));
+  const todos = new Map(states.todos.map(row => [row.ref, row]));
+  const habits = new Map(states.habits.map(row => [row.ref, row]));
+  const checkKey = (row: HabitCheck) => `${row.ref}/${row.local_date}`;
+  const checks = new Map(states.habit_checks.map(row => [checkKey(row), row]));
   for(const change of changes) {
     validateChange(change, origin);
     if(encodedAuthoredBytes(complete ?? change)>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
     for(const patch of change.resources) resources.set(patch.ref,resourceMerge(resources.get(patch.ref)??null,patch));
+    for (const row of change.work_selections) {
+      if (resources.get(row.ref)?.kind !== "note") throw new TypeError("Work selection requires a note");
+      const previous = selections.get(row.ref);
+      if (previous === undefined) { selections.set(row.ref, row); continue; }
+      const {imported_created_at, imported_updated_at} = row;
+      if (previous.imported_created_at !== null && imported_created_at !== null &&
+          (previous.imported_created_at !== imported_created_at || previous.imported_updated_at !== imported_updated_at))
+        throw new TypeError("Conflicting work import times");
+      selections.set(row.ref, {ref:row.ref, captured:firstCapture(previous.captured,row.captured),
+        designation:requiredRegister(previous.designation,row.designation),
+        imported_created_at:imported_created_at ?? previous.imported_created_at,
+        imported_updated_at:imported_updated_at ?? previous.imported_updated_at});
+    }
+    for (const row of change.todos) {
+      if (!selections.has(row.ref)) throw new TypeError("Todo requires a work selection");
+      const previous = todos.get(row.ref);
+      todos.set(row.ref, {ref:row.ref, lifecycle:mergeRegister(previous?.lifecycle ?? null,row.lifecycle),
+        due_date:mergeRegister(previous?.due_date ?? null,row.due_date)});
+    }
+    for (const row of change.habits) {
+      if (!selections.has(row.ref)) throw new TypeError("Habit requires a work selection");
+      habits.set(row.ref,row);
+    }
+    for (const row of change.habit_checks) {
+      if (!habits.has(row.ref)) throw new TypeError("Habit check requires a habit");
+      const key = checkKey(row);
+      checks.set(key, {...row, checked:requiredRegister(checks.get(key)?.checked ?? null,row.checked)});
+    }
+    for (const row of change.work_selections) {
+      const selected = selections.get(row.ref)!.designation.value.kind;
+      if (!(selected === "todo" ? todos : habits).has(row.ref)) throw new TypeError("Selected work type has no row");
+    }
     for(const patch of change.links) {
       const [a,b]=sortedEndpoints(patch.endpoint_a,patch.endpoint_b);
       if(a!==patch.endpoint_a||b!==patch.endpoint_b) throw new TypeError("Link endpoints must be sorted");
@@ -154,7 +192,8 @@ function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh"
     if(passageKeys.has(key)&&passageKeys.get(key)!==p.anchor_id) throw new TypeError("Conflicting passage binding");
     passageKeys.set(key,p.anchor_id);
   }
-  return {resources:[...resources.values()], links:[...links.values()], passages:[...passages.values()], source_stubs:[...stubs.values()]};
+  return {resources:[...resources.values()], links:[...links.values()], passages:[...passages.values()], source_stubs:[...stubs.values()],
+    work_selections:[...selections.values()], todos:[...todos.values()], habits:[...habits.values()], habit_checks:[...checks.values()]};
 }
 
 export function mergeChanges(states: Corpus, changes: readonly Change[]): MergeResult {
@@ -168,7 +207,18 @@ export async function mergeAcceptedFeed(accountId: string, states: Corpus, chang
 }
 
 function project(merged: Corpus): MergeResult {
-  return {...merged, projections: [...merged.resources.map(projectResource), ...merged.passages.map(projectPassage)]};
+  const selections = new Map(merged.work_selections.map(row => [row.ref, row]));
+  const todos = new Map(merged.todos.map(row => [row.ref, row]));
+  const checks = new Map<string, HabitCheck[]>();
+  for (const row of merged.habit_checks) {
+    const dates = checks.get(row.ref);
+    if (dates === undefined) checks.set(row.ref, [row]); else dates.push(row);
+  }
+  const resources = merged.resources.map(row => {
+    const selection = selections.get(row.ref);
+    return projectResource(row, selection === undefined ? null : projectWork(selection, todos.get(row.ref), checks.get(row.ref) ?? []));
+  });
+  return {...merged, projections: [...resources, ...merged.passages.map(projectPassage)]};
 }
 
 /** A single synchronous lowering appends patches to its own change. Every lookup
@@ -176,10 +226,13 @@ function project(merged: Corpus): MergeResult {
 export function readChangePrefix(base: Corpus, change: Change): () => Corpus {
   let current = base;
   let resources = 0, links = 0, passages = 0, stubs = 0;
+  let selections = 0, todos = 0, habits = 0, checks = 0;
   const checked = new WeakSet<ResourceState | PassageState>();
   return () => {
     const suffix: Change = {...change, resources: change.resources.slice(resources), links: change.links.slice(links),
-      passages: change.passages.slice(passages), source_stubs: change.source_stubs.slice(stubs)};
+      passages: change.passages.slice(passages), source_stubs: change.source_stubs.slice(stubs),
+      work_selections:change.work_selections.slice(selections), todos:change.todos.slice(todos),
+      habits:change.habits.slice(habits), habit_checks:change.habit_checks.slice(checks)};
     current = mergeStates(current, [suffix], "fresh", change);
     for (const row of current.resources) if (!checked.has(row)) {
       projectResource(row);
@@ -193,6 +246,10 @@ export function readChangePrefix(base: Corpus, change: Change): () => Corpus {
     links = change.links.length;
     passages = change.passages.length;
     stubs = change.source_stubs.length;
+    selections = change.work_selections.length;
+    todos = change.todos.length;
+    habits = change.habits.length;
+    checks = change.habit_checks.length;
     return current;
   };
 }

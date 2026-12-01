@@ -22,6 +22,7 @@ import { deleteResource } from "@/lib/resourceGraph/links";
 import { localResourceLabel } from "@/lib/resources/localResource";
 import { bodyHasContent, emptyBody, type NoteBody } from "@nexus/authored/body";
 import HighlightAnnotation from "@/components/notes/HighlightAnnotation";
+import {useLinkedTodoCapture} from "@/components/notes/LinkedTodoDialog";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import { useEditorDraft } from "@/lib/notes/editorHost";
 import NoteEditor, {type NoteEditorHandle} from "@/components/notes/NoteEditor";
@@ -70,6 +71,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   useEffect(() => { if (doc) annotations.bind(doc); else if (missing) annotations.bind(null); }, [annotations, doc, missing]);
   const state = useSyncExternalStore(annotations.subscribe, annotations.getState, annotations.getState);
   const [open, setOpen] = useState<Open | null>(null);
+  const linkedTodo = useLinkedTodoCapture(open, () => null);
   const skipReturn = useRef(false);
   // New selections own ephemeral writing; existing highlights own their body.
   const draft = useEditorDraft<{body: NoteBody; revision: number; attachment: boolean; hyperlink: boolean}>(`Compact.Annotation:${mediaId}`, () => ({body: emptyBody(), revision: 0, attachment: false, hyperlink: false}), value => ({changed: bodyHasContent(value.body) || value.hyperlink, unconfirmed: false, stopsBrowserWork: value.attachment}));
@@ -170,18 +172,36 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
     : <Field id={issueId} line={{ fact: "couldn’t save the highlight." }} verbs={[retry]} />;
   // the save the field refuses is what it describes; NoteEditor takes no description of its own.
   const saveDescribedBy = [sourceChanged ? changedId : null, issueField ? issueId : null].filter(Boolean).join(" ") || undefined;
+  const workControls = <>
+    <Button aria-haspopup="dialog" disabled={!linkedTodo.history || blocked || busy || sourceChanged ||
+      (open?.kind === "selection" ? note.hyperlink || note.attachment : !annotation)} onClick={event => {
+      const trigger = event.currentTarget, anchor = () => ({element: trigger, preventScroll: true as const});
+      if (open?.kind === "selection") {
+        const current = reader.getState().document;
+        if (current.status !== "ready" || current.doc.identity !== open.identity) {say({fact: "select the passage again."}); return;}
+        const {sourceRef, selection} = open.capture;
+        linkedTodo.open({kind: "selection", sourceRef, selection, color: "yellow",
+          sourceLabel: sourceRef === `media:${mediaId}` || sourceRef.startsWith("fragment:") ? source.label : null}, anchor);
+      } else if (annotation?.projection.capture_revision)
+        linkedTodo.open({kind: "highlight", ref: annotation.ref, revision: annotation.projection.capture_revision}, anchor);
+    }}>add linked todo</Button>
+    {linkedTodo.history?.canUndo() ? <Button onClick={() => linkedTodo.history?.undo()}>undo linked todo</Button> : null}
+    {linkedTodo.history?.canRedo() ? <Button onClick={() => linkedTodo.history?.redo()}>redo linked todo</Button> : null}
+    {linkedTodo.dialog}
+  </>;
   const panel = <>
     <Dialog open={manualCopy !== null} title="copy unsaved writing" onClose={() => setManualCopy(null)} initialFocus={panel => panel.querySelector("textarea")}>
       <textarea aria-label="unsaved writing" readOnly value={manualCopy ?? ""} onFocus={event => event.currentTarget.select()} />
     </Dialog>
     <Dialog open={open?.kind === "selection"} title={chat ? "selected passage" : "annotate passage"} onClose={close} skipReturnFocus={() => skipReturn.current}>
-      {open?.kind === "selection" ? <div className={styles.compactAnnotation}>
+      {open?.kind === "selection" ? <div className={styles.compactAnnotation} onKeyDown={linkedTodo.onKeyDown}>
         <ReaderExcerpt excerpt={excerptView(open.capture.selection.excerpt, "full", { kind: "capture" })} color={chat ? null : "yellow"} full />
         {sourceChanged ? <Field id={changedId} line={{ fact: "the text changed.", reason: "your words are kept." }} /> : null}
         {editor(chat ? "write an annotation or ask a question…" : "write an annotation…", () => save(open.capture, true))}
         <div className={styles.compactActions}>
           <Button emphasis="strong" aria-busy={busy} aria-describedby={saveDescribedBy} disabled={sourceChanged || busy || blocked || note.hyperlink || note.attachment} onClick={() => save(open.capture, true)}>{hasNote ? "save annotation" : "save highlight"}</Button>
           {chat ? <Button disabled={sourceChanged || busy || note.hyperlink || note.attachment} onClick={ask}>ask librarian</Button> : null}
+          {workControls}
           <Button onClick={close}>cancel</Button>
         </div>
       </div> : null}
@@ -195,7 +215,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
       </ul> : null}
     </Dialog>
     <Dialog open={open?.kind === "annotation"} title="highlight" onClose={close} skipReturnFocus={() => skipReturn.current}>
-      {shownAnnotation ? <div className={styles.compactAnnotation}>
+      {shownAnnotation ? <div className={styles.compactAnnotation} onKeyDown={linkedTodo.onKeyDown}>
         <AnnotationQuote annotation={shownAnnotation} />
         {activeMark ? <Button onClick={() => { const anchor = activeMark.anchor; if (!close()) return; void reader.inspect({ target: anchor.kind === "text" ? { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end } : { kind: "quads", page: anchor.page, quads: anchor.quads }, signal: new AbortController().signal }); }}>view in source</Button> : null}
         {!annotation ? <Field id={changedId} line={{ fact: "this highlight isn’t available.", reason: "your words are kept." }} /> : null}
@@ -204,7 +224,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
         </PreparedResourcesContext> : null}
         <div className={styles.compactActions}>
           {chat ? <Button disabled={!annotation?.display || busy} onClick={ask}>ask librarian</Button> : null}
-
+          {workControls}
           <Button tone="danger" aria-busy={busy} aria-describedby={!annotation ? changedId : undefined} disabled={!annotation || busy || blocked || !writing} onClick={() => commit(() => deleteResource(writing!, { ref: shownAnnotation.ref }), close, "Delete")}>delete highlight</Button>
         </div>
         {issueNotice}

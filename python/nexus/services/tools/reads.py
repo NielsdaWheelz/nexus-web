@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from nexus.db.models import MediaKind
 from nexus.db.session import get_repeatable_read_db
 from nexus.errors import ApiError, ApiErrorCode
-from nexus.schemas.authored import NoteWork
+from nexus.schemas.authored import TodoLifecycle, TodoRow, WorkSelection
 from nexus.schemas.resource_evidence import ResourceField
 from nexus.schemas.resource_graph import ConnectionFiltersRequest, RelationQuery
 from nexus.schemas.retrieval import EpubFragmentOffsetsLocator, WebTextOffsetsLocator
@@ -494,28 +494,49 @@ def read(value: ResourceReadInput, call: Call) -> ResourceReadSuccess:
         citation = _cite(call, *cited, value.uri, field=value.field) if cited else None
         work = None
         if value.uri.startswith("note_block:"):
+            params = {"a": call.principal, "r": value.uri}
             metadata = call.db.execute(
                 text(
-                    "SELECT state FROM authored_resources WHERE account_id=:a AND ref=:r AND visible"
+                    "SELECT w.state AS work, t.state AS todo, EXISTS (SELECT 1 FROM authored_habit_checks h "
+                    "WHERE h.account_id=r.account_id AND h.ref=r.ref AND h.checked) AS has_checks "
+                    "FROM authored_resources r LEFT JOIN authored_work_selections w USING (account_id,ref) "
+                    "LEFT JOIN authored_todos t USING (account_id,ref) WHERE r.account_id=:a AND r.ref=:r AND r.visible"
                 ),
-                {"a": call.principal, "r": value.uri},
-            ).scalar_one_or_none()
+                params,
+            ).one_or_none()
             if metadata is None:
                 refuse("ResourceUnavailable")
-            if metadata["work"] is not None:
-                state = NoteWork.model_validate(metadata["work"])
-                dates = sorted(day for day, check in state.habit_checks.items() if check.value)
+            if metadata.work is not None:
+                selection = WorkSelection.model_validate(metadata.work)
+                todo = TodoRow.model_validate(metadata.todo) if metadata.todo is not None else None
                 requested = value.work_date_range
-                work = ResourceWork(
-                    designation=state.designation.value,
-                    task_completed_on=state.task_completed_on.value
-                    if state.task_completed_on
-                    else None,
-                    has_habit_completions=bool(dates),
-                    work_date_range=requested,
-                    habit_dates=None
+                dates = (
+                    None
                     if requested is None
-                    else [day for day in dates if requested.from_date <= day <= requested.to_date],
+                    else list(
+                        call.db.scalars(
+                            text(
+                                "SELECT to_char(local_date,'YYYY-MM-DD') FROM authored_habit_checks "
+                                "WHERE account_id=:a AND ref=:r AND checked "
+                                "AND local_date BETWEEN CAST(:start AS date) AND CAST(:end AS date) ORDER BY local_date"
+                            ),
+                            {**params, "start": requested.from_date, "end": requested.to_date},
+                        )
+                    )
+                )
+                work = ResourceWork(
+                    designation=selection.designation.value,
+                    lifecycle=(
+                        todo.lifecycle.value
+                        if todo.lifecycle
+                        else TodoLifecycle(state="backlog", completed_on=None)
+                    )
+                    if todo
+                    else None,
+                    due_date=todo.due_date.value if todo and todo.due_date else None,
+                    has_habit_completions=metadata.has_checks,
+                    work_date_range=requested,
+                    habit_dates=dates,
                     source="server_accepted",
                 )
         evidence = _evidence(call, value.uri, None, citation, content=body, field=value.field)

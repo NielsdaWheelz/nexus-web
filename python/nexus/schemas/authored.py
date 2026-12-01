@@ -1,6 +1,6 @@
 """Closed replication envelopes. Counters are decimal signed-64-bit strings."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal, Self, TypedDict
 from uuid import UUID
 
@@ -19,7 +19,7 @@ def _counter(value: str) -> str:
 
 
 Counter = Annotated[str, AfterValidator(_counter)]
-AUTHORED_FORMAT_REVISION = 7
+AUTHORED_FORMAT_REVISION = 8
 PageWorkTime = Annotated[int, Field(strict=True, gt=0, le=253402300799999)]
 
 
@@ -57,21 +57,75 @@ LocalDate = Annotated[str, AfterValidator(_local_date)]
 
 
 class WorkDesignation(Closed):
-    kind: Literal["task", "habit"]
+    kind: Literal["todo", "habit"]
     enabled: bool = Field(strict=True)
 
 
-class NoteWork(Closed):
+def _utc_instant(value: str) -> str:
+    datetime.fromisoformat(value)
+    return value
+
+
+ImportInstant = Annotated[
+    str,
+    Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$"),
+    AfterValidator(_utc_instant),
+]
+TodoState = Literal["backlog", "next_up", "doing_now", "blocked", "done", "cancelled"]
+
+
+class TodoLifecycle(Closed):
+    state: TodoState
+    completed_on: LocalDate | None
+
+    @model_validator(mode="after")
+    def only_done_has_a_date(self) -> Self:
+        if self.state != "done" and self.completed_on is not None:
+            raise ValueError("Only done todos carry a completion date")
+        return self
+
+
+class WorkSelection(Closed):
+    ref: str
     captured: Stamp
     designation: Register[WorkDesignation]
-    task_completed_on: Register[LocalDate | None] | None
-    habit_checks: dict[LocalDate, Register[Annotated[bool, Field(strict=True)]]]
+    imported_created_at: ImportInstant | None
+    imported_updated_at: ImportInstant | None
+
+    @model_validator(mode="after")
+    def import_times_are_paired(self) -> Self:
+        if (self.imported_created_at is None) != (self.imported_updated_at is None):
+            raise ValueError("Import times must be paired")
+        return self
+
+
+class TodoRow(Closed):
+    ref: str
+    lifecycle: Register[TodoLifecycle] | None
+    due_date: Register[LocalDate | None] | None
+
+
+class HabitRow(Closed):
+    ref: str
+
+
+class HabitCheck(HabitRow):
+    local_date: LocalDate
+    checked: Register[Annotated[bool, Field(strict=True)]]
+
+
+class WorkRows(Closed):
+    work_selections: list[WorkSelection]
+    todos: list[TodoRow]
+    habits: list[HabitRow]
+    habit_checks: list[HabitCheck]
 
 
 class WorkView(Closed):
     captured: Stamp
     designation: WorkDesignation
-    task_completed_on: LocalDate | None
+    lifecycle: TodoLifecycle | None
+    due_date: LocalDate | None
     habit_dates: list[LocalDate]
 
 
@@ -117,7 +171,7 @@ class Causality(Closed):
 class NotePatch(Causality):
     kind: Literal["note"]
     body_update: str | None
-    work: NoteWork | None
+    wake_invalidation_vv: Vector
 
 
 class PageCausality(Causality):
@@ -159,7 +213,7 @@ ResourcePatch = Annotated[NotePatch | PagePatch | HighlightPatch, Field(discrimi
 class NoteState(Causality):
     kind: Literal["note"]
     body_state: str
-    work: NoteWork | None
+    wake_invalidation_vv: Vector
 
 
 class PageState(PageCausality):
@@ -214,7 +268,7 @@ class SourceStub(Closed):
     capture: Register[SourceCapture]
 
 
-class Change(Closed):
+class Change(WorkRows):
     command_seq: Counter
     lamport: Counter
     resources: list[ResourcePatch]
@@ -223,7 +277,7 @@ class Change(Closed):
     source_stubs: list[SourceStub]
 
 
-class Corpus(Closed):
+class Corpus(WorkRows):
     resources: list[ResourceState]
     links: list[LinkState]
     passages: list[PassageState]
@@ -260,7 +314,7 @@ class ProvisionReplica(Closed):
 
 
 class UploadChanges(Closed):
-    format_revision: Literal[7]
+    format_revision: Literal[8]
     replica_id: UUID
     changes: list[Change] = Field(min_length=1, max_length=64)
 
@@ -285,12 +339,12 @@ class DownloadChanges(Closed):
 
 class SnapshotHeader(Closed):
     type: Literal["header"]
-    format_revision: Literal[7]
+    format_revision: Literal[8]
     head_cursor: Counter
     lamport: Counter
 
 
-class SnapshotResource(Closed):
+class SnapshotResource(WorkRows):
     type: Literal["resource"]
     state: ResourceState
 
@@ -315,11 +369,15 @@ class SnapshotCounts(Closed):
     links: int
     passages: int
     source_stubs: int
+    work_selections: int
+    todos: int
+    habits: int
+    habit_checks: int
 
 
 class SnapshotFooter(Closed):
     type: Literal["footer"]
-    format_revision: Literal[7]
+    format_revision: Literal[8]
     head_cursor: Counter
     lamport: Counter
     counts: SnapshotCounts

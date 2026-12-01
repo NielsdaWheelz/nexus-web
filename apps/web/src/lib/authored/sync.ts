@@ -5,7 +5,7 @@
  * staging and final fence never expand authored snapshot time or local readiness. */
 import { changedResourceRefs } from "@nexus/authored/queries";
 import { mergeChanges } from "@nexus/authored/merge";
-import { FORMAT_REVISION, type FeedChange, type MergeResult } from "@nexus/authored/types";
+import { emptyCorpus, FORMAT_REVISION, type FeedChange } from "@nexus/authored/types";
 import { Persistence } from "./persistence";
 import { SIGN_IN_SYNC_DETAIL, UPDATE_SYNC_DETAIL, syncDetail, type SyncFacts } from "./status";
 import { ScopeTextNormalizer, type ScopeInputsPage, type ScopeTextPage, type ScopeNormalizationInterval, type NormalizedScopeChunk } from "@nexus/authored/scope";
@@ -279,13 +279,13 @@ export class Sync {
     let buffered = "";
     let header: { head_cursor: string; format_revision: number; lamport: string } | null = null;
     let complete = false;
-    const counts = { resources: 0, links: 0, passages: 0, source_stubs: 0 };
-    let staged: MergeResult = { resources: [], links: [], passages: [], source_stubs: [], projections: [] };
+    const counts = {resources: 0, links: 0, passages: 0, source_stubs: 0, work_selections: 0, todos: 0, habits: 0, habit_checks: 0};
+    let staged = emptyCorpus();
     let stagedCount = 0;
     const flush = async () => {
       if (!stagedCount) return;
       const batch = staged;
-      staged = { resources: [], links: [], passages: [], source_stubs: [], projections: [] }; stagedCount = 0;
+      staged = emptyCorpus(); stagedCount = 0;
       await this.local(() => this.persistence.stage(mergeChanges(batch, [])));
     };
     try {
@@ -313,7 +313,13 @@ export class Sync {
             // merging that state with no new command and no semantic touch.
             const corpus = staged;
             switch (record.type) {
-              case "resource": corpus.resources.push(record.state); counts.resources++; break;
+              case "resource":
+                corpus.resources.push(record.state); counts.resources++;
+                corpus.work_selections.push(...record.work_selections); counts.work_selections += record.work_selections.length;
+                corpus.todos.push(...record.todos); counts.todos += record.todos.length;
+                corpus.habits.push(...record.habits); counts.habits += record.habits.length;
+                corpus.habit_checks.push(...record.habit_checks); counts.habit_checks += record.habit_checks.length;
+                break;
               case "link": corpus.links.push(record.state); counts.links++; break;
               case "passage": corpus.passages.push(record.state); counts.passages++; break;
               case "source_stub": corpus.source_stubs.push(record.state); counts.source_stubs++; break;

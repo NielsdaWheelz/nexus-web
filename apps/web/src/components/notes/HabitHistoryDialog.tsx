@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { WorkUnavailableError } from "@nexus/authored/types";
 import AuthoredReadFailure from "./AuthoredReadFailure";
 import AccountCalendarUnavailable from "./AccountCalendarUnavailable";
 import { Ruling } from "@/components/feedback/Ruling";
+import { useOutcome } from "@/components/feedback/Feedback";
 import Dialog from "@/components/ui/Dialog";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import { useAccountToday } from "@/lib/notes/accountDay";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
-import { workCommand } from "@/lib/notes/work";
+import { tryWorkCommand } from "@/lib/notes/work";
 import type { OutlineHistory } from "@/lib/notes/structure";
 import { habitDateLabel, isLocalDate, shiftLocalDate } from "@/lib/localDate";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
@@ -21,6 +21,7 @@ export default function HabitHistoryDialog({noteRef,local_date,history,onClose,r
   returnFocusTo:ReturnFocusTarget;returnFocusFallback:ReturnFocusTarget;open:boolean;
 }) {
   const today = useAccountToday();
+  const {say} = useOutcome();
   const read = useAuthoredQuery({kind:"resource",ref:noteRef});
   const resource = read.data?.rows[0]?.resource;
   const work = resource?.work;
@@ -32,6 +33,7 @@ export default function HabitHistoryDialog({noteRef,local_date,history,onClose,r
   const pendingFocus = useRef<string|null>(null);
   const jumpId = useId();
   const checked = new Set(work?.habit_dates ?? []);
+  const tracking = work?.designation.kind === "habit" && work.designation.enabled;
   const activeDate = resource !== undefined && today !== null && date>today && !checked.has(date) ? today : date;
   const month = activeDate.slice(0,7);
   const first = `${month}-01`;
@@ -66,12 +68,12 @@ export default function HabitHistoryDialog({noteRef,local_date,history,onClose,r
     if (target && !target.disabled) {target.focus(); pendingFocus.current=null;}
   }, [date,activeDate,read.data]);
   const toggle = (day:string) => {
-    if (busy || !work || today === null || day > today && !checked.has(day)) return;
+    if (busy || !tracking || read.error !== null || today === null || day > today) return;
     setBusy(true);
     const settled = () => setBusy(false);
-    void workCommand(history,{kind:"set_habit_completion",ref:noteRef,local_date:day,completed:!checked.has(day),today}).then(settled,error=>{
+    void tryWorkCommand(history,{kind:"set_habit_completion",ref:noteRef,local_date:day,completed:!checked.has(day),today},say).then(settled,error=>{
       settled();
-      if (!(error instanceof WorkUnavailableError)) setFailure({error});
+      setFailure({error});
     });
   };
   if (failure) throw failure.error;
@@ -82,28 +84,31 @@ export default function HabitHistoryDialog({noteRef,local_date,history,onClose,r
       {read.data === null && read.error === null ? <Ruling /> : null}
       {read.data !== null && !resource ? <p>this note is no longer available.</p> : null}
       {resource ? <>
-        <p>{resource.body_text || "empty note"}</p>
+        <p>{resource.body_text?.split("\n", 1)[0] || "empty note"}</p>
         {today === null ? <AccountCalendarUnavailable /> : null}
         <p className={styles.muted}>checked dates record when you did this. blank dates have no record.</p>
-        {work?.designation.kind !== "habit" || !work.designation.enabled ? <p className={styles.muted}>daily repetition is off. recorded dates are kept.</p> : null}
+        {!tracking ? <p className={styles.muted}>tracking has stopped. recorded dates are kept.</p> : null}
         <div className={styles.controls}>
           <Button aria-label="previous month" disabled={first <= "0001-01-01"} onClick={()=>moveMonth(-1)}>previous month</Button>
-          <span>{new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"}).format(monthDate)}</span>
+          <span>{new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"}).format(monthDate).toLowerCase()}</span>
           <Button aria-label="next month" disabled={month >= last.slice(0,7)} onClick={()=>moveMonth(1)}>next month</Button>
           <Button disabled={today === null} onClick={()=>{if (today !== null) choose(today,true);}}>today</Button>
         </div>
         <form className={styles.controls} onSubmit={event=>{event.preventDefault();choose(jump,true);}}>
           <label htmlFor={jumpId}>go to date</label>
-          <Input id={jumpId} type="date" min="0001-01-01" max={last} value={jump} onChange={event=>setJump(event.target.value)} required />
+          <Input id={jumpId} type="date" size="lg" min="0001-01-01" max={last} value={jump} onChange={event=>setJump(event.target.value)} required />
           <Button type="submit" disabled={!isLocalDate(jump) || jump>last}>go</Button>
+          {tracking ? <Button type="button" disabled={busy || read.error !== null || !isLocalDate(jump) || today === null || jump>today}
+            onClick={()=>{choose(jump,false);toggle(jump);}}>{checked.has(jump) ? "clear this date" : "record this date"}</Button> : null}
         </form>
         <div className={styles.week} role="group" aria-label={`habit dates, ${month}`} aria-busy={busy}>
           {["mon","tue","wed","thu","fri","sat","sun"].map(day=><span key={day} className={styles.weekday}>{day}</span>)}
           {Array.from({length:offset},(_,index)=><span key={`blank:${index}`} />)}
           {dates.map(day=><button key={day} type="button" className={styles.day} data-habit-date={day}
-            aria-label={`${habitDateLabel(day)}, ${checked.has(day)?"recorded done":"no record"}`} aria-pressed={checked.has(day)}
+            aria-label={`${habitDateLabel(day).toLowerCase()}, ${checked.has(day)?"recorded done":"no record"}`} aria-pressed={checked.has(day)}
+            aria-disabled={busy || !tracking || today === null || day>today || undefined}
             disabled={today === null || read.error !== null || !work || day>today && !checked.has(day)} tabIndex={activeDate===day?0:-1}
-            onFocus={()=>setDate(day)} onClick={()=>toggle(day)} onKeyDown={event=>{
+            onFocus={()=>{setDate(day);setJump(day);}} onClick={()=>toggle(day)} onKeyDown={event=>{
               const delta = event.key==="ArrowLeft"?-1:event.key==="ArrowRight"?1:event.key==="ArrowUp"?-7:event.key==="ArrowDown"?7:0;
               if (delta!==0) {
                 event.preventDefault();
