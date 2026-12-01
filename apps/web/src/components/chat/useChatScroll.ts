@@ -75,6 +75,7 @@ function createScrollOwner(
   let readerAtEnd = false;
   let readerClaim = false;
   let accountedTop = port.scrollTop;
+  let awaitingScrollEvent = false;
   let latestScope = false;
   let inspection: { trigger: HTMLElement; offset: number; top: number; focus: HTMLElement | null } | null = null;
   let laidOut = false;
@@ -221,8 +222,10 @@ function createScrollOwner(
     if (!canWrite()) return;
     const target = clamp(port, top);
     if (Math.abs(port.scrollTop - target) < 0.5) return;
+    const before = port.scrollTop;
     writeScrollPosition(port, target);
     accountedTop = port.scrollTop;
+    if (accountedTop !== before) awaitingScrollEvent = true;
     geometry().readViewport();
   };
   const measure = () => {
@@ -347,6 +350,30 @@ function createScrollOwner(
 
   return {
     handle,
+    afterInitialPlacement(linkedTarget: string | null, reveal: () => void) {
+      let frame = 0;
+      const schedule = () => {
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (!laidOut || !canWrite() || awaitingScrollEvent || Math.abs(paintedSpacer() - spacer) > 1) return;
+          if (mode === "bottom" && port.scrollHeight - port.clientHeight - port.scrollTop > 1) return;
+          const root = transcript.current;
+          const target = mode === "bottom" ? geometry().shown.at(-1)?.run_id : linkedTarget;
+          if (!root || target && !root.querySelector(`[data-chat-run="${CSS.escape(target)}"]:not([data-chat-awaiting-body])`)) return;
+          const band = paneVisibleBand(port);
+          if (band.bottom <= band.top) return;
+          for (const row of root.querySelectorAll("[data-chat-awaiting-body]")) {
+            const rect = row.getBoundingClientRect();
+            if (rect.bottom > band.top && rect.top < band.bottom) return;
+          }
+          reveal();
+        });
+      };
+      const unsubscribe = handle.subscribeGeometry(schedule);
+      schedule();
+      return () => { unsubscribe(); cancelAnimationFrame(frame); };
+    },
     turn(userId: string | null, initialId: string | null, latest: boolean) {
       latestScope = latest;
       // A receipt names the question it framed. Other tabs can append while that question is pinned.
@@ -422,6 +449,7 @@ function createScrollOwner(
         },
       });
       const onScroll = () => {
+        awaitingScrollEvent = false;
         accountedTop = port.scrollTop;
         consumeFocusScroll();
         // A browser can reveal the dock caret before its scroll event. Keep the place that
@@ -528,11 +556,7 @@ export async function inspectChatMessage(
   };
   context.signal.addEventListener("abort", clear, { once: true });
   if (context.mayFocus()) {
-    const transcript = handle.getTranscriptElement();
-    if (transcript) {
-      transcript.tabIndex = -1;
-      transcript.focus({ preventScroll: true });
-    }
+    handle.getTranscriptElement()?.closest<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
   }
   return true;
 }

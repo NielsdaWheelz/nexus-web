@@ -34,6 +34,7 @@
 }
 .scrollport:is(:focus, :has(> .visit > :focus)) { scroll-padding-block-end: var(--librarian-dock-size, 0px); }
 .visit { flex: 1 0 auto; min-block-size: 0; min-inline-size: 0; }
+.opening { position: sticky; inset-block-start: 0; height: 0; pointer-events: none; }
 .visit :is(a[href], button, [tabindex]) {
   scroll-margin-block-end: calc(var(--librarian-dock-size, 0px) + var(--space-3));
 }

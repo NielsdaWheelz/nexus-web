@@ -82,6 +82,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   const readingPosition = retainedPosition?.queryKey === queryKey ? retainedPosition.position : null;
   const saveReadingPosition = usePaneVisitDataWriter(READING_POSITION);
   const [restored, setRestored] = useState(readingPosition === null);
+  const [presented, setPresented] = useState(false);
   pendingPosition.current = restored ? null : readingPosition;
   const restoreId = pendingPosition.current?.point?.runId ?? null;
   const [requestedLatest, setRequestedLatest] = useState<LibrarianReveal | null>(null);
@@ -112,6 +113,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   }), [view.rows, getBody]);
   const arrivalRef = useRef<ReturnType<typeof useSourceArrival> | null>(null);
   const releaseRequests = () => {
+    setPresented(true);
     clearReveal(runtime.visitId);
     if (reveal) retireReveal(reveal);
     if (requestedLatest) setRequestedLatest(null);
@@ -216,7 +218,14 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     time: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
   }, [timeZone]);
   const firstFailure = view.demand.find(id => bodies.error(id) !== null || bodies.unavailable(id));
-  const waiting = history.status === "loading" || (history.status === "ready" && !restored && (!restoreReady || timeZone === null));
+  const placementTarget = readingPosition === null ? entry : null;
+  const awaitingPlacement = history.status === "ready" && order.length > 0 && !presented;
+  const { afterInitialPlacement } = scroll;
+  useLayoutEffect(() => {
+    if (!awaitingPlacement || !restored || arrival.pending || timeZone === null) return;
+    return afterInitialPlacement(placementTarget, () => setPresented(true));
+  }, [awaitingPlacement, restored, arrival.pending, timeZone, placementTarget, afterInitialPlacement]);
+  const waiting = history.status === "loading" || awaitingPlacement;
   return <div ref={region} role="region" tabIndex={-1} aria-label="librarian conversation"
     onFocusCapture={event => { if (containsTarget(event)) references.interactions.onFocusCapture(event); }}
     onPointerDownCapture={event => { if (containsTarget(event)) references.interactions.onPointerDownCapture(); }}
@@ -226,7 +235,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     onFocus={event => { if (containsTarget(event)) scroll.onFocus(event); }}
     onPointerDown={event => { if (containsTarget(event)) scroll.onPointerDown(event); }}
     onClick={event => { if (containsTarget(event)) scroll.onClick(event); }}>
-    {waiting ? <Ruling /> : history.status === "failed" ? <Failed error={history.error} noun="messages" retry={{ run: history.refetch, busy: history.retrying }} /> : null}
+    {waiting ? <div className={styles.opening}><Ruling /></div> : history.status === "failed" ? <Failed error={history.error} noun="messages" retry={{ run: history.refetch, busy: history.retrying }} /> : null}
     <div ref={transcript} className={styles.transcript} style={waiting ? { visibility: "hidden" } : undefined} role="log" aria-label="librarian messages">
       {history.status === "ready" && order.length === 0 ? <div className={styles.absent}><p className={styles.empty}>read, think, and make connections with your librarian.</p></div> : null}
       {view.rows.map(({ rank, key, height, gap }) => {
@@ -242,6 +251,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
         return <div key={key.run_id} style={{ marginBlockStart: gap }}>
           <div ref={view.observe} className={styles.turnSlot} data-chat-run={key.run_id}
             data-after-first={rank !== 0 || undefined} data-chat-measured={measured || undefined}
+            data-chat-awaiting-body={!measured && !bodies.unavailable(key.run_id) && !bodies.error(key.run_id) || undefined}
             style={measured && view.motion === "still" ? undefined : { height, overflow: "clip" }}>
             {turn && formats
               ? <ChatTurn turn={turn} passage={passage}
