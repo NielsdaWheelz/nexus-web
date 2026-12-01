@@ -76,6 +76,7 @@ function createScrollOwner(
   let readerClaim = false;
   let accountedTop = port.scrollTop;
   let awaitingScrollEvent = false;
+  let paneVisible = false;
   let latestScope = false;
   let inspection: { trigger: HTMLElement; offset: number; top: number; focus: HTMLElement | null } | null = null;
   let laidOut = false;
@@ -205,8 +206,12 @@ function createScrollOwner(
   const paintedSpacer = () => spacerElement.current?.getBoundingClientRect().height ?? 0;
   // Native scrolling can reach the compositor before the DOM scroll event. Until delivery,
   // an unaccounted offset belongs to the browser. A shrinking extent may clamp a known offset.
-  const canWrite = () => motion === "still" && !readerClaim &&
-    Math.abs(port.scrollTop - clamp(port, accountedTop)) < 0.01;
+  const canWrite = () => {
+    if (!paneVisible || !port.clientWidth || motion !== "still" || readerClaim ||
+      Math.abs(port.scrollTop - clamp(port, accountedTop)) >= 0.01) return false;
+    const band = paneVisibleBand(port);
+    return band.bottom > band.top;
+  };
   const canPlace = () => {
     if (canWrite()) return true;
     setPlacementBlocked(true);
@@ -312,9 +317,8 @@ function createScrollOwner(
       onAttention(); releaseInspection(); report();
       inspection = { trigger, offset: trigger.getBoundingClientRect().top - paneVisibleBand(port).top, top: port.scrollTop, focus: null };
     },
-    captureReadingPosition: () => {
-      return { scrollTop: port.scrollTop, pinMode: mode, point: readingPoint };
-    },
+    captureReadingPosition: () => laidOut
+      ? { scrollTop: paneVisible ? port.scrollTop : accountedTop, pinMode: mode, point: readingPoint } : null,
     restoreReadingPosition(position) {
       if (!canPlace()) return false;
       releaseInspection();
@@ -374,11 +378,16 @@ function createScrollOwner(
       schedule();
       return () => { unsubscribe(); cancelAnimationFrame(frame); };
     },
-    turn(userId: string | null, initialId: string | null, latest: boolean) {
+    turn(userId: string | null, initialId: string | null, latest: boolean, visible: boolean) {
+      if (visible && !paneVisible) {
+        accountedTop = port.scrollTop;
+        awaitingScrollEvent = false;
+      }
+      paneVisible = visible;
       latestScope = latest;
       // A receipt names the question it framed. Other tabs can append while that question is pinned.
       if (mode !== "top" || !message(anchorId)) anchorId = userId;
-      if (!canWrite()) return;
+      if (!canPlace()) return;
       measure();
       if (!laidOut && geometry().shown.length > 0) {
         laidOut = true;
@@ -449,6 +458,7 @@ function createScrollOwner(
         },
       });
       const onScroll = () => {
+        if (!paneVisible || !port.clientWidth) return;
         awaitingScrollEvent = false;
         accountedTop = port.scrollTop;
         consumeFocusScroll();
@@ -511,6 +521,7 @@ export function useChatScroll(
   lastUserId: string | null,
   initialId: string | null,
   latest: boolean,
+  visible: boolean,
   onAttention: () => void,
   savePosition: () => void,
   geometry: WindowGeometry,
@@ -518,7 +529,7 @@ export function useChatScroll(
   const spacerElement = useRef<HTMLDivElement>(null);
   const [spacer, setSpacer] = useState(0);
   const [detached, setDetached] = useState(false);
-  const [placementBlocked, setPlacementBlocked] = useState(false);
+  const [placementBlocked, setPlacementBlocked] = useState(true);
   const attention = useRef(onAttention);
   attention.current = onAttention;
   const save = useRef(savePosition); save.current = savePosition;
@@ -527,8 +538,8 @@ export function useChatScroll(
     createScrollOwner(port, transcript, spacerElement, setSpacer, setDetached, setPlacementBlocked, () => attention.current(), () => layout.current),
   );
   useLayoutEffect(
-    () => owner.turn(lastUserId, initialId, latest),
-    [owner, lastUserId, initialId, latest, geometry.shown, geometry.motion],
+    () => owner.turn(lastUserId, initialId, latest, visible),
+    [owner, lastUserId, initialId, latest, visible, placementBlocked, geometry.shown, geometry.motion],
   );
   useLayoutEffect(() => { owner.afterLayout(); });
   useLayoutEffect(() => owner.observe(() => save.current()), [owner]);

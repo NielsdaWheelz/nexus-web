@@ -10,7 +10,7 @@ import type { ServerValue } from "@/lib/api/serverState";
 import { codepointLength, codepointToUtf16 } from "@nexus/authored/codepoints";
 import type { Timeline, Turn, TurnKey } from "@/lib/chat/wire";
 import { useChatDraft } from "@/lib/chat/drafts";
-import { requirePaneRuntime, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
+import { requirePaneRuntime, usePaneIsVisible, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
 import { useSourceArrival, useArrivalFailure } from "@/lib/reader/sourceArrival";
 import { useHydratedBrowserTimeZone } from "@/lib/time/browserTimeZone";
 import * as Icon from "@/lib/ui/icons";
@@ -49,6 +49,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
 }) {
   const { accountId } = useAuthenticatedAccount();
   const runtime = requirePaneRuntime(usePaneRuntime(), "librarian transcript");
+  const visible = usePaneIsVisible();
   const scope = `${accountId}:${runtime.visitId}:${queryKey}`;
   const router = usePaneRouter();
   const timeZone = useHydratedBrowserTimeZone();
@@ -120,7 +121,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     if (pendingPosition.current) { pendingPosition.current = null; setRestored(true); }
     arrivalRef.current?.supersede({ preserveSignal: null, retireFailure: false });
   };
-  const scroll = useChatScroll(scrollport, transcript, last?.user_message_id ?? null, entry, messageId === null,
+  const scroll = useChatScroll(scrollport, transcript, last?.user_message_id ?? null, entry, messageId === null, visible,
     releaseRequests, () => {
       if (history.status !== "ready" || pendingPosition.current) return;
       saveReadingPosition({ queryKey, position: scrollHandle.current?.captureReadingPosition() ?? null });
@@ -186,7 +187,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     scroll.handle.revealControl(target);
     setKeyboard(null);
   }, [hasKeyboardBody, keyboard, order, scroll.handle]);
-  const arrival = useSourceArrival({ ready: history.status === "ready" && restoreReady && timeZone !== null, sourceIdentity: accountId, apply: async (target, context) => {
+  const arrival = useSourceArrival({ ready: visible && !scroll.placementBlocked && history.status === "ready" && restoreReady && timeZone !== null, sourceIdentity: accountId, apply: async (target, context) => {
     if (target.kind === "message_citation") {
       return references.revealEdge(target.message_id, target.edge_id, context) ? "Applied" : "Unavailable";
     }
@@ -219,13 +220,15 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   }, [timeZone]);
   const firstFailure = view.demand.find(id => bodies.error(id) !== null || bodies.unavailable(id));
   const placementTarget = readingPosition === null ? entry : null;
-  const awaitingPlacement = history.status === "ready" && order.length > 0 && !presented;
+  const awaitingPlacement = history.status === "ready" && !presented;
   const { afterInitialPlacement } = scroll;
   useLayoutEffect(() => {
-    if (!awaitingPlacement || !restored || arrival.pending || timeZone === null) return;
+    if (!awaitingPlacement) return;
+    if (order.length === 0) { setPresented(true); return; }
+    if (!restored || arrival.pending || timeZone === null) return;
     return afterInitialPlacement(placementTarget, () => setPresented(true));
-  }, [awaitingPlacement, restored, arrival.pending, timeZone, placementTarget, afterInitialPlacement]);
-  const waiting = history.status === "loading" || awaitingPlacement;
+  }, [awaitingPlacement, order.length, restored, arrival.pending, timeZone, placementTarget, afterInitialPlacement]);
+  const waiting = history.status === "loading" || awaitingPlacement && order.length > 0;
   return <div ref={region} role="region" tabIndex={-1} aria-label="librarian conversation"
     onFocusCapture={event => { if (containsTarget(event)) references.interactions.onFocusCapture(event); }}
     onPointerDownCapture={event => { if (containsTarget(event)) references.interactions.onPointerDownCapture(); }}
