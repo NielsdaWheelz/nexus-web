@@ -2,26 +2,29 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { observeScrollMotion, writeScrollPosition } from "@/lib/collections/scrollMotion";
+import { paneVisibleBand } from "@/lib/panes/paneScroll";
 
 export function discoveryViewport(viewport: HTMLElement): HTMLElement {
   return viewport.closest<HTMLElement>('[data-collection-constrained="true"]') ?? viewport;
 }
 
-export function nearDiscoveryTail(port: HTMLElement, tail?: HTMLElement | null): boolean {
+export function nearDiscoveryTail(port: HTMLElement, tail?: HTMLElement | null, band?: {top: number; bottom: number}): boolean {
   if (port.clientHeight === 0) return false;
   if (tail === undefined) return port.scrollHeight - port.scrollTop <= 2 * port.clientHeight;
   if (tail === null || !port.contains(tail)) return false;
   const bottom = tail.getBoundingClientRect().bottom;
-  const top = port.getBoundingClientRect().top + port.clientTop;
-  return bottom >= top && bottom - top <= 2 * port.clientHeight;
+  const top = band?.top ?? port.getBoundingClientRect().top + port.clientTop;
+  const height = band ? band.bottom - top : port.clientHeight;
+  return height > 0 && bottom >= top && bottom - top <= 2 * height;
 }
 
 /** A cold one-source view can spend one demand if its first accepted page doesn't fill the port. */
-export function useInitialDiscoveryDemand({ key, current, active, viewport, run }: {
+export function useInitialDiscoveryDemand({ key, current, active, viewport, content, run }: {
   readonly key: string | null;
   readonly current: boolean;
   readonly active: boolean;
   readonly viewport: () => HTMLElement | null;
+  readonly content?: RefObject<HTMLElement | null>;
   readonly run: () => void;
 }): void {
   const seen = useRef<{ key: string | null; opened: boolean } | null>(null);
@@ -30,7 +33,11 @@ export function useInitialDiscoveryDemand({ key, current, active, viewport, run 
     if (key === null || !current || seen.current.opened) return;
     seen.current.opened = true;
     const port = viewport();
-    if (active && port !== null && port.clientHeight > 0 && port.scrollHeight <= port.clientHeight + 1) run();
+    if (!active || port === null || port.clientHeight === 0) return;
+    if (content) {
+      const band = paneVisibleBand(port);
+      if (content.current && band.bottom > band.top && content.current.getBoundingClientRect().bottom <= band.bottom + 1) run();
+    } else if (port.scrollHeight <= port.clientHeight + 1) run();
   });
 }
 
