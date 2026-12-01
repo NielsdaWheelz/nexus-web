@@ -11,6 +11,7 @@ from fastapi import APIRouter, Query, Response
 from nexus.api.deps import DeviceId
 from nexus.auth.middleware import ViewerDep
 from nexus.db.session import RepeatableReadDbSession
+from nexus.errors import ApiErrorCode, ConflictError
 from nexus.responses import Data
 from nexus.schemas import playback_sessions as queue_wire
 from nexus.schemas.consumption import (
@@ -18,41 +19,11 @@ from nexus.schemas.consumption import (
     ListeningIn,
     PlayerActivationOut,
 )
-from nexus.schemas.episode_download import EpisodeDownloadOut
-from nexus.schemas.reader_document import ReaderTranscriptDocumentOut
-from nexus.services import episode_download, playback_sessions, playback_snapshot
+from nexus.services import playback_sessions, playback_snapshot
 from nexus.services.consumption import state
+from nexus.services.consumption.activity import device_binding
 
 router = APIRouter(tags=["media"])
-
-
-@router.get("/media/{media_id}/episode-download")
-def get_episode_download(
-    media_id: UUID,
-    viewer: ViewerDep,
-    db: RepeatableReadDbSession,
-    response: Response,
-) -> Data[EpisodeDownloadOut]:
-    response.headers["Cache-Control"] = "private, no-store"
-    return Data(data=episode_download.capture(db, viewer.user_id, media_id))
-
-
-@router.get(
-    "/media/{media_id}/episode-download/transcript",
-    response_model=Data[ReaderTranscriptDocumentOut],
-)
-def get_episode_download_transcript(
-    media_id: UUID,
-    viewer: ViewerDep,
-    db: RepeatableReadDbSession,
-    source_key: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
-    sha256: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
-) -> Response:
-    return Response(
-        content=episode_download.transcript(db, viewer.user_id, media_id, source_key, sha256),
-        media_type="application/json",
-        headers={"Cache-Control": "private, no-store"},
-    )
 
 
 @router.get("/media/{media_id}/player")
@@ -68,8 +39,14 @@ def get_player(
 
 @router.put("/media/{media_id}/listening-state")
 def put_listening_state(
-    media_id: UUID, body: ListeningIn, viewer: ViewerDep
+    media_id: UUID,
+    body: ListeningIn,
+    viewer: ViewerDep,
+    device_id: DeviceId,
+    binding: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None,
 ) -> Data[EpisodeConsumptionObservation]:
+    if binding is not None and binding != device_binding(viewer.user_id, device_id):
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Playback device changed")
     return Data(data=state.record_listening(viewer.user_id, media_id, body))
 
 
@@ -84,11 +61,14 @@ def capture_playback_snapshot(
 
 @router.get("/me/playback-session")
 def get_playback_session(
+    binding: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
     device_id: DeviceId,
     viewer: ViewerDep,
     db: RepeatableReadDbSession,
     response: Response,
 ) -> Data[queue_wire.BrowserSessionOut | None]:
+    if binding != device_binding(viewer.user_id, device_id):
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Playback device changed")
     response.headers["Cache-Control"] = "no-store"
     return Data(data=playback_sessions.get_session(db, viewer.user_id, device_id))
 
@@ -96,9 +76,12 @@ def get_playback_session(
 @router.put("/me/playback-session")
 def put_playback_session(
     body: queue_wire.PutPlaybackSessionRequest,
+    binding: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
     device_id: DeviceId,
     viewer: ViewerDep,
     response: Response,
 ) -> Data[queue_wire.BrowserSessionOut]:
+    if binding != device_binding(viewer.user_id, device_id):
+        raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Playback device changed")
     response.headers["Cache-Control"] = "no-store"
     return Data(data=playback_sessions.put_session(viewer.user_id, device_id, body))

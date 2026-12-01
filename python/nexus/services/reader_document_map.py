@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import zlib
+from collections.abc import Callable
 from contextlib import nullcontext
 from io import BufferedIOBase
 from operator import itemgetter
@@ -37,7 +38,12 @@ from nexus.services.resource_items.versions import versions_for_ref
 
 
 def write_reader_document_map(
-    db: Session, *, viewer_id: UUID, media_id: UUID, output: BufferedIOBase
+    db: Session,
+    *,
+    viewer_id: UUID,
+    media_id: UUID,
+    output: BufferedIOBase,
+    observe: Callable[[dict], None] | None = None,
 ) -> None:
     """Write one complete map while borrowing its caller's read-only snapshot."""
     reading = admit_reading(db, viewer_id=viewer_id, media_id=media_id)
@@ -204,6 +210,8 @@ def write_reader_document_map(
         markers=[],
     )
     metadata = model.model_dump(mode="json", exclude={"markers": True, "evidence": {"roots"}})
+    if observe:
+        observe(metadata)
     evidence = metadata.pop("evidence")
     output.write(b'{"data":')
     output.write(
@@ -218,19 +226,24 @@ def write_reader_document_map(
         ]
     )
     output.write(b',"roots":')
-    _write_map_array(output, projection.roots)
+    _write_map_array(output, projection.roots, observe)
     output.write(b'},"markers":')
-    _write_map_array(output, projection.markers)
+    _write_map_array(output, projection.markers, observe)
     output.write(b"}}")
 
 
-def _write_map_array[K](output: BufferedIOBase, records: list[tuple[K, bytes]]) -> None:
+def _write_map_array[K](
+    output: BufferedIOBase, records: list[tuple[K, bytes]], observe: Callable[[dict], None] | None
+) -> None:
     records.sort(key=itemgetter(0))
     output.write(b"[")
     for index, (_, packed) in enumerate(records):
         if index:
             output.write(b",")
-        output.write(zlib.decompress(packed))
+        body = zlib.decompress(packed)
+        if observe:
+            observe(json.loads(body))
+        output.write(body)
     output.write(b"]")
 
 

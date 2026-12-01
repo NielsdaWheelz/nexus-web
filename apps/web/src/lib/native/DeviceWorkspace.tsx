@@ -100,9 +100,9 @@ export default function DeviceWorkspace({ renderEnvironment }: { renderEnvironme
     }, error => { setSignInFailure({ error }); setSignInResult("Failed"); }).finally(() => setSigningIn(false));
   };
   const clearDevice = () => {
-    if (signingIn || (cleanupFailure === null && !window.confirm("sign out on this device?\n\nlocal downloads, saved catalog and workspace will be removed. pending reading and listening progress will be lost."))) return;
+    if (signingIn || (cleanupFailure === null && !window.confirm("sign out on this device?\n\nthis removes local downloads, the saved catalog and workspace. discard any unsynced writing, settings, reading and listening changes?"))) return;
     setSigningIn(true);
-    void sessionSignOut().then(() => {
+    void sessionSignOut(true).then(() => {
       setCleanupFailure(null);
       setSignInFailure(null);
       setSignInResult(null);

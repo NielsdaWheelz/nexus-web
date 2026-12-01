@@ -48,7 +48,7 @@ class EpisodeShowNotesAvailable(Closed):
 class EpisodeTranscriptAvailable(Closed):
     kind: Literal["Available"]
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    byte_count: int = Field(ge=1, le=8 * 1024 * 1024)
+    byte_count: int = Field(ge=1)
     coverage: Literal["partial", "full"]
 
 

@@ -421,17 +421,7 @@
   gap: var(--space-3);
 }
 
-.savedSwitch,
-.savedActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-/* A strip above the media's own surface: the downloaded-copy switch, a refresh failure. On the
- * phone it alone clears the chrome. What follows starts below the chrome, so it inherits no
- * clearance; a reader port measures its own inset there and finds none. */
+/* Refresh failures clear the mobile chrome once, above the reader surface. */
 .strip {
   flex: 0 0 auto;
   min-width: 0;
@@ -443,21 +433,4 @@
 
 .strip[data-mobile="true"] ~ * {
   --mobile-pane-content-offset: 0px;
-}
-
-.savedSwitch {
-  padding: var(--space-2) var(--space-4);
-  color: var(--ink-muted);
-  font-size: var(--text-sm);
-}
-
-.savedEpisode {
-  max-width: 48rem;
-  margin: 0 auto;
-  padding: var(--space-4);
-}
-
-.savedArtwork {
-  float: inline-start;
-  margin-inline-end: var(--space-4);
 }

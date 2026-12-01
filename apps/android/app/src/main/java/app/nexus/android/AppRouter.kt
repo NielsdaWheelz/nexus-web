@@ -20,8 +20,7 @@ import java.util.UUID
  * Installed interface delivery at the exact configured origin. Reserved misses
  * terminate locally; only ordinary GET app documents receive the installed
  * entry. Auth, public documents and API requests remain explicit remote routes.
- * Fixed device reads expose account-bound content; non-episode reading copies
- * keep ShelfRouter's isolated document origin.
+ * Fixed device reads and edition leases expose only this account's content.
  */
 internal class AppRouter(private val context: Context, private val session: DeviceSession) {
     private val origin = OwnedOrigin(BuildConfig.NEXUS_BASE_URL)
@@ -49,6 +48,15 @@ internal class AppRouter(private val context: Context, private val session: Devi
         if (!isOwned(uri)) return null
         val path = uri.path ?: "/"
         if (path.startsWith("/_nexus/device/")) {
+            if (path.startsWith("/_nexus/device/pins/")) {
+                val destination = request.requestHeaders.entries.firstOrNull { it.key.equals("Sec-Fetch-Dest", true) }?.value
+                if (request.isForMainFrame || destination in setOf("document","iframe","frame","object","embed") ||
+                    request.method !in setOf("GET","HEAD") || Build.VERSION.SDK_INT < 34)
+                    return response(403,"Forbidden","text/plain", ByteArray(0))
+                val account = session.accountId() ?: return response(404,"Not Found","text/plain",ByteArray(0))
+                return try { servePin(request,account) }
+                catch (_: java.io.IOException) { response(503,"Unavailable","text/plain",ByteArray(0)) }
+            }
             if (request.requestHeaders.entries.firstOrNull { it.key.equals("X-Nexus-Wire", true) }?.value != BuildConfig.NEXUS_WIRE.toString()) {
                 return response(426, "Upgrade Required", "application/json", "{\"error\":{\"code\":\"E_WIRE_MISMATCH\",\"message\":\"update nexus\"}}".toByteArray())
             }
@@ -70,18 +78,7 @@ internal class AppRouter(private val context: Context, private val session: Devi
                         if (Build.VERSION.SDK_INT < 34) return response(404, "Not Found", "application/json", ByteArray(0))
                         OfflineStore.get(context).openDownloads()
                     }
-                    else -> {
-                        if (Build.VERSION.SDK_INT < 34) return response(404, "Not Found", "application/json", ByteArray(0))
-                        val parts = path.removePrefix("/_nexus/device/").split('/')
-                        if (parts.size != 4 || parts[0] != "episodes" || parts[3] !in setOf("episode.json", "transcript.json", "artwork"))
-                            return response(404, "Not Found", "application/json", ByteArray(0))
-                        val mediaId = try { UUID.fromString(parts[1]) } catch (_: IllegalArgumentException) { return response(404, "Not Found", "application/json", ByteArray(0)) }
-                        val packageId = try { UUID.fromString(parts[2]) } catch (_: IllegalArgumentException) { return response(404, "Not Found", "application/json", ByteArray(0)) }
-                        val component = OfflineStore.get(context).openEpisodeComponent(mediaId, packageId, parts[3])
-                            ?: return response(404, "Not Found", "application/json", ByteArray(0))
-                        mime = component.mime
-                        component.input
-                    }
+                    else -> return response(404,"Not Found","application/json",ByteArray(0))
                 }
                 if (stream == null) response(204, "No Content", "application/json", ByteArray(0))
                 else WebResourceResponse(mime, if (mime == "application/json") "utf-8" else null, 200, "OK",
@@ -124,6 +121,60 @@ internal class AppRouter(private val context: Context, private val session: Devi
             if (it.equals("Content-Security-Policy", true) && base.scheme == "https") "$value; upgrade-insecure-requests" else value
         }
         return response(200, "OK", "text/html", html.toByteArray(Charsets.UTF_8), headers)
+    }
+
+    private fun servePin(request: WebResourceRequest, account: UUID): WebResourceResponse {
+        val parts = request.url.pathSegments
+        val missing = { response(404, "Not Found", "text/plain", ByteArray(0)) }
+        if (parts.size !in 6..7 || parts.take(3) != listOf("_nexus","device","pins")) return missing()
+        val lease = try { UUID.fromString(parts[3]) } catch (_: IllegalArgumentException) { return missing() }
+        val member = when {
+            parts.size == 6 && parts[5] == "manifest" -> null
+            parts.size == 7 && parts[5] == "members" -> parts[6]
+            else -> return missing()
+        }
+        val body = OfflineStore.get(context).pins.open(account, lease, parts[4], member) ?: return missing()
+        val headers = mutableMapOf("Cache-Control" to "private, no-store", "Accept-Ranges" to "bytes",
+            "Content-Security-Policy" to "default-src 'none'; sandbox", "X-Content-Type-Options" to "nosniff")
+        val mime = body.mime.substringBefore(';').lowercase()
+        if (mime != "application/json" && mime != "application/pdf" && !mime.startsWith("audio/") &&
+            !mime.startsWith("image/") && !mime.startsWith("font/") && mime != "application/octet-stream")
+        { body.stream.close(); return missing() }
+        val range = request.requestHeaders.entries.firstOrNull { it.key.equals("Range", true) }?.value
+        val length = body.length
+        var start = 0L
+        var end = length - 1
+        if (range != null) {
+            val match = Regex("bytes=([0-9]*)-([0-9]*)").matchEntire(range)
+            val first = match?.groupValues?.get(1)
+            val last = match?.groupValues?.get(2)
+            if (first == "") start = last?.toLongOrNull()?.let { (length - it).coerceAtLeast(0L) } ?: -1L
+            else {
+                start = first?.toLongOrNull() ?: -1L
+                if (!last.isNullOrEmpty()) end = last.toLongOrNull()?.coerceAtMost(end) ?: -1L
+            }
+            if (start < 0 || start > end) {
+                body.stream.close()
+                return response(416, "Range Not Satisfiable","text/plain",ByteArray(0),headers + ("Content-Range" to "bytes */$length"))
+            }
+            headers["Content-Range"] = "bytes $start-$end/$length"
+        }
+        val count = end - start + 1
+        headers["Content-Length"] = count.toString()
+        try {
+            val stream = if (request.method == "HEAD") { body.stream.close(); ByteArrayInputStream(ByteArray(0)) }
+            else {
+                var remaining = start
+                while (remaining > 0) {
+                    val moved = body.stream.skip(remaining)
+                    if (moved == 0L) throw java.io.IOException("saved range unavailable")
+                    remaining -= moved
+                }
+                com.google.common.io.ByteStreams.limit(body.stream,count)
+            }
+            return WebResourceResponse(mime,null,if (range == null) 200 else 206,
+                if (range == null) "OK" else "Partial Content",headers,stream)
+        } catch (error: java.io.IOException) { body.stream.close(); throw error }
     }
 
     private fun response(status: Int, reason: String, mime: String, body: ByteArray, headers: Map<String, String> = emptyMap()) =

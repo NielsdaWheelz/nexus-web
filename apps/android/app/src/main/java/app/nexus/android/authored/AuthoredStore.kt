@@ -26,6 +26,65 @@ internal const val AUTHORED_TRANSFER_BYTES = 16 * 1024 * 1024
  * Complete fresh metadata permits exact active-reading reuse, never reuse from
  * unpublished first-setup staging. The shared SQL owns its equality proof. */
 internal class AuthoredStore(private val context: Context, val account: UUID) {
+    companion object {
+        /** Called while committing a proven legacy edition. An existing device edit
+         * wins. The original inventory remains available if the comparisons fail. */
+        fun importLegacyCursors(context: Context, owner: UUID, legacyInventory: JSONArray): Boolean {
+            if (legacyInventory.length() == 0) return true
+            val store = AuthoredStore(context,owner)
+            try {
+                return store.transaction {
+                    var complete = true
+                    for (index in 0 until legacyInventory.length()) {
+                        val item = legacyInventory.getJSONObject(index)
+                        val baseline = item.optJSONObject("baseline") ?: continue
+                        val proven = !item.isNull("proven_publication")
+                        val position = if (item.isNull("position")) "Canonical" else item.getString("position")
+                        if (!proven && position == "Canonical") continue
+                        val identity = if (proven) item.getString("proven_publication") else "g${item.getLong("generation")}"
+                        val ref = "media:${item.getString("media_id")}"
+                        val intent = item.getString("intent_id")
+                        val parkedKey = JSONArray().put(ref).put("legacy:$intent").toString()
+                        val key = if (proven) JSONArray().put(ref).put(identity).toString() else parkedKey
+                        val parked = store.rows("SELECT body FROM device_work WHERE lane='cursor' AND key=?",parkedKey).optJSONObject(0)
+                            ?.let {JSONObject(it.getString("body"))}
+                        if (parked != null && !parked.isNull("transferredTo")) continue
+                        val stored = store.rows("SELECT body FROM device_work WHERE lane='cursor' AND key=?",key).optJSONObject(0)
+                        if (stored != null) {
+                            if (JSONObject(stored.getString("body")).optString("legacyIntent") != intent) complete=false
+                            continue
+                        }
+                        val view = JSONObject().put("kind",position)
+                        val dirty = item.optJSONObject("device")
+                        if (position == "Canonical") view.put("snapshot",baseline)
+                        else {
+                            requireNotNull(dirty)
+                            view.put(if (position == "Conflict") "canonical" else "baseline",baseline)
+                                .put("device",dirty.getJSONObject("locator")).put("adoptUnresolved",dirty.getBoolean("adopt_unresolved"))
+                        }
+                        val sequence = UUID.randomUUID().toString()
+                        // The old sender could have landed a write before termination.
+                        // A frozen sending marker makes the new sender read its result first.
+                        val sending = if (position == "Pending") JSONObject().put("sequence",sequence)
+                            .put("locator",view.getJSONObject("device")).put("revision",baseline.getInt("revision"))
+                            .put("adopt",view.getBoolean("adoptUnresolved")) else JSONObject.NULL
+                        val body = JSONObject().put("ref",ref).put("identity",identity).put("generation",item.getLong("generation"))
+                            .put("view",view).put("sequence",sequence).put("sending",sending).put("legacyIntent",intent)
+                            .put("pdfDigest",item.opt("pdf_digest") ?: JSONObject.NULL).put("legacyUnproven",!proven)
+                        val status = if (!proven) "blocked" else when (position) { "Canonical" -> "clean"; "Pending" -> "pending"; else -> "blocked" }
+                        store.run("INSERT INTO device_work(lane,key,revision,status,body) VALUES('cursor',?,?,?,?)",
+                            key,sequence,status,body.toString())
+                        if (proven && parked != null) {
+                            parked.put("transferredTo",key)
+                            store.run("UPDATE device_work SET revision=?,status='clean',body=? WHERE lane='cursor' AND key=?",
+                                UUID.randomUUID().toString(),parked.toString(),parkedKey)
+                        }
+                    }
+                    complete
+                }
+            } finally {store.close()}
+        }
+    }
     private class Plan(val sql: String, var statement: SQLiteStatement? = null)
     private val queries = JSONObject(context.assets.open("app/authored-queries.json").bufferedReader().use { it.readText() }).let { source ->
         source.keys().asSequence().associateWith { Plan(source.getString(it)) }
@@ -40,6 +99,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
                 val statements = schema.getJSONArray(name)
                 for (index in 0 until statements.length()) run(statements.getString(index))
             }
+            run("PRAGMA busy_timeout=3000")
             apply("pragmas")
             run("CREATE VIRTUAL TABLE temp.authored_fts_probe USING fts5(text)")
             run("DROP TABLE temp.authored_fts_probe")
@@ -106,6 +166,34 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         try { val result = work(); run("COMMIT"); return result }
         catch (error: Throwable) { run("ROLLBACK"); throw error }
     }
+    fun hasUnsettledDeviceWork(): Boolean = rows("SELECT 1 FROM device_work WHERE status != 'clean' LIMIT 1").length() > 0
+
+    fun deviceRows(request: JSONObject): JSONArray {
+        if (request.has("prefix")) {
+            val prefix = request.getString("prefix")
+            return rows("SELECT key,revision,status,body FROM device_work WHERE lane=? AND substr(key,1,length(?))=? ORDER BY key",
+                request.getString("lane"),prefix,prefix)
+        }
+        val field = if (request.has("key")) "key" else "status"
+        return rows("SELECT key,revision,status,body FROM device_work WHERE lane=? AND $field=? ORDER BY key LIMIT 120",
+            request.getString("lane"), request.getString(field))
+    }
+
+    fun deviceChange(request: JSONObject): Boolean {
+        val lane = request.getString("lane")
+        val key = request.getString("key")
+        val row = request.optJSONObject("row") ?: return rows(
+            "DELETE FROM device_work WHERE lane=? AND key=? AND revision=? RETURNING key", lane, key, request.getString("expected")).length() == 1
+        val revision = row.getString("revision")
+        val status = row.getString("status")
+        val body = row.getString("body")
+        val changed = if (request.isNull("expected"))
+            rows("INSERT INTO device_work(lane,key,revision,status,body) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING key", lane,key,revision,status,body)
+        else rows("UPDATE device_work SET revision=?,status=?,body=? WHERE lane=? AND key=? AND revision=? RETURNING key",
+            revision,status,body,lane,key,request.getString("expected"))
+        return changed.length() == 1
+    }
+
     fun replica(): JSONObject {
         val row = rows("SELECT * FROM replica_state WHERE singleton=1").getJSONObject(0)
         row.remove("singleton")

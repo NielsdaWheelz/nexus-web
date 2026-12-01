@@ -4,11 +4,7 @@
 // files. They cannot be served from a route that reads node_modules at
 // request time -- Next.js does not trace those files into the deployed function.
 //
-// Both roots that must carry these bytes call `copyPdfJsRuntime`:
-//   - the hosted app's `public/pdfjs` (this module's CLI entry, run by
-//     `bun run dev` / `bun run build`);
-//   - the packaged APK shelf's `shelf/pdfjs` (vite.shelf.config.ts).
-// There is no second copy list.
+// Both the hosted app and the installed workspace use this copy list.
 import {
   copyFileSync,
   existsSync,

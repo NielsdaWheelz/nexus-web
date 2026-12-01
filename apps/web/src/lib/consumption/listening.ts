@@ -214,8 +214,8 @@ export function observeConsumption(observations: readonly EpisodeConsumptionObse
   const send = transport;
   if (facts === null || send === null || accountId !== facts.account_id) return;
   const account = facts.account_id;
-  const downloaded = new Set((currentLocalContent().index?.items ?? [])
-    .filter(item => item.kind === "podcast_episode").map(item => item.media_id));
+  const downloaded = new Set((currentLocalContent().index?.pins ?? [])
+    .filter(item => item.selection === "episode" && item.manifest_id !== null && item.ref.startsWith("media:")).map(item => item.ref.slice(6)));
   const newest = new Map<string, EpisodeConsumptionObservation>();
   for (const observation of observations) {
     const entry = facts.episodes.get(observation.media_id);

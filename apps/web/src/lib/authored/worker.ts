@@ -129,6 +129,25 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
       if (BigInt(String(input.command_seq)) > BigInt(state.command_seq)) throw new Error("unknown authored source command");
       return (await persistence.db.all("SELECT command_seq FROM pending_changes WHERE command_seq=?", [BigInt(String(input.command_seq))])).length === 0;
     }
+    case "device_rows": {
+      if (typeof input.prefix === "string") return persistence.db.all(
+        "SELECT key,revision,status,body FROM device_work WHERE lane=? AND substr(key,1,length(?))=? ORDER BY key",
+        [String(input.lane),input.prefix,input.prefix]);
+      const field = typeof input.key === "string" ? "key" : "status";
+      return persistence.db.all(`SELECT key,revision,status,body FROM device_work WHERE lane=? AND ${field}=? ORDER BY key LIMIT 120`,
+        [String(input.lane), String(input[field])]);
+    }
+    case "device_change": {
+      const binding = [String(input.lane), String(input.key)];
+      const row = input.row as { revision: string; status: string; body: string } | null;
+      if (row === null)
+        return (await persistence.db.all("DELETE FROM device_work WHERE lane=? AND key=? AND revision=? RETURNING key", [...binding, String(input.expected)])).length === 1;
+      const fields = [row.revision, row.status, row.body];
+      return (input.expected === null ? await persistence.db.all(
+        "INSERT INTO device_work(lane,key,revision,status,body) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING key", [...binding, ...fields])
+        : await persistence.db.all("UPDATE device_work SET revision=?,status=?,body=? WHERE lane=? AND key=? AND revision=? RETURNING key", [...fields, ...binding, String(input.expected)]))
+        .length === 1;
+    }
     case "read_snapshot": return persistence.readSnapshot(input.selection as unknown as StateSelection);
     case "replica": return persistence.replica();
     case "states": return persistence.states(input.selection as unknown as StateSelection);
@@ -178,7 +197,7 @@ scope.onconnect = event => {
     if (!data || typeof data.id !== "number" || typeof data.op !== "string") return;
     const submit = () => {
       const answer = async () => {
-        if (commandsPaused && (data.op === "command_begin" || data.op === "commit")) { deferred.push(submit); return; }
+        if (commandsPaused && (data.op === "command_begin" || data.op === "commit" || data.op === "device_change")) { deferred.push(submit); return; }
         try {
           const result = await operation(port, data.op, data);
           if (data.op !== "close" && data.op !== "retire") port.postMessage({ id: data.id, ok: true, result });

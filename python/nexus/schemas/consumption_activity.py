@@ -51,19 +51,33 @@ class ListeningActivitySpanIn(_SpanIn):
     media_position_end_ms: _Position | None
 
 
+class UnreadableActivitySpan(BaseModel, extra="ignore"):
+    """Only the original key survives failed fact validation, so it can receive a refusal."""
+
+    capture_key: UUID
+
+
 class ReadingActivityBatchIn(Closed):
     modality: Literal["Reading"]
-    spans: list[ReadingActivitySpanIn] = Field(min_length=1, max_length=120)
+    spans: list[
+        Annotated[ReadingActivitySpanIn | UnreadableActivitySpan, Field(union_mode="left_to_right")]
+    ] = Field(min_length=1, max_length=120)
 
 
 class ListeningActivityBatchIn(Closed):
     modality: Literal["Listening"]
-    spans: list[ListeningActivitySpanIn] = Field(min_length=1, max_length=120)
+    spans: list[
+        Annotated[
+            ListeningActivitySpanIn | UnreadableActivitySpan, Field(union_mode="left_to_right")
+        ]
+    ] = Field(min_length=1, max_length=120)
 
 
 class ViewingActivityBatchIn(Closed):
     modality: Literal["Viewing"]
-    spans: list[ViewingActivitySpanIn] = Field(min_length=1, max_length=120)
+    spans: list[
+        Annotated[ViewingActivitySpanIn | UnreadableActivitySpan, Field(union_mode="left_to_right")]
+    ] = Field(min_length=1, max_length=120)
 
 
 ActivityBatchIn = Annotated[
@@ -78,6 +92,7 @@ class ActivityRecordIn(Closed):
 
     media_id: UUID
     device_class: ActivityDeviceClass
+    device_binding: str = Field(pattern=r"^[0-9a-f]{64}$")
     batch: ActivityBatchIn
 
     @model_validator(mode="after")
@@ -86,6 +101,21 @@ class ActivityRecordIn(Closed):
         if len(keys) != len(set(keys)):
             raise ValueError("capture_key must be unique within one activity batch")
         return self
+
+
+class ActivityReceiptOut(Closed):
+    capture_key: UUID
+    status: Literal["stored", "already_stored", "refused"]
+    reason: (
+        Literal[
+            "device_changed", "source_unavailable", "clock", "overlap", "changed_facts", "malformed"
+        ]
+        | None
+    )
+
+
+class ActivityReceiptsOut(Closed):
+    receipts: list[ActivityReceiptOut]
 
 
 class ExcludeSessionIn(Closed):

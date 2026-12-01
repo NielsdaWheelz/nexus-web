@@ -1,7 +1,7 @@
 // GENERATED from the FastAPI wire schema by scripts/gen-wire.mjs; do not edit.
 // Regenerate: cd apps/web && bun run gen:wire
 
-export const WIRE_REVISION = 27;
+export const WIRE_REVISION = 28;
 
 export interface paths {
     "/assistant-writes": {
@@ -456,6 +456,23 @@ export interface paths {
         put?: never;
         /** Post Activity */
         post: operations["post_activity_consumption_activity_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consumption/activity/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Activity Device */
+        get: operations["get_activity_device_consumption_activity_device_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2422,40 +2439,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/media/{media_id}/episode-download": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Episode Download */
-        get: operations["get_episode_download_media__media_id__episode_download_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/media/{media_id}/episode-download/transcript": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Episode Download Transcript */
-        get: operations["get_episode_download_transcript_media__media_id__episode_download_transcript_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/media/{media_id}/file": {
         parameters: {
             query?: never;
@@ -2685,29 +2668,6 @@ export interface paths {
         /** Put Reader State */
         put: operations["put_reader_state_media__media_id__reader_state_put"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/media/{media_id}/reading-copy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Reading Copy
-         * @description Build the offline reading copy, store it and hand back a signed url.
-         *
-         *     Each call stores a fresh object under the media's prefix that no row owns, so the
-         *     storage orphan sweep reclaims it after its minimum age; a retry builds another.
-         */
-        post: operations["create_reading_copy_media__media_id__reading_copy_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2972,6 +2932,74 @@ export interface paths {
         get: operations["get_oracle_concordance_oracle_readings__reading_id__concordance_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pins/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check */
+        post: operations["check_pins_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pins/component": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Component */
+        get: operations["component_pins_component_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pins/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Manifest */
+        get: operations["manifest_pins_manifest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pins/migration/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify */
+        post: operations["verify_pins_migration_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3537,6 +3565,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/x/captures/{capture_id}/reader-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Capture Cursor */
+        get: operations["get_capture_cursor_x_captures__capture_id__reader_state_get"];
+        /** Put Capture Cursor */
+        put: operations["put_capture_cursor_x_captures__capture_id__reader_state_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/x/captures/{capture_id}/retry-images": {
         parameters: {
             query?: never;
@@ -3574,6 +3620,26 @@ export interface components {
             kind: "Accepted";
             turn: components["schemas"]["ChatRunResponse"];
         };
+        /** ActivityReceiptOut */
+        ActivityReceiptOut: {
+            /**
+             * Capture Key
+             * Format: uuid
+             */
+            capture_key: string;
+            /** Reason */
+            reason: ("device_changed" | "source_unavailable" | "clock" | "overlap" | "changed_facts" | "malformed") | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "stored" | "already_stored" | "refused";
+        };
+        /** ActivityReceiptsOut */
+        ActivityReceiptsOut: {
+            /** Receipts */
+            receipts: components["schemas"]["ActivityReceiptOut"][];
+        };
         /**
          * ActivityRecordIn
          * @description A batch of one media, modality and device class; the device is the header the bff
@@ -3582,6 +3648,8 @@ export interface components {
         ActivityRecordIn: {
             /** Batch */
             batch: components["schemas"]["ReadingActivityBatchIn"] | components["schemas"]["ListeningActivityBatchIn"] | components["schemas"]["ViewingActivityBatchIn"];
+            /** Device Binding */
+            device_binding: string;
             /**
              * Device Class
              * @enum {string}
@@ -3634,7 +3702,7 @@ export interface components {
          * @description ``E_CATEGORY_NAME``; each member carries its HTTP status.
          * @enum {string}
          */
-        ApiErrorCode: "E_UNAUTHENTICATED" | "E_FORBIDDEN" | "E_INTERNAL_ONLY" | "E_DEFAULT_LIBRARY_FORBIDDEN" | "E_LIBRARY_FORBIDDEN" | "E_OWNER_REQUIRED" | "E_OWNER_EXIT_FORBIDDEN" | "E_NOT_FOUND" | "E_LIBRARY_NOT_FOUND" | "E_MEDIA_NOT_FOUND" | "E_MESSAGE_NOT_FOUND" | "E_USER_NOT_FOUND" | "E_INVITE_NOT_FOUND" | "E_UPLOAD_SESSION_NOT_FOUND" | "E_IMPORT_NOT_FOUND" | "E_FEED_UNAVAILABLE" | "E_FEED_IDENTITY_CONFLICT" | "E_FEED_ITEMS_SKIPPED" | "E_FEED_SUBSCRIPTION_ACTIVE" | "E_FEED_CHOICE_REQUIRED" | "E_FEED_PRIVATE_SOURCE" | "E_INVALID_REQUEST" | "E_NAME_INVALID" | "E_INVALID_KIND" | "E_INVALID_CONTENT_TYPE" | "E_FILE_TOO_LARGE" | "E_CAPTURE_TOO_LARGE" | "E_INVALID_FILE_TYPE" | "E_STORAGE_MISSING" | "E_SOURCE_INTEGRITY" | "E_INVALID_CURSOR" | "E_INVALID_BROWSE_QUERY" | "E_INVALID_DISCOVERY_TARGET" | "E_BRANCH_PATH_INVALID" | "E_BRANCH_ANCHOR_INVALID" | "E_EMPTY_NOTE_BODY" | "E_INVITE_ALREADY_EXISTS" | "E_INVITE_MEMBER_EXISTS" | "E_INVITE_NOT_PENDING" | "E_OWNERSHIP_TRANSFER_INVALID" | "E_NOTE_CONFLICT" | "E_RESOURCE_CONFLICT" | "E_WRITING_DEPENDENCY_GONE" | "E_READER_STATE_CONFLICT" | "E_READER_CONTENT_CHANGED" | "E_ACTIVITY_CAPTURE_CONFLICT" | "E_SELECTION_CHANGED" | "E_PODCAST_EPISODE_IDENTITY_CONFLICT" | "E_SOURCE_IMPORT_ACTIVE" | "E_SOURCE_TARGET_AMBIGUOUS" | "E_CAPTURE_TARGET_CHANGED" | "E_UPLOAD_CAPABILITY_EXPIRED" | "E_UPLOAD_GENERATION_STALE" | "E_UPLOAD_ALREADY_PUBLISHED" | "E_UPLOAD_INTENT_MISMATCH" | "E_PART_SOURCE_PINNED" | "E_PART_CONFLICT" | "E_PART_SELECTION_INVALID" | "E_HIGHLIGHT_INVALID_RANGE" | "E_HIGHLIGHT_CONFLICT" | "E_MEDIA_NOT_READY" | "E_READER_APPARATUS_STATE_MISSING" | "E_APP_SEARCH_FAILED" | "E_EMBEDDING_PROVIDER_UNAVAILABLE" | "E_EMBEDDING_NOT_CONFIGURED" | "E_SEARCH_TIMEOUT" | "E_MESSAGE_TOO_LONG" | "E_RATE_LIMITED" | "E_CHAT_CREATION_STALE" | "E_READER_SELECTION_NOT_FOUND" | "E_READER_SELECTION_GEOMETRY_ONLY" | "E_READER_SELECTION_TOO_LARGE" | "E_READER_SELECTION_STALE" | "E_READER_SELECTION_PARTIAL_TABLE" | "E_MEDIA_DELETING" | "E_STALE_LISTENING_REVISION" | "E_LIMIT" | "E_CLIENT_DISCONNECT" | "E_WIRE_MISMATCH" | "E_RETRY_INVALID_STATE" | "E_RETRY_NOT_ALLOWED" | "E_REPAIR_NOT_ALLOWED" | "E_ARCHIVE_UNSAFE" | "E_BROWSE_PROVIDER_UNAVAILABLE" | "E_BROWSE_PROVIDER_RATE_LIMITED" | "E_BROWSE_PROVIDER_QUOTA_EXHAUSTED" | "E_PODCAST_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_CREDITS_DEPLETED" | "E_X_PROVIDER_AUTH_REJECTED" | "E_X_PROVIDER_RATE_LIMITED" | "E_X_PROVIDER_TIMEOUT" | "E_X_POST_UNAVAILABLE" | "E_X_ARTICLE_POST_LINK_REQUIRED" | "E_X_ARTICLE_BODY_UNAVAILABLE" | "E_X_ARTICLE_IDENTITY_CHANGED" | "E_X_IDENTITY_CONFLICT" | "E_X_SOURCE_CONFLICT" | "E_TRANSCRIPTION_FAILED" | "E_TRANSCRIPTION_TIMEOUT" | "E_DIARIZATION_FAILED" | "E_TRANSCRIPT_UNAVAILABLE" | "E_EPISODE_DOWNLOAD_CHANGED" | "E_PDF_PASSWORD_REQUIRED" | "E_RESOURCE_LIMIT" | "E_EMAIL_INGEST_UNAVAILABLE" | "E_INGEST_FAILED" | "E_INGEST_TIMEOUT" | "E_SOURCE_ACCESS_DENIED" | "E_SOURCE_NOT_READABLE" | "E_SOURCE_POSITION_UNMAPPABLE" | "E_GENERATION_AUTH" | "E_GENERATION_QUOTA" | "E_GENERATION_TIMEOUT" | "E_GENERATION_OUTPUT_LIMIT" | "E_GENERATION_INVALID_OUTPUT" | "E_GENERATION_POLICY_VIOLATION" | "E_GENERATION_RUNTIME_UNAVAILABLE" | "E_GENERATION_CONTEXT_TOO_LARGE" | "E_GENERATION_CANCELLED" | "E_GENERATION_SOURCE_CHANGED" | "E_GENERATION_SELECTION_UNAVAILABLE" | "E_INVALID_GENERATION_SELECTION" | "E_SSRF_BLOCKED" | "E_IMAGE_FETCH_FAILED" | "E_IMAGE_TOO_LARGE" | "E_SOURCE_FETCH_FAILED" | "E_SOURCE_GONE" | "E_SOURCE_TOO_LARGE" | "E_AUTH_UNAVAILABLE" | "E_DATABASE_BUSY" | "E_INTERNAL" | "E_SIGN_UPLOAD_FAILED" | "E_SIGN_DOWNLOAD_FAILED" | "E_STORAGE_ERROR" | "E_SANITIZATION_FAILED";
+        ApiErrorCode: "E_UNAUTHENTICATED" | "E_FORBIDDEN" | "E_INTERNAL_ONLY" | "E_DEFAULT_LIBRARY_FORBIDDEN" | "E_LIBRARY_FORBIDDEN" | "E_OWNER_REQUIRED" | "E_OWNER_EXIT_FORBIDDEN" | "E_NOT_FOUND" | "E_LIBRARY_NOT_FOUND" | "E_MEDIA_NOT_FOUND" | "E_MESSAGE_NOT_FOUND" | "E_USER_NOT_FOUND" | "E_INVITE_NOT_FOUND" | "E_UPLOAD_SESSION_NOT_FOUND" | "E_IMPORT_NOT_FOUND" | "E_FEED_UNAVAILABLE" | "E_FEED_IDENTITY_CONFLICT" | "E_FEED_ITEMS_SKIPPED" | "E_FEED_SUBSCRIPTION_ACTIVE" | "E_FEED_CHOICE_REQUIRED" | "E_FEED_PRIVATE_SOURCE" | "E_INVALID_REQUEST" | "E_NAME_INVALID" | "E_INVALID_KIND" | "E_INVALID_CONTENT_TYPE" | "E_FILE_TOO_LARGE" | "E_CAPTURE_TOO_LARGE" | "E_INVALID_FILE_TYPE" | "E_STORAGE_MISSING" | "E_SOURCE_INTEGRITY" | "E_INVALID_CURSOR" | "E_INVALID_BROWSE_QUERY" | "E_INVALID_DISCOVERY_TARGET" | "E_BRANCH_PATH_INVALID" | "E_BRANCH_ANCHOR_INVALID" | "E_EMPTY_NOTE_BODY" | "E_INVITE_ALREADY_EXISTS" | "E_INVITE_MEMBER_EXISTS" | "E_INVITE_NOT_PENDING" | "E_OWNERSHIP_TRANSFER_INVALID" | "E_NOTE_CONFLICT" | "E_RESOURCE_CONFLICT" | "E_WRITING_DEPENDENCY_GONE" | "E_READER_PROFILE_CONFLICT" | "E_READER_STATE_CONFLICT" | "E_READER_CONTENT_CHANGED" | "E_ACTIVITY_CAPTURE_CONFLICT" | "E_SELECTION_CHANGED" | "E_PODCAST_EPISODE_IDENTITY_CONFLICT" | "E_SOURCE_IMPORT_ACTIVE" | "E_SOURCE_TARGET_AMBIGUOUS" | "E_CAPTURE_TARGET_CHANGED" | "E_UPLOAD_CAPABILITY_EXPIRED" | "E_UPLOAD_GENERATION_STALE" | "E_UPLOAD_ALREADY_PUBLISHED" | "E_UPLOAD_INTENT_MISMATCH" | "E_PART_SOURCE_PINNED" | "E_PART_CONFLICT" | "E_PART_SELECTION_INVALID" | "E_HIGHLIGHT_INVALID_RANGE" | "E_HIGHLIGHT_CONFLICT" | "E_MEDIA_NOT_READY" | "E_READER_APPARATUS_STATE_MISSING" | "E_APP_SEARCH_FAILED" | "E_EMBEDDING_PROVIDER_UNAVAILABLE" | "E_EMBEDDING_NOT_CONFIGURED" | "E_SEARCH_TIMEOUT" | "E_MESSAGE_TOO_LONG" | "E_RATE_LIMITED" | "E_CHAT_CREATION_STALE" | "E_READER_SELECTION_NOT_FOUND" | "E_READER_SELECTION_GEOMETRY_ONLY" | "E_READER_SELECTION_TOO_LARGE" | "E_READER_SELECTION_STALE" | "E_READER_SELECTION_PARTIAL_TABLE" | "E_MEDIA_DELETING" | "E_STALE_LISTENING_REVISION" | "E_LIMIT" | "E_CLIENT_DISCONNECT" | "E_WIRE_MISMATCH" | "E_RETRY_INVALID_STATE" | "E_RETRY_NOT_ALLOWED" | "E_REPAIR_NOT_ALLOWED" | "E_ARCHIVE_UNSAFE" | "E_BROWSE_PROVIDER_UNAVAILABLE" | "E_BROWSE_PROVIDER_RATE_LIMITED" | "E_BROWSE_PROVIDER_QUOTA_EXHAUSTED" | "E_PODCAST_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_CREDITS_DEPLETED" | "E_X_PROVIDER_AUTH_REJECTED" | "E_X_PROVIDER_RATE_LIMITED" | "E_X_PROVIDER_TIMEOUT" | "E_X_POST_UNAVAILABLE" | "E_X_ARTICLE_POST_LINK_REQUIRED" | "E_X_ARTICLE_BODY_UNAVAILABLE" | "E_X_ARTICLE_IDENTITY_CHANGED" | "E_X_IDENTITY_CONFLICT" | "E_X_SOURCE_CONFLICT" | "E_TRANSCRIPTION_FAILED" | "E_TRANSCRIPTION_TIMEOUT" | "E_DIARIZATION_FAILED" | "E_TRANSCRIPT_UNAVAILABLE" | "E_EPISODE_DOWNLOAD_CHANGED" | "E_PDF_PASSWORD_REQUIRED" | "E_RESOURCE_LIMIT" | "E_EMAIL_INGEST_UNAVAILABLE" | "E_INGEST_FAILED" | "E_INGEST_TIMEOUT" | "E_SOURCE_ACCESS_DENIED" | "E_SOURCE_NOT_READABLE" | "E_SOURCE_POSITION_UNMAPPABLE" | "E_GENERATION_AUTH" | "E_GENERATION_QUOTA" | "E_GENERATION_TIMEOUT" | "E_GENERATION_OUTPUT_LIMIT" | "E_GENERATION_INVALID_OUTPUT" | "E_GENERATION_POLICY_VIOLATION" | "E_GENERATION_RUNTIME_UNAVAILABLE" | "E_GENERATION_CONTEXT_TOO_LARGE" | "E_GENERATION_CANCELLED" | "E_GENERATION_SOURCE_CHANGED" | "E_GENERATION_SELECTION_UNAVAILABLE" | "E_INVALID_GENERATION_SELECTION" | "E_SSRF_BLOCKED" | "E_IMAGE_FETCH_FAILED" | "E_IMAGE_TOO_LARGE" | "E_SOURCE_FETCH_FAILED" | "E_SOURCE_GONE" | "E_SOURCE_TOO_LARGE" | "E_AUTH_UNAVAILABLE" | "E_DATABASE_BUSY" | "E_INTERNAL" | "E_SIGN_UPLOAD_FAILED" | "E_SIGN_DOWNLOAD_FAILED" | "E_STORAGE_ERROR" | "E_SANITIZATION_FAILED";
         /**
          * AssistantTrustTrailOut
          * @description An answer's admitted run, current source identities and operational actions.
@@ -3848,6 +3916,19 @@ export interface components {
             can_read: boolean;
             /** Can Retry */
             can_retry: boolean;
+        };
+        /** CaptureCursorWrite */
+        CaptureCursorWrite: {
+            /**
+             * Adopt Unresolved
+             * @default false
+             */
+            adopt_unresolved: boolean;
+            /** Base Revision */
+            base_revision: number;
+            /** Expected Identity */
+            expected_identity: string;
+            locator: components["schemas"]["XReaderResumeState"];
         };
         /**
          * CaptureLimits
@@ -4257,6 +4338,11 @@ export interface components {
         /** ChatSelectionOut */
         ChatSelectionOut: {
             last_used: components["schemas"]["RememberedChatSelection"] | null;
+        };
+        /** CheckPins */
+        CheckPins: {
+            /** Entries */
+            entries: components["schemas"]["PinEntry"][];
         };
         /** CitationOut */
         CitationOut: {
@@ -4962,6 +5048,8 @@ export interface components {
             adopt_unresolved: boolean;
             /** Base Revision */
             base_revision: number;
+            /** Expected Identity */
+            expected_identity?: string | null;
             /** Expected Reader Generation */
             expected_reader_generation?: number | null;
             /** Locator */
@@ -4994,6 +5082,10 @@ export interface components {
         /** Data[AcceptedChanges] */
         Data_AcceptedChanges_: {
             data: components["schemas"]["AcceptedChanges"];
+        };
+        /** Data[ActivityReceiptsOut] */
+        Data_ActivityReceiptsOut_: {
+            data: components["schemas"]["ActivityReceiptsOut"];
         };
         /** Data[Annotated[Union[EmailAccepted, EmailSuppressed], FieldInfo(annotation=NoneType, required=True, discriminator='outcome')]] */
         Data_Annotated_Union_EmailAccepted__EmailSuppressed___FieldInfo_annotation_NoneType__required_True__discriminator__outcome____: {
@@ -5307,6 +5399,10 @@ export interface components {
         Data_MetadataOperationOut_: {
             data: components["schemas"]["MetadataOperationOut"];
         };
+        /** Data[MigrationReceipt] */
+        Data_MigrationReceipt_: {
+            data: components["schemas"]["MigrationReceipt"];
+        };
         /** Data[NexusUsageMapOut] */
         Data_NexusUsageMapOut_: {
             data: components["schemas"]["NexusUsageMapOut"];
@@ -5346,6 +5442,14 @@ export interface components {
         /** Data[PartReceipt] */
         Data_PartReceipt_: {
             data: components["schemas"]["PartReceipt"];
+        };
+        /** Data[PinAnswers] */
+        Data_PinAnswers_: {
+            data: components["schemas"]["PinAnswers"];
+        };
+        /** Data[PinManifest] */
+        Data_PinManifest_: {
+            data: components["schemas"]["PinManifest"];
         };
         /** Data[PlaybackSnapshotOut] */
         Data_PlaybackSnapshotOut_: {
@@ -5410,14 +5514,6 @@ export interface components {
         /** Data[ReaderProfileOut] */
         Data_ReaderProfileOut_: {
             data: components["schemas"]["ReaderProfileOut"];
-        };
-        /** Data[ReaderTranscriptDocumentOut] */
-        Data_ReaderTranscriptDocumentOut_: {
-            data: components["schemas"]["ReaderTranscriptDocumentOut"];
-        };
-        /** Data[ReadingCopyOut] */
-        Data_ReadingCopyOut_: {
-            data: components["schemas"]["ReadingCopyOut"];
         };
         /** Data[RecordOut] */
         Data_RecordOut_: {
@@ -5559,6 +5655,11 @@ export interface components {
         Data_list_UserSearchOut__: {
             /** Data */
             data: components["schemas"]["UserSearchOut"][];
+        };
+        /** Data[str] */
+        Data_str_: {
+            /** Data */
+            data: string;
         };
         /** DayOut */
         DayOut: {
@@ -5750,7 +5851,7 @@ export interface components {
         };
         /**
          * DownloadAction
-         * @description An admitted acquisition subject; native resolves its source and playback authority.
+         * @description A downloadable media representation.
          */
         DownloadAction: {
             /** Blocked */
@@ -5764,7 +5865,7 @@ export interface components {
              * Media Kind
              * @enum {string}
              */
-            media_kind: "podcast_episode" | "pdf" | "epub" | "web_article";
+            media_kind: "podcast_episode" | "pdf" | "epub" | "web_article" | "text_part" | "video";
             /** Title */
             title: string;
         };
@@ -8442,7 +8543,7 @@ export interface components {
              */
             modality: "Listening";
             /** Spans */
-            spans: components["schemas"]["ListeningActivitySpanIn"][];
+            spans: (components["schemas"]["ListeningActivitySpanIn"] | components["schemas"]["UnreadableActivitySpan"])[];
         };
         /** ListeningActivitySpanIn */
         ListeningActivitySpanIn: {
@@ -9341,6 +9442,31 @@ export interface components {
              * @constant
              */
             label: "Metered API";
+        };
+        /** MigrationReceipt */
+        MigrationReceipt: {
+            /** Manifest Id */
+            manifest_id: string;
+            /** Scope */
+            scope: string;
+            /** Unverified */
+            unverified: string[];
+            /** Verified */
+            verified: string[];
+        };
+        /** MigrationRequest */
+        MigrationRequest: {
+            /** Manifest Id */
+            manifest_id: string;
+            /** Members */
+            members: components["schemas"]["RetainedMember"][];
+            /** Ref */
+            ref: string;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "publication" | "episode" | "transcript";
         };
         /** MintHandoffCodeRequest */
         MintHandoffCodeRequest: {
@@ -10481,6 +10607,118 @@ export interface components {
              */
             state: "AwaitingBytes" | "VerificationFailed" | "CapabilityExpired";
         };
+        /** PinAnswer */
+        PinAnswer: {
+            head: components["schemas"]["PinHead"] | null;
+            /** Installed Scope Allowed */
+            installed_scope_allowed: boolean | null;
+            /** Ref */
+            ref: string;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "publication" | "episode" | "transcript";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "withdrawn" | "changed" | "unchanged";
+        };
+        /** PinAnswers */
+        PinAnswers: {
+            /** Entries */
+            entries: components["schemas"]["PinAnswer"][];
+        };
+        /** PinComponent */
+        PinComponent: {
+            /** Byte Count */
+            byte_count: number | null;
+            /**
+             * Coverage
+             * @enum {string}
+             */
+            coverage: "present" | "unavailable" | "external" | "absent";
+            /** Digest */
+            digest: string | null;
+            /** Key */
+            key: string;
+            /** Mime */
+            mime: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "reader" | "document_map" | "apparatus" | "detail" | "pdf" | "asset" | "image" | "episode" | "audio" | "artwork" | "video" | "cursor";
+            /** Source */
+            source: string;
+        };
+        /** PinEntry */
+        PinEntry: {
+            /** Installed Scope */
+            installed_scope: string | null;
+            /** Known Edition */
+            known_edition: string | null;
+            /** Known Overlay */
+            known_overlay: string | null;
+            /** Ref */
+            ref: string;
+            /**
+             * Repair
+             * @default false
+             */
+            repair: boolean;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "publication" | "episode" | "transcript";
+        };
+        /** PinHead */
+        PinHead: {
+            /** Edition */
+            edition: string;
+            /** Manifest Id */
+            manifest_id: string;
+            /** Overlay */
+            overlay: string;
+            /** Scope */
+            scope: string;
+        };
+        /** PinManifest */
+        PinManifest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Components */
+            components: components["schemas"]["PinComponent"][];
+            /** Edition */
+            edition: string;
+            /**
+             * Format
+             * @constant
+             */
+            format: 1;
+            /** Manifest Id */
+            manifest_id: string;
+            /** Overlay */
+            overlay: string;
+            /** Publication Identity */
+            publication_identity: string | null;
+            /** Ref */
+            ref: string;
+            /** Scope */
+            scope: string;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "publication" | "episode" | "transcript";
+            /** Title */
+            title: string;
+        };
         /**
          * PlaceIn
          * @description A null placement only ensures membership: an absent media goes last, a present row stays.
@@ -11255,7 +11493,7 @@ export interface components {
             /** Excerpt */
             excerpt: string;
             /** From Generation */
-            from_generation: number;
+            from_generation: number | null;
             /** Offset In Excerpt */
             offset_in_excerpt: number;
             /** Previous Locator */
@@ -11753,6 +11991,26 @@ export interface components {
             unit_id: string;
         };
         /**
+         * ReaderProfileFields
+         * @description Partial update; numeric strings must fail rather than silently coerce.
+         */
+        ReaderProfileFields: {
+            /** Column Width Ch */
+            column_width_ch?: number | null;
+            /** Focus Mode */
+            focus_mode?: ("off" | "distraction_free" | "paragraph" | "sentence") | null;
+            /** Font Family */
+            font_family?: ("serif" | "sans") | null;
+            /** Font Size Px */
+            font_size_px?: number | null;
+            /** Hyphenation */
+            hyphenation?: ("auto" | "off") | null;
+            /** Line Height */
+            line_height?: number | null;
+            /** Theme */
+            theme?: ("light" | "dark") | null;
+        };
+        /**
          * ReaderProfileOut
          * @description Exactly the seven preference fields; ``created_at`` never appears here.
          */
@@ -11784,25 +12042,10 @@ export interface components {
              */
             theme: "light" | "dark";
         };
-        /**
-         * ReaderProfilePatch
-         * @description Partial update; numeric strings must fail rather than silently coerce.
-         */
+        /** ReaderProfilePatch */
         ReaderProfilePatch: {
-            /** Column Width Ch */
-            column_width_ch?: number | null;
-            /** Focus Mode */
-            focus_mode?: ("off" | "distraction_free" | "paragraph" | "sentence") | null;
-            /** Font Family */
-            font_family?: ("serif" | "sans") | null;
-            /** Font Size Px */
-            font_size_px?: number | null;
-            /** Hyphenation */
-            hyphenation?: ("auto" | "off") | null;
-            /** Line Height */
-            line_height?: number | null;
-            /** Theme */
-            theme?: ("light" | "dark") | null;
+            changes: components["schemas"]["ReaderProfileFields"];
+            expected: components["schemas"]["ReaderProfileFields"];
         };
         /** ReaderPublication */
         ReaderPublication: {
@@ -12097,7 +12340,7 @@ export interface components {
              */
             modality: "Reading";
             /** Spans */
-            spans: components["schemas"]["ReadingActivitySpanIn"][];
+            spans: (components["schemas"]["ReadingActivitySpanIn"] | components["schemas"]["UnreadableActivitySpan"])[];
         };
         /** ReadingActivitySpanIn */
         ReadingActivitySpanIn: {
@@ -12121,22 +12364,6 @@ export interface components {
             word_end: number | null;
             /** Word Start */
             word_start: number | null;
-        };
-        /**
-         * ReadingCopyOut
-         * @description An offline reading copy (a zip) in object storage: a signed url to fetch it without
-         *     credentials until ``expires_at``, and the publication generation it was built from.
-         */
-        ReadingCopyOut: {
-            /**
-             * Expires At
-             * Format: date-time
-             */
-            expires_at: string;
-            /** Generation */
-            generation: number;
-            /** Url */
-            url: string;
         };
         /** ReadingTimeEstimateOut */
         ReadingTimeEstimateOut: {
@@ -12723,6 +12950,15 @@ export interface components {
             next_cursor: string | null;
             /** Targets */
             targets: (components["schemas"]["ResourceTargetResourceOut"] | components["schemas"]["ResourceTargetPassageOut"])[];
+        };
+        /** RetainedMember */
+        RetainedMember: {
+            /** Byte Count */
+            byte_count: number;
+            /** Digest */
+            digest: string;
+            /** Key */
+            key: string;
         };
         /** RetryMetadataAction */
         RetryMetadataAction: {
@@ -14467,6 +14703,17 @@ export interface components {
             /** Weight */
             weight: number;
         };
+        /**
+         * UnreadableActivitySpan
+         * @description Only the original key survives failed fact validation, so it can receive a refusal.
+         */
+        UnreadableActivitySpan: {
+            /**
+             * Capture Key
+             * Format: uuid
+             */
+            capture_key: string;
+        };
         /** UnresolvedNavigationTarget */
         UnresolvedNavigationTarget: {
             /** Href */
@@ -14821,7 +15068,7 @@ export interface components {
              */
             modality: "Viewing";
             /** Spans */
-            spans: components["schemas"]["ViewingActivitySpanIn"][];
+            spans: (components["schemas"]["ViewingActivitySpanIn"] | components["schemas"]["UnreadableActivitySpan"])[];
         };
         /** ViewingActivitySpanIn */
         ViewingActivitySpanIn: {
@@ -16294,11 +16541,44 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Data_ActivityReceiptsOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_activity_device_consumption_activity_device_get: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Nexus-Device": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_str_"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -19321,7 +19601,9 @@ export interface operations {
     };
     get_playback_session_me_playback_session_get: {
         parameters: {
-            query?: never;
+            query: {
+                binding: string;
+            };
             header: {
                 "X-Nexus-Device": string;
             };
@@ -19352,7 +19634,9 @@ export interface operations {
     };
     put_playback_session_me_playback_session_put: {
         parameters: {
-            query?: never;
+            query: {
+                binding: string;
+            };
             header: {
                 "X-Nexus-Device": string;
             };
@@ -20055,71 +20339,6 @@ export interface operations {
             };
         };
     };
-    get_episode_download_media__media_id__episode_download_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                media_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Data_EpisodeDownloadOut_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_episode_download_transcript_media__media_id__episode_download_transcript_get: {
-        parameters: {
-            query: {
-                source_key: string;
-                sha256: string;
-            };
-            header?: never;
-            path: {
-                media_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Data_ReaderTranscriptDocumentOut_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_media_file_media__media_id__file_get: {
         parameters: {
             query?: never;
@@ -20223,8 +20442,12 @@ export interface operations {
     };
     put_listening_state_media__media_id__listening_state_put: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                binding?: string | null;
+            };
+            header: {
+                "X-Nexus-Device": string;
+            };
             path: {
                 media_id: string;
             };
@@ -20553,7 +20776,9 @@ export interface operations {
     };
     get_reader_state_media__media_id__reader_state_get: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_identity?: string | null;
+            };
             header?: never;
             path: {
                 media_id: string;
@@ -20604,37 +20829,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_Union_ReaderCursorEmpty__ReaderCursorPositioned__ReaderCursorUnresolved__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_reading_copy_media__media_id__reading_copy_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                media_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Data_ReadingCopyOut_"];
                 };
             };
             /** @description Validation Error */
@@ -21220,6 +21414,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_list_OracleConcordanceOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_pins_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckPins"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PinAnswers_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    component_pins_component_get: {
+        parameters: {
+            query: {
+                manifest_id: string;
+                key: string;
+            };
+            header?: {
+                Range?: string | null;
+                "If-Range"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A manifest member, with its declared MIME type. Episode JSON uses the ordinary playback capture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReaderDocumentResponseOut"] | components["schemas"]["Data_ReaderCaptureDocumentOut_"] | components["schemas"]["Data_MediaOut_"] | components["schemas"]["Data_Union_ReaderCursorEmpty__ReaderCursorPositioned__ReaderCursorUnresolved__"] | components["schemas"]["Data_ReaderDocumentMapOut_"] | components["schemas"]["Data_ReaderCaptureDocumentMapOut_"] | components["schemas"]["Data_ReaderApparatusDetailOut_"] | components["schemas"]["Data_EpisodeDownloadOut_"];
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manifest_pins_manifest_get: {
+        parameters: {
+            query: {
+                ref: string;
+                selection: "publication" | "episode" | "transcript";
+                manifest_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PinManifest_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_pins_migration_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MigrationReceipt_"];
                 };
             };
             /** @description Validation Error */
@@ -22298,6 +22627,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_ReaderCaptureDocumentOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_capture_cursor_x_captures__capture_id__reader_state_get: {
+        parameters: {
+            query?: {
+                expected_identity?: string | null;
+            };
+            header?: never;
+            path: {
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Union_ReaderCursorEmpty__ReaderCursorPositioned__ReaderCursorUnresolved__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_capture_cursor_x_captures__capture_id__reader_state_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureCursorWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Union_ReaderCursorEmpty__ReaderCursorPositioned__ReaderCursorUnresolved__"];
                 };
             };
             /** @description Validation Error */

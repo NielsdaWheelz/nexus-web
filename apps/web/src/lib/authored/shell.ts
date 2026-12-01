@@ -1,7 +1,9 @@
 /** Readiness requires the service worker's complete explicit shell closure. */
 export async function prepareShell(): Promise<void> {
   if (!("serviceWorker" in navigator)) throw new Error("offline workspace requires service worker support");
-  const registration = await navigator.serviceWorker.register("/workspace-sw.js", { scope: "/", updateViaCache: "none" });
+  const saved = await navigator.serviceWorker.getRegistration("/");
+  const registration = saved?.active ? saved
+    : await navigator.serviceWorker.register("/workspace-sw.js", { scope: "/", updateViaCache: "none" });
   const worker = registration.active ?? registration.installing ?? registration.waiting;
   if (!worker) throw new Error("offline workspace shell is unavailable");
   if (worker.state !== "activated") await new Promise<void>((resolve, reject) => {

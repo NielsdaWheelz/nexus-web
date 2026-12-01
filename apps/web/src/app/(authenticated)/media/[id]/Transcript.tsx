@@ -191,7 +191,8 @@ export function PublisherNotes({ title, html, text = null, hrefForTime, onOpenTi
 }
 
 /** Publisher notes remain expanded host content; video retains its embed behavior. */
-export function TranscriptChrome({ media, paneActive, videoAt, onSeek, reader, transcriptReaderKey }: {
+export function TranscriptChrome({ media, connected, paneActive, videoAt, onSeek, reader, transcriptReaderKey }: {
+  readonly connected: boolean;
   readonly media: MediaDetail;
   readonly paneActive: boolean;
   readonly videoAt: number | null;
@@ -225,7 +226,7 @@ export function TranscriptChrome({ media, paneActive, videoAt, onSeek, reader, t
   const [videoFailed, setVideoFailed] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const source = media.playback_source;
-  const embed = source?.kind === "external_video" && source.embed_url && isAllowedYoutubeEmbedUrl(source.embed_url) ? source.embed_url : null;
+  const embed = connected && source?.kind === "external_video" && source.embed_url && isAllowedYoutubeEmbedUrl(source.embed_url) ? source.embed_url : null;
   // A visible, loaded video in the active pane is watching time.
   useEffect(() => {
     const iframe = frame.current;
@@ -258,7 +259,7 @@ export function TranscriptChrome({ media, paneActive, videoAt, onSeek, reader, t
   return <div className={styles.transcriptChrome}>
     {media.kind === "video" ? embed && !videoFailed
       ? <YouTubeEmbedFrame ref={frame} embedUrl={embed} seekTargetMs={videoAt} className={styles.video} onError={() => setVideoFailed(true)} />
-      : <Fact line={{ fact: "this video can’t play here." }} speak={speak} /> : null}
+      : <Fact line={{ fact: connected ? "this video can’t play here." : "connect to play video." }} speak={speak} /> : null}
     {(media.kind === "video" || !media.playerDescriptor) && (source?.source_url || media.canonical_source_url) ?
       <a href={source?.source_url || media.canonical_source_url!} target="_blank" rel="noopener noreferrer" className={styles.textButton}>open in source</a> : null}
     {media.kind === "podcast_episode" && identity !== null ? <PlaybackPosition mediaId={media.id} reader={reader} transcriptReaderKey={transcriptReaderKey} /> : null}

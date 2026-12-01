@@ -35,6 +35,24 @@ def storage_orphan_sweep(
     min_age = timedelta(seconds=get_settings().storage_orphan_sweep_min_age_seconds)
     with get_session_factory()() as db:
         cutoff = db.scalar(text("SELECT now()")) - min_age
+        # Device pinning is a local decision. Inactive server heads are a rebuildable
+        # cache. Scope records outlive all cached editions to recheck returning devices.
+        db.execute(text("DELETE FROM pin_heads WHERE last_used < now()-interval '30 days'"))
+        db.execute(
+            text("""DELETE FROM pin_manifests m WHERE m.created_at<:cutoff AND NOT EXISTS(
+            SELECT 1 FROM pin_heads h WHERE (h.account_id,h.manifest_id)=(m.account_id,m.manifest_id))"""),
+            {"cutoff": cutoff},
+        )
+        db.execute(
+            text("DELETE FROM pin_external_objects WHERE checked_at<now()-interval '30 days'")
+        )
+        db.execute(
+            text("""DELETE FROM pin_objects o WHERE created_at<:cutoff
+            AND NOT EXISTS(SELECT 1 FROM pin_members m WHERE (m.account_id,m.digest)=(o.account_id,o.digest))
+            AND NOT EXISTS(SELECT 1 FROM pin_external_objects e WHERE (e.account_id,e.digest)=(o.account_id,o.digest))"""),
+            {"cutoff": cutoff},
+        )
+        db.commit()
         old = [path for path, modified in objects if modified < cutoff]
         owned = _owned(db, old)
     orphans = [path for path in old if path not in owned]
@@ -60,7 +78,8 @@ def _owned(db: Session, paths: list[str]) -> set[str]:
     """
     named = db.scalars(
         text("""
-            SELECT storage_path FROM media_file WHERE storage_path = ANY(:paths)
+            SELECT storage_path FROM pin_objects WHERE storage_path = ANY(:paths)
+            UNION SELECT storage_path FROM media_file WHERE storage_path = ANY(:paths)
             UNION SELECT storage_path FROM epub_resources WHERE storage_path = ANY(:paths)
             UNION SELECT storage_path FROM x_post_capture_assets WHERE storage_path = ANY(:paths)
         """),

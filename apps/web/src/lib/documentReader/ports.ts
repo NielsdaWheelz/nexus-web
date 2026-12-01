@@ -7,13 +7,14 @@ import type { ReaderDestination } from "./location";
 export interface ReaderSource {
   /** One immutable source publication with its current title and embedded-child presentation. */
   load(signal: AbortSignal): Promise<ReaderDocument>;
-  /** pdf: a fresh file after a failed fetch (hosted re-signs; shelf and public return the same file). */
+  /** pdf: a fresh file after a failed fetch (the connected source may re-sign its url). */
   refreshPdf(signal: AbortSignal): Promise<PdfFile>;
   /** An optional dom pass over each unit once mounted (public: token-authorised images). */
   hydrate?(unit: HTMLElement, signal: AbortSignal): void;
 }
 
 export type ProgressView =
+  | { readonly kind:"DeviceUnresolved"; readonly baseline:CursorSnapshot; readonly device:Locator; readonly excerpt:string; readonly adoptUnresolved:false; }
   | { readonly kind: "Canonical"; readonly snapshot: CursorSnapshot }
   | {
       readonly kind: "Pending" | "ContentChanged" | "SourceUnavailable";
@@ -45,6 +46,7 @@ export type ProgressSaveResult =
 
 /** Bound to one media at construction. The sync owns the base revision; ports hold no baselines. */
 export interface ReaderProgressPort {
+  bindDocument?(document:Promise<ReaderDocument>):void;
   load(signal?: AbortSignal): Promise<ProgressView>;
   save(
     locator: Locator,

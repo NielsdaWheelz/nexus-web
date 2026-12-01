@@ -317,8 +317,10 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
         : { status: "loading" } });
     }
     try {
+      const publication = options.source.load(controller.signal);
+      options.progress?.bindDocument?.(publication);
       const [doc, initialView, fresh] = await Promise.all([
-        options.source.load(controller.signal),
+        publication,
         previous ? null : sync?.start(controller.signal) ?? null,
         freshUsed ? null : options.entry.fresh,
       ]);

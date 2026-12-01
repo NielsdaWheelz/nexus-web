@@ -1,16 +1,17 @@
 """Observed activity: span ingest and session exclusions, the writes behind personal history.
 
 A span's ``capture_key`` is its identity: a resent key stores nothing, a key reused with other
-facts refuses the batch (I11). Spans too old, in the future or overlapping their predecessor
-are skipped, never stored; the rest of the batch lands (one bad span no longer loses its batch).
+facts is refused. Each span gets its own receipt. Valid reading is credited on its observed day.
 Every accepted exclusion id retains a row. Active rows for one exact all-time session
 count as one logical exclusion.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import text
@@ -19,7 +20,12 @@ from sqlalchemy.orm import Session
 from nexus.auth.permissions import can_read_media
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.ids import new_uuid7
-from nexus.schemas.consumption_activity import ActivityRecordIn, ExcludeSessionIn
+from nexus.schemas.consumption_activity import (
+    ActivityReceiptOut,
+    ActivityRecordIn,
+    ExcludeSessionIn,
+    UnreadableActivitySpan,
+)
 from nexus.services.consumption import stats, viewer_txn
 
 _SESSION = """media_id = :media_id AND modality = :modality AND device_id = :device_id
@@ -29,27 +35,57 @@ _FACTS = """media_id modality device_id device_class occurred_at duration_ms pro
     progress_end word_start word_end media_position_start_ms media_position_end_ms""".split()
 
 
-def record(viewer_id: UUID, device_id: str, body: ActivityRecordIn) -> None:
-    """Store a batch's acceptable spans exactly once per capture key."""
-    now, previous_end, rows = datetime.now(UTC), None, []
-    for span in body.batch.spans:
-        if now - timedelta(days=30) <= span.occurred_at <= now + timedelta(minutes=5) and (
-            previous_end is None or span.occurred_at >= previous_end
-        ):
-            previous_end = span.occurred_at + timedelta(milliseconds=span.duration_ms)
-            rows.append(
-                {"id": new_uuid7(), "user_id": viewer_id, "media_id": body.media_id}
-                | {"modality": body.batch.modality, "device_id": device_id}
-                | {"device_class": body.device_class}
-                | span.model_dump()
-            )
+def device_binding(viewer_id: UUID, device_id: str) -> str:
+    """Compare the original capture device with the admitted device without exposing its cookie."""
+    return hashlib.sha256(viewer_id.bytes + device_id.encode()).hexdigest()
 
-    def run(db: Session) -> None:
+
+def record(viewer_id: UUID, device_id: str, body: ActivityRecordIn) -> list[ActivityReceiptOut]:
+    spans = body.batch.spans
+
+    def refused(
+        reason: Literal["device_changed", "source_unavailable"],
+    ) -> list[ActivityReceiptOut]:
+        return [
+            ActivityReceiptOut(capture_key=span.capture_key, status="refused", reason=reason)
+            for span in spans
+        ]
+
+    if body.device_binding != device_binding(viewer_id, device_id):
+        return refused("device_changed")
+    now = datetime.now(UTC)
+    previous_end: datetime | None = None
+    rows = []
+    reasons: dict[UUID, Literal["clock", "overlap", "changed_facts"]] = {}
+    for span in spans:
+        if isinstance(span, UnreadableActivitySpan):
+            continue
+        # Reading history admits any past observed day. Other modalities retain their window.
+        if span.occurred_at > now + timedelta(minutes=5) or (
+            body.batch.modality != "Reading" and span.occurred_at < now - timedelta(days=30)
+        ):
+            reasons[span.capture_key] = "clock"
+        elif previous_end is not None and span.occurred_at < previous_end:
+            reasons[span.capture_key] = "overlap"
+        else:
+            previous_end = span.occurred_at + timedelta(milliseconds=span.duration_ms)
+        rows.append(
+            {"id": new_uuid7(), "user_id": viewer_id, "media_id": body.media_id}
+            | {
+                "modality": body.batch.modality,
+                "device_id": device_id,
+                "device_class": body.device_class,
+            }
+            | span.model_dump()
+        )
+
+    def run(db: Session) -> list[ActivityReceiptOut]:
         if not can_read_media(db, viewer_id, body.media_id):
-            raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+            return refused("source_unavailable")
         facts = ", ".join(_FACTS)
-        # One statement reads one snapshot: the join sees only keys stored before this batch.
-        if rows and db.scalar(
+        # The viewer transaction serializes ingests. The old join and insert returning
+        # deliberately see opposite sides of this statement's snapshot.
+        stored = db.execute(
             text(f"""
                 WITH submitted AS (
                     SELECT * FROM jsonb_populate_recordset(
@@ -57,21 +93,47 @@ def record(viewer_id: UUID, device_id: str, body: ActivityRecordIn) -> None:
                 ), inserted AS (
                     INSERT INTO consumption_activity_spans (id, capture_key, user_id, {facts})
                     SELECT id, capture_key, user_id, {facts} FROM submitted
+                    WHERE capture_key != ALL(CAST(:refused AS uuid[]))
                     ON CONFLICT (user_id, capture_key) DO NOTHING
+                    RETURNING capture_key
                 )
-                SELECT count(*) FROM submitted s
-                JOIN consumption_activity_spans stored USING (user_id, capture_key)
-                WHERE ({", ".join(f"stored.{f}" for f in _FACTS)})
-                      IS DISTINCT FROM ({", ".join(f"s.{f}" for f in _FACTS)})
+                SELECT s.capture_key, inserted.capture_key IS NOT NULL AS added,
+                       stored.capture_key IS NOT NULL AS existed,
+                       ({", ".join(f"stored.{f}" for f in _FACTS)})
+                       IS NOT DISTINCT FROM ({", ".join(f"s.{f}" for f in _FACTS)}) AS equal
+                FROM submitted s LEFT JOIN inserted USING (capture_key)
+                LEFT JOIN consumption_activity_spans stored ON
+                    stored.user_id=s.user_id AND stored.capture_key=s.capture_key
             """),
-            {"rows": json.dumps(rows, default=str)},
-        ):
-            raise ConflictError(
-                ApiErrorCode.E_ACTIVITY_CAPTURE_CONFLICT,
-                "Activity capture key was reused with different facts",
-            )
+            {"rows": json.dumps(rows, default=str), "refused": list(reasons)},
+        )
+        by_key = {row.capture_key: row for row in stored}
+        receipts = []
+        for span in spans:
+            if isinstance(span, UnreadableActivitySpan):
+                receipts.append(
+                    ActivityReceiptOut(
+                        capture_key=span.capture_key, status="refused", reason="malformed"
+                    )
+                )
+                continue
+            row = by_key[span.capture_key]
+            if row.added or (row.existed and row.equal):
+                receipt = ActivityReceiptOut(
+                    capture_key=span.capture_key,
+                    status="stored" if row.added else "already_stored",
+                    reason=None,
+                )
+            else:
+                receipt = ActivityReceiptOut(
+                    capture_key=span.capture_key,
+                    status="refused",
+                    reason="changed_facts" if row.existed else reasons[span.capture_key],
+                )
+            receipts.append(receipt)
+        return receipts
 
-    viewer_txn("record_activity", viewer_id, run)
+    return viewer_txn("record_activity", viewer_id, run)
 
 
 def exclude(viewer_id: UUID, exclusion_id: UUID, body: ExcludeSessionIn) -> None:

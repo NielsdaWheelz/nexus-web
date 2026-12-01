@@ -197,8 +197,7 @@ android {
 
 }
 
-// The installed interface and isolated reader are build outputs, not source:
-// gradle regenerates both from apps/web into src/main/assets before
+// The installed interface is a build output. Gradle regenerates it from apps/web before
 // any asset consumer runs, so a clean checkout builds. The pdf.js copy is pinned
 // by `apps/web/package.json` + `bun.lock` (asserted at run time by
 // copy-pdfjs.mjs), so node_modules is not declared as an input.
@@ -210,12 +209,11 @@ abstract class BuildPackagedUi : Exec() {
 
 val buildPackagedUi = tasks.register<BuildPackagedUi>("buildPackagedUi") {
     group = "build"
-    description = "Builds the installed application and isolated downloads reader."
+    description = "Builds the installed workspace."
     workingDir = webDir
-    commandLine("bun", "run", "build:packaged")
+    commandLine("bun", "run", "build:android")
     inputs.dir(webDir.resolve("src"))
     inputs.dir(webDir.resolve("scripts"))
-    inputs.file(webDir.resolve("vite.shelf.config.ts"))
     inputs.file(webDir.resolve("vite.android.config.ts"))
     inputs.file(webDir.resolve("vite.authored.config.ts"))
     inputs.dir(rootProject.projectDir.resolve("../../node/authored"))
@@ -223,7 +221,7 @@ val buildPackagedUi = tasks.register<BuildPackagedUi>("buildPackagedUi") {
     inputs.property("storageOrigin", providers.environmentVariable("R2_S3_API_ORIGIN").orElse(""))
     inputs.file(webDir.resolve("package.json"))
     inputs.file(webDir.resolve("bun.lock"))
-    outputDirectory.set(layout.projectDirectory.dir("src/main/assets"))
+    outputDirectory.set(layout.buildDirectory.dir("generated/workspaceAssets"))
 }
 
 // Debug trust is a build input scoped to the exact owned host. The generated

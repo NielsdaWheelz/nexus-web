@@ -1,6 +1,8 @@
 "use client";
 import * as Icon from "@/lib/ui/icons";
 
+import { useCatalogState } from "@/lib/catalog/provider";
+import { heldReadingPositions } from "@/lib/reader/deviceProgress";
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import ImportsBadge from "@/components/imports/ImportsBadge";
@@ -14,7 +16,7 @@ import { conditionLine, MARK, useCondition, type Condition, type Mark } from "@/
 import { installedApp, publishAdmission, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { readDeviceStartup, sessionSignOut } from "@/lib/native/client";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
-import { useAuthoredSignIn, useAuthoredStatus, useAuthoredSyncDetail, useCommitFailed } from "@/lib/authored/provider";
+import { useAuthoredStore, useAuthoredSignIn, useAuthoredStatus, useAuthoredSyncDetail, useCommitFailed } from "@/lib/authored/provider";
 import { prepareAuthoredSignOut } from "@/lib/authored/signOut";
 import { STATUS_COPY } from "@/lib/authored/status";
 import { importAttentionDescription } from "@/lib/imports/copy";
@@ -143,6 +145,20 @@ export default function AccountMenu(props: {
   const signOut = useSignOut();
   const guard = useWorkGuard();
   const { summary } = useImports();
+  const local = useAuthoredStore();
+  const [positions,setPositions] = useState<Awaited<ReturnType<typeof heldReadingPositions>>>([]);
+  const heldPositions=positions.length>0;
+  const {data:catalog}=useCatalogState();
+  useEffect(() => {
+    let current=true;
+    const refresh = () => void heldReadingPositions(local).then(rows=>{
+      if (current) setPositions(rows);
+    },()=>{});
+    refresh();
+    window.addEventListener("focus",refresh);
+    window.addEventListener("nexus:reader-position-synced",refresh);
+    return () => {current=false;window.removeEventListener("focus",refresh);window.removeEventListener("nexus:reader-position-synced",refresh);};
+  },[local]);
   const status = useAuthoredStatus();
   const detail = useAuthoredSyncDetail();
   const condition = useCondition();
@@ -153,7 +169,7 @@ export default function AccountMenu(props: {
   const descriptionId = useId();
   const count = summary.status === "ready" ? summary.data.needs_attention_count : null;
   const attention = count !== null && count > 0 ? importAttentionDescription(count) : null;
-  const mark = mobile ? null : condition !== null && MARK[condition] === "Solid" || attention !== null ? "Solid" : condition !== null ? "Hollow" : null;
+  const mark = mobile ? null : condition !== null && MARK[condition] === "Solid" || attention !== null || heldPositions ? "Solid" : condition !== null ? "Hollow" : null;
   // The dot keeps its last shape through its fade out, so a healing mark never reads as another.
   const [shape, setShape] = useState<Mark>("Solid");
   if (mark !== null && mark !== shape) setShape(mark);
@@ -165,6 +181,23 @@ export default function AccountMenu(props: {
     update: updateVerb,
     restart: () => { if (guard.confirmDocumentExit()) window.location.reload(); },
   });
+  if (heldPositions) {
+    live.push({kind:"custom",id:"held-reading-position",label:"reading positions to review",render:()=>
+      <p className={accountStyles.status}>reading positions to review</p>});
+    for (const position of positions) {
+      const title = catalog?.media.get(position.id)?.summary.title;
+      if (position.unavailable) {
+        live.push({kind:"custom",id:position.key,label:"previous position retained",render:()=>
+          <p className={accountStyles.reason}>previous position retained · work unavailable</p>});
+        continue;
+      }
+      const label=[title,position.place].filter(Boolean).join(" · ");
+      live.push({kind:"link",id:position.key,label,href:position.href,icon:null,
+        onActivate:event=>activateTargetLink({event,target:{href:position.href},runtime:{
+          activateTarget:({target,disposition})=>workspace.activateWorkspaceTarget({originPaneId:workspace.state.active_primary_pane_id,target,disposition})
+        }})});
+    }
+  }
   const [latched, setLatched] = useState<readonly ActionDescriptor[] | null>(null);
   const link = (item: NavItem, current: boolean): ActionDescriptor => ({
     kind: "custom",

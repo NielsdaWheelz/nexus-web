@@ -470,9 +470,20 @@ internal class DeviceSession private constructor(private val context: Context) {
         return { if (playbackStop === stop) playbackStop = null }
     }
 
+    /** Read after explicit playback unbind has durably closed the live span. */
+    suspend fun hasPendingDeviceWork(): Boolean = withContext(Dispatchers.IO) {
+        val owner = accountId() ?: return@withContext false
+        OfflineStore.get(context).holdsDirtyPosition(owner) ||
+            owner in ActivityOutbox(File(context.filesDir,"player/spans.json")).cachedAccounts() ||
+            PlaybackStore.facts(PlaybackStore.open(context,owner).value).isNotEmpty()
+    }
+
     /** Tombstone first; a crash repeats cleanup. Revocation is captured once and never retried. */
     suspend fun signOut(discardAuthored: Boolean = false) = withContext(NonCancellable + Dispatchers.IO) {
-        if (!discardAuthored) account?.let { app.nexus.android.authored.AuthoredBridge.requireDrained(context, it) }
+        if (!discardAuthored) {
+            account?.let { app.nexus.android.authored.AuthoredBridge.requireDrained(context,it) }
+            if (hasPendingDeviceWork()) throw LocalStateError("E_AUTHORED_PENDING", "sync pending device work or deliberately discard it before signing out")
+        }
         val running = synchronized(this@DeviceSession) {
             signOutJob?.takeIf { !it.isCompleted } ?: run {
                 signingOut = true

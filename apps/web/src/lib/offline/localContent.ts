@@ -1,5 +1,4 @@
-// The one client of Android's `window.nexusLocalContent` bridge, bundled into the hosted
-// workspace and the packaged shelf. Frames carry commands, receipts and invalidations;
+// Android’s workspace bridge carries pin commands, receipts and invalidations;
 // the download index is one fixed local read, never a frame. Where the object is absent
 // (desktop, Android < 14) downloads are "not supported on this device".
 //
@@ -8,51 +7,15 @@
 // Revisions are process-monotone decimal strings: an older or other-account index read is
 // dropped, and a causal caller waits until the index it can read covers its receipt.
 import { useSyncExternalStore } from "react";
+import type { PinRow } from "./pins";
 import { WIRE_HEADER } from "@/lib/api/client";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { publishChange } from "@/lib/api/changes";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
-import type { CursorSnapshot, Locator } from "@/lib/documentReader/model";
-import type { ProgressView } from "@/lib/documentReader/ports";
 import {
-  expectArray, expectBoolean, expectCanonicalRfcUuid, expectExactRecord, expectIsoInstant, expectNonnegativeInteger,
+  expectArray, expectBoolean, expectCanonicalRfcUuid, expectExactRecord, expectNonnegativeInteger,
   expectNullableString, expectOneOf, expectRecord, expectString,
 } from "@/lib/validation";
-
-const KINDS = ["podcast_episode", "pdf", "epub", "web_article"] as const;
-export type MediaKind = (typeof KINDS)[number];
-const FAILURES = ["AuthorizationRequired", "SourceUnavailable", "Changed", "Storage", "Network", "Server",
-  "Invalid", "Stopped", "NeedsDownload", "Scheduler"] as const;
-/** `Scheduler`: Android refused to schedule the transfer; `NeedsDownload`: converted audio without a package. */
-export type FailureReason = (typeof FAILURES)[number];
-/** Optional episode material; audio readiness never waits for it. */
-export interface ExtraState {
-  readonly kind: "Absent" | "Pending" | "Ready" | "Failed";
-  readonly reason: string | null;
-}
-export type LocalItem = {
-  readonly media_id: string;
-  readonly title: string;
-  readonly state: "Queued" | "Downloading" | "Ready" | "Failed" | "Removing";
-  readonly failure: FailureReason | null;
-  readonly attempts: number;
-  readonly received: number;
-  readonly total: number | null;
-  readonly size_bytes: number;
-  readonly saved_at: string | null;
-  /** Non-null only for a Ready reading copy. */
-  readonly progress: ProgressView | null;
-  /** The publication generation the device pinned when it saved a reading copy: positive for a
-   * Ready copy, whose offsets address exactly it; 0 before publication and for episodes. */
-  readonly generation: number;
-  /** Episodes with a capture (always when Ready); null before capture and for copies. */
-  readonly extras: { readonly artwork: ExtraState; readonly transcript: ExtraState } | null;
-} & (
-  | { readonly kind: Exclude<MediaKind, "podcast_episode">; readonly package_id: null }
-  | { readonly kind: "podcast_episode"; readonly package_id: string }
-  // Converted audio gets its acquisition id when the user downloads it again.
-  | { readonly kind: "podcast_episode"; readonly state: "Failed"; readonly failure: "NeedsDownload"; readonly package_id: null }
-);
 
 export interface LocalIndex {
   readonly account_id: string;
@@ -61,13 +24,13 @@ export interface LocalIndex {
   readonly auth_required: boolean;
   /** Accepted reading saves; unrelated to server observation and index revisions. */
   readonly consumption_revision: number;
-  /** In enqueue order. */
-  readonly items: readonly LocalItem[];
+  readonly pins: readonly PinRow[];
 }
 
 /** Loading is `index === null && error === null`; a failed read keeps the last good index. */
 export interface LocalContentState {
   readonly index: LocalIndex | null;
+  readonly retiredLeases?: ReadonlySet<string>;
   readonly error: { readonly code: string; readonly message: string } | null;
 }
 
@@ -77,7 +40,7 @@ interface Port {
 }
 type Reply = { readonly id: number; readonly ok: true; readonly revision: string };
 type Frame =
-  | { readonly revision: string }
+  | { readonly revision: string; readonly retiredLeases: readonly string[] }
   | Reply
   | { readonly id: number; readonly ok: false; readonly error: string };
 
@@ -89,7 +52,7 @@ export const localContentAvailable = port !== undefined;
 
 const EMPTY: LocalContentState = { index: null, error: null };
 let state: LocalContentState = EMPTY;
-let binding: { readonly accountId: string | null; readonly indexPath: string } | null = null;
+let binding: { readonly accountId: string; readonly indexPath: string } | null = null;
 let lifetime = 0;
 let announced: bigint | null = null;
 let reading = false;
@@ -104,7 +67,7 @@ const waits = new Set<{ readonly revision: bigint; readonly resolve: () => void;
 function publish(next: LocalContentState): void {
   if (next.index !== null && next.index.consumption_revision !== state.index?.consumption_revision)
     publishChange("Consumption");
-  state = next;
+  state = { ...next, retiredLeases: next.retiredLeases ?? state.retiredLeases };
   for (const wait of waits) {
     if (next.index !== null && BigInt(next.index.revision) >= wait.revision) {
       waits.delete(wait);
@@ -132,78 +95,34 @@ function expectRevision(raw: unknown, name: string): string {
   return value;
 }
 
-function decodeExtra(raw: unknown, name: string): ExtraState {
-  const value = expectExactRecord(raw, ["kind", "reason"], name);
-  return { kind: expectOneOf(value.kind, ["Absent", "Pending", "Ready", "Failed"] as const, `${name}.kind`),
-    reason: expectNullableString(value.reason, `${name}.reason`) };
-}
-
-/** Cursor snapshots and locators are the server's reader types, carried through native.
- * justify-type-assertion: native stores them verbatim from the same-deploy server; the
- * reader port owns their semantics, so only their object shape is checked here. */
-function decodeProgress(raw: unknown, name: string): ProgressView | null {
-  if (raw === null) return null;
-  const kind = expectOneOf(expectRecord(raw, name).kind, ["Canonical", "Pending", "ContentChanged", "SourceUnavailable", "Conflict"] as const, `${name}.kind`);
-  if (kind === "Canonical") {
-    const value = expectExactRecord(raw, ["kind", "snapshot"], name);
-    return { kind, snapshot: expectRecord(value.snapshot, `${name}.snapshot`) as CursorSnapshot };
-  }
-  if (kind === "Conflict") {
-    const value = expectExactRecord(raw, ["kind", "canonical", "device", "adopt_unresolved"], name);
-    return { kind, canonical: expectRecord(value.canonical, `${name}.canonical`) as CursorSnapshot,
-      device: expectRecord(value.device, `${name}.device`) as Locator, adoptUnresolved: expectBoolean(value.adopt_unresolved, `${name}.adopt_unresolved`) };
-  }
-  const value = expectExactRecord(raw, ["kind", "baseline", "device", "adopt_unresolved"], name);
-  return { kind, baseline: expectRecord(value.baseline, `${name}.baseline`) as CursorSnapshot,
-    device: expectRecord(value.device, `${name}.device`) as Locator, adoptUnresolved: expectBoolean(value.adopt_unresolved, `${name}.adopt_unresolved`) };
-}
-
-function decodeItem(raw: unknown, index: number): LocalItem {
-  const name = `items[${index}]`;
-  const value = expectExactRecord(raw, ["media_id", "kind", "title", "state", "failure", "attempts", "received", "total",
-    "size_bytes", "saved_at", "progress", "package_id", "extras", "generation"], name);
-  const kind = expectOneOf(value.kind, KINDS, `${name}.kind`);
-  const state = expectOneOf(value.state, ["Queued", "Downloading", "Ready", "Failed", "Removing"] as const, `${name}.state`);
-  const extras = value.extras === null ? null : expectExactRecord(value.extras, ["artwork", "transcript"], `${name}.extras`);
-  // Episode extras exist once a capture does (always when Ready); copies never have them.
-  if (kind !== "podcast_episode" ? extras !== null : state === "Ready" && extras === null)
-    throw new TypeError(`${name}.extras must be present for a ready episode and absent for a copy`);
-  const generation = expectNonnegativeInteger(value.generation, `${name}.generation`);
-  if (kind !== "podcast_episode" && state === "Ready" && generation === 0)
-    throw new TypeError(`${name}.generation must be positive for a ready reading copy`);
-  const common = {
-    media_id: expectCanonicalRfcUuid(value.media_id, `${name}.media_id`),
-    title: expectString(value.title, `${name}.title`),
-    state,
-    failure: value.failure === null ? null : expectOneOf(value.failure, FAILURES, `${name}.failure`),
-    attempts: expectNonnegativeInteger(value.attempts, `${name}.attempts`),
-    received: expectNonnegativeInteger(value.received, `${name}.received`),
-    total: value.total === null ? null : expectNonnegativeInteger(value.total, `${name}.total`),
-    size_bytes: expectNonnegativeInteger(value.size_bytes, `${name}.size_bytes`),
-    saved_at: value.saved_at === null ? null : expectIsoInstant(value.saved_at, `${name}.saved_at`),
-    progress: decodeProgress(value.progress, `${name}.progress`),
-    generation,
-    extras: extras === null ? null : { artwork: decodeExtra(extras.artwork, `${name}.extras.artwork`), transcript: decodeExtra(extras.transcript, `${name}.extras.transcript`) },
-  };
-  if (kind !== "podcast_episode") {
-    if (value.package_id !== null) throw new TypeError(`${name}.package_id must be null for a reading copy`);
-    return {...common, kind, package_id: null};
-  }
-  if (value.package_id === null && state === "Failed" && common.failure === "NeedsDownload")
-    return {...common, kind, state, failure: common.failure, package_id: null};
-  return {...common, kind, package_id: expectCanonicalRfcUuid(value.package_id, `${name}.package_id`)};
-}
-
 /** Strict at the native boundary: malformed bytes are a typed local error, never an empty index. */
 function decodeIndex(raw: unknown): LocalIndex {
-  const value = expectExactRecord(raw, ["account_id", "revision", "policy", "auth_required", "consumption_revision", "items"], "downloads");
+  const value = expectExactRecord(raw, ["account_id", "revision", "policy", "auth_required", "consumption_revision", "pins"], "downloads");
   return {
     account_id: expectCanonicalRfcUuid(value.account_id, "account_id"),
     revision: expectRevision(value.revision, "revision"),
     policy: expectOneOf(value.policy, ["UnmeteredOnly", "AnyConnected"] as const, "policy"),
     auth_required: expectBoolean(value.auth_required, "auth_required"),
     consumption_revision: expectNonnegativeInteger(value.consumption_revision, "consumption_revision"),
-    items: expectArray(value.items, decodeItem, "items"),
+    pins: expectArray(value.pins, (raw, i) => {
+      const name = `pins[${i}]`;
+      const row = expectExactRecord(raw, ["ref", "selection", "intent_id", "title", "edition", "overlay", "scope", "manifest_id", "state", "error"], name);
+      const ref = expectString(row.ref, `${name}.ref`);
+      const prefix = ref.startsWith("media:") ? "media:" : ref.startsWith("x_capture:") ? "x_capture:" : null;
+      if (!prefix) throw new TypeError("invalid pin ref");
+      return {
+        ref: `${prefix}${expectCanonicalRfcUuid(ref.slice(prefix.length), `${name}.ref`)}`,
+        selection: expectOneOf(row.selection, ["publication", "episode", "transcript"] as const, `${name}.selection`),
+        intent_id: expectCanonicalRfcUuid(row.intent_id, `${name}.intent_id`),
+        title: expectString(row.title, `${name}.title`),
+        edition: expectNullableString(row.edition, `${name}.edition`),
+        overlay: expectNullableString(row.overlay, `${name}.overlay`),
+        scope: expectNullableString(row.scope, `${name}.scope`),
+        manifest_id: expectNullableString(row.manifest_id, `${name}.manifest_id`),
+        state: expectOneOf(row.state, ["queued", "downloading", "ready", "partial", "failed"] as const, `${name}.state`),
+        error: expectNullableString(row.error, `${name}.error`),
+      };
+    }, "pins"),
   };
 }
 
@@ -244,7 +163,7 @@ async function readIndex(): Promise<void> {
         return;
       }
       // A retired account's index never replaces this document's; retirement clears its waits.
-      if (accountId !== null && read.account_id !== accountId) return;
+      if (read.account_id !== accountId) return;
       if (state.index === null || BigInt(read.revision) >= BigInt(state.index.revision)) publish({ index: read, error: null });
       if (BigInt(read.revision) < wanted && announced === wanted) {
         // Native announced a revision its own index does not cover.
@@ -264,17 +183,21 @@ async function readIndex(): Promise<void> {
 /** Strict at the native boundary: every frame is a push, a receipt or a refusal. */
 function decodeFrame(data: unknown): Frame {
   const value = expectRecord(JSON.parse(expectString(data, "frame")), "frame");
-  if (!("id" in value)) return { revision: expectRevision(expectExactRecord(value, ["revision"], "push").revision, "push.revision") };
+  if (!("id" in value)) return {
+    revision: expectRevision(value.revision, "push.revision"),
+    retiredLeases: value.retired_leases === undefined ? [] :
+      expectArray(value.retired_leases, (id, i) => expectCanonicalRfcUuid(id, `retired_leases[${i}]`), "retired_leases"),
+  };
   const id = expectNonnegativeInteger(value.id, "frame.id");
   if (!expectBoolean(value.ok, "frame.ok")) return { id, ok: false, error: expectString(expectExactRecord(value, ["id", "ok", "error"], "frame").error, "frame.error") };
   expectExactRecord(value, ["id", "ok", "revision"], "frame");
   return { id, ok: true, revision: expectRevision(value.revision, "frame.revision") };
 }
 
-/** Subscribes this document; `accountId` null (the shelf) accepts the bound account.
+/** Subscribes the authenticated workspace to its device index.
  * Retirement rejects every pending command and wait; later frames of the retired
  * lifetime are dropped, so no old-account receipt resolves after it. */
-export function connectLocalContent(input: { readonly accountId: string | null; readonly indexPath: string }): () => void {
+export function connectLocalContent(input: { readonly accountId: string; readonly indexPath: string }): () => void {
   if (port === undefined) return () => {};
   const mine = ++lifetime;
   binding = input;
@@ -282,6 +205,7 @@ export function connectLocalContent(input: { readonly accountId: string | null; 
     if (mine !== lifetime) return;
     const frame = decodeFrame(event.data);
     if (!("id" in frame)) {
+      if (frame.retiredLeases.length > 0) publish({ ...state, retiredLeases: new Set([...state.retiredLeases ?? [], ...frame.retiredLeases]) });
       announce(frame.revision);
       return;
     }
@@ -372,9 +296,4 @@ export function useLocalContent(): LocalContentState {
   const running = useSyncExternalStore(subscribe, () => reading, () => false);
   useFailedReadRepair(state.error !== null, running, () => { void readIndex(); });
   return state;
-}
-
-export function readyDownload(index: Pick<LocalIndex, "items"> | null, mediaId: string) {
-  for (const item of index?.items ?? []) if (item.media_id === mediaId && item.state === "Ready") return item;
-  return null;
 }

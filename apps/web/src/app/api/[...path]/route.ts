@@ -39,7 +39,7 @@ async function handle(
     );
   }
   const target = `/${path.map(encodeURIComponent).join("/")}`;
-  return proxySession(request, target, "Json");
+  return proxySession(request, target, target === "/pins/component" ? "Asset" : "Json");
 }
 
 export {

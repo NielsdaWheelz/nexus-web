@@ -34,10 +34,11 @@
  */
 
 import { ProgressPreparationError } from "@/lib/consumption/progressFence";
-import { apiFetch, ApiError, isApiError } from "@/lib/api/client";
+import { ApiError, isApiError } from "@/lib/api/client";
 import { QueueCommandError } from "@/lib/player/queue";
-import type { ApiJson, Schema } from "@/lib/api/wire";
+import type { Schema } from "@/lib/api/wire";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
+import type { DownloadedAudio } from "./downloadedEpisode";
 import { remoteAttemptAllowed } from "@/lib/native/admission";
 import {
   registerActivityObserver,
@@ -63,6 +64,8 @@ type ListeningIn = Schema<"ListeningIn">;
 type ListeningPosition = Pick<PlayerDescriptor, "position_ms" | "reset_epoch" | "consumption_override_revision">;
 
 export interface BrowserEngineDeps {
+  open(mediaId:string):Promise<DownloadedAudio|null>;
+  checkpoint(mediaId:string, sample:ListeningIn, revision:number|null):Promise<{overrideRevision:number|null}>;
   terminal(input: { readonly mediaId: string; readonly subject: string; readonly advance: boolean; readonly body: Promise<Schema<"NaturalEndIn">> }): Promise<void>;
   /** The server's descriptor now; null when it does not answer in time. */
   fresh(mediaId: string): Promise<PlayerDescriptor | null>;
@@ -76,6 +79,7 @@ const WRITE_EVERY_MS = 15_000;
 const LAST_WRITE_BOUND_MS = 2_000;
 
 interface Episode {
+  local:DownloadedAudio|null;
   readonly descriptor: PlayerDescriptor;
   resetEpoch: number;
   overrideRevision: number | null; // the natural-end fence
@@ -149,8 +153,6 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       expected_reset_epoch: current.resetEpoch,
     };
   };
-  const path = (mediaId: string) =>
-    `/api/media/${mediaId}/listening-state` as const;
   const news = (current: Episode) =>
     !endedNaturally(current) &&
     (!audio.paused ||
@@ -174,11 +176,8 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       for (let body = current.queued; body !== null; body = current.queued) {
         current.queued = null;
         try {
-          const { data } = await apiFetch<ApiJson<"/media/{media_id}/listening-state", "put">>(path(current.descriptor.media_id), {
-            method: "PUT",
-            body: JSON.stringify(body),
-          });
-          current.overrideRevision = data.state.consumption_override_revision;
+          const receipt = await deps.checkpoint(current.descriptor.media_id,body,current.overrideRevision);
+          current.overrideRevision = receipt.overrideRevision;
           // A drain's unsent place is stored now, so its line goes.
           if (current === episode) set(unsentDrain(current) ? { synced: true, error: null } : { synced: true });
           publishChange("Consumption");
@@ -249,6 +248,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
     if (current === null) return;
     current.observer?.close();
     current.observer = null;
+    current.local?.lease.release();
     await Promise.race([
       current.writing,
       new Promise((resolve) => setTimeout(resolve, LAST_WRITE_BOUND_MS)),
@@ -274,7 +274,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
   // ---- natural end ----
   const terminalBody = async (current: Episode, terminalListening: ListeningIn): Promise<Schema<"NaturalEndIn">> => {
     await current.writing;
-    if (!state.synced) {
+    if (!current.local && !state.synced) {
       const fresh = await deps.fresh(current.descriptor.media_id);
       if (fresh?.reset_epoch === terminalListening.expected_reset_epoch)
         current.overrideRevision = fresh.consumption_override_revision;
@@ -316,7 +316,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       return;
     }
     const { descriptor } = source;
-    const art = descriptor.artwork_url !== null && buildMediaImageProxySrc(descriptor.artwork_url);
+    const art = episode?.local ? episode.local.art : descriptor.artwork_url !== null && buildMediaImageProxySrc(descriptor.artwork_url);
     const artist = descriptor.subtitle ?? undefined;
     session.metadata = new MediaMetadata({
       title: descriptor.title,
@@ -411,12 +411,14 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
   }, WRITE_EVERY_MS);
   const onPageHide = () => {
     if (episode === null || episode.stopped || episode.fenced || !episode.active || !news(episode)) return;
-    void apiFetch<void>(path(episode.descriptor.media_id), {
-      method: "PUT",
-      keepalive: true,
-      body: JSON.stringify(listening(episode)),
-    }).catch(() => undefined);
+    void write();
   };
+  const onReset = (event:Event) => {
+    const {mediaId,state} = (event as CustomEvent<{mediaId:string;state:Schema<"EpisodeConsumptionState">}>).detail;
+    if (episode?.descriptor.media_id === mediaId) adoptInto(episode,{position_ms:state.position_ms ?? 0,
+      reset_epoch:state.reset_epoch,consumption_override_revision:state.consumption_override_revision});
+  };
+  window.addEventListener("nexus:listening-reset",onReset);
   const onOnline = () => void write();
   window.addEventListener("pagehide", onPageHide);
   window.addEventListener("online", onOnline);
@@ -450,6 +452,10 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
     },
     queue: null,
     async load(descriptor, play, requestedPositionMs, explicit = false) {
+      const mine = ++generation;
+      const local = await deps.open(descriptor.media_id);
+      if (mine !== generation) { local?.lease.release(); return; }
+      descriptor = local?.descriptor ?? descriptor;
       const outgoing = episode;
       if (outgoing?.descriptor.media_id === descriptor.media_id && outgoing.resetEpoch === descriptor.reset_epoch && news(outgoing)) {
         const local = listening(outgoing);
@@ -466,7 +472,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
         media_id: mediaId,
       } = descriptor;
       const next: Episode = {
-        descriptor,
+        descriptor, local,
         resetEpoch,
         overrideRevision: descriptor.consumption_override_revision,
         ratePinned: false,
@@ -479,16 +485,15 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
         restsAtEnd: false,
       };
       // Retire the current source and play this one, unless a later start wins the close.
-      const mine = ++generation;
       asked += 1;
       advanceAllowed = false;
       const admission = asked;
       set({ playbackSubject: null });
       await closeEpisode();
-      if (mine !== generation || admission !== asked) return;
+      if (mine !== generation || admission !== asked) {local?.lease.release(); return;}
       episode = next;
       advanceAllowed = play;
-      audio.src = streamUrl;
+      audio.src = local?.stream ?? streamUrl;
       audio.defaultPlaybackRate = playbackRate;
       audio.playbackRate = playbackRate;
       seekOnceLoaded(positionMs);
@@ -510,7 +515,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
         observation(false),
       );
       const subject = crypto.randomUUID();
-      set({ source: { descriptor, packageId: null }, playbackSubject: subject });
+      set({ source: { descriptor, packageId: local?.lease.id ?? null }, playbackSubject: subject });
       if (explicit && playing) capturePlayback(playing, subject, mine, admission);
       showSession();
     },
@@ -532,7 +537,10 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
         set({ playbackSubject: crypto.randomUUID(), playbackFailed: false });
         audio.load();
         seekOnceLoaded(state.positionMs);
-      } else if (current !== null && !news(current)) {
+      } else if (current?.local && atEnd()) {
+        audio.currentTime = 0;
+        current.restsAtEnd = false;
+      } else if (current !== null && !current.local && !news(current)) {
         const fresh = await deps.fresh(current.descriptor.media_id);
         if (mine !== asked || current !== episode) return;
         const best = fresh ?? (given && given.reset_epoch > current.resetEpoch ? given : null);
@@ -671,8 +679,10 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       window.clearInterval(cadence);
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("nexus:listening-reset",onReset);
       for (const [name, handler] of Object.entries(events))
         audio.removeEventListener(name, handler);
+      episode?.local?.lease.release();
       episode?.observer?.close();
       if (episode !== null) { episode.queued = null; episode.stopped = true; }
       episode = null;

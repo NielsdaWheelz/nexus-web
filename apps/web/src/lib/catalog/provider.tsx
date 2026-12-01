@@ -6,7 +6,7 @@
  * snapshot's observations go to native so it can adopt resets it lacks.
  * Remote writes never await this work. No catalog state enters browser storage. */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ApiError, isApiError, WIRE_HEADER } from "@/lib/api/client";
+import { ApiError, apiFetch, isApiError, WIRE_HEADER } from "@/lib/api/client";
 import { useChangeStamp } from "@/lib/api/changes";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { isAbortError } from "@/lib/errors";
@@ -20,10 +20,12 @@ import { useLocalContent } from "@/lib/offline/localContent";
 import { catalogObservations, indexCatalog, projectCatalog, type CatalogIndex, type OfflineCatalog } from "./selectors";
 import type { CatalogRead, CatalogSource } from "./types";
 import type { ServerValue } from "@/lib/api/serverState";
+import { idbValue, mediaTransaction, openMediaDatabase } from "@/lib/offline/browserDatabase";
+import { readBrowserAdmission } from "@/lib/authored/binding";
 import { indexReading } from "@/lib/panes/indexRows";
 
 interface State { readonly data: CatalogIndex | null; readonly loading: boolean; readonly status: CatalogStatus | null; readonly error: ApiError | null; readonly completed: number; readonly accepting: boolean }
-function createOwner(accountId: string) {
+function createOwner(accountId: string, browserLifetime: string | undefined) {
   let state: State = { data: null, loading: true, status: null, error: null, completed: 0, accepting: false };
   const listeners = new Set<() => void>();
   let epoch = 0;
@@ -35,19 +37,31 @@ function createOwner(accountId: string) {
   let lifetime = 0;
   let acceptance: Promise<void> | null = null;
   const publish = (next: State) => { state = next; for (const listener of listeners) listener(); };
+  async function desktop<T>(work: (db: IDBDatabase) => Promise<T>) {
+    const admission = await readBrowserAdmission();
+    if (admission.lifetime !== browserLifetime || admission.binding?.account.account_id !== accountId)
+      throw new DOMException("catalog account retired", "AbortError");
+    const db = await openMediaDatabase(accountId);
+    try { return await work(db); } finally { db.close(); }
+  }
   function readFile(): Promise<void> {
     file?.controller.abort();
     const controller = new AbortController();
     const generation = ++epoch;
     const promise = (async () => {
       try {
-        const response = await fetch("/_nexus/device/catalog.json", { cache: "no-store", signal: controller.signal, headers: { [WIRE_HEADER]: String(WIRE_REVISION) } });
-        if (!response.ok && response.status !== 204) {
-          const body: unknown = await response.json();
-          const error = isRecord(body) && isRecord(body.error) ? body.error : null;
-          throw new ApiError(response.status, typeof error?.code === "string" ? error.code : "E_CATALOG_IO", typeof error?.message === "string" ? error.message : "saved catalog couldn’t be opened");
-        }
-        const envelope: { data: OfflineCatalog } | null = response.status === 204 ? null : await response.json();
+        const envelope = browserLifetime !== undefined
+          ? await desktop(db => mediaTransaction(db, ["catalog"], "readonly", async tx =>
+              (await idbValue<{ data: OfflineCatalog } | undefined>(tx.objectStore("catalog").get(browserLifetime))) ?? null))
+          : await (async (): Promise<{ data: OfflineCatalog } | null> => {
+            const response = await fetch("/_nexus/device/catalog.json", { cache: "no-store", signal: controller.signal, headers: { [WIRE_HEADER]: String(WIRE_REVISION) } });
+            if (!response.ok && response.status !== 204) {
+              const body: unknown = await response.json();
+              const error = isRecord(body) && isRecord(body.error) ? body.error : null;
+              throw new ApiError(response.status, typeof error?.code === "string" ? error.code : "E_CATALOG_IO", typeof error?.message === "string" ? error.message : "saved catalog couldn’t be opened");
+            }
+            return response.status === 204 ? null : await response.json();
+          })();
         if (controller.signal.aborted || generation !== epoch || stopped) return;
         if (envelope !== null && (envelope.data.account_id !== accountId || envelope.data.wire_revision !== WIRE_REVISION || envelope.data.format_version !== 5))
           throw new ApiError(0, "E_CATALOG_INCOMPATIBLE", "saved catalog needs an online rebuild");
@@ -71,8 +85,9 @@ function createOwner(accountId: string) {
     if (unsubscribe !== null) return;
     stopped = false;
     const started = ++lifetime;
-    unsubscribe = subscribeCatalogStatus(status => { pushes += 1; adoptStatus(status); });
+    unsubscribe = browserLifetime !== undefined ? () => {} : subscribeCatalogStatus(status => { pushes += 1; adoptStatus(status); });
     initial = readFile();
+    if (browserLifetime !== undefined) return;
     void initial.then(() => {
       if (stopped || started !== lifetime) return;
       const before = pushes;
@@ -102,7 +117,21 @@ function createOwner(accountId: string) {
       const completed = state.completed;
       publish({ ...state, accepting: true });
       const request = (async () => {
-        try { const status = await refreshCatalog(); if (started === lifetime && before === pushes) adoptStatus(status); }
+        try {
+          if (browserLifetime === undefined) {
+            const status = await refreshCatalog();
+            if (started === lifetime && before === pushes) adoptStatus(status);
+          } else {
+            const envelope = await apiFetch<{ data: OfflineCatalog }>("/api/offline-catalog", { signal: AbortSignal.timeout(30_000) });
+            if (envelope.data.account_id !== accountId || envelope.data.wire_revision !== WIRE_REVISION || envelope.data.format_version !== 5)
+              throw new ApiError(0, "E_CATALOG_INCOMPATIBLE", "saved catalog needs an online rebuild");
+            if (stopped || started !== lifetime) return;
+            await desktop(db => mediaTransaction(db, ["catalog"], "readwrite", async tx => {
+              await idbValue(tx.objectStore("catalog").put(envelope, browserLifetime));
+            }));
+            if (!stopped && started === lifetime) await readFile();
+          }
+        }
         catch (error) { if (!stopped && started === lifetime && before === pushes) publish({ ...state, error: isApiError(error) ? error : new ApiError(0, "E_CATALOG_IO", "catalog couldn’t be updated") }); }
         finally {
           if (started === lifetime) acceptance = null;
@@ -118,8 +147,12 @@ function createOwner(accountId: string) {
 type Owner = ReturnType<typeof createOwner>;
 const Context = createContext<Owner | null>(null);
 
-export function CatalogProvider({ accountId, children }: { readonly accountId: string; readonly children: ReactNode }) {
-  const owner = useMemo(() => createOwner(accountId), [accountId]);
+export function CatalogProvider({ accountId, browserLifetime, children }: {
+  readonly accountId: string;
+  readonly browserLifetime?: string;
+  readonly children: ReactNode;
+}) {
+  const owner = useMemo(() => createOwner(accountId, browserLifetime), [accountId, browserLifetime]);
   const admission = useRemoteAdmission();
   const changes = useChangeStamp("Libraries", "Entries", "Metadata", "Feeds", "PodcastEpisodes", "Lectern", "Notes", "Chats");
   const state = useSyncExternalStore(owner.subscribe, owner.get, owner.get);

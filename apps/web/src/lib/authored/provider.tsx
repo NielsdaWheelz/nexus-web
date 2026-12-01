@@ -9,7 +9,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { AuthoredStore, SyncFailure, SyncStatus } from "@nexus/authored/types";
 import { useWorkGuard } from "@/lib/unsavedWork";
-import { localCall } from "@/lib/offline/localContent";
 import { bindApiAccount, isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import { staleBuild, TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { conditionLine, useCondition, useLagging } from "@/lib/account/condition";
@@ -63,7 +62,7 @@ const NOT_OPENED = "couldn’t open your notes on this device.";
 const PREPARING: { status: SyncStatus; detail: string | null; failure: SyncFailure } = { status: "preparing", detail: null, failure: null };
 export function AuthoredProvider(props: { accountId: string; children: ReactNode } & (
   | { host: "share"; openWorkspace: () => void }
-  | { host?: "workspace" | "shelf"; openWorkspace?: never }
+  | { host?: "workspace"; openWorkspace?: never }
 )) {
   const { accountId, children, host = "workspace" } = props;
   const [store, setStore] = useState<AuthoredStore | null>(null);
@@ -91,7 +90,6 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
   }, [sync.status]);
   const signIn = () => {
     if (signInRunning.current || !ready && opening) return;
-    if (host === "shelf") { void localCall("open_hosted", { path: "/downloads" }).catch(reportError); return; }
     if (props.host === "share") { props.openWorkspace(); return; }
     if (!installedApp) { window.location.assign(ready ? loginPath(parseReturnTarget(`${window.location.pathname}${window.location.search}`)) : "/login?switch_account=1"); return; }
     signInRunning.current = true; setSigningIn(true); setSignInResult(null);
@@ -150,8 +148,7 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
   const retrySetup = () => { if (opening) return; setOpening(true); retry(value => value + 1); };
   const retryVerb: CommandVerb = { label: "retry", commandKey: "RetrySetup", run: retrySetup, busy: opening };
   const leaveVerb: CommandVerb = { label: host === "workspace" ? "sign out on this device" : "open workspace", commandKey: "LeaveSetup", run: () => {
-    if (host === "shelf") void localCall("open_hosted", { path: "/downloads" }).catch(fail);
-    else if (props.host === "share") props.openWorkspace();
+    if (props.host === "share") props.openWorkspace();
     else void discardFailedAuthoredSetup(accountId).catch(fail);
   } };
   const recover: Verbs = [retryVerb, leaveVerb];

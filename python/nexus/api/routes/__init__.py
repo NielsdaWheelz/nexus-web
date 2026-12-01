@@ -31,6 +31,7 @@ from nexus.api.routes.media_uploads import router as media_uploads_router
 from nexus.api.routes.offline_catalog import router as offline_catalog_router
 from nexus.api.routes.operational import router as operational_router
 from nexus.api.routes.oracle import router as oracle_router
+from nexus.api.routes.pins import router as pins_router
 from nexus.api.routes.playback import router as playback_router
 from nexus.api.routes.podcast_transcripts import router as podcast_transcripts_router
 from nexus.api.routes.podcasts import router as podcasts_router
@@ -70,6 +71,7 @@ def create_api_router() -> APIRouter:
     api_router.include_router(media_uploads_router)
     api_router.include_router(media_sources_router)
     api_router.include_router(x_captures_router)
+    api_router.include_router(pins_router)
     api_router.include_router(playback_router)
     api_router.include_router(consumption_router)
     api_router.include_router(podcast_transcripts_router)
