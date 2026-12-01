@@ -33,6 +33,7 @@ export function useTranscriptWindow(
   const append = motion === "travel" && order.length > shown.length && shown.every((key, rank) => key.run_id === order[rank].run_id);
   if (shown !== order && (motion === "still" || append)) setShown(order);
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const measuredHeights = useRef(heights);
   const [frame, setFrame] = useState({ top: 0, height: 700, positioned: false });
   const [focused, setFocused] = useState<readonly string[]>([]);
   const current = useRef({ motion, nonempty: shown.length > 0 }); current.current = { motion, nonempty: shown.length > 0 };
@@ -90,17 +91,18 @@ export function useTranscriptWindow(
   }, []);
   const record = useCallback(() => {
     if (current.current.motion !== "still") return;
-    const measured = [...items.current].flatMap(([id, node]) => {
-      if (!node.hasAttribute("data-chat-measured")) return [];
+    let next: Map<string, number> | null = null;
+    for (const [id, node] of items.current) {
+      if (!node.hasAttribute("data-chat-measured")) continue;
       const height = node.getBoundingClientRect().height;
-      return height > 0 ? [[id, height] as const] : [];
-    });
-    setHeights(previous => {
-      if (measured.every(([id, height]) => previous.get(id) === height)) return previous;
-      const next = new Map(previous);
-      for (const [id, height] of measured) next.set(id, height);
-      return next;
-    });
+      if (height <= 0 || measuredHeights.current.get(id) === height) continue;
+      next ??= new Map(measuredHeights.current);
+      next.set(id, height);
+    }
+    if (next) {
+      measuredHeights.current = next;
+      setHeights(next);
+    }
   }, []);
   useLayoutEffect(() => {
     const size = new ResizeObserver(record);
@@ -108,7 +110,9 @@ export function useTranscriptWindow(
     for (const node of items.current.values()) size.observe(node);
     return () => { observer.current = null; size.disconnect(); };
   }, [record]);
-  useLayoutEffect(record, [record, motion]);
+  // A row can enter and leave the window in layout effects, before ResizeObserver
+  // runs. Remember its painted size before a reading-point correction can remove it.
+  useLayoutEffect(record);
   const setMotion = useCallback((next: ScrollMotion) => {
     // A press may arrive before an observed size has reached React. Reserve the
     // current painted slots in the same commit that freezes their geometry.
