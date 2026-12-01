@@ -166,7 +166,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
   }, [doc, id, recent]);
   const stamp = useChangeStamp("Notes", "NoteBodies", "Chats", "Entries", "Metadata");
   const mapPath = `/api/x/captures/${id}/document-map` as const;
-  const map = usePaneFreeServerValue({ key: `capture-map:${lease?.id ?? id}`, stale: overlay?.manifest.overlay ?? stamp, load: async signal => {
+  const map = usePaneFreeServerValue({ key: `capture-map:${lease?.id ?? id}`, edition: lease !== null, stale: overlay?.manifest.overlay ?? stamp, load: async signal => {
     type MapReply = ApiJson<"/x/captures/{capture_id}/document-map", "get">;
     return (overlay ? await readEdition<MapReply>(overlay, "document_map", signal, mapPath)
       : await apiFetch<MapReply>(mapPath, { signal })).data;

@@ -76,6 +76,7 @@ function SourceNoteDetail({ occurrenceKey, referenceRef, mediaId, identity, read
   const overlay = useContext(EditionOverlay);
   const detail = usePaneFreeServerValue({
     key: `reader-apparatus:${mediaId}:${item.id}:${identity}`,
+    edition: overlay !== null,
     stale: overlay?.manifest.overlay ?? "",
     load: async (signal) => {
       try {

@@ -223,6 +223,7 @@ function MediaRoute({ id }: { readonly id: string }) {
   const { profile } = useReaderContext();
   const record = usePaneFreeServerValue({
     key: lease ? `saved-media:${lease.id}` : remote ? `/media/${id}` : null,
+    edition: lease !== null,
     enabled: lease !== null || observing && remote,
     stale: overlay?.manifest.overlay ?? JSON.stringify([metadataStamp, metadata?.last_enriched_at ?? null, titleJob,
       observation.status === "ready" ? observation.observation?.processing.reader_generation ?? null : null]),
@@ -234,7 +235,7 @@ function MediaRoute({ id }: { readonly id: string }) {
       ),
   });
   const catalogOnly = !admitted && !catalog.loading && catalog.data !== null;
-  usePaneReturnReady(record.status === "failed" || catalogOnly && record.status !== "ready");
+  usePaneReturnReady(record.status === "failed" || lease === null && catalogOnly && record.status !== "ready");
   const failure = record.status === "loading" ? null : record.error;
   // media's own code comes ahead of transport: only E_MEDIA_NOT_FOUND says the item is gone, so a
   // mismatch 403 reads sign-in and any other refusal reads as one.
@@ -251,10 +252,10 @@ function MediaRoute({ id }: { readonly id: string }) {
     <EditionOverlay value={overlay}><MediaPane record={record} lease={lease} /></EditionOverlay>
   </div>;
   if (failure !== null && failure.status === 426) return statePage(<Failed error={failure} noun="this item’s details" />);
-  if (record.status === "loading" && (admitted || admission === "Checking")) return <ReaderRuling profile={profile} />;
-  const summary = catalog.data === null ? null : catalogMedia(catalog.data, id);
+  if (record.status === "loading" && (lease !== null || admitted || admission === "Checking")) return <ReaderRuling profile={profile} />;
+  const summary = lease !== null || catalog.data === null ? null : catalogMedia(catalog.data, id);
   if (summary !== null) return statePage(<SavedMedia summary={summary} record={record} />);
-  if (catalogOnly) return statePage(
+  if (lease === null && catalogOnly) return statePage(
     <UnavailableSavedMedia error={catalog.data !== null ? { code: "E_CATALOG_COVERAGE" } : catalog.error ?? { code: "E_CATALOG_UNAVAILABLE" }} />);
   return record.status === "failed"
     ? statePage(<Failed error={record.error} noun="this item’s details" retry={{ run: record.refetch, busy: record.retrying }} />)

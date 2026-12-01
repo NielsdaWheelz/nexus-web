@@ -176,16 +176,27 @@ def safe_stream(
                 pending = bytearray()
                 for read in raw.iter_stream():
                     wire += len(read)
-                    body = inflate.decompress(read, max_bytes - received + 1) if inflate else read
-                    received += len(body)
-                    if wire > max_bytes or received > max_bytes:
+                    if wire > max_bytes:
                         raise SafeFetchFailed("TooLarge", f"Response exceeded {max_bytes} bytes")
-                    pending += body
-                    if len(pending) >= _CHUNK_BYTES:
-                        sink(bytes(pending))
-                        pending.clear()
-                if inflate and (not inflate.eof or inflate.unused_data):
-                    raise SafeFetchFailed("Type", "Incomplete or unsupported compressed response")
+                    while read:
+                        # A gzip representation can contain several concatenated members.
+                        if inflate and inflate.eof:
+                            inflate = zlib.decompressobj(zlib.MAX_WBITS | 32)
+                        body = (
+                            inflate.decompress(read, max_bytes - received + 1) if inflate else read
+                        )
+                        read = inflate.unused_data if inflate else b""
+                        received += len(body)
+                        if received > max_bytes:
+                            raise SafeFetchFailed(
+                                "TooLarge", f"Response exceeded {max_bytes} bytes"
+                            )
+                        pending += body
+                        if len(pending) >= _CHUNK_BYTES:
+                            sink(bytes(pending))
+                            pending.clear()
+                if inflate and not inflate.eof:
+                    raise SafeFetchFailed("Type", "Incomplete compressed response")
                 if pending:
                     sink(bytes(pending))
                 return SafeStreamHeaders(

@@ -127,7 +127,7 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   const identityError = identity.status === "loading" ? null : identity.error;
   const identityMissing = identityError?.status === 404;
   const known = retained ?? (identity.status === "ready" && identityError === null &&
-    (identity.source.kind === "live" || identity.source.snapshot_id === catalog.data?.value.snapshot_id)
+    (identity.source.kind !== "catalog" || identity.source.snapshot_id === catalog.data?.value.snapshot_id)
     ? { data: identity.data, source: identity.source } : null);
   const invalidSelection = known !== null && (projection === "unfiled" && !known.data.is_default || sort === "added_desc" && known.data.is_default);
   const admitted = !needsIdentity || known !== null && !invalidSelection;

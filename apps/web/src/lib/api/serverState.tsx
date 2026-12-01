@@ -24,7 +24,7 @@ import {
   type ReactNode,
 } from "react";
 import { requestWithRetry, type ReadPolicy } from "./retry";
-import { LIVE_SOURCE, type CatalogRead, type ReadSource } from "@/lib/catalog/types";
+import { EDITION_SOURCE, LIVE_SOURCE, type CatalogRead, type ReadSource } from "@/lib/catalog/types";
 import { demandGeneration, remoteReady, remoteAttemptAllowed, repairGeneration, subscribeRepair } from "@/lib/native/admission";
 import { useRemoteGeneration } from "@/lib/native/admissionHooks";
 import {
@@ -543,21 +543,22 @@ function useServerState<D>(
   onDefect?: (defect: Defect) => void,
   initialRead?: ServerReadSeed<D>,
   enabled = true,
+  edition = false,
 ) {
   const admissionGeneration = useRemoteGeneration();
   const account = useOptionalAuthenticatedAccount();
   const accountId = account?.accountId ?? null;
   const [firstAccount] = useState(accountId);
-  const stateKey = key === null ? null : JSON.stringify([accountId, key]);
+  const stateKey = key === null ? null : JSON.stringify([accountId, key, edition]);
   const restoredHere = useMemo(() =>
     stateKey !== null && restored !== null && restored.key === key && accountId === firstAccount &&
-      (restored.source.kind === "live" || restored.source.snapshot_id === catalog?.snapshot_id)
+      (restored.source.kind !== "catalog" || restored.source.snapshot_id === catalog?.snapshot_id)
       ? { ...restored, key: stateKey } : null,
   [stateKey, restored, key, accountId, firstAccount, catalog?.snapshot_id]);
   const throwHere = useThrowLater();
   const fail = onDefect ?? throwHere;
   const signIn = useUnauthenticatedApiHandler();
-  const { peek: preparedOutcome, claim: claimArrival } = useServerArrival({ key, stale, load, readPolicy, ...policy });
+  const { peek: preparedOutcome, claim: claimArrival } = useServerArrival(edition ? null : { key, stale, load, readPolicy, ...policy });
   const initial = preparedOutcome?.status === "success" && stateKey !== null
     ? { key: stateKey, data: preparedOutcome.data, source: LIVE_SOURCE, acceptedStale: stale }
     : initialRead?.status === "success" && stateKey !== null
@@ -591,7 +592,7 @@ function useServerState<D>(
   };
   const start = useRef<() => void>(() => {});
   const queueRead = () => { if (mounted.current && latest.current.enabled) start.current(); };
-  const owner = useReadOwner(key, policyIdentity({ readPolicy, ...policy }), stale, queueRead);
+  const owner = useReadOwner(key, edition ? "edition" : policyIdentity({ readPolicy, ...policy }), stale, queueRead);
   const lane = useMemo(() => ({ active: false, owner, stateKey }), [owner, stateKey]);
   const run = useCallback(async (prepared: ArrivalClaim<D> | null = null, passive = false) => {
     if (!latest.current.enabled) { prepared?.release(); return; }
@@ -638,7 +639,7 @@ function useServerState<D>(
             try { next = await claimed.promise; }
             finally { claimed.release(); prepared = null; }
           } else {
-            if (!remoteAttemptAllowed()) {
+            if (!edition && !remoteAttemptAllowed()) {
               const error = localError ?? admissionRefusal();
               update(h => ({ ...h, error: h.data === null && !h.withdrawn ? error : h.error }));
               settle(error);
@@ -646,10 +647,10 @@ function useServerState<D>(
               break;
             }
             const request = loadRef.current;
-            next = await owner.read("value", signal => requestWithRetry(request, signal, reading.policy), controller.signal);
+            next = await owner.read("value", signal => edition ? request(signal) : requestWithRetry(request, signal, reading.policy), controller.signal);
           }
           if (superseded()) continue;
-          update(h => ({ ...h, data: next, source: LIVE_SOURCE, acceptedStale: reading.stale, error: null, withdrawn: false, generation: h.generation + 1 }));
+          update(h => ({ ...h, data: next, source: edition ? EDITION_SOURCE : LIVE_SOURCE, acceptedStale: reading.stale, error: null, withdrawn: false, generation: h.generation + 1 }));
           settle(null);
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -674,7 +675,7 @@ function useServerState<D>(
     }
   // Presentation refs update synchronously; owner/key alone define this lane.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fail, signIn, owner, accountId, stateKey]);
+  }, [fail, signIn, owner, accountId, stateKey, edition]);
   start.current = () => { void run(); };
 
   const completedBootstrap = useRef({ key: initialRead !== undefined && (initialRead.status === "failure" || initialRead.acceptedStale === stale) ? stateKey : null, enabled });
@@ -754,7 +755,7 @@ function valueOf<T>(held: Held<T>, stale: string, refetch: () => Promise<void>, 
   return {
     status: "ready", data: held.data, source: held.source,
     acceptedStale: held.acceptedStale,
-    fresh: held.source.kind === "live" && held.acceptedStale === stale,
+    fresh: held.source.kind !== "catalog" && held.acceptedStale === stale,
     generation: held.generation, error: held.error, refreshing: held.running && !held.passive,
     refetch, revalidate,
   };
@@ -793,10 +794,12 @@ export function usePaneFreeServerValue<T>(input: ReadPolicy & {
   readonly readPolicy?: string;
   readonly catalog?: CatalogRead<T>;
   readonly initialRead?: ServerReadSeed<T>;
+  /** The loader reads only through an existing device edition lease. */
+  readonly edition?: boolean;
   /** An account owner relays defects below its retained command state. */
   readonly onDefect?: (defect: Defect) => void;
 }): ServerValue<T> {
-  return useServerState(input.key, input.stale, null, input.load, input.readPolicy ?? "value:retry3", input, input.catalog, input.onDefect, input.initialRead, input.enabled);
+  return useServerState(input.key, input.stale, null, input.load, input.readPolicy ?? "value:retry3", input, input.catalog, input.onDefect, input.initialRead, input.enabled, input.edition);
 }
 
 /** `value` once it has held still for `ms`: a typed query before its read. */
