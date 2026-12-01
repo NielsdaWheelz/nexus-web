@@ -16,7 +16,7 @@ import { createRandomId } from "@/lib/createRandomId";
 import { isAbortError } from "@/lib/errors";
 import { clearChatCommandReveal, useChatDraft, type Draft } from "@/lib/chat/drafts";
 import { useLibrarianEntryReads } from "@/lib/panes/indexPaneEntry";
-import { usePaneChrome } from "@/lib/panes/paneChrome";
+import { usePaneChrome, type PaneChrome } from "@/lib/panes/paneChrome";
 import { observePaneVisibleBand, publishPaneScroll } from "@/lib/panes/paneScroll";
 import { writeScrollPosition } from "@/lib/collections/scrollMotion";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
@@ -133,11 +133,12 @@ export default function Librarian() {
     if (latest) history.revalidate();
     if (pending?.visitId !== visitId || pending.runId !== runId) return;
     draft.clearReveal(visitId, runId);
-    const focusTranscript = !latest && focusedRetry?.runId === runId && document.activeElement === focusedRetry.element;
+    const foreground = workspace().state.active_primary_pane_id === runtime.paneId;
+    const focusTranscript = foreground && !latest && focusedRetry?.runId === runId && document.activeElement === focusedRetry.element;
     const reveal = { runId, focusTranscript };
     if (latest) setArrival({ visitId, reveal });
-    else router.push("/librarian", { entry: { kind: "RevealLibrarianLatest", ...reveal } });
-  }, [accepted, visitId, latest, history, router, draft]);
+    else router.push("/librarian", { activate: foreground, entry: { kind: "RevealLibrarianLatest", ...reveal } });
+  }, [accepted, visitId, latest, history, router, draft, workspace, runtime.paneId]);
 
   const slips = useOutcome();
   const resend = useResendFeedback();
@@ -192,7 +193,7 @@ export default function Librarian() {
       </LibrarianVisit>
       <div className={styles.dock} data-pane-dock="" data-has-messages={searching || (timeline?.order.length ?? 0) > 0 || adopted.length > 0 || undefined}>
         <div className={styles.dockAction} ref={setActionSlot} />
-        <div className={styles.composerAnchor}><StageAnchor kind="Pane" paneId={runtime.paneId} /></div>
+        <div className={styles.composerAnchor}><StageAnchor kind="Pane" paneId={runtime.paneId} below={actionSlot} /></div>
         <div className={styles.composerSlot}>
           {commandFeedback}
           {!searching && history.status === "ready" && history.error ? <Fact line={{ fact: "messages stopped updating." }} verbs={[{ label: "retry", commandKey: "refresh librarian", run: history.refetch }]} /> : null}
@@ -215,30 +216,33 @@ function LibrarianVisit({ port, history, onReaderDisplacement, children }: {
   const reads = useLibrarianEntryReads();
   const search = useLibrarianSearch(port, onReaderDisplacement);
   const invalid = reads.query.kind === "InvalidLink";
+  const { searching, query, refresh } = search;
+  const { router, activateTarget } = runtime;
+  const { refetch } = history;
   useLayoutEffect(() => {
     if (invalid && port) writeScrollPosition(port, 0);
   }, [invalid, port]);
   usePaneReturnReady(search.searching ? search.ready : reads.timeline === null || history.status !== "loading");
-  usePaneChrome({ menuActions: [{
+  usePaneChrome(useMemo<PaneChrome>(() => ({ menuActions: [{
     kind: "command", id: "ReadingBrief.Edit", label: "Edit reading brief…", icon: null, restoreFocusOnClose: false,
     onSelect: ({ openIntent }) => {
       const entry = { kind: "FocusReadingBrief" } as const;
       switch (openIntent) {
-        case "default": runtime.router.push("/settings/librarian", { entry }); return;
-        case "new_pane": runtime.activateTarget({ target: { href: "/settings/librarian" }, disposition: { kind: "Fork" }, entry }); return;
+        case "default": router.push("/settings/librarian", { entry }); return;
+        case "new_pane": activateTarget({ target: { href: "/settings/librarian" }, disposition: { kind: "Fork" }, entry }); return;
         default: assertNever(openIntent);
       }
     },
-  }], query: search.query, refresh: invalid ? undefined : { kind: "Refreshable", sourceKey: search.searching ? "librarian-search" : "librarian",
+  }], query, refresh: invalid ? undefined : { kind: "Refreshable", sourceKey: searching ? "librarian-search" : "librarian",
     execute: async () => {
       try {
-        if (search.searching) await search.refresh();
-        else if (reads.timeline !== null) await history.refetch();
+        if (searching) await refresh();
+        else await refetch();
       } catch (error) {
         if (isAbortError(error) || !isApiError(error) || isSameSystemApiDefect(error)) throw error;
         // justify-ignore-error: the displayed read retains its failure and heals on demand.
       }
       return null;
-    } } });
+    } } }), [activateTarget, invalid, query, refresh, refetch, router, searching]));
   return <div className={styles.visit}>{search.searching ? search.content : children}</div>;
 }

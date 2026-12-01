@@ -40,7 +40,7 @@ export interface ChatScrollHandle {
   /** Hold the inspected control's eye-line while content above it changes. */
   inspectDisclosure(trigger: HTMLElement): void;
   captureReadingPosition(): ChatReadingPosition | null;
-  restoreReadingPosition(position: ChatReadingPosition): void;
+  restoreReadingPosition(position: ChatReadingPosition): boolean;
   getTranscriptElement(): HTMLDivElement | null;
   subscribeGeometry(listener: () => void): () => void;
   releaseFollowing(): void;
@@ -62,6 +62,7 @@ function createScrollOwner(
   spacerElement: RefObject<HTMLDivElement | null>,
   setSpacer: (px: number) => void,
   setDetached: (detached: boolean) => void,
+  setPlacementBlocked: (blocked: boolean) => void,
   onAttention: () => void,
   geometry: () => WindowGeometry,
 ) {
@@ -72,6 +73,8 @@ function createScrollOwner(
   let motion: ScrollMotion = "still";
   let lastReaderTop: number | null = null;
   let readerAtEnd = false;
+  let readerClaim = false;
+  let accountedTop = port.scrollTop;
   let latestScope = false;
   let inspection: { trigger: HTMLElement; offset: number; top: number; focus: HTMLElement | null } | null = null;
   let laidOut = false;
@@ -189,6 +192,15 @@ function createScrollOwner(
       Math.max(0, port.scrollHeight - port.clientHeight),
     );
   const paintedSpacer = () => spacerElement.current?.getBoundingClientRect().height ?? 0;
+  // Native scrolling can reach the compositor before the DOM scroll event. Until delivery,
+  // an unaccounted offset belongs to the browser. A shrinking extent may clamp a known offset.
+  const canWrite = () => motion === "still" && !readerClaim &&
+    Math.abs(port.scrollTop - clamp(port, accountedTop)) < 0.01;
+  const canPlace = () => {
+    if (canWrite()) return true;
+    setPlacementBlocked(true);
+    return false;
+  };
   /** Would the newest content end below the fold with the transcript scrolled to `top`? */
   const overflows = (top: number) => {
     const content = transcript.current;
@@ -196,15 +208,16 @@ function createScrollOwner(
       + port.scrollTop - top > paneVisibleBand(port).bottom + 1;
   };
   const jump = (top: number) => {
-    if (motion !== "still") return;
+    if (!canWrite()) return;
     const target = clamp(port, top);
     if (Math.abs(port.scrollTop - target) < 0.5) return;
     writeScrollPosition(port, target);
+    accountedTop = port.scrollTop;
     geometry().readViewport();
   };
   const measure = () => {
     const content = transcript.current, anchor = message(anchorId);
-    if (!content || motion !== "still") return;
+    if (!content || !canWrite()) return;
     const band = paneVisibleBand(port);
     const below = anchor ? content.getBoundingClientRect().bottom - anchor.getBoundingClientRect().top - paintedSpacer() : 0;
     const next = anchor ? Math.max(0, Math.round(band.bottom - band.top - inset() - below)) : 0;
@@ -215,7 +228,7 @@ function createScrollOwner(
     port.scrollTop + element.getBoundingClientRect().top - paneVisibleBand(port).top - inset();
   const hold = () => {
     const anchor = message(anchorId);
-    if (motion !== "still") return;
+    if (!canWrite()) return;
     if (holdInspection()) return;
     if (mode === "released") { holdReadingPoint(); return; }
     if (mode === "top" && anchor) {
@@ -288,12 +301,14 @@ function createScrollOwner(
       return { scrollTop: port.scrollTop, pinMode: mode, point: readingPoint };
     },
     restoreReadingPosition(position) {
+      if (!canPlace()) return false;
       releaseInspection();
       mode = position.pinMode;
       readingPoint = position.point;
       jump(position.scrollTop);
       if (mode === "released" && readingPoint) holdReadingPoint(); else hold();
       capturePoint(); report(); notifyGeometry();
+      return true;
     },
     getTranscriptElement: () => transcript.current,
     subscribeGeometry(listener) { geometryListeners.add(listener); return () => { geometryListeners.delete(listener); }; },
@@ -325,7 +340,7 @@ function createScrollOwner(
       latestScope = latest;
       // A receipt names the question it framed. Other tabs can append while that question is pinned.
       if (mode !== "top" || !message(anchorId)) anchorId = userId;
-      if (motion !== "still") return;
+      if (!canWrite()) return;
       measure();
       if (!laidOut && geometry().shown.length > 0) {
         laidOut = true;
@@ -337,18 +352,19 @@ function createScrollOwner(
     },
     // A terminal replacement can move the footer without changing total height.
     afterLayout() {
-      if (motion === "still") { measure(); hold(); capturePoint(); }
+      if (canWrite()) { measure(); hold(); capturePoint(); setPlacementBlocked(false); }
       report(); notifyGeometry();
     },
     observe(savePosition: () => void) {
       const resize = () => {
-        if (motion === "still") { measure(); hold(); capturePoint(); }
+        if (canWrite()) { measure(); hold(); capturePoint(); setPlacementBlocked(false); }
         geometry().readViewport();
         report(); notifyGeometry();
       };
       const observer = new ResizeObserver(resize);
       if (transcript.current) observer.observe(transcript.current);
       const unobserveBand = observePaneVisibleBand(port, resize);
+      let connected = true;
       const unobserveMotion = observeScrollMotion(port, next => {
         if (next === "still") {
           // Settle in the painted, frozen geometry. Unfreezing can itself clamp the port.
@@ -363,32 +379,52 @@ function createScrollOwner(
         motion = next;
         flushSync(() => geometry().setMotion(next));
       }, undefined, undefined, (_, direction) => {
+        laidOut = true;
         releaseInspection();
         onAttention();
         lastReaderTop = clamp(port, port.scrollTop);
         readerAtEnd = direction === "forward" && port.scrollHeight - port.clientHeight - port.scrollTop <= 1;
         capturePoint();
         report();
+      }, pending => {
+        readerClaim = pending;
+        // An inner editor can consume a wheel completely. Resume corrections once the
+        // claim expires, after any scroll event from the same dispatch has run.
+        if (!pending) queueMicrotask(() => { if (connected && canWrite()) resize(); });
       });
       const onScroll = () => {
+        accountedTop = port.scrollTop;
         consumeFocusScroll();
         // A browser can reveal the dock caret before its scroll event. Keep the place that
         // preceded focus. Native reader movement is adopted above, including dock chaining.
-        if (motion === "still") hold();
+        if (canWrite()) { hold(); setPlacementBlocked(false); }
         geometry().readViewport();
         notifyGeometry(); savePosition();
       };
       port.addEventListener("scroll", onScroll, { passive: true });
       return () => {
+        connected = false;
         unobserveMotion(); unobserveBand(); observer.disconnect();
         port.removeEventListener("scroll", onScroll);
       };
     },
-    toLatest(userId: string | null = geometry().shown.at(-1)?.user_message_id ?? null) {
-      if (motion !== "still") return false;
+    toLatest(userId: string | null) {
+      if (!canPlace()) return false;
       const anchor = message(userId);
       if (userId !== null && !anchor) return false;
       inspection = null;
+      const newest = geometry().shown.at(-1)?.user_message_id ?? null;
+      if (anchor && userId !== newest) {
+        // Another tab already appended beyond this receipt. Reveal the named question and
+        // leave it readable. The latest button still leads to the newer turn.
+        anchorId = newest;
+        measure();
+        const top = topFor(anchor);
+        if (clamp(port, top) + 1 < top && spacer - paintedSpacer() > 0.5) return false;
+        releaseInspection(); jump(top);
+        capturePoint(); report(); notifyGeometry();
+        return true;
+      }
       anchorId = userId;
       measure();
       mode = anchor && !overflows(topFor(anchor)) ? "top" : "bottom";
@@ -425,12 +461,13 @@ export function useChatScroll(
   const spacerElement = useRef<HTMLDivElement>(null);
   const [spacer, setSpacer] = useState(0);
   const [detached, setDetached] = useState(false);
+  const [placementBlocked, setPlacementBlocked] = useState(false);
   const attention = useRef(onAttention);
   attention.current = onAttention;
   const save = useRef(savePosition); save.current = savePosition;
   const layout = useRef(geometry); layout.current = geometry;
   const [owner] = useState(() =>
-    createScrollOwner(port, transcript, spacerElement, setSpacer, setDetached, () => attention.current(), () => layout.current),
+    createScrollOwner(port, transcript, spacerElement, setSpacer, setDetached, setPlacementBlocked, () => attention.current(), () => layout.current),
   );
   useLayoutEffect(
     () => owner.turn(lastUserId, initialId, latest),
@@ -438,7 +475,7 @@ export function useChatScroll(
   );
   useLayoutEffect(() => { owner.afterLayout(); });
   useLayoutEffect(() => owner.observe(() => save.current()), [owner]);
-  return { ...owner, spacer, spacerElement, detached };
+  return { ...owner, spacer, spacerElement, detached, placementBlocked };
 }
 
 /** The transcript owns scrolling; inspection never changes its message content. */

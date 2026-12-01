@@ -2,7 +2,7 @@
 
 // History retrieval owns its query and adopted prefix. Message text is immutable;
 // explicit refresh adopts new ranking, while returning keeps the inspected order.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import useCollectionReadFeedback from "@/components/collections/useCollectionReadFeedback";
@@ -41,15 +41,21 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
   const workspace = useLatestWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
   // The shell mounts the field after its body; the ref claims entry focus there.
+  const { paneEntryDelivery: delivery, claimPaneEntryDelivery, router } = runtime;
   const bindInput = useCallback((field: HTMLInputElement | null) => {
     inputRef.current = field;
-    const delivery = runtime.paneEntryDelivery;
-    if (field === null || delivery?.entry.kind !== "FocusLibrarianSearch" || !runtime.claimPaneEntryDelivery(delivery)) return;
+    if (field === null || delivery?.entry.kind !== "FocusLibrarianSearch" || !claimPaneEntryDelivery(delivery)) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(delivery.entry.start, delivery.entry.end, delivery.entry.direction);
-  }, [runtime]);
+  }, [delivery, claimPaneEntryDelivery]);
   const id = useId();
   const queryText = librarianSearchQuery(runtime.href);
+  const previousQuery = useRef(queryText);
+  useLayoutEffect(() => {
+    // Replacing the query keeps its visit id. A receipt from the old query has lost its reveal.
+    if (previousQuery.current !== queryText) onReaderDisplacement();
+    previousQuery.current = queryText;
+  }, [queryText, onReaderDisplacement]);
   const searching = queryText !== null;
   const applied = queryText ?? "";
   const entry = runtime.paneEntryDelivery?.entry;
@@ -148,37 +154,42 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
   const feedback = useCollectionReadFeedback({ list, unit: { singular: "message", plural: "messages" }, waiting: pending,
     outcome: list.current ? `${rows.length} messages shown.` : null });
   const rejected = list.failure?.error.code === "E_INVALID_CURSOR" || list.failure?.error.code === "E_REPEATED_CURSOR";
-  const refresh = async () => {
+  const { refetch } = list;
+  const refresh = useCallback(async () => {
     if (rejected) restart(value => ({ key, count: value.key === key ? value.count + 1 : 1 }));
-    else await list.refetch();
+    else await refetch();
     return null;
-  };
-  const controls: PaneQuery = { kind: "Collation", collation: {
+  }, [key, refetch, rejected]);
+  const { inputProps, handleKey } = navigation;
+  const keyboard = useRef(handleKey);
+  useLayoutEffect(() => { keyboard.current = handleKey; }, [handleKey]);
+  const requestOpen = entry?.kind === "FocusLibrarianSearch";
+  const controls = useMemo<PaneQuery>(() => ({ kind: "Collation", collation: {
     dimensions: [], order: null, reset: null,
     words: {
       label: "search messages", value: text, applied, input: bindInput,
-      requestOpen: entry?.kind === "FocusLibrarianSearch",
+      requestOpen,
       onChange: value => setInput({ applied, text: truncatePaneSearchQuery(value) }), onClear: clear,
       standing: false, onSubmit: null, rows: null, notice: null,
       field: {
-        ...navigation.inputProps, "aria-keyshortcuts": "ArrowDown ArrowUp Enter Shift+Enter Escape",
+        ...inputProps, "aria-keyshortcuts": "ArrowDown ArrowUp Enter Shift+Enter Escape",
         onCompositionStart: () => setComposing(true), onCompositionEnd: () => setComposing(false),
         onKeyDown: event => {
           if (event.nativeEvent.isComposing || composing || event.nativeEvent.keyCode === 229) return;
           if (event.key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey && text.trim() !== applied) {
             event.preventDefault(); event.stopPropagation(); if (!event.repeat) apply(); return;
           }
-          if (navigation.handleKey(event.nativeEvent, composing)) { event.preventDefault(); event.stopPropagation(); }
+          if (keyboard.current(event.nativeEvent, composing)) { event.preventDefault(); event.stopPropagation(); }
         },
       },
       verbs: [
         ...(backToResults ? [{ kind: "command" as const, id: "back-to-results", label: "back to results", icon: null,
-          onSelect: () => runtime.router.back({ disposition: { kind: "Follow" } }) }] : []),
+          onSelect: () => router.back({ disposition: { kind: "Follow" } }) }] : []),
         ...(searching ? [{ kind: "link" as const, id: "search-all-nexus", label: "search all nexus", icon: null,
           href: searchHref({ ...emptySearchQuery(), text: applied }) }] : []),
       ],
     },
-  } };
+  } }), [text, applied, bindInput, requestOpen, clear, inputProps, composing, apply, backToResults, router, searching]);
   return {
     searching, query: controls, ready: !eligible || list.current || list.failure !== null, refresh,
     content: searching ? <LibrarianSearchResults port={port} query={applied} eligible={eligible} list={list} current={current}

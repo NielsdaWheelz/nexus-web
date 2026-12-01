@@ -32,6 +32,7 @@
   overflow-anchor: none;
   scrollbar-gutter: stable;
 }
+.scrollport:focus { scroll-padding-block-end: var(--librarian-dock-size, 0px); }
 .visit { flex: 1 0 auto; min-block-size: 0; min-inline-size: 0; }
 .visit :is(a[href], button, [tabindex]) {
   scroll-margin-block-end: calc(var(--librarian-dock-size, 0px) + var(--space-3));
@@ -157,7 +158,10 @@
   opacity: calc(.5 * var(--ornament));
   pointer-events: none;
 }
-@container primaryPane (max-width: 479px) { .turnSlot[data-after-first] { padding-block-start: var(--space-10); } }
+@container primaryPane (max-width: 479px) {
+  .turnSlot[data-after-first] { padding-block-start: var(--space-10); }
+  .latest { transform: translateY(calc(-1 * var(--pane-notice-clearance, 0px))); }
+}
 @media (any-pointer: coarse), (max-width: 768px) {
   .receipts, .foot, .attachmentReveal, .openLatest, .latest { --control-min-size: var(--size-xl); }
 }

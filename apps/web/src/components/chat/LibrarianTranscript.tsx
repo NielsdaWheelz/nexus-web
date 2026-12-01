@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -52,8 +52,13 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   const scope = `${accountId}:${runtime.visitId}:${queryKey}`;
   const router = usePaneRouter();
   const timeZone = useHydratedBrowserTimeZone();
-  const { clearReveal } = useChatDraft(runtime.paneId);
+  const { clearReveal, pendingReveal, entry: draftOwner } = useChatDraft(runtime.paneId);
   const region = useRef<HTMLDivElement>(null);
+  const latestAction = useCallback((node: HTMLDivElement | null) => {
+    if (node) return () => {
+      if (node.contains(document.activeElement)) region.current?.focus({ preventScroll: true });
+    };
+  }, []);
   const transcript = useRef<HTMLDivElement>(null);
   const timeline = history.status === "ready" ? history.data : null;
   const order = useMemo(() => {
@@ -81,7 +86,11 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   const restoreId = pendingPosition.current?.point?.runId ?? null;
   const [requestedLatest, setRequestedLatest] = useState<LibrarianReveal | null>(null);
   const requested = reveal ?? requestedLatest;
-  const revealId = requested?.runId ?? null;
+  // The server can publish a turn before the POST response returns. Its exact id is
+  // already authoritative in the timeline, and its originating gesture can still expire.
+  const observedIntent = messageId === null && pendingReveal?.visitId === runtime.visitId &&
+    timeline?.order.some(key => key.run_id === pendingReveal.runId) ? pendingReveal : null;
+  const revealId = requested ? requested.runId : observedIntent?.runId ?? null;
   const [passage, setPassage] = useState<{ messageId: string; start: number; end: number; activationId: string } | null>(null);
   const [keyboard, setKeyboard] = useState<{ id: string; reverse: boolean; origin: HTMLElement } | null>(null);
   const keyboardId = keyboard?.id ?? null;
@@ -121,29 +130,31 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   const approach = useRef(false);
   useLayoutEffect(() => {
     const position = pendingPosition.current;
-    if (!position || history.status !== "ready" || view.motion !== "still") return;
+    if (!position || history.status !== "ready" || view.motion !== "still" || scroll.placementBlocked) return;
     if (restoreReady && timeZone !== null) {
-      scroll.handle.restoreReadingPosition(position);
+      if (!scroll.handle.restoreReadingPosition(position)) return;
       pendingPosition.current = null;
       setRestored(true);
     } else if (!approach.current) {
       // Land on the saved offset while the body containing the saved text line hydrates.
-      approach.current = true;
-      scroll.handle.restoreReadingPosition({ ...position, point: null });
+      approach.current = scroll.handle.restoreReadingPosition({ ...position, point: null });
     }
-  }, [history.status, restoreReady, timeZone, view.motion, scroll.handle]);
+  }, [history.status, restoreReady, timeZone, view.motion, scroll.handle, scroll.placementBlocked]);
   const { toLatest } = scroll;
   const requestedTurn = revealId === null ? last : view.shown.find(key => key.run_id === revealId);
   const requestedBody = requestedTurn ? getBody(requestedTurn.run_id) : null;
   useLayoutEffect(() => {
-    if (!requested || history.status !== "ready" || view.motion !== "still" || timeZone === null
+    if ((!requested && (!observedIntent || draftOwner.getSnapshot().pendingReveal !== observedIntent))
+      || history.status !== "ready" || view.motion !== "still" || scroll.placementBlocked || timeZone === null
       || ((requestedTurn !== undefined || revealId !== null) && requestedBody === null)
       || !toLatest(requestedTurn?.user_message_id ?? null)) return;
-    if (requested.focusTranscript && (document.activeElement === document.body || actionSlot?.contains(document.activeElement)))
+    if (requested?.focusTranscript && (document.activeElement === document.body || actionSlot?.contains(document.activeElement)))
       region.current?.focus({ preventScroll: true });
     if (reveal) retireReveal(reveal);
+    if (observedIntent && observedIntent.runId === revealId) clearReveal(observedIntent.visitId, observedIntent.runId);
     setRequestedLatest(null);
-  }, [requested, history.status, view.motion, timeZone, requestedTurn, requestedBody, revealId, toLatest, actionSlot, reveal, retireReveal]);
+  }, [requested, observedIntent, draftOwner, history.status, view.motion, scroll.placementBlocked, scroll.spacer, timeZone, requestedTurn,
+    requestedBody, revealId, toLatest, actionSlot, reveal, retireReveal, clearReveal]);
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
     const origin = event.target;
@@ -247,7 +258,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
       <div ref={scroll.spacerElement} className={styles.spacer} aria-hidden="true" style={{ height: scroll.spacer }} />
     </div>
     {actionSlot && ((scroll.detached && view.shown.length > 0) || messageId !== null) ? createPortal(
-      <div className={styles.latest}><Button icon={<Icon.Down />} aria-label="go to latest turn and follow replies" onClick={event => {
+      <div ref={latestAction} className={styles.latest}><Button icon={<Icon.Down />} aria-label="go to latest turn and follow replies" onClick={event => {
         const focusTranscript = event.currentTarget === document.activeElement;
         if (messageId !== null) router.push("/librarian", { entry: { kind: "RevealLibrarianLatest", runId: null, focusTranscript } });
         else setRequestedLatest({ runId: null, focusTranscript });
