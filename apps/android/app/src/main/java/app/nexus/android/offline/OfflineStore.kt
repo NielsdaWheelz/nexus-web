@@ -67,7 +67,10 @@ internal class OfflineStore private constructor(private val context: Context) {
         .put("pins",JSONObject()).put("policy",Policy.UnmeteredOnly.name).put("consumption_revision",0)
     suspend fun initialize() = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            if (loaded) return@synchronized
+            if (loaded) {
+                if (error == null) account?.let { legacy.retryPositions(context,it,state.getJSONObject("pins")) }
+                return@synchronized
+            }
             try {
                 val bytes = try { index.readFully() } catch (e: FileNotFoundException) {
                     if (index.baseFile.exists()) throw e else null
@@ -170,6 +173,10 @@ internal class OfflineStore private constructor(private val context: Context) {
     }
 
     fun openDownloads(): InputStream = ByteArrayInputStream(snapshot().toString().toByteArray())
+
+    fun holdsDirtyPosition(owner: UUID) = synchronized(lock) {
+        account == owner && legacy.holdsDirtyPosition(owner)
+    }
 
     fun openEpisode(mediaId: UUID): EpisodeLease? = synchronized(lock) {
         bound()

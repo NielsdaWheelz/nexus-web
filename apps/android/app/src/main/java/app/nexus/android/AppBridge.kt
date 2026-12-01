@@ -97,7 +97,7 @@ internal class AppBridge(
                     "catalog_status" -> JSONObject().put("catalog", session.catalog.status())
                     "catalog_refresh" -> JSONObject().put("catalog", session.catalog.refresh())
                     "session_sign_in" -> JSONObject().put("result", signIn())
-                    "session_pending_listening" -> JSONObject().put("pending",session.hasPendingPlayback())
+                    "session_pending_device" -> JSONObject().put("pending",session.hasPendingDeviceWork())
                     "session_sign_out" -> { session.signOut(frame.optBoolean("discard_authored", false)); JSONObject() }
                     "account_email_change" -> session.accountOperation(op, frame.getString("email"))
                     "account_identities_get" -> session.accountOperation(op, null)

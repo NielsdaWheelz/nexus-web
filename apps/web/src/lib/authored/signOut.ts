@@ -80,8 +80,8 @@ export async function prepareAuthoredSignOut(accountId: string, confirm: (messag
     }
     const lanes = ["profile", "cursor", "activity", "playback"] as const;
     const pending = await Promise.all(lanes.flatMap(lane => (["pending", "blocked"] as const).map(status => store.deviceRows(lane, {status}))));
-    const listening = !browser && await (await import("@/lib/native/client")).pendingNativeListening();
-    const unfinished = !accepted || hasUncommittedWriting() || listening || pending.some(rows => rows.length > 0);
+    const nativePending = !browser && await (await import("@/lib/native/client")).pendingNativeDeviceWork();
+    const unfinished = !accepted || hasUncommittedWriting() || nativePending || pending.some(rows => rows.length > 0);
     const message = browser || unfinished
       ? unfinished
         ? "some changes haven’t been confirmed as synced. signing out removes them from this device and closes your notes in all nexus tabs.\n\ndiscard these changes and sign out?"

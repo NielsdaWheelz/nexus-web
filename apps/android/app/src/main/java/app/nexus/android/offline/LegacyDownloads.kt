@@ -14,6 +14,22 @@ internal class LegacyDownloads(private val root: File) {
     private val directory = File(root,"migration")
     private val inventory = File(directory,"inventory.json")
 
+    private var nextCursorRetry: Long? = null
+
+    /** SQLite busy and an authored upgrade with undrained writes retain the old inventory.
+     * Revisit it on the next ordinary local initialization, including offline starts. */
+    fun retryPositions(context: android.content.Context, owner: UUID, pins: JSONObject) {
+        val due = nextCursorRetry ?: return
+        if (android.os.SystemClock.elapsedRealtime() < due) return
+        nextCursorRetry = null
+        importPositions(context,owner)
+        if (nextCursorRetry != null) return
+        for (key in pins.keys()) {
+            pins.getJSONObject(key).optJSONObject("manifest")?.let { importPositions(context,owner,it) }
+            if (nextCursorRetry != null) return
+        }
+    }
+
     private fun publish(file: File, bytes: ByteArray) {
         if (!directory.isDirectory) {
             if (!directory.mkdirs()) throw IOException("cannot stage transfer inventory")
@@ -75,6 +91,10 @@ internal class LegacyDownloads(private val root: File) {
         return (0 until entries.length()).map(entries::getJSONObject)
     }
 
+    fun holdsDirtyPosition(owner: UUID): Boolean = retained(owner).any {
+        !it.isNull("position") && !it.isNull("device") && !it.optBoolean("cursor_parked") && !it.optBoolean("cursor_imported")
+    }
+
     /** Cursor custody transfers at account startup even if a pin cannot refresh. Its owner
      * parks an unproven generation independently; a later body proof can promote that row. */
     @Synchronized fun importPositions(context: android.content.Context, owner: UUID, manifest: JSONObject? = null) {
@@ -94,7 +114,20 @@ internal class LegacyDownloads(private val root: File) {
                 put("pdf_digest",proven.firstOrNull { it.getString("role") == "pdf" }?.get("digest") ?: JSONObject.NULL)
                 put("proven_publication",identity ?: JSONObject.NULL)
             }
-            if (!app.nexus.android.authored.AuthoredStore.importLegacyCursors(context,owner,JSONArray().put(cursor))) continue
+            val transferred = try {
+                app.nexus.android.authored.AuthoredStore.importLegacyCursors(context,owner,JSONArray().put(cursor))
+            } catch (error: app.nexus.android.LocalStateError) {
+                if (error.code != "E_AUTHORED_UPGRADE_PENDING") throw error
+                nextCursorRetry = android.os.SystemClock.elapsedRealtime() + 10_000
+                break
+            } catch (error: androidx.sqlite.SQLiteException) {
+                // BundledSQLiteDriver exposes the SQLite result code in this prefix.
+                val code = error.message?.substringAfter("Error code: ","")?.substringBefore(',')?.toIntOrNull()
+                if (code == null || (code and 255) !in setOf(5,6)) throw error
+                nextCursorRetry = android.os.SystemClock.elapsedRealtime() + 10_000
+                break
+            }
+            if (!transferred) continue
             val row = (0 until entries.length()).map(entries::getJSONObject).single { it.getString("intent_id") == old.getString("intent_id") }
             row.put(if (identity == null) "cursor_parked" else "cursor_imported",true)
             changed = true

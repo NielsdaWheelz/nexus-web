@@ -99,6 +99,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
                 val statements = schema.getJSONArray(name)
                 for (index in 0 until statements.length()) run(statements.getString(index))
             }
+            run("PRAGMA busy_timeout=3000")
             apply("pragmas")
             run("CREATE VIRTUAL TABLE temp.authored_fts_probe USING fts5(text)")
             run("DROP TABLE temp.authored_fts_probe")

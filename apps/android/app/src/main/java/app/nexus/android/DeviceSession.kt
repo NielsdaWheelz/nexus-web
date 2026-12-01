@@ -471,9 +471,10 @@ internal class DeviceSession private constructor(private val context: Context) {
     }
 
     /** Read after explicit playback unbind has durably closed the live span. */
-    suspend fun hasPendingPlayback(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun hasPendingDeviceWork(): Boolean = withContext(Dispatchers.IO) {
         val owner = accountId() ?: return@withContext false
-        owner in ActivityOutbox(File(context.filesDir,"player/spans.json")).cachedAccounts() ||
+        OfflineStore.get(context).holdsDirtyPosition(owner) ||
+            owner in ActivityOutbox(File(context.filesDir,"player/spans.json")).cachedAccounts() ||
             PlaybackStore.facts(PlaybackStore.open(context,owner).value).isNotEmpty()
     }
 
@@ -481,7 +482,7 @@ internal class DeviceSession private constructor(private val context: Context) {
     suspend fun signOut(discardAuthored: Boolean = false) = withContext(NonCancellable + Dispatchers.IO) {
         if (!discardAuthored) {
             account?.let { app.nexus.android.authored.AuthoredBridge.requireDrained(context,it) }
-            if (hasPendingPlayback()) throw LocalStateError("E_AUTHORED_PENDING", "sync pending listening or deliberately discard it before signing out")
+            if (hasPendingDeviceWork()) throw LocalStateError("E_AUTHORED_PENDING", "sync pending device work or deliberately discard it before signing out")
         }
         val running = synchronized(this@DeviceSession) {
             signOutJob?.takeIf { !it.isCompleted } ?: run {

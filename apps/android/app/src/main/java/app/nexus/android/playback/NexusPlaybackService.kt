@@ -230,7 +230,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                 publish()
             },
             onRefused = { mediaId ->
-                if (key() == mediaId.toString()) error = if (leased != null) "original no longer available · downloaded copy kept" else "original no longer available · listening saved locally"
+                if (key() == mediaId.toString()) error = "original no longer available · listening saved locally"
                 synced = false
                 publish()
             },
