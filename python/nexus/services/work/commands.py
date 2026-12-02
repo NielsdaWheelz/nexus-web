@@ -19,9 +19,7 @@ from nexus.services.work import content, reads
 
 class Command(Closed):
     command_id: UUID
-    operation: Literal[
-        "create", "edit_text", "set_todo", "set_check", "stop_tracking", "delete", "undo"
-    ]
+    operation: Literal["create", "edit_text", "set_todo", "set_check", "stop_tracking", "delete"]
     arguments: dict[str, Any]
 
 
@@ -66,22 +64,16 @@ class Create(Closed):
     initial_todo_fields: TodoFields | None = None
 
 
-class Undo(Address):
-    original_command_id: UUID
-
-
 def _todo(ref: str, fields: TodoFields, today: str) -> dict:
     supplied = fields.model_fields_set - {"id"}
     if not supplied:
         raise HTTPException(422, "supply a lifecycle or deadline")
     if "lifecycle" in supplied:
         life = fields.lifecycle
-        if (
-            life is None
-            or life.state == "done"
-            and (not life.completed_on or life.completed_on > today)
-        ):
-            raise HTTPException(422, "completion requires an addressed day through today")
+        if life is None:
+            raise HTTPException(422, "supply a lifecycle state")
+        if life.completed_on is not None and life.completed_on > today:
+            raise HTTPException(422, "completion date cannot be in the future")
     intent = {"kind": "set_todo", "ref": ref, "today": today, "lifecycle": None}
     return intent | fields.model_dump(mode="json", include=supplied)
 
@@ -167,7 +159,6 @@ def _apply(db, account, request, today):
         "edit_text": Edit,
         "set_todo": SetTodo,
         "set_check": Check,
-        "undo": Undo,
         "delete": Address,
         "stop_tracking": Address,
     }[operation]
@@ -179,7 +170,6 @@ def _apply(db, account, request, today):
     ref = f"note_block:{item}"
     day = args.date if isinstance(args, Check) else today
     before = None
-    cancelled_reminder = False
     credit = None
     if isinstance(args, Create):
         intents, credit = _create(db, account, item, ref, args, today)
@@ -213,25 +203,6 @@ def _apply(db, account, request, today):
                     "completed": args.checked,
                 }
             ]
-        elif isinstance(args, Undo):
-            saved = db.scalar(
-                text("""SELECT undo FROM integration_command_receipts
-                WHERE account_id=:a AND integration='jarvis' AND command_id=:id"""),
-                {"a": account, "id": args.original_command_id},
-            )
-            if not saved or saved["ref"] != ref or saved["kind"] != before["kind"]:
-                raise HTTPException(409, "no matching change to undo")
-            cancelled_reminder = saved["cancelled_reminder"]
-            day = saved["date"] or today
-            before = reads.required(db, account, item, day)
-            registers = _registers(before)
-            intents = [
-                intent
-                for field, intent in saved["intents"].items()
-                if registers.get(field) and registers[field]["stamp"] == intent["expected"]
-            ]
-            if not intents:
-                raise HTTPException(409, "original change is no longer current")
         elif operation == "stop_tracking":
             intents = [
                 {
@@ -267,7 +238,7 @@ def _apply(db, account, request, today):
             FROM authored_work_selections WHERE account_id=:a AND ref=:ref"""),
             {"a": account, "ref": ref},
         )
-    facts, stamps, undo = {}, {}, {}
+    facts, stamps = {}, {}
     for field in ("designation", "lifecycle", "due_date", "checked"):
         register = current.get(field)
         old = prior.get(field)
@@ -275,33 +246,15 @@ def _apply(db, account, request, today):
             continue
         facts[field] = register["value"]
         stamps[field] = register["stamp"]
-        if operation == "set_todo":
-            previous = old["value"] if old else (reads.BACKLOG if field == "lifecycle" else None)
-            undo[field] = {
-                "kind": f"restore_todo_{field}",
-                "ref": ref,
-                "expected": register["stamp"],
-                field: previous,
-            }
-        elif operation == "set_check" and field == "checked":
-            undo[field] = {
-                "kind": "restore_habit_completion",
-                "ref": ref,
-                "expected": register["stamp"],
-                "local_date": day,
-                "completed": old["value"] if old else False,
-            }
     if isinstance(args, Create):
         facts["kind"] = args.kind
         if args.kind == "todo":
             facts |= {"lifecycle": reads.lifecycle(after), "due_date": facts.get("due_date")}
     elif operation == "delete":
         facts["deleted"] = True
-    elif cancelled_reminder and "lifecycle" in facts:
-        facts["reminder_stays_cancelled"] = True
     if "checked" in facts:
         facts["date"] = day
-    outcome = {
+    return {
         "command_id": str(request.command_id),
         "id": str(item),
         "operation": operation,
@@ -309,18 +262,6 @@ def _apply(db, account, request, today):
         "wake_invalidation_vv": vector,
         "facts": facts,
     }
-    metadata = (
-        {
-            "ref": ref,
-            "kind": before["kind"],
-            "date": day if operation == "set_check" else None,
-            "intents": undo,
-            "cancelled_reminder": facts.get("lifecycle", {}).get("state") in ("done", "cancelled"),
-        }
-        if undo and before is not None
-        else None
-    )
-    return outcome, metadata
 
 
 def execute(db: Session, account: UUID, command: Command, today: str) -> tuple[int, dict]:
@@ -335,10 +276,9 @@ def execute(db: Session, account: UUID, command: Command, today: str) -> tuple[i
                 ApiErrorCode.E_RESOURCE_CONFLICT, "command id already binds a different request"
             )
         return old.status, old.outcome
-    undo = None
     try:
         with db.begin_nested():
-            outcome, undo = _apply(db, account, command, today)
+            outcome = _apply(db, account, command, today)
         status = 200
     except (HTTPException, ApiError) as exc:
         status = exc.status_code
@@ -355,7 +295,7 @@ def execute(db: Session, account: UUID, command: Command, today: str) -> tuple[i
             }
         }
     integration_receipts.save(
-        db, account, "jarvis", command.command_id, fingerprint, status, outcome, undo
+        db, account, "jarvis", command.command_id, fingerprint, status, outcome
     )
     db.commit()
     return status, outcome

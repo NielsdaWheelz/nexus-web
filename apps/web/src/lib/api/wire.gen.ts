@@ -4930,7 +4930,7 @@ export interface components {
              * Operation
              * @enum {string}
              */
-            operation: "create" | "edit_text" | "set_todo" | "set_check" | "stop_tracking" | "delete" | "undo";
+            operation: "create" | "edit_text" | "set_todo" | "set_check" | "stop_tracking" | "delete";
         };
         /** CommandResult */
         CommandResult: {
