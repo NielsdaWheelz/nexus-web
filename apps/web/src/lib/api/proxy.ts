@@ -121,7 +121,8 @@ async function forward(input: {
     controller.abort();
   };
   const rankedTargets = path === "/resource-items/targets/ranked";
-  const searchTimeout = rankedTargets || path === "/resource-items/targets/search" ? SEARCH_BFF_TIMEOUT_MS.hybrid
+  const searchTimeout = rankedTargets || path === "/resource-items/targets/search" || path === "/integrations/jarvis/library/search"
+    ? SEARCH_BFF_TIMEOUT_MS.hybrid
     : (path === "/search" || path === "/search/preview")
       ? searchPhase === "direct" ? SEARCH_BFF_TIMEOUT_MS.direct : searchPhase === "hybrid" ? SEARCH_BFF_TIMEOUT_MS.hybrid : SEARCH_BFF_TIMEOUT_MS.lexical
       : null;

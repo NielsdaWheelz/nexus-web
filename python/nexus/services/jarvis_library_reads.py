@@ -317,6 +317,8 @@ async def search(viewer: UUID, body: wire.SearchRequest, *, deadline: float) -> 
         cursor=body.cursor,
         limit=body.limit,
         project=project,
+        # The active grant already holds the API's ordinary async connection.
+        require_search_admission=True,
     )
 
 
