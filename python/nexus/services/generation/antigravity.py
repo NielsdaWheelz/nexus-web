@@ -44,7 +44,7 @@ from nexus.api.edge import WIRE_REVISION
 from nexus.config import get_settings
 from nexus.db.models import AgyChatTurn, AgySessionBinding
 from nexus.db.retries import retry_serializable
-from nexus.db.session import get_control_session_factory
+from nexus.db.session import get_control_session_factory, open_control_async_session
 from nexus.jobs.queue import running_job_claim_is_current
 from nexus.schemas.chat import ChatPermission, ChatPermissionOption
 from nexus.schemas.llm import AntigravityPersonalSelection
@@ -456,11 +456,9 @@ class _JobApp:
             raise ToolRefused("The job claim was replaced")
 
     async def require_current(self) -> None:
-        def check() -> None:
-            with get_control_session_factory()() as db:
-                self._require_claim(db)
-
-        await run_in_threadpool(check)
+        # A background child has an async control slot and no sync one.
+        async with open_control_async_session() as database:
+            await database.run_sync(self._require_claim)
 
     async def arm(self, session_id: str) -> None:
         # The open generation row already records a possibly sent attempt.
