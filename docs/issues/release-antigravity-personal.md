@@ -13,18 +13,36 @@ after the live receipt proves the contracted behavior.
 
 for the activated profile, install the official cli at
 `/opt/nexus-antigravity/agy` with its exact digest in `agy.sha256`, install
-the exact pinned kernel’s `agy_socket.py` and `mcp_stdio.py` beside it. install the on-demand socket and
-service units. use the isolated `nexus-agi` account with gid 10002. give
-the worker (uid/gid 10001) the control socket only. install the tmpfiles
-declaration as `nexus-antigravity.conf` and add the designated owner's
-workspace to it as `d /run/nexus-antigravity/cwd/<account-uuid> 0710 nexus-agi
-10002 -`, so it returns on reboot. the agent writes there; the worker only
-enters it, because the launcher starts there. a 0700 workspace makes every
-prompt fail before connecting, as `agent_request_failed`. keep the host settings and
+the exact pinned kernel’s `agy_socket.py` and `mcp_stdio.py` beside it.
+google's installer manifest `linux_amd64.json` names the linux build; on
+2026-12-05 that was 1.5.25 (`1.5.25-4542227695927296`), binary sha256
+`f3eb9b40b736feb411c086e41f2bb314af91470c60d4fe1973125482f983e449`. the mac
+pin is a different binary.
+
+then, as root, from a copy of `deploy/hetzner`, run
+`bash install-antigravity-host.sh <account-uuid>`. it declares
+`nexus-worker` gid 10001 and `nexus-agi` with gid 10002 through
+`/etc/sysusers.d/nexus-antigravity.conf`. it refuses to run if either number
+or name already belongs to something else, because systemd-sysusers would
+silently take another id. the socket gives group 10001 the control socket, and
+it cannot start until that group resolves on the host. the script installs the
+tmpfiles declaration as `/etc/tmpfiles.d/nexus-antigravity.conf`, with the
+designated owner's workspace `d /run/nexus-antigravity/cwd/<account-uuid> 0710
+nexus-agi 10002 -`, so it returns on reboot. the agent writes there; the
+worker only enters it, because the launcher starts there. a 0700 workspace
+makes every prompt fail before connecting, as `agent_request_failed`. the
+declaration also creates `home/.gemini/antigravity-cli` for `nexus-agi`. left
+to systemd's settings bind mount, those parents are root-owned, and every
+`session/new` fails on `installation_id`. the script installs the socket and
+service units and leaves the socket disabled. keep the host settings and
 installation root-owned. the signed-in profile stays under
 `/var/lib/nexus-antigravity/home`. the worker reads only the settings,
-manifest and binary. enable the socket only for private qualification or
-after activation.
+manifest and binary.
+
+sign the profile in with `agy acp --login` as `nexus-agi`, inside the
+service's own sandbox properties, on a terminal the owner attaches. agy prints
+a google link and takes the pasted code there. enable the socket only for
+private qualification or after activation.
 
 `ANTIGRAVITY_HOST_MANIFEST` identifies the closed worker manifest. declare
 profile id, executable, sha256, live profile, verified tier, read-only settings,
