@@ -14,12 +14,14 @@ changes the model's output contract for every route, and the model's own claim
 about its source is weaker evidence than the tool calls it made. so the
 disclosure stops at what was opened.
 
-impact: with one source, job-level attribution is exact. with several, the
-editor checks each change against every source read.
+impact: the editor checks each change against every source read. a change
+may also come from the model's memory rather than any read; the disclosure
+cannot show that either.
 
-evidence: `edits` landed in `ba14b20ed` and `8413c9327`. the 2026-12-05
-child-executor rehearsal (`…/agy-native-implementation-20261205.380t7zr2/app/chex-*`)
-shows the recorded sources.
+evidence: `edits` landed in `ba14b20ed` and `8413c9327`. on 2026-12-05 a real
+background child executor recorded them
+(`…/agy-native-implementation-20261205.380t7zr2/app/chex-6`), and the lab
+rendered them for a reader (`…/lab-2`).
 
 resolved when the findings contract names, for each field, a source among the
 run's completed reads, publication rejects a source the run never opened, and
