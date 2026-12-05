@@ -121,6 +121,14 @@ class QualifiedAntigravityModel(BaseModel):
     ]
 
 
+class AntigravityMetadataModel(BaseModel):
+    """The one qualified chat model and effort that metadata research runs on."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    model: Literal["gemini-4-carbon", "gemini-4-neon"]
+    effort: Annotated[str, Field(pattern=r"^[!-~]{1,64}$")]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
@@ -196,6 +204,7 @@ class Settings(BaseSettings):
     antigravity_chat_owner: UUID | None = None
     antigravity_chat_models: tuple[QualifiedAntigravityModel, ...] = ()
     antigravity_host_manifest: Path | None = None
+    antigravity_metadata_model: AntigravityMetadataModel | None = None
     memory_client_config_path: Path | None = None
     memory_capture_config_path: Path | None = None
     metadata_enrichment_max_content_words: int = Field(1000, ge=1, le=1000)
@@ -258,6 +267,15 @@ class Settings(BaseSettings):
             len(set(row.efforts)) != len(row.efforts) for row in models
         ):
             raise ValueError("ANTIGRAVITY_CHAT_MODELS must have unique models and efforts")
+        chosen = self.antigravity_metadata_model
+        if chosen is not None and (
+            self.antigravity_chat_owner is None
+            or not any(row.model == chosen.model and chosen.effort in row.efforts for row in models)
+        ):
+            raise ValueError(
+                "ANTIGRAVITY_METADATA_MODEL requires ANTIGRAVITY_CHAT_OWNER and one of its "
+                "qualified ANTIGRAVITY_CHAT_MODELS efforts"
+            )
         return self
 
     @field_validator("provider_endpoint_overrides", mode="before")

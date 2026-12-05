@@ -35,6 +35,15 @@ qualify both interpreter paths and the installed kernel script digests.
 in operator preference order. resnapshot the API and worker configuration
 together after a change.
 
+metadata research for the owner's own media moves to the subscription only
+when `ANTIGRAVITY_METADATA_MODEL` (`{"model": ..., "effort": ...}`, one of
+the qualified chat tuples) is set; everyone else's jobs and every other
+background operation stay on codex. qualify it on the worker host by running
+one ordinary queued bibliography job: it starts a fresh native session,
+declines every native permission, and checks the job claim at each tool call
+and at `finish`. the generation evidence records each bridge/rpc/argument
+digest against its `tool_calls` id.
+
 worker manifest example (`sha256` and `expected_tier` come from the actual
 enrollment receipt, never the test double).
 
@@ -62,10 +71,17 @@ required before ordinary use. the before-purchase HTTP/Postgres fixture can
 prove effects and receipts without an account, but cannot prove a Google debit,
 the installed Android flow, or Linux containment on the intended host.
 
+2026-12-05: nexus now pins kernel `29c129e5` and provider `165a4f51`,
+which let agy correct a rejected `finish` on the same turn. both exist only
+on local `feat/agy-native-20261205` branches; publish them before any
+canonical docker build. on the same day dev-server had empty
+`/opt/nexus-antigravity` and `/run/nexus-antigravity`, no `nexus-agi`
+account, no units and no `ANTIGRAVITY_*` configuration.
+
 the canonical headless lab for `d995e46e8` stopped building the checkout
 worker with `upload-pack: not our ref 4c8b9d1a1b42ff0178c61dfb0ff49ba41cdfe193`.
 that provider pin and kernel pin `9da74e90b8f3843930095825c8354cb3765e1669`
-exist only in local branches. the detached API/worker/Postgres fixture used
+existed then only in local branches (both are published now). the detached API/worker/Postgres fixture used
 those exact commits through private local Git redirects. the canonical Docker
 build fetches the locked Git references from GitHub. the failed lab never
 reached browser login, the disposable resources were torn down, and no Android

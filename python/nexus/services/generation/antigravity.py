@@ -1,4 +1,12 @@
-"""Nexus ownership and receipts for one interactive Antigravity prompt."""
+"""Nexus ownership and receipts for one Antigravity prompt.
+
+The librarian's prompt belongs to its attached owner, resumes the owner's native
+session and puts native permission requests to that owner. A background job's
+prompt is fresh, fenced by its queue claim, and declines every native permission:
+nobody is there to answer. Either way the app owns tools, the finish contract and
+publication; the task's own decode is the finish validator, so a rejected finish is
+a tool error the agent can correct on the same turn.
+"""
 
 import asyncio
 import json
@@ -36,11 +44,19 @@ from nexus.config import get_settings
 from nexus.db.models import AgyChatTurn, AgySessionBinding
 from nexus.db.retries import retry_serializable
 from nexus.db.session import get_control_session_factory
+from nexus.jobs.queue import running_job_claim_is_current
 from nexus.schemas.chat import ChatPermission, ChatPermissionOption
 from nexus.schemas.llm import AntigravityPersonalSelection
 from nexus.services.chat import agy, events
 from nexus.services.generation.catalog import AntigravityTarget
-from nexus.services.generation.contract import FailureCode, GenerationIntent, JsonValue, RouteResult
+from nexus.services.generation.contract import (
+    Decode,
+    FailureCode,
+    GenerationIntent,
+    JsonSchemaOutput,
+    JsonValue,
+    RouteResult,
+)
 from nexus.services.tools.run import ArgumentRefusal, ToolRefused, ToolRun, run_tool
 
 
@@ -72,6 +88,7 @@ async def run_antigravity(
     selection: AntigravityPersonalSelection,
     target: AntigravityTarget,
     tools: ToolRun,
+    decode: Decode[object],
     stopped: asyncio.Event,
 ) -> RouteResult:
     settings = get_settings()
@@ -86,15 +103,21 @@ async def run_antigravity(
     content: tuple[dict[str, object], ...] = tuple(
         {"type": "text", "text": piece} for piece in (intent.input, *intent.attachments)
     )
-    app = _App(
-        tools,
-        target,
-        host.profile_id,
-        cwd,
-        publication,
-        sha256(json.dumps(content, separators=(",", ":"), sort_keys=True).encode()).hexdigest(),
-    )
-    session_id = await app.transaction("read_agy_binding", app.read_binding)
+    output = intent.output
+    app: _App | _JobApp
+    if tools.owner.kind == "chat_run":
+        app = _App(
+            tools,
+            target,
+            host.profile_id,
+            cwd,
+            publication,
+            sha256(json.dumps(content, separators=(",", ":"), sort_keys=True).encode()).hexdigest(),
+        )
+        session_id = await app.transaction("read_agy_binding", app.read_binding)
+    else:
+        app = _JobApp(tools, publication, decode)
+        session_id = None
     try:
         result = await run_interactive(
             AcpLaunch(
@@ -106,7 +129,7 @@ async def run_antigravity(
                 host.settings,
             ),
             InteractiveRequest(
-                turn_id=str(tools.owner.id),
+                turn_id=str(tools.generation_id),
                 session_id=session_id,
                 cwd=cwd,
                 selection=AcpSelection(target.native_model, selection.reasoning),
@@ -124,7 +147,9 @@ async def run_antigravity(
                     }
                     for tool in publication.tools
                 ),
-                finish_schema=_Finish.model_json_schema(),
+                finish_schema=dict[str, object](output.schema_)
+                if isinstance(output, JsonSchemaOutput)
+                else _Finish.model_json_schema(),
                 permission_seconds=120,
                 bridge_gid=host.bridge_gid,
             ),
@@ -140,17 +165,24 @@ async def run_antigravity(
         "stop_reason": result.stop_reason,
         "failure": result.failure,
     }
+    if isinstance(app, _JobApp):
+        evidence["tool_invocations"] = list(app.invocations)
+        evidence["declined_permissions"] = app.declined
     match result.status:
         case "completed":
-            assert isinstance(result.value, str)
-            return RouteResult("succeeded", result.value, None, None, "", evidence)
+            return RouteResult("succeeded", cast(JsonValue, result.value), None, None, "", evidence)
         case "cancelled":
             return RouteResult(
                 "cancelled", None, None, None, "", evidence, sent=app.session_id is not None
             )
-        case "unknown":
+        case "unknown" if tools.plan.writes:
             return RouteResult(
                 "failed", None, None, "uncertain_effect", "Antigravity may have acted.", evidence
+            )
+        case "unknown":
+            # A read-only plan has no effect to be uncertain about.
+            return RouteResult(
+                "failed", None, None, "interrupted", "Antigravity stopped answering.", evidence
             )
         case "failed":
             code: FailureCode = (
@@ -276,9 +308,6 @@ class _App:
 
     async def call_tool(self, call: InteractiveToolCall) -> dict[str, object]:
         invocation_id = uuid4()
-        decoded = self.publication.decode_tool_call(
-            ProviderToolCall(id=str(call.request_id), name=call.name, arguments=call.arguments)
-        )
         identity = {
             "run": self.owner.id,
             "bridge": call.bridge_id,
@@ -301,22 +330,9 @@ class _App:
             )
 
         await self.transaction("start_agy_tool", start)
-        if isinstance(decoded, (CanonicalToolCall, RejectedToolArguments)):
-            arguments: dict[str, object] | ArgumentRefusal = (
-                dict(decoded.arguments)
-                if isinstance(decoded, CanonicalToolCall)
-                else decoded.reason
-            )
-            output = await run_tool(
-                self.tools,
-                str(decoded.tool_id),
-                arguments,
-                invocation_id=invocation_id,
-                require_grant=self._require_binding,
-            )
-            text_value, is_error, call_id = output.text, output.is_error, output.call_id
-        else:
-            text_value, is_error, call_id = "This tool is unavailable for this chat.", True, None
+        text_value, is_error, call_id = await _dispatch_tool(
+            self.tools, self.publication, call, invocation_id, self._require_binding
+        )
 
         def complete(db: Session) -> None:
             self._turn(db, stopping=True)
@@ -390,3 +406,85 @@ class _App:
             agy.notify(db, turn.run_id)
 
         await self.transaction("record_agy_progress", record)
+
+
+async def _dispatch_tool(
+    tools: ToolRun,
+    publication: PublishedTools,
+    call: InteractiveToolCall,
+    invocation_id: UUID,
+    require_grant: Callable[[Session], None],
+) -> tuple[str, bool, UUID | None]:
+    """One published call through the app's tool runtime: (text, is_error, tool_call id)."""
+
+    decoded = publication.decode_tool_call(
+        ProviderToolCall(id=str(call.request_id), name=call.name, arguments=call.arguments)
+    )
+    if not isinstance(decoded, (CanonicalToolCall, RejectedToolArguments)):
+        return "This tool is unavailable here.", True, None
+    arguments: dict[str, object] | ArgumentRefusal = (
+        dict(decoded.arguments) if isinstance(decoded, CanonicalToolCall) else decoded.reason
+    )
+    output = await run_tool(
+        tools,
+        str(decoded.tool_id),
+        arguments,
+        invocation_id=invocation_id,
+        require_grant=require_grant,
+    )
+    return output.text, output.is_error, output.call_id
+
+
+class _JobApp:
+    """A background job's prompt: its queue claim is the live grant; nobody answers."""
+
+    def __init__(self, tools: ToolRun, publication: PublishedTools, decode: Decode[object]) -> None:
+        self.tools = tools
+        self.publication = publication
+        self.decode = decode
+        self.session_id: str | None = None
+        self.invocations: list[JsonValue] = []
+        self.declined = 0
+
+    def _require_claim(self, db: Session) -> None:
+        if not running_job_claim_is_current(db, context=self.tools.owner.job):
+            raise ToolRefused("The job claim was replaced")
+
+    async def require_current(self) -> None:
+        def check() -> None:
+            with get_control_session_factory()() as db:
+                self._require_claim(db)
+
+        await run_in_threadpool(check)
+
+    async def arm(self, session_id: str) -> None:
+        # The open generation row already records a possibly sent attempt.
+        await self.require_current()
+        self.session_id = session_id
+
+    async def call_tool(self, call: InteractiveToolCall) -> dict[str, object]:
+        invocation_id = uuid4()
+        text_value, is_error, call_id = await _dispatch_tool(
+            self.tools, self.publication, call, invocation_id, self._require_claim
+        )
+        self.invocations.append(
+            {
+                "bridge": call.bridge_id,
+                "rpc": call.request_id,
+                "digest": call.argument_digest,
+                "call": None if call_id is None else str(call_id),
+            }
+        )
+        return {"content": [{"type": "text", "text": text_value}], "isError": is_error}
+
+    async def validate_finish(self, arguments: dict[str, object]) -> object:
+        await self.require_current()
+        self.decode(cast(JsonValue, arguments))  # InvalidOutput is a ValueError: correctable.
+        return arguments
+
+    async def choose_permission(self, permission: InteractivePermission) -> str | None:
+        self.declined += 1
+        return None
+
+    async def observe(self, session_id: str, update: dict[str, object]) -> None:
+        return None
