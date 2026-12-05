@@ -1,20 +1,26 @@
-# metadata research hides what changed and why
+# metadata research cannot say which source supports which field
 
-a completed bibliography job reports only `changed_fields`
-(`MetadataBibliographyCompletedOutcome`). the web says `changed: title,
-language, description` or `metadata unchanged`. it keeps no prior value and no
-per-field source. the findings schema carries none either.
+a completed bibliography run now records `edits`: each changed field's
+before and after, the fields research confirmed unchanged, and the sources the
+run actually opened (this item and each web page's final url, from its
+completed `tool_calls`). the result view shows `field: before → after`,
+`confirmed: …` and `read: this item, host…`. a no-change run says what it
+confirmed, or that it established nothing.
 
-impact: the editor cannot check a correction (`year 1998 → 1999`) against its
-source, or tell "sources agree" from "found nothing". an overwritten value is
-gone. the only provenance is the generation's tool calls, which an operator can
-read and a reader cannot.
+what remains is per-field attribution. the editor sees that research read
+`example.com` and changed the year. it does not see that the year came from
+`example.com`. the findings schema carries no source per field. adding one
+changes the model's output contract for every route, and the model's own claim
+about its source is weaker evidence than the tool calls it made. so the
+disclosure stops at what was opened.
 
-evidence: the 2026-12-05 lanes 5+7 rehearsal
-(`~/.local/state/dev-server/evidence/agy-native-implementation-20261205.380t7zr2/app/content-design.md`)
-overwrote `sea-glass` with `Sea Glass` and stored only the field names. codex
-research publishes the same outcome; the route does not matter.
+impact: with one source, job-level attribution is exact. with several, the
+editor checks each change against every source read.
 
-resolved when a completed outcome carries each changed field's prior value and
-the source it rests on, the result view renders `field: before → after
-(source)`, and an unchanged result says whether the sources agreed.
+evidence: `edits` landed in `ba14b20ed` and `8413c9327`. the 2026-12-05
+child-executor rehearsal (`…/agy-native-implementation-20261205.380t7zr2/app/chex-*`)
+shows the recorded sources.
+
+resolved when the findings contract names, for each field, a source among the
+run's completed reads, publication rejects a source the run never opened, and
+the view renders `field: before → after (host)`.

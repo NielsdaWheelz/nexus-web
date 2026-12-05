@@ -16,9 +16,11 @@ for the activated profile, install the official cli at
 the exact pinned kernel’s `agy_socket.py` and `mcp_stdio.py` beside it. install the on-demand socket and
 service units. use the isolated `nexus-agi` account with gid 10002. give
 the worker (uid/gid 10001) the control socket only. install the tmpfiles
-declaration as `nexus-antigravity.conf` and create the designated owner's
-workspace under `/run/nexus-antigravity/cwd/<account-uuid>` for the
-contained agent. arrange to recreate it on reboot. keep the host settings and
+declaration as `nexus-antigravity.conf` and add the designated owner's
+workspace to it as `d /run/nexus-antigravity/cwd/<account-uuid> 0710 nexus-agi
+10002 -`, so it returns on reboot. the agent writes there; the worker only
+enters it, because the launcher starts there. a 0700 workspace makes every
+prompt fail before connecting, as `agent_request_failed`. keep the host settings and
 installation root-owned. the signed-in profile stays under
 `/var/lib/nexus-antigravity/home`. the worker reads only the settings,
 manifest and binary. enable the socket only for private qualification or
@@ -71,10 +73,18 @@ required before ordinary use. the before-purchase HTTP/Postgres fixture can
 prove effects and receipts without an account, but cannot prove a Google debit,
 the installed Android flow, or Linux containment on the intended host.
 
-2026-12-05: nexus now pins kernel `29c129e5` and provider `165a4f51`,
+2026-12-05: nexus pins kernel `8133369f` and provider `34e50897`,
 which let agy correct a rejected `finish` on the same turn. both exist only
 on local `feat/agy-native-20261205` branches; publish them before any
-canonical docker build. on the same day dev-server had empty
+canonical docker build. metadata research runs on `worker-background`, so
+that service now mounts `/run/nexus-antigravity` and `/opt/nexus-antigravity`
+and joins group 10002 too.
+
+the socket accepts one connection (`MaxConnections=1`) for the librarian and
+metadata research together. a bibliography job can hold it up to 900 s, and
+the librarian waits behind it. before setting `ANTIGRAVITY_METADATA_MODEL`,
+either qualify two concurrent sessions on one profile and raise the limit to
+2, or accept that wait. on the same day dev-server had empty
 `/opt/nexus-antigravity` and `/run/nexus-antigravity`, no `nexus-agi`
 account, no units and no `ANTIGRAVITY_*` configuration.
 
