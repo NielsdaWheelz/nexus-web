@@ -116,6 +116,9 @@ async def run_antigravity(
         )
         session_id = await app.transaction("read_agy_binding", app.read_binding)
     else:
+        # Only the librarian's turn ledger makes a write's effect recoverable.
+        if tools.plan.writes:
+            raise AssertionError("A background Antigravity prompt runs only read-only tools")
         app = _JobApp(tools, publication, decode)
         session_id = None
     try:
