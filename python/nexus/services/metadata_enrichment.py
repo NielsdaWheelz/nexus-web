@@ -21,7 +21,11 @@ from sqlalchemy.orm import Session
 from nexus.config import get_settings
 from nexus.db.models import Media
 from nexus.schemas.contributor_credit import ContributorCreditOut
-from nexus.schemas.metadata_enrichment import MetadataField, MetadataFindings
+from nexus.schemas.metadata_enrichment import (
+    MetadataField,
+    MetadataFieldChange,
+    MetadataFindings,
+)
 from nexus.services.contributor_credits import load_contributor_credits_for_media
 from nexus.services.contributor_taxonomy import (
     NOT_OBSERVED,
@@ -398,18 +402,33 @@ def build_metadata_research_input(db: Session, media: Media) -> MetadataResearch
     )
 
 
-def merge_findings(db: Session, media: Media, findings: MetadataFindings) -> list[MetadataField]:
-    """Apply the present, changed title and scalars; the caller owns credits and stamps."""
-    changed: list[MetadataField] = []
-    if findings.title is not None and findings.title != media.title:
-        if not replace_reader_document_title(db, media=media, title=findings.title):
-            media.title = findings.title
-        changed.append("title")
+def merge_findings(
+    db: Session, media: Media, findings: MetadataFindings
+) -> tuple[list[MetadataFieldChange], list[MetadataField]]:
+    """Apply the present, changed title and scalars; the caller owns credits and stamps.
+
+    Returns each applied edit and each field whose finding equalled storage.
+    """
+    changes: list[MetadataFieldChange] = []
+    confirmed: list[MetadataField] = []
+    if findings.title is not None:
+        before = media.title
+        if findings.title == before:
+            confirmed.append("title")
+        else:
+            if not replace_reader_document_title(db, media=media, title=findings.title):
+                media.title = findings.title
+            changes.append(MetadataFieldChange(field="title", before=before, after=findings.title))
     for name in _SCALAR_FIELDS:
         value = getattr(findings, name)
-        if value is not None and value != getattr(media, name):
+        if value is None:
+            continue
+        before = getattr(media, name)
+        if value == before:
+            confirmed.append(name)
+        else:
             setattr(media, name, value)
-            changed.append(name)
+            changes.append(MetadataFieldChange(field=name, before=before, after=value))
     db.flush()
     projection.refresh(db, "media", [media.id])
-    return changed
+    return changes, confirmed

@@ -280,11 +280,15 @@ services:
       # through their normalized generation-failure contracts.
       nexus-codex-agent-host:
         condition: service_started
-    group_add: ["28080"]
+    # 10002 lets the opt-in metadata research bind its Antigravity bridge.
+    group_add: ["10002", "28080"]
     volumes:
       - *memory-socket
       - /var/lib/nexus/parser-tmp:/var/lib/nexus/parser-tmp
       - nexus_codex_run:/tmp/codex-daemon-10001
+      # Empty on disabled installations. The agent credential store is never mounted.
+      - /run/nexus-antigravity:/run/nexus-antigravity
+      - /opt/nexus-antigravity:/opt/nexus-antigravity:ro
       - type: bind
         source: ${NEXUS_MEMORY_CAPTURE_CONFIG_FILE:?publish the private memory publisher declaration}
         target: /run/secrets/nexus-memory-capture.json
