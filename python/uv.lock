@@ -599,7 +599,7 @@ wheels = [
 [[package]]
 name = "llm-agent-kernel"
 version = "0.1.0"
-source = { git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git?rev=53c0fb3d00cdd8861d4c7a14c2c6e3dcae674895#53c0fb3d00cdd8861d4c7a14c2c6e3dcae674895" }
+source = { git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git?rev=5afa27fc8aa949a2235f45e566d6c7b63b8fe485#5afa27fc8aa949a2235f45e566d6c7b63b8fe485" }
 dependencies = [
     { name = "llm-tools" },
     { name = "provider-runtime" },
@@ -792,14 +792,14 @@ requires-dist = [
     { name = "html5lib", specifier = "==1.1" },
     { name = "httpcore", specifier = ">=1.0.9" },
     { name = "httpx", specifier = ">=0.28.0" },
-    { name = "llm-agent-kernel", git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git?rev=53c0fb3d00cdd8861d4c7a14c2c6e3dcae674895" },
+    { name = "llm-agent-kernel", git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git?rev=5afa27fc8aa949a2235f45e566d6c7b63b8fe485" },
     { name = "llm-tools", specifier = "==0.1.0" },
     { name = "lxml", specifier = ">=5.0.0" },
     { name = "mcp", specifier = "==2.3.0" },
     { name = "numpy", specifier = ">=2.5.3" },
     { name = "openai", specifier = "==2.53.0" },
     { name = "pillow", specifier = ">=10.0.0" },
-    { name = "provider-runtime", git = "https://github.com/NielsdaWheelz/llm-calling.git?rev=55ebdda668bd32496e53d7652c26b8c73608b008" },
+    { name = "provider-runtime", git = "https://github.com/NielsdaWheelz/llm-calling.git?rev=6b56e6726cb2cda7cd1263d5b61f0e5dc01a8d0a" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.8" },
     { name = "pydantic-settings", specifier = ">=2.6.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
@@ -933,7 +933,7 @@ wheels = [
 [[package]]
 name = "provider-runtime"
 version = "0.1.0"
-source = { git = "https://github.com/NielsdaWheelz/llm-calling.git?rev=55ebdda668bd32496e53d7652c26b8c73608b008#55ebdda668bd32496e53d7652c26b8c73608b008" }
+source = { git = "https://github.com/NielsdaWheelz/llm-calling.git?rev=6b56e6726cb2cda7cd1263d5b61f0e5dc01a8d0a#6b56e6726cb2cda7cd1263d5b61f0e5dc01a8d0a" }
 dependencies = [
     { name = "aiohttp" },
     { name = "anthropic" },
