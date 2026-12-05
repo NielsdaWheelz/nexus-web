@@ -164,7 +164,14 @@ def accept_findings(
     try:
         findings = MetadataFindings.model_validate(payload)
     except ValidationError as exc:
-        raise InvalidOutput("generated metadata violates its output contract") from exc
+        problem = exc.errors(include_input=False, include_context=False, include_url=False)[0]
+        # Undeclared keys and exception messages can contain rejected input.
+        field = next(iter(problem["loc"]), None)
+        label = f"metadata.{field}" if field in MetadataFindings.model_fields else "metadata"
+        reason = problem["type"]
+        if reason.endswith("_type"):
+            reason = f"expected {reason.removesuffix('_type')}"
+        raise InvalidOutput(f"{label}: {reason}") from None
     named = {
         credit.contributor_handle
         for role in findings.contributors or []

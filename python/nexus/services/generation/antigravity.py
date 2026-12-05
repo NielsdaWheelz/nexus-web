@@ -17,6 +17,7 @@ from typing import Annotated, cast
 from uuid import UUID, uuid4
 
 from llm_agent_kernel.interactive import (
+    FinishRejected,
     InteractiveAppError,
     InteractivePermission,
     InteractiveRequest,
@@ -53,6 +54,7 @@ from nexus.services.generation.contract import (
     Decode,
     FailureCode,
     GenerationIntent,
+    InvalidOutput,
     JsonSchemaOutput,
     JsonValue,
     RouteResult,
@@ -482,7 +484,10 @@ class _JobApp:
 
     async def validate_finish(self, arguments: dict[str, object]) -> object:
         await self.require_current()
-        self.decode(cast(JsonValue, arguments))  # InvalidOutput is a ValueError: correctable.
+        try:
+            self.decode(cast(JsonValue, arguments))
+        except InvalidOutput as error:
+            raise FinishRejected(str(error)) from None
         return arguments
 
     async def choose_permission(self, permission: InteractivePermission) -> str | None:
