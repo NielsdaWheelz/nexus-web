@@ -417,10 +417,11 @@ def _credits_text(db: Session, media_id: UUID) -> str | None:
 
 
 def _sources(db: Session, *, generation_id: UUID, media_id: UUID) -> list[SavedRetrievalTarget]:
-    """What the research read: the item (its only admitted resource) and web pages."""
+    """What the research read: the item (its only admitted resource) and the web pages
+    it reached after redirects. A background call keeps its whole result."""
     rows = db.execute(
         text("""
-            SELECT tool_id, arguments->>'url' AS url FROM tool_calls
+            SELECT tool_id, result->'value'->>'final_url' AS url FROM tool_calls
             WHERE generation_id = :generation AND status = 'complete'
               AND result->>'type' = 'Success'
               AND tool_id IN ('nexus.resource.read', 'nexus.document.search', 'web.read')
