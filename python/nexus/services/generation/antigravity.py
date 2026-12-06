@@ -2,8 +2,8 @@
 
 The librarian's prompt belongs to its attached owner, resumes the owner's native
 session and puts native permission requests to that owner. A background job's
-prompt is fresh, fenced by its queue claim, and declines every native permission:
-nobody is there to answer. Either way the app owns tools, the finish contract and
+prompt is fresh and fenced by its queue claim. It grants its published app tools
+and declines other native permissions. The app owns tools, the finish contract and
 publication; the task's own decode is the finish validator, so a rejected finish is
 a tool error the agent can correct on the same turn.
 """
@@ -157,6 +157,7 @@ async def run_antigravity(
                 else _Finish.model_json_schema(),
                 permission_seconds=120,
                 bridge_gid=host.bridge_gid,
+                preapprove_published_tools=tools.owner.kind == "media_enrichment",
             ),
             app,
             stopped,

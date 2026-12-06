@@ -60,8 +60,8 @@ when `ANTIGRAVITY_METADATA_MODEL` (`{"model": ..., "effort": ...}`, one of
 the qualified chat tuples) is set; everyone else's jobs and every other
 background operation stay on codex. qualify it on the worker host by running
 one ordinary queued bibliography job: it starts a fresh native session,
-declines every native permission, and checks the job claim at each tool call
-and at `finish`. the generation evidence records each bridge/rpc/argument
+allows its published app tools once, declines other native permissions, and
+checks the job claim at each tool call and at `finish`. the generation evidence records each bridge/rpc/argument
 digest against its `tool_calls` id.
 
 worker manifest example (`sha256` and `expected_tier` come from the actual
