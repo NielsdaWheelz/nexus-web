@@ -44,7 +44,7 @@ from nexus.api.edge import WIRE_REVISION
 from nexus.config import get_settings
 from nexus.db.models import AgyChatTurn, AgySessionBinding
 from nexus.db.retries import retry_serializable
-from nexus.db.session import get_control_session_factory, open_async_session
+from nexus.db.session import get_control_session_factory, get_session_factory
 from nexus.jobs.queue import running_job_claim_is_current
 from nexus.schemas.chat import ChatPermission, ChatPermissionOption
 from nexus.schemas.llm import AntigravityPersonalSelection
@@ -168,7 +168,11 @@ async def run_antigravity(
             raise
         cause = error.__cause__ or error
         evidence["app_error_type"] = f"{type(cause).__module__}.{type(cause).__name__}"
-        failure = "app_lost_authority" if isinstance(cause, ToolRefused) else "app_callback_failed"
+        if isinstance(cause, ToolRefused):
+            evidence["app_refusal"] = str(cause)
+            failure = "app_refused"
+        else:
+            failure = "app_callback_failed"
         result = InteractiveResult("unknown", failure=failure)
     evidence.update(
         native_session_id=app.session_id, stop_reason=result.stop_reason, failure=result.failure
@@ -190,7 +194,7 @@ async def run_antigravity(
         case "unknown":
             # A read-only plan has no effect to be uncertain about.
             detail = {
-                "app_lost_authority": "Nexus no longer owns this turn.",
+                "app_refused": "Nexus refused the requested operation.",
                 "app_callback_failed": "Nexus could not complete its part of this turn.",
             }.get(result.failure or "", "Antigravity stopped answering.")
             return RouteResult("failed", None, None, "interrupted", detail, evidence)
@@ -461,9 +465,12 @@ class _JobApp:
             raise ToolRefused("The job claim was replaced")
 
     async def require_current(self) -> None:
-        # The independent cancellation watcher owns the child's single control slot.
-        async with open_async_session() as database:
-            await database.run_sync(self._require_claim)
+        # The watcher and the tool each have one async slot. Neither owns this read.
+        def check() -> None:
+            with get_session_factory()() as db:
+                self._require_claim(db)
+
+        await run_in_threadpool(check)
 
     async def arm(self, session_id: str) -> None:
         # The open generation row already records a possibly sent attempt.
