@@ -10,9 +10,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-internal const val AUTHORED_FORMAT_REVISION = 8
+internal const val AUTHORED_FORMAT_REVISION = 9
 internal const val AUTHORED_TRANSFER_BYTES = 16 * 1024 * 1024
-private val workTables = listOf("work_selections", "todos", "habits", "habit_checks")
+private val workTables = listOf("work_selections", "todos", "habits", "habit_checks", "cards", "card_reviews")
 
 /** One serialized bundled-SQLite connection per bound account. Kotlin owns SQL
  * transactions, never CRDT merging. Every projection accompanies merged states
@@ -111,7 +111,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
                 if (state != null) {
                     check(state.getString("account_id") == account.toString())
                     val format = state.getInt("format_revision")
-                    rebuild = format in 4 until AUTHORED_FORMAT_REVISION
+                    rebuild = format == AUTHORED_FORMAT_REVISION - 1
                     check(rebuild || format == AUTHORED_FORMAT_REVISION) { "authored format mismatch; drain the previous client before reprovisioning this device" }
                     if (rebuild && rows("SELECT 1 FROM pending_changes LIMIT 1").length() > 0)
                         throw LocalStateError("E_AUTHORED_UPGRADE_PENDING", "sync all writing with the previous client before updating this device")
@@ -276,10 +276,10 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             for (index in 0 until work.length()) {
                 val row = work.getJSONObject(index)
                 val ref = row.getString("ref")
-                if (table == "habit_checks") {
-                    run("INSERT INTO habit_checks(ref,local_date,state_json) VALUES(?,?,?) ON CONFLICT(ref,local_date) DO UPDATE SET state_json=excluded.state_json", ref, row.getString("local_date"), row.toString())
-                } else {
-                    run("INSERT INTO $table(ref,state_json) VALUES(?,?) ON CONFLICT(ref) DO UPDATE SET state_json=excluded.state_json", ref, row.toString())
+                when (table) {
+                    "habit_checks" -> run("INSERT INTO habit_checks(ref,local_date,state_json) VALUES(?,?,?) ON CONFLICT(ref,local_date) DO UPDATE SET state_json=excluded.state_json", ref, row.getString("local_date"), row.toString())
+                    "card_reviews" -> run("INSERT INTO card_reviews(ref,id,state_json) VALUES(?,?,?) ON CONFLICT(ref,id) DO UPDATE SET state_json=excluded.state_json", ref, row.getString("id"), row.toString())
+                    else -> run("INSERT INTO $table(ref,state_json) VALUES(?,?) ON CONFLICT(ref) DO UPDATE SET state_json=excluded.state_json", ref, row.toString())
                 }
             }
         }
@@ -601,6 +601,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             return readPlan(key, *Array(params.length()) { params.opt(it) })
         }
         val result = JSONObject().put("store_revision", replica.getString("store_revision"))
+        if (kind == "cards_due") return result.put("cards_due", JSONObject(read(0).getJSONObject(0).getString("register")))
         if (kind in listOf("page_register", "outline_filter", "work_pending", "work_completed", "work_row", "habits", "mentions", "daily_index")) {
             val field = if (kind in listOf("work_pending", "work_completed", "work_row")) "work_index" else kind
             if (!query.isNull("expected_revision") && replica.getString("store_revision") != query.getString("expected_revision")) return result.put(field, JSONObject().put("kind", "changed"))

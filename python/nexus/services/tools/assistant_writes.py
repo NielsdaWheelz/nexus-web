@@ -40,6 +40,7 @@ from nexus.services.tools.contract import WRITES
 _TARGET_KIND: dict[str, TargetKind] = {
     "entry": "library_entry",
     "note_block": "note_block",
+    "page": "page",
     "highlight": "highlight",
     "edge": "resource_edge",
     "queue": "queue_item",

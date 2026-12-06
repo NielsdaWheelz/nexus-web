@@ -58,8 +58,16 @@ export function splitDisplayed(displayed: DisplayedSplit, first?: NoteBody): {su
 
 /** Only written registers own inverses. Each restore compares its own stamp. */
 export function inverseWork(receipt: LocalCommit) {
-  type Restore = Extract<Intent, {kind: "restore_work_designation" | "restore_todo_lifecycle" | "restore_todo_due_date" | "restore_habit_completion"}>;
+  type Restore = Extract<Intent, {kind: "restore_work_designation" | "restore_todo_lifecycle" | "restore_todo_due_date" | "restore_habit_completion" | "restore_card_answer" | "restore_card_review"}>;
   const result: Restore[] = [];
+  // Restore an answer while the designation still admits it, or after it does again.
+  const answers = receipt.change.cards.flatMap(({ref, answer}): Extract<Restore, {kind: "restore_card_answer"}>[] => {
+    const before = receipt.before.cards.find(row => row.ref === ref);
+    return before ? [{kind: "restore_card_answer", ref, expected: answer.stamp, answer: before.answer.value}] : [];
+  });
+  const leavesCard = (ref: string) => receipt.change.work_selections.some(row => row.ref === ref && row.designation.value.kind === "card")
+    && receipt.before.work_selections.some(row => row.ref === ref && row.designation.value.kind !== "card");
+  result.push(...answers.filter(({ref}) => leavesCard(ref)));
   for (const {ref, designation} of receipt.change.work_selections) {
     const before = receipt.before.work_selections.find(row => row.ref === ref);
     result.push({kind: "restore_work_designation", ref, expected: designation.stamp,
@@ -76,6 +84,11 @@ export function inverseWork(receipt: LocalCommit) {
     const before = receipt.before.habit_checks.find(row => row.ref === ref && row.local_date === local_date);
     result.push({kind: "restore_habit_completion", ref, local_date, expected: checked.stamp,
       completed: before?.checked.value ?? false});
+  }
+  result.push(...answers.filter(({ref}) => !leavesCard(ref)));
+  for (const {ref, id, grade} of receipt.change.card_reviews) {
+    const before = receipt.before.card_reviews.find(row => row.ref === ref && row.id === id);
+    result.push({kind: "restore_card_review", ref, review_id: id, expected: grade.stamp, grade: before?.grade.value ?? null});
   }
   return result;
 }
@@ -355,7 +368,9 @@ export class OutlineHistory {
   }
 
   /** One work gesture owns its exact conditional inverse, including any typed prefix. */
-  work(intent: WorkIntent, prefix: {document: WritingDocument; body_state: string} | null = null): AdmittedStructure {
+  work(command: WorkIntent | readonly WorkIntent[], prefix: {document: WritingDocument; body_state: string} | null = null,
+    onReplay?: (receipt: LocalCommit) => void): AdmittedStructure {
+    const intents = "kind" in command ? [command] : command;
     this.boundary();
     const bookmark = this.focus?.capture() ?? null;
     const group = this.reserve({before: bookmark, after: bookmark}), origin = Symbol("note work");
@@ -371,14 +386,14 @@ export class OutlineHistory {
         update = Y.encodeStateAsUpdate(shown, vector);
       } finally {shown.destroy();}
     }
-    group.refs.push(intent.ref);
+    group.refs.push(...new Set(intents.map(intent => intent.ref)));
     group.cleanup = () => {manager?.clear(); manager?.destroy();};
     this.hold(group, prefix ? [prefix.document] : []);
     let inverse: Intent[] = [];
     group.metadata = () => inverse;
     const eligible = this.groups();
-    const admitted = this.runtime.admitWriting({credit: prefix ? this.origin.credit() : null, existing: this.participants(group.documents, origin), notes: [],
-      mutate: () => {if (prefix && update) Y.applyUpdate(prefix.document.doc, update, origin);}, prepare: async () => [intent]});
+    const admitted = this.runtime.admitWriting({credit: prefix ? this.origin.credit() : null, existing: this.participants(group.documents, origin), notes: [], task_prefix_ref: prefix?.document.ref,
+      mutate: () => {if (prefix && update) Y.applyUpdate(prefix.document.doc, update, origin);}, prepare: async () => intents});
     group.apply = (redo, lower) => {
       const eligible = this.groups();
       const applied = this.runtime.admitWriting({credit: prefix ? this.origin.credit() : null, existing: this.participants(group.documents, manager ?? origin), notes: [],
@@ -388,7 +403,10 @@ export class OutlineHistory {
           try {await lower;} catch (error) {if (error instanceof WorkConversionError || error instanceof WorkUnavailableError) return []; throw error;}
           return inverse;
         }});
-      return {result: applied.result, committed: this.track(group, applied.result, eligible, receipt => {inverse = inverseWork(receipt);})};
+      return {result: applied.result, committed: this.track(group, applied.result, eligible, receipt => {
+        inverse = inverseWork(receipt);
+        if (!this.closed) onReplay?.(receipt);
+      })};
     };
     const committed = this.track(group, admitted.result, eligible, receipt => {inverse = inverseWork(receipt); if (!inverse.length && !manager?.undoStack.length && !manager?.redoStack.length) this.release(group);});
     void admitted.result.catch(error => {
@@ -404,7 +422,7 @@ export class OutlineHistory {
   }
 
   /** Undo covers only the new writing, its placement, and any newly created passage highlight. */
-  captureTodo(ref: string, link_id: string, intents: readonly Intent[]): Promise<LocalCommit> {
+  captureLinkedNote(ref: string, link_id: string, intents: readonly Intent[]): Promise<LocalCommit> {
     this.boundary();
     const group = this.reserve({before: this.focus?.capture() ?? null, after: null});
     const created = [ref, ...intents.flatMap(intent => intent.kind === "create_highlight" ? [intent.ref] : [])];
@@ -776,7 +794,7 @@ export class OutlineHistory {
         const row = snapshot.states.resources.find(resource => resource.ref === ref);
         return !row || !isVisible(row.touch_vv, row.delete_vv);
       }) || selected.link_ids.some(id => !snapshot.states.links.some(link => link.link_id === id && isVisible(link.add_vv, link.remove_vv)))) return refuse("the outline changed; join again");
-      const remove: GraphIntent = {kind: "delete_joined_note", ref: sourceDocument.ref, observed_touch};
+      const remove: GraphIntent = {kind: "delete_joined_note", ref: sourceDocument.ref, destination_ref: destinationDocument.ref, observed_touch};
       const text = reversibleBody(destinationDocument, encodeBytes(Y.encodeStateAsUpdate(destinationDocument.doc)), origin, doc => Y.applyUpdate(doc, update, origin));
       const step = reversibleStep(snapshot.replica.replica_id, credit);
       try {
@@ -815,7 +833,7 @@ export class OutlineHistory {
         const inverse = this.runtime.admitWriting({credit: this.origin.credit(), existing: this.participants(group.documents, manager), notes: [],
           mutate: () => {if (redo) manager.redo(); else manager.undo();},
           prepare: async () => {await lower; return [redo
-            ? {kind: "delete_joined_note", ref: sourceDocument.ref, observed_touch: {...group.coverage.resources.get(sourceDocument.ref)!}}
+            ? {kind: "delete_joined_note", ref: sourceDocument.ref, destination_ref: destinationDocument.ref, observed_touch: {...group.coverage.resources.get(sourceDocument.ref)!}}
             : {kind: "restore_resource", ref: sourceDocument.ref}];}});
         const result = recover(inverse.result, basis, owner, mayFocus);
         return {result, committed: this.track(group, result, eligible, () => {group.suspended--;})};

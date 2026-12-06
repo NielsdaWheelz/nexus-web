@@ -33,6 +33,8 @@ class UserProfileOut(BaseModel):
     display_name_version: OrderRevision
     calendar_time_zone: str
     calendar_time_zone_version: OrderRevision
+    cards_new_per_day: int
+    cards_new_per_day_version: OrderRevision
     created_at: datetime
     chat_deletion_revision: OrderRevision
     reading_brief: str | None
@@ -57,9 +59,12 @@ class UpdateProfileRequest(BaseModel):
         description="IANA timezone used to resolve account-local calendar dates",
     )
 
+    cards_new_per_day: int | None = Field(default=None, strict=True, ge=0, le=100)
+
     reading_brief: str | None = Field(default=None, max_length=READING_BRIEF_MAX_LENGTH)
     expected_display_name_version: OrderRevision | None = None
     expected_calendar_time_zone_version: OrderRevision | None = None
+    expected_cards_new_per_day_version: OrderRevision | None = None
     expected_reading_brief_version: OrderRevision | None = None
 
     @field_validator("reading_brief")
@@ -84,9 +89,12 @@ class UpdateProfileRequest(BaseModel):
     def require_profile_field(self) -> "UpdateProfileRequest":
         if not self.model_fields_set:
             raise ValueError("At least one profile field is required")
+        if "cards_new_per_day" in self.model_fields_set and self.cards_new_per_day is None:
+            raise ValueError("cards_new_per_day cannot be null")
         for field, expected in (
             ("display_name", self.expected_display_name_version),
             ("calendar_time_zone", self.expected_calendar_time_zone_version),
+            ("cards_new_per_day", self.expected_cards_new_per_day_version),
             ("reading_brief", self.expected_reading_brief_version),
         ):
             guard = f"expected_{field}_version"

@@ -19,7 +19,8 @@ import type { ApiJson } from "@/lib/api/wire";
 import { OAUTH_PROVIDERS, oauthPath, PROVIDER_NAMES } from "@/lib/auth/urls";
 import { compareStableString, formatDisplayDate } from "@/lib/display/format";
 import { installedApp } from "@/lib/native/admission";
-import { accountEmailChange, accountIdentitiesGet, accountIdentityDelete } from "@/lib/native/client";
+import { accountEmailChange, accountIdentitiesGet, accountIdentityDelete, readCardsReminder, setCardsReminder } from "@/lib/native/client";
+import type { CardsReminder } from "@/lib/native/contracts";
 import { useSettingsRefresh } from "@/lib/native/settingsRefresh";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
@@ -32,7 +33,10 @@ import ZonePicker from "./ZonePicker";
 import styles from "./page.module.css";
 
 type Profile = ApiJson<"/me", "get">["data"];
-type Patch = { display_name: string | null; expected_display_name_version: string } | { calendar_time_zone: string; expected_calendar_time_zone_version: string };
+type Patch =
+  | { display_name: string | null; expected_display_name_version: string }
+  | { calendar_time_zone: string; expected_calendar_time_zone_version: string }
+  | { cards_new_per_day: number; expected_cards_new_per_day_version: string };
 type Save = (value: string | null, version: string) => Promise<Outcome>;
 type UnlinkCommand = { identity: SettingsIdentity; phase: "Sending" | "Unknown" | "Retrying"; attempt: number };
 const VISIT = definePaneVisitDataKey<Visit<Profile>>("Settings.Account");
@@ -45,7 +49,7 @@ export default function SettingsAccountPaneBody() {
   const waysIn = useRef<HTMLDListElement>(null);
   const { profile, failure, accept, reload } = useProfile(VISIT);
   const { displayLocale } = useRenderEnvironment();
-  const { setCalendarTimeZone } = useAuthenticatedAccount();
+  const { setCalendarTimeZone, setCardsNewPerDay, cardsPacingPending } = useAuthenticatedAccount();
   const refreshSettings = useSettingsRefresh();
   const { fail } = useOutcome();
   async function patch(body: Patch, invalid: Line): Promise<Outcome> {
@@ -53,6 +57,7 @@ export default function SettingsAccountPaneBody() {
       const { data } = await apiFetch<ApiJson<"/me", "patch">>("/api/me", { method: "PATCH", body: JSON.stringify(body) });
       accept(data);
       if ("calendar_time_zone" in body) { setCalendarTimeZone(data.calendar_time_zone); await refreshSettings(); }
+      if ("cards_new_per_day" in body) { await refreshSettings(); setCardsNewPerDay(data.cards_new_per_day); }
       return { kind: "Saved" };
     } catch (error) {
       if (isApiError(error) && error.code === "E_RESOURCE_CONFLICT") {
@@ -93,6 +98,13 @@ export default function SettingsAccountPaneBody() {
         if (value === null) throw new Error("calendar command requires a zone");
         return patch({ calendar_time_zone: value, expected_calendar_time_zone_version: version }, { fact: "enter a recognized time zone." });
       }} /> : <div className={styles.row}><dt>calendar</dt><dd className={styles.value} /></div>}
+    </dl></div>
+    <div role="group" aria-label="cards"><dl className={styles.ledger}>
+      {profile ? <NewCardsPerDay saved={profile.cards_new_per_day} version={profile.cards_new_per_day_version} pending={cardsPacingPending === true} save={(value, version) => patch(
+        { cards_new_per_day: value, expected_cards_new_per_day_version: version },
+        { fact: "enter a whole number from 0 to 100." },
+      )} /> : <div className={styles.row}><dt>new cards a day</dt><dd className={styles.value} /></div>}
+      {installedApp ? <CardReminderSetting /> : null}
     </dl></div>
     <div role="group" aria-label="session"><dl className={styles.ledger}>
       {profile ? <Session /> : <div className={styles.row}><dt>session</dt><dd className={styles.value} /></div>}
@@ -387,6 +399,84 @@ function CalendarOffer({ city, target, blocked, commit }: {
   const root = useRef<HTMLParagraphElement>(null);
   useFocusReturn(root, () => target.current);
   return <p ref={root}><span>this device is on {city} time.</span> <Button aria-disabled={blocked} onClick={commit}>use {city}</Button></p>;
+}
+
+function NewCardsPerDay({ saved, version, pending, save }: {
+  saved: number; version: string; pending: boolean; save(value: number, version: string): Promise<Outcome>;
+}) {
+  const inputId = useId();
+  const refusalId = useId();
+  const normalize = (value: string) => value === "" ? null : String(Number(value));
+  const field = useProfileField({
+    key: "CardsNewPerDay", saved: String(saved), version, normalize,
+    save: (value, guard) => save(Number(value), guard),
+  });
+  const value = field.draft ?? String(saved);
+  const next = normalize(value);
+  const changed = next !== String(saved);
+  const busy = pending || field.phase === "Sending" || field.phase === "Retrying";
+  return <div className={`${styles.row} ${styles.cardsSetting}`}>
+    <dt><label htmlFor={inputId}>new cards a day</label></dt>
+    <dd className={styles.emailEditor}>
+      <form className={styles.cardsForm} onSubmit={event => {
+        event.preventDefault();
+        if (!pending && field.phase === "Idle" && changed && next !== null) field.commit(next);
+      }}>
+        <Input id={inputId} type="number" required min={0} max={100} step={1} value={value} disabled={busy}
+          aria-describedby={field.refusal ? refusalId : undefined} onChange={event => field.edit(event.target.value)} />
+        {changed ? <Button type="submit" emphasis="strong" aria-disabled={pending || field.phase !== "Idle"} aria-busy={busy}>save</Button> : null}
+      </form>
+    </dd>
+    {field.refusal || field.hold ? <dd className={styles.notes}>
+      {field.refusal ? <Field id={refusalId} line={field.refusal} /> : null}{field.hold}
+    </dd> : null}
+  </div>;
+}
+
+function CardReminderSetting() {
+  const labelId = useId();
+  const statusId = useId();
+  const { fail } = useOutcome();
+  const [setting, setSetting] = useState<CardsReminder | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const [attempt, retry] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void readCardsReminder().then(value => { if (live) setSetting(value); }, error => {
+      if (live) setFailure({ error });
+    });
+    return () => { live = false; };
+  }, [attempt]);
+  async function save(enabled: boolean, minute_of_day: number) {
+    setBusy(true);
+    try {
+      setSetting(await setCardsReminder({ enabled, minute_of_day }));
+    } catch (error) {
+      fail(error, "couldn’t save the card reminder.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const time = setting === null ? "" : `${String(Math.floor(setting.minute_of_day / 60)).padStart(2, "0")}:${String(setting.minute_of_day % 60).padStart(2, "0")}`;
+  return <div className={`${styles.row} ${styles.cardsSetting}`}>
+    <dt id={labelId}>card reminder</dt>
+    {setting === null ? <dd className={styles.value} /> : <>
+      <dd><Input className={styles.reminderTime} type="time" aria-label="reminder time" value={time} disabled={!setting.enabled || busy}
+        onChange={event => {
+          const minute = event.currentTarget.valueAsNumber / MINUTE_MS;
+          if (Number.isInteger(minute) && minute !== setting.minute_of_day) void save(true, minute);
+        }} /></dd>
+      <dd className={styles.verbs}><Button aria-labelledby={labelId} aria-pressed={setting.enabled} aria-disabled={busy} aria-busy={busy}
+        aria-describedby={setting.permission_denied ? statusId : undefined}
+        onClick={() => void save(!setting.enabled, setting.minute_of_day)}>{setting.enabled ? "on" : "off"}</Button></dd>
+    </>}
+    {setting?.permission_denied ? <dd className={styles.notes}><Field id={statusId} line={{ fact: "notification permission denied." }} /></dd> : null}
+    {failure ? <dd className={styles.notes}><Failed error={failure.error} noun="card reminder" retry={{ run: () => {
+      setFailure(null);
+      retry(value => value + 1);
+    } }} /></dd> : null}
+  </div>;
 }
 
 function Session() {

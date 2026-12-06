@@ -14,7 +14,8 @@ from nexus.errors import ApiError, ApiErrorCode, ConflictError
 from nexus.schemas.authored import LocalDate, PageCredit, TodoLifecycle
 from nexus.schemas.closed import Closed
 from nexus.services import authored, integration_receipts
-from nexus.services.work import content, reads
+from nexus.services.quote_capture import Citation
+from nexus.services.work import cards, content, reads
 
 
 class Command(Closed):
@@ -56,12 +57,20 @@ class Daily(Closed):
     daily: LocalDate
 
 
+class CardFields(Closed):
+    question_cite: str | None = None
+    answer_text: Annotated[str | None, Field(max_length=20_000)] = None
+    answer_cite: str | None = None
+    reverse: StrictBool = False
+
+
 class Create(Closed):
-    kind: Literal["todo", "habit"]
+    kind: Literal["todo", "habit", "card"]
     title: str
     body: str = ""
     placement: Page | Daily | None = None
     initial_todo_fields: TodoFields | None = None
+    card: CardFields | None = None
 
 
 def _todo(ref: str, fields: TodoFields, today: str) -> dict:
@@ -87,9 +96,44 @@ def _create(db: Session, account: UUID, item: UUID, ref: str, args: Create, toda
         raise HTTPException(422, "supply a single-line title within 240 bytes")
     if args.initial_todo_fields is not None and args.kind != "todo":
         raise HTTPException(422, "only a todo has lifecycle and deadline fields")
+    if (args.kind == "card") != (args.card is not None):
+        raise HTTPException(422, "card fields are required only for cards")
+    value = args.title + ("\n" + args.body if args.body else "")
+    if args.card is not None:
+
+        def cited(ref: str | None) -> Citation | None:
+            if ref is None:
+                return None
+            exact = db.scalar(
+                text("""SELECT outcome #>> '{outcome,exact}' FROM integration_command_receipts
+                WHERE account_id=:a AND integration='jarvis-library' AND status=200
+                AND outcome->>'operation'='cite' AND outcome #>> '{outcome,passage_ref}'=:ref
+                LIMIT 1"""),
+                {"a": account, "ref": ref},
+            )
+            if exact is None:
+                raise HTTPException(404, "citation not found")
+            return Citation(ref, exact)
+
+        place = args.placement
+        _, answer, _ = cards.create(
+            db,
+            account,
+            item=item,
+            question=value,
+            question_cite=cited(args.card.question_cite),
+            answer_text=args.card.answer_text,
+            answer_cite=cited(args.card.answer_cite),
+            reverse=args.card.reverse,
+            page_uri=f"page:{place.page_id}" if isinstance(place, Page) else None,
+            daily=None
+            if isinstance(place, Page)
+            else date.fromisoformat(place.daily if place else today),
+            citations=[],
+        )
+        return None, None, answer
     if db.scalar(text("SELECT 1 FROM note_blocks WHERE id=:id"), {"id": item}):
         raise HTTPException(409, "work identity unavailable")
-    value = args.title + ("\n" + args.body if args.body else "")
     intents = [
         {
             "kind": "create_note",
@@ -121,17 +165,7 @@ def _create(db: Session, account: UUID, item: UUID, ref: str, args: Create, toda
             intents.insert(
                 0, {"kind": "create_page", "ref": page, "title": "", "local_date": place.daily}
             )
-        a, b = sorted((ref, page))
-        intents.append(
-            {
-                "kind": "add_link",
-                "endpoint_a": a,
-                "endpoint_b": b,
-                "link_id": None,
-                "position_a": None,
-                "position_b": None,
-            }
-        )
+        intents.append(authored.append_link(page, ref))
         if isinstance(place, Page):
             credit = {
                 "ref": page,
@@ -139,7 +173,7 @@ def _create(db: Session, account: UUID, item: UUID, ref: str, args: Create, toda
                     text("SELECT floor(extract(epoch FROM now())*1000)::bigint")
                 ).scalar_one(),
             }
-    return intents, credit
+    return intents, credit, None
 
 
 def _registers(row):
@@ -170,9 +204,9 @@ def _apply(db, account, request, today):
     ref = f"note_block:{item}"
     day = args.date if isinstance(args, Check) else today
     before = None
-    credit = None
+    credit = answer = None
     if isinstance(args, Create):
-        intents, credit = _create(db, account, item, ref, args, today)
+        intents, credit, answer = _create(db, account, item, ref, args, today)
     else:
         before = reads.required(db, account, item, day)
         if isinstance(args, Edit):
@@ -189,7 +223,7 @@ def _apply(db, account, request, today):
             ]
         elif isinstance(args, SetTodo):
             if before["kind"] != "todo":
-                raise HTTPException(422, "work item is a habit")
+                raise HTTPException(422, "work item is not a todo")
             intents = [_todo(ref, args, today)]
         elif isinstance(args, Check):
             if before["kind"] != "habit" or day > today:
@@ -213,14 +247,15 @@ def _apply(db, account, request, today):
             ]
         else:
             intents = [{"kind": "delete_resource", "ref": ref, "observed_touch": before["touch"]}]
-    authored.server_command(
-        db,
-        account,
-        command={"kind": "batch", "intents": intents},
-        resource_refs=[ref],
-        link_ids=[],
-        page_credit=credit,
-    )
+    if intents is not None:
+        authored.server_command(
+            db,
+            account,
+            command={"kind": "batch", "intents": intents},
+            resource_refs=[ref],
+            link_ids=[],
+            page_credit=credit,
+        )
     # The scope gate intentionally closes for stop/delete. Read only their committed
     # causal facts; later calls must repeat authorization for the addressed item.
     vector = db.execute(
@@ -250,6 +285,13 @@ def _apply(db, account, request, today):
         facts["kind"] = args.kind
         if args.kind == "todo":
             facts |= {"lifecycle": reads.lifecycle(after), "due_date": facts.get("due_date")}
+        elif args.kind == "card":
+            assert args.card is not None and answer is not None
+            facts |= {
+                "href": f"/notes/{item}",
+                "answer": reads.answer_address(db, account, answer),
+                "reverse_card_id": answer.split(":", 1)[1] if args.card.reverse else None,
+            }
     elif operation == "delete":
         facts["deleted"] = True
     if "checked" in facts:

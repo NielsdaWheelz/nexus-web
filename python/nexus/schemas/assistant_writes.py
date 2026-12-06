@@ -12,7 +12,9 @@ from nexus.schemas.collection_order import OrderRevision
 from nexus.schemas.resource_evidence import ResourceField
 
 _INT32 = (1 << 31) - 1
-TargetKind = Literal["library_entry", "note_block", "highlight", "resource_edge", "queue_item"]
+TargetKind = Literal[
+    "library_entry", "note_block", "highlight", "resource_edge", "queue_item", "page"
+]
 _LONGEST_PATH = f"generation/{_INT32}/tool/{_INT32}"
 
 
@@ -54,7 +56,7 @@ class CreatedRefOut(BaseModel):
         extra="ignore", frozen=True, json_schema_serialization_defaults_required=True
     )
 
-    kind: Literal["entry", "note_block", "highlight", "edge", "queue"]
+    kind: Literal["entry", "note_block", "highlight", "edge", "queue", "page"]
     id: UUID
     label: str
     field: ResourceField

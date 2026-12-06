@@ -21,14 +21,14 @@ import type { RenderEnvironment } from "@/lib/renderEnvironment/types";
 import { parseNexusOpenUrl } from "@/lib/nexus/urlIntent";
 import { normalizeWorkspaceHref, resolveTodayHref, MAX_WORKSPACE_HREF_LENGTH } from "@/lib/workspace/workspaceHref";
 import { enterWorkspace } from "@/lib/workspace/model";
-import { readBrowserAdmission, beginBrowserSignIn, browserSignedOut, readBrowserRetiring, writeBrowserBinding, type BrowserBinding } from "./binding";
+import { readBrowserAdmission, beginBrowserSignIn, browserSignedOut, readBrowserRetiring, writeBrowserBinding, browserSettingsRefreshLock, saveBrowserSettings, type BrowserBinding } from "./binding";
 import { admitAuthoredAccount } from "./client";
 import { finishBrowserRetirement, type BrowserRetirementPending } from "./signOut";
 const OPEN_FAILED = "couldn’t open your workspace.";
 
 export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironment: RenderEnvironment }) {
   const [signedOut, setSignedOut] = useState(false);
-  const [binding, setBinding] = useState<(BrowserBinding & { lifetime: string }) | null>(null);
+  const [binding, setBinding] = useState<(BrowserBinding & { lifetime: string; cardsPacingPending: boolean }) | null>(null);
   const [locationFailure, setLocationFailure] = useState<"TooLong" | "CalendarUnavailable" | null>(null);
   const [retiring, setRetiring] = useState(false);
   const [retirementPending, setRetirementPending] = useState<BrowserRetirementPending | null>(null);
@@ -56,7 +56,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
           apiFetch<ApiJson<"/me/reader-profile", "get">>("/api/me/reader-profile"),
           apiFetch<ApiJson<"/me/workspace-session", "get">>("/api/me/workspace-session"),
         ]);
-        saved = { account: { account_id: me.data.user_id, calendar_time_zone: me.data.calendar_time_zone }, reader_profile: profile.data, workspace: enterWorkspace(workspace.data.own, workspace.data.most_recent_elsewhere, null) };
+        saved = { account: { account_id: me.data.user_id, calendar_time_zone: me.data.calendar_time_zone, cards_new_per_day: me.data.cards_new_per_day }, reader_profile: profile.data, workspace: enterWorkspace(workspace.data.own, workspace.data.most_recent_elsewhere, null) };
         if (handlingRetirement) return;
         await writeBrowserBinding(saved, lifetime);
         admitAuthoredAccount(saved.account.account_id);
@@ -69,7 +69,24 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       const href = canonical === null ? null : resolveTodayHref(canonical, saved.account.calendar_time_zone);
       const workspace = enterWorkspace(saved.workspace, null, href);
       if (handlingRetirement) return;
-      if (live) { setBinding({ ...saved, lifetime, workspace }); setLocationFailure(tooLong && url.searchParams.has("loc") ? "TooLong" : canonical !== null && href === null ? "CalendarUnavailable" : null); setFailure(null); }
+      const cardsPacingPending = admission.binding !== null && navigator.onLine;
+      if (live) { setBinding({ ...saved, lifetime, workspace, cardsPacingPending }); setLocationFailure(tooLong && url.searchParams.has("loc") ? "TooLong" : canonical !== null && href === null ? "CalendarUnavailable" : null); setFailure(null); }
+      if (cardsPacingPending) {
+        const { account_id } = saved.account;
+        const signal = AbortSignal.timeout(5_000);
+        void navigator.locks.request(browserSettingsRefreshLock, { signal }, async () => {
+          if (!live || handlingRetirement) return null;
+          const { data } = await apiFetch<ApiJson<"/me", "get">>("/api/me", { signal });
+          if (!live || handlingRetirement || data.user_id !== account_id) return null;
+          const cards_new_per_day = data.cards_new_per_day;
+          await saveBrowserSettings({ account: { account_id, cards_new_per_day } }, lifetime);
+          return cards_new_per_day;
+        }).catch(() => null).then(limit => {
+          if (live && !handlingRetirement) setBinding(current => current?.lifetime === lifetime
+            ? { ...current, cardsPacingPending: false, account: { ...current.account, cards_new_per_day: limit ?? current.account.cards_new_per_day } }
+            : current);
+        });
+      }
     })().catch(async error => {
       if (!live || handlingRetirement) return;
       let ended = false;
@@ -107,7 +124,8 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
   if (!binding) return <Ruling />;
   return <WorkProvider key={binding.account.account_id}><AuthenticatedWorkspaceErrorBoundary accountId={binding.account.account_id}>
     <CatalogProvider accountId={binding.account.account_id} browserLifetime={binding.lifetime}><AuthenticatedShell
-    account={{ accountId: binding.account.account_id, calendarTimeZone: binding.account.calendar_time_zone }}
+    account={{ accountId: binding.account.account_id, calendarTimeZone: binding.account.calendar_time_zone,
+      cardsNewPerDay: binding.account.cards_new_per_day, cardsPacingPending: binding.cardsPacingPending }}
     browserLifetime={binding.lifetime} readerProfile={binding.reader_profile} renderEnvironment={renderEnvironment} initialState={binding.workspace}
     locationLinkFailure={locationFailure}
   /></CatalogProvider></AuthenticatedWorkspaceErrorBoundary></WorkProvider>;

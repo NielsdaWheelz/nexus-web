@@ -5,7 +5,7 @@ import type { Schema } from '@/lib/api/wire';
 export type RemoteAdmission = 'Checking' | 'Ready' | 'Unavailable' | 'SignInRequired' | 'UpdateRequired';
 export type SignInResult = 'Restored' | 'Cancelled' | 'DifferentAccount' | 'Failed';
 export interface NativeBootstrap {
-  account: { account_id: string; calendar_time_zone: string };
+  account: { account_id: string; calendar_time_zone: string; cards_new_per_day: number };
   reader_profile: Schema<'ReaderProfileOut'>;
   workspace: Schema<'WorkspaceState-Output'>;
   refresh_after_ms: number;
@@ -24,4 +24,16 @@ export interface CatalogStatus {
   snapshot: { snapshot_id: string; captured_at: string; consumption_revision: string } | null;
   refreshing: boolean;
   last_error: { code: string; message: string } | null;
+}
+
+export interface CardsReminder {
+  enabled: boolean;
+  minute_of_day: number;
+  permission_denied: boolean;
+}
+
+export interface CardsForecast {
+  account_id: string;
+  zone: string;
+  counts: Record<string, number>;
 }
