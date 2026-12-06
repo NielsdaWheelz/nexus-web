@@ -56,8 +56,11 @@ export function lowerWork(rows: WorkRows, action: WorkIntent, stamp: Stamp, chan
   if (action.kind === "set_work_designation" || action.kind === "restore_work_designation") {
     const value = action.designation;
     if (action.kind === "restore_work_designation" && !sameStamp(selection?.designation.stamp, action.expected)) return null;
+    // A concurrent first grade can land after a conversion. Returning to its
+    // original card recovers that history when no todo or habit was completed.
     if (designation !== undefined && designation.kind !== value.kind &&
-      (todo?.lifecycle?.value.state === "done" || checks.some(check => check.checked.value) || reviews.some(review => review.grade.value !== null))) {
+      (todo?.lifecycle?.value.state === "done" || checks.some(check => check.checked.value) ||
+        value.kind !== "card" && reviews.some(review => review.grade.value !== null))) {
       if (action.kind === "restore_work_designation") return null;
       throw new WorkConversionError();
     }
