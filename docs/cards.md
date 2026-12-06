@@ -2,7 +2,7 @@
 
 a card is a note that nexus asks you about again just before you would forget it. nexus owns the card, its answer, the review history and the timing. jarvis and the librarian create cards. the phone reminds. baseline `nexus-web@3c41aad57`, `jarvis@9ed9a885`. decisions taken by the owner on 2026-12-05 are marked **owner**. everything else is a design judgment.
 
-**status.** implementation candidate. the [paired production cut](issues/cards-paired-cut.md) is pending. two adversarial design reviews returned "revise" and are folded in ([review](#review)). the owner settled the four open questions on 2026-12-05 ([preconditions](#preconditions)).
+**status.** production serves nexus `3c0af3d81` and jarvis `f9896d98` on authored format 9. [android 0.3.21](https://github.com/NielsdaWheelz/nexus-web/releases/tag/android-v0.3.21) is the signed update. the [installed-client readbacks](issues/cards-paired-cut.md) are in progress. two adversarial design reviews returned "revise" and are folded in ([review](#review)). the owner settled the four open questions on 2026-12-05 ([preconditions](#preconditions)).
 
 ## target experience and content
 
