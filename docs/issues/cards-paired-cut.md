@@ -4,8 +4,10 @@ on 2026-12-06 the production read-only preflight found nexus api and workers
 at `90f3c444f`, before the todo-completion change in `3c41aad57`. the jarvis
 release pointer was `e132b79f`. postgres was at `0363` with 12 format-8 and
 three format-3 replica rows. the [daily-work release record](release-daily-work.md)
-describes three retired format-3 replicas. the count is consistent with that
-record. the current read did not establish exact identity or any device outbox.
+describes three retired format-3 replicas. the repeatable-read census confirmed
+each is its account’s reserved `uuid5(account_id, "authored:server")` migration
+seed. all client-capable registrations were format 8. preserve the three seeds
+and verify device outboxes separately.
 
 the [cards cut](../cards.md#hard-cut-and-acceptance) requires the installed
 todo-completion flow, a drained outbox for each device, and a format-8
@@ -15,10 +17,9 @@ in-place update. the macbook rehearsal verified the database migration, the
 old protocol refusal, and an in-place apk update from a seeded format-8
 store on an emulator.
 
-resolve by verifying the installed todo workflow and each active replica,
-reconciling the all-rows precondition with the historical format-3 identities,
-and running the handset checks. preserve the old replica identities and their
-receipts. then drain writers, reopen the verified backup, activate nexus and
+resolve by verifying the installed todo workflow, each active device outbox,
+and the handset and retained browser checks. preserve the old replica identities
+and their receipts. then drain writers, reopen the verified backup, activate nexus and
 jarvis in one window, and verify the rebuilt browser and phone before cards are
 created on the account.
 

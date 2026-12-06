@@ -149,7 +149,7 @@ the owner's answers of 2026-12-05. the first and third are the owner's statement
 
 | question | answer | checked at the cut by |
 | --- | --- | --- |
-| is authored format 8 (typed todos and habits) live in production and on the owner's phone? | yes | every replica row reads format 8 and the phone's outbox drains. |
+| is authored format 8 (typed todos and habits) live in production and on the owner's phone? | yes | every client-capable replica row reads format 8 and each active device drains its outbox. reserved historical server seeds retain their original format. |
 | does the jarvis todo-completion activation land before this release? | yes, it is installed first | the installed tab, phone and nexus account are converted, per `jarvis/docs/issues/todo-completion-activation.md`. |
 | does the installed jarvis hold the library write grant that `cite` needs? | yes | a real `cite` from jarvis in qualification returns a receipt. |
 | may this release ship with agents unable to cite pdfs? | yes; record it as an issue | [agents cannot cite pdf text](issues/agents-cannot-cite-pdf-text.md). |
