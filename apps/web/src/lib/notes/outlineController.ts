@@ -1714,7 +1714,7 @@ export class OutlineController {
       enter: () => {if (this.admitNew()) {const id = this.born(row.parent_id!, row.parent_ref, row.row_id, {beside: row.row_id}); void this.focus(id, {anchor: 1, head: 1});}},
       emptyDelete: () => {void this.convertReference(row);}, selectBlock: () => {this.referenceRow = null; this.changed("semantic"); this.selectPrepared(row_id);}}
       : arrangement;
-    return {...arrangement, taskPrefix: body_state => {
+    return {...arrangement, taskPrefix: row.resource?.work?.designation.kind === "card" ? undefined : body_state => {
       const document = this.binding.document(row_id);
       if (document?.ref.startsWith("note_block:")) this.history.editor(document,row.origin).taskPrefix?.(body_state);
     }, split: (left, right, displayed) => {
@@ -2262,6 +2262,20 @@ export class OutlineController {
       const local = handle?.localHistory(command); if (local) local.execute(); else if (command === "undo") this.history.undo(); else this.history.redo();}
     else if (this.selectionRow) this.arrange(this.selectionRow, command); this.notify();
   }} : null;}
+  private answerToParent(row: OutlineRow): (() => void) | null {
+    const {ref: answer, parent_ref: ref, parent_id} = row;
+    if (!row.link || !row.resource?.visible || answer === null || answer === ref || !ref.startsWith("note_block:") ||
+      !/^(note_block|highlight|passage_anchor):/u.test(answer)) return null;
+    return () => {
+      if (!this.sameOccurrence(row)) {this.refuse("the outline changed; choose its answer again"); return;}
+      const parent = parent_id === null ? null : this.rows.get(parent_id)?.resource ?? this.windows.get(parent_id)?.rootResource;
+      const repoint = {kind: "set_card_answer" as const, ref, answer};
+      void this.history.work(parent?.work?.designation.kind === "card" ? repoint : [
+        {kind: "set_work_designation", ref, designation: {kind: "card", enabled: true}, answer},
+        repoint,
+      ]).result.catch(() => {});
+    };
+  }
   chrome(): ReadonlyMap<string, OutlineRowChrome> {
     return new Map([...this.rows.values()].filter(row => !row.root && !row.seed && !row.gap).map(row => [row.row_id, {row_id: row.row_id, ref: row.ref, resource: row.resource, kind: row.kind === "body" ? "note" : row.kind,
       depth: row.depth, parent_id: row.parent_id, label: this.label(row), href: this.href(row), mirrors: this.mirrors(row),
@@ -2270,7 +2284,7 @@ export class OutlineController {
       workOwners: owners => this.workOwners.set(row.row_id, owners),
       annotation: row.resource?.kind === "highlight" && !row.oversized && !row.terminal && !this.filter.trim() ? this.annotation(row.row_id) : null,
       toggle: () => {this.toggle(row.row_id); this.focused = false; this.notify();}, select: () => this.select(row.row_id),
-      extend: this.blockRange ? () => this.select(row.row_id, true) : null, unlink: () => this.unlink(row.row_id), reveal: () => {
+      extend: this.blockRange ? () => this.select(row.row_id, true) : null, answerToParent: this.answerToParent(row), unlink: () => this.unlink(row.row_id), reveal: () => {
         if (row.ref) {const ancestor = row.branch.ancestors.get(row.ref); if (ancestor?.kind === "root" && this.rootField) void this.focusRoot();
           else if (ancestor?.kind === "occurrence" && this.rows.has(ancestor.key)) void this.focus(ancestor.key); else if (ancestor) this.revealExternal?.(ancestor);}
       }}]));

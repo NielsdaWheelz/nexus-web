@@ -22,7 +22,7 @@ BACKLOG = {"state": "backlog", "completed_on": None}
 
 _SELECT = """
     SELECT n.id,n.body_pm_json,n.created_at,n.updated_at,s.kind,s.state AS selection,
-        t.state AS todo,h.state AS habit_check,r.state->'wake_invalidation_vv' AS vector,
+        t.state AS todo,h.state AS habit_check,c.state #>> '{answer,value}' AS answer,r.state->'wake_invalidation_vv' AS vector,
         r.state->'touch_vv' AS touch
     FROM authored_work_selections s
     JOIN authored_resources r ON r.account_id=s.account_id AND r.ref=s.ref AND r.visible
@@ -31,6 +31,7 @@ _SELECT = """
     LEFT JOIN authored_todos t ON t.account_id=s.account_id AND t.ref=s.ref
     LEFT JOIN authored_habit_checks h ON h.account_id=s.account_id AND h.ref=s.ref
         AND h.local_date=cast(:day AS date)
+    LEFT JOIN authored_cards c ON c.account_id=s.account_id AND c.ref=s.ref
     WHERE s.account_id=:a AND s.enabled
 """
 
@@ -88,7 +89,20 @@ def _addresses(db: Session, account: UUID, refs: list[ResourceRef]):
     )
 
 
-def _graph_links(db: Session, account: UUID, ids: list[UUID], *, sources_only: bool) -> dict:
+def answer_address(db: Session, account: UUID, raw: str) -> dict:
+    ref = assert_resource_ref(raw)
+    activation = _addresses(db, account, [ref]).get(raw)
+    return {"kind": ref.scheme, "href": activation.href if activation is not None else None}
+
+
+def _graph_links(
+    db: Session,
+    account: UUID,
+    ids: list[UUID],
+    *,
+    sources_only: bool,
+    exclude: str | None = None,
+) -> dict:
     if not ids:
         return {}
     extra = "AND scheme IN ('passage_anchor','highlight')" if sources_only else ""
@@ -107,9 +121,10 @@ def _graph_links(db: Session, account: UUID, ids: list[UUID], *, sources_only: b
         LEFT JOIN authored_source_stubs stub ON stub.account_id=:a
             AND stub.source_ref=edges.scheme||':'||edges.other::text
         LEFT JOIN pages p ON edges.scheme='page' AND p.id=edges.other AND p.user_id=:a AND p.authored_visible
-        WHERE true {extra} ORDER BY owner,scheme,other
+        WHERE (cast(:exclude AS text) IS NULL OR scheme||':'||other::text<>:exclude)
+        {extra} ORDER BY owner,scheme,other
     """),
-        {"ids": ids, "a": account},
+        {"ids": ids, "a": account, "exclude": exclude},
     ).all()
     refs = [ResourceRef(row.scheme, row.other) for row in rows]
     routes = _addresses(db, account, refs)
@@ -149,6 +164,7 @@ def _summary(row, day, links):
         if newline:
             break
     todo = row["kind"] == "todo"
+    habit = row["kind"] == "habit"
     deadline = (row["todo"] or {}).get("due_date")
     return {
         "id": str(row["id"]),
@@ -159,8 +175,8 @@ def _summary(row, day, links):
         "source_href": next((link["href"] for link in links if link["kind"] == "source"), None),
         "lifecycle": lifecycle(row) if todo else None,
         "due_date": deadline["value"] if todo and deadline else None,
-        "date": None if todo else day,
-        "checked": None if todo else checked(row),
+        "date": day if habit else None,
+        "checked": checked(row) if habit else None,
         "created_at": row["selection"]["imported_created_at"] or row["created_at"].isoformat(),
         "updated_at": row["selection"]["imported_updated_at"] or row["updated_at"].isoformat(),
     }
@@ -229,7 +245,7 @@ def listing(
     }
     revisions = {"list": [meta["account_revision"], day, meta["zone"], meta["account_day"]]}
     _, offset = position(cursor, scope, revisions)
-    conditions = []
+    conditions = ["s.kind IN ('todo','habit')"]
     if kind:
         conditions.append("s.kind=:kind")
     if state == "open":
@@ -291,7 +307,21 @@ def detail(
     part["next_cursor"] = (
         continuation(scope, revisions, "text", part["end"]) if part["end"] < len(value) else None
     )
-    links = _graph_links(db, account, [item], sources_only=False).get(item, [])
+    answer_ref = row["answer"] if row["kind"] == "card" else None
+    links = _graph_links(db, account, [item], sources_only=False, exclude=answer_ref).get(item, [])
+    answer = {}
+    if answer_ref is not None:
+        address = answer_address(db, account, answer_ref)
+        if not db.scalar(
+            text("""SELECT EXISTS(SELECT 1 FROM resource_edges
+            WHERE user_id=:a AND authored_visible AND origin='user' AND (
+              (source_scheme='note_block' AND source_id=:item AND target_scheme||':'||target_id::text=:ref)
+              OR (target_scheme='note_block' AND target_id=:item AND source_scheme||':'||source_id::text=:ref)
+            ))"""),
+            {"a": account, "item": item, "ref": answer_ref},
+        ):
+            address["href"] = None
+        answer["answer"] = address
     summary = _summary(row, day, links)
     # Marks and embed labels belong to the designated writing itself.
     nodes = body.get("content", [])
@@ -353,6 +383,7 @@ def detail(
     return {
         **meta,
         "item": summary,
+        **answer,
         "text_revision": revision,
         "title_end": len(value.partition("\n")[0]),
         "wake_invalidation_vv": row["vector"],

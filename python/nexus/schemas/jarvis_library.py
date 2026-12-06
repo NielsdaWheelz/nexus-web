@@ -12,7 +12,7 @@ from nexus.schemas.extension_capture import Sha256Hex
 from nexus.schemas.imports import Classification, ImportObligations
 from nexus.schemas.library import LibraryPlacementsOut, PlaceItemRequest
 
-Operation = Literal["place", "undo_filing", "import_url", "import_file"]
+Operation = Literal["place", "undo_filing", "import_url", "import_file", "cite"]
 
 
 class CommandIntent(Closed):
@@ -54,6 +54,18 @@ class ImportFile(Acquisition):
     content_type: str
     size_bytes: Annotated[int, Field(gt=0, strict=True)]
     sha256: Sha256Hex
+
+
+class Cite(Closed):
+    media_ref: Annotated[str, Field(max_length=128)]
+    exact: Annotated[str, Field(min_length=1, max_length=20_000)]
+    prefix: Annotated[str | None, Field(max_length=875)] = None
+    suffix: Annotated[str | None, Field(max_length=875)] = None
+
+
+class Cited(Closed):
+    passage_ref: str
+    exact: str
 
 
 class Confirm(Closed):
@@ -129,7 +141,7 @@ class Receipt(Closed):
     request_digest: Sha256Hex
     operation: Operation
     state: Literal["prepared", "committed", "refused"]
-    outcome: Prepared | Imported | Filing | Undone | Refusal
+    outcome: Prepared | Imported | Filing | Undone | Cited | Refusal
 
 
 class CommandResult(Receipt):

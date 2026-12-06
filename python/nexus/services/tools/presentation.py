@@ -83,17 +83,7 @@ def references(arguments: object, result: Mapping[str, Any] | None) -> list[Reso
     args = arguments if isinstance(arguments, dict) else {}
     refs: dict[str, ResourceRef] = {}
     for value in (args, _success(result)):
-        for key in (
-            "uri",
-            "resource_uri",
-            "media_uri",
-            "source_uri",
-            "target_uri",
-            "page_uri",
-            "note_uri",
-            "highlight_uri",
-            "library_uri",
-        ):
+        for key in contract.RESOURCE_TARGET_KEYS:
             if (ref := _ref(_text(value, key))) is not None:
                 refs[ref.uri] = ref
         if (library_id := _text(value, "library_id")) is not None:
@@ -183,8 +173,12 @@ def project(
             )
             if library:
                 detail.append(f"library: {library}")
-        case "nexus.note.create":
-            subject, target = _resource(_text(value, "note_uri"), items)
+        case "nexus.page.create":
+            subject, target = _resource(_text(value, "page_uri"), items)
+        case "nexus.note.create" | "nexus.card.create":
+            subject, target = _resource(
+                _text(value, "note_uri" if tool_id == "nexus.note.create" else "card_uri"), items
+            )
             if page := _named(_text(args, "page_uri"), items):
                 detail.append(f"page: {page}")
             elif "page_uri" in args and args["page_uri"] is None:

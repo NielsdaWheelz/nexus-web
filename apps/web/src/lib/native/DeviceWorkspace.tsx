@@ -14,9 +14,11 @@ import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import type { CommandVerb, Line, Verbs } from "@/components/feedback/stage";
 import type { RenderEnvironment } from "@/lib/renderEnvironment/types";
+import CardsReminderForecast from "./CardsReminderForecast";
 import { DeviceWorkspaceContext } from "./workspaceContext";
 import type { DeviceStartup, SignInResult } from "./contracts";
 import { useRemoteAdmission } from "./admissionHooks";
+import { remoteAdmission } from "./admission";
 import { hello, readDeviceStartup, sessionCheck, sessionSignIn, sessionSignOut } from "./client";
 
 type Binding = NonNullable<DeviceStartup["binding"]>;
@@ -30,12 +32,14 @@ export default function DeviceWorkspace({ renderEnvironment }: { renderEnvironme
   const [signingIn, setSigningIn] = useState(false);
   const [cleanupFailure, setCleanupFailure] = useState<{ error: unknown } | null>(null);
   const admission = useRemoteAdmission();
+  const [cardsPacingPending, setCardsPacingPending] = useState(true);
   const revision = useRef("0");
   const initial = useRef<Binding["workspace"] | null>(null);
   const live = useRef(true);
   const reading = useRef(0);
   const read = useCallback(async () => {
     const request = ++reading.current;
+    const bootstrapCommitted = remoteAdmission() === "Ready";
     try {
       const next = await readDeviceStartup();
       if (!live.current || request !== reading.current) return;
@@ -45,6 +49,7 @@ export default function DeviceWorkspace({ renderEnvironment }: { renderEnvironme
       }
       if (!next?.binding) { initial.current = null; revision.current = "0"; }
       setStartup(next);
+      if (bootstrapCommitted) setCardsPacingPending(false);
       setFailure(null);
     } catch (error) {
       if (!live.current || request !== reading.current) return;
@@ -72,7 +77,10 @@ export default function DeviceWorkspace({ renderEnvironment }: { renderEnvironme
       window.removeEventListener("nexus:device-settings-refreshed", read);
     };
   }, [read]);
-  useEffect(() => { if (admission === "Ready") void read(); }, [admission, read]);
+  useEffect(() => {
+    if (admission === "Ready") void read();
+    else if (admission !== "Checking") setCardsPacingPending(false);
+  }, [admission, read]);
   // justify-defect: undeclared sign-out exceptions belong to the render boundary.
   if (cleanupFailure !== null && (!isApiError(cleanupFailure.error) || isSameSystemApiDefect(cleanupFailure.error))) throw cleanupFailure.error;
   if (startup?.binding && initial.current !== null) {
@@ -80,7 +88,9 @@ export default function DeviceWorkspace({ renderEnvironment }: { renderEnvironme
     return <DeviceWorkspaceContext value={{ initial: initial.current, revision }}>
       <WorkProvider key={binding.account.account_id}><AuthenticatedWorkspaceErrorBoundary accountId={binding.account.account_id}>
         <CatalogProvider key={binding.account.account_id} accountId={binding.account.account_id}><AuthenticatedShell
-          account={{ accountId: binding.account.account_id, calendarTimeZone: binding.account.calendar_time_zone }}
+          account={{ accountId: binding.account.account_id, calendarTimeZone: binding.account.calendar_time_zone,
+            cardsNewPerDay: binding.account.cards_new_per_day, cardsPacingPending: cardsPacingPending && navigator.onLine }}
+          deviceContent={<CardsReminderForecast key={binding.account.calendar_time_zone} />}
           readerProfile={binding.reader_profile}
           renderEnvironment={renderEnvironment}
           initialState={initial.current}

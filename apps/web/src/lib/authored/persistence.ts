@@ -62,7 +62,7 @@ export class Persistence {
         if (state) {
           if (state.account_id !== accountId) throw new Error("authored account mismatch");
           const format = Number(state.format_revision);
-          rebuild = format >= 4 && format < FORMAT_REVISION;
+          rebuild = format === FORMAT_REVISION - 1;
           if (!rebuild && format !== FORMAT_REVISION)
             throw new Error("authored format mismatch; drain the previous client before reprovisioning this device");
           if (rebuild && await this.hasPending())
@@ -109,7 +109,8 @@ export class Persistence {
     return { resources: await read("resources", "ref", selection.refs), links: await read("links", "link_id", selection.link_ids),
       passages: await read("passages", "anchor_id", selection.anchor_ids), source_stubs: await read("source_stubs", "source_ref", selection.source_refs),
       work_selections: await read("work_selections", "ref", selection.refs), todos: await read("todos", "ref", selection.refs),
-      habits: await read("habits", "ref", selection.refs), habit_checks: await read("habit_checks", "ref", selection.refs) };
+      habits: await read("habits", "ref", selection.refs), habit_checks: await read("habit_checks", "ref", selection.refs),
+      cards: await read("cards", "ref", selection.refs), card_reviews: await read("card_reviews", "ref", selection.refs) };
   }
   async changeStates(change: Change): Promise<Corpus> {
     const selection = selectionFor(change);
@@ -124,7 +125,7 @@ export class Persistence {
     // The worker keeps this revision fixed across every statement of the query.
     const { provisioning_complete, store_revision } = await this.replica();
     if (!provisioning_complete) throw new Error("authored corpus is still preparing");
-    if ("expected_revision" in query || query.kind === "work_row" || query.kind === "register_label" || query.kind === "habit_days" || query.kind === "latest_habit_date") {
+    if ("expected_revision" in query || query.kind === "cards_due" || query.kind === "work_row" || query.kind === "register_label" || query.kind === "habit_days" || query.kind === "latest_habit_date") {
       const plan = compileQuery(query);
       if ("expected_revision" in query && query.expected_revision !== null && store_revision !== query.expected_revision) {
         const field = query.kind === "work_pending" || query.kind === "work_completed" ? "work_index" : query.kind;
@@ -144,7 +145,7 @@ export class Persistence {
         return {store_revision, latest_habit_date: typeof record?.local_date === "string" ? record.local_date : null};
       } else if (query.kind === "register_label") {
         return {store_revision, register_label: record ? {label: typeof record.label === "string" ? record.label : null, oversized: Number(record.oversized) === 1} : null};
-      } else if (query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" || query.kind === "daily_index") {
+      } else if (query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" || query.kind === "daily_index" || query.kind === "cards_due") {
         return {[query.kind]: JSON.parse(String(record!.register)), store_revision} as QueryResult<typeof query.kind>;
       } else if (query.kind === "work_pending" || query.kind === "work_completed" || query.kind === "work_row") {
         return {store_revision, work_index: JSON.parse(String(record!.register))};
@@ -207,11 +208,16 @@ export class Persistence {
       await this.db.run("DELETE FROM reference_index WHERE owner_ref=?", [state.ref]);
       for (const ref of new Set(projection.embedded_refs)) await this.db.run("INSERT INTO reference_index(owner_ref,target_ref) VALUES(?,?)", [state.ref, ref]);
     }
-    for (const table of WORK_TABLES) for (const row of states[table]) {
-      if ("local_date" in row) {
-        await this.db.run("INSERT INTO habit_checks(ref,local_date,state_json) VALUES(?,?,?) ON CONFLICT(ref,local_date) DO UPDATE SET state_json=excluded.state_json", [row.ref, row.local_date, JSON.stringify(row)]);
+    for (const table of WORK_TABLES) {
+      if (table === "habit_checks") {
+        for (const row of states[table])
+          await this.db.run("INSERT INTO habit_checks(ref,local_date,state_json) VALUES(?,?,?) ON CONFLICT(ref,local_date) DO UPDATE SET state_json=excluded.state_json", [row.ref, row.local_date, JSON.stringify(row)]);
+      } else if (table === "card_reviews") {
+        for (const row of states[table])
+          await this.db.run("INSERT INTO card_reviews(ref,id,state_json) VALUES(?,?,?) ON CONFLICT(ref,id) DO UPDATE SET state_json=excluded.state_json", [row.ref, row.id, JSON.stringify(row)]);
       } else {
-        await this.db.run(`INSERT INTO ${table}(ref,state_json) VALUES(?,?) ON CONFLICT(ref) DO UPDATE SET state_json=excluded.state_json`, [row.ref, JSON.stringify(row)]);
+        for (const row of states[table])
+          await this.db.run(`INSERT INTO ${table}(ref,state_json) VALUES(?,?) ON CONFLICT(ref) DO UPDATE SET state_json=excluded.state_json`, [row.ref, JSON.stringify(row)]);
       }
     }
     for (const state of states.links) {

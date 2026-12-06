@@ -156,8 +156,15 @@ def _answer(
     value = receipt.model_dump(mode="json")
     if isinstance(receipt.outcome, curation.Refusal):
         reason = receipt.outcome
+        match reason.code:
+            case "quote_ambiguous":
+                code = ApiErrorCode.E_QUOTE_AMBIGUOUS
+            case "quote_not_found":
+                code = ApiErrorCode.E_QUOTE_NOT_FOUND
+            case _:
+                code = ApiErrorCode(reason.code)
         return JSONResponse(
-            error_response(ApiErrorCode(reason.code), reason.message, {"receipt": value}),
+            error_response(code, reason.message, {"receipt": value}),
             status_code=status,
         )
     if upload is not None:

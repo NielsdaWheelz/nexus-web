@@ -42,7 +42,7 @@ async function capture(runtime: WritingRuntime, localDate: string, noteId: strin
   const intents: Intent[] = [...page.prelude,createNoteIntent(ref,bodyText(text)),...link.intents];
   if (history) {
     intents.push({kind:"set_work_designation",ref,designation:{kind:"todo",enabled:true}});
-    await history.captureTodo(ref,link.link_id,intents);
+    await history.captureLinkedNote(ref,link.link_id,intents);
   } else await runtime.run({kind:"batch",intents});
   return page.ref.slice("page:".length);
 }

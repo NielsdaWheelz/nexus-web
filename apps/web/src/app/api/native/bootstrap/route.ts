@@ -36,7 +36,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       callFastAPI<ApiJson<'/me/workspace-session', 'get'>>('/me/workspace-session', { context }),
     ]);
     const data: NativeBootstrap = {
-      account: { account_id: me.data.user_id, calendar_time_zone: me.data.calendar_time_zone },
+      account: { account_id: me.data.user_id, calendar_time_zone: me.data.calendar_time_zone, cards_new_per_day: me.data.cards_new_per_day },
       reader_profile: profile.data,
       workspace: enterWorkspace(sessions.data.own, sessions.data.most_recent_elsewhere, null),
       refresh_after_ms: refreshAfterMs(live.cookies),

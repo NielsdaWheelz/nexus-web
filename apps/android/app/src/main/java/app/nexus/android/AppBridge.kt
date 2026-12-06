@@ -20,6 +20,7 @@ internal class AppBridge(
     private val session: DeviceSession,
     private val signIn: suspend () -> String,
     private val onHello: () -> Unit,
+    private val requestCardsPermission: suspend () -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val framing = OwnedOriginWebMessage(webView, "nexusApp", BuildConfig.NEXUS_BASE_URL, ::onMessage)
@@ -93,6 +94,25 @@ internal class AppBridge(
                         frame.getString("write_id"), frame.getInt("offset"), frame.getString("base64")))
                     "workspace_commit" -> JSONObject().put("workspace_revision", session.workspaceCommit(document,
                         frame.getString("write_id")) { message.documentGeneration == framing.currentDocumentGeneration() })
+                    "cards_reminder_read" -> {
+                        require(session.accountId() != null)
+                        JSONObject().put("reminder", CardsReminder.read(webView.context))
+                    }
+                    "cards_reminder_set" -> {
+                        val account = requireNotNull(session.accountId())
+                        val enabled = frame.get("enabled")
+                        val minute = frame.get("minute_of_day")
+                        require(enabled is Boolean && minute is Int && minute in 0..1439)
+                        if (enabled) requestCardsPermission()
+                        require(account == session.accountId() && message.documentGeneration == framing.currentDocumentGeneration())
+                        JSONObject().put("reminder", CardsReminder.update(webView.context, account, enabled, minute))
+                    }
+                    "cards_forecast_set" -> {
+                        val forecast = frame.getJSONObject("forecast")
+                        require(session.accountId()?.toString() == forecast.getString("account_id"))
+                        CardsReminder.saveForecast(webView.context, forecast)
+                        JSONObject()
+                    }
                     "session_check" -> JSONObject().put("remote_admission", session.checkSession())
                     "catalog_status" -> JSONObject().put("catalog", session.catalog.status())
                     "catalog_refresh" -> JSONObject().put("catalog", session.catalog.refresh())

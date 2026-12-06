@@ -144,10 +144,11 @@ export function useAuthoredPaneRoot(controller: OutlineController | null, field:
   const title = line.trim().length === 0 ? body.content.size ? "note" : "empty note" : line;
   // A note is always on the paper, whatever its presentation: no host folds a note's body.
   const resource = controller.windows.get(controller.pending.root_id)?.rootResource ?? null;
+  const isCard = resource?.work?.designation.kind === "card";
   return {showTitle: reveal, rootTitle: title, rootReady: handle !== null, rootEditor: <PaperRoot>
     <RootAttachment controller={controller} handle={handle} visible ownsFocus={ownsFocus} reveal={reveal}><div ref={region} className={styles.note} data-outline-session={controller.pending.root_id} onFocusCapture={focus} onBlurCapture={blur}>
-      {resource ? <span className={styles.sign}><WorkCheckbox resource={resource} today={today} history={controller.history}/></span> : null}
-      <AuthoredNoteEditor document={root} history={history} label="note body"
+      {resource && !isCard ? <span className={styles.sign}><WorkCheckbox resource={resource} today={today} history={controller.history}/></span> : null}
+      <AuthoredNoteEditor document={root} history={history} label="note body" allowTaskPrefix={!isCard}
         embedding={{row_id: controller.pending.root_id, context: controller.projection.context(controller.pending.root_id)}}
         reference={controller.projection.reference(controller.pending.root_id)} inspection={inspection}
         onEditorReady={ready} onSelectionChange={selectionChanged}/>

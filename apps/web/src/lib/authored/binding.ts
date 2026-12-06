@@ -3,6 +3,7 @@
 import type { NativeBootstrap } from "@/lib/native/contracts";
 import type { WorkspaceState } from "@/lib/workspace/model";
 export type BrowserBinding = Pick<NativeBootstrap, "account" | "reader_profile" | "workspace">;
+export const browserSettingsRefreshLock = "nexus-browser-settings-refresh";
 export async function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("nexus-authored-binding", 1);
@@ -52,7 +53,10 @@ export async function saveBrowserWorkspace(accountId: string, workspace: Workspa
 }
 
 /** update confirmed settings without overwriting a concurrently saved workspace. */
-export async function saveBrowserSettings(settings: Pick<BrowserBinding, "account" | "reader_profile">, expectedLifetime: string): Promise<void> {
+export async function saveBrowserSettings(
+  settings: Pick<BrowserBinding, "account" | "reader_profile"> | { account: Pick<BrowserBinding["account"], "account_id" | "cards_new_per_day"> },
+  expectedLifetime: string,
+): Promise<void> {
   const db = await database();
   try { await new Promise<void>((resolve, reject) => {
     const tx = db.transaction("binding", "readwrite", { durability: "strict" });
@@ -65,7 +69,7 @@ export async function saveBrowserSettings(settings: Pick<BrowserBinding, "accoun
       // justify-type-assertion: binding.ts alone writes this account-scoped record.
       const binding = current.result as BrowserBinding | undefined;
       if (retiring.result != null || signedOut.result === true || lifetime.result !== expectedLifetime || binding?.account.account_id !== settings.account.account_id) { tx.abort(); return; }
-      store.put({ ...binding, account: settings.account, reader_profile: settings.reader_profile }, "current");
+      store.put({ ...binding, ...settings, account: { ...binding.account, ...settings.account } }, "current");
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error("browser account changed before settings refresh"));
@@ -132,8 +136,12 @@ export async function readBrowserAdmission(): Promise<{ binding: BrowserBinding 
     const lifetime = store.get("lifetime");
     let result: { binding: BrowserBinding | null; lifetime: string };
     lifetime.onsuccess = () => {
-      const binding = current.result as BrowserBinding | undefined;
       if (retiring.result != null || signedOut.result === true) { tx.abort(); return; }
+      let binding = current.result as BrowserBinding | undefined;
+      if (binding && binding.account.cards_new_per_day == null) {
+        binding = { ...binding, account: { ...binding.account, cards_new_per_day: 10 } };
+        store.put(binding, "current");
+      }
       const token = lifetime.result ?? crypto.randomUUID();
       if (lifetime.result == null) store.put(token, "lifetime");
       result = { binding: binding ?? null, lifetime: token };

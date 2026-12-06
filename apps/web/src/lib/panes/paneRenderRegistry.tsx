@@ -18,6 +18,7 @@ type LazyPaneRouteId = Exclude<PaneRouteId, "habits" | "notes" | "note" | "pageN
 // hydration. Startup updates can still replace streamed markup before hydration;
 // see docs/issues/pane-body-drops-gestures-before-hydration.md.
 const LOADERS: Record<LazyPaneRouteId, () => Promise<Module>> = {
+  cards: () => import("@/app/(authenticated)/cards/CardsPaneBody"),
   downloads: () => import("@/app/(authenticated)/downloads/DownloadsPaneBody"),
   lectern: () => import("@/app/(authenticated)/lectern/LecternPaneBody"),
   libraries: () => import("@/app/(authenticated)/libraries/LibrariesPaneBody"),

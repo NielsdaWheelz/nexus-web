@@ -58,7 +58,7 @@ const PaneContent = memo(function PaneContent(props: {
   const admission = useRemoteAdmission();
   const runtime = requirePaneRuntime(usePaneRuntime(), "PaneContent");
   const local = props.routeId === "unsupported" || ["downloads", "settingsAppearance", "settingsReader", "settingsKeybindings",
-    "notes", "pageNew", "page", "dailyDate", "habits", "note", "highlight", "search"].includes(props.routeId);
+    "notes", "pageNew", "page", "dailyDate", "habits", "cards", "note", "highlight", "search"].includes(props.routeId);
   // Covered bodies own saved-data and coverage states; mounting grants no remote
   // capability. Other cold server panes still require credential admission.
   const catalog = ["libraries", "library", "feeds", "feedDetail", "podcasts", "podcastDetail", "lectern",

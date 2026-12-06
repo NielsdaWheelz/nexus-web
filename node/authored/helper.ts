@@ -11,11 +11,11 @@ import * as Y from "yjs";
 import { applyBodyEdits, bodyInline, encodeBytes, hydrateNote, readBody } from "./src/documents.ts";
 import { createHighlightIntent, createNoteIntent, foldPageCredit, prepareChange, type CommandContext, type Intent } from "./src/commands.ts";
 import { bodyHasContent, parseBody, type InlineNode } from "./src/body.ts";
-import { dailyId, linkId, validateBindings } from "./src/identity.ts";
+import { dailyId, linkId, normalizeQuote, passageId, passageKey, validateBindings } from "./src/identity.ts";
 import { generateKeyBetween } from "fractional-indexing";
 import type { Change, Corpus, PageCredit } from "./src/types.ts";
 type ServerCommand =
-  | Exclude<Intent, { kind: "create_note" | "create_highlight" | "add_link" | "capture_passage" | "batch" }>
+  | Exclude<Intent, { kind: "create_note" | "create_highlight" | "add_link" | "batch" }>
   | { kind: "create_note"; ref: string; body_pm_json: unknown }
   | (Omit<Extract<Intent, {kind:"create_highlight"}>, "body_update"> & {body_pm_json:unknown})
   | { kind: "clear_annotation"; ref: string }
@@ -26,17 +26,20 @@ const commandKeys = new Map<string, string>(Object.entries({
   create_note: "ref body_pm_json", create_page: "ref title local_date",
   edit_body: "ref body_update", edit_title: "ref title_update",
   edit_work_text: "ref from to content",
-  delete_resource: "ref observed_touch", delete_joined_note: "ref observed_touch", restore_resource: "ref",
+  delete_resource: "ref observed_touch", delete_joined_note: "ref destination_ref observed_touch", restore_resource: "ref",
   add_link: "link_id endpoint_a endpoint_b position_a position_b", restore_link: "link_id",
   unlink: "link_id observed_add", restore_position: "link_id endpoint_ref expected position",
   move_link: "link_id endpoint_ref position", create_highlight: "ref source_ref selection color body_pm_json", clear_annotation: "ref",
   update_highlight: "ref selection color", capture_source: "source_ref capture",
+  capture_passage: "anchor_id source_ref normalized_exact prefix suffix capture",
   batch: "intents",
   set_work_designation: "ref designation", set_todo: "ref lifecycle today",
   set_habit_completion: "ref local_date completed today", clear_work_day: "ref local_date",
   restore_work_designation: "ref expected designation", restore_todo_lifecycle: "ref expected lifecycle",
   restore_todo_due_date: "ref expected due_date",
   restore_habit_completion: "ref expected local_date completed",
+  set_card_answer: "ref answer", review_card: "ref review_id local_date at_ms grade today",
+  restore_card_answer: "ref expected answer", restore_card_review: "ref review_id expected grade",
 } satisfies Record<ServerCommand["kind"], string>));
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Expected semantic object");
@@ -56,9 +59,9 @@ function serverCommand(value: unknown): ServerCommand {
   const command = object(value), kind = text(command.kind);
   const fields = commandKeys.get(kind);
   if (fields === undefined) throw new TypeError("Unknown semantic command kind");
-  const optional = kind === "set_work_designation" ? ["imported_created_at", "imported_updated_at"] : kind === "set_todo" ? ["due_date"] : [];
+  const optional = kind === "set_work_designation" ? ["imported_created_at", "imported_updated_at", "answer"] : kind === "set_todo" ? ["due_date"] : [];
   closed(command, ["kind", fields, ...optional.filter(field => field in command)].join(" "));
-  for (const field of ["ref", "title", "body_update", "title_update", "endpoint_a", "endpoint_b", "endpoint_ref", "position", "source_ref"]) if (field in command) text(command[field]);
+  for (const field of ["ref", "title", "body_update", "title_update", "endpoint_a", "endpoint_b", "endpoint_ref", "destination_ref", "position", "source_ref", "anchor_id", "normalized_exact", "prefix", "suffix", "answer", "review_id"]) if (field in command) text(command[field]);
   for (const field of ["local_date", "position_a", "position_b", "due_date", "imported_created_at", "imported_updated_at"]) if (field in command && command[field] !== null) text(command[field]);
   if (kind === "add_link") { if (command.link_id !== null) throw new TypeError("Server link identity must be unresolved"); }
   else if ("link_id" in command) text(command.link_id);
@@ -77,7 +80,7 @@ function serverCommand(value: unknown): ServerCommand {
   return command as ServerCommand;
 }
 function corpus(value: unknown): Corpus {
-  const states = closed(value, "resources links passages source_stubs work_selections todos habits habit_checks");
+  const states = closed(value, "resources links passages source_stubs work_selections todos habits habit_checks cards card_reviews");
   if (Object.values(states).some(items => !Array.isArray(items))) throw new TypeError("Expected semantic state arrays");
   // justify-type-assertion: Python's closed Corpus decoder owns these nested state records.
   return states as unknown as Corpus;
@@ -266,6 +269,15 @@ async function main(): Promise<void> {
       closed(request, "op account_id local_date");
       result = { ref: `page:${dailyId(text(request.account_id), text(request.local_date))}` };
       break;
+    case "passage_binding": {
+      closed(request, "op account_id source_ref exact prefix suffix");
+      const normalized_exact = normalizeQuote(text(request.exact));
+      const prefix = normalizeQuote(text(request.prefix));
+      const suffix = normalizeQuote(text(request.suffix));
+      const anchor_id = passageId(text(request.account_id), text(request.source_ref), await passageKey(normalized_exact, prefix, suffix));
+      result = {anchor_id, normalized_exact, prefix, suffix};
+      break;
+    }
     case "prepare_server": {
       closed(request, "op account_id states replica_id command_seq lamport command page_credit");
       const account_id = text(request.account_id), states = corpus(request.states);
