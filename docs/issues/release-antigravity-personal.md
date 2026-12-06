@@ -74,7 +74,7 @@ enrollment receipt, never the test double).
   "sha256": "replace-with-qualified-digest",
   "profile": "/var/lib/nexus-antigravity/home",
   "settings": "/opt/nexus-antigravity/settings.json",
-  "expected_tier": "replace-with-agy-reported-tier",
+  "expected_tier": "replace-with-agy-reported-tier-id",
   "cwd_root": "/run/nexus-antigravity/cwd",
   "bridge_directory": "/run/nexus-antigravity/bridge",
   "launcher": ["/app/.venv/bin/python", "-m", "llm_agent_kernel.mcp_stdio", "/run/nexus-antigravity/agent.sock"],

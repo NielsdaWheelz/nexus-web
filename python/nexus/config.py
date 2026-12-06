@@ -110,11 +110,14 @@ def parse_codex_host(
         ) from None
 
 
+type _AntigravityModelKey = Literal["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]
+
+
 class QualifiedAntigravityModel(BaseModel):
     """One model and its verified native configuration values."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    model: Literal["gemini-4-carbon", "gemini-4-neon"]
+    model: _AntigravityModelKey
     native_model: Annotated[str, Field(pattern=r"^[^\s]+$", max_length=256)]
     efforts: Annotated[
         tuple[Annotated[str, Field(pattern=r"^[!-~]{1,64}$")], ...], Field(min_length=1)
@@ -125,7 +128,7 @@ class AntigravityMetadataModel(BaseModel):
     """The one qualified chat model and effort that metadata research runs on."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    model: Literal["gemini-4-carbon", "gemini-4-neon"]
+    model: _AntigravityModelKey
     effort: Annotated[str, Field(pattern=r"^[!-~]{1,64}$")]
 
 
