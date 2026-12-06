@@ -110,12 +110,14 @@ Contributors and other fields:
   existing roles. Empty role/credit lists are invalid; there is no clearing.
   If a role has more than 20 credits, omit it rather than returning a partial list.
 - For language, use a lowercase ISO 639-1 two-letter code when supported.
-- Write a neutral, factual description of the actual item in 1-3 sentences,
+- When a description is missing or materially inaccurate or incomplete, write
+  a neutral, factual description of the actual item in 1-3 sentences,
   without sales copy or markup. Prefer the work's title over wrapper text.
 - All eight output fields are required. Use null for unsupported scalar facts,
-  including uncertain dates or ISBNs; null preserves existing values. Confirmed
-  values may equal existing metadata. Return all nulls when nothing can be
-  established; do not fabricate findings to make the operation succeed.
+  including uncertain dates or ISBNs; null preserves existing values. Keep
+  accurate existing values verbatim unless evidence supports a substantive
+  correction or addition. Return all nulls when nothing can be established;
+  do not fabricate findings to make the operation succeed.
 - The target is the requested item; container, when present, is its source edition,
   not the piece. Identify the piece itself, preserve the work's title spelling and
   ordered credits, and distinguish authors from editors and translators. A piece's
