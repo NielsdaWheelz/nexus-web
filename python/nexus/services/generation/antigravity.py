@@ -1,7 +1,7 @@
 """Nexus ownership and receipts for one Antigravity prompt.
 
 The librarian's prompt belongs to its attached owner, resumes the owner's native
-session and puts native permission requests to that owner. A background job's
+session and puts native permission requests to that owner. A metadata job's
 prompt is fresh and fenced by its queue claim. It grants its published app tools
 and declines other native permissions. The app owns tools, the finish contract and
 publication; the task's own decode is the finish validator, so a rejected finish is
@@ -44,7 +44,7 @@ from nexus.api.edge import WIRE_REVISION
 from nexus.config import get_settings
 from nexus.db.models import AgyChatTurn, AgySessionBinding
 from nexus.db.retries import retry_serializable
-from nexus.db.session import get_control_session_factory, open_control_async_session
+from nexus.db.session import get_control_session_factory, open_async_session
 from nexus.jobs.queue import running_job_claim_is_current
 from nexus.schemas.chat import ChatPermission, ChatPermissionOption
 from nexus.schemas.llm import AntigravityPersonalSelection
@@ -123,6 +123,7 @@ async def run_antigravity(
             raise AssertionError("A background Antigravity prompt runs only read-only tools")
         app = _JobApp(tools, publication, decode)
         session_id = None
+    evidence: dict[str, JsonValue] = {}
     try:
         result = await run_interactive(
             AcpLaunch(
@@ -162,15 +163,16 @@ async def run_antigravity(
             app,
             stopped,
         )
-    except InteractiveAppError:
+    except InteractiveAppError as error:
         if app.session_id is None:
             raise
-        result = InteractiveResult("unknown", failure="app_lost_authority")
-    evidence: dict[str, JsonValue] = {
-        "native_session_id": app.session_id,
-        "stop_reason": result.stop_reason,
-        "failure": result.failure,
-    }
+        cause = error.__cause__ or error
+        evidence["app_error_type"] = f"{type(cause).__module__}.{type(cause).__name__}"
+        failure = "app_lost_authority" if isinstance(cause, ToolRefused) else "app_callback_failed"
+        result = InteractiveResult("unknown", failure=failure)
+    evidence.update(
+        native_session_id=app.session_id, stop_reason=result.stop_reason, failure=result.failure
+    )
     if isinstance(app, _JobApp):
         evidence["tool_invocations"] = list(app.invocations)
         evidence["declined_permissions"] = app.declined
@@ -187,9 +189,11 @@ async def run_antigravity(
             )
         case "unknown":
             # A read-only plan has no effect to be uncertain about.
-            return RouteResult(
-                "failed", None, None, "interrupted", "Antigravity stopped answering.", evidence
-            )
+            detail = {
+                "app_lost_authority": "Nexus no longer owns this turn.",
+                "app_callback_failed": "Nexus could not complete its part of this turn.",
+            }.get(result.failure or "", "Antigravity stopped answering.")
+            return RouteResult("failed", None, None, "interrupted", detail, evidence)
         case "failed":
             code: FailureCode = (
                 "invalid_output"
@@ -457,8 +461,8 @@ class _JobApp:
             raise ToolRefused("The job claim was replaced")
 
     async def require_current(self) -> None:
-        # A background child has an async control slot and no sync one.
-        async with open_control_async_session() as database:
+        # The independent cancellation watcher owns the child's single control slot.
+        async with open_async_session() as database:
             await database.run_sync(self._require_claim)
 
     async def arm(self, session_id: str) -> None:
