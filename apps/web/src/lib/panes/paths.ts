@@ -24,6 +24,7 @@ export const PANE_PATHS = {
   imports: "imports",
   stats: "stats",
   habits: "habits",
+  cards: "cards",
   settingsAccount: "settings/account",
   settingsLibrarian: "settings/librarian",
   settingsReader: "settings/reader",

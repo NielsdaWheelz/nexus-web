@@ -276,6 +276,8 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       await stage(states.todos, todos => ({...empty, todos}), () => undefined);
       await stage(states.habits, habits => ({...empty, habits}), () => undefined);
       await stage(states.habit_checks, habit_checks => ({...empty, habit_checks}), () => undefined);
+      await stage(states.cards, cards => ({...empty, cards}), () => undefined);
+      await stage(states.card_reviews, card_reviews => ({...empty, card_reviews}), () => undefined);
       await stage(states.passages, passages => ({...empty, passages}), row => byRef.get(`passage_anchor:${row.anchor_id}`));
       await stage(states.source_stubs, source_stubs => ({...empty, source_stubs}), () => undefined);
       await stage(states.links, links => ({...empty, links}), () => undefined);
@@ -361,6 +363,8 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
               case "todos": states.todos.push(record.value); break;
               case "habits": states.habits.push(record.value); break;
               case "habit_checks": states.habit_checks.push(record.value); break;
+              case "cards": states.cards.push(record.value); break;
+              case "card_reviews": states.card_reviews.push(record.value); break;
             }
           }
           start = part.next;

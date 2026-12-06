@@ -18,7 +18,7 @@ type Command<V> = { value: string | null; version: V; phase: "Sending" | "Unknow
 
 /** submitted intent survives edits and refusals until acceptance settles it. */
 export function useProfileField<V extends string | null>(input: {
-  key: "Name" | "Email" | "Zone";
+  key: "Name" | "Email" | "Zone" | "CardsNewPerDay";
   saved: string | null;
   version: V;
   normalize(text: string): string | null;

@@ -28,6 +28,10 @@ export function validatePageWorkTime(value: number | null, local_date: string | 
     throw new TypeError("Page work time requires positive UTC epoch milliseconds on an undated page");
   }
 }
+export function validateCardAnswer(ref: string, answer: string): void {
+  if (!isResourceRef(answer) || answer === ref || !["note_block", "highlight", "passage_anchor"].includes(answer.split(":")[0]!))
+    throw new TypeError("Card answer requires a distinct note, highlight, or passage");
+}
 export function validateTodoLifecycle(value: TodoLifecycle): void {
   if (!value || !["backlog", "next_up", "doing_now", "blocked", "done", "cancelled"].includes(value.state))
     throw new TypeError("Invalid todo state");
@@ -161,7 +165,7 @@ export function validateChange(change: Change, origin: "fresh" | "accepted_feed"
   for (const row of change.work_selections) {
     stamp(row.captured); register(row.designation);
     const value = row.designation.value;
-    if (!value || !["todo", "habit"].includes(value.kind) || typeof value.enabled !== "boolean") throw new TypeError("Invalid work designation");
+    if (!value || !["todo", "habit", "card"].includes(value.kind) || typeof value.enabled !== "boolean") throw new TypeError("Invalid work designation");
     if ((row.imported_created_at === null) !== (row.imported_updated_at === null)) throw new TypeError("Import times must be paired");
     if (row.imported_created_at !== null) { utcInstant(row.imported_created_at); utcInstant(row.imported_updated_at!); }
   }
@@ -172,6 +176,18 @@ export function validateChange(change: Change, origin: "fresh" | "accepted_feed"
   for (const row of change.habit_checks) {
     validateLocalDate(row.local_date); register(row.checked);
     if (typeof row.checked.value !== "boolean") throw new TypeError("A habit date is checked or unchecked");
+  }
+  for (const row of change.cards) {
+    register(row.answer);
+    validateCardAnswer(row.ref, row.answer.value);
+  }
+  for (const row of change.card_reviews) {
+    uuid(row.id);
+    validateLocalDate(row.local_date);
+    if (!Number.isSafeInteger(row.at_ms) || row.at_ms < 1 || row.at_ms > MAX_PAGE_WORK_AT_MS)
+      throw new TypeError("Review time requires positive UTC epoch milliseconds");
+    register(row.grade);
+    if (row.grade.value !== null && ![1, 2, 3, 4].includes(row.grade.value)) throw new TypeError("Unknown review grade");
   }
   for (const link of change.links) {
     uuid(link.link_id); vector(link.add_vv); vector(link.remove_vv);

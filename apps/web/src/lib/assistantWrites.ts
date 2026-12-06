@@ -12,6 +12,7 @@ const KICKERS: Record<CreatedRef["kind"], string> = {
   highlight: "highlighted",
   edge: "connected",
   note_block: "noted in",
+  page: "created",
   queue: "queued",
 };
 

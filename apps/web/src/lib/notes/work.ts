@@ -8,6 +8,7 @@ import {WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {useActionRuntime} from "@/lib/actions/ResourceActionsProvider";
 import {useRenderEnvironment} from "@/lib/renderEnvironment/provider";
+import {pluralize} from "@/lib/text/pluralize";
 import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 import {ACCOUNT_DAY_UNAVAILABLE} from "./accountDay";
 import {calendarDateAtUtcNoon, formatDay, shiftLocalDate} from "@/lib/localDate";
@@ -17,11 +18,15 @@ import {OutlineHistory} from "./structure";
 import {OutlineHistoryAllowance} from "./outlineHistoryAllowance";
 import {useWorkHistoryKeys, workHistoryKey} from "./useWorkHistoryKeys";
 
-export type WorkIntent = Extract<Intent, {kind:"set_work_designation"|"set_todo"|"restore_todo_lifecycle"|"set_habit_completion"|"clear_work_day"}>;
+export type WorkIntent = Extract<Intent, {kind:"set_work_designation"|"set_todo"|"restore_todo_lifecycle"|"set_habit_completion"|"clear_work_day"|"set_card_answer"|"review_card"}>;
 export const WorkHistoryContext = createContext<OutlineHistory | null>(null);
 export const WorkOverlayContext = createContext<string | null>(null);
 
 const weekday = new Intl.DateTimeFormat("en", {weekday: "long", timeZone: "UTC"});
+
+export function cardsDueLabel(total: number): string {
+  return `${pluralize(total, "card")} due`;
+}
 
 export function todoFacts(work: WorkView, today: string | null): string {
   const state = (work.lifecycle?.state ?? "backlog").replaceAll("_", " ");
@@ -59,15 +64,15 @@ export function useWorkHistory(suppliedAllowance?: OutlineHistoryAllowance) {
 }
 
 /** Runs one work command; resolves with its local commit once it is durable on this device. */
-export async function workCommand(history: OutlineHistory, intent: WorkIntent): Promise<LocalCommit> {
-  try {return await history.work(intent).result;}
+export async function workCommand(history: OutlineHistory, intent: WorkIntent | readonly WorkIntent[], onReplay?: (receipt: LocalCommit) => void): Promise<LocalCommit> {
+  try {return await history.work(intent, null, onReplay).result;}
   catch (error) {if (error instanceof LocalCommitError) return await error.completion; throw error;}
 }
 
 /** Runs one work command for its owner: resolves with the durable commit, or null once a refusal has been said.
  * Anything else is a defect and rejects; the owner throws it from its own render. */
-export async function tryWorkCommand(history: OutlineHistory, intent: WorkIntent, say: ReturnType<typeof useOutcome>["say"]): Promise<LocalCommit | null> {
-  try {return await workCommand(history, intent);}
+export async function tryWorkCommand(history: OutlineHistory, intent: WorkIntent, say: ReturnType<typeof useOutcome>["say"], onReplay?: (receipt: LocalCommit) => void): Promise<LocalCommit | null> {
+  try {return await workCommand(history, intent, onReplay);}
   catch (error) {
     if (!(error instanceof WorkConversionError || error instanceof WorkUnavailableError)) throw error;
     say({fact: error.message});
@@ -91,13 +96,13 @@ export interface WorkCheck {
   onKeyDown(event: KeyboardEvent): void;
 }
 
-/** The one owner of what a press on a work sign does. Null when the resource is not designated work. */
+/** The one owner of what a press on a todo or habit sign does. */
 export function useWorkCheck({ref, work, label}: {ref: string; work: ResourceProjection["work"]; label: string}, today: string | null, history: OutlineHistory, date: string | null = today): WorkCheck | null {
   const [busy, setBusy] = useState(false), [defect, setDefect] = useState<{error: unknown} | null>(null);
   const {say} = useOutcome();
   const {platform} = useRenderEnvironment();
   if (defect) throw defect.error;
-  if (!work?.designation.enabled) return null;
+  if (!work?.designation.enabled || work.designation.kind === "card") return null;
   const habit = work.designation.kind === "habit";
   const done = habit ? date !== null && work.habit_dates.includes(date) : work.lifecycle?.state === "done";
   const day = date === null ? "" : date === today ? "today" : formatDay(date, today).toLowerCase();

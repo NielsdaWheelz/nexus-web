@@ -57,7 +57,6 @@ import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
 import type { FeedTarget } from "@/lib/feeds/api";
 import type {OutlineHistory} from "@/lib/notes/structure";
-import {AccountDayProvider} from "@/lib/notes/accountDay";
 import {WorkOverlayContext} from "@/lib/notes/work";
 
 import { usePodcastEpisodeCommands } from "@/lib/podcasts/episodeCommands";
@@ -485,7 +484,7 @@ export default function ResourceActionsProvider({
   }), [ctx, run, busy, defect, overlay, close, localUnknown, attempts, busyKeys, podcastSettings.feedback, feeds.feedback, podcastEpisodes.feedback, consumption.collectionFailures, lectern.collectionFailure, consumptionReviewKey, lecternReview, feedLibraryCreation.holds, resendFeedback]);
 
   return (
-    <AccountDayProvider><RuntimeContext.Provider value={runtime}><WorkOverlayContext value={overlay?.kind === "TaskCompletion" || overlay?.kind === "HabitHistory" ? overlay.ref : null}>
+    <RuntimeContext.Provider value={runtime}><WorkOverlayContext value={overlay?.kind === "TaskCompletion" || overlay?.kind === "HabitHistory" ? overlay.ref : null}>
       {children}
       <Dialog open={confirmation !== null} title={confirmation?.command.confirmation?.title ?? "confirm change"}
         returnFocusFallback={confirmation?.command.afterRemoval} onClose={() => setConfirmation(null)}>
@@ -499,7 +498,7 @@ export default function ResourceActionsProvider({
           <Button onClick={() => setConfirmation(null)}>cancel</Button>
         </> : null}
       </Dialog>
-    </WorkOverlayContext></RuntimeContext.Provider></AccountDayProvider>
+    </WorkOverlayContext></RuntimeContext.Provider>
   );
 }
 

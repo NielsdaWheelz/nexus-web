@@ -31,7 +31,9 @@ def note_ref(note_id: UUID) -> ResourceRef:
     return ResourceRef(scheme="note_block", id=note_id)
 
 
-def markdown_body(markdown: str) -> dict[str, Any]:
+def markdown_body(
+    markdown: str, *, quote_ref: str | None = None, quote: str = ""
+) -> dict[str, Any]:
     """A tool's literal text as one canonical prose body: newlines become hard breaks and
     brackets stay literal. The kernel validates it in the creating command."""
     content: list[dict[str, Any]] = []
@@ -40,6 +42,19 @@ def markdown_body(markdown: str) -> dict[str, Any]:
             content.append({"type": "hard_break"})
         if line:
             content.append({"type": "text", "text": line})
+    if quote_ref is not None:
+        if content:
+            content.append({"type": "hard_break"})
+        content.append(
+            {
+                "type": "resource_embed",
+                "attrs": {
+                    "resource_ref": quote_ref,
+                    "field": None,
+                    "label": quote[:240],
+                },
+            }
+        )
     return {"type": "body", "attrs": {"presentation": "prose"}, "content": content}
 
 

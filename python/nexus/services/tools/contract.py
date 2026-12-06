@@ -1,4 +1,4 @@
-"""The model-tool vocabulary: schemas, specs, presentation and the five plans.
+"""The model-tool vocabulary: schemas, specs, presentation and plans.
 
 Pure data. Input schemas are what providers publish to the model; success models are
 what the model reads back; error classes feed the browser's closed error vocabulary
@@ -53,6 +53,21 @@ type ContributorRole = Annotated[
     str,
     Field(json_schema_extra={"enum": list(CONTRIBUTOR_ROLES_ORDERED)}),
 ]
+
+# Resource identities retained for activity projection after a tool call.
+RESOURCE_TARGET_KEYS = (
+    "uri",
+    "resource_uri",
+    "media_uri",
+    "source_uri",
+    "target_uri",
+    "page_uri",
+    "note_uri",
+    "card_uri",
+    "answer_uri",
+    "highlight_uri",
+    "library_uri",
+)
 
 SEARCH_LIMIT = 8
 _URI = 128
@@ -120,10 +135,6 @@ class Uninspectable(_Closed):
 
 class TargetAmbiguous(_Closed):
     type: Literal["TargetAmbiguous"]
-
-
-class WriteCapReached(_Closed):
-    type: Literal["WriteCapReached"]
 
 
 class QuoteNotFound(_Closed):
@@ -458,6 +469,36 @@ class HighlightCreateSuccess(_Closed):
     highlight_uri: Annotated[str, Field(max_length=_URI)]
 
 
+class PageCreateInput(_Closed):
+    title: Annotated[str, Field(min_length=1, max_length=1_000)]
+
+
+class PageCreateSuccess(_Closed):
+    page_uri: Annotated[str, Field(max_length=_URI)]
+
+
+class CardQuote(_Closed):
+    media_uri: Annotated[str, Field(max_length=_URI)]
+    exact: Annotated[str, Field(min_length=1, max_length=20_000)]
+    prefix: Annotated[str | None, Field(max_length=875)]
+    suffix: Annotated[str | None, Field(max_length=875)]
+
+
+class CardCreateInput(_Closed):
+    page_uri: Annotated[str | None, Field(max_length=_URI)]
+    question_markdown: Annotated[str | None, Field(max_length=20_000)]
+    question_quote: CardQuote | None
+    answer_markdown: Annotated[str | None, Field(max_length=20_000)]
+    answer_quote: CardQuote | None
+    reverse: bool
+
+
+class CardCreateSuccess(_Closed):
+    card_uri: Annotated[str, Field(max_length=_URI)]
+    answer_uri: Annotated[str, Field(max_length=_URI)]
+    page_uri: Annotated[str, Field(max_length=_URI)]
+
+
 class EdgeCreateInput(_Closed):
     kind: Annotated[EdgeKind | None, Field(description="Relationship kind, or null for context.")]
     rationale: Annotated[
@@ -506,11 +547,12 @@ READS = (
 WRITES = (
     "nexus.library.add",
     "nexus.note.create",
+    "nexus.page.create",
+    "nexus.card.create",
     "nexus.highlight.create",
     "nexus.edge.create",
     "nexus.queue.add",
 )
-WRITE_CAP = 8
 
 
 def _spec(
@@ -593,7 +635,7 @@ NEXUS_SPECS = (
         (
             LibraryAddInput,
             LibraryAddSuccess,
-            ResourceUnavailable | TargetAmbiguous | Conflict | WriteCapReached,
+            ResourceUnavailable | TargetAmbiguous | Conflict,
         ),
         ToolLimits(4_096, 4_096, 0, 30.0),
     ),
@@ -602,8 +644,26 @@ NEXUS_SPECS = (
         "Create an additive user note.",
         "Append only the user's requested note text through the existing note owner. This "
         "tool never overwrites or deletes user-authored content.",
-        (NoteCreateInput, NoteCreateSuccess, ResourceUnavailable | WriteCapReached),
+        (NoteCreateInput, NoteCreateSuccess, ResourceUnavailable),
         ToolLimits(139_264, 4_096, 0, 30.0),
+    ),
+    _spec(
+        "nexus.page.create",
+        "Create a titled page.",
+        "Create a new page without a date when the user asks to group writing.",
+        (PageCreateInput, PageCreateSuccess, ResourceUnavailable),
+        ToolLimits(8_192, 4_096, 0, 30.0),
+    ),
+    _spec(
+        "nexus.card.create",
+        "Create a spaced-review card.",
+        "Put one fact on each card. Cite text held in Nexus with a quote instead of retyping it. "
+        "For recitation, quote the preceding line or two in the question and cite the next line in "
+        "the answer. Cue the first line with the title. Add prefix and suffix for repeated lines. "
+        "PDF text cannot be cited yet. Use reverse for a text pair to drill both directions. "
+        "Use a chosen page or null for today's page.",
+        (CardCreateInput, CardCreateSuccess, QuoteAmbiguous | QuoteNotFound | ResourceUnavailable),
+        ToolLimits(600_000, 4_096, 0, 30.0),
     ),
     _spec(
         "nexus.highlight.create",
@@ -613,7 +673,7 @@ NEXUS_SPECS = (
         (
             HighlightCreateInput,
             HighlightCreateSuccess,
-            Conflict | QuoteAmbiguous | QuoteNotFound | ResourceUnavailable | WriteCapReached,
+            Conflict | QuoteAmbiguous | QuoteNotFound | ResourceUnavailable,
         ),
         ToolLimits(286_720, 139_264, 0, 30.0),
     ),
@@ -622,7 +682,7 @@ NEXUS_SPECS = (
         "Create an additive user connection.",
         "Create the bounded connection the user requested through the existing graph owner. "
         "This tool does not remove, replace, or broaden access to either endpoint.",
-        (EdgeCreateInput, EdgeCreateSuccess, Conflict | ResourceUnavailable | WriteCapReached),
+        (EdgeCreateInput, EdgeCreateSuccess, Conflict | ResourceUnavailable),
         ToolLimits(8_192, 8_192, 0, 30.0),
     ),
     _spec(
@@ -630,7 +690,7 @@ NEXUS_SPECS = (
         "Add a media item to the user queue.",
         "Add the user's requested media item to the existing consumption queue. The "
         "operation is additive and converges when the item is already present.",
-        (QueueAddInput, QueueAddSuccess, ResourceUnavailable | WriteCapReached),
+        (QueueAddInput, QueueAddSuccess, ResourceUnavailable),
         ToolLimits(4_096, 8_192, 0, 30.0),
     ),
 )
@@ -646,6 +706,8 @@ PRESENTATION: Mapping[str, tuple[ResultKind, str]] = {
     "nexus.relations.list": ("retrieval", "read connections"),
     "nexus.library.add": ("mutation", "add to library"),
     "nexus.note.create": ("mutation", "create note"),
+    "nexus.page.create": ("mutation", "create page"),
+    "nexus.card.create": ("mutation", "create card"),
     "nexus.highlight.create": ("mutation", "create highlight"),
     "nexus.edge.create": ("mutation", "connect"),
     "nexus.queue.add": ("mutation", "add to queue"),
@@ -691,4 +753,7 @@ def _tags(schema: object) -> set[str]:
     return found.union(*(_tags(value) for value in schema.values()))
 
 
-ERROR_TYPES = tuple(sorted(set().union(*(_tags(s.error_schema.semantic) for s in SPECS.values()))))
+# Stored transcripts still contain the retired per-answer refusal.
+ERROR_TYPES = tuple(
+    sorted({"WriteCapReached"}.union(*(_tags(s.error_schema.semantic) for s in SPECS.values())))
+)

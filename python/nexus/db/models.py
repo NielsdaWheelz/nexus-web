@@ -125,6 +125,10 @@ class User(Base):
     reading_brief: Mapped[str | None]
     reading_brief_version: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
     calendar_time_zone: Mapped[str] = mapped_column(server_default=FetchedValue())
+    cards_new_per_day: Mapped[int] = mapped_column(server_default=FetchedValue())
+    cards_new_per_day_version: Mapped[int] = mapped_column(
+        BigInteger, server_default=FetchedValue()
+    )
     lectern_order_revision: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
     consumption_revision: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
     removal_revision: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())

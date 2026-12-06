@@ -1,7 +1,7 @@
 /** Shared authored state and replication vocabulary. Decimal counters are exact signed
  * 64-bit SQL values. Patches carry causal evidence, never replacement projections. */
 import type { FrozenExcerpt, ExcerptView } from "./excerpt.ts";
-export const FORMAT_REVISION = 8;
+export const FORMAT_REVISION = 9;
 export const MAX_PAGE_WORK_AT_MS = 253402300799999;
 export const MAX_COMMAND_BYTES = 2 * 1024 * 1024;
 export function encodedAuthoredBytes(value: Change | PassageCapture): number {
@@ -32,7 +32,7 @@ export type Vector = Readonly<Record<string, Counter>>;
 export interface Stamp { lamport: Counter; replica_id: string }
 export interface Register<T> { value: T; stamp: Stamp }
 export type LocalDate = string;
-export interface WorkDesignation { kind: "todo" | "habit"; enabled: boolean }
+export interface WorkDesignation { kind: "todo" | "habit" | "card"; enabled: boolean }
 export type TodoState = "backlog" | "next_up" | "doing_now" | "blocked" | "done" | "cancelled";
 export interface TodoLifecycle { state: TodoState; completed_on: LocalDate | null }
 export interface WorkSelection {
@@ -45,10 +45,27 @@ export interface WorkSelection {
 export interface TodoRow { ref: ResourceRef; lifecycle: Register<TodoLifecycle> | null; due_date: Register<LocalDate | null> | null }
 export interface HabitRow { ref: ResourceRef }
 export interface HabitCheck extends HabitRow { local_date: LocalDate; checked: Register<boolean> }
-export interface WorkRows { work_selections: WorkSelection[]; todos: TodoRow[]; habits: HabitRow[]; habit_checks: HabitCheck[] }
-export const WORK_TABLES = ["work_selections", "todos", "habits", "habit_checks"] as const;
+export type Grade = 1 | 2 | 3 | 4;
+export interface CardRow { ref: ResourceRef; answer: Register<ResourceRef> }
+export interface CardReview { ref: ResourceRef; id: string; local_date: LocalDate; at_ms: number; grade: Register<Grade | null> }
+export interface CardView {
+  answer: ResourceRef;
+  due_on: LocalDate | null;
+  first_on: LocalDate | null;
+  last_on: LocalDate | null;
+  last_at_ms: number | null;
+}
+export interface WorkRows {
+  work_selections: WorkSelection[];
+  todos: TodoRow[];
+  habits: HabitRow[];
+  habit_checks: HabitCheck[];
+  cards: CardRow[];
+  card_reviews: CardReview[];
+}
+export const WORK_TABLES = ["work_selections", "todos", "habits", "habit_checks", "cards", "card_reviews"] as const;
 export function emptyCorpus(): Corpus {
-  return { resources: [], links: [], passages: [], source_stubs: [], work_selections: [], todos: [], habits: [], habit_checks: [] };
+  return { resources: [], links: [], passages: [], source_stubs: [], work_selections: [], todos: [], habits: [], habit_checks: [], cards: [], card_reviews: [] };
 }
 export interface WorkView {
   captured: Stamp;
@@ -56,6 +73,7 @@ export interface WorkView {
   lifecycle: TodoLifecycle | null;
   due_date: LocalDate | null;
   habit_dates: LocalDate[];
+  card: CardView | null;
 }
 export type Publication = { kind: "reader"; generation: number } | { kind: "note_text"; sha256: string } | { kind: "x_capture"; capture_id: string };
 export interface QuoteSelector extends Record<string, unknown> { exact: string; prefix: string | null; suffix: string | null }
@@ -179,6 +197,7 @@ export type AuthoredQuery =
   | DailyIndexRequest
   | WorkRegisterRequest
   | {kind: "work_row"; ref: ResourceRef; local_date: LocalDate | null}
+  | {kind: "cards_due"; local_date: LocalDate; new_per_day: number}
   | HabitIndexRequest
   | {kind: "habit_days"; ref: ResourceRef; year: number}
   | {kind: "latest_habit_date"}
@@ -207,6 +226,7 @@ type FieldAnswers = {
   daily_index: DailyIndexResult; page_register: PageRegisterResult | null; mentions: MentionIndexResult | null;
   habits: RankedIndexResult<HabitIndexItem> | CapturedIndexResult<HabitIndexItem> | null;
   register_label: {label: string | null; oversized: boolean} | null;
+  cards_due: {total: number; head: ResourceRef | null};
   outline_filter: OutlineFilterResult; habit_days: LocalDate[]; latest_habit_date: LocalDate | null;
 };
 type Answers = {[K in keyof FieldAnswers]: Record<K, FieldAnswers[K]>} &

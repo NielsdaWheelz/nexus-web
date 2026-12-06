@@ -168,6 +168,17 @@
 .emailVerbs { grid-column: 2; grid-row: 1; }
 .emailFeedback { grid-column: 1 / -1; }
 
+.cardsSetting { --control-min-size: 44px; }
+.cardsForm {
+  display: grid;
+  grid-template-columns: minmax(0, 8rem) auto;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.cardsForm > input,
+.reminderTime { min-block-size: var(--control-min-size); }
+.reminderTime { max-inline-size: 10rem; }
+
 .zonePicker { inline-size: 26rem; }
 .zoneClock { color: var(--ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; text-align: end; }
 

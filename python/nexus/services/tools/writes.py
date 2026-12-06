@@ -1,8 +1,8 @@
-"""The five additive writes the model may make, each through its domain's owner, and undo.
+"""The additive writes the model may make, each through its domain's owner, and undo.
 
 Each domain owns visibility and permissions. Bounded runs also require frozen
 URI membership; foreground chat uses the principal's account authority.
-A write takes the fence and checks the answer's cap before its effect. Its
+A write takes the fence before its effect. Its
 ``created_refs`` list exactly the targets it inserted, never one that already
 existed. Named filing uses frozen library/removal guards. Its entry receipt adds
 the exact final library revision; later reaffirmation invalidates undo. Default
@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.db.models import Fragment, Highlight, Media, NoteBlock, Page
+from nexus.db.models import Highlight, NoteBlock, Page
 from nexus.errors import ApiError, ApiErrorCode
 from nexus.schemas.authored import PageCredit
 from nexus.schemas.resource_graph import CitationSnapshot
@@ -39,15 +39,11 @@ from nexus.services import (
     libraries,
     library_entries,
     note_bodies,
-    text_quote,
     users,
 )
-from nexus.services.capabilities import is_text_document_ready
 from nexus.services.consumption import lectern
 from nexus.services.feeds import subscriptions
-from nexus.services.media_text_scope import read_media_text_scope
-from nexus.services.passage_anchors import normalize_quote_text
-from nexus.services.reader_publication import lock_publication_generation
+from nexus.services.quote_capture import prepare_citation, resolve_quote
 from nexus.services.resource_graph.edges import EdgeCreate, create_edge, delete_edge
 from nexus.services.resource_graph.refs import (
     ResourceRef,
@@ -59,8 +55,9 @@ from nexus.services.resource_graph.resolve import assert_ref_visible
 from nexus.services.search import projection
 from nexus.services.suggestion_changes import record_input_change
 from nexus.services.tools.contract import (
-    WRITE_CAP,
-    WRITES,
+    RESOURCE_TARGET_KEYS,
+    CardCreateInput,
+    CardCreateSuccess,
     EdgeCreateInput,
     EdgeCreateSuccess,
     HighlightCreateInput,
@@ -69,10 +66,13 @@ from nexus.services.tools.contract import (
     LibraryAddSuccess,
     NoteCreateInput,
     NoteCreateSuccess,
+    PageCreateInput,
+    PageCreateSuccess,
     QueueAddInput,
     QueueAddSuccess,
     refuse,
 )
+from nexus.services.work import cards
 
 if TYPE_CHECKING:
     from nexus.services.tools.run import Call
@@ -92,6 +92,18 @@ _REFUSALS: dict[str, dict[ApiErrorCode, str]] = {
         ApiErrorCode.E_MEDIA_DELETING: "ResourceUnavailable",
     },
     "nexus.edge.create": {ApiErrorCode.E_INVALID_REQUEST: "Conflict"},
+    "nexus.highlight.create": {
+        ApiErrorCode.E_INVALID_REQUEST: "InvalidInput",
+        ApiErrorCode.E_QUOTE_AMBIGUOUS: "QuoteAmbiguous",
+        ApiErrorCode.E_QUOTE_NOT_FOUND: "QuoteNotFound",
+        ApiErrorCode.E_MEDIA_NOT_READY: "ResourceUnavailable",
+    },
+    "nexus.card.create": {
+        ApiErrorCode.E_INVALID_REQUEST: "InvalidInput",
+        ApiErrorCode.E_QUOTE_AMBIGUOUS: "QuoteAmbiguous",
+        ApiErrorCode.E_QUOTE_NOT_FOUND: "QuoteNotFound",
+        ApiErrorCode.E_MEDIA_NOT_READY: "ResourceUnavailable",
+    },
 }
 _UNAVAILABLE = frozenset(
     {
@@ -111,24 +123,20 @@ _GONE = frozenset(
 
 
 def _write[T: BaseModel](effect: Callable[[Any, Call], T]) -> Callable[[Any, Call], T]:
-    """Admission, fence and the per-answer cap around one write's effect."""
+    """Admission and the fence around one write effect."""
 
     def run(value: Any, call: Call) -> T:
-        for key in _URIS:
-            uri = getattr(value, key, None)
-            if call.run.chat_run_id is None and uri is not None and uri not in call.run.scope:
+        if call.run.chat_run_id is None:
+            uris = [getattr(value, key, None) for key in _URIS]
+            uris.extend(
+                quote.media_uri
+                for key in ("question_quote", "answer_quote")
+                if (quote := getattr(value, key, None)) is not None
+            )
+            if any(uri is not None and uri not in call.run.scope for uri in uris):
                 refuse("ResourceUnavailable")
         users.lock_viewer(call.db, call.principal)
         call.fence()  # held until the call's row completes with the effect
-        live = call.db.execute(
-            text(
-                "SELECT count(*) FROM tool_calls WHERE generation_id = :generation"
-                " AND tool_id = ANY(:writes) AND status = 'complete' AND reverted_at IS NULL"
-            ),
-            {"generation": call.run.generation_id, "writes": list(WRITES)},
-        ).scalar_one()
-        if live >= WRITE_CAP:
-            refuse("WriteCapReached")
         try:
             result = effect(value, call)
         except ApiError as exc:
@@ -149,7 +157,7 @@ def _write[T: BaseModel](effect: Callable[[Any, Call], T]) -> Callable[[Any, Cal
         owners = {
             uri
             for item in (value, result)
-            for key in (*_URIS, "note_uri", "highlight_uri", "library_uri")
+            for key in RESOURCE_TARGET_KEYS
             if (uri := getattr(item, key, None)) is not None
         }
         record_input_change(call.db, owners=owners)
@@ -250,22 +258,6 @@ def library_add(value: LibraryAddInput, call: Call) -> LibraryAddSuccess:
     )
 
 
-def _note_and_link(note: str, body: dict[str, Any], owner: str) -> list[dict[str, Any]]:
-    """Create ``note`` and append it last under ``owner``, at each endpoint."""
-    a, b = sorted((owner, note))
-    return [
-        {"kind": "create_note", "ref": note, "body_pm_json": body},
-        {
-            "kind": "add_link",
-            "link_id": None,
-            "endpoint_a": a,
-            "endpoint_b": b,
-            "position_a": None,
-            "position_b": None,
-        },
-    ]
-
-
 def note_create(value: NoteCreateInput, call: Call) -> NoteCreateSuccess:
     """One command: the note and its placement on the page or today's daily page.
 
@@ -305,7 +297,10 @@ def note_create(value: NoteCreateInput, call: Call) -> NoteCreateSuccess:
             )
         elif not day.authored_visible:
             intents.append({"kind": "restore_resource", "ref": owner.uri})
-    intents += _note_and_link(note.uri, body, owner.uri)
+    intents += [
+        {"kind": "create_note", "ref": note.uri, "body_pm_json": body},
+        authored.append_link(owner.uri, note.uri),
+    ]
     authored.server_command(
         db,
         viewer,
@@ -320,6 +315,75 @@ def note_create(value: NoteCreateInput, call: Call) -> NoteCreateSuccess:
     return NoteCreateSuccess(note_uri=note.uri, page_uri=value.page_uri)
 
 
+def page_create(value: PageCreateInput, call: Call) -> PageCreateSuccess:
+    title = _text(value.title)
+    if "\x00" in title:
+        refuse("InvalidInput")
+    page = ResourceRef("page", uuid5(call.id, "nexus.page.create:page"))
+    authored.server_command(
+        call.db,
+        call.principal,
+        command={"kind": "create_page", "ref": page.uri, "title": title, "local_date": None},
+        resource_refs=[],
+        link_ids=[],
+    )
+    call.created_refs.append({"field": None, "kind": "page", "id": str(page.id), "label": title})
+    return PageCreateSuccess(page_uri=page.uri)
+
+
+def card_create(value: CardCreateInput, call: Call) -> CardCreateSuccess:
+    db, viewer = call.db, call.principal
+    authored.lock_account(db, viewer)
+    cited = []
+    captures: dict[str, dict] = {}
+    for quote in (value.question_quote, value.answer_quote):
+        if quote is None:
+            cited.append(None)
+            continue
+        citation, intents = prepare_citation(
+            db,
+            viewer,
+            _ref(quote.media_uri, ("media",)),
+            quote.exact,
+            quote.prefix,
+            quote.suffix,
+        )
+        for intent in intents:
+            key = (
+                intent["anchor_id"] if intent["kind"] == "capture_passage" else intent["source_ref"]
+            )
+            captures[key] = intent
+        cited.append(citation)
+    item = uuid5(call.id, "nexus.card.create:card")
+    page = _ref(value.page_uri, ("page",)).uri if value.page_uri is not None else None
+    card, answer, placement = cards.create(
+        db,
+        viewer,
+        item=item,
+        question=value.question_markdown or "",
+        question_cite=cited[0],
+        answer_text=value.answer_markdown,
+        answer_cite=cited[1],
+        reverse=value.reverse,
+        page_uri=page,
+        daily=users.calendar_local_date(db, viewer) if page is None else None,
+        citations=list(captures.values()),
+    )
+    call.created_refs.append(
+        {"field": None, "kind": "note_block", "id": str(item), "label": "card"}
+    )
+    if value.answer_quote is None:
+        call.created_refs.append(
+            {
+                "field": None,
+                "kind": "note_block",
+                "id": str(assert_resource_ref(answer).id),
+                "label": "reverse card" if value.reverse else "answer",
+            }
+        )
+    return CardCreateSuccess(card_uri=card, answer_uri=answer, page_uri=placement)
+
+
 def highlight_create(value: HighlightCreateInput, call: Call) -> HighlightCreateSuccess:
     """Highlight the one passage the quote names; an ambiguous or absent quote is refused.
 
@@ -330,127 +394,19 @@ def highlight_create(value: HighlightCreateInput, call: Call) -> HighlightCreate
     db, viewer = call.db, call.principal
     media = _ref(value.media_uri, ("media",))
     authored.lock_account(db, viewer)
-    library_entries.lock_media_for_reference(db, media.id)
-    assert_ref_visible(db, viewer_id=viewer, ref=media)
-    generation = lock_publication_generation(db, media_id=media.id)
-    exact = _text(value.exact)
-    match = text_quote.resolve_owner_quote(
-        db,
-        owner_scheme="media",
-        owner_id=media.id,
-        exact=normalize_quote_text(exact),
-        prefix=normalize_quote_text(value.prefix or ""),
-        suffix=normalize_quote_text(value.suffix or ""),
-    )
-    if match.status is not text_quote.QuoteStatus.unique:
-        refuse(
-            {
-                text_quote.QuoteStatus.ambiguous: "QuoteAmbiguous",
-                text_quote.QuoteStatus.no_match: "QuoteNotFound",
-            }.get(match.status, "InvalidInput")
-        )
-    assert match.fragment_id is not None and match.raw_start is not None
-    assert match.raw_end is not None
-    start, end = match.raw_start, match.raw_end
-    fragment = db.get(Fragment, match.fragment_id)
-    reading = db.get(Media, media.id)
-    if fragment is None or reading is None:
-        raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    bounds = (0, len(fragment.canonical_text))
-    if fragment.x_post_capture_id is not None:
-        from nexus.services.x_source import require_readable_x_capture
-
-        require_readable_x_capture(db, viewer_id=viewer, capture_id=fragment.x_post_capture_id)
-        source_ref = f"fragment:{fragment.id}"
-        source_label, source_kind = reading.title, "x_capture"
-        publication = {"kind": "x_capture", "capture_id": str(fragment.x_post_capture_id)}
-        locator: dict[str, Any] = {
-            "type": "x_capture_offsets",
-            "capture_id": str(fragment.x_post_capture_id),
-            "fragment_id": str(fragment.id),
-            "start_offset": start,
-            "end_offset": end,
-        }
-    else:
-        if reading.kind == "text_part":
-            scope = read_media_text_scope(db, media.id)
-            if not scope.contains(fragment.id, start, end):
-                raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-            interval = next(i for i in scope.fragment_intervals if i.fragment_id == fragment.id)
-            bounds, generation = (
-                (interval.start_offset, interval.end_offset),
-                scope.source_generation,
-            )
-        elif fragment.media_id != media.id:
-            raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-        source = db.get(Media, fragment.media_id)
-        if source is None:
-            raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-        readiness = db.execute(
-            text(
-                "SELECT m.processing_status, t.transcript_state, t.transcript_coverage FROM media m"
-                " LEFT JOIN media_transcript_states t ON t.media_id = m.id WHERE m.id = :id"
-            ),
-            {"id": source.id},
-        ).one()
-        if not is_text_document_ready(
-            source.kind,
-            str(readiness.processing_status),
-            None if readiness.transcript_state is None else str(readiness.transcript_state),
-            None if readiness.transcript_coverage is None else str(readiness.transcript_coverage),
-        ):
-            raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media not ready")
-        source_ref = f"media:{source.id}"
-        source_label, source_kind = source.title, "media"
-        publication = None if generation is None else {"kind": "reader", "generation": generation}
-        locator = {
-            "type": "epub_fragment_offsets" if source.kind == "epub" else "web_text_offsets",
-            "media_id": str(source.id),
-            "fragment_id": str(fragment.id),
-            "start_offset": start,
-            "end_offset": end,
-            "media_kind": source.kind,
-        }
-        if source.kind == "epub":
-            locator["section_id"] = None
-    words = fragment.canonical_text[start:end]
-    prefix = fragment.canonical_text[
-        max(bounds[0], start - text_quote.PREFIX_SUFFIX_WINDOW) : start
-    ]
-    suffix = fragment.canonical_text[end : min(bounds[1], end + text_quote.PREFIX_SUFFIX_WINDOW)]
-    locator["text_quote_selector"] = {"exact": words, "prefix": prefix, "suffix": suffix}
-    from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
-
-    frozen = source_excerpts(
-        db,
-        [
-            SourceExcerptRequest(
-                reading_id=fragment.id if fragment.x_post_capture_id is not None else media.id,
-                fragment_id=fragment.id,
-                start=start,
-                end=end,
-            )
-        ],
-    )[0]
+    quote = resolve_quote(db, viewer, media, value.exact, value.prefix, value.suffix)
     highlight = ResourceRef("highlight", uuid5(call.id, "nexus.highlight.create:highlight"))
     intents: list[dict[str, Any]] = [
-        {
-            "kind": "capture_source",
-            "source_ref": source_ref,
-            "capture": {"kind": source_kind, "label": source_label, "publication": publication},
-        },
+        quote.source_intent,
         {
             "kind": "create_highlight",
             "ref": highlight.uri,
-            "source_ref": source_ref,
+            "source_ref": quote.source_ref,
             "selection": {
-                "publication": publication,
-                "locator": locator,
-                "quote_exact": words,
-                "prefix": prefix,
-                "suffix": suffix,
+                **quote.capture,
+                "prefix": quote.prefix,
+                "suffix": quote.suffix,
                 "passage_ref": None,
-                "excerpt": frozen.model_dump(mode="json"),
             },
             "color": value.color or "yellow",
             "body_pm_json": note_bodies.markdown_body(value.annotation or ""),
@@ -460,7 +416,7 @@ def highlight_create(value: HighlightCreateInput, call: Call) -> HighlightCreate
         db, viewer, command={"kind": "batch", "intents": intents}, resource_refs=[], link_ids=[]
     )
     call.created_refs.append(
-        {"kind": "highlight", "id": str(highlight.id), "label": words, "field": None}
+        {"kind": "highlight", "id": str(highlight.id), "label": quote.exact, "field": None}
     )
     annotation = next(item for item in merged.projections if item.ref == highlight.uri)
     if annotation.body_pm_json is not None:
@@ -472,7 +428,7 @@ def highlight_create(value: HighlightCreateInput, call: Call) -> HighlightCreate
                 "field": "annotation",
             }
         )
-    return HighlightCreateSuccess(exact=words, highlight_uri=highlight.uri)
+    return HighlightCreateSuccess(exact=quote.exact, highlight_uri=highlight.uri)
 
 
 def edge_create(value: EdgeCreateInput, call: Call) -> EdgeCreateSuccess:
@@ -550,10 +506,10 @@ def revert(db: Session, viewer_id: UUID, ref: dict[str, Any]) -> None:
             link_ids=[],
         )
         return
-    if kind in ("note_block", "highlight"):
+    if kind in ("note_block", "highlight", "page"):
         uri = f"{kind}:{target}"
         authored.lock_account(db, viewer_id)
-        row = db.get(NoteBlock if kind == "note_block" else Highlight, target)
+        row = db.get({"note_block": NoteBlock, "highlight": Highlight, "page": Page}[kind], target)
         if row is None or row.user_id != viewer_id or not row.authored_visible:
             return
         (state,) = authored.read_states(db, viewer_id, resource_refs=[uri], link_ids=[]).resources
@@ -593,6 +549,8 @@ def _unfile(db: Session, viewer_id: UUID, ref: dict[str, Any]) -> None:
 HANDLERS: dict[str, Callable[..., Any]] = {
     "nexus.library.add": _write(library_add),
     "nexus.note.create": _write(note_create),
+    "nexus.page.create": _write(page_create),
+    "nexus.card.create": _write(card_create),
     "nexus.highlight.create": _write(highlight_create),
     "nexus.edge.create": _write(edge_create),
     "nexus.queue.add": _write(queue_add),

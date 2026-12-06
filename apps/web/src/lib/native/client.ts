@@ -1,13 +1,13 @@
 "use client";
 
 // Fixed native operations only. The bridge is current-document and main-frame
-// scoped by Android. Requests never carry an account identity or credentials.
+// scoped by Android. A request may check which local account is bound.
 import { isRecord } from "@/lib/validation";
 import { ApiError, readResponse, WIRE_HEADER } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import type { SettingsIdentity, EmailChangeResult, IdentityDeleteResult } from "@/lib/account/settingsWire";
 import type { WorkspaceState } from "@/lib/workspace/model";
-import type { CatalogStatus, DeviceStartup, RemoteAdmission, SignInResult } from "./contracts";
+import type { CardsForecast, CardsReminder, CatalogStatus, DeviceStartup, RemoteAdmission, SignInResult } from "./contracts";
 import { parseRecentObservation, type RecentObservation, type RecentValue, type RecentReconcile } from "@/lib/recent/model";
 import { bindSessionCheck, publishAdmission, observeRemoteFailure } from "./admission";
 
@@ -116,7 +116,7 @@ function call(op: string, input: Record<string, unknown> = {}): Promise<Reply> {
     const timer = window.setTimeout(() => {
       waiting.delete(id);
       reject(new ApiError(0, "E_NATIVE_TIMEOUT", "native operation did not acknowledge completion"));
-    }, op === "session_sign_in" ? 300_000 : 30_000);
+    }, op === "session_sign_in" || op === "cards_reminder_set" ? 300_000 : 30_000);
     waiting.set(id, {
       resolve: reply => { clearTimeout(timer); resolve(reply); },
       reject: error => { clearTimeout(timer); reject(error); },
@@ -184,4 +184,22 @@ export async function saveDeviceWorkspace(state: WorkspaceState, expected_revisi
   const { workspace_revision } = await call("workspace_commit", { write_id });
   if (typeof workspace_revision !== "string" || !/^(0|[1-9][0-9]*)$/.test(workspace_revision)) throw invalidReply();
   return workspace_revision;
+}
+
+function readCardsReminderValue(value: unknown): CardsReminder {
+  if (!isRecord(value) || typeof value.enabled !== "boolean" || typeof value.permission_denied !== "boolean" ||
+    typeof value.minute_of_day !== "number" || !Number.isInteger(value.minute_of_day) || value.minute_of_day < 0 || value.minute_of_day > 1439) throw invalidReply();
+  return { enabled: value.enabled, minute_of_day: value.minute_of_day, permission_denied: value.permission_denied };
+}
+
+export async function readCardsReminder(): Promise<CardsReminder> {
+  return readCardsReminderValue((await call("cards_reminder_read")).reminder);
+}
+
+export async function setCardsReminder(setting: Pick<CardsReminder, "enabled" | "minute_of_day">): Promise<CardsReminder> {
+  return readCardsReminderValue((await call("cards_reminder_set", setting)).reminder);
+}
+
+export async function writeCardsForecast(forecast: CardsForecast): Promise<void> {
+  await call("cards_forecast_set", { forecast });
 }

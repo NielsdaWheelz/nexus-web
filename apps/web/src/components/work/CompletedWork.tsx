@@ -75,7 +75,9 @@ function DatedWork({resource,date,today,day,history,fail}: {
   resource: WorkIndexItem; date: string; today: string | null; day: string; history: OutlineHistory; fail(error: unknown): void;
 }) {
   const {label, read} = useWorkLabel(resource);
-  const activeHabit = resource.work.designation.kind === "habit" && resource.work.designation.enabled;
+  const kind = resource.work.designation.kind;
+  if (kind === "card") return null;
+  const activeHabit = kind === "habit" && resource.work.designation.enabled;
   return <>
     {activeHabit ? <WorkCheckbox resource={{...resource, label}} today={today} date={date} history={history}/> : null}
     <a href={`/notes/${resource.ref.slice(11)}`}>{label}</a>

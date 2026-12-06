@@ -70,6 +70,7 @@ def get_user_profile(
     row = db.execute(
         text(
             "SELECT u.display_name,u.display_name_version,u.calendar_time_zone,u.calendar_time_zone_version, "
+            "u.cards_new_per_day,u.cards_new_per_day_version,"
             "u.created_at,u.reading_brief,u.reading_brief_version, "
             "d.deletion_revision AS chat_deletion_revision "
             "FROM users u JOIN librarian_state d ON d.user_id=u.id WHERE u.id=:uid"
@@ -88,6 +89,8 @@ def get_user_profile(
         display_name_version=str(row.display_name_version),
         calendar_time_zone=row.calendar_time_zone,
         calendar_time_zone_version=str(row.calendar_time_zone_version),
+        cards_new_per_day=row.cards_new_per_day,
+        cards_new_per_day_version=str(row.cards_new_per_day_version),
         created_at=row.created_at,
         chat_deletion_revision=str(row.chat_deletion_revision),
         reading_brief=row.reading_brief,
@@ -135,6 +138,15 @@ def update_user_profile(db: Session, user_id: UUID, request: UpdateProfileReques
             user.calendar_time_zone = zone
             user.calendar_time_zone_version += 1
             changed_inputs.append(f"user:{user_id}:calendar_time_zone")
+        limit = request.cards_new_per_day
+        if limit is not None and _setting_changed(
+            limit,
+            user.cards_new_per_day,
+            request.expected_cards_new_per_day_version,
+            user.cards_new_per_day_version,
+        ):
+            user.cards_new_per_day = limit
+            user.cards_new_per_day_version += 1
         if _setting_changed(
             request.reading_brief,
             user.reading_brief,
@@ -151,7 +163,7 @@ def update_user_profile(db: Session, user_id: UUID, request: UpdateProfileReques
 
 
 def _setting_changed(
-    value: str | None, current: str | None, expected: str | None, version: int
+    value: str | int | None, current: str | int | None, expected: str | None, version: int
 ) -> bool:
     if expected is None or value == current:
         return False

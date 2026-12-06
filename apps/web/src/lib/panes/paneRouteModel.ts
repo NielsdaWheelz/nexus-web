@@ -47,6 +47,7 @@ const PRESENTATION = {
   imports: ["Imports", Icon.Upload],
   stats: [getDestination("stats").label, Icon.Stats],
   habits: ["habits", Icon.Check],
+  cards: [getDestination("cards").label, Icon.Note],
   settingsAccount: [getDestination("account").label, Icon.Account],
   settingsLibrarian: [getDestination("librarianSettings").label, Icon.Settings],
   settingsReader: [getDestination("reader").label, Icon.ReaderSettings],
@@ -103,7 +104,7 @@ const IN_PLACE = new Set<PaneRouteId>([
 ]);
 // Not shareable by pathname: private or transient routes (resource panes
 // share their resource instead).
-const UNSHARED = new Set<PaneRouteId>(["downloads", "librarian", "pageNew", "search", "dailyDate", "xCapture"]);
+const UNSHARED = new Set<PaneRouteId>(["downloads", "librarian", "pageNew", "search", "dailyDate", "xCapture", "cards"]);
 // Section, where it is not the first path segment.
 const SECTION: Traits<DestinationId> = {
   media: "libraries",
