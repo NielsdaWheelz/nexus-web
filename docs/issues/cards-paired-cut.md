@@ -18,6 +18,7 @@ has the installed signer and the combined reader fix. the samsung drained at
 format 8 and passed the physical reminder delivery and tap rehearsal. it
 disappeared from adb after the format-9 cut and before the in-place nexus
 update. the seeded emulator verified in-place rebuilding, sign-out and reboot.
+jarvis 0.1.21 is installed on the samsung and signed 0.1.22 is published.
 
 resolve by opening cards in the retained desktop firefox profile and checking
 its original replica and counter at format 9. reconnect the samsung, update in
