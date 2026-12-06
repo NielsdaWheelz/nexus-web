@@ -1,15 +1,22 @@
 # release antigravity personal chat
 
-pair the nexus api, web and bundled android clients at wire 27. the prior
-android-v0.3.18 release used wire 26. use the stopped-writer backup and
-exact-head migration check. leave `ANTIGRAVITY_CHAT_OWNER` unset.
+pair the nexus api, web and bundled android at wire 28. use the stopped-writer
+backup and exact-head migration check. leave `ANTIGRAVITY_CHAT_OWNER` unset
+until the release clients, account, model and host are qualified together.
 
-live subscription qualification needs the designated owner's purchased google
-account on the existing deployment host and its isolated runtime. first qualify
-the exact host, binary, profile, model/effort tuples and app effects with normal
-ingress and disposable records while ordinary traffic stays disabled. enable
-only the owner and qualified tuples. remove the temporary qualification drivers
-after the live receipt proves the contracted behavior.
+on 2026-12-06, the private candidate on the actual linux deployment host
+qualified the designated owner's included starter account (`free-tier`) on
+`gemini-4-hydrogen` with `high` effort and paid credits disabled. the
+interactive librarian reopened one stock session, read library and shared
+memory, wrote one cited note with owner approval, then undid that write
+through nexus. the saved note matched the native write argument byte for byte.
+the ordinary metadata queue populated seven fields on an incomplete item.
+a fresh investigation of an already catalogued item confirmed five fields
+and changed zero. both cited the supplied media and public primary sources.
+
+these are private api/worker results. activate only the qualified tuple and
+designated account. each further tier, model or effort needs a live admission
+and app-effect check. new host profiles require their own owner sign-in.
 
 for the activated profile, install the official cli at
 `/opt/nexus-antigravity/agy` with its exact digest in `agy.sha256`, install
@@ -86,33 +93,22 @@ enrollment receipt, never the test double).
 keep `useG1Credits=false`, terminal sandboxing enabled,
 `toolPermission="request-review"` and `agentMode=""` in the
 read-only settings. use the fully isolated host profile, whose auth state is
-visible only to `nexus-agi`. dry web/android and host containment evidence are
-required before ordinary use. the before-purchase HTTP/Postgres fixture can
-prove effects and receipts without an account, but cannot prove a Google debit,
-the installed Android flow, or Linux containment on the intended host.
+visible only to `nexus-agi`. the signed-in runs used kernel `dfc64d2e`,
+provider-runtime `5fb2db1b` and universal-memory `0c69480f`; signed-in
+candidate evidence includes the native sessions `af34dd7c` (librarian),
+`cfb808db` (changed) and `46f4064a` (confirmed). app-owned writes, undo,
+queue settlement and evidence remain with nexus. the candidate account and
+data were isolated from ordinary usage.
 
-2026-12-05: nexus pins kernel `8133369f` and provider `34e50897`,
-which let agy correct a rejected `finish` on the same turn. both exist only
-on local `feat/agy-native-20261205` branches; publish them before any
-canonical docker build. metadata research runs on `worker-background`, so
-that service now mounts `/run/nexus-antigravity` and `/opt/nexus-antigravity`
-and joins group 10002 too.
+the installed socket accepts one connection (`MaxConnections=1`). the
+librarian can wait behind a bibliography job for up to 900 s. accept that
+wait before enabling metadata, or independently qualify concurrency before
+raising the limit. the release background worker needs the same socket and
+read-only installation mounts as the interactive worker and bridge gid 10002.
 
-the socket accepts one connection (`MaxConnections=1`) for the librarian and
-metadata research together. a bibliography job can hold it up to 900 s, and
-the librarian waits behind it. before setting `ANTIGRAVITY_METADATA_MODEL`,
-either qualify two concurrent sessions on one profile and raise the limit to
-2, or accept that wait. on the same day dev-server had empty
-`/opt/nexus-antigravity` and `/run/nexus-antigravity`, no `nexus-agi`
-account, no units and no `ANTIGRAVITY_*` configuration.
-
-the canonical headless lab for `d995e46e8` stopped building the checkout
-worker with `upload-pack: not our ref 4c8b9d1a1b42ff0178c61dfb0ff49ba41cdfe193`.
-that provider pin and kernel pin `9da74e90b8f3843930095825c8354cb3765e1669`
-existed then only in local branches (both are published now). the detached API/worker/Postgres fixture used
-those exact commits through private local Git redirects. the canonical Docker
-build fetches the locked Git references from GitHub. the failed lab never
-reached browser login, the disposable resources were torn down, and no Android
-device was touched. the debug APK build passed. resolve the handoff after
-publishing the reviewed dependency revisions and rerunning the same
-normal-entry browser and owned Android cases against the locked release.
+close this deployment issue after the locked canonical images build from
+published dependency pins, the installer and intended account pass on the
+release host, and matched web and owned android clients complete their normal
+ingress checks. keep the existing service active until that cutover. the
+private worker overlay and its archived traces qualify candidate behavior
+only.
