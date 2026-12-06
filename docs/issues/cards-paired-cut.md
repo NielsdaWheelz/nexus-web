@@ -10,7 +10,10 @@ record. the current read did not establish exact identity or any device outbox.
 the [cards cut](../cards.md#hard-cut-and-acceptance) requires the installed
 todo-completion flow, a drained outbox for each device, and a format-8
 preflight. the owner’s physical phone was unavailable for the reminder and
-in-place update checks. disposable macbook proofs are separate.
+in-place update checks. a retained format-8 browser profile still needs an
+in-place update. the macbook rehearsal verified the database migration, the
+old protocol refusal, and an in-place apk update from a seeded format-8
+store on an emulator.
 
 resolve by verifying the installed todo workflow and each active replica,
 reconciling the all-rows precondition with the historical format-3 identities,
