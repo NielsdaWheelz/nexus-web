@@ -15,7 +15,6 @@ from sqlalchemy import text
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
-from nexus.auth.permissions import can_read_media
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.ids import new_uuid7
 from nexus.schemas import collection_actions as collection_wire
@@ -42,10 +41,8 @@ Status = Literal["finished", "unread"] | None
 
 def get_player(db: Session, viewer_id: UUID, media_id: UUID) -> wire.PlayerActivationOut:
     """The descriptor every play starts from; 404 when not playable."""
-    descriptor = (
-        projection.player_descriptors(db, viewer_id=viewer_id, media_ids=[media_id]).get(media_id)
-        if can_read_media(db, viewer_id, media_id)
-        else None
+    descriptor = projection.player_descriptors(db, viewer_id=viewer_id, media_ids=[media_id]).get(
+        media_id
     )
     if descriptor is None:
         raise NotFoundError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
