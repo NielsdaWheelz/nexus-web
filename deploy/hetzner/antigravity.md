@@ -5,6 +5,18 @@ on december 6, 2026, the production api and web deployed commit
 the signed android release 0.3.22 (code 43) opened the owner’s librarian
 and displayed gemini 4 hydrogen under the antigravity subscription.
 
+with the owner’s google antigravity processor grant active, the stock librarian
+received the complete 46,270-byte shared-memory view before its first tool call.
+the owner’s reading brief was empty. a nonempty brief was verified in the
+controlled app rehearsal. [fresh opening, pr #1208](https://github.com/NielsdaWheelz/nexus-web/pull/1208)
+
+the owner approved one note save. the first antigravity read failed tool-input
+validation, and codex independently reopened that note. on production release
+`25361d1eb`, the same native antigravity session searched for the saved note
+and reopened its exact text. app tool receipts matched both stock results.
+across four owner turns exactly one note was saved. the owner’s original
+codex selection (`gpt-6-luna`, low) was restored at revision 23. [tool input fix, pr #1209](https://github.com/NielsdaWheelz/nexus-web/pull/1209)
+
 the owner’s protected web session imported rfc 3092. the ordinary background
 worker used the included starter account (`free-tier`), `gemini-4-hydrogen`,
 `high` effort and paid credits off. six app tool calls produced seven
