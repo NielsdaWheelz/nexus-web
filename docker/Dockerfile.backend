@@ -201,7 +201,8 @@ ARG SOURCE_SHA
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o root -g root -m 0755 /app
 
 COPY --from=rust-builder /src/target/release/nexus-server /usr/local/bin/nexus-server
 COPY --from=release-metadata --chown=0:0 --chmod=0444 /app/runtime-identity.json /app/runtime-identity.json
