@@ -11,9 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import json
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -259,11 +258,6 @@ class ToolOutput:
 
 def _failure(error_type: str) -> ToolResult:
     return {"type": "Failure", "error": {"type": error_type}}
-
-
-def json_arguments(arguments: Mapping[str, object]) -> dict[str, Any]:
-    """Restore JSON arrays from the provider adapter's immutable call snapshot."""
-    return json.loads(canonical_json_bytes(dict(arguments)))
 
 
 async def run_tool(

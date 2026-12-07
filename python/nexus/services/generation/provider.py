@@ -10,6 +10,7 @@ loses the generation and its caller reruns or fails it.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
@@ -27,6 +28,7 @@ from llm_agent_kernel.generation import (
     GenerationTurn,
     run_generation,
 )
+from llm_tools import canonical_json_bytes
 from provider_runtime import (
     ContinueGeneration,
     GenerateIntent,
@@ -285,13 +287,13 @@ class _Loop:
     async def execute(
         self, source_ordinal: int, call: GenerationToolCall[ToolCallResolution]
     ) -> GenerationToolResult[ToolResultMessage]:
-        from nexus.services.tools.run import json_arguments, run_tool
+        from nexus.services.tools.run import run_tool
 
         del source_ordinal
         proposal = call.payload
         await self._on_event(ToolCalling(_name(proposal)))
         if isinstance(proposal, CanonicalToolCall):
-            arguments = json_arguments(proposal.arguments)
+            arguments = json.loads(canonical_json_bytes(dict(proposal.arguments)))
             output = await run_tool(self._tools, str(proposal.tool_id), arguments)
         elif isinstance(proposal, RejectedToolArguments):
             output = await run_tool(self._tools, str(proposal.tool_id), proposal.reason)
