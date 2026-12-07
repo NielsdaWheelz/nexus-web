@@ -9844,6 +9844,7 @@ export interface components {
              * Format: date-time
              */
             completed_at: string;
+            edits: components["schemas"]["MetadataEdits"] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -9882,6 +9883,22 @@ export interface components {
             status: "completed";
         };
         MetadataCompletedOutcome: components["schemas"]["MetadataBibliographyCompletedOutcome"] | components["schemas"]["MetadataTitleCompletedOutcome"];
+        /**
+         * MetadataEdits
+         * @description What a bibliography run changed, what it confirmed, and what it opened.
+         *
+         *     A confirmed field's finding equalled the stored value. Sources are the item and
+         *     the web pages the run's tool calls read successfully, in first-read order; search
+         *     hits are not sources, so an empty list means the run opened nothing.
+         */
+        MetadataEdits: {
+            /** Changes */
+            changes: components["schemas"]["MetadataFieldChange"][];
+            /** Confirmed Fields */
+            confirmed_fields: components["schemas"]["MetadataField"][];
+            /** Sources */
+            sources: (components["schemas"]["SavedResourceTarget"] | components["schemas"]["UrlRetrievalTarget"])[];
+        };
         /** MetadataEnrichmentAccepted */
         MetadataEnrichmentAccepted: {
             /**
@@ -9955,6 +9972,17 @@ export interface components {
         MetadataFailureCode: "model_unavailable" | "authentication_failed" | "quota_unavailable" | "research_timeout" | "invalid_output" | "input_too_large" | "output_limit" | "stale_input" | "source_context_missing" | "no_longer_eligible" | "access_revoked" | "cancelled" | "policy_violation" | "worker_interrupted" | "execution_failed" | "superseded" | "no_result" | "memory_exhausted" | "execution_timeout" | "invalid_configuration";
         /** @enum {string} */
         MetadataField: "title" | "contributors" | "original_published_date" | "edition_published_date" | "edition_isbn" | "publisher" | "language" | "description";
+        /**
+         * MetadataFieldChange
+         * @description One published edit. Contributors read ``name (role)``, joined by ``, ``.
+         */
+        MetadataFieldChange: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string | null;
+            field: components["schemas"]["MetadataField"];
+        };
         /** MetadataHeldOperation */
         MetadataHeldOperation: {
             code: components["schemas"]["MetadataFailureCode"];

@@ -44,6 +44,20 @@ SYSTEM_PROMPT = (
 )
 
 
+MEMORY_INSTRUCTIONS = (
+    "\n\nshared memory is available throughout the session, across agents and projects. "
+    "shared memory is knowledge available at execution time, not a snapshot at question submission. "
+    "the initial view, when available, comes from preparation; later memory reads may see newer history. "
+    "later-submitted settled questions, including cancelled ones, may inform the answer to the "
+    "current question. they remain historical context, not additional requests: answer the "
+    "current question without switching tasks or reviving a cancelled request."
+)
+
+
+def reading_brief(brief: str) -> str:
+    return f"<reading_brief>\n{escape(brief)}\n</reading_brief>"
+
+
 class ContextTooLarge(ValueError):
     """Required turn data or complete orientation exceed the accepted input budget."""
 
@@ -142,17 +156,8 @@ def assemble(
 ) -> Assembly:
     user = db.get_one(Message, run.user_message_id)
     brief = None if interactive else db.get_one(User, run.owner_user_id).reading_brief
-    instructions = SYSTEM_PROMPT
-    if orientation is not None and not interactive:
-        instructions += (
-            "\n\nshared memory is available throughout the session, across agents and projects. "
-            "shared memory is knowledge available at execution time, not a snapshot at question submission. "
-            "the initial view, when available, comes from preparation; later memory reads may see newer history. "
-            "later-submitted settled questions, including cancelled ones, may inform the answer to the "
-            "current question. they remain historical context, not additional requests: answer the "
-            "current question without switching tasks or reviving a cancelled request."
-        )
-    blocks = ([f"<reading_brief>\n{escape(brief)}\n</reading_brief>"] if brief else []) + [
+    instructions = SYSTEM_PROMPT + (MEMORY_INSTRUCTIONS if orientation is not None else "")
+    blocks = ([reading_brief(brief)] if brief else []) + [
         f"<current_user>\n{user.content}\n</current_user>"
     ]
     tokens_left = context_budget - tokens(instructions) - sum(tokens(block) for block in blocks)

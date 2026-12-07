@@ -43,3 +43,7 @@ the launcher leaves the receipt's evidence array empty. the receipts and
 independent evidence hashes are under
 `~/.local/state/nexus/new-page-authoring/`. resolve when the launcher can
 remove its clean checkout after an owned lab tears down.
+
+on 2026-12-06 the docker desktop vm also held the root, `deploy/` and
+`deploy/postgres-init.sql` of clean detached rehearsal `rehearsal-xsy80eur`
+at `bf4783301` from [jarvis pr #412](https://github.com/NielsdaWheelz/jarvis/pull/412).

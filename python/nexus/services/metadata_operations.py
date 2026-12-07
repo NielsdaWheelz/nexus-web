@@ -18,6 +18,7 @@ request (a conflict: the refreshed view expects it, and admits).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
@@ -35,6 +36,7 @@ from nexus.schemas.metadata_enrichment import (
     BibliographyMetadataJobPayload,
     MetadataBibliographyCompletedOutcome,
     MetadataCompletedOperation,
+    MetadataEdits,
     MetadataEnrichmentAccepted,
     MetadataEnrichmentView,
     MetadataFailedOperation,
@@ -170,10 +172,15 @@ def _operation(row: RowMapping, call: LLMCall | None) -> MetadataOperationOut:
             )
             return MetadataCompletedOperation(**common, outcome=outcome)
         case "completed":
+            edits = result.get("edits")
             outcome = MetadataBibliographyCompletedOutcome(
                 purpose="bibliography",
                 completed_at=row["completed_at"],
                 changed_fields=result["changed_fields"],
+                # Strict validation reads the stored json as json.
+                edits=None
+                if edits is None
+                else MetadataEdits.model_validate_json(json.dumps(edits)),
             )
             return MetadataCompletedOperation(**common, outcome=outcome)
         case "held":

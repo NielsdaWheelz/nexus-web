@@ -1,4 +1,12 @@
-"""Nexus ownership and receipts for one interactive Antigravity prompt."""
+"""Nexus ownership and receipts for one Antigravity prompt.
+
+The librarian's prompt belongs to its attached owner, resumes the owner's native
+session and puts native permission requests to that owner. A metadata job's
+prompt is fresh and fenced by its queue claim. It grants its published app tools
+and declines other native permissions. The app owns tools, the finish contract and
+publication; the task's own decode is the finish validator, so a rejected finish is
+a tool error the agent can correct on the same turn.
+"""
 
 import asyncio
 import json
@@ -9,6 +17,7 @@ from typing import Annotated, cast
 from uuid import UUID, uuid4
 
 from llm_agent_kernel.interactive import (
+    FinishRejected,
     InteractiveAppError,
     InteractivePermission,
     InteractiveRequest,
@@ -33,14 +42,25 @@ from starlette.concurrency import run_in_threadpool
 
 from nexus.api.edge import WIRE_REVISION
 from nexus.config import get_settings
-from nexus.db.models import AgyChatTurn, AgySessionBinding
+from nexus.db.models import AgyChatTurn, AgySessionBinding, ChatRun, User
 from nexus.db.retries import retry_serializable
-from nexus.db.session import get_control_session_factory
+from nexus.db.session import get_control_session_factory, get_session_factory
+from nexus.jobs.queue import running_job_claim_is_current
 from nexus.schemas.chat import ChatPermission, ChatPermissionOption
 from nexus.schemas.llm import AntigravityPersonalSelection
-from nexus.services.chat import agy, events
+from nexus.services.chat import agy, context, events, reads
 from nexus.services.generation.catalog import AntigravityTarget
-from nexus.services.generation.contract import FailureCode, GenerationIntent, JsonValue, RouteResult
+from nexus.services.generation.contract import (
+    Decode,
+    FailureCode,
+    GenerationIntent,
+    InvalidOutput,
+    JsonSchemaOutput,
+    JsonValue,
+    RouteResult,
+)
+from nexus.services.generation.policy import MEMORY_PLANS, policy
+from nexus.services.tools.memory import MemoryClientConfig, read_orientation
 from nexus.services.tools.run import ArgumentRefusal, ToolRefused, ToolRun, run_tool
 
 
@@ -72,6 +92,9 @@ async def run_antigravity(
     selection: AntigravityPersonalSelection,
     target: AntigravityTarget,
     tools: ToolRun,
+    memory_config: MemoryClientConfig | None,
+    context_budget: int | None,
+    decode: Decode[object],
     stopped: asyncio.Event,
 ) -> RouteResult:
     settings = get_settings()
@@ -83,18 +106,58 @@ async def run_antigravity(
     host = _Host.model_validate_json(manifest.read_bytes())
     publication = lower_tools(ToolPublication(plan=tools.plan.tools, revealed_targets=()))
     cwd = host.cwd_root / str(tools.owner.user_id)
+    pieces = (intent.input, *intent.attachments)
+    instructions = intent.instructions
+    output = intent.output
+    app: _App | _JobApp
+    if tools.owner.kind == "chat_run":
+        app = _App(tools, target, host.profile_id, cwd, publication)
+        binding, brief, admitted_budget = await app.transaction(
+            "read_agy_binding", app.read_binding
+        )
+        session_id = binding.native_session_id if binding else None
+        app.binding_id = binding.id if binding else None
+        if tools.plan.id in MEMORY_PLANS:
+            instructions += context.MEMORY_INSTRUCTIONS
+        if session_id is None:
+            opening: list[str] = []
+            if tools.plan.id in MEMORY_PLANS:
+                # Generation resolution already checked this exact owner and processor chain.
+                assert memory_config is not None
+                opening.append(await read_orientation(memory_config))
+            if brief:
+                opening.append(context.reading_brief(brief))
+            pieces = (*pieces, *opening)
+        assert context_budget is not None
+        if (
+            context.tokens(instructions) + sum(context.tokens(piece) for piece in pieces)
+            > min(context_budget, admitted_budget)
+            or len(instructions.encode()) + sum(len(piece.encode()) + 2 for piece in pieces)
+            > policy("chat").input_max_bytes
+        ):
+            return RouteResult(
+                "failed",
+                None,
+                None,
+                "context_too_large",
+                "The turn exceeds the chat input budget.",
+                {},
+                sent=False,
+            )
+    else:
+        # Only the librarian's turn ledger makes a write's effect recoverable.
+        if tools.plan.writes:
+            raise AssertionError("A background Antigravity prompt runs only read-only tools")
+        app = _JobApp(tools, publication, decode)
+        session_id = None
     content: tuple[dict[str, object], ...] = tuple(
-        {"type": "text", "text": piece} for piece in (intent.input, *intent.attachments)
+        {"type": "text", "text": piece} for piece in pieces
     )
-    app = _App(
-        tools,
-        target,
-        host.profile_id,
-        cwd,
-        publication,
-        sha256(json.dumps(content, separators=(",", ":"), sort_keys=True).encode()).hexdigest(),
-    )
-    session_id = await app.transaction("read_agy_binding", app.read_binding)
+    if isinstance(app, _App):
+        app.request_digest = sha256(
+            json.dumps(content, separators=(",", ":"), sort_keys=True).encode()
+        ).hexdigest()
+    evidence: dict[str, JsonValue] = {}
     try:
         result = await run_interactive(
             AcpLaunch(
@@ -106,12 +169,12 @@ async def run_antigravity(
                 host.settings,
             ),
             InteractiveRequest(
-                turn_id=str(tools.owner.id),
+                turn_id=str(tools.generation_id),
                 session_id=session_id,
                 cwd=cwd,
                 selection=AcpSelection(target.native_model, selection.reasoning),
                 content=content,
-                instructions=intent.instructions,
+                instructions=instructions,
                 client_name="nexus",
                 client_version=str(WIRE_REVISION),
                 bridge_directory=host.bridge_directory,
@@ -124,34 +187,53 @@ async def run_antigravity(
                     }
                     for tool in publication.tools
                 ),
-                finish_schema=_Finish.model_json_schema(),
+                finish_schema=dict[str, object](output.schema_)
+                if isinstance(output, JsonSchemaOutput)
+                else _Finish.model_json_schema(),
                 permission_seconds=120,
                 bridge_gid=host.bridge_gid,
+                preapprove_published_tools=tools.owner.kind == "media_enrichment",
             ),
             app,
             stopped,
         )
-    except InteractiveAppError:
+    except InteractiveAppError as error:
+        cause = error.__cause__ or error
         if app.session_id is None:
+            if isinstance(cause, ToolRefused):
+                return RouteResult("failed", None, None, "interrupted", str(cause), {}, sent=False)
             raise
-        result = InteractiveResult("unknown", failure="app_lost_authority")
-    evidence: dict[str, JsonValue] = {
-        "native_session_id": app.session_id,
-        "stop_reason": result.stop_reason,
-        "failure": result.failure,
-    }
+        evidence["app_error_type"] = f"{type(cause).__module__}.{type(cause).__name__}"
+        if isinstance(cause, ToolRefused):
+            evidence["app_refusal"] = str(cause)
+            failure = "app_refused"
+        else:
+            failure = "app_callback_failed"
+        result = InteractiveResult("unknown", failure=failure)
+    evidence.update(
+        native_session_id=app.session_id, stop_reason=result.stop_reason, failure=result.failure
+    )
+    if isinstance(app, _JobApp):
+        evidence["tool_invocations"] = list(app.invocations)
+        evidence["declined_permissions"] = app.declined
     match result.status:
         case "completed":
-            assert isinstance(result.value, str)
-            return RouteResult("succeeded", result.value, None, None, "", evidence)
+            return RouteResult("succeeded", cast(JsonValue, result.value), None, None, "", evidence)
         case "cancelled":
             return RouteResult(
                 "cancelled", None, None, None, "", evidence, sent=app.session_id is not None
             )
-        case "unknown":
+        case "unknown" if tools.plan.writes:
             return RouteResult(
                 "failed", None, None, "uncertain_effect", "Antigravity may have acted.", evidence
             )
+        case "unknown":
+            # A read-only plan has no effect to be uncertain about.
+            detail = {
+                "app_refused": "Nexus refused the requested operation.",
+                "app_callback_failed": "Nexus could not complete its part of this turn.",
+            }.get(result.failure or "", "Antigravity stopped answering.")
+            return RouteResult("failed", None, None, "interrupted", detail, evidence)
         case "failed":
             code: FailureCode = (
                 "invalid_output"
@@ -177,7 +259,6 @@ class _App:
         profile_id: str,
         cwd: Path,
         publication: PublishedTools,
-        request_digest: str,
     ) -> None:
         self.tools = tools
         self.owner = tools.owner
@@ -185,7 +266,7 @@ class _App:
         self.profile_id = profile_id
         self.cwd = cwd
         self.publication = publication
-        self.request_digest = request_digest
+        self.request_digest: str
         self.session_id: str | None = None
         self.binding_id: UUID | None = None
 
@@ -216,20 +297,21 @@ class _App:
                 raise ToolRefused("The Antigravity session was retired")
         return turn
 
-    def read_binding(self, db: Session) -> str | None:
+    def read_binding(self, db: Session) -> tuple[AgySessionBinding | None, str | None, int]:
         self._turn(db)
+        budget = reads.spec(db.get_one(ChatRun, self.owner.id)).context_budget_tokens
+        assert budget is not None
         saved = db.scalar(
             select(AgySessionBinding).where(
                 AgySessionBinding.owner_user_id == self.owner.user_id,
                 AgySessionBinding.retired_at.is_(None),
             )
         )
-        if saved is None:
-            return None
-        if saved.host_profile != self.profile_id or saved.cwd != str(self.cwd):
+        if saved is not None:
+            if saved.host_profile == self.profile_id and saved.cwd == str(self.cwd):
+                return saved, None, budget
             agy.retire(db, self.owner.user_id)
-            return None
-        return saved.native_session_id
+        return None, db.get_one(User, self.owner.user_id).reading_brief, budget
 
     async def arm(self, session_id: str) -> None:
         def enter(db: Session) -> UUID:
@@ -246,6 +328,8 @@ class _App:
                     AgySessionBinding.retired_at.is_(None),
                 )
             )
+            if (binding.id if binding else None) != self.binding_id:
+                raise ToolRefused("The Antigravity binding changed during preparation")
             if binding is None:
                 binding = AgySessionBinding(
                     id=uuid4(),
@@ -276,9 +360,6 @@ class _App:
 
     async def call_tool(self, call: InteractiveToolCall) -> dict[str, object]:
         invocation_id = uuid4()
-        decoded = self.publication.decode_tool_call(
-            ProviderToolCall(id=str(call.request_id), name=call.name, arguments=call.arguments)
-        )
         identity = {
             "run": self.owner.id,
             "bridge": call.bridge_id,
@@ -301,22 +382,9 @@ class _App:
             )
 
         await self.transaction("start_agy_tool", start)
-        if isinstance(decoded, (CanonicalToolCall, RejectedToolArguments)):
-            arguments: dict[str, object] | ArgumentRefusal = (
-                dict(decoded.arguments)
-                if isinstance(decoded, CanonicalToolCall)
-                else decoded.reason
-            )
-            output = await run_tool(
-                self.tools,
-                str(decoded.tool_id),
-                arguments,
-                invocation_id=invocation_id,
-                require_grant=self._require_binding,
-            )
-            text_value, is_error, call_id = output.text, output.is_error, output.call_id
-        else:
-            text_value, is_error, call_id = "This tool is unavailable for this chat.", True, None
+        text_value, is_error, call_id = await _dispatch_tool(
+            self.tools, self.publication, call, invocation_id, self._require_binding
+        )
 
         def complete(db: Session) -> None:
             self._turn(db, stopping=True)
@@ -390,3 +458,92 @@ class _App:
             agy.notify(db, turn.run_id)
 
         await self.transaction("record_agy_progress", record)
+
+
+async def _dispatch_tool(
+    tools: ToolRun,
+    publication: PublishedTools,
+    call: InteractiveToolCall,
+    invocation_id: UUID,
+    require_grant: Callable[[Session], None],
+) -> tuple[str, bool, UUID | None]:
+    """One published call through the app's tool runtime: (text, is_error, tool_call id)."""
+
+    decoded = publication.decode_tool_call(
+        ProviderToolCall(id=str(call.request_id), name=call.name, arguments=call.arguments)
+    )
+    if not isinstance(decoded, (CanonicalToolCall, RejectedToolArguments)):
+        return "This tool is unavailable here.", True, None
+    # Restore frozen arrays to JSON lists while preserving strict scalar types.
+    arguments: dict[str, object] | ArgumentRefusal = (
+        json.loads(json.dumps(decoded.arguments))
+        if isinstance(decoded, CanonicalToolCall)
+        else decoded.reason
+    )
+    output = await run_tool(
+        tools,
+        str(decoded.tool_id),
+        arguments,
+        invocation_id=invocation_id,
+        require_grant=require_grant,
+    )
+    return output.text, output.is_error, output.call_id
+
+
+class _JobApp:
+    """A background job's prompt: its queue claim is the live grant; nobody answers."""
+
+    def __init__(self, tools: ToolRun, publication: PublishedTools, decode: Decode[object]) -> None:
+        self.tools = tools
+        self.publication = publication
+        self.decode = decode
+        self.session_id: str | None = None
+        self.invocations: list[JsonValue] = []
+        self.declined = 0
+
+    def _require_claim(self, db: Session) -> None:
+        if not running_job_claim_is_current(db, context=self.tools.owner.job):
+            raise ToolRefused("The job claim was replaced")
+
+    async def require_current(self) -> None:
+        # The watcher and the tool each have one async slot. Neither owns this read.
+        def check() -> None:
+            with get_session_factory()() as db:
+                self._require_claim(db)
+
+        await run_in_threadpool(check)
+
+    async def arm(self, session_id: str) -> None:
+        # The open generation row already records a possibly sent attempt.
+        await self.require_current()
+        self.session_id = session_id
+
+    async def call_tool(self, call: InteractiveToolCall) -> dict[str, object]:
+        invocation_id = uuid4()
+        text_value, is_error, call_id = await _dispatch_tool(
+            self.tools, self.publication, call, invocation_id, self._require_claim
+        )
+        self.invocations.append(
+            {
+                "bridge": call.bridge_id,
+                "rpc": call.request_id,
+                "digest": call.argument_digest,
+                "call": None if call_id is None else str(call_id),
+            }
+        )
+        return {"content": [{"type": "text", "text": text_value}], "isError": is_error}
+
+    async def validate_finish(self, arguments: dict[str, object]) -> object:
+        await self.require_current()
+        try:
+            self.decode(cast(JsonValue, arguments))
+        except InvalidOutput as error:
+            raise FinishRejected(str(error)) from None
+        return arguments
+
+    async def choose_permission(self, permission: InteractivePermission) -> str | None:
+        self.declined += 1
+        return None
+
+    async def observe(self, session_id: str, update: dict[str, object]) -> None:
+        return None

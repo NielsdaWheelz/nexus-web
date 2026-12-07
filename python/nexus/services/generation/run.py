@@ -47,7 +47,13 @@ from nexus.services.generation.contract import (
     Tools,
 )
 from nexus.services.generation.ledger import GenerationRef, close_generation, open_generation
-from nexus.services.generation.policy import MEMORY_PLANS, OperationPolicy, chat_tool_plan, policy
+from nexus.services.generation.policy import (
+    MEMORY_PLANS,
+    OperationPolicy,
+    chat_tool_plan,
+    policy,
+    policy_selection,
+)
 
 if TYPE_CHECKING:
     from nexus.services.generation.catalog import Row
@@ -75,19 +81,19 @@ async def generate[T](
     """Run one generation for ``owner`` and record it as one ``llm_calls`` row.
 
     The caller holds no open transaction. Chat passes its selection; a background
-    operation runs its policy's selection.
+    operation runs the selection its policy chooses for the owner's user.
     """
 
     from nexus.services.generation.catalog import chat_budgets
 
     rules = policy(operation)
-    chosen = selection or rules.selection
+    chosen = selection or policy_selection(operation, owner.user_id)
     if (
         rules.owner_kind != owner.kind
         or (intent.output.kind == "Text") != (rules.output == "Text")
         or (selection is None) == (operation == "chat")
         or (tools is not None and tools.plan_id not in rules.tool_plans)
-        or (chosen.route != "CodexPersonal" and rules.output != "Text")
+        or (chosen.route == "ProviderApi" and rules.output != "Text")
     ):
         raise AssertionError(f"generate was called outside the {operation} policy")
     refusal, row = await _resolve(runtime, owner, chosen, intent, rules, tools)
@@ -130,6 +136,7 @@ async def generate[T](
                 plan,
                 budgets,
                 intent,
+                decode,
                 rules,
                 tools,
                 stop,
@@ -291,6 +298,7 @@ async def _dispatch(
     plan: Plan,
     budgets: tuple[int, int] | None,
     intent: GenerationIntent,
+    decode: Decode[object],
     rules: OperationPolicy,
     tools: Tools | None,
     stop: Stop | None,
@@ -331,12 +339,15 @@ async def _dispatch(
                 from nexus.services.generation.antigravity import run_antigravity
 
                 if not isinstance(chosen, AntigravityPersonalSelection) or run is None:
-                    raise AssertionError("Antigravity requires its admitted chat plan")
+                    raise AssertionError("Antigravity requires its admitted tool plan")
                 result = await run_antigravity(
                     intent=intent,
                     selection=chosen,
                     target=row.target,
                     tools=run,
+                    memory_config=runtime.tools.memory_config,
+                    context_budget=budgets[0] if budgets else None,
+                    decode=decode,
                     stopped=stopped,
                 )
             else:
@@ -371,7 +382,11 @@ async def _dispatch(
             result = RouteResult("failed", None, None, code, detail, {})
         finally:
             watcher.cancel()
-    if chosen.route == "AntigravityPersonal" or result.status == "succeeded" or not reasons:
+    if (
+        (operation == "chat" and chosen.route == "AntigravityPersonal")
+        or result.status == "succeeded"
+        or not reasons
+    ):
         return result
     if reasons[0] == "cancelled":
         return RouteResult(

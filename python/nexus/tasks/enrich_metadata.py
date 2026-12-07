@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from typing import Any
+from uuid import UUID
 
 from pydantic import TypeAdapter
 from sqlalchemy import select, text
@@ -31,11 +32,19 @@ from nexus.jobs.queue import (
     finish_job,
     lock_running_job_claim,
 )
+from nexus.schemas.live_reference import (
+    SavedReference,
+    SavedResourceTarget,
+    SavedRetrievalTarget,
+    UrlRetrievalTarget,
+)
 from nexus.schemas.metadata_enrichment import (
     BibliographyMetadataJobPayload,
     MetadataBibliographyCompletedOutcome,
+    MetadataEdits,
     MetadataFailedOutcome,
     MetadataFailureCode,
+    MetadataFieldChange,
     MetadataFindings,
     MetadataJobPayload,
     MetadataOutcome,
@@ -43,6 +52,7 @@ from nexus.schemas.metadata_enrichment import (
     MetadataTitleCompletedOutcome,
     TitleMetadataJobPayload,
 )
+from nexus.services.contributor_credits import load_contributor_credits_for_media
 from nexus.services.contributor_writes import MediaTarget
 from nexus.services.contributors import (
     ContributorObservationRejected,
@@ -376,18 +386,60 @@ def _publish(
             disposition="bounded_retry",
         ) from None
     # Every rejection precedes every write; a writer failure rolls back the whole attempt.
-    changed = merge_findings(db, media, findings)
-    if apply_prepared_role_slices_in_current_transaction(db, prepared=credits):
-        changed.append("contributors")
-    if changed:
+    changes, confirmed = merge_findings(db, media, findings)
+    if findings.contributors is not None:
+        before = _credits_text(db, media.id)
+        if apply_prepared_role_slices_in_current_transaction(db, prepared=credits):
+            after = _credits_text(db, media.id)
+            assert after is not None  # an observed roster has at least one credit
+            changes.append(MetadataFieldChange(field="contributors", before=before, after=after))
+        else:
+            confirmed.append("contributors")
+    if changes:
         advance_part_definition(db, media_id=media.id)
     return finish(
         MetadataBibliographyCompletedOutcome(
             purpose="bibliography",
             completed_at=_stamp(db, media),
-            changed_fields=changed,
+            changed_fields=[change.field for change in changes],
+            edits=MetadataEdits(
+                changes=changes,
+                confirmed_fields=confirmed,
+                sources=_sources(db, generation_id=terminal.generation_id, media_id=media.id),
+            ),
         )
     )
+
+
+def _credits_text(db: Session, media_id: UUID) -> str | None:
+    credits = load_contributor_credits_for_media(db, [media_id])[media_id]
+    return ", ".join(f"{c.credited_name} ({c.role})" for c in credits) or None
+
+
+def _sources(db: Session, *, generation_id: UUID, media_id: UUID) -> list[SavedRetrievalTarget]:
+    """What the research read: the item (its only admitted resource) and the web pages
+    it reached after redirects. A background call keeps its whole result."""
+    rows = db.execute(
+        text("""
+            SELECT tool_id, result->'value'->>'final_url' AS url FROM tool_calls
+            WHERE generation_id = :generation AND status = 'complete'
+              AND result->>'type' = 'Success'
+              AND tool_id IN ('nexus.resource.read', 'nexus.document.search', 'web.read')
+            ORDER BY generation_seq, position
+        """),
+        {"generation": generation_id},
+    ).all()
+    item = SavedResourceTarget(
+        reference=SavedReference(
+            resource_ref=f"media:{media_id}", field=None, locator=None, quote=None
+        )
+    )
+    sources: list[SavedRetrievalTarget] = []
+    for row in rows:
+        source = item if row.tool_id != "web.read" else UrlRetrievalTarget(url=row.url)
+        if source not in sources:
+            sources.append(source)
+    return sources
 
 
 def _stamp(db: Session, media: Media) -> Any:

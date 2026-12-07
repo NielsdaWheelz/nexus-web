@@ -2,7 +2,7 @@
 
 a card is a note that nexus asks you about again just before you would forget it. nexus owns the card, its answer, the review history and the timing. jarvis and the librarian create cards. the phone reminds. baseline `nexus-web@3c41aad57`, `jarvis@9ed9a885`. decisions taken by the owner on 2026-12-05 are marked **owner**. everything else is a design judgment.
 
-**status.** implementation candidate. the [paired production cut](issues/cards-paired-cut.md) is pending. two adversarial design reviews returned "revise" and are folded in ([review](#review)). the owner settled the four open questions on 2026-12-05 ([preconditions](#preconditions)).
+**status.** the production cut shipped in nexus `3c0af3d81` and jarvis `f9896d98` on authored format 9. the [installed readbacks](#installed-readbacks) passed. [android 0.3.21](https://github.com/NielsdaWheelz/nexus-web/releases/tag/android-v0.3.21) is the signed update. two adversarial design reviews returned "revise" and are folded in ([review](#review)). the owner settled the four open questions on 2026-12-05 ([preconditions](#preconditions)).
 
 ## target experience and content
 
@@ -122,6 +122,16 @@ order: domain and persistence, with the android shell's bridge contract publishe
 | reminder (by hand) | cards due, reminder on: a notification near the set time opens `/cards`. forecast zero, reminder off, permission denied or signed out: none. after reboot the alarm is armed. |
 | cut | an account with todos, habits and history migrates with every row intact; a format-8 browser and phone are refused, update, rebuild and show the same data. |
 
+### installed readbacks
+
+the verified 0363 backup and matching authored-row and accepted-counter hashes bracketed the format cut. twelve replica rows moved to format 9. the three reserved format-3 seeds kept their identities and counters.
+
+the retained mac and desktop firefox profiles rebuilt to the production head with their original replicas and zero pending commands. the samsung showed the update requirement, installed signed nexus 0.3.21 and jarvis 0.1.22 in place, and rebuilt its original nexus replica at the same head. sword & citadel kept its visible passage and viewport position through two successful foreground session checks.
+
+on a disposable samsung account, the notification opened the due card. the alarm re-armed after first unlock following a reboot, before nexus opened. the ordinary sign-out action cleared the forecast and cancelled the alarm.
+
+the macbook dev-server evidence pointer is `nexus-cards/latest-release-evidence`.
+
 ## decisions and what they cost
 
 | decision | cost accepted |
@@ -150,7 +160,7 @@ the owner's answers of 2026-12-05. the first and third are the owner's statement
 | question | answer | checked at the cut by |
 | --- | --- | --- |
 | is authored format 8 (typed todos and habits) live in production and on the owner's phone? | yes | every client-capable replica row reads format 8 and each active device drains its outbox. reserved historical server seeds retain their original format. |
-| does the jarvis todo-completion activation land before this release? | yes, it is installed first | the installed tab, phone and nexus account are converted, per `jarvis/docs/issues/todo-completion-activation.md`. |
+| does the jarvis todo-completion activation land before this release? | yes, it is installed first | the installed tab, phone and nexus account are converted, per `jarvis/docs/todo-completion.md#installed-cutover`. |
 | does the installed jarvis hold the library write grant that `cite` needs? | yes | a real `cite` from jarvis in qualification returns a receipt. |
 | may this release ship with agents unable to cite pdfs? | yes; record it as an issue | [agents cannot cite pdf text](issues/agents-cannot-cite-pdf-text.md). |
 

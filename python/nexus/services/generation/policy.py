@@ -1,7 +1,10 @@
 """Developer-owned operation bounds and chat editor preferences.
 
 No tier, fallback or substitution: a background operation runs only its listed
-Codex selection; chat runs the user's selection and keeps its exact initial seed.
+Codex selection, except that the operator may put metadata research on the
+Antigravity subscriber's qualified tuple for that subscriber's own jobs; chat runs
+the user's selection and keeps its exact initial seed. The route is fixed before
+dispatch, and a failure on it never retries elsewhere.
 Route and effort defaults affect editor choices, never eligibility.
 Budgets that no route enforces are not recorded.
 """
@@ -12,8 +15,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, get_args
 from uuid import UUID
 
-from nexus.config import GenerationApiProvider
-from nexus.schemas.llm import CodexPersonalSelection, GenerationModelDefault, GenerationSelection
+from nexus.config import GenerationApiProvider, get_settings
+from nexus.schemas.llm import (
+    AntigravityPersonalSelection,
+    CodexPersonalSelection,
+    GenerationModelDefault,
+    GenerationSelection,
+)
 from nexus.services.generation.contract import BackgroundOperation, Operation, OwnerKind
 
 if TYPE_CHECKING:
@@ -120,6 +128,22 @@ _TABLE: dict[Operation, OperationPolicy] = {
 
 def policy(operation: Operation) -> OperationPolicy:
     return _TABLE[operation]
+
+
+def policy_selection(operation: Operation, requester: UUID) -> GenerationSelection:
+    """The route ``operation`` runs for ``requester`` when its caller names none."""
+
+    settings = get_settings()
+    chosen = settings.antigravity_metadata_model
+    if (
+        operation == "metadata_enrichment"
+        and chosen is not None
+        and requester == settings.antigravity_chat_owner
+    ):
+        return AntigravityPersonalSelection(
+            route="AntigravityPersonal", model=chosen.model, reasoning=chosen.effort
+        )
+    return _TABLE[operation].selection
 
 
 def chat_model_default(provider: GenerationApiProvider | None) -> GenerationModelDefault:

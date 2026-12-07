@@ -436,6 +436,7 @@ def _compose(
                         key=row.model,
                         label={
                             "gemini-4-carbon": "Gemini 4 Carbon",
+                            "gemini-4-hydrogen": "Gemini 4 Hydrogen",
                             "gemini-4-neon": "Gemini 4 Neon",
                         }[row.model],
                         description="Through your Antigravity subscription.",
@@ -630,8 +631,9 @@ def _disclosure(
             "Antigravity subscription",
             SubscriptionBilling(label="Antigravity subscription"),
             PrivacyDisclosure(
-                summary="Uses your Antigravity subscription. Google receives the current question, "
-                "its attachments and the results of the approved tools that Antigravity calls.",
+                summary="Google receives the current question, its attachments and approved tool results. "
+                "A new librarian session also receives your reading brief and, when authorized, "
+                "your shared-memory opening.",
                 retention="Your Antigravity account settings and terms govern Google’s retention.",
                 training="Your Antigravity account settings and terms govern Google’s use for training.",
             ),
