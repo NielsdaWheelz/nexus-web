@@ -21,7 +21,7 @@ the first cut ships a shared rust library in three existing hosts. the first sig
 | --- | --- | --- |
 | 1 | **resume a podcast.** ship one rust rule through a native binding in the existing python server, web wasm and the signed apk. retire the three starting-position selectors. | resume a desktop pause from the handset lock screen. verify backward seek, replay, timed start over checkpoint and a late offline sample after reset. |
 
-[server descriptor](../python/nexus/services/consumption/projection.py#L153) · [browser installation](../apps/web/src/lib/player/browserEngine.ts#L454) · [native resume](../apps/android/app/src/main/java/app/nexus/android/playback/NexusPlaybackService.kt#L654)
+[pr 1 behavior and implementation spec](podcast-resume.md) · [server descriptor](../python/nexus/services/consumption/projection.py#L153) · [browser installation](../apps/web/src/lib/player/browserEngine.ts#L454) · [native resume](../apps/android/app/src/main/java/app/nexus/android/playback/NexusPlaybackService.kt#L654)
 
 ## milestone 2 · open my library
 
