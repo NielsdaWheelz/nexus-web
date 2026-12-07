@@ -464,6 +464,62 @@ def assert_tunnel_token_readable(candidate: CandidateManifest) -> None:
     )
 
 
+def assert_rust_login(postgres_image: str) -> None:
+    """Authenticate the published reader before taking the predecessor offline."""
+    password = r"""from pathlib import Path
+from urllib.parse import unquote, urlsplit
+try:
+    line = next(line for line in Path('/etc/nexus/current.env').read_text().splitlines()
+                if line.startswith('NEXUS_RUST_DATABASE_URL='))
+    url = urlsplit(line.partition('=')[2].strip("'").strip(chr(34)))
+    password = unquote(url.password or '', errors='strict')
+    if not password or any(ch in password for ch in '\r\n\0'):
+        raise ValueError
+except (StopIteration, ValueError):
+    raise SystemExit('Rust reader credential is malformed') from None
+print(password)
+"""
+    sql = """
+        SELECT inet_client_addr() <> inet_server_addr()
+          AND current_setting('transaction_read_only') = 'on' AND EXISTS (
+            SELECT FROM pg_roles r
+            WHERE rolname = current_user AND rolname = 'nexus_rust' AND rolcanlogin
+              AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+              AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid)
+              AND NOT EXISTS (
+                  SELECT FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+                    AND refobjid = r.oid AND deptype = 'o'
+              )
+        ) AND NOT has_database_privilege(current_database(), 'CREATE, TEMPORARY')
+          AND NOT EXISTS (
+              SELECT FROM pg_namespace WHERE nspname NOT LIKE 'pg_temp_%'
+                AND has_schema_privilege(oid, 'CREATE')
+          ) AND NOT EXISTS (
+              SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname IN ('public', 'paradedb', 'pdb') AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+                AND (has_table_privilege(c.oid, 'DELETE, TRUNCATE, TRIGGER')
+                  OR has_any_column_privilege(c.oid, 'INSERT, UPDATE, REFERENCES'))
+          )
+    """
+    probe = (
+        "IFS= read -r PGPASSWORD"
+        " && export PGPASSWORD PGCONNECT_TIMEOUT=10 PGOPTIONS='-c default_transaction_read_only=on'"
+        " && exec psql -XAtqw -h postgres -p 5432 -U nexus_rust -d nexus"
+        f" --set ON_ERROR_STOP=1 -c {shlex.quote(sql)}"
+    )
+    verified = host(
+        f"set -o pipefail; sudo python3 -c {shlex.quote(password)}"
+        f" | {DOCKER} run --rm -i --network nexus_default --read-only --cap-drop ALL"
+        " --security-opt no-new-privileges:true"
+        f" --cgroup-parent {RESOURCE_SLICE} --memory 32m --memory-swap 32m --pids-limit 32"
+        f" --entrypoint sh {shlex.quote(postgres_image)} -c {shlex.quote(probe)}",
+        timeout=30,
+    ).strip()
+    if verified != "t":
+        raise Failure("Rust must authenticate as its restricted read-only database login")
+    note("the published Rust reader authenticates with restricted database privileges")
+
+
 def install_host_inputs() -> None:
     note("installing the declared host inputs")
     staged = host("mktemp -d /tmp/nexus-release.XXXXXXXX").strip()
@@ -1325,6 +1381,7 @@ def release(
     starting_revision = database_revision(psql)
     if starting_revision:
         prove_ancestry(candidate, starting_revision)
+    assert_rust_login(postgres_image)
     quiesce(candidate, starting_revision)
     install_host_inputs()
     install_caddy(caddyfile)

@@ -25,6 +25,8 @@ END $$;
 \if :apply
 REVOKE CREATE, TEMPORARY ON DATABASE :"DBNAME" FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+-- pg_search exposes relations and a SECURITY DEFINER helper through PUBLIC.
+REVOKE USAGE ON SCHEMA paradedb, pdb FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"DBNAME" TO nexus_rust;
 GRANT USAGE ON SCHEMA public TO nexus_rust;
 GRANT SELECT (id, name, owner_user_id, is_default, system_key, order_revision)
@@ -42,13 +44,15 @@ BEGIN
        OR EXISTS (SELECT FROM pg_namespace WHERE nspname NOT LIKE 'pg_temp_%'
                   AND has_schema_privilege('nexus_rust', oid, 'CREATE'))
        OR NOT has_schema_privilege('nexus_rust', 'public', 'USAGE')
+       OR has_schema_privilege('nexus_rust', 'paradedb', 'USAGE')
+       OR has_schema_privilege('nexus_rust', 'pdb', 'USAGE')
        OR NOT has_table_privilege('nexus_rust', 'public.alembic_version', 'SELECT')
        OR NOT has_function_privilege('nexus_rust', 'public.library_index(uuid,boolean)', 'EXECUTE')
        OR NOT has_function_privilege('nexus_rust',
            'public.library_capabilities(boolean,boolean,boolean,boolean)', 'EXECUTE')
        OR EXISTS (
-           SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-           WHERE n.nspname IN ('public', 'paradedb', 'pdb')
+           SELECT FROM pg_class c
+           WHERE c.relnamespace = 'public'::regnamespace
              AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
              AND (
                  has_table_privilege('nexus_rust', c.oid, 'DELETE, TRUNCATE, TRIGGER')
@@ -59,16 +63,15 @@ BEGIN
              )
        )
        OR EXISTS (
-           SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-           WHERE n.nspname IN ('public', 'paradedb', 'pdb')
+           SELECT FROM pg_class c
+           WHERE c.relnamespace = 'public'::regnamespace
              AND CASE WHEN c.relkind = 'S'
                       THEN has_sequence_privilege('nexus_rust', c.oid, 'USAGE, UPDATE')
                  END
        )
        OR EXISTS (
-           SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-           WHERE n.nspname IN ('public', 'paradedb', 'pdb') AND p.prosecdef
-             AND has_schema_privilege('nexus_rust', n.oid, 'USAGE')
+           SELECT FROM pg_proc p
+           WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef
              AND has_function_privilege('nexus_rust', p.oid, 'EXECUTE')
        ) THEN
         RAISE EXCEPTION 'nexus_rust privileges differ from read-only library access';
