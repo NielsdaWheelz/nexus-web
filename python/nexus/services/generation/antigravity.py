@@ -61,7 +61,7 @@ from nexus.services.generation.contract import (
 )
 from nexus.services.generation.policy import MEMORY_PLANS, policy
 from nexus.services.tools.memory import MemoryClientConfig, read_orientation
-from nexus.services.tools.run import ArgumentRefusal, ToolRefused, ToolRun, run_tool
+from nexus.services.tools.run import ArgumentRefusal, ToolRefused, ToolRun, json_arguments, run_tool
 
 
 class _Host(BaseModel):
@@ -475,7 +475,9 @@ async def _dispatch_tool(
     if not isinstance(decoded, (CanonicalToolCall, RejectedToolArguments)):
         return "This tool is unavailable here.", True, None
     arguments: dict[str, object] | ArgumentRefusal = (
-        dict(decoded.arguments) if isinstance(decoded, CanonicalToolCall) else decoded.reason
+        json_arguments(decoded.arguments)
+        if isinstance(decoded, CanonicalToolCall)
+        else decoded.reason
     )
     output = await run_tool(
         tools,
