@@ -44,7 +44,7 @@ TABLES = {
     "passages": ("authored_passages", "anchor_id"),
     "source_stubs": ("authored_source_stubs", "source_ref"),
 }
-WORK_TABLES = ("work_selections", "todos", "habits", "habit_checks")
+WORK_TABLES = ("work_selections", "todos", "habits", "habit_checks", "cards", "card_reviews")
 
 
 def _state_sql(table: str) -> str:
@@ -124,6 +124,7 @@ def read_states(
     resource_refs: Sequence[str] = (),
     link_ids: Sequence[str] = (),
     source_refs: Sequence[str] = (),
+    passage_refs: Sequence[str] = (),
 ) -> Corpus:
     """Read command baselines and permanent semantic bindings under the caller's lock."""
     endpoints = {
@@ -145,7 +146,7 @@ def read_states(
         "passages": {str(p.anchor_id) for c in changes for p in c.passages}
         | {
             ref.removeprefix("passage_anchor:")
-            for ref in endpoints
+            for ref in endpoints | set(resource_refs) | set(passage_refs)
             if ref.startswith("passage_anchor:")
         },
         "source_stubs": {p.source_ref for c in changes for p in c.source_stubs}
@@ -423,6 +424,8 @@ def _validate_source(change: Change, replica_id: str, frontier: dict[str, int]) 
         if register is not None
     ]
     stamps += [row.checked.stamp for row in change.habit_checks]
+    stamps += [row.answer.stamp for row in change.cards]
+    stamps += [row.grade.stamp for row in change.card_reviews]
     for stamp in stamps:
         if int(stamp.lamport) > int(change.lamport) or (
             str(stamp.replica_id) != replica_id and str(stamp.replica_id) not in frontier
@@ -436,6 +439,7 @@ def _touched(merged: MergeResult, changes: list[Change]) -> MergeResult:
     passages = {patch.anchor_id for change in changes for patch in change.passages}
     stubs = {patch.source_ref for change in changes for patch in change.source_stubs}
     check_keys = {(row.ref, row.local_date) for change in changes for row in change.habit_checks}
+    review_keys = {(row.ref, row.id) for change in changes for row in change.card_reviews}
     return MergeResult(
         resources=[r for r in merged.resources if r.ref in refs],
         links=[r for r in merged.links if r.link_id in links],
@@ -445,6 +449,8 @@ def _touched(merged: MergeResult, changes: list[Change]) -> MergeResult:
         todos=[r for r in merged.todos if r.ref in refs],
         habits=[r for r in merged.habits if r.ref in refs],
         habit_checks=[r for r in merged.habit_checks if (r.ref, r.local_date) in check_keys],
+        cards=[r for r in merged.cards if r.ref in refs],
+        card_reviews=[r for r in merged.card_reviews if (r.ref, r.id) in review_keys],
         projections=[
             r
             for r in merged.projections
@@ -611,18 +617,21 @@ def _persist_unchecked(
                 {"a": account_id, "k": str(value[key]), "v": _json(value)},
             )
     for name in WORK_TABLES:
-        date_column = ",local_date" if name == "habit_checks" else ""
-        date_value = ",CAST(:day AS date)" if date_column else ""
+        key, key_value = {
+            "habit_checks": ("local_date", ",CAST(:key AS date)"),
+            "card_reviews": ("id", ",CAST(:key AS uuid)"),
+        }.get(name, ("", ""))
+        columns = f",{key}" if key else ""
         statement = text(
-            f"INSERT INTO authored_{name}(account_id,ref{date_column},state) "
-            f"VALUES (:a,:ref{date_value},CAST(:value AS jsonb)) "
-            f"ON CONFLICT(account_id,ref{date_column}) DO UPDATE SET state=excluded.state"
+            f"INSERT INTO authored_{name}(account_id,ref{columns},state) "
+            f"VALUES (:a,:ref{key_value},CAST(:value AS jsonb)) "
+            f"ON CONFLICT(account_id,ref{columns}) DO UPDATE SET state=excluded.state"
         )
         for state in getattr(result, name):
             value = state.model_dump(mode="json")
             params = {"a": account_id, "ref": state.ref, "value": _json(value)}
-            if date_column:
-                params["day"] = value["local_date"]
+            if key:
+                params["key"] = value[key]
             db.execute(statement, params)
     for projection in result.projections:
         db.execute(
@@ -661,6 +670,48 @@ def daily_page_ref(db: Session, account_id: UUID, local_date: date) -> str:
             "local_date": local_date.isoformat(),
         }
     )["ref"]
+
+
+def passage_ref(
+    db: Session, account_id: UUID, source_ref: str, exact: str, prefix: str, suffix: str
+) -> tuple[str, dict[str, str], bool]:
+    """Resolve the canonical binding before lowering a capture under the same lock."""
+    lock_account(db, account_id)
+    binding = helper.call(
+        {
+            "op": "passage_binding",
+            "account_id": str(account_id),
+            "source_ref": source_ref,
+            "exact": exact,
+            "prefix": prefix,
+            "suffix": suffix,
+        }
+    )
+    semantic_key = compute_anchor_key(
+        exact=binding["normalized_exact"], prefix=binding["prefix"], suffix=binding["suffix"]
+    )
+    known = db.scalar(
+        text(
+            "SELECT anchor_id FROM authored_passages WHERE account_id=:a "
+            "AND state->>'source_ref'=:source AND semantic_key=:key"
+        ),
+        {"a": account_id, "source": source_ref, "key": semantic_key},
+    )
+    if known is not None:
+        binding["anchor_id"] = str(known)
+    return f"passage_anchor:{binding['anchor_id']}", binding, known is None
+
+
+def append_link(owner: str, item: str) -> dict[str, Any]:
+    a, b = sorted((owner, item))
+    return {
+        "kind": "add_link",
+        "link_id": None,
+        "endpoint_a": a,
+        "endpoint_b": b,
+        "position_a": None,
+        "position_b": None,
+    }
 
 
 def server_command(
@@ -710,7 +761,9 @@ def server_command(
     # Resource mutations need their exact baselines. Link preparation reads its
     # pair and bounded incident tails; endpoint existence/liveness is the caller's
     # metadata gate under this account head, never a reason to load resource bodies.
-    resources = set(resource_refs) | {intent["ref"] for intent in intents if "ref" in intent}
+    resources = set(resource_refs) | {
+        intent[key] for intent in intents for key in ("ref", "destination_ref") if key in intent
+    }
     if page_credit is not None:
         resources.add(page_credit["ref"])
     states = read_states(
@@ -719,6 +772,9 @@ def server_command(
         resource_refs=list(resources),
         link_ids=link_ids,
         source_refs=list(sources | endpoints),
+        passage_refs=list(
+            endpoints | {intent["answer"] for intent in intents if "answer" in intent}
+        ),
     )
     # One untouched tail survives at most one removal/move per intent. This
     # bounded prefix lets the kernel append after earlier effects in the same
@@ -846,9 +902,10 @@ def snapshot(db: Session, account_id: UUID) -> Iterator[str]:
             "passages": "passage",
             "source_stubs": "source_stub",
         }[name]
+        order = {"habit_checks": " ORDER BY w.local_date", "card_reviews": " ORDER BY w.id"}
         work_columns = (
             "".join(
-                f",coalesce((SELECT jsonb_agg(w.state{' ORDER BY w.local_date' if name == 'habit_checks' else ''}) "
+                f",coalesce((SELECT jsonb_agg(w.state{order.get(name, '')}) "
                 f"FROM authored_{name} w WHERE w.account_id={table}.account_id AND w.ref={table}.ref),'[]') AS {name}"
                 for name in WORK_TABLES
             )

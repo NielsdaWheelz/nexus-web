@@ -82,19 +82,7 @@ type ArgumentRefusal = Literal["InvalidJson", "InputTooLarge"]
 
 # Persist only target identities for librarian and editorial receipts. Source
 # material remains transient; authored effects have their own canonical owner.
-_TARGET_KEYS = (
-    "uri",
-    "url",
-    "resource_uri",
-    "media_uri",
-    "source_uri",
-    "target_uri",
-    "page_uri",
-    "note_uri",
-    "highlight_uri",
-    "library_uri",
-    "library_id",
-)
+_TARGET_KEYS = (*contract.RESOURCE_TARGET_KEYS, "url", "library_id")
 
 _ONE_AT_A_TIME = RunLimits(None, None, None, None, max_in_flight=1, max_elapsed_seconds=None)
 

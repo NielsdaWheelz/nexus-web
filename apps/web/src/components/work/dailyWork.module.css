@@ -40,6 +40,7 @@
   --control-font-size: var(--text-2xs);
 }
 .habits { margin-inline-start: auto; }
+.cardsDue { --control-min-size: 44px; }
 .chevron {
   color: var(--ink-faint);
   opacity: 0;

@@ -1,6 +1,6 @@
 "use client";
 
-import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
+import { ACCOUNT_DAY_UNAVAILABLE, AccountDayProvider } from "@/lib/notes/accountDay";
 import { getDestination } from "@/lib/navigation/destinations";
 import { assertNever } from "@/lib/assertNever";
 import { NavigationIdentity } from "@/lib/host/policy";
@@ -76,6 +76,7 @@ export default function AuthenticatedShell(props: {
   renderEnvironment: RenderEnvironment;
   initialState: WorkspaceState;
   initialPresentations?: InitialPresentations;
+  deviceContent?: ReactNode;
   locationLinkFailure: "TooLong" | "CalendarUnavailable" | null;
 }) {
   // The workspace signs in through the account's one sign-in owner, which ignores a press while
@@ -94,6 +95,8 @@ export default function AuthenticatedShell(props: {
         <MobileViewportProvider>
           <FeedbackProvider shell={boundShell}>
             <AuthoredProvider accountId={props.account.accountId}>
+              <AccountDayProvider>
+              {props.deviceContent}
               <PinProvider accountId={props.account.accountId} browserLifetime={props.browserLifetime}>
               <RecentProvider accountId={props.account.accountId} browserLifetime={props.browserLifetime ?? null}>
                 <UnauthenticatedApiBoundary>
@@ -113,6 +116,7 @@ export default function AuthenticatedShell(props: {
                 </UnauthenticatedApiBoundary>
               </RecentProvider>
               </PinProvider>
+              </AccountDayProvider>
             </AuthoredProvider>
           </FeedbackProvider>
         </MobileViewportProvider>

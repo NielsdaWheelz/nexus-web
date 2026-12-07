@@ -125,7 +125,12 @@ export function usePinnedEdition(ref: PinRef, visit: string, publication: string
     return () => { live = false; held?.release(); };
   }, [ready, request]);
   const choice = opened?.request === request ? opened.choice : null;
-  if (choice?.kind === "unavailable" || choice?.kind === "saved" && pins.retired.has(choice.lease.id))
-    return { kind: admission === "Ready" ? "remote" : "unavailable" };
+  if (choice?.kind === "unavailable" || choice?.kind === "saved" && pins.retired.has(choice.lease.id)) {
+    if (admission !== "Ready") return { kind: "unavailable" };
+    // Once admitted, the ordinary reader owns this visit through later session checks.
+    const remote = { kind: "remote" } as const;
+    setOpened({ request, choice: remote });
+    return remote;
+  }
   return choice ?? { kind: "loading" };
 }

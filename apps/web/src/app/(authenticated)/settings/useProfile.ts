@@ -16,6 +16,7 @@ function newest(previous: Profile | null, next: Profile): Profile {
     ...next,
     ...(BigInt(previous.display_name_version) > BigInt(next.display_name_version) && { display_name: previous.display_name, display_name_version: previous.display_name_version }),
     ...(BigInt(previous.calendar_time_zone_version) > BigInt(next.calendar_time_zone_version) && { calendar_time_zone: previous.calendar_time_zone, calendar_time_zone_version: previous.calendar_time_zone_version }),
+    ...(BigInt(previous.cards_new_per_day_version) > BigInt(next.cards_new_per_day_version) && { cards_new_per_day: previous.cards_new_per_day, cards_new_per_day_version: previous.cards_new_per_day_version }),
     ...(BigInt(previous.reading_brief_version) > BigInt(next.reading_brief_version) && { reading_brief: previous.reading_brief, reading_brief_version: previous.reading_brief_version }),
   };
 }

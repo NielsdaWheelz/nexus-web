@@ -13,6 +13,7 @@ import type { AuthenticatedAccount } from "@/lib/account/contract";
 
 interface AuthenticatedAccountContextValue extends AuthenticatedAccount {
   setCalendarTimeZone: (timeZone: string) => void;
+  setCardsNewPerDay: (limit: number) => void;
 }
 
 const AuthenticatedAccountContext =
@@ -35,13 +36,21 @@ export function AuthenticatedAccountProvider({
     }
     setStoredCalendarTimeZone(timeZone);
   }, []);
+  const [pacing, setPacing] = useState({ binding: account.cardsNewPerDay, value: account.cardsNewPerDay });
+  if (pacing.binding !== account.cardsNewPerDay) {
+    setPacing({ binding: account.cardsNewPerDay, value: account.cardsNewPerDay });
+  }
+  const setCardsNewPerDay = useCallback((value: number) => setPacing(previous => ({ ...previous, value })), []);
   const value = useMemo(
     () => ({
       accountId: account.accountId,
       calendarTimeZone,
       setCalendarTimeZone,
+      cardsNewPerDay: pacing.value,
+      cardsPacingPending: account.cardsPacingPending,
+      setCardsNewPerDay,
     }),
-    [account.accountId, calendarTimeZone, setCalendarTimeZone],
+    [account.accountId, account.cardsPacingPending, calendarTimeZone, setCalendarTimeZone, pacing.value, setCardsNewPerDay],
   );
   return (
     <AuthenticatedAccountContext.Provider value={value}>

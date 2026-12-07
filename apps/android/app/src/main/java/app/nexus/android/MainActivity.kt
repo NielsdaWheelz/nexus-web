@@ -1,9 +1,11 @@
 package app.nexus.android
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -41,6 +43,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import app.nexus.android.offline.OfflineBridge
@@ -95,6 +98,24 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+    private var cardsPermissionResult: CompletableDeferred<Unit>? = null
+    private val cardsPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            val result = cardsPermissionResult
+            cardsPermissionResult = null
+            result?.complete(Unit)
+        }
+
+    private suspend fun requestCardsPermission() {
+        if (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val result = cardsPermissionResult ?: CompletableDeferred<Unit>().also {
+            cardsPermissionResult = it
+            cardsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        result.await()
+    }
+
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -109,7 +130,7 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this)
         NexusWebView.configure(webView)
-        appBridge = AppBridge(webView, deviceSession, ::signIn, ::flushAppLink)
+        appBridge = AppBridge(webView, deviceSession, ::signIn, ::flushAppLink, ::requestCardsPermission)
         authoredBridge = app.nexus.android.authored.AuthoredBridge(webView, deviceSession)
         val bridgeAvailable = appBridge.install() && authoredBridge.install()
         if (Build.VERSION.SDK_INT >= 34) {
@@ -370,6 +391,7 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             try { deviceSession.initialize() } catch (_: LocalStateError) { /* entry owns visible repair state */ }
+            CardsReminder.ensureArmed(this@MainActivity)
             loadUrlFromIntent(intent)
             deviceSession.setForeground(true)
         }

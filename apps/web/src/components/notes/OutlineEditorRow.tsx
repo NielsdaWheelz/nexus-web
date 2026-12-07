@@ -38,12 +38,13 @@ import styles from "./OutlineEditorRow.module.css";
 import factualStyles from "@/components/resources/ResourceContent.module.css";
 import type {OutlineHistory} from "@/lib/notes/structure";
 import {useAccountToday} from "@/lib/notes/accountDay";
+import {formatDay} from "@/lib/localDate";
 import {useResolvedRefs} from "@/lib/notes/hooks";
 import {todoFacts, useWorkCheck} from "@/lib/notes/work";
 import {useTouchCapable} from "@/lib/renderEnvironment/provider";
 
 /** What a row's sign is. Written on the bullet as `data-marker`; the css reads it, never the drawing. */
-type Marker = "terminal" | "todo" | "habit" | "note" | "page" | "day" | "highlight" | "passage" | "other";
+type Marker = "terminal" | "todo" | "habit" | "card" | "note" | "page" | "day" | "highlight" | "passage" | "other";
 
 /** A task's or a live habit's sign is its row's bullet. A plain click or Space checks it; a modified click is the
  * selection's; Enter opens the item, as its bullet's link did; a press and drag lifts the row, so no press is cancelled.
@@ -121,6 +122,7 @@ export interface OutlineRowChrome {
   select(): void;
   /** extends the standing item selection to this row; null while nothing is selected. */
   extend: (() => void) | null;
+  answerToParent: (() => void) | null;
   unlink(): void;
   reveal(): void;
 }
@@ -146,16 +148,17 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     const identity = resourceTypeName(type);
     const resource = row.resource;
     const work = resource?.kind === "note" && resource.work?.designation.enabled ? resource.work.designation.kind : null;
-    const check = row.terminal ? null : work;
-    const marker: Marker = row.terminal ? "terminal" : check ?? (scheme === "note_block" ? "note" : scheme === "page" ? resource?.local_date ? "day" : "page"
+    const check = !row.terminal && (work === "todo" || work === "habit");
+    const marker: Marker = row.terminal ? "terminal" : work ?? (scheme === "note_block" ? "note" : scheme === "page" ? resource?.local_date ? "day" : "page"
       : scheme === "highlight" ? "highlight" : ["evidence_span", "content_chunk", "fragment", "passage_anchor", "oracle_passage_anchor"].includes(scheme) ? "passage" : "other");
     const glyph = marker === "terminal" ? <Icon.Locate className={styles.glyph} aria-hidden="true"/> : marker === "note" ? null
       : marker === "day" ? <Icon.Today className={styles.glyph} aria-hidden="true"/>
       : marker === "highlight" ? <Icon.Highlight className={`${styles.glyph} ${styles.forced}`} aria-hidden="true"/> : <ResourceTypeIcon type={type}/>;
     const actions: ActionDescriptor[] = [];
     // a checked sign opens nothing by its click, so its menu carries the way in.
-    if (check !== null && row.href) actions.push({kind: "link", id: "Outline.Open", label: "open", icon: null, href: row.href,
+    if (check && row.href) actions.push({kind: "link", id: "Outline.Open", label: "open", icon: null, href: row.href,
       onActivate: event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})});
+    if (row.answerToParent) actions.push({kind: "command", id: "Outline.AnswerToParent", label: "answer to the note above", icon: null, onSelect: row.answerToParent});
     actions.push({kind: "command", id: "Outline.SelectBlock", label: "select item", icon: null, restoreFocusOnClose: false, onSelect: row.select});
     if (row.childrenAvailable) actions.push(row.open
       ? {kind: "command", id: "Outline.CollapseBlock", label: "collapse", icon: null, restoreFocusOnClose: false, onSelect: row.toggle}
@@ -173,12 +176,12 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       onPointerUp={event => event.stopPropagation()} onPointerCancel={event => event.stopPropagation()}
       onContextMenu={event => event.stopPropagation()}>
       <ContextualActionMenu navigation={null} resourceRef={resource?.kind === "note" && resource.visible && parsed ? canonicalResourceRef(parsed) : undefined}
-        omitResourceActions={check !== null && row.href ? ["Open"] : undefined} linkSource={resource?.visible && !sourceMissing ? directLinkSource(resource.ref, row.label) : null} title={row.label} subjectKey={`outline:${row.row_id}`} label={`actions for ${row.label}`} hold="external"
+        omitResourceActions={check && row.href ? ["Open"] : undefined} linkSource={resource?.visible && !sourceMissing ? directLinkSource(resource.ref, row.label) : null} title={row.label} subjectKey={`outline:${row.row_id}`} label={`actions for ${row.label}`} hold="external"
         sections={[{id: "Occurrence", actions}]} renderContextAnchor={(context, menu) => {
           const ref = (node: HTMLElement | null) => {context.ref(node); mount.openMenu = node ? menu.open : null;};
           return row.terminal ? <button {...context} ref={ref} type="button" className={control} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
             aria-label={`show earlier occurrence of ${row.label}`} onClick={event => {event.stopPropagation(); if (!extended(event)) row.reveal();}}>{glyph}</button>
-          : check !== null ? <WorkSign resource={resource!} today={today} date={row.day ?? today} history={history} context={context} anchorRef={ref} className={control} marker={marker}
+          : check ? <WorkSign resource={resource!} today={today} date={row.day ?? today} history={history} context={context} anchorRef={ref} className={control} marker={marker}
             href={row.href} label={row.label} extended={extended}/>
           : row.href ? <a {...context} ref={ref} className={control} href={row.href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
             aria-label={`open ${identity}: ${row.label}`} data-workspace-rich-target="true"
@@ -192,9 +195,11 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       aria-label={`${row.open ? "collapse" : "expand"} ${row.label}`} aria-expanded={row.open} aria-busy={row.read.pending}
       onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); row.toggle();}}><Icon.Disclose open={row.open} size={12}/></button> : null;
     // tails never change on hover. a repeat's figure is a floor: the links loaded here, not all there are.
+    const due = resource?.work?.card?.due_on;
     const trailing = <>
       {work || row.terminal || row.mirrors > 1 ? <span className={styles.tail}>
-        {work === "habit" ? <span>daily</span> : work === "todo" && resource?.work ? <span>{todoFacts(resource.work, today)}</span> : null}
+        {work === "habit" ? <span>daily</span> : work === "todo" && resource?.work ? <span>{todoFacts(resource.work, today)}</span>
+          : work === "card" ? <span>{due == null ? "card" : `due ${due === today ? "today" : formatDay(due, today).toLowerCase()}`}</span> : null}
         {row.terminal ? <span>see above</span> : null}
         {row.mirrors > 1 ? <span className={styles.repeat}><Icon.Repeat size={12} aria-hidden="true"/><span aria-hidden="true">{row.mirrors}+</span>
           <span className="sr-only">appears under at least {row.mirrors} parents</span></span> : null}

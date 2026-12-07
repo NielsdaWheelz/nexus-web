@@ -19,7 +19,7 @@ def _counter(value: str) -> str:
 
 
 Counter = Annotated[str, AfterValidator(_counter)]
-AUTHORED_FORMAT_REVISION = 8
+AUTHORED_FORMAT_REVISION = 9
 PageWorkTime = Annotated[int, Field(strict=True, gt=0, le=253402300799999)]
 
 
@@ -57,7 +57,7 @@ LocalDate = Annotated[str, AfterValidator(_local_date)]
 
 
 class WorkDesignation(Closed):
-    kind: Literal["todo", "habit"]
+    kind: Literal["todo", "habit", "card"]
     enabled: bool = Field(strict=True)
 
 
@@ -114,11 +114,34 @@ class HabitCheck(HabitRow):
     checked: Register[Annotated[bool, Field(strict=True)]]
 
 
+class CardRow(Closed):
+    ref: str
+    answer: Register[str]
+
+
+class CardReview(Closed):
+    ref: str
+    id: UUID
+    local_date: LocalDate
+    at_ms: PageWorkTime
+    grade: Register[Annotated[int, Field(strict=True, ge=1, le=4)] | None]
+
+
+class CardView(Closed):
+    answer: str
+    due_on: LocalDate | None
+    first_on: LocalDate | None
+    last_on: LocalDate | None
+    last_at_ms: PageWorkTime | None
+
+
 class WorkRows(Closed):
     work_selections: list[WorkSelection]
     todos: list[TodoRow]
     habits: list[HabitRow]
     habit_checks: list[HabitCheck]
+    cards: list[CardRow]
+    card_reviews: list[CardReview]
 
 
 class WorkView(Closed):
@@ -127,6 +150,7 @@ class WorkView(Closed):
     lifecycle: TodoLifecycle | None
     due_date: LocalDate | None
     habit_dates: list[LocalDate]
+    card: CardView | None
 
 
 class ReaderPublication(Closed):
@@ -314,7 +338,7 @@ class ProvisionReplica(Closed):
 
 
 class UploadChanges(Closed):
-    format_revision: Literal[8]
+    format_revision: Literal[9]
     replica_id: UUID
     changes: list[Change] = Field(min_length=1, max_length=64)
 
@@ -339,7 +363,7 @@ class DownloadChanges(Closed):
 
 class SnapshotHeader(Closed):
     type: Literal["header"]
-    format_revision: Literal[8]
+    format_revision: Literal[9]
     head_cursor: Counter
     lamport: Counter
 
@@ -373,11 +397,13 @@ class SnapshotCounts(Closed):
     todos: int
     habits: int
     habit_checks: int
+    cards: int
+    card_reviews: int
 
 
 class SnapshotFooter(Closed):
     type: Literal["footer"]
-    format_revision: Literal[8]
+    format_revision: Literal[9]
     head_cursor: Counter
     lamport: Counter
     counts: SnapshotCounts

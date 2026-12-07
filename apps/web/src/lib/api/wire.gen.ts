@@ -3937,7 +3937,7 @@ export interface components {
              * Operation
              * @enum {string}
              */
-            operation: "place" | "undo_filing" | "import_url" | "import_file";
+            operation: "place" | "undo_filing" | "import_url" | "import_file" | "cite";
             /**
              * Reason
              * @enum {string}
@@ -4050,7 +4050,7 @@ export interface components {
          * @description ``E_CATEGORY_NAME``; each member carries its HTTP status.
          * @enum {string}
          */
-        ApiErrorCode: "E_UNAUTHENTICATED" | "E_FORBIDDEN" | "E_INTERNAL_ONLY" | "E_DEFAULT_LIBRARY_FORBIDDEN" | "E_LIBRARY_FORBIDDEN" | "E_OWNER_REQUIRED" | "E_OWNER_EXIT_FORBIDDEN" | "E_NOT_FOUND" | "E_LIBRARY_NOT_FOUND" | "E_MEDIA_NOT_FOUND" | "E_MESSAGE_NOT_FOUND" | "E_USER_NOT_FOUND" | "E_INVITE_NOT_FOUND" | "E_UPLOAD_SESSION_NOT_FOUND" | "E_IMPORT_NOT_FOUND" | "E_FEED_UNAVAILABLE" | "E_FEED_IDENTITY_CONFLICT" | "E_FEED_ITEMS_SKIPPED" | "E_FEED_SUBSCRIPTION_ACTIVE" | "E_FEED_CHOICE_REQUIRED" | "E_FEED_PRIVATE_SOURCE" | "E_INVALID_REQUEST" | "E_NAME_INVALID" | "E_INVALID_KIND" | "E_INVALID_CONTENT_TYPE" | "E_FILE_TOO_LARGE" | "E_CAPTURE_TOO_LARGE" | "E_INVALID_FILE_TYPE" | "E_STORAGE_MISSING" | "E_SOURCE_INTEGRITY" | "E_INVALID_CURSOR" | "E_INVALID_BROWSE_QUERY" | "E_INVALID_DISCOVERY_TARGET" | "E_BRANCH_PATH_INVALID" | "E_BRANCH_ANCHOR_INVALID" | "E_EMPTY_NOTE_BODY" | "E_INVITE_ALREADY_EXISTS" | "E_INVITE_MEMBER_EXISTS" | "E_INVITE_NOT_PENDING" | "E_OWNERSHIP_TRANSFER_INVALID" | "E_NOTE_CONFLICT" | "E_RESOURCE_CONFLICT" | "E_WRITING_DEPENDENCY_GONE" | "E_READER_PROFILE_CONFLICT" | "E_READER_STATE_CONFLICT" | "E_READER_CONTENT_CHANGED" | "E_ACTIVITY_CAPTURE_CONFLICT" | "E_SELECTION_CHANGED" | "E_PODCAST_EPISODE_IDENTITY_CONFLICT" | "E_SOURCE_IMPORT_ACTIVE" | "E_SOURCE_TARGET_AMBIGUOUS" | "E_CAPTURE_TARGET_CHANGED" | "E_UPLOAD_CAPABILITY_EXPIRED" | "E_UPLOAD_GENERATION_STALE" | "E_UPLOAD_ALREADY_PUBLISHED" | "E_UPLOAD_INTENT_MISMATCH" | "E_PART_SOURCE_PINNED" | "E_PART_CONFLICT" | "E_PART_SELECTION_INVALID" | "E_HIGHLIGHT_INVALID_RANGE" | "E_HIGHLIGHT_CONFLICT" | "E_MEDIA_NOT_READY" | "E_READER_APPARATUS_STATE_MISSING" | "E_APP_SEARCH_FAILED" | "E_EMBEDDING_PROVIDER_UNAVAILABLE" | "E_EMBEDDING_NOT_CONFIGURED" | "E_SEARCH_TIMEOUT" | "E_MESSAGE_TOO_LONG" | "E_RATE_LIMITED" | "E_CHAT_CREATION_STALE" | "E_READER_SELECTION_NOT_FOUND" | "E_READER_SELECTION_GEOMETRY_ONLY" | "E_READER_SELECTION_TOO_LARGE" | "E_READER_SELECTION_STALE" | "E_READER_SELECTION_PARTIAL_TABLE" | "E_MEDIA_DELETING" | "E_STALE_LISTENING_REVISION" | "E_LIMIT" | "E_CLIENT_DISCONNECT" | "E_WIRE_MISMATCH" | "E_RETRY_INVALID_STATE" | "E_RETRY_NOT_ALLOWED" | "E_REPAIR_NOT_ALLOWED" | "E_ARCHIVE_UNSAFE" | "E_BROWSE_PROVIDER_UNAVAILABLE" | "E_BROWSE_PROVIDER_RATE_LIMITED" | "E_BROWSE_PROVIDER_QUOTA_EXHAUSTED" | "E_PODCAST_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_CREDITS_DEPLETED" | "E_X_PROVIDER_AUTH_REJECTED" | "E_X_PROVIDER_RATE_LIMITED" | "E_X_PROVIDER_TIMEOUT" | "E_X_POST_UNAVAILABLE" | "E_X_ARTICLE_POST_LINK_REQUIRED" | "E_X_ARTICLE_BODY_UNAVAILABLE" | "E_X_ARTICLE_IDENTITY_CHANGED" | "E_X_IDENTITY_CONFLICT" | "E_X_SOURCE_CONFLICT" | "E_TRANSCRIPTION_FAILED" | "E_TRANSCRIPTION_TIMEOUT" | "E_DIARIZATION_FAILED" | "E_TRANSCRIPT_UNAVAILABLE" | "E_EPISODE_DOWNLOAD_CHANGED" | "E_PDF_PASSWORD_REQUIRED" | "E_RESOURCE_LIMIT" | "E_EMAIL_INGEST_UNAVAILABLE" | "E_INGEST_FAILED" | "E_INGEST_TIMEOUT" | "E_SOURCE_ACCESS_DENIED" | "E_SOURCE_NOT_READABLE" | "E_SOURCE_POSITION_UNMAPPABLE" | "E_GENERATION_AUTH" | "E_GENERATION_QUOTA" | "E_GENERATION_TIMEOUT" | "E_GENERATION_OUTPUT_LIMIT" | "E_GENERATION_INVALID_OUTPUT" | "E_GENERATION_POLICY_VIOLATION" | "E_GENERATION_RUNTIME_UNAVAILABLE" | "E_GENERATION_CONTEXT_TOO_LARGE" | "E_GENERATION_CANCELLED" | "E_GENERATION_SOURCE_CHANGED" | "E_GENERATION_SELECTION_UNAVAILABLE" | "E_INVALID_GENERATION_SELECTION" | "E_SSRF_BLOCKED" | "E_IMAGE_FETCH_FAILED" | "E_IMAGE_TOO_LARGE" | "E_SOURCE_FETCH_FAILED" | "E_SOURCE_GONE" | "E_SOURCE_TOO_LARGE" | "E_AUTH_UNAVAILABLE" | "E_DATABASE_BUSY" | "E_INTERNAL" | "E_SIGN_UPLOAD_FAILED" | "E_SIGN_DOWNLOAD_FAILED" | "E_STORAGE_ERROR" | "E_SANITIZATION_FAILED";
+        ApiErrorCode: "E_UNAUTHENTICATED" | "E_FORBIDDEN" | "E_INTERNAL_ONLY" | "E_DEFAULT_LIBRARY_FORBIDDEN" | "E_LIBRARY_FORBIDDEN" | "E_OWNER_REQUIRED" | "E_OWNER_EXIT_FORBIDDEN" | "E_NOT_FOUND" | "E_LIBRARY_NOT_FOUND" | "E_MEDIA_NOT_FOUND" | "E_MESSAGE_NOT_FOUND" | "E_USER_NOT_FOUND" | "E_INVITE_NOT_FOUND" | "E_UPLOAD_SESSION_NOT_FOUND" | "E_IMPORT_NOT_FOUND" | "E_FEED_UNAVAILABLE" | "E_FEED_IDENTITY_CONFLICT" | "E_FEED_ITEMS_SKIPPED" | "E_FEED_SUBSCRIPTION_ACTIVE" | "E_FEED_CHOICE_REQUIRED" | "E_FEED_PRIVATE_SOURCE" | "E_INVALID_REQUEST" | "E_NAME_INVALID" | "E_INVALID_KIND" | "E_INVALID_CONTENT_TYPE" | "E_FILE_TOO_LARGE" | "E_CAPTURE_TOO_LARGE" | "E_INVALID_FILE_TYPE" | "E_STORAGE_MISSING" | "E_SOURCE_INTEGRITY" | "E_INVALID_CURSOR" | "E_INVALID_BROWSE_QUERY" | "E_INVALID_DISCOVERY_TARGET" | "E_BRANCH_PATH_INVALID" | "E_BRANCH_ANCHOR_INVALID" | "E_EMPTY_NOTE_BODY" | "E_INVITE_ALREADY_EXISTS" | "E_INVITE_MEMBER_EXISTS" | "E_INVITE_NOT_PENDING" | "E_OWNERSHIP_TRANSFER_INVALID" | "E_NOTE_CONFLICT" | "E_RESOURCE_CONFLICT" | "E_WRITING_DEPENDENCY_GONE" | "E_READER_PROFILE_CONFLICT" | "E_READER_STATE_CONFLICT" | "E_READER_CONTENT_CHANGED" | "E_ACTIVITY_CAPTURE_CONFLICT" | "E_SELECTION_CHANGED" | "E_PODCAST_EPISODE_IDENTITY_CONFLICT" | "E_SOURCE_IMPORT_ACTIVE" | "E_SOURCE_TARGET_AMBIGUOUS" | "E_CAPTURE_TARGET_CHANGED" | "E_UPLOAD_CAPABILITY_EXPIRED" | "E_UPLOAD_GENERATION_STALE" | "E_UPLOAD_ALREADY_PUBLISHED" | "E_UPLOAD_INTENT_MISMATCH" | "E_PART_SOURCE_PINNED" | "E_PART_CONFLICT" | "E_PART_SELECTION_INVALID" | "E_QUOTE_AMBIGUOUS" | "E_QUOTE_NOT_FOUND" | "E_HIGHLIGHT_INVALID_RANGE" | "E_HIGHLIGHT_CONFLICT" | "E_MEDIA_NOT_READY" | "E_READER_APPARATUS_STATE_MISSING" | "E_APP_SEARCH_FAILED" | "E_EMBEDDING_PROVIDER_UNAVAILABLE" | "E_EMBEDDING_NOT_CONFIGURED" | "E_SEARCH_TIMEOUT" | "E_MESSAGE_TOO_LONG" | "E_RATE_LIMITED" | "E_CHAT_CREATION_STALE" | "E_READER_SELECTION_NOT_FOUND" | "E_READER_SELECTION_GEOMETRY_ONLY" | "E_READER_SELECTION_TOO_LARGE" | "E_READER_SELECTION_STALE" | "E_READER_SELECTION_PARTIAL_TABLE" | "E_MEDIA_DELETING" | "E_STALE_LISTENING_REVISION" | "E_LIMIT" | "E_CLIENT_DISCONNECT" | "E_WIRE_MISMATCH" | "E_RETRY_INVALID_STATE" | "E_RETRY_NOT_ALLOWED" | "E_REPAIR_NOT_ALLOWED" | "E_ARCHIVE_UNSAFE" | "E_BROWSE_PROVIDER_UNAVAILABLE" | "E_BROWSE_PROVIDER_RATE_LIMITED" | "E_BROWSE_PROVIDER_QUOTA_EXHAUSTED" | "E_PODCAST_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_UNAVAILABLE" | "E_X_PROVIDER_CREDITS_DEPLETED" | "E_X_PROVIDER_AUTH_REJECTED" | "E_X_PROVIDER_RATE_LIMITED" | "E_X_PROVIDER_TIMEOUT" | "E_X_POST_UNAVAILABLE" | "E_X_ARTICLE_POST_LINK_REQUIRED" | "E_X_ARTICLE_BODY_UNAVAILABLE" | "E_X_ARTICLE_IDENTITY_CHANGED" | "E_X_IDENTITY_CONFLICT" | "E_X_SOURCE_CONFLICT" | "E_TRANSCRIPTION_FAILED" | "E_TRANSCRIPTION_TIMEOUT" | "E_DIARIZATION_FAILED" | "E_TRANSCRIPT_UNAVAILABLE" | "E_EPISODE_DOWNLOAD_CHANGED" | "E_PDF_PASSWORD_REQUIRED" | "E_RESOURCE_LIMIT" | "E_EMAIL_INGEST_UNAVAILABLE" | "E_INGEST_FAILED" | "E_INGEST_TIMEOUT" | "E_SOURCE_ACCESS_DENIED" | "E_SOURCE_NOT_READABLE" | "E_SOURCE_POSITION_UNMAPPABLE" | "E_GENERATION_AUTH" | "E_GENERATION_QUOTA" | "E_GENERATION_TIMEOUT" | "E_GENERATION_OUTPUT_LIMIT" | "E_GENERATION_INVALID_OUTPUT" | "E_GENERATION_POLICY_VIOLATION" | "E_GENERATION_RUNTIME_UNAVAILABLE" | "E_GENERATION_CONTEXT_TOO_LARGE" | "E_GENERATION_CANCELLED" | "E_GENERATION_SOURCE_CHANGED" | "E_GENERATION_SELECTION_UNAVAILABLE" | "E_INVALID_GENERATION_SELECTION" | "E_SSRF_BLOCKED" | "E_IMAGE_FETCH_FAILED" | "E_IMAGE_TOO_LARGE" | "E_SOURCE_FETCH_FAILED" | "E_SOURCE_GONE" | "E_SOURCE_TOO_LARGE" | "E_AUTH_UNAVAILABLE" | "E_DATABASE_BUSY" | "E_INTERNAL" | "E_SIGN_UPLOAD_FAILED" | "E_SIGN_DOWNLOAD_FAILED" | "E_STORAGE_ERROR" | "E_SANITIZATION_FAILED";
         /**
          * AssistantTrustTrailOut
          * @description An answer's admitted run, current source identities and operational actions.
@@ -4312,6 +4312,48 @@ export interface components {
             /** Source Identity */
             source_identity: string | null;
         };
+        /** CardReview */
+        "CardReview-Input": {
+            /** At Ms */
+            at_ms: number;
+            grade: components["schemas"]["Register_Union_Annotated_int__FieldInfo_annotation_NoneType__required_True__metadata__Strict_strict_True___Ge_ge_1___Le_le_4______NoneType__"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Local Date */
+            local_date: string;
+            /** Ref */
+            ref: string;
+        };
+        /** CardReview */
+        "CardReview-Output": {
+            /** At Ms */
+            at_ms: number;
+            grade: components["schemas"]["Register_Union_Annotated_int__FieldInfo_annotation_NoneType__required_True__metadata__Strict_strict_True___Ge_ge_1___Le_le_4______NoneType__"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Local Date */
+            local_date: string;
+            /** Ref */
+            ref: string;
+        };
+        /** CardRow */
+        "CardRow-Input": {
+            answer: components["schemas"]["Register_str_"];
+            /** Ref */
+            ref: string;
+        };
+        /** CardRow */
+        "CardRow-Output": {
+            answer: components["schemas"]["Register_str_"];
+            /** Ref */
+            ref: string;
+        };
         /** CatalogArticleOut */
         CatalogArticleOut: {
             /**
@@ -4442,6 +4484,10 @@ export interface components {
         };
         /** Change */
         "Change-Input": {
+            /** Card Reviews */
+            card_reviews: components["schemas"]["CardReview-Input"][];
+            /** Cards */
+            cards: components["schemas"]["CardRow-Input"][];
             /** Command Seq */
             command_seq: string;
             /** Habit Checks */
@@ -4465,6 +4511,10 @@ export interface components {
         };
         /** Change */
         "Change-Output": {
+            /** Card Reviews */
+            card_reviews: components["schemas"]["CardReview-Output"][];
+            /** Cards */
+            cards: components["schemas"]["CardRow-Output"][];
             /** Command Seq */
             command_seq: string;
             /** Habit Checks */
@@ -4737,6 +4787,13 @@ export interface components {
              */
             side: "source" | "target";
         };
+        /** Cited */
+        Cited: {
+            /** Exact */
+            exact: string;
+            /** Passage Ref */
+            passage_ref: string;
+        };
         /** Claim */
         Claim: {
             /** Expected Vector */
@@ -4943,9 +5000,9 @@ export interface components {
              * Operation
              * @enum {string}
              */
-            operation: "place" | "undo_filing" | "import_url" | "import_file";
+            operation: "place" | "undo_filing" | "import_url" | "import_file" | "cite";
             /** Outcome */
-            outcome: components["schemas"]["Prepared"] | components["schemas"]["Imported"] | components["schemas"]["Filing"] | components["schemas"]["Undone"] | components["schemas"]["Refusal"];
+            outcome: components["schemas"]["Prepared"] | components["schemas"]["Imported"] | components["schemas"]["Filing"] | components["schemas"]["Undone"] | components["schemas"]["Cited"] | components["schemas"]["Refusal"];
             /** Request Digest */
             request_digest: string;
             /**
@@ -5455,7 +5512,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entry" | "note_block" | "highlight" | "edge" | "queue";
+            kind: "entry" | "note_block" | "highlight" | "edge" | "queue" | "page";
             /** Label */
             label: string;
             order_revision: components["schemas"]["OrderRevision"] | null;
@@ -8831,7 +8888,7 @@ export interface components {
              * Operation
              * @enum {string}
              */
-            operation: "place" | "undo_filing" | "import_url" | "import_file";
+            operation: "place" | "undo_filing" | "import_url" | "import_file" | "cite";
         };
         /** LibraryDestinationOut */
         LibraryDestinationOut: {
@@ -9369,7 +9426,7 @@ export interface components {
              * Target Kind
              * @enum {string}
              */
-            target_kind: "library_entry" | "note_block" | "highlight" | "resource_edge" | "queue_item";
+            target_kind: "library_entry" | "note_block" | "highlight" | "resource_edge" | "queue_item" | "page";
             /** Tool Position */
             tool_position: number;
         };
@@ -13158,9 +13215,9 @@ export interface components {
              * Operation
              * @enum {string}
              */
-            operation: "place" | "undo_filing" | "import_url" | "import_file";
+            operation: "place" | "undo_filing" | "import_url" | "import_file" | "cite";
             /** Outcome */
-            outcome: components["schemas"]["Prepared"] | components["schemas"]["Imported"] | components["schemas"]["Filing"] | components["schemas"]["Undone"] | components["schemas"]["Refusal"];
+            outcome: components["schemas"]["Prepared"] | components["schemas"]["Imported"] | components["schemas"]["Filing"] | components["schemas"]["Undone"] | components["schemas"]["Cited"] | components["schemas"]["Refusal"];
             /** Request Digest */
             request_digest: string;
             /**
@@ -13362,6 +13419,12 @@ export interface components {
         Register_TodoLifecycle_: {
             stamp: components["schemas"]["Stamp"];
             value: components["schemas"]["TodoLifecycle"];
+        };
+        /** Register[Union[Annotated[int, FieldInfo(annotation=NoneType, required=True, metadata=[Strict(strict=True), Ge(ge=1), Le(le=4)])], NoneType]] */
+        Register_Union_Annotated_int__FieldInfo_annotation_NoneType__required_True__metadata__Strict_strict_True___Ge_ge_1___Le_le_4______NoneType__: {
+            stamp: components["schemas"]["Stamp"];
+            /** Value */
+            value: number | null;
         };
         /** Register[Union[Annotated[str, AfterValidator], NoneType]] */
         Register_Union_Annotated_str__AfterValidator___NoneType__: {
@@ -14547,6 +14610,10 @@ export interface components {
         };
         /** SnapshotCounts */
         SnapshotCounts: {
+            /** Card Reviews */
+            card_reviews: number;
+            /** Cards */
+            cards: number;
             /** Habit Checks */
             habit_checks: number;
             /** Habits */
@@ -14571,7 +14638,7 @@ export interface components {
              * Format Revision
              * @constant
              */
-            format_revision: 8;
+            format_revision: 9;
             /** Head Cursor */
             head_cursor: string;
             /** Lamport */
@@ -14588,7 +14655,7 @@ export interface components {
              * Format Revision
              * @constant
              */
-            format_revision: 8;
+            format_revision: 9;
             /** Head Cursor */
             head_cursor: string;
             /** Lamport */
@@ -14619,6 +14686,10 @@ export interface components {
         };
         /** SnapshotResource */
         SnapshotResource: {
+            /** Card Reviews */
+            card_reviews: components["schemas"]["CardReview-Output"][];
+            /** Cards */
+            cards: components["schemas"]["CardRow-Output"][];
             /** Habit Checks */
             habit_checks: components["schemas"]["HabitCheck-Output"][];
             /** Habits */
@@ -15679,12 +15750,15 @@ export interface components {
              * @description IANA timezone used to resolve account-local calendar dates
              */
             calendar_time_zone?: string | null;
+            /** Cards New Per Day */
+            cards_new_per_day?: number | null;
             /**
              * Display Name
              * @description Display name (1-100 chars, or null to clear)
              */
             display_name?: string | null;
             expected_calendar_time_zone_version?: components["schemas"]["OrderRevision"] | null;
+            expected_cards_new_per_day_version?: components["schemas"]["OrderRevision"] | null;
             expected_display_name_version?: components["schemas"]["OrderRevision"] | null;
             expected_reading_brief_version?: components["schemas"]["OrderRevision"] | null;
             /** Reading Brief */
@@ -15708,7 +15782,7 @@ export interface components {
              * Format Revision
              * @constant
              */
-            format_revision: 8;
+            format_revision: 9;
             /**
              * Replica Id
              * Format: uuid
@@ -15828,6 +15902,9 @@ export interface components {
             /** Calendar Time Zone */
             calendar_time_zone: string;
             calendar_time_zone_version: components["schemas"]["OrderRevision"];
+            /** Cards New Per Day */
+            cards_new_per_day: number;
+            cards_new_per_day_version: components["schemas"]["OrderRevision"];
             chat_deletion_revision: components["schemas"]["OrderRevision"];
             /**
              * Created At
@@ -16161,7 +16238,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "todo" | "habit";
+            kind: "todo" | "habit" | "card";
         };
         /** WorkLengthOut */
         WorkLengthOut: {

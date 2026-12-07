@@ -178,11 +178,23 @@ internal class DeviceSession private constructor(private val context: Context) {
                     val raw = try { file.readFully() } catch (error: FileNotFoundException) {
                         if (file.baseFile.exists()) throw error else null
                     }
-                    envelope = raw?.let { validate(parseObject(it)) }
+                    envelope = raw?.let {
+                        val saved = parseObject(it)
+                        val savedAccount = saved.optJSONObject("binding")?.getJSONObject("account")
+                        if (savedAccount != null && !savedAccount.has("cards_new_per_day")) {
+                            // Materialize the new setting before the first online refresh.
+                            savedAccount.put("cards_new_per_day", 10)
+                            validate(saved).also(::persist)
+                        } else validate(saved)
+                    }
                     if (envelope?.isNull("binding") == true) signingOut = true
-                    account = envelope?.optJSONObject("binding")?.getJSONObject("account")
-                        ?.getString("account_id")?.let(UUID::fromString)
-                    account?.let(catalog::bind)
+                    val savedAccount = envelope?.optJSONObject("binding")?.getJSONObject("account")
+                    account = savedAccount?.let {
+                        val owner = UUID.fromString(it.getString("account_id"))
+                        CardsReminder.bind(context, owner, it.getString("calendar_time_zone"))
+                        catalog.bind(owner)
+                        owner
+                    }
                 } catch (error: Exception) {
                     loadError = when (error) {
                         is java.nio.charset.CharacterCodingException -> LocalStateError("E_LOCAL_STATE_INVALID", "saved workspace is invalid")
@@ -221,8 +233,11 @@ internal class DeviceSession private constructor(private val context: Context) {
         require(value.has("binding"))
         if (!value.isNull("binding")) {
             val binding = value.getJSONObject("binding")
-            UUID.fromString(binding.getJSONObject("account").getString("account_id"))
-            require(binding.getJSONObject("account").getString("calendar_time_zone").isNotEmpty())
+            val boundAccount = binding.getJSONObject("account")
+            UUID.fromString(boundAccount.getString("account_id"))
+            require(boundAccount.getString("calendar_time_zone").isNotEmpty())
+            val newCardsPerDay = boundAccount.get("cards_new_per_day")
+            require(newCardsPerDay is Int && newCardsPerDay in 0..100)
             binding.getJSONObject("reader_profile")
             binding.getJSONObject("workspace")
             require(binding.get("workspace_revision") is String)
@@ -368,6 +383,7 @@ internal class DeviceSession private constructor(private val context: Context) {
                 .put("workspace_revision", previous?.getString("workspace_revision") ?: "0")
             persist(validate(JSONObject().put("format_version", 1).put("binding", binding)))
             OfflineStore.get(context).bind(remoteAccount)
+            CardsReminder.bind(context, remoteAccount, binding.getJSONObject("account").getString("calendar_time_zone"))
             account = remoteAccount
             catalog.bind(remoteAccount)
         }
@@ -505,6 +521,7 @@ internal class DeviceSession private constructor(private val context: Context) {
             val cookie = origin.capturedCookies()
             account?.let(ListeningPublication::retire)
             files.withLock {
+                CardsReminder.clear(context)
                 persist(JSONObject().put("format_version", 1).put("binding", JSONObject.NULL))
                 account = null
                 upload = null

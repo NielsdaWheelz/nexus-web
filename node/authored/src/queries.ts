@@ -610,7 +610,7 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
       }
     }
     case "habits": {
-      const visible = `(r.role='habit' OR ${checkedHabit("")})`;
+      const visible = `r.role IN ('todo','habit') AND (r.role='habit' OR ${checkedHabit("")})`;
       const members = `FROM (SELECT ${WORK_KEYS} FROM work_index r WHERE ${visible})`;
       const order = "lamport,replica,ref";
       const details = `${WORK_LABEL_SQL} AS label,CASE WHEN ${WORK_ACTIVE_HABIT} THEN 'true' ELSE 'false' END AS enabled`;
@@ -646,6 +646,45 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
         }
       }
     }
+    case "cards_due": {
+      validateLocalDate(query.local_date);
+      if (!Number.isSafeInteger(query.new_per_day) || query.new_per_day < 0 || query.new_per_day > 100)
+        throw new RangeError("Invalid new card limit");
+      return {sql: `WITH card_state AS MATERIALIZED (
+          SELECT ${WORK_KEYS},r.enabled,
+            json_extract(r.projection_json,'$.work.card.answer') AS answer,
+            json_extract(r.projection_json,'$.work.card.due_on') AS due_on,
+            json_extract(r.projection_json,'$.work.card.first_on') AS first_on,
+            json_extract(r.projection_json,'$.work.card.last_on') AS last_on,
+            json_extract(r.projection_json,'$.work.card.last_at_ms') AS last_at_ms
+          FROM work_index r WHERE r.role='card'
+        ), eligible AS MATERIALIZED (
+          SELECT c.* FROM card_state c
+          WHERE c.enabled=1 AND (c.due_on IS NULL OR c.due_on<=?1)
+            AND NOT EXISTS (
+              SELECT 1 FROM card_state a JOIN links l
+              ON l.endpoint_a=min(c.ref,a.ref) AND l.endpoint_b=max(c.ref,a.ref) AND l.visible=1
+              WHERE a.ref=c.answer AND a.last_on>=?1 AND (
+                a.last_on=?1 OR EXISTS (
+                  SELECT 1 FROM card_reviews cr WHERE cr.ref=a.ref
+                    AND json_extract(cr.state_json,'$.local_date')=?1
+                    AND json_extract(cr.state_json,'$.grade.value') IS NOT NULL
+                )
+              )
+            )
+        ), new_cards AS (
+          SELECT ref,lamport,replica FROM eligible WHERE due_on IS NULL ORDER BY lamport,replica,ref
+          LIMIT max(0,?2-(SELECT count(*) FROM card_state WHERE first_on=?1))
+        ), queue AS (
+          SELECT ref,lamport,replica,1 AS tier,due_on AS due_order,NULL AS time_order
+            FROM eligible WHERE due_on IS NOT NULL AND last_on<?1
+          UNION ALL SELECT ref,lamport,replica,2,NULL,NULL FROM new_cards
+          UNION ALL SELECT ref,lamport,replica,3,NULL,last_at_ms FROM eligible WHERE last_on=?1
+        )
+        SELECT json_object('total',count(*),'head',
+          (SELECT ref FROM queue ORDER BY tier,due_order,time_order,lamport,replica,ref LIMIT 1)) AS register FROM queue`,
+        params: [query.local_date, query.new_per_day]};
+    }
     case "work_row": {
       if (query.local_date !== null) validateLocalDate(query.local_date);
       return {sql: `WITH detail AS (
@@ -662,7 +701,7 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
       const current = `(${WORK_OPEN_TODO}) OR (${WORK_ACTIVE_HABIT})`;
       const history = `r.completed_on=?1 OR ${checkedHabit(" AND h.local_date=?1")}`;
       const matches = completed
-        ? query.include_active_habits ? `${history} OR (${WORK_ACTIVE_HABIT})` : `(${history}) AND NOT (${current})`
+        ? `r.role IN ('todo','habit') AND (${query.include_active_habits ? `${history} OR (${WORK_ACTIVE_HABIT})` : `(${history}) AND NOT (${current})`})`
         : current;
       const members = `SELECT ${WORK_KEYS} FROM work_index r WHERE (${matches})`;
       const eligible = `eligible AS NOT MATERIALIZED (${members})`;

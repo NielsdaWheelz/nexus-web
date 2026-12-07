@@ -44,6 +44,8 @@ export const ACTION_CATALOG = {
   ResumeTask: {label:"track task again",icon:null,group:"Organize"},
   RepeatDaily: {label:"repeat daily",icon:null,group:"Organize"},
   StopDaily: {label:"stop repeating daily",icon:null,group:"Organize"},
+  StopCard: {label:"stop reviewing",icon:null,group:"Organize"},
+  ResumeCard: {label:"resume reviewing",icon:null,group:"Organize"},
   HabitHistory: {label:"habit history",icon:null,group:"Navigate"},
   Open: { label: "Open", icon: null, group: "Navigate" },
   ImportDetails: { label: "Import details", icon: null, group: "Navigate" },

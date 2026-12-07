@@ -279,7 +279,7 @@ export class Sync {
     let buffered = "";
     let header: { head_cursor: string; format_revision: number; lamport: string } | null = null;
     let complete = false;
-    const counts = {resources: 0, links: 0, passages: 0, source_stubs: 0, work_selections: 0, todos: 0, habits: 0, habit_checks: 0};
+    const counts = {resources: 0, links: 0, passages: 0, source_stubs: 0, work_selections: 0, todos: 0, habits: 0, habit_checks: 0, cards: 0, card_reviews: 0};
     let staged = emptyCorpus();
     let stagedCount = 0;
     const flush = async () => {
@@ -319,6 +319,8 @@ export class Sync {
                 corpus.todos.push(...record.todos); counts.todos += record.todos.length;
                 corpus.habits.push(...record.habits); counts.habits += record.habits.length;
                 corpus.habit_checks.push(...record.habit_checks); counts.habit_checks += record.habit_checks.length;
+                corpus.cards.push(...record.cards); counts.cards += record.cards.length;
+                corpus.card_reviews.push(...record.card_reviews); counts.card_reviews += record.card_reviews.length;
                 break;
               case "link": corpus.links.push(record.state); counts.links++; break;
               case "passage": corpus.passages.push(record.state); counts.passages++; break;

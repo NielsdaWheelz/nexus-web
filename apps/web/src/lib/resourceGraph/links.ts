@@ -5,7 +5,7 @@ import { apiFetch } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import type { Line } from "@/components/feedback/stage";
 import { createHighlightIntent, createNoteIntent, insertionPositions, type Intent } from "@nexus/authored/commands";
-import { bodyText, emptyBody } from "@nexus/authored/body";
+import { bodyText, emptyBody, parseBody, type InlineNode } from "@nexus/authored/body";
 import { isVisible } from "@nexus/authored/merge";
 import { linkId, sortedEndpoints, normalizeQuote, passageId, passageKey } from "@nexus/authored/identity";
 import type { ResourceItem } from "@/lib/resources/items";
@@ -161,11 +161,12 @@ export async function createLink(runtime: WritingRuntime, input: LinkRequest): P
 export type LinkedTodoPassage =
   | { kind: "highlight"; ref: string; revision: string }
   | { kind: "selection"; sourceRef: string; selection: SelectionCapture; color: HighlightColor; sourceLabel: string | null };
+export type LinkedWorkKind = "todo" | "card";
 
 /** Equal quotations can have the same semantic key on different pages. A highlight
  * addresses the selected occurrence, including its fragment offsets or PDF quads. */
-export async function captureLinkedTodo(history: OutlineHistory, passage: LinkedTodoPassage, title: string): Promise<void> {
-  if (!title.trim()) return;
+export async function captureLinkedWork(history: OutlineHistory, passage: LinkedTodoPassage, kind: LinkedWorkKind, text: string): Promise<void> {
+  if (!text.trim()) return;
   const runtime = history.runtime;
   const ref = `note_block:${createRandomId()}`;
   const source = passage.kind === "highlight" ? passage.ref : `highlight:${createRandomId()}`;
@@ -185,8 +186,15 @@ export async function captureLinkedTodo(history: OutlineHistory, passage: Linked
     if (row?.resource.capture_revision !== passage.revision) throw new LinkInputRefusal();
   }
   const link = await prepareLink(runtime, {source_ref: ref, target_ref: source, source_label: null, target_label: null, after: null});
-  intents.push(createNoteIntent(ref, bodyText(title)), {kind: "set_work_designation", ref, designation: {kind: "todo", enabled: true}}, ...link.intents);
-  await history.captureTodo(ref, link.link_id, intents);
+  const content: InlineNode[] = [];
+  if (kind === "card") for (const [index, line] of text.split(/\r\n?|\n/u).entries()) {
+    if (index > 0) content.push({type: "hard_break"});
+    if (line !== "") content.push({type: "text", text: line});
+  }
+  const body = kind === "card" ? parseBody({type: "body", content}) : bodyText(text);
+  intents.push(createNoteIntent(ref, body), {kind: "set_work_designation", ref, designation: {kind, enabled: true},
+    ...(kind === "card" ? {answer: source} : {})}, ...link.intents);
+  await history.captureLinkedNote(ref, link.link_id, intents);
 }
 export async function deleteLink(runtime: WritingRuntime, { linkId }: { linkId: string }): Promise<void> {
   const state = await (await runtime.store).readStates(selectStates({ link_ids: [linkId] }));

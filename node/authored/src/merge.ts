@@ -1,6 +1,6 @@
 /** Causal observed-delete graph plus Yjs text. Applying identical changes is
  * idempotent. Merging never invents a touch, repairs text, or removes neighbors. */
-import type { Change, Corpus, FeedChange, HabitCheck, HighlightState, LinkState, MergeResult, PassageState, Register, ReplicaState, ResourcePatch, ResourceProjection, ResourceState, SourceStub, Vector, WorkView } from "./types.ts";
+import type { CardReview, Change, Corpus, FeedChange, HabitCheck, HighlightState, LinkState, MergeResult, PassageState, Register, ReplicaState, ResourcePatch, ResourceProjection, ResourceState, SourceStub, Vector, WorkView } from "./types.ts";
 import { canonicalSerialization } from "./canonical.ts";
 import { captureRevision, excerptView, excerptTextParts } from "./excerpt.ts";
 import { validateChange, validatePageWorkTime } from "./validate.ts";
@@ -121,6 +121,9 @@ function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh"
   const habits = new Map(states.habits.map(row => [row.ref, row]));
   const checkKey = (row: HabitCheck) => `${row.ref}/${row.local_date}`;
   const checks = new Map(states.habit_checks.map(row => [checkKey(row), row]));
+  const cards = new Map(states.cards.map(row => [row.ref, row]));
+  const reviewKey = (row: CardReview) => `${row.ref}/${row.id}`;
+  const reviews = new Map(states.card_reviews.map(row => [reviewKey(row), row]));
   for(const change of changes) {
     validateChange(change, origin);
     if(encodedAuthoredBytes(complete ?? change)>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
@@ -153,9 +156,22 @@ function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh"
       const key = checkKey(row);
       checks.set(key, {...row, checked:requiredRegister(checks.get(key)?.checked ?? null,row.checked)});
     }
+    for (const row of change.cards) {
+      if (!selections.has(row.ref)) throw new TypeError("Card requires a work selection");
+      cards.set(row.ref, {...row, answer: requiredRegister(cards.get(row.ref)?.answer ?? null, row.answer)});
+    }
+    for (const row of change.card_reviews) {
+      if (!cards.has(row.ref)) throw new TypeError("Review requires a card");
+      const key = reviewKey(row);
+      const prior = reviews.get(key);
+      if (prior && (row.local_date !== prior.local_date || row.at_ms !== prior.at_ms))
+        throw new TypeError("Review date and time are immutable");
+      reviews.set(key, {...row, grade: requiredRegister(prior?.grade ?? null, row.grade)});
+    }
+    const work = {todo: todos, habit: habits, card: cards};
     for (const row of change.work_selections) {
       const selected = selections.get(row.ref)!.designation.value.kind;
-      if (!(selected === "todo" ? todos : habits).has(row.ref)) throw new TypeError("Selected work type has no row");
+      if (!work[selected].has(row.ref)) throw new TypeError("Selected work type has no row");
     }
     for(const patch of change.links) {
       const [a,b]=sortedEndpoints(patch.endpoint_a,patch.endpoint_b);
@@ -193,7 +209,7 @@ function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh"
     passageKeys.set(key,p.anchor_id);
   }
   return {resources:[...resources.values()], links:[...links.values()], passages:[...passages.values()], source_stubs:[...stubs.values()],
-    work_selections:[...selections.values()], todos:[...todos.values()], habits:[...habits.values()], habit_checks:[...checks.values()]};
+    work_selections:[...selections.values()], todos:[...todos.values()], habits:[...habits.values()], habit_checks:[...checks.values()], cards:[...cards.values()], card_reviews:[...reviews.values()]};
 }
 
 export function mergeChanges(states: Corpus, changes: readonly Change[]): MergeResult {
@@ -214,9 +230,15 @@ function project(merged: Corpus): MergeResult {
     const dates = checks.get(row.ref);
     if (dates === undefined) checks.set(row.ref, [row]); else dates.push(row);
   }
+  const cards = new Map(merged.cards.map(row => [row.ref, row]));
+  const reviews = new Map<string, CardReview[]>();
+  for (const row of merged.card_reviews) {
+    const entries = reviews.get(row.ref);
+    if (entries === undefined) reviews.set(row.ref, [row]); else entries.push(row);
+  }
   const resources = merged.resources.map(row => {
     const selection = selections.get(row.ref);
-    return projectResource(row, selection === undefined ? null : projectWork(selection, todos.get(row.ref), checks.get(row.ref) ?? []));
+    return projectResource(row, selection === undefined ? null : projectWork(selection, todos.get(row.ref), checks.get(row.ref) ?? [], cards.get(row.ref), reviews.get(row.ref) ?? []));
   });
   return {...merged, projections: [...resources, ...merged.passages.map(projectPassage)]};
 }
@@ -226,13 +248,14 @@ function project(merged: Corpus): MergeResult {
 export function readChangePrefix(base: Corpus, change: Change): () => Corpus {
   let current = base;
   let resources = 0, links = 0, passages = 0, stubs = 0;
-  let selections = 0, todos = 0, habits = 0, checks = 0;
+  let selections = 0, todos = 0, habits = 0, checks = 0, cards = 0, reviews = 0;
   const checked = new WeakSet<ResourceState | PassageState>();
   return () => {
     const suffix: Change = {...change, resources: change.resources.slice(resources), links: change.links.slice(links),
       passages: change.passages.slice(passages), source_stubs: change.source_stubs.slice(stubs),
       work_selections:change.work_selections.slice(selections), todos:change.todos.slice(todos),
-      habits:change.habits.slice(habits), habit_checks:change.habit_checks.slice(checks)};
+      habits:change.habits.slice(habits), habit_checks:change.habit_checks.slice(checks),
+      cards:change.cards.slice(cards), card_reviews:change.card_reviews.slice(reviews)};
     current = mergeStates(current, [suffix], "fresh", change);
     for (const row of current.resources) if (!checked.has(row)) {
       projectResource(row);
@@ -250,6 +273,8 @@ export function readChangePrefix(base: Corpus, change: Change): () => Corpus {
     todos = change.todos.length;
     habits = change.habits.length;
     checks = change.habit_checks.length;
+    cards = change.cards.length;
+    reviews = change.card_reviews.length;
     return current;
   };
 }

@@ -23,7 +23,7 @@ export type Intent =
   | { kind:"edit_body"; ref:string; body_update:string }
   | { kind:"edit_title"; ref:string; title_update:string }
   | { kind:"delete_resource"; ref:string; observed_touch:Vector }
-  | { kind:"delete_joined_note"; ref:string; observed_touch:Vector }
+  | { kind:"delete_joined_note"; ref:string; destination_ref:string; observed_touch:Vector }
   | { kind:"restore_resource"; ref:string }
   | { kind:"add_link"; link_id:string; endpoint_a:string; endpoint_b:string; position_a:string; position_b:string }
   | { kind:"restore_link"; link_id:string }
@@ -93,8 +93,10 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
       case "delete_joined_note": {
         const old=resource(action.ref);
         if(action.kind==="delete_joined_note") {
-          if(old.kind!=="note")throw new TypeError("Join deletion addresses a note");
-          if(read().work_selections.some(row=>row.ref===old.ref))throw new WorkJoinError();
+          if(old.kind!=="note" || resource(action.destination_ref).kind!=="note" || old.ref===action.destination_ref)
+            throw new TypeError("Join addresses two distinct notes");
+          if(read().work_selections.some(row=>row.ref===old.ref ||
+            (row.ref===action.destination_ref && row.designation.value.kind==="card"))) throw new WorkJoinError();
         }
         const removed = {...patchOf(old),delete_vv:action.observed_touch};
         if (removed.kind === "note") removed.wake_invalidation_vv = dot;
@@ -104,6 +106,10 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
       case "set_work_designation":
       case "set_todo":
       case "set_habit_completion":
+      case "set_card_answer":
+      case "review_card":
+      case "restore_card_answer":
+      case "restore_card_review":
       case "clear_work_day":
       case "restore_work_designation":
       case "restore_todo_lifecycle":
@@ -117,8 +123,11 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
           throw new WorkUnavailableError();
         }
         const invalidates = lowerWork(read(), action, stamp, change);
-        if (invalidates !== null)
-          change.resources.push({kind:"note",ref:old.ref,touch_vv:dot,delete_vv:{},body_update:null,wake_invalidation_vv:invalidates ? dot : {}});
+        if (invalidates !== null) {
+          const noTouch = action.kind === "review_card" || action.kind === "restore_card_review" ||
+            action.kind === "set_card_answer" || action.kind === "restore_card_answer";
+          change.resources.push({kind:"note",ref:old.ref,touch_vv:noTouch ? {} : dot,delete_vv:{},body_update:null,wake_invalidation_vv:invalidates ? dot : {}});
+        }
         return;
       }
       case "add_link": {

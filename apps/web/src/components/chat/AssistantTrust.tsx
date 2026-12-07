@@ -75,8 +75,9 @@ export default function AssistantTrust({ messageId, actions, undone, onUndone }:
     {writes.map((tool) => {
       const ref = tool.created_refs[0];
       const historicalFiling = tool.created_refs.some(ref => ref.kind === "entry" && ref.order_revision === null);
-      const kicker = ref ? writeKicker(ref) : tool.activity.verb;
-      const target = ref?.label ?? tool.activity.subject;
+      const card = tool.canonical_tool_id === "nexus.card.create";
+      const kicker = ref && !card ? writeKicker(ref) : tool.activity.verb;
+      const target = card ? tool.activity.subject : ref?.label ?? tool.activity.subject;
       const reverted = tool.reverted_at !== null || (tool.id !== null && undone.has(tool.id));
       return <div key={tool.tool_call_index} className={styles.receipt} role="listitem">
         <span className={styles.receiptKicker}>{kicker}</span>

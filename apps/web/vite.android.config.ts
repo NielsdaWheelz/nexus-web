@@ -78,6 +78,7 @@ export default defineConfig({
             {kind: "work_pending", local_date: workDate, at: {kind: "place", rows: []}, expected_revision: "0"}],
           work_completed: [false, true].flatMap(include_active_habits => capturedSamples({kind:"work_completed", local_date:workDate, include_active_habits})),
           work_row: [{kind: "work_row", ref: "", local_date: workDate}],
+          cards_due: [{kind: "cards_due", local_date: workDate, new_per_day: 10}],
           habits: capturedSamples({kind: "habits"}),
           habit_days: [{kind: "habit_days", ref: "", year: 2026}],
           latest_habit_date: [{kind: "latest_habit_date"}],

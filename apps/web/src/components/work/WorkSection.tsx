@@ -13,6 +13,7 @@ import Button from "@/components/ui/Button";
 import ButtonLink from "@/components/ui/ButtonLink";
 import Input from "@/components/ui/Input";
 import ResourceList from "@/components/ui/ResourceList";
+import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import {INDEX_WINDOW_THRESHOLD} from "@/lib/collections/measuredIndexWindow";
 import {useVariableIndex} from "@/lib/collections/variableIndex";
 import { IndexRowWindow } from "@/lib/collections/indexRowWindow";
@@ -22,7 +23,7 @@ import { useAuthoredQuery, useWorkLabel, useWritingDocument, useWritingRuntime }
 import { useAuthoredAccountId } from "@/lib/authored/provider";
 import { LocalCommitError, type LocalCommit } from "@/lib/notes/runtime";
 import { inverseWork, type OutlineHistory } from "@/lib/notes/structure";
-import { WorkOverlayContext, todoFacts, tryWorkCommand } from "@/lib/notes/work";
+import { WorkOverlayContext, cardsDueLabel, todoFacts, tryWorkCommand } from "@/lib/notes/work";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import * as Icon from "@/lib/ui/icons";
@@ -63,6 +64,9 @@ const reached = (revision: string, commit: LocalCommit) => BigInt(revision) >= B
 
 export default function WorkSection({history}:{history:OutlineHistory}) {
   const today = useAccountToday(), account = useAuthoredAccountId();
+  const {cardsNewPerDay, cardsPacingPending} = useAuthenticatedAccount();
+  const cards = useAuthoredQuery(today === null || cardsPacingPending ? null : {kind:"cards_due", local_date:today, new_per_day:cardsNewPerDay});
+  const cardsDue = cards.data?.cards_due.total ?? 0;
   const work = useWorkRegister("work_pending", today);
   const {read} = work;
   const {say} = useOutcome();
@@ -172,6 +176,7 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
       <Button className={styles.disclosure} icon={<Icon.Disclose open={open} size={12} className={styles.chevron} />}
         aria-expanded={open} aria-controls={contentId} onClick={() => setOpen(value => !value)}>work</Button>
       <ButtonLink className={styles.habits} href="/habits">habits</ButtonLink>
+      {cardsDue > 0 ? <ButtonLink className={styles.cardsDue} href="/cards">{cardsDueLabel(cardsDue)}</ButtonLink> : null}
     </div>
     <div id={contentId} hidden={!open}>
       {today === null ? <AccountCalendarUnavailable /> : null}
@@ -317,7 +322,8 @@ function WorkRow({slot,resource:initial,retained,today,history,hold,completion,s
   // What the reader is using in this row: focus in its writing or menu, an editor's pending edits or open inputs, the menu, an
   // overlay. None of it is removed from under them. The row stays listed for these and for focus on its sign.
   const retaining = focus === "other" || pins > 0 || attachment || reference || menuOpen || overlay === resource.ref;
-  const listed = retaining || focus === "sign";
+  const kind = resource.work.designation.kind;
+  const listed = kind !== "card" && (retaining || focus === "sign");
   useLayoutEffect(() => {hold(resource,listed);},[resource,listed,hold]);
   useEffect(() => () => hold(captured.current,false),[hold]);
   // The dwell: DWELL_MS from the press's own timestamp, whatever the local write is doing. The timer re-arms rather
@@ -342,6 +348,7 @@ function WorkRow({slot,resource:initial,retained,today,history,hold,completion,s
   }, [ref, press, dwelt, retaining, step]);
   // The journal's paint of a completion until a projection at or after its commit is in hand: then the row is canonical.
   const presentDone = dwell !== null && !(dwell.commit !== null && retained && read.data !== null && reached(read.data.store_revision, dwell.commit));
+  if (kind === "card") return null;
   return <IndexRowWindow window={rowWindow} id={resource.ref}><li {...slot} ref={node => {root.current = node; if (typeof slot.ref === "function") slot.ref(node);}} className={styles.row} data-work-ref={resource.ref} data-collection-row-id={resource.ref}
     onFocusCapture={event => {if (event.currentTarget.contains(event.target)) setFocus(event.target.closest('[role="checkbox"]') ? "sign" : "other");}}
     onBlurCapture={event => {
@@ -349,14 +356,14 @@ function WorkRow({slot,resource:initial,retained,today,history,hold,completion,s
       queueMicrotask(() => {if (!root.current?.contains(window.document.activeElement)) setFocus("none");});
     }}>
     <span className={styles.sign}>{deleted ? null : <WorkCheckbox resource={{...resource, label}} today={today} history={history} presentDone={presentDone}
-      onComplete={resource.work.designation.kind === "todo" ? press => onComplete({...resource, label}, press) : undefined} />}</span>
+      onComplete={kind === "todo" ? press => onComplete({...resource, label}, press) : undefined} />}</span>
     <div className={styles.writing}>
       {deleted ? <p className={styles.muted}>this note was deleted.</p> : null}
       <AuthoredReadFailure {...opened} noun="this note" />
       <AuthoredReadFailure {...read} noun="this work" />
       {document ? <BoundNoteEditor noteRef={resource.ref} document={document} session={history} onAttachmentActiveChange={setAttachment} onLinkInputActiveChange={setReference} /> : null}
     </div>
-    <span className={styles.tail}>{resource.work.designation.kind === "habit" ? "daily" : todoFacts(resource.work, today)}</span>
+    <span className={styles.tail}>{kind === "habit" ? "daily" : todoFacts(resource.work, today)}</span>
     <span className={styles.menu}>{deleted ? null : <ContextualActionMenu subjectKey={`work:${resource.ref}`} resourceRef={canonicalResourceRef({scheme:"note_block",id:resource.ref.slice(11)})}
       title={label || "note"} navigation={null} sections={[]} onOpenChange={setMenuOpen} />}</span>
   </li></IndexRowWindow>;

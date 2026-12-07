@@ -57,7 +57,11 @@
   gap: var(--space-3);
 }
 
-.todoForm > label > input {
+.todoForm[data-kind="card"] {
+  --control-min-size: 44px;
+}
+
+.todoForm > label > :is(input, textarea) {
   display: block;
   margin-block-start: var(--space-1);
 }

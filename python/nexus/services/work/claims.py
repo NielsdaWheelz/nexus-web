@@ -45,7 +45,12 @@ def admit(db: Session, account: UUID, request: Claim, day: str) -> dict:
     if (
         row is not None
         and row["vector"] == request.expected_vector
-        and (row["kind"] == "habit" or reads.lifecycle(row)["state"] not in ("done", "cancelled"))
+        and (
+            row["kind"] == "habit"
+            or (
+                row["kind"] == "todo" and reads.lifecycle(row)["state"] not in ("done", "cancelled")
+            )
+        )
     ):
         snapshot, _ = content.project(row["body_pm_json"])
         raw = snapshot.encode()

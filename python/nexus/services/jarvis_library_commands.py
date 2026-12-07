@@ -17,6 +17,7 @@ from nexus.schemas.import_history import UploadVerificationFailureCode
 from nexus.schemas.import_refs import MediaImportRef, UploadImportRef, parse_import_ref
 from nexus.schemas.media_sources import CreateUploadRequest
 from nexus.services import (
+    authored,
     imports,
     integration_grants,
     integration_receipts,
@@ -32,6 +33,8 @@ from nexus.services import (
     media_upload_sessions as uploads,
 )
 from nexus.services.file_ingest_validation import CONTENT_TYPES
+from nexus.services.quote_capture import prepare_citation
+from nexus.services.resource_graph.refs import ResourceRefParseFailure, parse_resource_ref
 
 INTEGRATION = "jarvis-library"
 _RECOVERABLE = {
@@ -261,6 +264,30 @@ def _undo(db: Session, account: UUID, request: wire.Undo) -> wire.Undone:
     )
 
 
+def _cite(db: Session, account: UUID, args: wire.Cite) -> wire.Cited:
+    media = parse_resource_ref(args.media_ref)
+    if isinstance(media, ResourceRefParseFailure) or media.scheme != "media":
+        raise InvalidRequestError(message="supply a media reference")
+    authored.lock_account(db, account)
+    citation, intents = prepare_citation(
+        db,
+        account,
+        media,
+        args.exact,
+        args.prefix,
+        args.suffix,
+    )
+    if intents:
+        authored.server_command(
+            db,
+            account,
+            command={"kind": "batch", "intents": intents},
+            resource_refs=[],
+            link_ids=[],
+        )
+    return wire.Cited(passage_ref=citation.ref, exact=citation.exact)
+
+
 def _prepare(db: Session, account: UUID, cmd: UUID, args: wire.ImportFile, previous: int | None):
     kind = next((k for k, v in CONTENT_TYPES.items() if args.content_type == v), None)
     if kind not in ("pdf", "epub"):
@@ -326,7 +353,12 @@ def _refusal(exc: ApiError | ValidationError) -> tuple[int, wire.Refusal]:
     if exc.code in _RECOVERABLE or exc.status_code >= 500 or exc.status_code == 401:
         raise exc
     status = 422 if exc.status_code in (400, 413) else exc.status_code
-    return status, wire.Refusal(status=status, code=exc.code.value, message=exc.message)
+    quote_refusals: dict[ApiErrorCode, str] = {
+        ApiErrorCode.E_QUOTE_AMBIGUOUS: "quote_ambiguous",
+        ApiErrorCode.E_QUOTE_NOT_FOUND: "quote_not_found",
+    }
+    code = quote_refusals[exc.code] if exc.code in quote_refusals else exc.code.value
+    return status, wire.Refusal(status=status, code=code, message=exc.message)
 
 
 def _fingerprint(cmd: wire.CommandIntent) -> str:
@@ -373,7 +405,10 @@ def submit(db: Session, token: str | None, cmd: wire.LibraryCommand):
                         source_attempt_id=accepted.source_attempt_id,
                         library_id=url.library_id,
                     )
+                elif cmd.operation == "cite":
+                    outcome = _cite(db, account, wire.Cite.model_validate(cmd.arguments))
                 else:
+                    assert cmd.operation == "import_file"
                     previous = (
                         old.outcome.generation
                         if old and isinstance(old.outcome, wire.Prepared)

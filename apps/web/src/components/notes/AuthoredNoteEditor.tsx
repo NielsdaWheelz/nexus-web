@@ -12,12 +12,12 @@ import { admitDisplayedText, replayLocalText, TEXT_LIMIT } from "@/lib/notes/tex
 import { useOutcome } from "@/components/feedback/Feedback";
 import type { NoteInspection, StructuralKeys, NoteEditorHandle, NoteEditorProps } from "./NoteEditor";
 import NoteEditor from "./NoteEditor";
-export default function AuthoredNoteEditor({ document, label, editable = true, onSplit, onJoin, history, structuralKeys, inspection, reference, focus, onSelectionChange, onEditorReady, onAttachmentActiveChange, onLinkInputActiveChange, embedding }: {
+export default function AuthoredNoteEditor({ document, label, editable = true, allowTaskPrefix = true, onSplit, onJoin, history, structuralKeys, inspection, reference, focus, onSelectionChange, onEditorReady, onAttachmentActiveChange, onLinkInputActiveChange, embedding }: {
   onAttachmentActiveChange?: NoteEditorProps["onAttachmentActiveChange"]; onLinkInputActiveChange?: NoteEditorProps["onLinkInputActiveChange"];
   embedding?: NoteEditorProps["embedding"];
   focus?: NoteEditorProps["focus"]; onSelectionChange?: NoteEditorProps["onSelectionChange"]; onEditorReady?: (editor: NoteEditorHandle | null) => void;
   reference?: import("@/lib/resourceGraph/useReferenceInput").ReferenceInputHost | null;
-  document: WritingDocument; label: string; editable?: boolean;
+  document: WritingDocument; label: string; editable?: boolean; allowTaskPrefix?: boolean;
   onSplit?: (displayed: import("@/lib/notes/editorTypes").DisplayedSplit) => void; onJoin?: (direction:"backward"|"forward",displayed:Promise<import("@/lib/notes/runtime").WritingSnapshot>) => void;
   history?: EditorHistory; structuralKeys?: StructuralKeys; inspection?: NoteInspection | null;
 }) {
@@ -54,6 +54,6 @@ export default function AuthoredNoteEditor({ document, label, editable = true, o
   return <NoteEditor wordsAtRisk={wordsAtRisk} embedding={embedding} focus={focus} onAttachmentActiveChange={onAttachmentActiveChange} onLinkInputActiveChange={onLinkInputActiveChange} onSelectionChange={onSelectionChange} onEditorReady={onEditorReady} reference={reference} writing={{document, admitText: history?.admitText ?? ((baseline, write) => admitDisplayedText(document, baseline, own!.origin, write, own!.manager))}} body={body} revision={0} editorKey={document.ref}
     containingNoteRef={document.ref} inspection={inspection} label={label} editable={editable}
     history={history ?? { undo: () => step(false), redo: () => step(true), boundary: () => own!.manager.stopCapturing() }}
-    keys={{ ...structuralKeys, ...(document.ref.startsWith("note_block:") && history?.taskPrefix ? {taskPrefix:history.taskPrefix} : {}), ...(onSplit ? { split: (_left,_right,displayed) => {if(!displayed)throw new Error("bound note split requires its displayed baseline");onSplit(displayed);} } : {}), ...(onJoin ? { join: direction => onJoin(direction,document.capture()) } : {}) }}
+    keys={{ ...structuralKeys, ...(allowTaskPrefix && document.ref.startsWith("note_block:") && history?.taskPrefix ? {taskPrefix:history.taskPrefix} : {}), ...(onSplit ? { split: (_left,_right,displayed) => {if(!displayed)throw new Error("bound note split requires its displayed baseline");onSplit(displayed);} } : {}), ...(onJoin ? { join: direction => onJoin(direction,document.capture()) } : {}) }}
     onEdit={edit => history?.record(edit)} />;
 }

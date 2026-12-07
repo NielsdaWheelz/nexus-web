@@ -10,7 +10,7 @@ import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type Comm
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeVector } from "@nexus/authored/merge";
-import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HabitCheck, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type TodoRow, type Vector, type WorkSelection } from "@nexus/authored/types";
+import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
 import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
 import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
@@ -58,16 +58,14 @@ export interface LocalCommit {
   before: {
     resources: {ref: string; touch_vv: Vector; delete_vv: Vector}[];
     links: {link_id: string; add_vv: Vector; remove_vv: Vector}[];
-    work_selections: WorkSelection[];
-    todos: TodoRow[];
-    habit_checks: HabitCheck[];
-  };
+  } & Pick<WorkRows, "work_selections" | "todos" | "habit_checks" | "cards" | "card_reviews">;
 }
 export interface LocalGraphCommit extends LocalCommit {states: MergeResult}
 export type GraphIntent = Exclude<Intent, {kind: "batch" | "create_note" | "create_page" | "create_highlight" | "edit_body" | "edit_title"}>;
 interface WritingMutation {
   existing: readonly {document: WritingDocument; origin: unknown; state_vector?: Uint8Array}[];
   notes: readonly ({body: NoteBody; origin: unknown} | {initializer: Extract<Intent, {kind: "create_note"}>; origin: unknown})[];
+  task_prefix_ref?: string;
   mutate(created: readonly WritingDocument[]): void;
   prepare(created_refs: readonly string[]): Promise<readonly Intent[]>;
 }
@@ -86,6 +84,7 @@ interface FailedCommit {
   highlight_registers: Map<string, HighlightRegisters>;
   reject_oversize: boolean;
   intent: Intent | null; selection: StateSelection; change: Change | null;
+  task_prefix_ref: string | null;
   baseline: CheckedBaseline | null;
   prepared: { frame: CommitFrame; states: MergeResult; before: LocalCommit["before"] } | null;
   store: AuthoredStore | null; held: boolean; attempting: boolean;
@@ -316,6 +315,7 @@ export class WritingRuntime {
     }
     const owner = reserve();
     owner.created_refs = initializers.map(note=>note.ref);
+    owner.task_prefix_ref = args.task_prefix_ref ?? null;
     const created: CachedDocument[] = [];
     const preludes: Intent[] = [];
     for (const {document,origin} of participants) {
@@ -399,7 +399,7 @@ export class WritingRuntime {
     let release: () => void = () => {};
     const ready = new Promise<void>(done => { release = done; });
     const owner: FailedCommit = {
-      occurrence: {}, credit, highlight_registers: new Map(), reject_oversize: false, intent: null, selection: selectStates({}), baseline: null,
+      occurrence: {}, credit, highlight_registers: new Map(), reject_oversize: false, intent: null, selection: selectStates({}), baseline: null, task_prefix_ref: null,
       change: null, prepared: null, store: null, held: false, attempting: false, settled, committed: false,
       resolve(receipt) { owner.committed = true; resolve(receipt); },
       reject, result, accept, refuse, retry_failure: null, ready, release, faulted: false, fault: null, created_refs: [], prepare_graph: null,
@@ -480,6 +480,8 @@ export class WritingRuntime {
       if (this.retired) throw new Error("Writing account is closed");
       if (states.resources.some(resource=>owner.created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
       if (owner.change === null) {
+        if (owner.task_prefix_ref !== null && states.work_selections.some(row => row.ref === owner.task_prefix_ref && row.designation.value.kind === "card"))
+          throw new WorkUnavailableError();
         // A body edit carries the ancillary registers it observed at admission.
         // Lower with those exact fields and merge against the current LWW state.
         const observed = owner.highlight_registers.size ? {...states, resources: states.resources.map(resource => {
@@ -839,6 +841,8 @@ function commitBefore(change: Change, states: Corpus, requested: Pick<StateSelec
     work_selections: states.work_selections.filter(prior=>change.work_selections.some(row=>row.ref===prior.ref)),
     todos: states.todos.filter(prior=>change.todos.some(row=>row.ref===prior.ref)),
     habit_checks: states.habit_checks.filter(prior=>change.habit_checks.some(row=>row.ref===prior.ref&&row.local_date===prior.local_date)),
+    cards: states.cards.filter(prior => change.cards.some(row => row.ref === prior.ref)),
+    card_reviews: states.card_reviews.filter(prior => change.card_reviews.some(row => row.ref === prior.ref && row.id === prior.id)),
   };
 }
 
@@ -847,6 +851,7 @@ function intentSelection(intent: Intent, credit: PageCredit): StateSelection {
   function visit(intent: Intent): void {
     if (intent.kind === "batch") { intent.intents.forEach(visit); return; }
     if ("ref" in intent) selection.refs.push(intent.ref);
+    if (intent.kind === "delete_joined_note") selection.refs.push(intent.destination_ref);
     if ("link_id" in intent) selection.link_ids.push(intent.link_id);
     if (intent.kind === "add_link") selection.refs.push(intent.endpoint_a, intent.endpoint_b);
     if (intent.kind === "capture_passage") selection.anchor_ids.push(intent.anchor_id);
@@ -867,6 +872,7 @@ export function lowerGraph(context: CommandContext, intents: readonly GraphInten
     change.passages.push(...patch.passages); change.source_stubs.push(...patch.source_stubs);
     change.work_selections.push(...patch.work_selections); change.todos.push(...patch.todos);
     change.habits.push(...patch.habits); change.habit_checks.push(...patch.habit_checks);
+    change.cards.push(...patch.cards); change.card_reviews.push(...patch.card_reviews);
     if (new TextEncoder().encode(JSON.stringify(change)).byteLength > MAX_COMMAND_BYTES) return null;
     states = mergeChanges(states, [patch]);
   }

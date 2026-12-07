@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, type ReactNode } from "react";
 import { useOutcome } from "@/components/feedback/Feedback";
 import { apiFetch } from "@/lib/api/client";
 import type { ApiJson } from "@/lib/api/wire";
-import { saveBrowserSettings } from "@/lib/authored/binding";
+import { browserSettingsRefreshLock, saveBrowserSettings } from "@/lib/authored/binding";
 import { installedApp, remoteAdmission } from "./admission";
 import { refreshDeviceSettings } from "./client";
 
@@ -21,13 +21,13 @@ export function DeviceSettingsProvider({ children, browserLifetime }: { children
         if (remoteAdmission() !== "Ready") throw new Error("settings refresh unavailable");
         window.dispatchEvent(new Event("nexus:device-settings-refreshed"));
       } else {
-        await navigator.locks.request("nexus-browser-settings-refresh", async () => {
+        await navigator.locks.request(browserSettingsRefreshLock, async () => {
           const [me, reader] = await Promise.all([
             apiFetch<ApiJson<"/me", "get">>("/api/me"),
             apiFetch<ApiJson<"/me/reader-profile", "get">>("/api/me/reader-profile"),
           ]);
           await saveBrowserSettings({
-            account: { account_id: me.data.user_id, calendar_time_zone: me.data.calendar_time_zone },
+            account: { account_id: me.data.user_id, calendar_time_zone: me.data.calendar_time_zone, cards_new_per_day: me.data.cards_new_per_day },
             reader_profile: reader.data,
           }, browserLifetime);
         });
