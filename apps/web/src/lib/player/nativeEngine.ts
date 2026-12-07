@@ -428,9 +428,9 @@ export function createNativeEngine(
         return reply.entries;
       } catch (error) { throw queueError(error, true); }
     },
-    async replace({ state: next, expected_revision, is_current }) {
+    async replace({ state: next, expected_revision, expected_reset_epoch = null, is_current }) {
       const begin = { queue_id: next.queue_id, expected_revision, count: next.entries.length,
-        current_entry_id: next.current_entry_id };
+        current_entry_id: next.current_entry_id, expected_reset_epoch };
       if (!bound) throw queueError(new Error("NotConnected"), false);
       if (!is_current()) throw queueError(new Error("Stale"), false);
       if (unanswered > 0) throw new QueueCommandError("Unsettled");
@@ -452,9 +452,10 @@ export function createNativeEngine(
         throw queueError(error, false);
       }
     },
-    async command(input: QueueRequest) {
+    async command(input: QueueRequest, expectedResetEpoch: number | null = null) {
       if (unanswered > 0) throw new QueueCommandError("Unsettled");
-      try { return header(await call("queue_command", { ...input }, { timeoutMs: LOAD_TIMEOUT_MS })); }
+      const frame = input.command.kind === "select" ? { ...input, expected_reset_epoch: expectedResetEpoch } : { ...input };
+      try { return header(await call("queue_command", frame, { timeoutMs: LOAD_TIMEOUT_MS })); }
       catch (error) {
         if (!nativeUnavailable(error) || error.message === "NotConnected") throw queueError(error, false);
         return unansweredChange();
@@ -472,7 +473,8 @@ export function createNativeEngine(
   const play = async () => {
     const loaded = key();
     if (loaded === null) throw new ApiError(409, "E_PLAYBACK_STALE", PLAYER_CHANGED);
-    await command("play", { key: loaded, expected_load_id: state.playbackSubject });
+    await command("play", { key: loaded, expected_load_id: state.playbackSubject,
+      expected_reset_epoch: state.source?.descriptor.reset_epoch });
   };
 
   return {
@@ -490,12 +492,14 @@ export function createNativeEngine(
       if (loaded !== null) await command("pause", { key: loaded, expected_load_id: state.playbackSubject });
     },
     cancelPendingPlayback: () => send("cancelPlayback"),
-    seekAndPlay: (mediaId, positionMs) => command("seekAndPlay", { key: mediaId, expected_load_id: state.playbackSubject, position_ms: positionMs }).then(() => {}),
+    seekAndPlay: (mediaId, positionMs) => command("seekAndPlay", { key: mediaId, expected_load_id: state.playbackSubject,
+      expected_reset_epoch: state.source?.descriptor.reset_epoch, position_ms: positionMs }).then(() => {}),
     seekTo({ positionMs, expectedSubject }) {
       const subject = expectedSubject ?? state.playbackSubject;
       const loaded = key();
       if (responding && loaded !== null && subject !== null && subject === state.playbackSubject)
-        send("seek", { key: loaded, expected_load_id: subject, position_ms: Math.max(0, Math.round(positionMs)) });
+        send("seek", { key: loaded, expected_load_id: subject, expected_reset_epoch: state.source?.descriptor.reset_epoch,
+          position_ms: Math.max(0, Math.round(positionMs)) });
     },
     setRate: (value) => preference("rate", { value }),
     setShortenPauses: (on) => preference("sessionShortenPauses", { on }),

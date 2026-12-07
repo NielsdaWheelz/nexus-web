@@ -351,7 +351,8 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                     loads.withLock {
                         if (restore.generation == activationGeneration && accountLifetime == restore.lifetime &&
                             accountLifetime == device.recentLifetime() && restore.entryId == store?.queue?.nullableString("current_entry_id") &&
-                            source == null) activateCurrent(play = false, checkpoint = true, prepared = prepared)
+                            source == null) activateCurrent(play = false, checkpoint = true,
+                            prepared = prepared?.copy(gestureEpoch = null))
                     }
                 } finally {
                     if (restoringStream == restore) restoringStream = null
@@ -442,12 +443,17 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
             val op = inbound?.optString("op")
             val ownsDocument = inbound != null && inbound.optString("document_id") == documentId && controller == documentOwner
             val admissionError = try {
-                if (ownsDocument && op == "queue_command") queueCommandRefusal(checkNotNull(inbound)) else null
+                when {
+                    !ownsDocument -> null
+                    op == "queue_command" -> queueCommandRefusal(checkNotNull(inbound))
+                    op in setOf("play", "seek", "seekAndPlay") -> loadedCommandRefusal(checkNotNull(inbound))
+                    else -> null
+                }
             } catch (_: JSONException) {
-                // justify-ignore-error: malformed queue commands are refused before activation retirement.
+                // justify-ignore-error: malformed commands are refused before activation retirement.
                 "Invalid"
             } catch (_: IllegalArgumentException) {
-                // justify-ignore-error: malformed queue commands are refused before activation retirement.
+                // justify-ignore-error: malformed commands are refused before activation retirement.
                 "Invalid"
             }
             if (admissionError != null) {
@@ -565,6 +571,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                 // Validate the occurrence at application, after any source replacement finished.
                 if (request.getString("key") != key() || request.getString("expected_load_id") != loadId)
                     return failure("Stale")
+                if (op in setOf("play", "seek", "seekAndPlay")) loadedCommandRefusal(request)?.let { return failure(it) }
                 when (op) {
                     "chapters" -> {
                         val offset = request.getInt("offset")
@@ -621,6 +628,13 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
             }
         }
         return ok()
+    }
+
+    private fun loadedCommandRefusal(request: JSONObject): String? {
+        val epoch = request.coordinate("expected_reset_epoch")
+        if (request.getString("op") != "play") request.coordinate("position_ms")
+        return if (request.getString("key") == key() && request.getString("expected_load_id") == loadId &&
+            epoch == descriptor()?.coordinate("reset_epoch")) null else "Stale"
     }
 
     /** OS seeks use the same intent and loaded occurrence fences as document commands. */
@@ -749,7 +763,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         val intent = loadedIntent() ?: return
         val read = scope.async {
             if (checkAdmission && !device.remotelyAdmitted()) device.checkSession()
-            if (!isCurrent(intent)) null else prepareActivation(UUID.fromString(intent.key), preferDownload = false)
+            if (!sameOccurrence(intent)) null else prepareActivation(UUID.fromString(intent.key), preferDownload = false)
         }
         observeLater(intent, read)
     }
@@ -758,7 +772,8 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         scope.launch {
             val remote = read.await() ?: return@launch
             loads.withLock {
-                if (!isCurrent(intent)) return@withLock
+                if (!sameOccurrence(intent)) return@withLock
+                if (!remote.refused && remote.response == null && intent.generation != activationGeneration) return@withLock
                 try {
                     observeResume(remote)
                 } catch (_: IOException) {
@@ -952,8 +967,9 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                 require(begin.get("count") is Int)
                 val count = begin.getInt("count")
                 if (count !in 0..PlaybackStore.MAX_ENTRIES) return failure("Limit")
-                require(begin.keys().asSequence().toSet() == setOf("queue_id", "expected_revision", "count", "current_entry_id"))
+                require(begin.keys().asSequence().toSet() == setOf("queue_id", "expected_revision", "count", "current_entry_id", "expected_reset_epoch"))
                 begin.nullableString("current_entry_id")?.let(UUID::fromString)
+                require(begin.nullableCoordinate("expected_reset_epoch") == null || !begin.isNull("current_entry_id"))
                 val existing = draft
                 if (existing != null && existing.begin.getString("queue_id") == begin.getString("queue_id"))
                     return if (existing.begin.toString() == begin.toString()) ok() else failure("Stale")
@@ -990,6 +1006,12 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                     .put("current_entry_id", input.begin.get("current_entry_id"))
                     .put("revision", queue.getLong("revision") + 1)
                 PlaybackStore.validateQueue(next)
+                val selected = next.nullableString("current_entry_id")
+                val entry = input.entries.firstOrNull { it?.getString("id") == selected }
+                if (entry != null && retiredEpoch(entry, input.begin.nullableCoordinate("expected_reset_epoch"))) {
+                    draft = null
+                    return failure("Stale")
+                }
                 val generation = retireActivation()
                 player.pause()
                 checkpoint()
@@ -1022,7 +1044,8 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         val command = request.getJSONObject("command")
         val kind = command.getString("kind")
         if (kind !in setOf("select", "next", "previous", "stop", "restore")) return null
-        require(request.keys().asSequence().toSet() == setOf("id", "op", "document_id", "queue_id", "expected_revision", "command"))
+        val fields = setOf("id", "op", "document_id", "queue_id", "expected_revision", "command")
+        require(request.keys().asSequence().toSet() == if (kind == "select") fields + "expected_reset_epoch" else fields)
         require(request.get("queue_id") is String && request.get("expected_revision") is String)
         val queue = store?.queue ?: return "NotConnected"
         if (request.getString("queue_id") != queue.getString("queue_id") ||
@@ -1036,8 +1059,13 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         command.nullableCoordinate("position_ms")
         val id = command.getString("entry_id")
         val entries = queue.getJSONArray("entries")
-        return if ((0 until entries.length()).any { entries.getJSONObject(it).getString("id") == id }) null else "Stale"
+        val entry = (0 until entries.length()).asSequence().map(entries::getJSONObject).firstOrNull { it.getString("id") == id }
+            ?: return "Stale"
+        return if (retiredEpoch(entry, request.nullableCoordinate("expected_reset_epoch"))) "Stale" else null
     }
+
+    private fun retiredEpoch(entry: JSONObject, epoch: Int?): Boolean =
+        epoch != null && (knownEpoch(UUID.fromString(entry.getString("media_id"))) ?: epoch) > epoch
 
     private suspend fun queueCommand(request: JSONObject, prepared: RemoteActivation?): JSONObject {
         val playback = store ?: return failure("NotConnected")
@@ -1052,6 +1080,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         var play = player.playWhenReady
         var activate = false
         var positionMs: Long? = null
+        val epoch = if (kind == "select") request.nullableCoordinate("expected_reset_epoch") else null
         when (kind) {
             "append", "insert-next" -> {
                 val entry = command.getJSONObject("entry")
@@ -1093,10 +1122,20 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
             "select" -> {
                 positionMs = command.nullableCoordinate("position_ms")?.toLong()
                 val id = command.getString("entry_id")
-                if ((0 until entries.length()).none { entries.getJSONObject(it).getString("id") == id }) return failure("Stale")
-                if (!exact) return failure("Stale")
+                val entry = (0 until entries.length()).asSequence().map(entries::getJSONObject).firstOrNull { it.getString("id") == id }
+                    ?: return failure("Stale")
+                val captured = epoch ?: prepared?.gestureEpoch
+                if (!exact || retiredEpoch(entry, captured)) return failure("Stale")
+                if (captured != null && prepared?.response != null) {
+                    val observation = prepared.response.getJSONObject("observation")
+                    if (observation.getJSONObject("state").coordinate("reset_epoch") > captured) {
+                        recorder.observe(listOf(observation))
+                        return failure("Stale")
+                    }
+                }
                 play = command.getBoolean("play")
                 if (positionMs == null && id == current && id == loadedEntryId && source != null && !playbackFailed && recorder.attached()) {
+                    if (epoch != null && epoch != descriptor()?.coordinate("reset_epoch")) return failure("Stale")
                     if (play) {
                         resume(key(), loadId, activationGeneration, prepared)?.let { return failure(it) }
                         recordRecentPlayback()
@@ -1152,7 +1191,8 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
             it.put("queue", next).put("previous_queue", JSONObject.NULL)
             if (selectionChanged) it.put("checkpoint", JSONObject.NULL)
         }
-        val activated = !activate || activateCurrent(play, checkpoint = !selectionChanged, positionMs = positionMs, prepared = admittedPreparation?.copy(generation = generation))
+        val activated = !activate || activateCurrent(play, checkpoint = !selectionChanged, positionMs = positionMs,
+            prepared = admittedPreparation?.copy(generation = generation), gestureEpoch = epoch)
         if (positionMs != null) {
             if (generation != activationGeneration) return failure("Stale")
             if (!activated) return failure("Unavailable")
@@ -1167,8 +1207,9 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         return LoadedIntent(activationGeneration, loadId ?: return null, loadedEntryId, key() ?: return null, owner, accountLifetime)
     }
 
-    private fun isCurrent(intent: LoadedIntent): Boolean =
-        intent == loadedIntent() && device.accountId() == intent.owner && device.recentLifetime() == intent.lifetime
+    private fun sameOccurrence(intent: LoadedIntent): Boolean =
+        intent.copy(generation = activationGeneration) == loadedIntent() &&
+            device.accountId() == intent.owner && device.recentLifetime() == intent.lifetime
 
     /** Only an occurrence actually playing has accepted audio activation. */
     private fun recordRecentPlayback() {
@@ -1178,7 +1219,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
 
     private fun publishRecentPlaybackIfReady() {
         val pending = pendingRecent ?: return
-        if (!isCurrent(pending)) { pendingRecent = null; return }
+        if (pending.generation != activationGeneration || !sameOccurrence(pending)) { pendingRecent = null; return }
         if (!player.isPlaying) return
         pendingRecent = null
         device.recordRecentMedia(UUID.fromString(pending.key)) {
@@ -1290,6 +1331,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         refresh: Boolean = true,
         positionMs: Long? = null,
         prepared: RemoteActivation? = null,
+        gestureEpoch: Int? = null,
     ): Boolean {
         val playback = store ?: return false
         val entry = playback.header().optJSONObject("current_entry")
@@ -1309,6 +1351,12 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         }
         if (activation == null) { drop(keepError = true); return false }
         val state = checkNotNull(playback.observation(mediaId)).getJSONObject("state")
+        val epoch = gestureEpoch ?: prepared?.gestureEpoch ?:
+            prepared?.response?.getJSONObject("observation")?.getJSONObject("state")?.coordinate("reset_epoch")
+        if (epoch != null && epoch != state.coordinate("reset_epoch")) {
+            activation.lease?.close()
+            return false
+        }
         if (checkpoint) playback.value.optJSONObject("checkpoint")?.takeIf { it.getString("entry_id") == entryId }?.let {
             val listening = it.getJSONObject("listening")
             if (listening.getLong("expected_reset_epoch") == state.getLong("reset_epoch") &&
@@ -1319,7 +1367,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         }
         val intent = positionMs?.let { ResumeIntent.Explicit(Math.toIntExact(it)) }
             ?: if (play) ResumeIntent.Open else ResumeIntent.RestorePaused
-        if (!install(activation, entryId, intent, prepared?.gestureEpoch, play)) return false
+        if (!install(activation, entryId, intent, epoch, play)) return false
         if (activation.lease != null && refresh && device.remotelyAdmitted()) refreshLoadedPlace()
         return true
     }
@@ -1376,11 +1424,11 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         val lifetime = accountLifetime
         val generation = activationGeneration
         val epoch = knownEpoch(mediaId)
-        var localRepair: LocalStateError? = null
-        if (preferDownload && store?.record(mediaId)?.optBoolean("source_unavailable") != true)
-            try { offline.openEpisode(mediaId)?.let { it.close(); return null } }
-        catch (failure: LocalStateError) { localRepair = failure }
-        val request = RemoteActivation(mediaId, owner, lifetime, generation, epoch, null, false, localRepair)
+        var request = RemoteActivation(mediaId, owner, lifetime, generation, epoch, null, false, null)
+        if (preferDownload && store?.record(mediaId)?.optBoolean("source_unavailable") != true) {
+            try { offline.openEpisode(mediaId)?.let { it.close(); return request } }
+            catch (failure: LocalStateError) { request = request.copy(localRepair = failure) }
+        }
         // A preceding play can have started a session recheck; wait outside loads.
         if (device.remoteAdmission == "Checking") device.checkSession()
         if (!device.remotelyAdmitted() || device.accountId() != owner || device.recentLifetime() != lifetime) return request

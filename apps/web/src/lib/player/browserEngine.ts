@@ -40,7 +40,8 @@ export interface BrowserSource {
 export interface BrowserEngineDeps {
   observations(mediaId: string): Observation | undefined;
   pending(mediaId: string): PendingPlace[];
-  checkpoint(mediaId: string, sample: ListeningIn): Promise<void>;
+  transportRate(mediaId: string, entryId: string): number | undefined;
+  checkpoint(mediaId: string, entryId: string, sample: ListeningIn, overrideRevision: number | null): Promise<void>;
   terminal(input: { readonly mediaId: string; readonly subject: string; readonly advance: boolean; readonly body: Promise<Schema<"NaturalEndIn">> }): Promise<void>;
   fresh(mediaId: string): Promise<Observation | null>;
   checkCommands(): Promise<void>;
@@ -54,6 +55,7 @@ const WRITE_EVERY_MS = 15_000;
 export const RESUME_READ_BUDGET_MS = 200;
 
 interface Episode {
+  readonly entryId: string;
   local:DownloadedAudio|null;
   descriptor: PlayerDescriptor;
   resetEpoch: number;
@@ -139,7 +141,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Extract<Engine, { 
       return current.writing ?? Promise.resolve();
     current.saved = sample;
     set({ synced: false });
-    const writing = deps.checkpoint(current.descriptor.media_id, sample).then(() => {
+    const writing = deps.checkpoint(current.descriptor.media_id, current.entryId, sample, current.overrideRevision).then(() => {
       if (current === episode && current.saved === sample && state.error?.kind !== "Unsaved") set({ synced: true });
     }, error => {
       if (current === episode && current.saved === sample) {
@@ -429,7 +431,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Extract<Engine, { 
       const current = episode;
       if (current !== null) await readForLoad(current, () => current === episode);
     },
-    async load(source, play, requestedPositionMs, gestureEpoch, explicit = false) {
+    async load(source, entryId, play, requestedPositionMs, gestureEpoch, explicit = false) {
       const mine = ++generation;
       const admission = ++asked;
       const { local, observation } = source;
@@ -449,9 +451,10 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Extract<Engine, { 
       if (decision.kind !== "Position") { local?.lease.release(); return; }
       const positionMs = decision.position_ms;
       descriptor = { ...descriptor, reset_epoch: account.state.reset_epoch, position_ms: positionMs,
-        consumption_override_revision: account.state.consumption_override_revision };
+        consumption_override_revision: account.state.consumption_override_revision,
+        playback_rate: (local === null ? undefined : deps.transportRate(mediaId, entryId)) ?? descriptor.playback_rate };
       const next: Episode = {
-        descriptor, local,
+        descriptor, local, entryId,
         resetEpoch: account.state.reset_epoch,
         overrideRevision: account.state.consumption_override_revision,
         revision: BigInt(account.consumption_revision),

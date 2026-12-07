@@ -36,6 +36,7 @@ import { isAbortError } from "@/lib/errors";
 import { useFailedReadRepair, useThrowLater } from "@/lib/api/serverState";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { holdProgress } from "@/lib/consumption/state";
+import { holdBrowserEpisodeObservations } from "@/lib/consumption/listening";
 import { publishChange } from "@/lib/api/changes";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { usePins } from "@/lib/offline/PinProvider";
@@ -44,7 +45,7 @@ import { downloadedEpisode } from "./downloadedEpisode";
 import { createBrowserSession, type QueueSavePhase, type QueueTerminal } from "@/lib/player/browserSession";
 import { BROWSER_COORDINATION_BOUND_MS, createBrowserOwnership, type BrowserPlayerCommand } from "@/lib/player/browserOwnership";
 import { QueueCommandError, captureQueue, currentQueueEntry, editQueue, queueHeader,
-  type NativeQueueOwner, type QueueCommand, type QueueEntry, type QueueHeader, type QueueRequest, type QueueIndex, type QueueManifest, type QueueState } from "@/lib/player/queue";
+  type NativeQueueOwner, type QueueCommand, type QueueEntry, type QueueHeader, type QueueRequest, type QueueIndex, type QueueManifest, type QueueState, type QueueFence } from "@/lib/player/queue";
 import { createBrowserEngine, RESUME_READ_BUDGET_MS, type BrowserSource } from "@/lib/player/browserEngine";
 import { warmResume } from "./resume";
 import {
@@ -127,7 +128,7 @@ export type Engine = {
   close(): void;
 } & ({ readonly queue: NativeQueueOwner } | {
   readonly queue: null;
-  load(source: BrowserSource, play: boolean, positionMs: number | null, gestureEpoch: number | null, explicit?: boolean): Promise<void>;
+  load(source: BrowserSource, entryId: string, play: boolean, positionMs: number | null, gestureEpoch: number | null, explicit?: boolean): Promise<void>;
   /** The press on a place's line: an unsaved sample sends again, a fence reads its place again,
    * and playback is left alone; a failed playback is a `play`. */
   retry(): Promise<void>;
@@ -461,7 +462,13 @@ export function GlobalPlayerProvider({
   /** The preparation a refused queue's `retry` replays, until it is settled, cancelled, retired or
    * superseded; nothing else replays it. */
   const preparationRetry = useRef<(() => Promise<PressOutcome>) | null>(null);
-  const [pendingPlayback, setPendingPlayback] = useState<PlayerSession["pendingPlayback"]>(null);
+  const preparation = useRef<{ mediaId: string; observation?: Schema<"EpisodeConsumptionObservation"> } | null>(null);
+  const [pendingPlayback, publishPendingPlayback] = useState<PlayerSession["pendingPlayback"]>(null);
+  const setPendingPlayback = useCallback((value: PlayerSession["pendingPlayback"]) => {
+    if (value?.mediaId !== preparation.current?.mediaId)
+      preparation.current = value === null ? null : { mediaId: value.mediaId };
+    publishPendingPlayback(value);
+  }, []);
   const intent = useRef<PreferenceIntent | null>(null);
   const [preferenceState, setPreferenceState] = useState<PreferenceIntent | null>(null);
   const applying = useRef(false);
@@ -573,10 +580,11 @@ export function GlobalPlayerProvider({
     const browserEngine = androidShell ? null : createBrowserEngine({
           observations: mediaId => browser.current?.observation(mediaId),
           pending: mediaId => browser.current?.pending(mediaId) ?? [],
-          checkpoint: (mediaId, sample) => {
+          transportRate: (mediaId, entryId) => browser.current?.transportRate(mediaId, entryId),
+          checkpoint: (mediaId, entryId, sample, overrideRevision) => {
             const session = browser.current;
             if (!session) throw new Error("the playback owner is closed");
-            return session.checkpoint(mediaId, sample);
+            return session.checkpoint(mediaId, entryId, sample, overrideRevision);
           },
           checkCommands: async () => { await browser.current?.check(); },
           terminal: input => navigation.current?.terminal(input) ?? Promise.resolve(),
@@ -672,10 +680,34 @@ export function GlobalPlayerProvider({
       void browser.current?.check().catch(error => navigation.current?.failure(error));
       void browserEngine?.refreshAccount();
     };
+    const stopObserving = browserEngine === null ? null : holdBrowserEpisodeObservations(observations => {
+      const session = browser.current;
+      if (session === null || engineRef.current !== created) return;
+      const active = preparation.current;
+      if (!ownership.current?.owner()) {
+        if (active !== null) for (const observation of observations) {
+          if (observation.media_id === active.mediaId && (active.observation === undefined ||
+              BigInt(observation.consumption_revision) > BigInt(active.observation.consumption_revision)))
+            active.observation = observation;
+        }
+        return;
+      }
+      const loaded = browserEngine.state().source?.descriptor.media_id;
+      const preparing = active?.mediaId;
+      const downloads = new Set(pinAccess.current.rows?.filter(row => row.selection === "episode" && row.manifest_id !== null)
+        .map(row => row.ref.slice("media:".length)));
+      const relevant = observations.filter(({ media_id: mediaId, consumption_revision: revision }) => {
+        const known = session.observation(mediaId);
+        return (mediaId === loaded || mediaId === preparing || downloads.has(mediaId) || session.retains(mediaId)) &&
+          (known === undefined || BigInt(revision) > BigInt(known.consumption_revision));
+      });
+      if (relevant.length > 0) void session.observeBatch(relevant).catch(error => navigation.current?.failure(error));
+    });
     const waiters = pinWaiters.current;
     const unsubscribe = subscribeAdmission(repair);
     window.addEventListener("online",repair);
     return () => {
+      stopObserving?.();
       unsubscribe();
       window.removeEventListener("online",repair);
       for (const resolve of waiters) resolve();
@@ -697,7 +729,7 @@ export function GlobalPlayerProvider({
       browser.current = null;
       created.close();
     };
-  }, [accountId, androidShell, throwLater, publishPreferences, publishBrowser, publishQueue, recordPlayback, store, readAccountPlace]);
+  }, [accountId, androidShell, throwLater, publishPreferences, publishBrowser, publishQueue, recordPlayback, setPendingPlayback, store, readAccountPlace]);
 
   const subscribe = useCallback(
     (listener: () => void) => engine?.subscribe(() => {
@@ -769,7 +801,7 @@ export function GlobalPlayerProvider({
     // A caller owns its failure; a failed request never poisons the ordered lane.
     loads.current = result.then(() => {}, () => {});
     return result;
-  }, [syncPreferences]);
+  }, [setPendingPlayback, syncPreferences]);
   const retireIntent = useCallback(() => {
     ownership.current?.cancelAcquisition();
     descriptorRead.current?.abort();
@@ -780,7 +812,7 @@ export function GlobalPlayerProvider({
       browser.current?.preparing(false);
       publishQueue({ ...queueViewRef.current, phase: "Ready" });
     }
-  }, [publishQueue]);
+  }, [publishQueue, setPendingPlayback]);
   const retirePending = useCallback(() => {
     retireIntent();
     engineRef.current?.cancelPendingPlayback();
@@ -841,7 +873,7 @@ export function GlobalPlayerProvider({
       pendingLoad.current = mine;
       publishPreferences(null);
       consumed = true;
-      try { await target.load(source, play, positionMs, epoch ?? observation.state.reset_epoch, explicit); }
+      try { await target.load(source, entry.id, play, positionMs, epoch ?? observation.state.reset_epoch, explicit); }
       finally { if (pendingLoad.current === mine) pendingLoad.current = null; syncPreferences(); }
       if (mine === latest.current && target === engineRef.current) {
         const header = queueViewRef.current.header;
@@ -987,6 +1019,13 @@ export function GlobalPlayerProvider({
     if (androidShell && engine !== null && nativeKnown) void nativeRefresh(engine, observed.queue);
   }, [androidShell, engine, nativeKnown, observed.queue, nativeRefresh]);
 
+  const acquireBrowserPlayback = useCallback(async (mine: number, expected: QueueFence | null) => {
+    if (!(await ownership.current?.acquire(true, expected)) || mine !== latest.current) return false;
+    const observation = preparation.current?.observation;
+    if (observation !== undefined) await browser.current?.observe(observation);
+    return mine === latest.current && ownership.current?.owner() === true;
+  }, []);
+
   const replaceQueue = useCallback(async ({ state, known, prepared, play, positionMs, epoch }: {
     state: QueueState; known: PlayerDescriptor | null; prepared: Schema<"PlayerActivationOut"> | null;
     play: boolean; positionMs: number | null; epoch: number | null;
@@ -1000,24 +1039,25 @@ export function GlobalPlayerProvider({
         let header: QueueHeader;
         try {
           header = await target.queue.replace({ state, expected_revision: queueViewRef.current.header?.revision ?? null,
-            is_current: () => mine === latest.current && target === engineRef.current });
+            expected_reset_epoch: epoch, is_current: () => mine === latest.current && target === engineRef.current });
         } finally { settleNative(target); }
         if (target !== engineRef.current) return;
         void nativeRefresh(target, header);
         if (mine !== latest.current || target !== engineRef.current || header.current_entry_id === null) return;
         try {
-          await target.queue.command({ queue_id: header.queue_id, expected_revision: header.revision, command: { kind: "select", entry_id: header.current_entry_id, play, position_ms: positionMs } });
+          await target.queue.command({ queue_id: header.queue_id, expected_revision: header.revision,
+            command: { kind: "select", entry_id: header.current_entry_id, play, position_ms: positionMs } }, epoch);
         } finally { settleNative(target); }
         return;
       }
-      if (!(await ownership.current?.acquire(true, null)) || mine !== latest.current) return;
-      const saved = await browser.current?.save(state, null, true);
+      if (!(await acquireBrowserPlayback(mine, null))) return;
+      const saved = await browser.current?.save(state, null, true, epoch);
       if (saved === undefined || saved === null || mine !== latest.current) return;
       const current = currentQueueEntry(saved.state);
       if (current !== null) await activate(current, play, mine, { known, prepared, positionMs, epoch });
       else await target.dismiss();
     }, state.current_entry_id === null ? null : { mediaId: currentQueueEntry(state)!.media_id });
-  }, [activate, enqueue, nativeRefresh, publishQueue, settleNative]);
+  }, [acquireBrowserPlayback, activate, enqueue, nativeRefresh, publishQueue, settleNative]);
 
   const createQueue = useCallback(async ({ entry }: { entry: QueueEntry }): Promise<PressOutcome> => {
     const target = engineRef.current;
@@ -1055,13 +1095,18 @@ export function GlobalPlayerProvider({
     }
   }, [enqueueQueueEdit, nativeRefresh, publishQueue, report, settleNative]);
 
-  const queueCommand = useCallback(async (request: QueueRequest): Promise<PressOutcome> => {
+  const queueCommand = useCallback(async (request: QueueRequest, capturedEpoch?: number | null): Promise<PressOutcome> => {
     const target = engineRef.current;
     try {
       const entry = admitQueueCommand(queueViewRef.current, request);
       if (target === null) return "Superseded";
       if (target.queue !== null) {
-        const authority = target.state().queue;
+        const nativeState = target.state();
+        const descriptor = nativeState.source?.descriptor;
+        const epoch = capturedEpoch === undefined
+          ? entry !== null && descriptor?.media_id === entry.media_id ? descriptor.reset_epoch : null
+          : capturedEpoch;
+        const authority = nativeState.queue;
         if (authority?.queue_id !== request.queue_id || authority.revision !== request.expected_revision)
           throw new QueueCommandError("Changed");
         if (request.command.kind === "restore" && !authority.can_restore)
@@ -1081,7 +1126,7 @@ export function GlobalPlayerProvider({
             if (target !== engineRef.current) return;
             publishQueue({ ...queueViewRef.current, phase: "Saving", error: null });
             let header: QueueHeader;
-            try { header = await target.queue!.command(request); }
+            try { header = await target.queue!.command(request, epoch); }
             finally { settleNative(target); }
             if (target === engineRef.current) void nativeRefresh(target, header);
           }, false);
@@ -1099,7 +1144,7 @@ export function GlobalPlayerProvider({
         setPendingPlayback({ mediaId: entry.media_id });
         try {
           const expected = { queue_id: request.queue_id, expected_revision: request.expected_revision };
-          if (!(await ownership.current?.acquire(true, expected)) || mine !== latest.current || target !== engineRef.current) return "Superseded";
+          if (!(await acquireBrowserPlayback(mine, expected)) || target !== engineRef.current) return "Superseded";
           admitQueueCommand(queueViewRef.current, request);
           await ownership.current?.command({ kind: "queue", request, epoch, deadline });
         } finally { if (mine === latest.current) setPendingPlayback(null); }
@@ -1112,7 +1157,7 @@ export function GlobalPlayerProvider({
       report(error, "couldn’t change the queue.");
       return "Refused";
     }
-  }, [enqueueQueueEdit, mirroredEngine, nativeRefresh, publishQueue, report, retireIntent, retirePending, settleNative]);
+  }, [acquireBrowserPlayback, enqueueQueueEdit, mirroredEngine, nativeRefresh, publishQueue, report, retireIntent, retirePending, settleNative, setPendingPlayback]);
 
   /** Rejects only with what the player has not said: a refusal of the same occurrence's press, or a defect. */
   const play = useCallback(async ({ mediaId, knownDescriptor, positionMs, source, recapture }: Parameters<PlayerCommands["playAudio"]>[0]): Promise<PressOutcome> => {
@@ -1159,12 +1204,15 @@ export function GlobalPlayerProvider({
         if (epoch !== null && (browser.current?.observation(mediaId)?.state.reset_epoch ?? epoch) > epoch) return;
         if (!androidShell && !ownership.current?.owner()) {
           const prepared = await read(mine);
-          if (mine !== latest.current || !(await ownership.current?.acquire(true, null)) || mine !== latest.current) return;
+          if (mine !== latest.current || !(await acquireBrowserPlayback(mine, null))) return;
           const saved = browser.current?.snapshot().saved;
           const selected = saved === null || saved === undefined ? null : currentQueueEntry(saved.state);
           if (selected === null || selected.id !== current.id || saved?.state.queue_id !== header?.queue_id) return;
           await activate(selected, true, mine, { known: knownDescriptor, prepared: prepared.activation, positionMs, epoch: epoch ?? prepared.epoch });
         } else if (sameOccurrence && (owner.queue === null || state?.phase !== "Ended")) {
+          const live = owner.state();
+          if (owner.queue !== null && (live.playbackSubject !== state?.playbackSubject ||
+              epoch !== live.source?.descriptor.reset_epoch)) return;
           if (positionMs !== null) await owner.seekAndPlay(mediaId, positionMs);
           else await owner.play(deadline);
         } else if (owner.queue !== null) {
@@ -1172,7 +1220,7 @@ export function GlobalPlayerProvider({
           let selected: QueueHeader;
           try {
             selected = await owner.queue.command({ queue_id: saved.queue_id, expected_revision: saved.revision,
-              command: { kind: "select", entry_id: current.id, play: true, position_ms: positionMs } });
+              command: { kind: "select", entry_id: current.id, play: true, position_ms: positionMs } }, epoch);
           } finally { settleNative(owner); }
           void nativeRefresh(owner, selected);
         } else await activate(current, true, mine, { known: knownDescriptor, positionMs, epoch });
@@ -1238,7 +1286,7 @@ export function GlobalPlayerProvider({
     };
     preparationRetry.current = attempt;
     return attempt();
-  }, [activate, androidShell, enqueue, mirroredEngine, nativeRefresh, outcome, publishQueue, replaceQueue, report, retainCurrent, retirePending, settleNative, unsettled, prepareSource]);
+  }, [acquireBrowserPlayback, activate, androidShell, enqueue, mirroredEngine, nativeRefresh, outcome, publishQueue, replaceQueue, report, retainCurrent, retirePending, settleNative, setPendingPlayback, unsettled, prepareSource]);
 
   const execute = useCallback(async (command: BrowserPlayerCommand) => {
     const target = engineRef.current;
@@ -1345,7 +1393,9 @@ export function GlobalPlayerProvider({
                 else await target.seekAndPlay(previous.media_id, operation.position_ms);
               } else {
                 await target.pause();
-                if (operation.position_ms !== null) target.seekTo({ positionMs: operation.position_ms, expectedSubject: loaded.subject });
+                if (operation.position_ms !== null &&
+                    target.state().source?.descriptor.reset_epoch === observed.source.descriptor.reset_epoch)
+                  target.seekTo({ positionMs: operation.position_ms, expectedSubject: loaded.subject });
               }
               return;
             }
@@ -1356,7 +1406,7 @@ export function GlobalPlayerProvider({
           const playing = observed.source !== null && (observed.phase === "Playing" || observed.phase === "Buffering");
           const addingFromEnd = previous === null && (operation.kind === "append" || operation.kind === "insert-next");
           const play = operation.kind === "select" ? operation.play : operation.kind === "remove" || addingFromEnd ? false : playing;
-          if (state !== before.state) await session?.save(state);
+          if (state !== before.state) await session?.save(state, null, false, operation.kind === "select" ? command.epoch : null);
           if (mine !== latest.current) return;
           if (next?.id !== previous?.id || operation.kind === "select") {
             if (next !== null) await activate(next, play, mine,
@@ -1389,23 +1439,34 @@ export function GlobalPlayerProvider({
       const target = engineRef.current;
       if (target?.queue !== null && target?.queue !== undefined) {
         const header = queueViewRef.current.header;
-        if (command.kind === "queue") { await queueCommand(command.request); return; }
+        if (command.kind === "queue") { await queueCommand(command.request, command.epoch); return; }
         if (command.kind === "pause") { retainCurrent(); retirePending(); await enqueueQueueEdit(async () => { await target.pause(); }, false); return; }
         if (command.kind === "seek") {
           const subject = command.expected_subject ?? target.state().playbackSubject;
           retainCurrent(); retirePending();
-          if (subject !== null) await enqueueQueueEdit(async () => { target.seekTo({ positionMs: command.position_ms, expectedSubject: subject }); }, false);
+          if (subject !== null) await enqueueQueueEdit(async () => {
+            if (command.epoch === target.state().source?.descriptor.reset_epoch)
+              target.seekTo({ positionMs: command.position_ms, expectedSubject: subject });
+          }, false);
           return;
         }
         if (command.kind === "rate") { requestPreferences({ rate: command.rate }); return; }
         if (command.kind === "silence") { requestPreferences({ skipSilence: command.on }); return; }
         if (command.kind === "resume" || command.kind === "retry") {
-          const source = target.state().source;
-          if (header !== null && header.current_entry_id !== null)
-            await queueCommand({ queue_id: header.queue_id, expected_revision: header.revision, command: { kind: "select", entry_id: header.current_entry_id, play: true, position_ms: null } });
-          else if (source !== null) {
+          const observed = target.state();
+          const source = observed.source;
+          const subject = command.kind === "resume" ? command.subject : observed.playbackSubject;
+          const epoch = command.kind === "resume" ? command.epoch : source?.descriptor.reset_epoch ?? null;
+          if (subject !== observed.playbackSubject || source !== null && epoch !== source.descriptor.reset_epoch) return;
+          if (header !== null && header.current_entry_id !== null) {
+            await queueCommand({ queue_id: header.queue_id, expected_revision: header.revision,
+              command: { kind: "select", entry_id: header.current_entry_id, play: true, position_ms: null } }, epoch);
+          } else if (source !== null) {
             retirePending();
-            await enqueue(async () => { await target.play(); }, { mediaId: source.descriptor.media_id });
+            await enqueue(async () => {
+              const live = target.state();
+              if (live.playbackSubject === subject && live.source?.descriptor.reset_epoch === epoch) await target.play();
+            }, { mediaId: source.descriptor.media_id });
           } else await target.play();
           return;
         }
