@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 1 ]]; then
+  echo 'usage: build-wasm <output-directory>' >&2
+  exit 2
+fi
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+cd "$(dirname "$0")"
+
+if [[ $(wasm-bindgen --version) != 'wasm-bindgen 0.2.105' ]]; then
+  echo 'build-wasm requires wasm-bindgen 0.2.105' >&2
+  exit 2
+fi
+cargo build --locked --release --lib --target wasm32-unknown-unknown --no-default-features --features wasm
+wasm-bindgen --target web --out-dir "$out" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/podcast_resume.wasm"

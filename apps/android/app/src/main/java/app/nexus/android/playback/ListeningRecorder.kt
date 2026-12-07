@@ -37,6 +37,7 @@ internal class ListeningRecorder(
     private val sample: () -> Sample,
     private val onAdopt: (observation: JSONObject) -> Unit,
     private val onAccepted: () -> Unit,
+    private val onConnected: () -> Unit,
     private val onSynced: (Boolean) -> Unit,
     private val onTerminal: (saveLane: (JSONObject) -> Unit) -> Unit,
     private val onRefused: (mediaId: UUID) -> Unit,
@@ -62,9 +63,21 @@ internal class ListeningRecorder(
     private var retry: Job? = null
     private var failures = 0
     private var synced = true
+    private var validatedNetwork: Network? = null
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) scope.launch { kick() }
+            scope.launch {
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    if (validatedNetwork != network) {
+                        validatedNetwork = network
+                        kick()
+                        onConnected()
+                    }
+                } else if (validatedNetwork == network) validatedNetwork = null
+            }
+        }
+        override fun onLost(network: Network) {
+            scope.launch { if (validatedNetwork == network) validatedNetwork = null }
         }
     }
     init { connectivity.registerDefaultNetworkCallback(network) }
@@ -88,7 +101,15 @@ internal class ListeningRecorder(
     fun start(mediaId: UUID, resetEpoch: Long, overrideRevision: Long?) {
         episode = Episode(mediaId, resetEpoch, overrideRevision)
     }
-    fun checkpoint() { episode?.takeIf { it.active && !it.fenced && !it.ended }?.let(::write) }
+    fun checkpoint(change: (JSONObject) -> Unit) {
+        val playback = store ?: return
+        val ep = episode?.takeIf { it.active && !it.fenced && !it.ended }
+        playback.update { envelope ->
+            if (ep != null) addFact(envelope, ep, listening(ep), false)
+            change(envelope)
+        }
+        if (ep != null) { setSynced(false); send() }
+    }
     fun pinRate(rate: Double) {
         val ep = episode ?: return
         ep.rate = rate
@@ -102,19 +123,20 @@ internal class ListeningRecorder(
         ?.any { it.getString("media_id") == mediaId.toString() } == true ||
         episode?.let { it.mediaId == mediaId && it.span != null } == true
     fun fenced(): Boolean = episode?.fenced == true
-    fun refresh(overrideRevision: Long?) { episode?.overrideRevision = overrideRevision }
+    fun moving(): Boolean = episode?.span != null
+    fun replayed() { episode?.ended = false }
 
     /** Canonical resets retire old facts; they never relabel them under a new epoch. */
     fun observe(observations: List<JSONObject>) {
         store?.observe(observations)
-        refreshEpisode()
+        refreshObservation()
     }
-    private fun refreshEpisode() {
+    fun refreshObservation() {
         val ep = episode ?: return
         val current = store?.record(ep.mediaId)?.optJSONObject("observed") ?: return
         val state = current.getJSONObject("state")
         ep.overrideRevision = state.nullableLong("consumption_override_revision")
-        if (ep.resetEpoch != state.getLong("reset_epoch")) {
+        if (ep.resetEpoch < state.getLong("reset_epoch")) {
             tick?.cancel()
             closeSpan(ep)
             ep.resetEpoch = state.getLong("reset_epoch")
@@ -128,6 +150,13 @@ internal class ListeningRecorder(
         observe(listOf(observation))
         episode?.takeIf { it.mediaId.toString() == observation.getString("media_id") }?.apply { fenced = false; active = false }
     }
+    fun sourceRefused(mediaId: UUID) {
+        store?.update { envelope ->
+            val record = PlaybackStore.record(envelope, mediaId.toString()).put("source_unavailable", true)
+            record.optJSONObject("local")?.put("disposition", "SourceUnavailable")
+        }
+    }
+
     fun retry(mediaId: UUID) {
         val playback = store ?: return
         playback.update { envelope ->
@@ -137,7 +166,7 @@ internal class ListeningRecorder(
         }
         kick()
     }
-    suspend fun fence(): Boolean {
+    fun fence(): Boolean {
         val ep = episode ?: return true
         ep.fenced = true
         tick?.cancel()
@@ -264,40 +293,26 @@ internal class ListeningRecorder(
         val sequence = fact.getLong("sequence")
         val settle = fact.getBoolean("settle")
         val body = fact.getJSONObject("body")
+        val owner = episode
         try {
             val observation = if (settle) origin.settleNaturalEnd(mediaId, body) else origin.putListening(mediaId, body)
             if (store !== playback || account != accountId) return true
             PlaybackStore.validateObservation(observation)
             playback.update { envelope ->
-                val current = PlaybackStore.record(envelope, mediaId.toString()).optJSONObject("observed")
-                val state = observation.getJSONObject("state")
-                val epoch = state.getLong("reset_epoch")
-                val receiptCurrent = current == null || current.getString("consumption_revision").toBigInteger() <= observation.getString("consumption_revision").toBigInteger()
-                val lane = PlaybackStore.facts(envelope).filter { it.getLong("sequence") != sequence }
-                if (!settle && receiptCurrent) for (queued in lane) {
-                    if (queued.getLong("sequence") > sequence && queued.getString("media_id") == mediaId.toString() &&
-                        queued.getBoolean("settle") && PlaybackStore.sample(queued).getLong("expected_reset_epoch") == epoch)
-                        queued.getJSONObject("body").put("expected_override_revision", state.get("consumption_override_revision"))
-                }
-                envelope.put("lane", JSONArray(lane))
+                envelope.put("lane", JSONArray(PlaybackStore.facts(envelope).filter { it.getLong("sequence") != sequence }))
                 val record = PlaybackStore.record(envelope, mediaId.toString())
-                if (record.optJSONObject("local")?.getString("sequence")?.toLong() == sequence && settle && receiptCurrent)
-                    record.getJSONObject("local").getJSONObject("terminal").put("expected_override_revision", state.get("consumption_override_revision"))
                 PlaybackStore.adoptObservation(envelope, observation)
                 if (sequence > record.getLong("ack_sequence")) record.put("ack_sequence", sequence).put("ack_revision", observation.getString("consumption_revision"))
             }
-            refreshEpisode()
+            refreshObservation()
             onAccepted()
             return true
         } catch (error: NexusOriginError) {
             if (store !== playback || account != accountId) return true
             if (retryable(error.status)) return false
             if (error.status in setOf(403, 404, 410)) {
-                playback.update { envelope ->
-                    val record = PlaybackStore.record(envelope, mediaId.toString()).put("source_unavailable", true)
-                    record.optJSONObject("local")?.put("disposition", "SourceUnavailable")
-                }
-                onRefused(mediaId)
+                sourceRefused(mediaId)
+                if (owner === episode) onRefused(mediaId)
                 return true
             }
             val current = error.details?.optJSONObject("current")
@@ -308,7 +323,7 @@ internal class ListeningRecorder(
                 PlaybackStore.adoptObservation(envelope, current)
                 envelope.put("lane", JSONArray(PlaybackStore.facts(envelope).filter { it.getLong("sequence") != sequence }))
             }
-            refreshEpisode()
+            refreshObservation()
             Log.w(TAG, "refused listening fact", error)
             return true
         } catch (_: IOException) {

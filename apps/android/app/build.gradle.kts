@@ -1,14 +1,17 @@
 import java.net.URI
+import javax.inject.Inject
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -137,11 +140,13 @@ if (requestedReleaseBuild) {
 android {
     namespace = "app.nexus.android"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "app.nexus.android"
         minSdk = 26
         targetSdk = 36
+        ndk.abiFilters += BuildNativeResume.targets.keys
         versionCode = versionCodeProperty?.toIntOrNull() ?: 1
         versionName = versionNameProperty ?: "1.0"
         buildConfigField("int", "NEXUS_WIRE", nexusWire)
@@ -217,6 +222,9 @@ val buildPackagedUi = tasks.register<BuildPackagedUi>("buildPackagedUi") {
     inputs.file(webDir.resolve("vite.android.config.ts"))
     inputs.file(webDir.resolve("vite.authored.config.ts"))
     inputs.dir(rootProject.projectDir.resolve("../../node/authored"))
+    inputs.files(fileTree(rootProject.projectDir.resolve("../../rust/podcast-resume")) {
+        exclude("target/**", "model/**")
+    })
     inputs.files(fileTree(webDir.resolve("public")) { exclude("pdfjs/**", "_nexus/**", "workspace-sw.js") })
     inputs.property("storageOrigin", providers.environmentVariable("R2_S3_API_ORIGIN").orElse(""))
     inputs.file(webDir.resolve("package.json"))
@@ -276,8 +284,76 @@ val generateDebugNetworkSecurity = tasks.register<GenerateDebugNetworkSecurity>(
     outputDirectory.set(layout.buildDirectory.dir("generated/debug-network-security"))
 }
 
+abstract class BuildNativeResume @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    companion object {
+        val targets = mapOf(
+            "arm64-v8a" to ("aarch64-linux-android" to "aarch64-linux-android"),
+            "armeabi-v7a" to ("armv7-linux-androideabi" to "armv7a-linux-androideabi"),
+            "x86" to ("i686-linux-android" to "i686-linux-android"),
+            "x86_64" to ("x86_64-linux-android" to "x86_64-linux-android"),
+        )
+    }
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val ndk: DirectoryProperty
+
+    @get:Input
+    abstract val platform: Property<Int>
+
+    @get:Input
+    abstract val cargo: Property<String>
+
+    @get:OutputDirectory
+    abstract val kotlinSources: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val nativeLibraries: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val compilers = ndk.get().asFile.resolve("toolchains/llvm/prebuilt").listFiles()?.single()
+            ?.resolve("bin") ?: error("Android NDK does not contain one host toolchain")
+        val targetDir = temporaryDir.resolve("cargo")
+        fun library(target: String) = targetDir.resolve("$target/release/libpodcast_resume.so")
+        for ((abi, toolchain) in targets) {
+            val (target, compiler) = toolchain
+            val linker = compilers.resolve("${compiler}${platform.get()}-clang")
+            exec.exec {
+                workingDir(project.rootProject.file("../../rust/podcast-resume"))
+                commandLine(cargo.get(), "build", "--locked", "--lib", "--release", "--target", target)
+                environment("CARGO_TARGET_DIR", targetDir)
+                environment("CARGO_TARGET_${target.uppercase().replace('-', '_')}_LINKER", linker.absolutePath)
+            }
+            library(target).copyTo(nativeLibraries.get().asFile.resolve("$abi/libpodcast_resume.so"), overwrite = true)
+        }
+        exec.exec {
+            workingDir(project.rootProject.file("../../rust/podcast-resume"))
+            commandLine(listOf(cargo.get(), "run", "--locked", "--release", "--features", "bindgen", "--bin", "uniffi-bindgen",
+                "--", "generate", library("aarch64-linux-android"), "--language", "kotlin", "--no-format",
+                "--out-dir", kotlinSources.get().asFile))
+            environment("CARGO_TARGET_DIR", targetDir)
+            environment("PATH", File(cargo.get()).parent + File.pathSeparator + System.getenv("PATH"))
+        }
+    }
+}
+
+val buildNativeResume = tasks.register<BuildNativeResume>("buildNativeResume") {
+    val crate = rootProject.file("../../rust/podcast-resume")
+    inputs.files(fileTree(crate) {
+        include("src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "uniffi.toml")
+    }).withPathSensitivity(PathSensitivity.RELATIVE)
+    ndk.set(androidComponents.sdkComponents.ndkDirectory)
+    platform.set(checkNotNull(android.defaultConfig.minSdk))
+    cargo.set(providers.environmentVariable("CARGO").orElse(file("${System.getProperty("user.home")}/.cargo/bin/cargo").path))
+    kotlinSources.set(layout.buildDirectory.dir("generated/resume/kotlin"))
+    nativeLibraries.set(layout.buildDirectory.dir("generated/resume/jniLibs"))
+}
+
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildPackagedUi, BuildPackagedUi::outputDirectory)
+    variant.sources.java?.addGeneratedSourceDirectory(buildNativeResume, BuildNativeResume::kotlinSources)
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(buildNativeResume, BuildNativeResume::nativeLibraries)
     if (variant.buildType == "debug")
         variant.sources.res?.addGeneratedSourceDirectory(generateDebugNetworkSecurity, GenerateDebugNetworkSecurity::outputDirectory)
 }
@@ -289,6 +365,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation("androidx.sqlite:sqlite-bundled:2.7.1")
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.core:core-ktx:1.16.0")

@@ -28,6 +28,7 @@ dependencies = [
     "psycopg[binary]>=3.3.8",
     "html5lib==1.1",
     "regex>=2024.11.6",
+    "podcast-resume",
     "provider-runtime",
     "llm-agent-kernel==0.1.0",
     "llm-tools==0.1.0",
@@ -58,6 +59,7 @@ override-dependencies = [
 ]
 
 [tool.uv.sources]
+podcast-resume = { path = "../rust/podcast-resume" }
 universal-memory = { git = "https://github.com/NielsdaWheelz/universal-memory.git", rev = "0c69480fa9e3003408bf0a8afd8d0efb31ae4bb0" }
 provider-runtime = { git = "https://github.com/NielsdaWheelz/llm-calling.git", rev = "77a94598d100a7bb8f9ef4de54c6d3d03acedbe7" }
 llm-agent-kernel = { git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git", rev = "f18ac39c605e17c18bffc0b80c6f31efa5b1fa0e" }

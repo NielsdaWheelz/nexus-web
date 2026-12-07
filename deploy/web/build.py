@@ -22,6 +22,7 @@ from artifact import (
 
 NODE = Path("/opt/nexus-web/node/bin/node")
 BUN = Path("/opt/nexus-web/bun/bin/bun")
+RUST = Path("/opt/nexus-web/rust")
 
 
 def main() -> int:
@@ -39,7 +40,9 @@ def main() -> int:
         configuration = Path(sys.argv[2]).read_bytes()
         application_env = parse_env(configuration)
         if platform.system() != "Linux" or platform.machine() != "x86_64":
-            raise ArtifactError("build requires linux/x64; use the private devbox checkout")
+            raise ArtifactError(
+                "build requires linux/x64; use the private devbox checkout"
+            )
         if application_env.get("NEXUS_ENV") != "prod":
             raise ArtifactError(
                 "NEXUS_ENV must be prod; supply the captured frontend configuration"
@@ -47,6 +50,8 @@ def main() -> int:
         if application_env.keys() & {
             "PATH",
             "HOME",
+            "CARGO_HOME",
+            "RUSTUP_HOME",
             "NODE_ENV",
             "PORT",
             "HOSTNAME",
@@ -55,9 +60,12 @@ def main() -> int:
             "NEXUS_WEB_TLS_CERT_FILE",
             "NEXUS_WEB_TLS_KEY_FILE",
         }:
-            raise ArtifactError("application configuration contains host-owned launch inputs")
+            raise ArtifactError(
+                "application configuration contains host-owned launch inputs"
+            )
         environment = {
-            "PATH": f"{NODE.parent}:{BUN.parent}:/usr/bin:/bin",
+            "PATH": f"{NODE.parent}:{BUN.parent}:{RUST / 'bin'}:/usr/bin:/bin",
+            "RUSTUP_HOME": str(RUST / "toolchains"),
             "LANG": "C.UTF-8",
             "CI": "true",
             "NEXT_TELEMETRY_DISABLED": "1",
@@ -70,7 +78,9 @@ def main() -> int:
             cwd=source,
             env=environment,
         ):
-            raise ArtifactError("source checkout is dirty; use a clean exact-source checkout")
+            raise ArtifactError(
+                "source checkout is dirty; use a clean exact-source checkout"
+            )
         for directory in (source, source / "apps/web", source / "node/authored"):
             for name in (
                 ".env",
@@ -99,13 +109,21 @@ def main() -> int:
                     f"{binary} must report {expected}; install the pinned toolchain"
                 )
 
+        for executable in ("cargo", "wasm-bindgen"):
+            if not os.access(RUST / "bin" / executable, os.X_OK):
+                raise ArtifactError(
+                    "install the pinned web rust toolchain with deploy/web/install.sh"
+                )
+
         candidates = Path.home() / ".local/share/nexus-web/candidates"
         candidates.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (
             tempfile.NamedTemporaryFile(
                 prefix="build-", suffix=".log", dir=candidates, delete=False
             ) as log,
-            tempfile.TemporaryDirectory(prefix=".build-", dir=candidates) as scratch_name,
+            tempfile.TemporaryDirectory(
+                prefix=".build-", dir=candidates
+            ) as scratch_name,
         ):
             log_path = Path(log.name)
             scratch = Path(scratch_name)
@@ -157,7 +175,9 @@ def main() -> int:
                     "standalone entrypoint is missing; inspect the private build log"
                 )
             for path in standalone.rglob("*"):
-                if path.is_symlink() and not path.resolve(strict=True).is_relative_to(standalone):
+                if path.is_symlink() and not path.resolve(strict=True).is_relative_to(
+                    standalone
+                ):
                     raise ArtifactError(
                         "standalone links outside its package; repair source packaging"
                     )
@@ -166,7 +186,9 @@ def main() -> int:
             archive = candidate / "app.tar.gz"
 
             def archive_member(member: tarfile.TarInfo) -> tarfile.TarInfo | None:
-                if member.name == ".next/cache" or member.name.startswith(".next/cache/"):
+                if member.name == ".next/cache" or member.name.startswith(
+                    ".next/cache/"
+                ):
                     return None
                 member.uid = member.gid = 0
                 member.uname = member.gname = "root"
@@ -200,7 +222,9 @@ def main() -> int:
         if isinstance(exc, ArtifactError):
             detail = str(exc)
         elif isinstance(exc, OSError):
-            detail = f"{exc.strerror}: {exc.filename or 'operation'}; repair the named input"
+            detail = (
+                f"{exc.strerror}: {exc.filename or 'operation'}; repair the named input"
+            )
         elif isinstance(exc, subprocess.TimeoutExpired):
             detail = f"command exceeded {exc.timeout} seconds; inspect the private log"
         else:

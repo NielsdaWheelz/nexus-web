@@ -594,7 +594,10 @@ export function projectResourceActions(
     ],
     AddToQueue: [() => append(false), { disabledReason: queueBlocked?.reason, waiting: queueBlocked?.waiting }],
     PlayNext: [() => append(true), { disabledReason: queueBlocked?.reason, waiting: queueBlocked?.waiting }],
-    ResetProgress: [() => ctx.consumption.resetProgress(id)],
+    ResetProgress: [() => ctx.consumption.resetProgress(id, facts.actions.some(action =>
+      action.kind === "Consumption" && action.episode)
+      ? { title: facts.label, playable: facts.actions.some(action => action.kind === "Playback" && action.player_descriptor !== null) }
+      : null)],
     LibraryPlacement: [
       ({ triggerEl }) => {
         const paneId = triggerEl?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? originPaneId();

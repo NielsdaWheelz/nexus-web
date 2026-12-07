@@ -1,0 +1,25 @@
+[package]
+name = "podcast-resume"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91.1"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["native"]
+native = ["dep:uniffi"]
+bindgen = ["native", "uniffi/cli"]
+wasm = ["dep:serde", "dep:tsify", "dep:wasm-bindgen"]
+
+[dependencies]
+serde = { version = "=1.0.228", features = ["derive"], optional = true }
+tsify = { version = "=0.5.8", default-features = false, features = ["js"], optional = true }
+uniffi = { version = "=0.31.0", optional = true }
+wasm-bindgen = { version = "=0.2.105", optional = true }
+
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["bindgen"]

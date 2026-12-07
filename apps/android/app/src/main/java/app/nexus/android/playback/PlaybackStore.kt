@@ -5,6 +5,12 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import androidx.core.util.AtomicFile
+import app.nexus.android.resume.AccountPlace
+import app.nexus.android.resume.LoadedPlace
+import app.nexus.android.resume.OverrideStatus
+import app.nexus.android.resume.PendingKind
+import app.nexus.android.resume.PendingPlace
+import app.nexus.android.resume.ResumeFacts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,7 +20,7 @@ import java.util.UUID
 
 /**
  * One account's atomic playback envelope. Queue/cursor, recorder writes, retained
- * descriptors and the occurrence checkpoint commit together. Activity and audio
+ * previous queue and the occurrence checkpoint commit together. Activity and audio
  * files retain their existing owners. A checkpoint is attached to its occurrence;
  * only a matching current occurrence may use it. Nothing in this file grants autoplay.
  * Mutations are serialized with the fixed-route reader; no lock crosses networking.
@@ -37,7 +43,7 @@ internal class PlaybackStore private constructor(context: Context, val accountId
             .put("queue", JSONObject().put("queue_id", UUID.randomUUID().toString())
                 .put("revision", 1L).put("entries", JSONArray())
                 .put("current_entry_id", JSONObject.NULL))
-            .put("lane", JSONArray()).put("descriptors", JSONObject())
+            .put("lane", JSONArray())
             .put("checkpoint", JSONObject.NULL).put("fact_sequence", 0L).put("listening", JSONObject())
         ListeningPublication.nextRevision()
         // Only known v1 is converted; older formats need explicit preflight repair.
@@ -90,20 +96,7 @@ internal class PlaybackStore private constructor(context: Context, val accountId
                     .nullableLong("expected_override_revision")?.let { it >= 0 } != false)
             }
         }
-        val descriptors = value.getJSONObject("descriptors")
-        for (id in descriptors.keys()) {
-            UUID.fromString(id)
-            val descriptor = descriptors.getJSONObject(id)
-            require(descriptor.getString("media_id") == id)
-            descriptor.getString("title")
-            descriptor.getString("stream_url")
-            require(descriptor.getLong("position_ms") >= 0 && descriptor.getLong("reset_epoch") >= 0)
-            require(descriptor.has("duration_ms") && descriptor.nullableLong("duration_ms")?.let { it >= 0 } != false)
-            require(descriptor.has("consumption_override_revision") && descriptor.nullableLong("consumption_override_revision")?.let { it >= 0 } != false)
-            require(descriptor.getDouble("playback_rate") in 0.5..3.0)
-            require(descriptor.has("pause_shortening_mode") && descriptor.nullableString("pause_shortening_mode") in setOf(null, "Natural", "Off"))
-            descriptor.getJSONArray("chapters")
-        }
+        value.optJSONObject("previous_queue")?.let(::validateQueue)
         require(value.has("checkpoint"))
         if (!value.isNull("checkpoint")) {
             val checkpoint = value.getJSONObject("checkpoint")
@@ -249,8 +242,34 @@ internal class PlaybackStore private constructor(context: Context, val accountId
             .put("can_restore", false)
     }
 
-    fun descriptor(mediaId: UUID): JSONObject? = value.getJSONObject("descriptors")
-        .optJSONObject(mediaId.toString())?.let { JSONObject(it.toString()) }
+
+    fun observation(mediaId: UUID): JSONObject? = record(mediaId)?.optJSONObject("observed")
+
+    fun resumeFacts(mediaId: UUID, loaded: LoadedPlace?, duration: Int?, epoch: Int?): ResumeFacts {
+        val state = observation(mediaId)?.getJSONObject("state")
+        val account = state?.let {
+            AccountPlace(
+                it.nullableCoordinate("position_ms"), it.coordinate("reset_epoch"),
+                it.nullableCoordinate("consumption_override_revision"),
+                when (it.nullableString("consumption_override_status")) {
+                    "finished" -> OverrideStatus.FINISHED
+                    "unread" -> OverrideStatus.UNREAD
+                    else -> OverrideStatus.UNSET
+                },
+            )
+        }
+        val id = mediaId.toString()
+        val pending = facts(value).filter { it.getString("media_id") == id }.map { fact ->
+            val listening = sample(fact)
+            PendingPlace(
+                listening.coordinate("position_ms"), listening.nullableCoordinate("duration_ms"),
+                listening.coordinate("expected_reset_epoch"),
+                if (fact.getBoolean("settle")) PendingKind.Terminal(fact.getJSONObject("body").nullableCoordinate("expected_override_revision"))
+                else PendingKind.Sample,
+            )
+        }
+        return ResumeFacts(account, pending, loaded, duration, epoch)
+    }
 
     companion object {
         private val stores = mutableMapOf<UUID, PlaybackStore>()
@@ -420,3 +439,12 @@ internal object ListeningPublication {
         nextRevision()
     }
 }
+
+internal fun JSONObject.coordinate(key: String): Int {
+    val value = get(key)
+    require(value is Number && value.toDouble() == value.toInt().toDouble() && value.toInt() >= 0)
+    return value.toInt()
+}
+
+internal fun JSONObject.nullableCoordinate(key: String): Int? =
+    if (isNull(key)) null else coordinate(key)

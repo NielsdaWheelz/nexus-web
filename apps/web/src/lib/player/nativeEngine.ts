@@ -254,7 +254,7 @@ export function createNativeEngine(
       shortenPausesSavedMs: snapshot.shorten_pauses_saved_ms,
       // Kotlin's words never show: a non-failed error is read as the listening save stopping.
       error: snapshot.error === null || snapshot.playback_failed ? null
-        : nativeError === snapshot.error && state.error !== null ? state.error : { kind: "Unsaved", attempt: ++unsaved },
+        : nativeError === snapshot.error && state.error !== null ? state.error : { kind: snapshot.error === "place-unavailable" ? "Unread" : "Unsaved", attempt: ++unsaved },
       playbackFailed: snapshot.playback_failed,
       synced: snapshot.synced,
       consumptionRevision: snapshot.consumption_revision,

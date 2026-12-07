@@ -48,6 +48,19 @@ jobs:
           bash "$RUNNER_TEMP/download-actionlint.bash" 1.7.12 "$RUNNER_TEMP"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
+      - name: install the resume toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.91.1
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.105/wasm-bindgen-0.2.105-x86_64-unknown-linux-musl.tar.gz \
+            -o "$RUNNER_TEMP/wasm-bindgen.tar.gz"
+          printf '%s  %s\n' b391448c4926ac4b11425a6752484d85164e72489d97804461d5e868c643b88a "$RUNNER_TEMP/wasm-bindgen.tar.gz" | sha256sum --check --status
+          tar -xzf "$RUNNER_TEMP/wasm-bindgen.tar.gz" -C "$RUNNER_TEMP" wasm-bindgen-0.2.105-x86_64-unknown-linux-musl/wasm-bindgen
+          echo "$RUNNER_TEMP/wasm-bindgen-0.2.105-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
       - name: install locked dependencies
         shell: bash
         env:

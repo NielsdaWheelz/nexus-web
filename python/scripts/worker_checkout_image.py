@@ -37,6 +37,15 @@ def image_tag() -> str:
         "python/pyproject.toml",
         "python/uv.lock",
         "python/README.md",
+        "rust/podcast-resume/Cargo.toml",
+        "rust/podcast-resume/Cargo.lock",
+        "rust/podcast-resume/pyproject.toml",
+        "rust/podcast-resume/rust-toolchain.toml",
+        "rust/podcast-resume/uniffi.toml",
+        *(
+            path.relative_to(ROOT).as_posix()
+            for path in sorted((ROOT / "rust/podcast-resume/src").rglob("*.rs"))
+        ),
         "node/codex/package.json",
         "node/codex/bun.lock",
         "node/ingest/package.json",

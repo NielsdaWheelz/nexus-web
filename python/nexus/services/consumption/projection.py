@@ -2,8 +2,8 @@
 
 Read state has one rule, written once in SQL: explicit override, then current listening
 position, then reader engagement, else unread. Listings, Lectern items and media read states
-use the same engagement facts. The server owns where a play starts: an episode with persisted
-completion starts over.
+use the same engagement facts. The shared resume rule projects a fresh start from raw
+account facts.
 """
 
 from __future__ import annotations
@@ -11,8 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
+from typing import cast
 from uuid import UUID
 
+import podcast_resume
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -151,9 +153,7 @@ def player_descriptors(
             SELECT m.id AS media_id, m.title, m.external_playback_url, m.canonical_source_url,
                    m.provider, m.provider_id, p.title AS podcast_title, p.image_url,
                    {duration} AS duration_ms, COALESCE(pls.reset_epoch, 0) AS reset_epoch,
-                   CASE WHEN co.status = 'finished'
-                        THEN 0 ELSE COALESCE(pls.position_ms, 0) END AS position_ms,
-                   co.revision AS override_revision,
+                   pls.position_ms, co.revision AS override_revision, co.status AS override_status,
                    COALESCE(pls.playback_speed, ps.default_playback_speed, 1.0) AS rate,
                    pe.podcast_id, ps.pause_shortening_mode
             FROM media m
@@ -188,6 +188,13 @@ def player_descriptors(
                     end_ms=chapter.t_end_ms,
                 )
             )
+    override_statuses = {
+        None: podcast_resume.OverrideStatus.UNSET,
+        "unread": podcast_resume.OverrideStatus.UNREAD,
+        "finished": podcast_resume.OverrideStatus.FINISHED,
+    }
+    # UniFFI attaches the enum case's base class when the binding loads.
+    fresh_open = cast(podcast_resume.ResumeIntent, podcast_resume.ResumeIntent.OPEN())
     descriptors: dict[UUID, wire.PlayerDescriptor] = {}
     for row in rows:
         source = episode_playback_source(
@@ -201,13 +208,29 @@ def player_descriptors(
         if source is None:
             continue
         subtitle = row.podcast_title[:300] if row.podcast_title is not None else None
+        resume = podcast_resume.choose_resume(
+            podcast_resume.ResumeFacts(
+                account=podcast_resume.AccountPlace(
+                    position_ms=row.position_ms,
+                    reset_epoch=row.reset_epoch,
+                    override_revision=row.override_revision,
+                    override_status=override_statuses[row.override_status],
+                ),
+                pending=[],
+                loaded=None,
+                decoded_duration_ms=None,
+                gesture_epoch=None,
+            ),
+            fresh_open,
+        )
+        assert isinstance(resume, podcast_resume.ResumeDecision.POSITION)
         descriptors[row.media_id] = wire.PlayerDescriptor(
             media_id=row.media_id,
             title=row.title[:300],
             subtitle=subtitle,
             artwork_url=row.image_url,
             stream_url=source.stream_url,
-            position_ms=row.position_ms,
+            position_ms=resume.position_ms,
             duration_ms=row.duration_ms,
             reset_epoch=row.reset_epoch,
             consumption_override_revision=row.override_revision,

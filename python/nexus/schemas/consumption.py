@@ -16,7 +16,7 @@ from nexus.schemas.media_summary import MediaSummaryOut
 
 PauseShorteningMode = Literal["Off", "Natural"]
 PlaybackRate = Annotated[float, Field(strict=True, ge=0.5, le=3)]
-_Int32 = Annotated[int, Field(ge=0, le=2_147_483_647)]
+_Int32 = Annotated[int, Field(strict=True, ge=0, le=2_147_483_647)]
 
 
 class ChapterOut(Closed):

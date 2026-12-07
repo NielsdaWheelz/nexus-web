@@ -42,6 +42,14 @@ printf '%s  %s\n' 951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e84
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 300 \
   https://github.com/cloudflare/cloudflared/releases/download/2026.10.4/cloudflared-linux-amd64 -o "$stage/cloudflared"
 printf '%s  %s\n' ae5e8add7884b0531d66bbca4570d1de491ff6da51e4ebe7eb160cdf241d9e42 "$stage/cloudflared" | sha256sum --check --status
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 300 \
+  https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init -o "$stage/rustup-init"
+printf '%s  %s\n' 20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c "$stage/rustup-init" | sha256sum --check --status
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 300 \
+  https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.105/wasm-bindgen-0.2.105-x86_64-unknown-linux-musl.tar.gz -o "$stage/wasm-bindgen.tar.gz"
+printf '%s  %s\n' b391448c4926ac4b11425a6752484d85164e72489d97804461d5e868c643b88a "$stage/wasm-bindgen.tar.gz" | sha256sum --check --status
+tar -xzf "$stage/wasm-bindgen.tar.gz" -C "$stage" wasm-bindgen-0.2.105-x86_64-unknown-linux-musl/wasm-bindgen
+chmod 0755 "$stage/rustup-init"
 tar -xJf "$stage/node.tar.xz" -C "$stage" node-v22.23.2-linux-x64/bin/node
 unzip -q "$stage/bun.zip" -d "$stage"
 chmod 0755 "$stage/cloudflared"
@@ -104,6 +112,13 @@ install_binary() {
   chmod 0755 "$source"
   if ! cmp --silent "$source" "$target"; then mv -f "$source" "$target"; fi
 }
+rust=/opt/nexus-web/rust
+install -d -o root -g root -m 0755 "$rust"
+export CARGO_HOME="$rust" RUSTUP_HOME="$rust/toolchains"
+"$stage/rustup-init" -y --no-modify-path --default-toolchain none
+"$rust/bin/rustup" toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
+chmod -R a+rX "$rust"
+install_binary "$stage/wasm-bindgen-0.2.105-x86_64-unknown-linux-musl/wasm-bindgen" "$rust/bin/wasm-bindgen"
 install_binary "$stage/node-v22.23.2-linux-x64/bin/node" /opt/nexus-web/node/bin/node
 install_binary "$stage/bun-linux-x64/bun" /opt/nexus-web/bun/bin/bun
 install_binary "$stage/cloudflared" /opt/nexus-web/cloudflared
