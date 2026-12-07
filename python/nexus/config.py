@@ -110,15 +110,26 @@ def parse_codex_host(
         ) from None
 
 
+type _AntigravityModelKey = Literal["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]
+
+
 class QualifiedAntigravityModel(BaseModel):
     """One model and its verified native configuration values."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    model: Literal["gemini-4-carbon", "gemini-4-neon"]
+    model: _AntigravityModelKey
     native_model: Annotated[str, Field(pattern=r"^[^\s]+$", max_length=256)]
     efforts: Annotated[
         tuple[Annotated[str, Field(pattern=r"^[!-~]{1,64}$")], ...], Field(min_length=1)
     ]
+
+
+class AntigravityMetadataModel(BaseModel):
+    """The one qualified chat model and effort that metadata research runs on."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    model: _AntigravityModelKey
+    effort: Annotated[str, Field(pattern=r"^[!-~]{1,64}$")]
 
 
 class Settings(BaseSettings):
@@ -196,6 +207,7 @@ class Settings(BaseSettings):
     antigravity_chat_owner: UUID | None = None
     antigravity_chat_models: tuple[QualifiedAntigravityModel, ...] = ()
     antigravity_host_manifest: Path | None = None
+    antigravity_metadata_model: AntigravityMetadataModel | None = None
     memory_client_config_path: Path | None = None
     memory_capture_config_path: Path | None = None
     metadata_enrichment_max_content_words: int = Field(1000, ge=1, le=1000)
@@ -258,6 +270,15 @@ class Settings(BaseSettings):
             len(set(row.efforts)) != len(row.efforts) for row in models
         ):
             raise ValueError("ANTIGRAVITY_CHAT_MODELS must have unique models and efforts")
+        chosen = self.antigravity_metadata_model
+        if chosen is not None and (
+            self.antigravity_chat_owner is None
+            or not any(row.model == chosen.model and chosen.effort in row.efforts for row in models)
+        ):
+            raise ValueError(
+                "ANTIGRAVITY_METADATA_MODEL requires ANTIGRAVITY_CHAT_OWNER and one of its "
+                "qualified ANTIGRAVITY_CHAT_MODELS efforts"
+            )
         return self
 
     @field_validator("provider_endpoint_overrides", mode="before")

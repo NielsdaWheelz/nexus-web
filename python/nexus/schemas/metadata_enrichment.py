@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from nexus.schemas.isbn import Isbn13
+from nexus.schemas.live_reference import SavedRetrievalTarget
 from nexus.schemas.publication_dates import PublicationDate
 from nexus.services.contributor_taxonomy import (
     CONTRIBUTOR_ROLES_ORDERED,
@@ -335,11 +336,40 @@ class MetadataFindings(_Frozen):
         return self
 
 
+class MetadataFieldChange(_Frozen):
+    """One published edit. Contributors read ``name (role)``, joined by ``, ``."""
+
+    field: MetadataField
+    before: str | None
+    after: str
+
+
+class MetadataEdits(_Frozen):
+    """What a bibliography run changed, what it confirmed, and what it opened.
+
+    A confirmed field's finding equalled the stored value. Sources are the item and
+    the web pages the run's tool calls read successfully, in first-read order; search
+    hits are not sources, so an empty list means the run opened nothing.
+    """
+
+    changes: list[MetadataFieldChange]
+    confirmed_fields: list[MetadataField]
+    sources: list[SavedRetrievalTarget]
+
+
 class MetadataBibliographyCompletedOutcome(_Frozen):
     status: Literal["completed"] = "completed"
     purpose: Literal["bibliography"]
     completed_at: AwareDatetime
     changed_fields: list[MetadataField]
+    # Null for runs published before edits were recorded.
+    edits: MetadataEdits | None
+
+    @model_validator(mode="after")
+    def _edits_name_the_changes(self) -> MetadataBibliographyCompletedOutcome:
+        if self.edits is not None and [c.field for c in self.edits.changes] != self.changed_fields:
+            raise ValueError("edits must list exactly the changed fields")
+        return self
 
 
 class MetadataTitleCompletedOutcome(_Frozen):

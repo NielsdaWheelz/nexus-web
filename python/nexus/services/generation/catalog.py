@@ -436,6 +436,7 @@ def _compose(
                         key=row.model,
                         label={
                             "gemini-4-carbon": "Gemini 4 Carbon",
+                            "gemini-4-hydrogen": "Gemini 4 Hydrogen",
                             "gemini-4-neon": "Gemini 4 Neon",
                         }[row.model],
                         description="Through your Antigravity subscription.",

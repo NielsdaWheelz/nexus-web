@@ -21,7 +21,11 @@ from sqlalchemy.orm import Session
 from nexus.config import get_settings
 from nexus.db.models import Media
 from nexus.schemas.contributor_credit import ContributorCreditOut
-from nexus.schemas.metadata_enrichment import MetadataField, MetadataFindings
+from nexus.schemas.metadata_enrichment import (
+    MetadataField,
+    MetadataFieldChange,
+    MetadataFindings,
+)
 from nexus.services.contributor_credits import load_contributor_credits_for_media
 from nexus.services.contributor_taxonomy import (
     NOT_OBSERVED,
@@ -106,12 +110,14 @@ Contributors and other fields:
   existing roles. Empty role/credit lists are invalid; there is no clearing.
   If a role has more than 20 credits, omit it rather than returning a partial list.
 - For language, use a lowercase ISO 639-1 two-letter code when supported.
-- Write a neutral, factual description of the actual item in 1-3 sentences,
-  without sales copy or markup. Prefer the work's title over wrapper text.
-- All eight output fields are required. Use null for unsupported scalar facts,
-  including uncertain dates or ISBNs; null preserves existing values. Confirmed
-  values may equal existing metadata. Return all nulls when nothing can be
-  established; do not fabricate findings to make the operation succeed.
+- When writing a description, use 1-3 neutral, factual sentences about the
+  actual item. Revise an existing description if sales copy, markup or wrapper
+  text obscures the work, or evidence supports a substantive correction or addition.
+- Return all eight fields. Echo a confirmed value verbatim only when you have
+  its complete text. Change existing facts only for a supported correction or
+  substantive addition. Use null for shortened hints and unsupported facts,
+  including uncertain dates or ISBNs. Null preserves the stored value. Return
+  all nulls when nothing can be established; never fabricate findings.
 - The target is the requested item; container, when present, is its source edition,
   not the piece. Identify the piece itself, preserve the work's title spelling and
   ordered credits, and distinguish authors from editors and translators. A piece's
@@ -160,7 +166,14 @@ def accept_findings(
     try:
         findings = MetadataFindings.model_validate(payload)
     except ValidationError as exc:
-        raise InvalidOutput("generated metadata violates its output contract") from exc
+        problem = exc.errors(include_input=False, include_context=False, include_url=False)[0]
+        # Undeclared keys and exception messages can contain rejected input.
+        field = next(iter(problem["loc"]), None)
+        label = f"metadata.{field}" if field in MetadataFindings.model_fields else "metadata"
+        reason = problem["type"]
+        if reason.endswith("_type"):
+            reason = f"expected {reason.removesuffix('_type')}"
+        raise InvalidOutput(f"{label}: {reason}") from None
     named = {
         credit.contributor_handle
         for role in findings.contributors or []
@@ -398,18 +411,33 @@ def build_metadata_research_input(db: Session, media: Media) -> MetadataResearch
     )
 
 
-def merge_findings(db: Session, media: Media, findings: MetadataFindings) -> list[MetadataField]:
-    """Apply the present, changed title and scalars; the caller owns credits and stamps."""
-    changed: list[MetadataField] = []
-    if findings.title is not None and findings.title != media.title:
-        if not replace_reader_document_title(db, media=media, title=findings.title):
-            media.title = findings.title
-        changed.append("title")
+def merge_findings(
+    db: Session, media: Media, findings: MetadataFindings
+) -> tuple[list[MetadataFieldChange], list[MetadataField]]:
+    """Apply the present, changed title and scalars; the caller owns credits and stamps.
+
+    Returns each applied edit and each field whose finding equalled storage.
+    """
+    changes: list[MetadataFieldChange] = []
+    confirmed: list[MetadataField] = []
+    if findings.title is not None:
+        before = media.title
+        if findings.title == before:
+            confirmed.append("title")
+        else:
+            if not replace_reader_document_title(db, media=media, title=findings.title):
+                media.title = findings.title
+            changes.append(MetadataFieldChange(field="title", before=before, after=findings.title))
     for name in _SCALAR_FIELDS:
         value = getattr(findings, name)
-        if value is not None and value != getattr(media, name):
+        if value is None:
+            continue
+        before = getattr(media, name)
+        if value == before:
+            confirmed.append(name)
+        else:
             setattr(media, name, value)
-            changed.append(name)
+            changes.append(MetadataFieldChange(field=name, before=before, after=value))
     db.flush()
     projection.refresh(db, "media", [media.id])
-    return changed
+    return changes, confirmed
