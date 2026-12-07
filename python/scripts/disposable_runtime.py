@@ -422,6 +422,43 @@ def native_composition(
     return compose_env
 
 
+def lab_ports(host_slot: int, *, fake_providers: bool) -> tuple[list[int], dict[str, str]]:
+    sockets: list[socket.socket] = []
+    fake_ports: dict[str, str] = {}
+    try:
+        for offset in range(10):
+            port = 31000 + (host_slot - 1) * 10 + offset
+            try:
+                try:
+                    probe = socket.create_connection(("127.0.0.1", port), timeout=0.2)
+                except ConnectionRefusedError:
+                    pass
+                else:
+                    probe.close()
+                    raise OSError("port already has a listener")
+                listener = socket.create_server(("127.0.0.1", port))
+            except OSError as exc:
+                raise RuntimeError(
+                    f"lab slot {host_slot} port {port} unavailable; inspect the port owner"
+                ) from exc
+            sockets.append(listener)
+        sockets.extend(socket.create_server(("127.0.0.1", 0)) for _ in range(2))
+        ports = [s.getsockname()[1] for s in sockets]
+        if fake_providers:
+            # Docker must reuse these published addresses when the native host restarts.
+            for name in (
+                "NEXUS_LAB_FAKE_CODEX_NATIVE_PORT",
+                "NEXUS_LAB_FAKE_CODEX_CONTROL_PORT",
+            ):
+                listener = socket.create_server(("127.0.0.1", 0))
+                sockets.append(listener)
+                fake_ports[name] = str(listener.getsockname()[1])
+    finally:
+        for listener in sockets:
+            listener.close()
+    return ports, fake_ports
+
+
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="fresh real nexus application; owned resources removed after the driver exits",
@@ -669,6 +706,93 @@ def main() -> int:
             time.sleep(0.5)
         raise RuntimeError(f"{name} readiness deadline exceeded")
 
+    def start_origin() -> None:
+        nonlocal phase
+        assert run_dir is not None
+        phase = "rust database access"
+        rust_password = secrets.token_hex(24)
+        command(
+            compose
+            + [
+                "exec",
+                "-T",
+                "postgres",
+                "psql",
+                "-X",
+                "-U",
+                "postgres",
+                "-d",
+                "postgres",
+                "--set",
+                "ON_ERROR_STOP=1",
+                "--set",
+                "apply=true",
+            ],
+            env=compose_env,
+            stdin=(
+                f"CREATE ROLE nexus_rust LOGIN PASSWORD '{rust_password}';\n".encode()
+                + (ROOT / "deploy/hetzner/rust-role.sql").read_bytes()
+            ),
+        )
+        phase = "rust build"
+        rust = ROOT / "rust/server"
+        command(
+            ["cargo", "build", "--locked"],
+            cwd=rust,
+            timeout=600,
+            log=run_dir / "rust-build.log",
+        )
+        phase = "api"
+        start(
+            "api",
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "apps.api.main:app",
+                "--loop",
+                "asyncio",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(python_port),
+            ],
+            app_env | live,
+            inputs,
+        )
+        start(
+            "rust",
+            [str(rust / "target/debug/nexus-server")],
+            base_env
+            | {
+                "NEXUS_RUST_BIND": f"127.0.0.1:{rust_port}",
+                "NEXUS_RUST_DATABASE_URL": f"postgresql://nexus_rust:{rust_password}@127.0.0.1:{db_port}/postgres",
+                "NEXUS_PYTHON_ORIGIN": f"http://127.0.0.1:{python_port}",
+                "NEXUS_RUNTIME_IDENTITY_FILE": str(identity_path),
+            },
+            inputs,
+        )
+        ready("rust", lambda: http_json(f"http://127.0.0.1:{rust_port}/readyz") == identity)
+        start(
+            "caddy",
+            ["caddy", "run", "--config", str(ROOT / "deploy/hetzner/Caddyfile")],
+            base_env
+            | {
+                "CADDY_ADMIN": "off",
+                "CADDY_SITE": f"127.0.0.1:{api_port}",
+                "CADDY_PYTHON_UPSTREAM": f"127.0.0.1:{python_port}",
+                "CADDY_RUST_UPSTREAM": f"127.0.0.1:{rust_port}",
+            },
+            inputs,
+        )
+        ready(
+            "api through caddy",
+            lambda: (
+                http_json(api_origin + "/readyz")["data"] == {"status": "ready"}
+                and http_json(api_origin + "/version")["data"] == identity
+            ),
+        )
+
     signal.signal(signal.SIGINT, interrupt)
     signal.signal(signal.SIGTERM, interrupt)
     try:
@@ -867,52 +991,21 @@ def main() -> int:
             from lab_codex import owned_account
 
             native_access.enter_context(owned_account(args.owned_live_codex))
-        sockets: list[socket.socket] = []
-        fake_ports: dict[str, str] = {}
-        try:
-            for offset in range(10):
-                port = 31000 + (host_slot - 1) * 10 + offset
-                try:
-                    try:
-                        probe = socket.create_connection(("127.0.0.1", port), timeout=0.2)
-                    except ConnectionRefusedError:
-                        pass
-                    else:
-                        probe.close()
-                        raise OSError("port already has a listener")
-                    listener = socket.create_server(("127.0.0.1", port))
-                except OSError as exc:
-                    raise RuntimeError(
-                        f"lab slot {host_slot} port {port} unavailable; inspect the port owner"
-                    ) from exc
-                sockets.append(listener)
-            (
-                db_port,
-                storage_port,
-                api_port,
-                web_port,
-                auth_port,
-                auth_db_port,
-                shadow_port,
-                mail_port,
-                smtp_port,
-                pop3_port,
-            ) = [s.getsockname()[1] for s in sockets]
-            for _ in range(2):
-                sockets.append(socket.create_server(("127.0.0.1", 0)))
-            python_port, rust_port = (s.getsockname()[1] for s in sockets[-2:])
-            if args.fake_providers:
-                # Docker must reuse these published addresses when the native host restarts.
-                for name in (
-                    "NEXUS_LAB_FAKE_CODEX_NATIVE_PORT",
-                    "NEXUS_LAB_FAKE_CODEX_CONTROL_PORT",
-                ):
-                    listener = socket.create_server(("127.0.0.1", 0))
-                    sockets.append(listener)
-                    fake_ports[name] = str(listener.getsockname()[1])
-        finally:
-            for listener in sockets:
-                listener.close()
+        ports, fake_ports = lab_ports(host_slot, fake_providers=args.fake_providers)
+        (
+            db_port,
+            storage_port,
+            api_port,
+            web_port,
+            auth_port,
+            auth_db_port,
+            shadow_port,
+            mail_port,
+            smtp_port,
+            pop3_port,
+            python_port,
+            rust_port,
+        ) = ports
         web_origin = f"https://127.0.0.1:{web_port}"
         api_origin = f"http://127.0.0.1:{api_port}"
         auth_origin = f"http://127.0.0.1:{auth_port}"
@@ -1275,89 +1368,7 @@ def main() -> int:
                 timeout=1200,
                 log=run_dir / "database-analyze.log",
             )
-        phase = "rust database access"
-        rust_password = secrets.token_hex(24)
-        command(
-            compose
-            + [
-                "exec",
-                "-T",
-                "postgres",
-                "psql",
-                "-X",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "--set",
-                "ON_ERROR_STOP=1",
-                "--set",
-                "apply=true",
-            ],
-            env=compose_env,
-            stdin=(
-                f"CREATE ROLE nexus_rust LOGIN PASSWORD '{rust_password}';\n".encode()
-                + (ROOT / "deploy/hetzner/rust-role.sql").read_bytes()
-            ),
-        )
-        phase = "rust build"
-        rust = ROOT / "rust/server"
-        command(
-            ["cargo", "build", "--locked"],
-            cwd=rust,
-            timeout=600,
-            log=run_dir / "rust-build.log",
-        )
-        phase = "api"
-        start(
-            "api",
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                "apps.api.main:app",
-                "--loop",
-                "asyncio",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(python_port),
-            ],
-            app_env | live,
-            inputs,
-        )
-        start(
-            "rust",
-            [str(rust / "target/debug/nexus-server")],
-            base_env
-            | {
-                "NEXUS_RUST_BIND": f"127.0.0.1:{rust_port}",
-                "NEXUS_RUST_DATABASE_URL": f"postgresql://nexus_rust:{rust_password}@127.0.0.1:{db_port}/postgres",
-                "NEXUS_PYTHON_ORIGIN": f"http://127.0.0.1:{python_port}",
-                "NEXUS_RUNTIME_IDENTITY_FILE": str(identity_path),
-            },
-            inputs,
-        )
-        ready("rust", lambda: http_json(f"http://127.0.0.1:{rust_port}/readyz") == identity)
-        start(
-            "caddy",
-            ["caddy", "run", "--config", str(ROOT / "deploy/hetzner/Caddyfile")],
-            base_env
-            | {
-                "CADDY_ADMIN": "off",
-                "CADDY_SITE": f"127.0.0.1:{api_port}",
-                "CADDY_PYTHON_UPSTREAM": f"127.0.0.1:{python_port}",
-                "CADDY_RUST_UPSTREAM": f"127.0.0.1:{rust_port}",
-            },
-            inputs,
-        )
-        ready(
-            "api through caddy",
-            lambda: (
-                http_json(api_origin + "/readyz")["data"] == {"status": "ready"}
-                and http_json(api_origin + "/version")["data"] == identity
-            ),
-        )
+        start_origin()
         phase = "workers"
         if shared_host is not None:
             shared_cwd_prepared = True
