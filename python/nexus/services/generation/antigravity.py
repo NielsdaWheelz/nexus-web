@@ -474,8 +474,11 @@ async def _dispatch_tool(
     )
     if not isinstance(decoded, (CanonicalToolCall, RejectedToolArguments)):
         return "This tool is unavailable here.", True, None
+    # Restore frozen arrays to JSON lists while preserving strict scalar types.
     arguments: dict[str, object] | ArgumentRefusal = (
-        dict(decoded.arguments) if isinstance(decoded, CanonicalToolCall) else decoded.reason
+        json.loads(json.dumps(decoded.arguments))
+        if isinstance(decoded, CanonicalToolCall)
+        else decoded.reason
     )
     output = await run_tool(
         tools,
