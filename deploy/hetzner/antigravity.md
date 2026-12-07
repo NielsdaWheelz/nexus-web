@@ -1,22 +1,24 @@
-# release antigravity personal chat
+# antigravity personal
 
-pair the nexus api, web and bundled android at wire 28. use the stopped-writer
-backup and exact-head migration check. leave `ANTIGRAVITY_CHAT_OWNER` unset
-until the release clients, account, model and host are qualified together.
+on december 6, 2026, the production api and web deployed commit
+`a4ac19186c3cdb9b918d1a950637254378375040` at schema 0364 and wire 28.
+the signed android release 0.3.22 (code 43) opened the owner’s librarian
+and displayed gemini 4 hydrogen under the antigravity subscription.
 
-on 2026-12-06, the private candidate on the actual linux deployment host
-qualified the designated owner's included starter account (`free-tier`) on
-`gemini-4-hydrogen` with `high` effort and paid credits disabled. the
-interactive librarian reopened one stock session, read library and shared
-memory, wrote one cited note with owner approval, then undid that write
-through nexus. the saved note matched the native write argument byte for byte.
-the ordinary metadata queue populated seven fields on an incomplete item.
-a fresh investigation of an already catalogued item confirmed five fields
-and changed zero. both cited the supplied media and public primary sources.
+the owner’s protected web session imported rfc 3092. the ordinary background
+worker used the included starter account (`free-tier`), `gemini-4-hydrogen`,
+`high` effort and paid credits off. six app tool calls produced seven
+bibliographic updates and four web citations. the web result matched the
+worker’s saved outcome. removing the test item returned 204 and its next
+owner read returned 404. the same host’s private candidate separately
+qualified a cited librarian write and undo, and a confirmed bibliography
+with zero changes.
 
-these are private api/worker results. activate only the qualified tuple and
-designated account. each further tier, model or effort needs a live admission
-and app-effect check. new host profiles require their own owner sign-in.
+keep the owner unset during a new enrollment until the paired clients,
+profile and qualified tuple pass. each additional tier, model or effort
+needs its own live check. a new host account requires an owner sign-in.
+the subscription route is for librarian work and scoped metadata research.
+memory access depends on the owner’s private processor declaration.
 
 for the activated profile, install the official cli at
 `/opt/nexus-antigravity/agy` with its exact digest in `agy.sha256`, install
@@ -105,10 +107,3 @@ librarian can wait behind a bibliography job for up to 900 s. accept that
 wait before enabling metadata, or independently qualify concurrency before
 raising the limit. the release background worker needs the same socket and
 read-only installation mounts as the interactive worker and bridge gid 10002.
-
-close this deployment issue after the locked canonical images build from
-published dependency pins, the installer and intended account pass on the
-release host, and matched web and owned android clients complete their normal
-ingress checks. keep the existing service active until that cutover. the
-private worker overlay and its archived traces qualify candidate behavior
-only.

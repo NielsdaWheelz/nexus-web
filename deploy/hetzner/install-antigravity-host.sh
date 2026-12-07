@@ -4,7 +4,7 @@
 #   sudo bash install-antigravity-host.sh <owner-account-uuid>
 # Idempotent. Leaves nexus-antigravity.socket disabled. Does not install the CLI,
 # its digest, the kernel scripts or settings.json; see
-# docs/issues/release-antigravity-personal.md.
+# deploy/hetzner/antigravity.md.
 set -euo pipefail
 owner=$1
 [[ $owner =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || {
