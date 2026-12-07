@@ -40,9 +40,7 @@ def main() -> int:
         configuration = Path(sys.argv[2]).read_bytes()
         application_env = parse_env(configuration)
         if platform.system() != "Linux" or platform.machine() != "x86_64":
-            raise ArtifactError(
-                "build requires linux/x64; use the private devbox checkout"
-            )
+            raise ArtifactError("build requires linux/x64; use the private devbox checkout")
         if application_env.get("NEXUS_ENV") != "prod":
             raise ArtifactError(
                 "NEXUS_ENV must be prod; supply the captured frontend configuration"
@@ -60,9 +58,7 @@ def main() -> int:
             "NEXUS_WEB_TLS_CERT_FILE",
             "NEXUS_WEB_TLS_KEY_FILE",
         }:
-            raise ArtifactError(
-                "application configuration contains host-owned launch inputs"
-            )
+            raise ArtifactError("application configuration contains host-owned launch inputs")
         environment = {
             "PATH": f"{NODE.parent}:{BUN.parent}:{RUST / 'bin'}:/usr/bin:/bin",
             "RUSTUP_HOME": str(RUST / "toolchains"),
@@ -78,9 +74,7 @@ def main() -> int:
             cwd=source,
             env=environment,
         ):
-            raise ArtifactError(
-                "source checkout is dirty; use a clean exact-source checkout"
-            )
+            raise ArtifactError("source checkout is dirty; use a clean exact-source checkout")
         for directory in (source, source / "apps/web", source / "node/authored"):
             for name in (
                 ".env",
@@ -121,9 +115,7 @@ def main() -> int:
             tempfile.NamedTemporaryFile(
                 prefix="build-", suffix=".log", dir=candidates, delete=False
             ) as log,
-            tempfile.TemporaryDirectory(
-                prefix=".build-", dir=candidates
-            ) as scratch_name,
+            tempfile.TemporaryDirectory(prefix=".build-", dir=candidates) as scratch_name,
         ):
             log_path = Path(log.name)
             scratch = Path(scratch_name)
@@ -175,9 +167,7 @@ def main() -> int:
                     "standalone entrypoint is missing; inspect the private build log"
                 )
             for path in standalone.rglob("*"):
-                if path.is_symlink() and not path.resolve(strict=True).is_relative_to(
-                    standalone
-                ):
+                if path.is_symlink() and not path.resolve(strict=True).is_relative_to(standalone):
                     raise ArtifactError(
                         "standalone links outside its package; repair source packaging"
                     )
@@ -186,9 +176,7 @@ def main() -> int:
             archive = candidate / "app.tar.gz"
 
             def archive_member(member: tarfile.TarInfo) -> tarfile.TarInfo | None:
-                if member.name == ".next/cache" or member.name.startswith(
-                    ".next/cache/"
-                ):
+                if member.name == ".next/cache" or member.name.startswith(".next/cache/"):
                     return None
                 member.uid = member.gid = 0
                 member.uname = member.gname = "root"
@@ -222,9 +210,7 @@ def main() -> int:
         if isinstance(exc, ArtifactError):
             detail = str(exc)
         elif isinstance(exc, OSError):
-            detail = (
-                f"{exc.strerror}: {exc.filename or 'operation'}; repair the named input"
-            )
+            detail = f"{exc.strerror}: {exc.filename or 'operation'}; repair the named input"
         elif isinstance(exc, subprocess.TimeoutExpired):
             detail = f"command exceeded {exc.timeout} seconds; inspect the private log"
         else:
