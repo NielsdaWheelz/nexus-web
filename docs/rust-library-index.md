@@ -59,4 +59,12 @@ production adds one nonroot rust process with a 64 mib cap and up to four databa
 
 the hosted job keeps its checks, adds a locked rust compile check and raises its timeout from five to fifteen minutes for cold runner variance. the first passing implementation run took four minutes and forty seconds. [hosted evidence](https://github.com/NielsdaWheelz/nexus-web/actions/runs/47920483364/job/146981832730)
 
-[macbook lab capacity](issues/macbook-docker-lab-capacity.md) · [production and handset qualification](issues/rust-library-index-live.md)
+on macbook, the old head served the signed-in list from python and failed the rust ownership assertion. its first account had one usable default. the `/libraries` and `/me` race returned two successes. the clean candidate `8f6089b27` passed the full browser and postgres journey, all 16 capability inputs, the provider outage and recovery, the retry and quiet refresh, and a valid list request that returned caddy 502 with zero python executions after rust stopped. the exact postgres 15 role probe also checked indexed python search after restart and denied six unrelated operations from the rust login. keep schema usage for the search planner and revoke public access to the three extension relations and privileged helper. the python writer retains explicit access to its tokenizer cache and helper. [latest hosted check](https://github.com/NielsdaWheelz/nexus-web/actions/runs/47932329356/job/147023740357)
+
+the macbook recipe, inputs, timings and check receipts were reopened and hashed under `~/.local/state/dev-server/evidence/nexus-rust-library-index/`. full cold page navigation on the candidate took 1006 ms to the fresh response and 1055 ms to selectable rows, including invitations. the origin's first provisioned read took 18 ms. the 400 ms installed-client gate remains open.
+
+cleanup finished separately. the lab removed its containers and volumes. after docker desktop released their mounts, the guarded cleanup removed all seven owned full-rehearsal checkouts and retained their hashed receipts. both shared container identities returned, and the authenticated catalog listed 11 models.
+
+relative to the spec commit, handwritten product and delivery files add 1506 lines and remove 305. of those changed lines, 59 added and 17 removed begin with an explicit branch clause. the model adds 142 lines. generated bindings and the cargo lockfile add 2254 lines and remove one. the old python list and its separate offline sort plan are gone. the new release checks the actual restricted tcp login before draining and waits for anonymous access to the first published rust digest.
+
+[production and handset qualification](issues/rust-library-index-live.md)
