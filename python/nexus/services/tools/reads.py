@@ -666,7 +666,7 @@ def _inspect(value: ResourceInspectInput, call: Call) -> ResourceInspectSuccess:
             "name": library.name,
             "order_revision": str(library.order_revision),
             "removal_revision": str(removal_revision),
-            "can_manage": library.mutable and library.role == "admin",
+            "can_manage": library.can_manage,
         }
         return ResourceInspectSuccess(
             resource=LibraryInspectSuccess(
@@ -676,7 +676,7 @@ def _inspect(value: ResourceInspectInput, call: Call) -> ResourceInspectSuccess:
                 name=library.name,
                 order_revision=str(library.order_revision),
                 removal_revision=str(removal_revision),
-                can_manage=library.mutable and library.role == "admin",
+                can_manage=library.can_manage,
             )
         )
     if capability(ref.scheme).readable != "media":

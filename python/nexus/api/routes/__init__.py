@@ -19,6 +19,7 @@ from nexus.api.routes.extension_items import router as extension_items_router
 from nexus.api.routes.extension_sessions import router as extension_sessions_router
 from nexus.api.routes.feeds import router as feeds_router
 from nexus.api.routes.imports import router as imports_router
+from nexus.api.routes.internal_auth import router as internal_auth_router
 from nexus.api.routes.jarvis_library import router as jarvis_library_router
 from nexus.api.routes.jarvis_work import router as jarvis_work_router
 from nexus.api.routes.libraries import router as libraries_router
@@ -63,6 +64,7 @@ def create_api_router() -> APIRouter:
     api_router.include_router(extension_captures_router)
     api_router.include_router(extension_items_router)
     api_router.include_router(auth_handoff_codes_router)
+    api_router.include_router(internal_auth_router)
     api_router.include_router(library_members_router)
     api_router.include_router(libraries_router)
     # Media family. Every router owning a static `/media/<literal>` path

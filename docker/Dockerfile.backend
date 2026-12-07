@@ -1,4 +1,4 @@
-# Unified immutable backend image for the API and worker release targets.
+# Immutable backend images for the Python API, workers and Rust server.
 
 FROM rust:1.91.1-slim-bookworm@sha256:8514999d4786ef12efe89239e86b3d0a021b94b9d35108c8efe6c79ca7dc1a65 AS rust-toolchain
 
@@ -37,13 +37,14 @@ RUN chmod -R u=rwX,go=rX /app/nexus \
     && uv sync --frozen --no-dev --no-editable
 
 
-FROM python-builder AS release-metadata
+FROM python-dependencies AS release-metadata
 
 ARG SOURCE_SHA
 
 COPY migrations ./migrations
+COPY python/nexus/release_artifact.py ./nexus/release_artifact.py
 RUN chmod -R u=rwX,go=rX /app/migrations \
-    && /app/.venv/bin/python -m nexus.release_artifact write-runtime-identity \
+    && /app/.venv/bin/python /app/nexus/release_artifact.py write-runtime-identity \
         --repo-root /app \
         --source-sha "$SOURCE_SHA" \
         --output /app/runtime-identity.json \
@@ -116,6 +117,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY apps/api ./apps/api
+COPY rust/server/src/library-index.json /rust/server/src/library-index.json
 
 RUN chmod -R u=rwX,go=rX /app/apps/api
 
@@ -184,3 +186,32 @@ ENV NODE_ENV="production" NODE_INGEST_SCRIPT="/app/node/ingest/ingest.mjs"
 USER nexus:nexus
 
 CMD ["python", "-m", "apps.worker.main"]
+
+
+FROM rust-toolchain AS rust-builder
+
+WORKDIR /src
+COPY rust/server .
+RUN cargo build --locked --release
+
+
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS rust
+
+ARG SOURCE_SHA
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=rust-builder /src/target/release/nexus-server /usr/local/bin/nexus-server
+COPY --from=release-metadata --chown=0:0 --chmod=0444 /app/runtime-identity.json /app/runtime-identity.json
+
+ENV NEXUS_RUST_BIND=0.0.0.0:8001 \
+    NEXUS_RUNTIME_IDENTITY_FILE=/app/runtime-identity.json
+
+LABEL org.opencontainers.image.source="https://github.com/NielsdaWheelz/nexus-web"
+LABEL org.opencontainers.image.revision=$SOURCE_SHA
+
+USER 10001:10001
+EXPOSE 8001
+CMD ["nexus-server"]

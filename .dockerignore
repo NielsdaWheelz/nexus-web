@@ -32,6 +32,11 @@
 !rust/podcast-resume/uniffi.toml
 !rust/podcast-resume/src/**
 
+!rust/server/Cargo.toml
+!rust/server/Cargo.lock
+!rust/server/rust-toolchain.toml
+!rust/server/src/**
+
 **/.DS_Store
 **/__pycache__/
 **/*.py[cod]

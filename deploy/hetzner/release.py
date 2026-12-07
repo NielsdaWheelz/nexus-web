@@ -8,7 +8,7 @@
 The flow is linear and idempotent; after any failure, fix the cause and rerun:
 
     preflight -> images -> capture -> stop -> census -> invalidate recovery -> inputs
-              -> backup -> postgres -> migrate -> up -> limits -> caddy
+              -> backup -> postgres -> migrate -> rust -> caddy -> route probe -> up -> limits
               -> health -> isolation -> current pointer -> prune
 
 Postgres package capability is checked before writers stop and in final health.
@@ -66,6 +66,7 @@ COMPOSE_FILE = "/etc/nexus/docker-compose.yml"
 CONFIG_FILE = "/etc/nexus/current.env"
 DOCKER = "sudo docker --host unix:///var/run/docker.sock"
 RUNTIME_ROLE_FILE = "/etc/nexus/runtime-role.sql"
+RUST_ROLE_FILE = "/etc/nexus/rust-role.sql"
 BACKUP_CONFIG_FILE = "/etc/nexus/backup.env"
 CADDYFILE = "/etc/nexus/Caddyfile"
 CURRENT_POINTER = "/var/lib/nexus/releases/current"
@@ -91,6 +92,7 @@ HOST_INPUTS = (
     ("docker-compose.yml", COMPOSE_FILE, "0444"),
     ("docker-compose.inspect.yml", "/etc/nexus/docker-compose.inspect.yml", "0444"),
     ("runtime-role.sql", RUNTIME_ROLE_FILE, "0444"),
+    ("rust-role.sql", RUST_ROLE_FILE, "0444"),
     (RESOURCE_SLICE, f"/etc/systemd/system/{RESOURCE_SLICE}", "0644"),
     ("codex-state-boot-guard.sh", "/usr/local/sbin/nexus-codex-state-boot-guard", "0755"),
     ("nexus-codex-state-boot-guard.service", f"/etc/systemd/system/{BOOT_GUARD_SERVICE}", "0644"),
@@ -109,11 +111,13 @@ HOST_INPUTS = (
 )
 
 WRITERS = ("api", "worker-interactive", "worker-background")
+APPLICATIONS = (*WRITERS, "rust", CODEX_AGENT_HOST)
 SERVICES = (
     "postgres",
     "caddy",
     "cloudflared",
     "api",
+    "rust",
     "worker-interactive",
     "worker-background",
     "codex-egress-policy",
@@ -226,6 +230,7 @@ def compose(
 
     return host(
         f"sudo env API_IMAGE={candidate.images.api} WORKER_IMAGE={candidate.images.worker}"
+        f" RUST_IMAGE={candidate.images.rust}"
         f" {environment}"
         f" docker --host unix:///var/run/docker.sock compose --project-name nexus"
         f" --project-directory {Path(COMPOSE_FILE).parent} --env-file {CONFIG_FILE}"
@@ -367,6 +372,7 @@ def meminfo() -> dict[str, int]:
 def assert_config() -> None:
     """The private descriptor captures one separately sealed runtime environment."""
     script = """import hashlib, pathlib, re, stat
+from urllib.parse import urlsplit
 def captured(path, directory):
     resolved = pathlib.Path(path).resolve(strict=True)
     if not re.fullmatch(directory + r'/[0-9a-f]{64}\\.env', str(resolved)):
@@ -382,9 +388,14 @@ def captured(path, directory):
 descriptor = captured('/etc/nexus/current.env', '/etc/nexus/config')
 runtime = captured(descriptor['NEXUS_RUNTIME_CONFIG_FILE'], '/etc/nexus/runtime-config')
 captured('/etc/nexus/backup.env', '/etc/nexus/backup-config')
+rust = urlsplit(descriptor['NEXUS_RUST_DATABASE_URL'].strip("'").strip(chr(34)))
+if (rust.scheme, rust.username, rust.hostname, rust.port, rust.path, rust.query, rust.fragment) != (
+    'postgresql', 'nexus_rust', 'postgres', 5432, '/nexus', '', ''
+) or not rust.password:
+    raise SystemExit('Rust requires its own restricted reader login on postgres:5432/nexus')
 for key in runtime:
     if key.startswith(('POSTGRES_', 'R2_BACKUP_', 'CLOUDFLARE', 'TAILSCALE_', 'TS_')) or key in {
-        'MIGRATION_DATABASE_URL', 'NEXUS_CLOUDFLARED_TOKEN_FILE', 'TUNNEL_TOKEN',
+        'MIGRATION_DATABASE_URL', 'NEXUS_RUST_DATABASE_URL', 'NEXUS_CLOUDFLARED_TOKEN_FILE', 'TUNNEL_TOKEN',
         'SUPABASE_MANAGEMENT_ACCESS_TOKEN', 'SUPABASE_AUTH_ADMIN_KEY'
     }:
         raise SystemExit('privileged input in runtime configuration: ' + key)
@@ -606,14 +617,14 @@ def migrate(candidate: CandidateManifest) -> None:
 
 
 def database_access(*, apply: bool = False) -> None:
-    """The installed SQL owns grants and their read-only privilege census."""
-    statements = host(f"sudo cat {RUNTIME_ROLE_FILE}").encode()
-    inside(
-        "postgres",
-        "psql -X --quiet --set ON_ERROR_STOP=1 -U nexus -d nexus"
-        f" --set apply={'true' if apply else 'false'}",
-        stdin=statements,
-    )
+    """Apply or check each restricted login independently."""
+    for path in (RUNTIME_ROLE_FILE, RUST_ROLE_FILE):
+        inside(
+            "postgres",
+            "psql -X --quiet --set ON_ERROR_STOP=1 -U nexus -d nexus"
+            f" --set apply={'true' if apply else 'false'}",
+            stdin=host(f"sudo cat {path}").encode(),
+        )
 
 
 def runtime_access(candidate: CandidateManifest, *, running: bool) -> None:
@@ -631,7 +642,7 @@ if (url.drivername, url.host, url.port, url.database, url.username) != (
     raise SystemExit('ordinary runtime must use nexus_runtime on postgres:5432/nexus')
 for key in os.environ:
     if key.startswith(('POSTGRES_', 'R2_BACKUP_', 'CLOUDFLARE', 'TAILSCALE_', 'TS_')) or key in {
-        'MIGRATION_DATABASE_URL', 'NEXUS_CLOUDFLARED_TOKEN_FILE', 'TUNNEL_TOKEN',
+        'MIGRATION_DATABASE_URL', 'NEXUS_RUST_DATABASE_URL', 'NEXUS_CLOUDFLARED_TOKEN_FILE', 'TUNNEL_TOKEN',
         'SUPABASE_MANAGEMENT_ACCESS_TOKEN', 'SUPABASE_AUTH_ADMIN_KEY'
     }:
         raise SystemExit('privileged input in runtime environment: ' + key)
@@ -656,6 +667,7 @@ print(hashlib.sha256(os.environ['DATABASE_URL'].encode()).hexdigest())
                 or key
                 in {
                     "MIGRATION_DATABASE_URL",
+                    "NEXUS_RUST_DATABASE_URL",
                     "NEXUS_CLOUDFLARED_TOKEN_FILE",
                     "TUNNEL_TOKEN",
                     "SUPABASE_MANAGEMENT_ACCESS_TOKEN",
@@ -789,21 +801,22 @@ def assert_resource_limits(candidate: CandidateManifest) -> None:
         note(f"{service}: memory max {cap}; leaf swap max {limits[1]}, effective max/current 0/0")
 
 
-def install_caddy() -> None:
-    note("installing the private candidate Caddy configuration")
-    desired = (REPO_ROOT / "deploy/hetzner/Caddyfile").read_bytes()
-    # Adapt the candidate bytes before replacing the live file, so a malformed
-    # Caddyfile can never reach the running proxy's bind mount.
+def validate_caddy(desired: bytes) -> None:
+    # Adapt before stopping the predecessor or touching the live bind mount.
     # The official binary requires its file capability even for this offline command.
     host(
         f"{DOCKER} run --rm -i --network none --read-only --cap-drop ALL --cap-add NET_BIND_SERVICE"
         " --security-opt no-new-privileges --memory 48m --memory-swap 48m --pids-limit 128"
         f" --cgroup-parent {RESOURCE_SLICE}"
-        " --env CADDY_SITE=nexus-api.nielseriknandal.com"
+        f" --env CADDY_SITE={shlex.quote(config_value('CADDY_SITE'))}"
         f" {shlex.quote(config_value('CADDY_IMAGE'))}"
         " caddy adapt --config /dev/stdin --adapter caddyfile",
         stdin=desired,
     )
+
+
+def install_caddy(desired: bytes) -> None:
+    note("installing the private candidate Caddy configuration")
     # `tee` truncates in place, so the container's bind mount keeps its inode.
     host(f"sudo tee {CADDYFILE} && sudo chown root:root {CADDYFILE}", stdin=desired)
     host(f"sudo chmod 0444 {CADDYFILE}")
@@ -817,6 +830,62 @@ def reload_caddy() -> None:
     loaded = inside("caddy", "wget -q -O - http://127.0.0.1:2019/config/")
     if json.loads(loaded) != json.loads(adapted):
         raise Failure("Caddy did not load the candidate configuration")
+
+
+def rust_response(url: str, *headers: str) -> tuple[int, dict[str, str], Any]:
+    options = " ".join(f"--header {shlex.quote(header)}" for header in headers)
+    response = inside("rust", f"curl -siS --http1.1 --max-time 10 {options} {url}")
+    head, _, body = response.partition("\r\n\r\n")
+    try:
+        status, *lines = head.splitlines()
+        return (
+            int(status.split()[1]),
+            {name.lower(): value.strip() for name, value in (line.split(":", 1) for line in lines)},
+            json.loads(body),
+        )
+    except (IndexError, ValueError):
+        raise Failure("Rust release probe received an invalid HTTP/JSON response") from None
+
+
+def rust_readiness(candidate: CandidateManifest) -> str:
+    status, headers, body = rust_response("http://127.0.0.1:8001/readyz")
+    instance = headers.get("x-nexus-rust-instance", "")
+    if (
+        status != 200
+        or body
+        != {
+            "source_sha": candidate.source_sha,
+            "expected_database_revision": candidate.expected_database_revision,
+        }
+        or re.fullmatch(r"[0-9a-f-]{36}", instance) is None
+    ):
+        raise Failure("Rust failed the candidate readiness and identity check")
+    return instance
+
+
+def activate_library_route(candidate: CandidateManifest) -> None:
+    note("starting the Rust reader while Python remains stopped")
+    compose(candidate, "up --detach --no-deps --wait --wait-timeout 120 rust")
+    instance = rust_readiness(candidate)
+    compose(candidate, "up --detach --no-deps --wait --wait-timeout 120 caddy")
+    reload_caddy()
+    request_id = str(uuid4())
+    status, headers, body = rust_response(
+        "http://caddy/libraries",
+        f"Host: {config_value('CADDY_SITE')}",
+        f"X-Request-ID: {request_id}",
+    )
+    if (
+        status != 503
+        or headers.get("x-nexus-rust-instance") != instance
+        or headers.get("x-request-id") != request_id
+        or not isinstance(body, dict)
+        or not isinstance(error := body.get("error"), dict)
+        or error.get("code") != "E_AUTH_UNAVAILABLE"
+        or error.get("request_id") != request_id
+    ):
+        raise Failure(f"Rust admission outage was not proven through Caddy (request {request_id})")
+    note(f"Caddy reached Rust instance {instance} with Python stopped (request {request_id})")
 
 
 def config_value(key: str) -> str:
@@ -836,6 +905,7 @@ def health(candidate: CandidateManifest) -> None:
     ready = json.loads(inside("api", "curl -fsS http://127.0.0.1:8000/readyz"))
     if ready != {"data": {"status": "ready"}}:
         raise Failure(f"the API is not ready: {ready}")
+    rust_readiness(candidate)
     for service in SERVICES:
         if service == "cloudflared":
             image = inspect(container(service))["Config"]["Image"]
@@ -846,7 +916,9 @@ def health(candidate: CandidateManifest) -> None:
         if service in {"postgres", "caddy", "codex-egress-policy"}:
             continue
         image = inspect(container(service))["Config"]["Image"]
-        wanted = candidate.images.api if service == "api" else candidate.images.worker
+        wanted = {"api": candidate.images.api, "rust": candidate.images.rust}.get(
+            service, candidate.images.worker
+        )
         if image != wanted:
             raise Failure(f"{service} runs {image}, not the manifest digest {wanted}")
     public = f"https://{config_value('CADDY_SITE')}/version"
@@ -908,9 +980,9 @@ def assert_isolation() -> None:
 # ---------------------------------------------------------------------------
 
 
-def writer_containers() -> dict[str, str]:
-    writers: dict[str, str] = {}
-    for service in (*WRITERS, CODEX_AGENT_HOST):
+def application_containers() -> dict[str, str]:
+    applications: dict[str, str] = {}
+    for service in APPLICATIONS:
         identifier = host(
             f"{DOCKER} ps --all --quiet --filter label=com.docker.compose.project=nexus"
             f" --filter label=com.docker.compose.service={service}"
@@ -919,8 +991,15 @@ def writer_containers() -> dict[str, str]:
         if identifier:
             if CONTAINER_ID.fullmatch(identifier) is None:
                 raise Failure(f"{service} has ambiguous containers")
-            writers[service] = identifier
-    return writers
+            applications[service] = identifier
+    return applications
+
+
+def predecessor_services() -> set[str]:
+    services = {*WRITERS, CODEX_AGENT_HOST}
+    if host(f"if sudo grep -qx '  rust:' {COMPOSE_FILE}; then echo rust; fi").strip():
+        services.add("rust")
+    return services
 
 
 def file_hashes(paths: tuple[str, ...]) -> dict[str, str | None]:
@@ -959,7 +1038,7 @@ finally:
 
 def assert_original_unchanged(cohort: OriginalCohort) -> None:
     if (
-        writer_containers() != cohort.containers
+        application_containers() != cohort.containers
         or container("postgres") != cohort.postgres
         or database_identity(psql) != cohort.database_identity
         or database_revision(psql) != cohort.database_revision
@@ -981,21 +1060,23 @@ def original_cohort() -> OriginalCohort | None:
     return OriginalCohort.model_validate_json(recorded)
 
 
-def stop_writers(writers: dict[str, str]) -> None:
-    identifiers = [writers[service] for service in WRITERS if service in writers]
+def stop_applications(applications: dict[str, str]) -> None:
+    identifiers = [
+        applications[service] for service in (*WRITERS, "rust") if service in applications
+    ]
     if identifiers:
         host(f"{DOCKER} stop --time 30 {shlex.join(identifiers)}", timeout=300)
-    if CODEX_AGENT_HOST in writers:
+    if CODEX_AGENT_HOST in applications:
         host(
-            f"{DOCKER} stop --time 45 {shlex.quote(writers[CODEX_AGENT_HOST])}",
+            f"{DOCKER} stop --time 45 {shlex.quote(applications[CODEX_AGENT_HOST])}",
             timeout=120,
         )
 
 
-def assert_no_writers(writers: dict[str, str], *, clean_exit: bool) -> None:
-    if writer_containers() != writers:
-        raise Failure("writer container identities changed across shutdown")
-    for service, identifier in writers.items():
+def assert_no_applications(applications: dict[str, str], *, clean_exit: bool) -> None:
+    if application_containers() != applications:
+        raise Failure("application container identities changed across shutdown")
+    for service, identifier in applications.items():
         state = inspect(identifier)["State"]
         if (
             state["Status"] != "exited"
@@ -1055,21 +1136,26 @@ def restore_original() -> None:
     if (
         cohort is None
         or cohort.state != "recoverable"
-        or cohort.containers.keys() != {*WRITERS, CODEX_AGENT_HOST}
+        or cohort.containers.keys() != predecessor_services()
     ):
         raise Failure("no recoverable original cohort; use normal forward-only recovery")
     note("restoring the captured original containers, without candidate compose/config")
-    stop_writers(cohort.containers)
-    assert_no_writers(cohort.containers, clean_exit=False)
+    stop_applications(cohort.containers)
+    assert_no_applications(cohort.containers, clean_exit=False)
     assert_original_unchanged(cohort)
     # Restore dependency order without recreating any container or consulting current.env.
     deadline = time.monotonic() + 240
     for services in (
         (CODEX_AGENT_HOST,),
+        ("rust",),
         ("api",),
         ("worker-interactive", "worker-background"),
     ):
-        identifiers = [cohort.containers[service] for service in services]
+        identifiers = [
+            cohort.containers[service] for service in services if service in cohort.containers
+        ]
+        if not identifiers:
+            continue
         host(f"{DOCKER} start {shlex.join(identifiers)}")
         while True:
             pending = [
@@ -1094,13 +1180,20 @@ def restore_original() -> None:
                 raise Failure(
                     "restored API runtime identity differs from the captured original cohort"
                 )
+        if services == ("rust",):
+            status, _, body = rust_response("http://127.0.0.1:8001/readyz")
+            if status != 200 or body != {
+                "source_sha": cohort.source_sha,
+                "expected_database_revision": cohort.database_revision,
+            }:
+                raise Failure("restored Rust reader differs from the captured original cohort")
     note(
         "original cohort restored; settle accepted work through its ordinary owners before retrying"
     )
 
 
 def quiesce(candidate: CandidateManifest, starting_revision: str) -> None:
-    """Close the actual writer boundary before permitting candidate mutation."""
+    """Close the actual application boundary before permitting candidate mutation."""
     cohort = original_cohort()
     if cohort is not None and cohort.state == "recoverable":
         assert_original_unchanged(cohort)
@@ -1112,18 +1205,21 @@ def quiesce(candidate: CandidateManifest, starting_revision: str) -> None:
         and cohort.application_config_sha256 == application_config_sha256
         and cohort.database_identity == database_identity(psql)
     )
-    writers = writer_containers()
+    applications = application_containers()
     if cohort is None:
-        complete = writers.keys() == {*WRITERS, CODEX_AGENT_HOST}
+        complete = applications.keys() == predecessor_services()
         cohort = OriginalCohort(
             state="recoverable",
-            containers=writers,
+            containers=applications,
             images={
-                service: inspect(identifier)["Image"] for service, identifier in writers.items()
+                service: inspect(identifier)["Image"]
+                for service, identifier in applications.items()
             },
             source_sha=(
-                inspect(writers["api"])["Config"]["Labels"].get("org.opencontainers.image.revision")
-                if "api" in writers
+                inspect(applications["api"])["Config"]["Labels"].get(
+                    "org.opencontainers.image.revision"
+                )
+                if "api" in applications
                 else None
             ),
             postgres=container("postgres"),
@@ -1143,11 +1239,11 @@ def quiesce(candidate: CandidateManifest, starting_revision: str) -> None:
         if not complete:
             note("no complete original cohort; only forward recovery is available")
     note(
-        f"stopping the writers at revision {starting_revision or '(none)'};"
+        f"stopping the application at revision {starting_revision or '(none)'};"
         " the API is down from here until `up` succeeds"
     )
-    stop_writers(writers)
-    assert_no_writers(writers, clean_exit=True)
+    stop_applications(applications)
+    assert_no_applications(applications, clean_exit=True)
     if continuation:
         current_revision = database_revision(psql)
         if current_revision:
@@ -1206,6 +1302,7 @@ def release(
             )
     pull_image(candidate, candidate.images.api)
     pull_image(candidate, candidate.images.worker)
+    pull_image(candidate, candidate.images.rust)
     host(f"{DOCKER} pull {config_value('CLOUDFLARED_IMAGE')}", timeout=900)
     host(f"{DOCKER} pull {shlex.quote(config_value('CADDY_IMAGE'))}", timeout=900)
     postgres_image = config_value("POSTGRES_IMAGE")
@@ -1223,12 +1320,14 @@ def release(
         raise Failure(f"host root filesystem has only {free} bytes free after image pulls")
 
     assert_tunnel_token_readable(candidate)
+    caddyfile = (REPO_ROOT / "deploy/hetzner/Caddyfile").read_bytes()
+    validate_caddy(caddyfile)
     starting_revision = database_revision(psql)
     if starting_revision:
         prove_ancestry(candidate, starting_revision)
     quiesce(candidate, starting_revision)
     install_host_inputs()
-    install_caddy()
+    install_caddy(caddyfile)
     if starting_revision:
         backup(candidate, starting_revision)
     else:
@@ -1303,9 +1402,9 @@ else:
         )
         note(receipt.strip())
 
+    activate_library_route(candidate)
     start(candidate)
     assert_resource_limits(candidate)
-    reload_caddy()
     health(candidate)
     assert_isolation()
     host(f"sudo tee {CURRENT_POINTER}", stdin=f"{source_sha}\n".encode())

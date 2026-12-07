@@ -11,6 +11,9 @@ CLOUDFLARED_IMAGE=cloudflare/cloudflared@sha256:faa8e0a1475f137c910be6025f43c8e4
 
 # Ordinary runtime uses its own restricted login, never the bootstrap password.
 DATABASE_URL=postgresql+psycopg://nexus_runtime:<distinct-runtime-password>@postgres:5432/nexus
+# Create the nexus_rust LOGIN with its own password in Postgres before release.
+# The release applies column-level read grants and checks the resulting role.
+NEXUS_RUST_DATABASE_URL=postgresql://nexus_rust:<distinct-rust-password>@postgres:5432/nexus
 # Ordinary pool queue wait; control remains independently 0.25s.
 DATABASE_POOL_TIMEOUT_SECONDS=5.0
 

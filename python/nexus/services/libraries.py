@@ -11,6 +11,7 @@ rename carries the name it expects to replace; delete is idempotent.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import Literal, assert_never
 from uuid import UUID
 
 from sqlalchemy import text
@@ -25,7 +26,6 @@ from nexus.errors import (
     InvalidRequestError,
     NotFoundError,
 )
-from nexus.schemas.collection_index import CollectionIndex, parse_index_query
 from nexus.schemas.library import (
     CreateLibraryRequest,
     LibraryDestinationOut,
@@ -35,10 +35,7 @@ from nexus.schemas.library import (
     RenameLibraryRequest,
 )
 from nexus.services import media_locks, resource_grants
-from nexus.services.collection_order import SortKey, order_by_sql
 from nexus.services.search import projection
-
-_COLUMNS = "l.id, l.name, l.owner_user_id, l.is_default, l.system_key, l.order_revision, m.role"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +49,12 @@ class LibraryAccess:
     system_key: str | None
     order_revision: int
     role: LibraryRole
+    can_add_content: bool
+    can_manage: bool
+    can_delete: bool
+    can_transfer_ownership: bool
+    can_leave: bool
+    add_content: Literal["allowed", "system", "owner_required", "admin_required"]
 
     @property
     def mutable(self) -> bool:
@@ -79,30 +82,31 @@ class LibraryAccess:
         if self.owner_user_id != viewer_id:
             raise ForbiddenError(ApiErrorCode.E_OWNER_REQUIRED, "Only the owner can do this")
 
-    def require_add_content(self, viewer_id: UUID) -> None:
-        """Own default and administered mutable named libraries admit content."""
-        self.require_not_system()
-        if self.is_default:
-            self.require_owner(viewer_id)
-        else:
-            self.require_admin()
+    def require_add_content(self) -> None:
+        match self.add_content:
+            case "allowed":
+                return
+            case "system":
+                raise ForbiddenError(ApiErrorCode.E_LIBRARY_FORBIDDEN, "System library")
+            case "owner_required":
+                raise ForbiddenError(ApiErrorCode.E_OWNER_REQUIRED, "Only the owner can do this")
+            case "admin_required":
+                raise ForbiddenError(ApiErrorCode.E_FORBIDDEN, "Admin access required")
+            case _:
+                assert_never(self.add_content)
 
-    def out(self, viewer_id: UUID) -> LibraryOut:
-        """The one capability rule: admins manage a mutable library, its owner deletes
-        or hands it on, and everyone else may leave it."""
-        owner = self.owner_user_id == viewer_id
+    def out(self) -> LibraryOut:
         return LibraryOut(
             id=self.id,
             name=self.name,
             is_default=self.is_default,
             role=self.role,
             order_revision=str(self.order_revision),
-            can_add_content=self.system_key is None
-            and ((self.is_default and owner) or (self.mutable and self.role == "admin")),
-            can_manage=self.mutable and self.role == "admin",
-            can_delete=self.mutable and owner,
-            can_transfer_ownership=self.mutable and owner,
-            can_leave=self.mutable and not owner,
+            can_add_content=self.can_add_content,
+            can_manage=self.can_manage,
+            can_delete=self.can_delete,
+            can_transfer_ownership=self.can_transfer_ownership,
+            can_leave=self.can_leave,
         )
 
 
@@ -112,8 +116,13 @@ def access(db: Session, viewer_id: UUID, library_id: UUID, *, lock: bool) -> Lib
     row = (
         db.execute(
             text(f"""
-                SELECT {_COLUMNS} FROM libraries l
+                SELECT l.id, l.name, l.owner_user_id, l.is_default, l.system_key,
+                       l.order_revision, m.role, caps.*
+                FROM libraries l
                 JOIN memberships m ON m.library_id = l.id AND m.user_id = :viewer_id
+                CROSS JOIN LATERAL public.library_capabilities(
+                    l.is_default, l.system_key IS NOT NULL, l.owner_user_id = :viewer_id, m.role = 'admin'
+                ) caps
                 WHERE l.id = :library_id {"FOR UPDATE OF l" if lock else ""}
             """),
             {"library_id": library_id, "viewer_id": viewer_id},
@@ -189,7 +198,7 @@ def create_library(db: Session, viewer_id: UUID, body: CreateLibraryRequest) -> 
                 or existing.system_key is not None
             ):
                 raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Library id is taken")
-            return access(db, viewer_id, body.id, lock=False).out(viewer_id)
+            return access(db, viewer_id, body.id, lock=False).out()
         name = _valid_name(body.name)
         targets = [library_entries.parse_entry_target(ref) for ref in body.initial_items]
         if len({target.id for target in targets}) != len(targets):
@@ -255,7 +264,7 @@ def create_library(db: Session, viewer_id: UUID, body: CreateLibraryRequest) -> 
             )
             projection.refresh_viewer_contributors(db, [viewer_id])
         projection.refresh(db, "library", [body.id])
-        return access(db, viewer_id, body.id, lock=False).out(viewer_id)
+        return access(db, viewer_id, body.id, lock=False).out()
 
     return retry_serializable(db, "create_library", attempt)
 
@@ -272,7 +281,7 @@ def rename_library(
         library.require_mutable()
         library.require_admin()
         if library.name == name:
-            return library.out(viewer_id)
+            return library.out()
         if library.name != body.expected_name:
             raise ConflictError(
                 ApiErrorCode.E_RESOURCE_CONFLICT,
@@ -284,7 +293,7 @@ def rename_library(
             {"name": name, "id": library_id},
         )
         projection.refresh(db, "library", [library_id])
-        return replace(library, name=name).out(viewer_id)
+        return replace(library, name=name).out()
 
     return retry_serializable(db, "rename_library", attempt)
 
@@ -462,42 +471,18 @@ def join_system_library(db: Session, *, system_key: str, user_id: UUID) -> bool:
     return changed
 
 
-# All precedes named libraries, then names use the canonical stable order.
-_PRESENTED = "CASE WHEN l.is_default THEN 'All' ELSE l.name END"
-INDEX_PLAN = (
-    SortKey("named", "asc"),
-    SortKey("name_key", "asc"),
-    SortKey("presented_name", "asc"),
-    SortKey("id", "asc"),
-)
-
-
-def library_index_rows_sql() -> str:
-    """Every member library with its presented name and canonical index order facts."""
-    return f"""
-                SELECT {_COLUMNS}, (NOT l.is_default)::int AS named, {_PRESENTED} AS presented_name,
-                       lower(btrim({_PRESENTED})) AS name_key
-                FROM libraries l
-                JOIN memberships m ON m.library_id = l.id AND m.user_id = :viewer_id
-    """
-
-
-def list_libraries(
-    db: Session, viewer_id: UUID, items: Sequence[tuple[str, str]]
-) -> CollectionIndex[LibraryOut]:
-    """Every member library, All first and then by name."""
-    parse_index_query(items, domain_keys=set())
-    order = order_by_sql(INDEX_PLAN, alias="facts")
+def offline_index(db: Session, viewer_id: UUID) -> list[tuple[LibraryAccess, int]]:
+    """The export's non-system library directory, ranked within the caller's snapshot."""
     rows = db.execute(
-        text(f"SELECT * FROM ({library_index_rows_sql()}) facts ORDER BY {order}"),
+        text("SELECT * FROM public.library_index(:viewer_id, false) ORDER BY ordinal"),
         {"viewer_id": viewer_id},
     ).mappings()
-    return CollectionIndex[LibraryOut](
-        items=[
-            LibraryAccess(**{key: row[key] for key in LibraryAccess.__slots__}).out(viewer_id)
-            for row in rows
-        ],
-    )
+    result = []
+    for row in rows:
+        facts = dict(row)
+        ordinal = facts.pop("ordinal")
+        result.append((LibraryAccess(**facts), ordinal))
+    return result
 
 
 def list_writable_library_destinations(db: Session, viewer_id: UUID) -> LibraryDestinationsOut:

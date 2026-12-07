@@ -117,3 +117,4 @@ yarn.lock
 
 # caller-owned disposable verification cases
 /apps/web/.nexus-lab/
+/rust/server/target/

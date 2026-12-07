@@ -95,7 +95,7 @@ def get_import(
     )
     if row is None:
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Feed import not found")
-    return import_from_row(row, can_manage=library.out(viewer_id).can_add_content)
+    return import_from_row(row, can_manage=library.can_add_content)
 
 
 def mark_processed(db: Session, *, library_ids: Sequence[UUID], media_id: UUID) -> None:
@@ -258,7 +258,7 @@ def cancel(
         row = _lock_import(db, viewer_id, library_id, import_id)
         libraries.lock_library_rows_in_order(db, [library_id])
         library = libraries.access(db, viewer_id, library_id, lock=False)
-        library.require_add_content(viewer_id)
+        library.require_add_content()
         if row["subscription_id"] is not None:
             raise ConflictError(
                 ApiErrorCode.E_FEED_SUBSCRIPTION_ACTIVE,
@@ -305,7 +305,7 @@ def retry(
         row = _lock_import(db, viewer_id, library_id, import_id)
         libraries.lock_library_rows_in_order(db, [library_id])
         library = libraries.access(db, viewer_id, library_id, lock=False)
-        library.require_add_content(viewer_id)
+        library.require_add_content()
         if row["attempt_version"] != body.expected_attempt_version or row["failed_at"] is None:
             raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Feed import changed")
         db.execute(

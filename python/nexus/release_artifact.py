@@ -14,6 +14,7 @@ _SOURCE_SHA = re.compile(r"[0-9a-f]{40}")
 _DATABASE_REVISION = re.compile(r"[0-9a-z][0-9a-z_]{0,63}")
 _API_IMAGE = re.compile(r"ghcr\.io/nielsdawheelz/nexus-api@sha256:[0-9a-f]{64}")
 _WORKER_IMAGE = re.compile(r"ghcr\.io/nielsdawheelz/nexus-worker@sha256:[0-9a-f]{64}")
+_RUST_IMAGE = re.compile(r"ghcr\.io/nielsdawheelz/nexus-rust@sha256:[0-9a-f]{64}")
 _RUNTIME_IDENTITY_KEYS = frozenset({"source_sha", "expected_database_revision"})
 _CANDIDATE_MANIFEST_KEYS = frozenset(
     {"schema_version", "source_sha", "repository", "images", "expected_database_revision"}
@@ -51,13 +52,15 @@ class RuntimeIdentity:
 class CandidateImages:
     api: str
     worker: str
+    rust: str
 
     def __post_init__(self) -> None:
         _require_match("api image", self.api, _API_IMAGE)
         _require_match("worker image", self.worker, _WORKER_IMAGE)
+        _require_match("rust image", self.rust, _RUST_IMAGE)
 
     def as_json(self) -> dict[str, object]:
-        return {"api": self.api, "worker": self.worker}
+        return {"api": self.api, "worker": self.worker, "rust": self.rust}
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,8 +72,8 @@ class CandidateManifest:
     expected_database_revision: str
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != 3:
-            raise BackendArtifactDefect("candidate manifest schema_version must be 3")
+        if type(self.schema_version) is not int or self.schema_version != 4:
+            raise BackendArtifactDefect("candidate manifest schema_version must be 4")
         _require_match("source_sha", self.source_sha, _SOURCE_SHA)
         if self.repository != _REPOSITORY:
             raise BackendArtifactDefect("candidate manifest repository is malformed")
@@ -131,10 +134,10 @@ def load_candidate_manifest(path: Path) -> CandidateManifest:
     value, encoded = _load_closed_json(path)
     if not isinstance(value, dict) or value.keys() != _CANDIDATE_MANIFEST_KEYS:
         raise BackendArtifactDefect("candidate manifest fields are unsupported")
-    if value["schema_version"] != 3:
+    if value["schema_version"] != 4:
         raise BackendArtifactDefect("candidate manifest schema_version is unsupported")
     images = value["images"]
-    if not isinstance(images, dict) or images.keys() != {"api", "worker"}:
+    if not isinstance(images, dict) or images.keys() != {"api", "worker", "rust"}:
         raise BackendArtifactDefect("candidate manifest image fields are unsupported")
     candidate = CandidateManifest(
         schema_version=value["schema_version"],
@@ -143,6 +146,7 @@ def load_candidate_manifest(path: Path) -> CandidateManifest:
         images=CandidateImages(
             api=_require_string(images, "api"),
             worker=_require_string(images, "worker"),
+            rust=_require_string(images, "rust"),
         ),
         expected_database_revision=_require_string(value, "expected_database_revision"),
     )
@@ -156,22 +160,25 @@ def write_candidate_manifest(
     source_sha: str,
     api_image: str,
     worker_image: str,
+    rust_image: str,
     api_runtime_identity_path: Path,
     worker_runtime_identity_path: Path,
+    rust_runtime_identity_path: Path,
     output_path: Path,
 ) -> None:
     _require_match("source_sha", source_sha, _SOURCE_SHA)
-    images = CandidateImages(api=api_image, worker=worker_image)
+    images = CandidateImages(api=api_image, worker=worker_image, rust=rust_image)
 
     api_identity = load_runtime_identity(api_runtime_identity_path)
     worker_identity = load_runtime_identity(worker_runtime_identity_path)
-    if api_identity != worker_identity:
-        raise BackendArtifactDefect("API and worker runtime identities must be identical")
+    rust_identity = load_runtime_identity(rust_runtime_identity_path)
+    if api_identity != worker_identity or api_identity != rust_identity:
+        raise BackendArtifactDefect("API, worker and Rust runtime identities must be identical")
     if api_identity.source_sha != source_sha:
         raise BackendArtifactDefect("runtime identity does not match the source SHA")
 
     manifest = CandidateManifest(
-        schema_version=3,
+        schema_version=4,
         source_sha=source_sha,
         repository=_REPOSITORY,
         images=images,
@@ -231,8 +238,10 @@ def _parser() -> argparse.ArgumentParser:
     candidate.add_argument("--source-sha", required=True)
     candidate.add_argument("--api-image", required=True)
     candidate.add_argument("--worker-image", required=True)
+    candidate.add_argument("--rust-image", required=True)
     candidate.add_argument("--api-runtime-identity", type=Path, required=True)
     candidate.add_argument("--worker-runtime-identity", type=Path, required=True)
+    candidate.add_argument("--rust-runtime-identity", type=Path, required=True)
     candidate.add_argument("--output", type=Path, required=True)
     return parser
 
@@ -249,8 +258,10 @@ def main(argv: list[str] | None = None) -> int:
             source_sha=args.source_sha,
             api_image=args.api_image,
             worker_image=args.worker_image,
+            rust_image=args.rust_image,
             api_runtime_identity_path=args.api_runtime_identity,
             worker_runtime_identity_path=args.worker_runtime_identity,
+            rust_runtime_identity_path=args.rust_runtime_identity,
             output_path=args.output,
         )
     else:

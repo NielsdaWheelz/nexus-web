@@ -263,15 +263,16 @@ def _snapshot(db: Session, viewer_id: UUID, library_id: UUID):
             JOIN users u ON u.id=:viewer_id WHERE l.id=:library_id
         ), destinations AS (
             SELECT l.id,l.name,l.is_default,
-                   l.system_key IS NULL AND ((l.is_default AND l.owner_user_id=:viewer_id)
-                       OR (NOT l.is_default AND lm.role='admin')) AS can_manage
+                   caps.can_add_content AS can_manage
             FROM libraries l JOIN memberships lm ON lm.library_id=l.id AND lm.user_id=:viewer_id
+            CROSS JOIN LATERAL public.library_capabilities(
+                l.is_default, l.system_key IS NOT NULL, l.owner_user_id=:viewer_id, lm.role='admin'
+            ) caps
             CROSS JOIN root WHERE l.system_key IS NULL
               AND (NOT l.is_default OR l.owner_user_id=:viewer_id)
               AND (root.is_default OR l.id=root.id)
         ) SELECT root.order_revision,root.removal_revision,
-            root.system_key IS NULL AND ((root.is_default AND root.owner_user_id=:viewer_id)
-                       OR (NOT root.is_default AND root.role='admin')) AS can_manage,
+            caps.can_add_content AS can_manage,
             COALESCE((SELECT jsonb_agg(to_jsonb(s)||jsonb_build_object(
                 'name',d.name,'is_default',d.is_default,'can_manage',d.can_manage))
                 FROM library_feed_subscriptions s JOIN destinations d ON d.id=s.library_id),'[]') AS rules,
@@ -283,6 +284,10 @@ def _snapshot(db: Session, viewer_id: UUID, library_id: UUID):
                 JOIN feeds p ON p.id=r.feed_id JOIN destinations d ON d.id=i.library_id
                 WHERE r.completed_at IS NULL AND r.cancelled_at IS NULL),'[]') AS imports
         FROM root
+        CROSS JOIN LATERAL public.library_capabilities(
+            root.is_default, root.system_key IS NOT NULL, root.owner_user_id=:viewer_id,
+            root.role='admin'
+        ) caps
     """),
             {"viewer_id": viewer_id, "library_id": library_id},
         )
@@ -367,9 +372,7 @@ def read_library_feed(
     row = (
         db.execute(
             text("""
-        SELECT u.removal_revision,
-            l.system_key IS NULL AND ((l.is_default AND l.owner_user_id=:viewer_id)
-                OR (NOT l.is_default AND lm.role='admin')) AS can_manage,
+        SELECT u.removal_revision, caps.can_add_content AS can_manage,
             (SELECT to_jsonb(s) FROM library_feed_subscriptions s
                 WHERE s.library_id=l.id AND s.feed_id=:feed_id) AS subscription,
             (SELECT to_jsonb(r)||to_jsonb(i)||jsonb_build_object('feed_id',r.feed_id,'feed_title',p.title,'feed_kind',p.kind,'library_name',l.name,'library_is_default',l.is_default,'updated_at',r.updated_at,'job_status',j.status,'subscription_id',(SELECT bound.id FROM library_feed_subscriptions bound WHERE bound.initial_import_id=i.id))
@@ -380,6 +383,9 @@ def read_library_feed(
             (SELECT count(DISTINCT e.media_id) FROM library_entries e JOIN feed_entries pe ON pe.media_id=e.media_id
                 WHERE e.library_id=l.id AND pe.feed_id=:feed_id) AS entry_count
         FROM libraries l JOIN memberships lm ON lm.library_id=l.id AND lm.user_id=:viewer_id
+        CROSS JOIN LATERAL public.library_capabilities(
+            l.is_default, l.system_key IS NOT NULL, l.owner_user_id=:viewer_id, lm.role='admin'
+        ) caps
         JOIN users u ON u.id=:viewer_id JOIN feeds p ON p.id=:feed_id WHERE l.id=:library_id
     """),
             {"viewer_id": viewer_id, "library_id": library_id, "feed_id": feed_id},
@@ -521,7 +527,7 @@ def read_catalog(
                 row for row in snapshot["imports"] if UUID(row["library_id"]) == library.id
             ]
         scoped["order_revision"] = library.order_revision
-        scoped["can_manage"] = library.out(viewer_id).can_add_content
+        scoped["can_manage"] = library.can_add_content
         sections[library.id] = _library_feeds(scoped, shows, recurring, wire.LibraryFeedsOut)
     destinations: dict[UUID, list[wire.FeedDestinationOut]] = {}
     for rule in snapshot["rules"]:
@@ -560,8 +566,10 @@ def exportable_feed_sql(feed_expr: str) -> str:
     return f"""(EXISTS(SELECT 1 FROM feed_catalog_access access WHERE access.feed_id={feed_expr} AND access.user_id=:viewer_id)
         OR EXISTS(SELECT 1 FROM library_feed_subscriptions s JOIN libraries l ON l.id=s.library_id
             JOIN memberships m ON m.library_id=l.id AND m.user_id=:viewer_id
-            WHERE s.feed_id={feed_expr} AND l.system_key IS NULL
-              AND ((l.is_default AND l.owner_user_id=:viewer_id) OR (NOT l.is_default AND m.role='admin'))))"""
+            CROSS JOIN LATERAL public.library_capabilities(
+                l.is_default, l.system_key IS NOT NULL, l.owner_user_id=:viewer_id, m.role='admin'
+            ) caps
+            WHERE s.feed_id={feed_expr} AND caps.can_add_content))"""
 
 
 def require_feed_access(db: Session, viewer_id: UUID, feed_id: UUID) -> None:

@@ -547,13 +547,21 @@ def main() -> int:
         cwd: Path,
         stdout: int | BinaryIO | None,
         stderr: int | None,
+        *,
+        stdin: int | None = None,
     ) -> subprocess.Popen[bytes]:
         # Defer raising until the new group is registered, without blocking child signals.
         nonlocal registering, driver_signalled
         registering = True
         try:
             process = subprocess.Popen(
-                argv, cwd=cwd, env=env, stdout=stdout, stderr=stderr, start_new_session=True
+                argv,
+                cwd=cwd,
+                env=env,
+                stdin=stdin,
+                stdout=stdout,
+                stderr=stderr,
+                start_new_session=True,
             )
             processes[name] = process
             if name != "command":
@@ -579,12 +587,19 @@ def main() -> int:
         cwd: Path = ROOT,
         timeout: float = 120,
         log: Path | None = None,
+        stdin: bytes | None = None,
     ) -> str:
         try:
             process = launch(
-                "command", argv, env or base_env, cwd, subprocess.PIPE, subprocess.PIPE
+                "command",
+                argv,
+                env or base_env,
+                cwd,
+                subprocess.PIPE,
+                subprocess.PIPE,
+                stdin=subprocess.PIPE if stdin is not None else None,
             )
-            output, errors = process.communicate(timeout=timeout)
+            output, errors = process.communicate(input=stdin, timeout=timeout)
         except BaseException:
             process = processes.get("command")
             if process is not None:
@@ -670,7 +685,7 @@ def main() -> int:
                 )
             ):
                 raise RuntimeError(f"dotenv files forbidden in {directory}")
-        for executable in ("docker", "supabase", "node", "bun", "uv", "git"):
+        for executable in ("docker", "supabase", "node", "bun", "uv", "git", "cargo", "caddy"):
             if shutil.which(executable) is None:
                 raise RuntimeError(f"{executable} is required")
         if command(["supabase", "--version"]).strip() != "2.117.0":
@@ -883,6 +898,9 @@ def main() -> int:
                 smtp_port,
                 pop3_port,
             ) = [s.getsockname()[1] for s in sockets]
+            for _ in range(2):
+                sockets.append(socket.create_server(("127.0.0.1", 0)))
+            python_port, rust_port = (s.getsockname()[1] for s in sockets[-2:])
             if args.fake_providers:
                 # Docker must reuse these published addresses when the native host restarts.
                 for name in (
@@ -1257,6 +1275,39 @@ def main() -> int:
                 timeout=1200,
                 log=run_dir / "database-analyze.log",
             )
+        phase = "rust database access"
+        rust_password = secrets.token_hex(24)
+        command(
+            compose
+            + [
+                "exec",
+                "-T",
+                "postgres",
+                "psql",
+                "-X",
+                "-U",
+                "postgres",
+                "-d",
+                "postgres",
+                "--set",
+                "ON_ERROR_STOP=1",
+                "--set",
+                "apply=true",
+            ],
+            env=compose_env,
+            stdin=(
+                f"CREATE ROLE nexus_rust LOGIN PASSWORD '{rust_password}';\n".encode()
+                + (ROOT / "deploy/hetzner/rust-role.sql").read_bytes()
+            ),
+        )
+        phase = "rust build"
+        rust = ROOT / "rust/server"
+        command(
+            ["cargo", "build", "--locked"],
+            cwd=rust,
+            timeout=600,
+            log=run_dir / "rust-build.log",
+        )
         phase = "api"
         start(
             "api",
@@ -1270,15 +1321,42 @@ def main() -> int:
                 "--host",
                 "127.0.0.1",
                 "--port",
-                str(api_port),
+                str(python_port),
             ],
             app_env | live,
             inputs,
         )
+        start(
+            "rust",
+            [str(rust / "target/debug/nexus-server")],
+            base_env
+            | {
+                "NEXUS_RUST_BIND": f"127.0.0.1:{rust_port}",
+                "NEXUS_RUST_DATABASE_URL": f"postgresql://nexus_rust:{rust_password}@127.0.0.1:{db_port}/postgres",
+                "NEXUS_PYTHON_ORIGIN": f"http://127.0.0.1:{python_port}",
+                "NEXUS_RUNTIME_IDENTITY_FILE": str(identity_path),
+            },
+            inputs,
+        )
+        ready("rust", lambda: http_json(f"http://127.0.0.1:{rust_port}/readyz") == identity)
+        start(
+            "caddy",
+            ["caddy", "run", "--config", str(ROOT / "deploy/hetzner/Caddyfile")],
+            base_env
+            | {
+                "CADDY_ADMIN": "off",
+                "CADDY_SITE": f"127.0.0.1:{api_port}",
+                "CADDY_PYTHON_UPSTREAM": f"127.0.0.1:{python_port}",
+                "CADDY_RUST_UPSTREAM": f"127.0.0.1:{rust_port}",
+            },
+            inputs,
+        )
         ready(
-            "api",
-            lambda: http_json(api_origin + "/readyz")["data"] == {"status": "ready"}
-            and http_json(api_origin + "/version")["data"] == identity,
+            "api through caddy",
+            lambda: (
+                http_json(api_origin + "/readyz")["data"] == {"status": "ready"}
+                and http_json(api_origin + "/version")["data"] == identity
+            ),
         )
         phase = "workers"
         if shared_host is not None:

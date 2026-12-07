@@ -8,7 +8,7 @@ The shared success envelopes are ``Data[XOut]`` or ``DataPage[XOut, PageOut]``.
 The last-resort 500 is the edge middleware's (``nexus.api.edge``).
 """
 
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -42,11 +42,22 @@ class DataPage[T, P](BaseModel):
     page: P
 
 
+class WireError(TypedDict):
+    code: str
+    message: str
+    request_id: NotRequired[str]
+    details: NotRequired[dict[str, Any]]
+
+
+class ErrorEnvelope(TypedDict):
+    error: WireError
+
+
 def error_response(
     code: ApiErrorCode, message: str, details: dict[str, Any] | None = None
-) -> dict[str, Any]:
+) -> ErrorEnvelope:
     """The error envelope, carrying the current request's id."""
-    error: dict[str, Any] = {"code": code.value, "message": message}
+    error: WireError = {"code": code.value, "message": message}
     if details is not None:
         error["details"] = details
     request_id = get_request_id()

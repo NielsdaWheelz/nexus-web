@@ -967,7 +967,7 @@ def set_item_in_current_transaction(
     )
     library = libraries.access(db, viewer_id, library_id, lock=False)
     if library.is_default and included:
-        library.require_add_content(viewer_id)
+        library.require_add_content()
     else:
         library.require_mutable()
         library.require_admin()

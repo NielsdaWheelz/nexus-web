@@ -114,7 +114,7 @@ def get_share_snapshot(
     if mode == "LibraryMembership":
         library = libraries.access(db, viewer_user_id, subject.id, lock=False)
         if library.mutable:
-            members = ShareMembersOut(can_manage=library.out(viewer_user_id).can_manage)
+            members = ShareMembersOut(can_manage=library.can_manage)
     # Only media and highlights have grant rows, so other subjects list none.
     owned = resource_grants.creator_grants(db, creator_id=viewer_user_id, subject=subject)
     received = resource_grants.received_grants(db, recipient_id=viewer_user_id, subject=subject)
