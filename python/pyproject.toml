@@ -59,8 +59,8 @@ override-dependencies = [
 
 [tool.uv.sources]
 universal-memory = { git = "https://github.com/NielsdaWheelz/universal-memory.git", rev = "0c69480fa9e3003408bf0a8afd8d0efb31ae4bb0" }
-provider-runtime = { git = "https://github.com/NielsdaWheelz/llm-calling.git", rev = "5fb2db1bcd48a99085388aa2474b9b633bf719f2" }
-llm-agent-kernel = { git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git", rev = "dfc64d2e995fc0ec5fb33cdf8491ba36a892461e" }
+provider-runtime = { git = "https://github.com/NielsdaWheelz/llm-calling.git", rev = "77a94598d100a7bb8f9ef4de54c6d3d03acedbe7" }
+llm-agent-kernel = { git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git", rev = "f18ac39c605e17c18bffc0b80c6f31efa5b1fa0e" }
 
 [tool.ruff]
 target-version = "py312"
