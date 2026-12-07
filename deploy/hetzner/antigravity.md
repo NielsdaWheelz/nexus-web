@@ -107,3 +107,8 @@ librarian can wait behind a bibliography job for up to 900 s. accept that
 wait before enabling metadata, or independently qualify concurrency before
 raising the limit. the release background worker needs the same socket and
 read-only installation mounts as the interactive worker and bridge gid 10002.
+
+when withdrawing google’s shared-memory grant, let outstanding owner turns settle.
+use the librarian’s start-fresh action to retire the old native session before
+the next chat so its history cannot be reused. withdrawing the grant cannot
+recall data already delivered to google.

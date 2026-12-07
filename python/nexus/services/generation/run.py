@@ -345,6 +345,8 @@ async def _dispatch(
                     selection=chosen,
                     target=row.target,
                     tools=run,
+                    memory_config=runtime.tools.memory_config,
+                    context_budget=budgets[0] if budgets else None,
                     decode=decode,
                     stopped=stopped,
                 )

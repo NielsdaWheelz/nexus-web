@@ -42,13 +42,13 @@ from starlette.concurrency import run_in_threadpool
 
 from nexus.api.edge import WIRE_REVISION
 from nexus.config import get_settings
-from nexus.db.models import AgyChatTurn, AgySessionBinding
+from nexus.db.models import AgyChatTurn, AgySessionBinding, ChatRun, User
 from nexus.db.retries import retry_serializable
 from nexus.db.session import get_control_session_factory, get_session_factory
 from nexus.jobs.queue import running_job_claim_is_current
 from nexus.schemas.chat import ChatPermission, ChatPermissionOption
 from nexus.schemas.llm import AntigravityPersonalSelection
-from nexus.services.chat import agy, events
+from nexus.services.chat import agy, context, events, reads
 from nexus.services.generation.catalog import AntigravityTarget
 from nexus.services.generation.contract import (
     Decode,
@@ -59,6 +59,8 @@ from nexus.services.generation.contract import (
     JsonValue,
     RouteResult,
 )
+from nexus.services.generation.policy import MEMORY_PLANS, policy
+from nexus.services.tools.memory import MemoryClientConfig, read_orientation
 from nexus.services.tools.run import ArgumentRefusal, ToolRefused, ToolRun, run_tool
 
 
@@ -90,6 +92,8 @@ async def run_antigravity(
     selection: AntigravityPersonalSelection,
     target: AntigravityTarget,
     tools: ToolRun,
+    memory_config: MemoryClientConfig | None,
+    context_budget: int | None,
     decode: Decode[object],
     stopped: asyncio.Event,
 ) -> RouteResult:
@@ -102,27 +106,57 @@ async def run_antigravity(
     host = _Host.model_validate_json(manifest.read_bytes())
     publication = lower_tools(ToolPublication(plan=tools.plan.tools, revealed_targets=()))
     cwd = host.cwd_root / str(tools.owner.user_id)
-    content: tuple[dict[str, object], ...] = tuple(
-        {"type": "text", "text": piece} for piece in (intent.input, *intent.attachments)
-    )
+    pieces = (intent.input, *intent.attachments)
+    instructions = intent.instructions
     output = intent.output
     app: _App | _JobApp
     if tools.owner.kind == "chat_run":
-        app = _App(
-            tools,
-            target,
-            host.profile_id,
-            cwd,
-            publication,
-            sha256(json.dumps(content, separators=(",", ":"), sort_keys=True).encode()).hexdigest(),
+        app = _App(tools, target, host.profile_id, cwd, publication)
+        binding, brief, admitted_budget = await app.transaction(
+            "read_agy_binding", app.read_binding
         )
-        session_id = await app.transaction("read_agy_binding", app.read_binding)
+        session_id = binding.native_session_id if binding else None
+        app.binding_id = binding.id if binding else None
+        if tools.plan.id in MEMORY_PLANS:
+            instructions += context.MEMORY_INSTRUCTIONS
+        if session_id is None:
+            opening: list[str] = []
+            if tools.plan.id in MEMORY_PLANS:
+                # Generation resolution already checked this exact owner and processor chain.
+                assert memory_config is not None
+                opening.append(await read_orientation(memory_config))
+            if brief:
+                opening.append(context.reading_brief(brief))
+            pieces = (*pieces, *opening)
+        assert context_budget is not None
+        if (
+            context.tokens(instructions) + sum(context.tokens(piece) for piece in pieces)
+            > min(context_budget, admitted_budget)
+            or len(instructions.encode()) + sum(len(piece.encode()) + 2 for piece in pieces)
+            > policy("chat").input_max_bytes
+        ):
+            return RouteResult(
+                "failed",
+                None,
+                None,
+                "context_too_large",
+                "The turn exceeds the chat input budget.",
+                {},
+                sent=False,
+            )
     else:
         # Only the librarian's turn ledger makes a write's effect recoverable.
         if tools.plan.writes:
             raise AssertionError("A background Antigravity prompt runs only read-only tools")
         app = _JobApp(tools, publication, decode)
         session_id = None
+    content: tuple[dict[str, object], ...] = tuple(
+        {"type": "text", "text": piece} for piece in pieces
+    )
+    if isinstance(app, _App):
+        app.request_digest = sha256(
+            json.dumps(content, separators=(",", ":"), sort_keys=True).encode()
+        ).hexdigest()
     evidence: dict[str, JsonValue] = {}
     try:
         result = await run_interactive(
@@ -140,7 +174,7 @@ async def run_antigravity(
                 cwd=cwd,
                 selection=AcpSelection(target.native_model, selection.reasoning),
                 content=content,
-                instructions=intent.instructions,
+                instructions=instructions,
                 client_name="nexus",
                 client_version=str(WIRE_REVISION),
                 bridge_directory=host.bridge_directory,
@@ -164,9 +198,11 @@ async def run_antigravity(
             stopped,
         )
     except InteractiveAppError as error:
-        if app.session_id is None:
-            raise
         cause = error.__cause__ or error
+        if app.session_id is None:
+            if isinstance(cause, ToolRefused):
+                return RouteResult("failed", None, None, "interrupted", str(cause), {}, sent=False)
+            raise
         evidence["app_error_type"] = f"{type(cause).__module__}.{type(cause).__name__}"
         if isinstance(cause, ToolRefused):
             evidence["app_refusal"] = str(cause)
@@ -223,7 +259,6 @@ class _App:
         profile_id: str,
         cwd: Path,
         publication: PublishedTools,
-        request_digest: str,
     ) -> None:
         self.tools = tools
         self.owner = tools.owner
@@ -231,7 +266,7 @@ class _App:
         self.profile_id = profile_id
         self.cwd = cwd
         self.publication = publication
-        self.request_digest = request_digest
+        self.request_digest: str
         self.session_id: str | None = None
         self.binding_id: UUID | None = None
 
@@ -262,20 +297,21 @@ class _App:
                 raise ToolRefused("The Antigravity session was retired")
         return turn
 
-    def read_binding(self, db: Session) -> str | None:
+    def read_binding(self, db: Session) -> tuple[AgySessionBinding | None, str | None, int]:
         self._turn(db)
+        budget = reads.spec(db.get_one(ChatRun, self.owner.id)).context_budget_tokens
+        assert budget is not None
         saved = db.scalar(
             select(AgySessionBinding).where(
                 AgySessionBinding.owner_user_id == self.owner.user_id,
                 AgySessionBinding.retired_at.is_(None),
             )
         )
-        if saved is None:
-            return None
-        if saved.host_profile != self.profile_id or saved.cwd != str(self.cwd):
+        if saved is not None:
+            if saved.host_profile == self.profile_id and saved.cwd == str(self.cwd):
+                return saved, None, budget
             agy.retire(db, self.owner.user_id)
-            return None
-        return saved.native_session_id
+        return None, db.get_one(User, self.owner.user_id).reading_brief, budget
 
     async def arm(self, session_id: str) -> None:
         def enter(db: Session) -> UUID:
@@ -292,6 +328,8 @@ class _App:
                     AgySessionBinding.retired_at.is_(None),
                 )
             )
+            if (binding.id if binding else None) != self.binding_id:
+                raise ToolRefused("The Antigravity binding changed during preparation")
             if binding is None:
                 binding = AgySessionBinding(
                     id=uuid4(),

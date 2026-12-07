@@ -1,9 +1,8 @@
 # deployed librarian memory
 
-the released owner librarian can research through the antigravity subscription.
-its first native prompt still needs the same opening view and reading brief as
-the ordinary librarian. a working memory tool alone cannot establish that the
-first prompt contains the opening view.
+the first native prompt now includes the owner’s reading brief and the complete
+shared-memory view when the processor grant permits it. signed-in verification
+of this opening and the corresponding memory tools is still pending.
 
 on december 6, 2026 the owner authorized google antigravity to process
 their shared-memory opening, retrieved originals and saved notes through
