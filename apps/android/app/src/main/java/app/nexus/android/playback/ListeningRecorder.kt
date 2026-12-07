@@ -101,9 +101,9 @@ internal class ListeningRecorder(
     fun start(mediaId: UUID, resetEpoch: Long, overrideRevision: Long?) {
         episode = Episode(mediaId, resetEpoch, overrideRevision)
     }
-    fun checkpoint(change: (JSONObject) -> Unit) {
+    fun checkpoint(recordPosition: Boolean, change: (JSONObject) -> Unit) {
         val playback = store ?: return
-        val ep = episode?.takeIf { it.active && !it.fenced && !it.ended }
+        val ep = episode?.takeIf { recordPosition && it.active && !it.fenced && !it.ended }
         playback.update { envelope ->
             if (ep != null) addFact(envelope, ep, listening(ep), false)
             change(envelope)
@@ -123,7 +123,6 @@ internal class ListeningRecorder(
         ?.any { it.getString("media_id") == mediaId.toString() } == true ||
         episode?.let { it.mediaId == mediaId && it.span != null } == true
     fun fenced(): Boolean = episode?.fenced == true
-    fun moving(): Boolean = episode?.span != null
     fun replayed() { episode?.ended = false }
 
     /** Canonical resets retire old facts; they never relabel them under a new epoch. */
@@ -210,7 +209,7 @@ internal class ListeningRecorder(
     }
     fun ended(): Boolean {
         val ep = episode ?: return false
-        if (account == null) return false
+        if (account == null || ep.fenced) return false
         if (ep.ended) return true
         tick?.cancel()
         closeSpan(ep)

@@ -65,6 +65,7 @@ interface Episode {
   observer: ActivityObserver | null;
   fenced: boolean;
   active: boolean; // a play or explicit seek, never an authority installation
+  accessRefused: boolean;
   restsAtEnd: boolean;
   lastSeekMs: number;
 }
@@ -393,6 +394,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Extract<Engine, { 
   const refuseAccess = (current: Episode, error: unknown) => {
     if (current !== episode || !isApiError(error) || ![401, 403, 404, 410].includes(error.status)) return false;
     current.active = false;
+    current.accessRefused = true;
     advanceAllowed = false;
     audio.pause();
     set({ playbackFailed: true });
@@ -459,6 +461,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Extract<Engine, { 
         observer: null,
         fenced: false,
         active: false,
+        accessRefused: false,
         restsAtEnd: false,
         lastSeekMs: positionMs,
       };
@@ -498,8 +501,9 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Extract<Engine, { 
       const failed = state.playbackFailed;
       if (local || !news(current) || failed) {
         const fresh = readForLoad(current, stillCurrent);
-        if (failed && !local) {
+        if (current.accessRefused || failed && !local) {
           if (await fresh === null || !stillCurrent()) return;
+          current.accessRefused = false;
         } else if (!local) {
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {

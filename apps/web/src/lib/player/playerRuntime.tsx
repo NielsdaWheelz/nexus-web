@@ -1186,6 +1186,7 @@ export function GlobalPlayerProvider({
       descriptorRead.current?.abort();
       engineRef.current?.cancelPendingPlayback();
       let committing = false;
+      let readingPlace = false;
       let commitGeneration: number | null = null;
       browser.current?.preparing(true);
       publishQueue({ ...queueViewRef.current, phase: "Preparing", error: null });
@@ -1195,7 +1196,9 @@ export function GlobalPlayerProvider({
           if (mine !== latest.current) return "Superseded";
           frozen = captureQueue(captured.media_ids, mediaId);
         }
+        readingPlace = !androidShell;
         const prepared = androidShell ? null : await read(mine);
+        readingPlace = false;
         if (mine !== latest.current) return "Superseded";
         committing = true;
         commitGeneration = latest.current + 1;
@@ -1223,8 +1226,13 @@ export function GlobalPlayerProvider({
         if (failure instanceof QueueCommandError) { if (failure.line !== null) outcome.say(failure.line); }
         // A capture's refusal carries its reason as its message, as the engine's do.
         else if (failure.code === "E_PLAYBACK_REFUSED") outcome.say({ fact: "couldn’t queue these episodes.", reason: failure.message || undefined });
-        else outcome.fail(failure, "couldn’t queue these episodes.", { label: "retry", commandKey: "retry queue preparation",
-          run: () => { if (preparationRetry.current === attempt) void attempt().catch(report); } });
+        else {
+          const subject = knownDescriptor === null ? "this episode" : `“${knownDescriptor.title}”`;
+          const fact = !readingPlace ? "couldn’t queue these episodes."
+            : descriptorUnavailable(failure) ? `couldn’t load your place in ${subject}.` : `couldn’t play ${subject}.`;
+          outcome.fail(failure, fact, { label: "retry", commandKey: "retry queue preparation",
+            run: () => { if (preparationRetry.current === attempt) void attempt().catch(report); } });
+        }
         return "Refused";
       } finally { if (mine === latest.current) setPendingPlayback(null); }
     };

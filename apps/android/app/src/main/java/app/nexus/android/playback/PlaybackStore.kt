@@ -242,7 +242,6 @@ internal class PlaybackStore private constructor(context: Context, val accountId
             .put("can_restore", false)
     }
 
-
     fun observation(mediaId: UUID): JSONObject? = record(mediaId)?.optJSONObject("observed")
 
     fun resumeFacts(mediaId: UUID, loaded: LoadedPlace?, duration: Int?, epoch: Int?): ResumeFacts {
@@ -310,23 +309,24 @@ internal class PlaybackStore private constructor(context: Context, val accountId
         }
         private fun validateListening(sample: JSONObject) {
             require(sample.keys().asSequence().toSet() == setOf("position_ms", "duration_ms", "episode_playback_rate", "expected_reset_epoch"))
-            require(sample.getLong("position_ms") >= 0 && sample.getLong("expected_reset_epoch") >= 0)
-            require(sample.nullableLong("duration_ms")?.let { it >= 0 } != false)
+            sample.coordinate("position_ms")
+            sample.coordinate("expected_reset_epoch")
+            sample.nullableCoordinate("duration_ms")
             require(sample.isNull("episode_playback_rate") || sample.getDouble("episode_playback_rate") in 0.5..3.0)
         }
 
         fun validateObservation(observation: JSONObject) {
             require(observation.keys().asSequence().toSet() == setOf("media_id", "consumption_revision", "state"))
             UUID.fromString(observation.getString("media_id"))
-            val revision = observation.getString("consumption_revision")
-            require(revision.matches(Regex("[1-9][0-9]*")))
+            val revision = observation.get("consumption_revision")
+            require(revision is String && revision.matches(Regex("[1-9][0-9]*")))
             val state = observation.getJSONObject("state")
             require(state.keys().asSequence().toSet() == setOf("reset_epoch", "consumption_override_revision", "consumption_override_status", "position_ms", "duration_ms", "lectern_member"))
-            require(state.getLong("reset_epoch") >= 0)
-            require(state.nullableLong("consumption_override_revision")?.let { it > 0 } != false)
+            state.coordinate("reset_epoch")
+            require(state.nullableCoordinate("consumption_override_revision")?.let { it > 0 } != false)
             require(state.nullableString("consumption_override_status") in setOf(null, "finished", "unread"))
-            require(state.nullableLong("position_ms")?.let { it >= 0 } != false)
-            require(state.nullableLong("duration_ms")?.let { it >= 0 } != false)
+            state.nullableCoordinate("position_ms")
+            state.nullableCoordinate("duration_ms")
             state.getBoolean("lectern_member")
         }
         fun adoptObservation(envelope: JSONObject, observation: JSONObject) {

@@ -130,7 +130,8 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
     private var restsAtEnd = false
     private var heardFrom: Long? = null
     private var explicitStartMs: Int? = null
-    private var restoringStream = false
+    private data class RestoreIntent(val mediaId: UUID, val entryId: String, val lifetime: Long, val generation: Long)
+    private var restoringStream: RestoreIntent? = null
     private var loadedRevision: String? = null
     private data class Activation(val descriptor: JSONObject, val lease: EpisodeLease?, val localRepair: LocalStateError? = null)
     private data class RemoteActivation(
@@ -259,7 +260,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                 publish()
             },
             onRefused = { mediaId ->
-                if (key() == mediaId.toString() && leased == null) {
+                if (key() == mediaId.toString()) {
                     recorder.fence()
                     player.pause()
                     error = "original no longer available · listening saved locally"
@@ -337,22 +338,23 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                     publish()
                 }
                 if (owner != null && device.remotelyAdmitted()) store?.let { recorder.bind(owner, it) }
-                if (restoringStream || source != null || playbackFailed || !device.remotelyAdmitted()) null
-                else currentMediaId()?.also { restoringStream = true }
+                val entry = store?.header()?.optJSONObject("current_entry")
+                if (entry == null || source != null || playbackFailed || !device.remotelyAdmitted()) null
+                else {
+                    val target = RestoreIntent(UUID.fromString(entry.getString("media_id")), entry.getString("id"), lifetime, activationGeneration)
+                    target.takeUnless { it == restoringStream }?.also { restoringStream = it }
+                }
             }
             if (restore != null) {
-                val generation = activationGeneration
-                val entry = store?.queue?.nullableString("current_entry_id")
                 try {
-                    val prepared = prepareActivation(restore)
+                    val prepared = prepareActivation(restore.mediaId)
                     loads.withLock {
-                        if (generation == activationGeneration && accountLifetime == device.recentLifetime() &&
-                            entry == store?.queue?.nullableString("current_entry_id") && source == null) {
-                            activateCurrent(play = false, checkpoint = true, prepared = prepared)
-                        }
+                        if (restore.generation == activationGeneration && accountLifetime == restore.lifetime &&
+                            accountLifetime == device.recentLifetime() && restore.entryId == store?.queue?.nullableString("current_entry_id") &&
+                            source == null) activateCurrent(play = false, checkpoint = true, prepared = prepared)
                     }
                 } finally {
-                    restoringStream = false
+                    if (restoringStream == restore) restoringStream = null
                 }
             }
         } catch (_: IOException) {
@@ -643,7 +645,12 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         val duration = decodedDuration()
         restsAtEnd = duration != null && decision.positionMs >= duration
         if (restsAtEnd) player.pause()
-        player.seekTo(decision.positionMs.toLong())
+        if (duration == null) {
+            explicitStartMs = decision.positionMs
+            installingPosition = true
+            try { player.seekTo(decision.positionMs.toLong()) }
+            finally { installingPosition = false }
+        } else player.seekTo(decision.positionMs.toLong())
     }
 
     private fun decodedDuration(): Int? =
@@ -750,25 +757,38 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
     private fun observeLater(intent: LoadedIntent, read: Deferred<RemoteActivation?>) {
         scope.launch {
             val remote = read.await() ?: return@launch
-            loads.withLock { if (isCurrent(intent)) observeResume(remote) }
+            loads.withLock {
+                if (!isCurrent(intent)) return@withLock
+                try {
+                    observeResume(remote)
+                } catch (_: IOException) {
+                    listeningSaveFailed()
+                } catch (_: JSONException) {
+                    error = "place-unavailable"
+                    publish()
+                } catch (_: IllegalArgumentException) {
+                    error = "place-unavailable"
+                    publish()
+                }
+            }
         }
     }
 
     private fun observeResume(remote: RemoteActivation): Boolean {
         if (remote.accountId != account || remote.lifetime != accountLifetime || key() != remote.mediaId.toString()) return false
         if (remote.refused) {
-            recorder.sourceRefused(remote.mediaId)
             recorder.fence()
             player.pause()
             playbackFailed = true
             error = "episode unavailable"
             publish()
+            recorder.sourceRefused(remote.mediaId)
             return false
         }
         val observation = remote.response?.getJSONObject("observation")
         if (observation != null) {
-            if (store?.record(remote.mediaId)?.optBoolean("source_unavailable") == true) recorder.retry(remote.mediaId)
             recorder.observe(listOf(observation))
+            if (store?.record(remote.mediaId)?.optBoolean("source_unavailable") == true) recorder.retry(remote.mediaId)
             if (error == "place-unavailable") error = null
         } else if (device.remotelyAdmitted()) {
             error = "place-unavailable"
@@ -796,7 +816,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         val previous = loadedRevision
         val epoch = descriptor()?.coordinate("reset_epoch") ?: return "Stale"
         val loaded = LoadedPlace(
-            Math.toIntExact(player.currentPosition.coerceAtLeast(0)), epoch, atEnd(), recorder.pending() || recorder.moving(),
+            Math.toIntExact(player.currentPosition.coerceAtLeast(0)), epoch, atEnd(), recorder.pending(),
             revision != null && (previous == null || revision.toBigInteger() > previous.toBigInteger()),
         )
         val decision = chooseResume(playback.resumeFacts(mediaId, loaded, decodedDuration(), prepared?.gestureEpoch ?: epoch), ResumeIntent.Resume)
@@ -819,10 +839,11 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
     /** Explicit writer reconciliation retires the fence. Passive observations only act on a higher epoch. */
     private suspend fun reconcile(prepared: RemoteActivation?): Boolean {
         val mediaId = key()?.let(UUID::fromString) ?: return true
+        if (prepared != null && (prepared.mediaId != mediaId || prepared.accountId != account ||
+                prepared.lifetime != accountLifetime || prepared.generation != activationGeneration)) return false
         if (!recorder.fence()) return false
         if (prepared?.refused == true) return observeResume(prepared)
-        val observation = prepared?.takeIf { it.mediaId == mediaId && it.accountId == account && it.lifetime == accountLifetime &&
-            it.generation == activationGeneration }?.response?.getJSONObject("observation")
+        val observation = prepared?.response?.getJSONObject("observation")
         if (observation == null) {
             error = "place-unavailable"
             synced = false
@@ -1240,7 +1261,7 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
                 .put("shorten_pauses", player.skipSilenceEnabled)
         }
         pendingCheckpoint = checkpoint?.let { playback to it }
-        recorder.checkpoint { envelope ->
+        recorder.checkpoint(recordPosition = explicitStartMs == null) { envelope ->
             if (checkpoint != null) envelope.put("checkpoint", checkpoint)
             PlaybackStore.record(envelope, mediaId).put("playback_rate", speed)
                 .put("pause_shortening_mode", if (player.skipSilenceEnabled) "Natural" else "Off")
@@ -1474,8 +1495,8 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
             playbackFailed = false
         }
         // at the end the recorder settles instead of writing
-        if (player.playbackState != Player.STATE_ENDED && !installingPosition && !restsAtEnd)
-            persistRecording { recorder.playing(isPlaying) }
+        if (player.playbackState != Player.STATE_ENDED && !installingPosition &&
+            (!isPlaying || !restsAtEnd && explicitStartMs == null)) persistRecording { recorder.playing(isPlaying) }
         accrueSaved()
         ticker?.cancel()
         if (isPlaying) {
