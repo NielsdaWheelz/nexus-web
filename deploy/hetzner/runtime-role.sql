@@ -38,9 +38,11 @@ END $$;
 REVOKE ALL ON DATABASE nexus FROM PUBLIC;
 GRANT CONNECT ON DATABASE nexus TO nexus_runtime;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public, paradedb, pdb TO nexus_runtime;
+GRANT USAGE ON SCHEMA public, paradedb TO nexus_runtime;
+GRANT SELECT ON paradedb._typmod_cache TO nexus_runtime;
 GRANT EXECUTE ON FUNCTION public.library_index(uuid, boolean),
-    public.library_capabilities(boolean, boolean, boolean, boolean) TO nexus_runtime;
+    public.library_capabilities(boolean, boolean, boolean, boolean),
+    paradedb._save_typmod(text[]) TO nexus_runtime;
 DO $$
 DECLARE relation record;
 BEGIN
@@ -77,11 +79,12 @@ BEGIN
                   AND has_schema_privilege('nexus_runtime', oid, 'CREATE'))
        OR NOT has_schema_privilege('nexus_runtime', 'public', 'USAGE')
        OR NOT has_schema_privilege('nexus_runtime', 'paradedb', 'USAGE')
-       OR NOT has_schema_privilege('nexus_runtime', 'pdb', 'USAGE')
+       OR NOT has_table_privilege('nexus_runtime', 'paradedb._typmod_cache', 'SELECT')
        OR NOT has_table_privilege('nexus_runtime', 'public.alembic_version', 'SELECT')
        OR NOT has_function_privilege('nexus_runtime', 'public.library_index(uuid,boolean)', 'EXECUTE')
        OR NOT has_function_privilege('nexus_runtime',
            'public.library_capabilities(boolean,boolean,boolean,boolean)', 'EXECUTE')
+       OR NOT has_function_privilege('nexus_runtime', 'paradedb._save_typmod(text[])', 'EXECUTE')
        OR has_table_privilege('nexus_runtime', 'public.alembic_version',
                              'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
         RAISE EXCEPTION 'nexus_runtime database/schema/migration-ledger privileges differ';

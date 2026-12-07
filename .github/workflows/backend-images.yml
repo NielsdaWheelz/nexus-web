@@ -169,11 +169,12 @@ jobs:
           set -euo pipefail
           anonymous_config="$WORKSPACE/anonymous-docker-config"
           echo 'rust package visibility: https://github.com/users/NielsdaWheelz/packages/container/nexus-rust/settings'
-          if ! timeout 300s bash -c '
-            until DOCKER_CONFIG="$1" docker manifest inspect "$2" >/dev/null 2>&1; do
-              sleep 5
-            done
-          ' _ "$anonymous_config" "$RUST_IMAGE"; then
+          if ! timeout 300s bash -s -- "$anonymous_config" "$RUST_IMAGE" <<'BASH'
+          until DOCKER_CONFIG="$1" docker manifest inspect "$2" >/dev/null 2>&1; do
+            sleep 5
+          done
+          BASH
+          then
             echo 'rust digest is not public after 300s; set package visibility at the settings URL above before publishing a fresh source commit' >&2
             exit 1
           fi
