@@ -69,6 +69,6 @@ the first immutable build exposed a packaging defect. the rust image created `/a
 
 cleanup finished separately. the lab removed its containers and volumes. after docker desktop released their mounts, the guarded cleanup removed all seven owned full-rehearsal checkouts and retained their hashed receipts. both shared container identities returned, and the authenticated catalog listed 11 models.
 
-relative to the spec commit, handwritten product and delivery files add 1508 lines and remove 306. of those changed lines, 59 added and 17 removed begin with an explicit branch clause. the model adds 142 lines. generated bindings and the cargo lockfile add 2254 lines and remove one. the old python list and its separate offline sort plan are gone. the new release checks the actual restricted tcp login before draining and waits for anonymous access to the first published rust digest.
+relative to the spec commit, handwritten product and delivery files add 1507 lines and remove 300. of those changed lines, 59 added and 17 removed begin with an explicit branch clause. the model adds 142 lines. generated bindings and the cargo lockfile add 2254 lines and remove one. the old python list and its separate offline sort plan are gone. the new release checks the actual restricted tcp login before draining and waits for anonymous access to the first published rust digest.
 
 [production and handset qualification](issues/rust-library-index-live.md)
