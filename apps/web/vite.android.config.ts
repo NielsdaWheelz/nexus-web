@@ -46,7 +46,7 @@ export default defineConfig({
         writeFileSync(entry, readFileSync(entry, "utf8").replace("__NEXUS_CHROME__", BRAND_BG_DARK));
         writeFileSync(path.join(outDir, "security-headers.json"), JSON.stringify({
           ...Object.fromEntries(STATIC_SECURITY_HEADERS.map(header => [header.key, header.value])),
-          "Content-Security-Policy": appCsp({ nonce: "__NEXUS_NONCE__", dev: false, https: false, ws: [], connect }),
+          "Content-Security-Policy": appCsp({ workspace: true, nonce: "__NEXUS_NONCE__", dev: false, https: false, ws: [], connect }),
         }));
         writeFileSync(path.join(outDir, "authored-schema.json"), JSON.stringify({
           pragmas: DEVICE_PRAGMAS, create: DEVICE_SCHEMA, rebuild: REBUILD_DEVICE_SQL,
@@ -122,7 +122,7 @@ export default defineConfig({
           return readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? closure(path.join(directory, entry.name), `${prefix}/${entry.name}`) : [`${prefix}/${entry.name}`]);
         }
         const assets = [...closure(outDir, "/_nexus/app"), ...closure(path.resolve(__dirname, "public/_nexus/authored"), "/_nexus/authored")].filter(asset => !asset.endsWith("security-headers.json"));
-        const policy = appCsp({ nonce: "__NEXUS_NONCE__", dev: false, https: true, ws: [], connect });
+        const policy = appCsp({ workspace: true, nonce: "__NEXUS_NONCE__", dev: false, https: true, ws: [], connect });
         const routing = await build({ configFile: false, publicDir: false, build: {
           write: false,
           lib: { entry: path.resolve(__dirname, "src/lib/offline/browserPinRoute.ts"), name: "NexusPinRoute", formats: ["iife"] },

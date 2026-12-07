@@ -99,8 +99,9 @@ export interface NativeQueueOwner {
   unanswered(): number;
   read(): Promise<QueueHeader | null>;
   page(input: { readonly expected_revision: string; readonly offset: number; readonly limit: number }): Promise<QueueEntry[]>;
-  replace(input: { readonly state: QueueState; readonly expected_revision: string | null; readonly is_current: () => boolean }): Promise<QueueHeader>;
-  command(input: QueueRequest): Promise<QueueHeader>;
+  replace(input: { readonly state: QueueState; readonly expected_revision: string | null; readonly expected_reset_epoch?: number | null;
+    readonly is_current: () => boolean }): Promise<QueueHeader>;
+  command(input: QueueRequest, expectedResetEpoch?: number | null): Promise<QueueHeader>;
 }
 
 export function currentQueueEntry(state: QueueState): QueueEntry | null {

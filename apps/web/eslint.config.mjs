@@ -54,7 +54,7 @@ const RAW_DRAWING_SYNTAX = [
 export default [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
-    ignores: [".next/**", "public/pdfjs/**", "src/lib/api/wire.gen.ts"],
+    ignores: [".next/**", "public/pdfjs/**", "src/lib/api/wire.gen.ts", "src/lib/player/generated-resume/**"],
   },
   {
     rules: {

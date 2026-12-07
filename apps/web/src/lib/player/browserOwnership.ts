@@ -33,9 +33,10 @@ type SentIndex = Exclude<PlayerQueue["index"], { kind: "Failed" }> | (Omit<Extra
 type SentSnapshot = Omit<BrowserSnapshot, "queue"> & { readonly queue: Omit<PlayerQueue, "index"> & { readonly index: SentIndex } };
 
 export type BrowserPlayerCommand =
-  | { readonly kind: "queue"; readonly request: QueueRequest }
-  | { readonly kind: "pause" | "resume" | "retry" | "stop" | "check" }
-  | { readonly kind: "seek"; readonly position_ms: number; readonly expected_subject: string | null }
+  | { readonly kind: "queue"; readonly request: QueueRequest; readonly epoch: number | null; readonly deadline: number }
+  | { readonly kind: "pause" | "retry" | "stop" | "check" }
+  | { readonly kind: "resume"; readonly deadline: number; readonly epoch: number | null; readonly subject: string | null }
+  | { readonly kind: "seek"; readonly position_ms: number; readonly expected_subject: string | null; readonly epoch: number | null }
   | { readonly kind: "rate"; readonly rate: number }
   | { readonly kind: "silence"; readonly on: boolean };
 

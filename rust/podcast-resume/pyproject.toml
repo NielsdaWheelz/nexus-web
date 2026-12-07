@@ -1,0 +1,24 @@
+[build-system]
+requires = ["maturin==1.13.0"]
+build-backend = "maturin"
+
+[project]
+name = "podcast-resume"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.maturin]
+bindings = "uniffi"
+module-name = "podcast_resume"
+features = ["bindgen"]
+locked = true
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "rust-toolchain.toml" },
+    { file = "uniffi.toml" },
+    { file = "src/**/*.rs" },
+]

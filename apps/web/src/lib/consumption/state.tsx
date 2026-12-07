@@ -25,15 +25,16 @@ import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { useWorkGuard, type WorkGuard } from "@/lib/unsavedWork";
 import { createCollectionCommands, type HeldWrite } from "./collectionCommands";
 import { ProgressPreparationError, PROGRESS_PREPARATION_FACT } from "@/lib/consumption/progressFence";
-import { publishChange } from "@/lib/api/changes";
+import { invalidateReads, publishChange } from "@/lib/api/changes";
 import type { ApiJson } from "@/lib/api/wire";
 import { remoteReady } from "@/lib/native/admission";
 import type { CollectionTarget } from "./api";
+import { observeConsumption, type EpisodeConsumptionObservation } from "./listening";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 
 export interface ProgressHolder {
   prepare(mediaId: string): Promise<void>;
-  reconcile(mediaId: string): Promise<void>;
+  reconcile(mediaId: string, observation?: EpisodeConsumptionObservation): Promise<void>;
 }
 
 const holders = new Set<ProgressHolder>();
@@ -96,6 +97,7 @@ function createConsumptionCommands(
   const entries = new Map<string, UndoEntry>();
   const listeners = new Set<() => void>();
   const finishes = new Set<{ mediaId: string; observed: number | null }>();
+  const uncertainEpisodeResets = new Set<string>();
   let snapshot: { undoItems: readonly ConsumptionUndo[]; holds: readonly HeldWrite[] } = { undoItems: [], holds: [] };
   const retry = (entry: UndoEntry): Verbs => [{ label: "retry", commandKey: entry.commandKey, run: () => void undo(entry) }];
   const publish = () => {
@@ -213,10 +215,51 @@ function createConsumptionCommands(
         collections.supersede([{ mediaId, revision: response.data.override_revision }]);
         publishChange("Consumption", "Feeds");
       },
-      async resetProgress(mediaId: string): Promise<void> {
+      async resetProgress(mediaId: string, episode: { title: string; playable: boolean } | null): Promise<void> {
         const scope = lifetime;
         if (scope === null) return;
-        const response = await withProgressFence([mediaId], () => lifetime !== scope || scope.signal.aborted ? Promise.resolve(null) : apiFetch<ApiJson<"/media/{media_id}/progress/reset", "post">>(`/api/media/${mediaId}/progress/reset`, { method: "POST", signal: scope.signal }));
+        const checkPlace = async () => {
+          if (episode?.playable) {
+            const { data } = await apiFetch<ApiJson<"/media/{media_id}/player", "get">>(
+              `/api/media/${mediaId}/player`, { signal: scope.signal });
+            if (lifetime !== scope || scope.signal.aborted) return;
+            if (data.observation.media_id !== mediaId) throw new Error("reset readback changed episode");
+            observeConsumption([data.observation]);
+            await Promise.all([...holders].map(holder => holder.reconcile(mediaId, data.observation)));
+          } else {
+            await apiFetch<ApiJson<"/media/{media_id}", "get">>(
+              `/api/media/${mediaId}`, { signal: scope.signal });
+          }
+          if (lifetime !== scope || scope.signal.aborted) return;
+          uncertainEpisodeResets.delete(mediaId);
+          invalidateReads("Consumption", "Feeds");
+        };
+        if (uncertainEpisodeResets.has(mediaId)) return checkPlace();
+        let response: ApiJson<"/media/{media_id}/progress/reset", "post"> | null;
+        try {
+          response = await withProgressFence([mediaId], () => lifetime !== scope || scope.signal.aborted
+            ? Promise.resolve(null)
+            : apiFetch<ApiJson<"/media/{media_id}/progress/reset", "post">>(
+              `/api/media/${mediaId}/progress/reset`, { method: "POST", signal: scope.signal }));
+        } catch (error) {
+          if (episode === null || !outcomeUnknown(error)) throw error;
+          if (lifetime !== scope || scope.signal.aborted) return;
+          uncertainEpisodeResets.add(mediaId);
+          invalidateReads("Consumption", "Feeds");
+          const retract = outcome.say({ fact: `couldn’t confirm resetting “${episode.title}”.` }, [{
+            label: "check your place",
+            commandKey: `check-reset:${mediaId}`,
+            run: () => {
+              retract();
+              void checkPlace().catch((error: unknown) => {
+                if (lifetime !== scope || scope.signal.aborted || handleUnauthenticatedApiError(error)) return;
+                if (!isApiError(error) || isSameSystemApiDefect(error)) return fail({ error });
+                outcome.fail(error, `couldn’t load your place in “${episode.title}”.`);
+              });
+            },
+          }]);
+          return;
+        }
         if (lifetime !== scope || scope.signal.aborted || response === null) return;
         collections.supersede([{ mediaId, revision: response.data.override_revision }]);
         publishChange("Consumption", "Feeds");
@@ -231,7 +274,7 @@ function createConsumptionCommands(
         scope.abort(); if (lifetime !== scope) return; lifetime = null;
         stopCollections();
         for (const entry of entries.values()) entry.unregister();
-        entries.clear(); finishes.clear(); publish();
+        entries.clear(); finishes.clear(); uncertainEpisodeResets.clear(); publish();
       };
     },
   };

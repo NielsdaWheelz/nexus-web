@@ -3,9 +3,11 @@
 import type { AuthoredStore } from "@nexus/authored/types";
 import { apiFetch, isApiError, isSameSystemApiDefect, requestWithDeadline, type ApiError } from "@/lib/api/client";
 import type { Schema } from "@/lib/api/wire";
+import type { PendingPlace } from "./resume";
+import { publishChange } from "@/lib/api/changes";
 import { updateDeviceWork } from "@/lib/authored/deviceWork";
 import { remoteReady } from "@/lib/native/admission";
-import { QueueCommandError, type QueueRequest, type QueueState } from "./queue";
+import { currentQueueEntry, QueueCommandError, type QueueRequest, type QueueState } from "./queue";
 
 type Session = Schema<"BrowserSessionOut">;
 type Put = Schema<"PutPlaybackSessionRequest">;
@@ -13,21 +15,35 @@ export type QueueTerminal = Schema<"TerminalEnd">;
 export type QueueSavePhase = "Ready" | "Preparing" | "Saving" | "Uncertain" | "Unavailable";
 type Sample = Schema<"ListeningIn">;
 type Observation = Schema<"EpisodeConsumptionObservation">;
-interface Place { sample: Sample; overrideRevision: number | null; }
-type Command = {kind:"queue"; key:string; body:Put} | {kind:"place";key:string;mediaId:string;body:Sample};
+type Command =
+  | { kind: "queue"; key: string; body: Put }
+  | { kind: "place"; key: string; mediaId: string; entryId: string; body: Sample };
+type SettlingEnd = { key: string; terminal: QueueTerminal };
+type TransportSetting = { entryId: string; epoch: number; overrideRevision: number | null; rate: number; sampleKey: string };
 interface QueueJournal {
   binding: string;
   observed:boolean;
   head: Session | null;
   previous: QueueState | null;
   commands: Command[];
-  places: Record<string, Place>;
+  observations: Record<string, Observation>;
+  settlingEnds: Record<string, SettlingEnd>;
+  transport: Record<string, TransportSetting>;
   refused: boolean;
   uncertainEnd: boolean;
 }
 
 const available = () => remoteReady() && navigator.onLine !== false;
-export function createBrowserSession(_accountId: string, changed: () => void, store: AuthoredStore) {
+const endedMedia = (command: Put) => command.terminal === null ? undefined
+  : command.state.entries.find(entry => entry.id === command.terminal?.ended_entry_id)?.media_id;
+
+export function createBrowserSession(
+  store: AuthoredStore,
+  changed: () => void,
+  observed: (observation: Observation) => void,
+  writeOutcome: (mediaId: string, failure: ApiError | null) => void,
+  endSettled: (mediaId: string) => void,
+) {
   let journal: QueueJournal | null = null;
   let unread: ApiError | null = null;
   let preparing = false;
@@ -50,51 +66,139 @@ export function createBrowserSession(_accountId: string, changed: () => void, st
     commits = result.then(() => {}, () => {});
     return result;
   }
+  function adopt(old: QueueJournal, incoming: readonly Observation[], readAfterEnd?: string) {
+    let observations = old.observations;
+    let settlingEnds = old.settlingEnds;
+    for (const observation of incoming) {
+      const { media_id: mediaId, state, consumption_revision: revision } = observation;
+      const prior = observations[mediaId];
+      const order = prior === undefined ? 1n : BigInt(revision) - BigInt(prior.consumption_revision);
+      if (order < 0n) continue;
+      if (order > 0n) {
+        if (observations === old.observations) observations = { ...old.observations };
+        observations[mediaId] = observation;
+      }
+      const ending = settlingEnds[mediaId];
+      if (ending !== undefined &&
+          (ending.key === readAfterEnd || order > 0n && ending.terminal.terminal_listening.expected_reset_epoch < state.reset_epoch)) {
+        if (settlingEnds === old.settlingEnds) settlingEnds = { ...old.settlingEnds };
+        delete settlingEnds[mediaId];
+      }
+    }
+    if (observations === old.observations && settlingEnds === old.settlingEnds) return old;
+    const commands = old.commands.filter(command => command.kind !== "place" ||
+      command.body.expected_reset_epoch >= (observations[command.mediaId]?.state.reset_epoch ?? 0));
+    return { ...old, settlingEnds, observations, commands, refused: old.refused && old.commands[0] === commands[0] };
+  }
+
+  async function observeBatch(observations: readonly Observation[], readAfterEnd?: string) {
+    const signal = lifetime.signal;
+    const result = await edit(old => {
+      if (old === null || signal.aborted) return null;
+      const next = adopt(old, observations, readAfterEnd);
+      return next === old ? null : next;
+    });
+    if (signal.aborted || result === null) return null;
+    for (const mediaId of new Set(observations.map(observation => observation.media_id))) {
+      const newest = result.observations[mediaId];
+      if (newest !== undefined) observed(newest);
+    }
+    return result.observations;
+  }
+
   async function drain(signal: AbortSignal) {
     while (!signal.aborted && available() && journal?.commands.length) {
       const item = journal.commands[0];
+      const queuePath = `/api/me/playback-session?binding=${journal.binding}` as const;
       const path = item.kind === "place"
         ? `/api/media/${item.mediaId}/listening-state?binding=${journal.binding}` as const
-        : `/api/me/playback-session?binding=${journal.binding}` as const;
+        : queuePath;
       try {
         const {data} = await requestWithDeadline({signal,timeoutMs:5000, request: s =>
           apiFetch<{data:Session|Observation}>(path, {method:"PUT",signal:s,body:JSON.stringify(item.body)})});
         if (signal.aborted) return;
-        await edit(old => {
-          if (old?.commands[0]?.key !== item.key) return null;
-          const commands = old.commands.slice(1);
-          if (item.kind === "place" && "media_id" in data) {
-            const held = old.places[item.mediaId];
-            const places = held?.sample.expected_reset_epoch === data.state.reset_epoch
-              ? {...old.places,[item.mediaId]:{...held,overrideRevision:data.state.consumption_override_revision}} : old.places;
-            return {...old,places,commands};
+        if (item.kind === "place") {
+          if (!("media_id" in data) || data.media_id !== item.mediaId) throw new Error("invalid listening receipt");
+          const result = await edit(old => {
+            if (old === null || signal.aborted) return null;
+            const transport = old.transport[item.mediaId];
+            const accepted = old.commands[0]?.key === item.key
+              ? { ...old, commands: old.commands.slice(1), refused: false,
+                transport: transport?.sampleKey === item.key && transport.epoch === data.state.reset_epoch
+                  ? { ...old.transport, [item.mediaId]: { ...transport, overrideRevision: data.state.consumption_override_revision } }
+                  : old.transport }
+              : old;
+            return adopt(accepted, [data]);
+          });
+          const newest = result?.observations[item.mediaId];
+          if (!signal.aborted && newest !== undefined) {
+            observed(newest);
+            writeOutcome(item.mediaId, null);
+            publishChange("Consumption");
           }
-          if (!("revision" in data)) throw new Error("invalid playback receipt");
+          continue;
+        }
+        if (!("revision" in data)) throw new Error("invalid playback receipt");
+        const ended = endedMedia(item.body);
+        await edit(old => {
+          if (old?.commands[0]?.key !== item.key || signal.aborted) return null;
+          const commands = old.commands.slice(1);
           const next = commands.find(c => c.kind === "queue");
+          const terminal = item.body.terminal;
+          const settlingEnds = terminal === null || ended === undefined ? old.settlingEnds
+            : { ...old.settlingEnds, [ended]: { key: item.key, terminal } };
           // A newer local command was captured against the predicted predecessor.
           // A mismatching receipt fences it; never relabel its expected revision.
-          return {...old,commands,head:next ? old.head : data,observed:true,uncertainEnd:false,
+          return {...old,commands,settlingEnds,head:next ? old.head : data,observed:true,uncertainEnd:false,
             refused:next !== undefined && next.body.expected_revision !== data.revision};
         });
-        if (journal.refused) return;
+        if (ended !== undefined && !signal.aborted) endSettled(ended);
+        if (journal?.refused) return;
       } catch (error) {
         if (signal.aborted) return;
         if (!isApiError(error) || isSameSystemApiDefect(error)) throw error;
         if (item.kind === "place" && error.code === "E_STALE_LISTENING_REVISION" && error.details?.current) {
-          const {state} = error.details.current as Observation;
-          await edit(old => {
-            if (old?.commands[0]?.key !== item.key) return null;
-            const place = {sample:{...item.body,position_ms:state.position_ms ?? 0,expected_reset_epoch:state.reset_epoch},
-              overrideRevision:state.consumption_override_revision};
-            const commands = old.commands.filter(c => !(c.kind === "place" && c.mediaId === item.mediaId && c.body.expected_reset_epoch === item.body.expected_reset_epoch));
-            return {...old,commands,places:{...old.places,[item.mediaId]:place}};
-          });
-          window.dispatchEvent(new CustomEvent("nexus:listening-reset", {detail:{mediaId:item.mediaId,state}}));
+          // justify-type-assertion: the stale-listening route carries the canonical observation.
+          const observation = error.details.current as Observation;
+          if (observation.media_id !== item.mediaId) throw new Error("invalid listening refusal");
+          const result = await edit(old => old === null || signal.aborted ? null : adopt(old, [observation]));
+          const newest = result?.observations[item.mediaId];
+          if (!signal.aborted && newest !== undefined) {
+            observed(newest);
+            writeOutcome(item.mediaId, null);
+          }
           continue;
         }
-        const refused = [400,404,409,422].includes(error.status);
-        await edit(old => old?.commands[0]?.key === item.key ? {...old,refused,
+        if (item.kind === "queue" && item.body.terminal !== null &&
+            error.code === "E_RESOURCE_CONFLICT" && error.details?.current) {
+          // justify-type-assertion: only the superseded natural end supplies this observation.
+          const observation = error.details.current as Observation;
+          if (observation.media_id !== endedMedia(item.body)) throw new Error("invalid natural-end refusal");
+          await observeBatch([observation]);
+          try {
+            const { data: head } = await requestWithDeadline({ signal, timeoutMs: 5000, request: attempt =>
+              apiFetch<{ data: Session | null }>(queuePath, { signal: attempt }) });
+            const result = await edit(old => {
+              if (old?.commands[0]?.key !== item.key || signal.aborted) return null;
+              const commands = old.commands.slice(1);
+              const successor = commands.find(command => command.kind === "queue");
+              const refused = successor !== undefined && (successor.body.expected_revision !== (head?.revision ?? null) ||
+                head !== null && successor.body.id !== head.id);
+              return { ...old, commands, head: successor !== undefined && !refused ? old.head : head, refused,
+                uncertainEnd: false, observed: true };
+            });
+            if (result?.refused) return;
+            continue;
+          } catch (readFailure) {
+            if (signal.aborted) return;
+            if (!isApiError(readFailure) || isSameSystemApiDefect(readFailure)) throw readFailure;
+            // The rejected end must stay until the authoritative queue is readable.
+          }
+        }
+        const refused = [400,401,403,404,409,410,422].includes(error.status);
+        await edit(old => !signal.aborted && old?.commands[0]?.key === item.key ? {...old,refused,
           uncertainEnd:old.uncertainEnd || item.kind === "queue" && item.body.terminal !== null} : null);
+        if (refused && item.kind === "place" && !signal.aborted) writeOutcome(item.mediaId, error);
         return;
       }
     }
@@ -126,6 +230,8 @@ export function createBrowserSession(_accountId: string, changed: () => void, st
     lifetime = lifetime.signal.aborted ? new AbortController() : lifetime;
     await edit(() => null);
     if (journal) {
+      if (journal.observations === undefined || journal.settlingEnds === undefined || journal.transport === undefined)
+        throw new Error("playback journal has not been prepared for the current release");
       if (journal.commands.length) {if (!journal.refused) void send();}
       else void refreshHead().catch(error => { if (!lifetime.signal.aborted && !isApiError(error)) throw error; });
       return journal.head;
@@ -141,7 +247,7 @@ export function createBrowserSession(_accountId: string, changed: () => void, st
         apiFetch<{data:Session|null}>(`/api/me/playback-session?binding=${binding}`,{signal:s})})).data;
       if (signal.aborted) throw signal.reason;
       unread = null;
-      const result = await edit(old => old ? null : {binding,head,observed:!prior,commands:[],places:{},previous:null,uncertainEnd:false,refused:false});
+      const result = await edit(old => old ? null : {binding,head,observed:!prior,commands:[],observations:{},settlingEnds:{},transport:{},previous:null,uncertainEnd:false,refused:false});
       if (prior) void refreshHead().catch(error=>{if (!signal.aborted && !isApiError(error)) throw error;});
       return result!.head;
     } catch(error) {
@@ -149,24 +255,22 @@ export function createBrowserSession(_accountId: string, changed: () => void, st
       throw error;
     }
   }
-  async function save(state: QueueState, terminal: QueueTerminal | null = null, replacement = false) {
+  async function save(state: QueueState, terminal: QueueTerminal | null = null, replacement = false, epoch: number | null = null) {
     if (!journal) await read();
     const expected = journal!.head;
     const result = await edit(old => {
       if (!old || old.head?.id !== expected?.id || old.head?.revision !== expected?.revision)
         throw new QueueCommandError("Changed");
       if (old.refused || old.uncertainEnd) throw new QueueCommandError("Unsettled");
+      const entry = currentQueueEntry(state);
+      if (entry !== null && epoch !== null && (old.observations[entry.media_id]?.state.reset_epoch ?? epoch) > epoch)
+        throw new QueueCommandError("Superseded");
       if (!terminal && JSON.stringify(old.head?.state) === JSON.stringify(state)) return null;
       const id = old.head?.id ?? crypto.randomUUID();
       const body: Put = {id,expected_revision:old.head?.revision ?? null,state,terminal};
       const head: Session = {id,revision:String(BigInt(old.head?.revision ?? "0") + 1n),state};
-      let places = old.places;
-      if (terminal) {
-        const ended = state.entries.find(entry=>entry.id===terminal.ended_entry_id);
-        if (!ended) throw new QueueCommandError("Changed");
-        places = {...places,[ended.media_id]:{sample:{...terminal.terminal_listening,position_ms:0},overrideRevision:terminal.expected_override_revision}};
-      }
-      return {...old,head,places,previous:replacement && old.head?.state.entries.length ? old.head.state : null,
+      if (terminal !== null && endedMedia(body) === undefined) throw new QueueCommandError("Changed");
+      return {...old,head,previous:replacement && old.head?.state.entries.length ? old.head.state : null,
         commands:[...old.commands,{kind:"queue",key:crypto.randomUUID(),body}]};
     });
     void send();
@@ -176,24 +280,62 @@ export function createBrowserSession(_accountId: string, changed: () => void, st
   return {
     snapshot: () => ({saved:journal?.head ?? null,known:journal !== null,phase:phase(),unread,
       canRestore:journal?.previous != null,unanswered:journal?.uncertainEnd || journal?.refused ? 1 : 0}),
-    read, save,
-    place(mediaId:string) { return journal?.places[mediaId]; },
-    async checkpoint(mediaId:string, sample:Sample, overrideRevision:number|null) {
-      if (!journal) await read();
-      const result = await edit(old => {
+    read, save, observeBatch,
+    async observe(observation: Observation, readAfterEnd?: string) {
+      return (await observeBatch([observation], readAfterEnd))?.[observation.media_id];
+    },
+    retains(mediaId: string) {
+      return journal?.head?.state.entries.some(entry => entry.media_id === mediaId) ||
+        journal?.previous?.entries.some(entry => entry.media_id === mediaId) || false;
+    },
+    observation: (mediaId: string) => journal?.observations[mediaId],
+    settlingEnd: (mediaId: string) => journal?.settlingEnds[mediaId]?.key,
+    pending(mediaId: string): PendingPlace[] {
+      if (journal === null) return [];
+      const pending: PendingPlace[] = [];
+      const addTerminal = ({ terminal_listening: sample, expected_override_revision: override_revision }: QueueTerminal) => {
+        pending.push({ position_ms: sample.position_ms, duration_ms: sample.duration_ms ?? undefined, reset_epoch: sample.expected_reset_epoch,
+          kind: { kind: "Terminal", override_revision: override_revision ?? undefined } });
+      };
+      const ending = journal.settlingEnds[mediaId];
+      if (ending !== undefined) addTerminal(ending.terminal);
+      for (const item of journal.commands) {
+        if (item.kind === "place" && item.mediaId === mediaId) {
+          const sample = item.body;
+          pending.push({ position_ms: sample.position_ms, duration_ms: sample.duration_ms ?? undefined, reset_epoch: sample.expected_reset_epoch,
+            kind: { kind: "Sample" } });
+        } else if (item.kind === "queue" && item.body.terminal !== null && endedMedia(item.body) === mediaId) addTerminal(item.body.terminal);
+      }
+      return pending;
+    },
+    transportRate(mediaId: string, entryId: string) {
+      const saved = journal?.transport[mediaId];
+      const state = journal?.observations[mediaId]?.state;
+      return state !== undefined && saved?.entryId === entryId && saved.epoch === state.reset_epoch &&
+        saved.overrideRevision === state.consumption_override_revision ? saved.rate : undefined;
+    },
+    async checkpoint(mediaId: string, entryId: string, sample: Sample, overrideRevision: number | null) {
+      const signal = lifetime.signal;
+      await edit(old => {
+        if (signal.aborted) return null;
         if (!old) throw new Error("playback queue has no device binding");
-        const previous = old.places[mediaId];
-        const place = {sample,overrideRevision:previous?.sample.expected_reset_epoch === sample.expected_reset_epoch
-          ? previous.overrideRevision : overrideRevision};
+        if ((old.observations[mediaId]?.state.reset_epoch ?? 0) > sample.expected_reset_epoch) return null;
         const commands = [...old.commands];
         const tail = commands.at(-1);
-        // A retained first command may already have been sent. Never replace it.
-        if (commands.length > 1 && tail?.kind === "place" && tail.mediaId === mediaId) commands.pop();
-        commands.push({kind:"place",key:crypto.randomUUID(),mediaId,body:sample});
-        return {...old,commands,places:{...old.places,[mediaId]:place}};
+        // Keep the original possible in-flight request and any earlier completion crossing.
+        if (commands.length > 1 && tail?.kind === "place" && tail.entryId === entryId &&
+            tail.body.expected_reset_epoch === sample.expected_reset_epoch && tail.body.duration_ms === sample.duration_ms &&
+            tail.body.episode_playback_rate === sample.episode_playback_rate && tail.body.position_ms <= sample.position_ms)
+          commands.pop();
+        const key = crypto.randomUUID();
+        commands.push({ kind: "place", key, mediaId, entryId, body: sample });
+        const rate = sample.episode_playback_rate;
+        const transport = rate === null ? old.transport : {
+          ...old.transport, [mediaId]: { entryId, epoch: sample.expected_reset_epoch, overrideRevision, rate, sampleKey: key },
+        };
+        return { ...old, commands, transport };
       });
       void send();
-      return result!.places[mediaId];
     },
     async check() { if (!journal) return read(); if (journal.commands.length) await send(true); else await refreshHead(); return journal.head; },
     async restore(request: QueueRequest) {
@@ -203,6 +345,6 @@ export function createBrowserSession(_accountId: string, changed: () => void, st
     },
     preparing(on: boolean) { preparing=on; changed(); },
     uncertain: () => Boolean(journal?.refused || journal?.uncertainEnd),
-    close() { clearTimeout(retry); lifetime.abort(); },
+    close() { clearTimeout(retry); lifetime.abort(); return commits; },
   };
 }

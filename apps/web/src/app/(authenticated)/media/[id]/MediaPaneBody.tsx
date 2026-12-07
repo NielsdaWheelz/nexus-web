@@ -500,15 +500,14 @@ function MediaPane({ record, lease, overlay }: {
     if (readable || !element) return;
     return publishPaneScroll(element);
   }, [readable]);
-  // Unread, reset and undo of this media: unsaved progress settles first, the server's cursor after.
-  useEffect(
-    () =>
-      holdProgress({
-        prepare: (mediaId) => (mediaId === id ? reader.prepareProgressFence() : Promise.resolve()),
-        reconcile: (mediaId) => (mediaId === id ? reader.reconcileProgressFence() : Promise.resolve()),
-      }),
-    [id, reader],
-  );
+  // Only an available reader owns reading progress to settle.
+  useEffect(() => {
+    if (!readable || progress === null) return;
+    return holdProgress({
+      prepare: (mediaId) => mediaId === id ? reader.prepareProgressFence() : Promise.resolve(),
+      reconcile: (mediaId) => mediaId === id ? reader.reconcileProgressFence() : Promise.resolve(),
+    });
+  }, [id, progress, readable, reader]);
 
   // ---- annotations ----
   const overlayRef = useRef(overlay);

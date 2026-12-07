@@ -58,6 +58,12 @@ let flight: Promise<void> | null = null;
 const sent = new Map<string, bigint>();
 const listeners = new Set<() => void>();
 let transport: ((accountId: string, observations: EpisodeConsumptionObservation[]) => Promise<void>) | null = null;
+let browserObserver: ((observations: readonly EpisodeConsumptionObservation[]) => void) | null = null;
+
+export function holdBrowserEpisodeObservations(observer: NonNullable<typeof browserObserver>): () => void {
+  browserObserver = observer;
+  return () => { if (browserObserver === observer) browserObserver = null; };
+}
 
 function publish(next: ListeningState): void {
   state = next;
@@ -210,6 +216,7 @@ export function listeningSourceReconnected(): void {
  * most 100 observations and 32 KiB; a failed frame is resent by a later reader.
  */
 export function observeConsumption(observations: readonly EpisodeConsumptionObservation[]): void {
+  browserObserver?.(observations);
   const facts = state.facts;
   const send = transport;
   if (facts === null || send === null || accountId !== facts.account_id) return;

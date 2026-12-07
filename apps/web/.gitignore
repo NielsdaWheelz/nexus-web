@@ -5,3 +5,4 @@ __screenshots__/
 # Complete shared workspace and SQLite worker asset closure.
 /public/_nexus/
 /public/workspace-sw.js
+/src/lib/player/generated-resume/

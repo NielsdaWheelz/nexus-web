@@ -22,6 +22,7 @@ from artifact import (
 
 NODE = Path("/opt/nexus-web/node/bin/node")
 BUN = Path("/opt/nexus-web/bun/bin/bun")
+RUST = Path("/opt/nexus-web/rust")
 
 
 def main() -> int:
@@ -47,6 +48,8 @@ def main() -> int:
         if application_env.keys() & {
             "PATH",
             "HOME",
+            "CARGO_HOME",
+            "RUSTUP_HOME",
             "NODE_ENV",
             "PORT",
             "HOSTNAME",
@@ -57,7 +60,8 @@ def main() -> int:
         }:
             raise ArtifactError("application configuration contains host-owned launch inputs")
         environment = {
-            "PATH": f"{NODE.parent}:{BUN.parent}:/usr/bin:/bin",
+            "PATH": f"{NODE.parent}:{BUN.parent}:{RUST / 'bin'}:/usr/bin:/bin",
+            "RUSTUP_HOME": str(RUST / "toolchains"),
             "LANG": "C.UTF-8",
             "CI": "true",
             "NEXT_TELEMETRY_DISABLED": "1",
@@ -97,6 +101,12 @@ def main() -> int:
             if actual != expected:
                 raise ArtifactError(
                     f"{binary} must report {expected}; install the pinned toolchain"
+                )
+
+        for executable in ("cargo", "wasm-bindgen"):
+            if not os.access(RUST / "bin" / executable, os.X_OK):
+                raise ArtifactError(
+                    "install the pinned web rust toolchain with deploy/web/install.sh"
                 )
 
         candidates = Path.home() / ".local/share/nexus-web/candidates"

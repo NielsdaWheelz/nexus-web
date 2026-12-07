@@ -1,51 +1,20 @@
 "use client";
 
-/**
- * The browser's audio engine: one `<audio>` element, the episode's listening writer, its
- * activity observer, the media session and terminal listening capture.
- *
- * Listening writes are fenced by the reset epoch alone, so they are idempotent samples: one
- * flight at a time carrying the newest sample, at once on pause, seek and rate, every 15 s while
- * playing, and with `keepalive` on pagehide. A typed stale epoch adopts the server's position.
- * Only the attached episode samples the element; a detached one sends what it already holds.
- * Command preparation holds only acknowledged/superseded progress; failure releases the hold
- * and retains the sample as `Unsaved`, which holds a resume and a timed play until the sample is
- * stored, by the tick, `online` or a press. A refused write is `Unsaved` too, but stands beside
- * playing audio: it gates neither a seek nor a resume, and only a press resends it. `retry` sends
- * the sample, or rereads a fence's place, and leaves the element alone; `play` sends it and plays.
- * A press over a fence rereads first: a place that still couldn't load is `Unread`, whose own line
- * answers the press. A failed element is `playbackFailed` alone; `play` reloads it.
- *
- * "News" is a sample the server may not have: playing, seeking, a write in flight or failed.
- * Without news this device's position is no newer than the server's, so a play asks the server
- * (another device may have moved or reset it) and an unload writes nothing.
- * A revision-bound queue toggle instead resumes its exact loaded subject in place;
- * it checks local progress fences but neither rereads a descriptor nor reloads audio.
- * Natural end reports its real terminal sample to the queue command owner. The engine never
- * chooses a successor; durable queue advancement precedes the next load.
- * A paused seek to the end is an ordinary seek, never a natural end: nothing was heard, so it
- * samples like any seek, moves no cursor, and rests at Ended until the next play replays it. The
- * engine holds that rest itself, because the element cannot: paused, chromium fires no `ended`,
- * and a table-of-contents seek can grow `duration` past the target.
- * Each installation/reload owns a fresh playback subject. A seek validates that occurrence
- * immediately before changing the element; deferred metadata work keeps the load generation
- * and applies the latest seek target, so an explicit seek outranks the initial resume point.
- * An explicit installation time overrides the outgoing episode's newer resume sample.
- */
-
+/** Owns the audio element and executes resume decisions against the loaded occurrence.
+ * The account journal owns durable samples, observations and delivery. */
 import { ProgressPreparationError } from "@/lib/consumption/progressFence";
 import { ApiError, isApiError } from "@/lib/api/client";
 import { QueueCommandError } from "@/lib/player/queue";
 import type { Schema } from "@/lib/api/wire";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 import type { DownloadedAudio } from "./downloadedEpisode";
+import { accountPlace, chooseResume, warmResume, type PendingPlace, type ResumeIntent } from "./resume";
 import { remoteAttemptAllowed } from "@/lib/native/admission";
 import {
   registerActivityObserver,
   type ActivityObservation,
   type ActivityObserver,
 } from "@/lib/consumption/capture";
-import { publishChange } from "@/lib/api/changes";
 import { buildMediaImageProxySrc } from "@/lib/media/imageProxy";
 import {
   IDLE_ENGINE_STATE,
@@ -60,15 +29,22 @@ import {
 } from "@/lib/player/playerRuntime";
 
 type ListeningIn = Schema<"ListeningIn">;
-/** The listening fences a descriptor or a refused write's canonical observation supplies. */
-type ListeningPosition = Pick<PlayerDescriptor, "position_ms" | "reset_epoch" | "consumption_override_revision">;
+type Observation = Schema<"EpisodeConsumptionObservation">;
+
+export interface BrowserSource {
+  descriptor: PlayerDescriptor;
+  observation: Observation;
+  local: DownloadedAudio | null;
+}
 
 export interface BrowserEngineDeps {
-  open(mediaId:string):Promise<DownloadedAudio|null>;
-  checkpoint(mediaId:string, sample:ListeningIn, revision:number|null):Promise<{overrideRevision:number|null}>;
+  observations(mediaId: string): Observation | undefined;
+  pending(mediaId: string): PendingPlace[];
+  transportRate(mediaId: string, entryId: string): number | undefined;
+  checkpoint(mediaId: string, entryId: string, sample: ListeningIn, overrideRevision: number | null): Promise<void>;
   terminal(input: { readonly mediaId: string; readonly subject: string; readonly advance: boolean; readonly body: Promise<Schema<"NaturalEndIn">> }): Promise<void>;
-  /** The server's descriptor now; null when it does not answer in time. */
-  fresh(mediaId: string): Promise<PlayerDescriptor | null>;
+  fresh(mediaId: string): Promise<Observation | null>;
+  checkCommands(): Promise<void>;
   deviceClass(): ActivityObservation["deviceClass"];
   commands(): PlayerCommands | null;
   onFailure(error: unknown): void;
@@ -76,24 +52,31 @@ export interface BrowserEngineDeps {
 }
 
 const WRITE_EVERY_MS = 15_000;
-const LAST_WRITE_BOUND_MS = 2_000;
+export const RESUME_READ_BUDGET_MS = 200;
 
 interface Episode {
+  readonly entryId: string;
   local:DownloadedAudio|null;
-  readonly descriptor: PlayerDescriptor;
+  descriptor: PlayerDescriptor;
   resetEpoch: number;
   overrideRevision: number | null; // the natural-end fence
   ratePinned: boolean;
-  queued: ListeningIn | null; // the newest sample not yet sent
+  saved: ListeningIn | null;
+  revision: bigint;
   writing: Promise<void> | null;
-  stopped: boolean; // 404 or a refused body: write no more
   observer: ActivityObserver | null;
   fenced: boolean;
   active: boolean; // a play or explicit seek, never an authority installation
-  restsAtEnd: boolean; // a paused seek reached the end, and no seek or play has moved it since
+  accessRefused: boolean;
+  restsAtEnd: boolean;
+  lastSeekMs: number;
 }
 
-export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
+export function createBrowserEngine(deps: BrowserEngineDeps): Extract<Engine, { queue: null }> & {
+  observeAccount(observation: Observation): void;
+  writeOutcome(mediaId: string, failure: ApiError | null): void;
+  refreshAccount(): Promise<void>;
+} {
   const audio = document.createElement("audio");
   audio.preload = "auto";
   audio.preservesPitch = true;
@@ -104,8 +87,8 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
   let state: EngineState = IDLE_ENGINE_STATE;
   let episode: Episode | null = null;
   let generation = 0; // a load or dismiss retires everything the previous source started
-  let metadataPositionMs = 0;
   let pendingSeek: (() => void) | null = null;
+  let pendingPosition = 0;
   let advanceAllowed = false;
   let asked = 0; // the latest play or pause: a resume awaiting the server yields to a newer one
   let positionStateAt = 0;
@@ -136,127 +119,93 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       ? episode.descriptor.duration_ms
       : 0);
 
-  /** A fence's drain left this sample unsent: a resume would move a place the server lacks. */
-  const unsentDrain = (current: Episode) => state.error?.kind === "Unsaved" && !current.stopped;
-
-  // ---- listening ----
-  /** The attached episode's sample, read from the element. */
-  const listening = (current: Episode): ListeningIn => {
-    const duration = durationMs();
-    const positionMs = Math.min(ms(audio.currentTime), duration || Infinity);
-    return {
-      position_ms: positionMs,
-      duration_ms: duration > 0 ? duration : null,
-      episode_playback_rate: current.ratePinned
-        ? audio.playbackRate
-        : null,
-      expected_reset_epoch: current.resetEpoch,
-    };
-  };
+  const decodedDuration = () => ms(audio.duration) || null;
+  const listening = (current: Episode): ListeningIn => ({
+    position_ms: ms(audio.currentTime),
+    duration_ms: decodedDuration(),
+    episode_playback_rate: current.ratePinned ? audio.playbackRate : null,
+    expected_reset_epoch: current.resetEpoch,
+  });
   const news = (current: Episode) =>
-    !endedNaturally(current) &&
-    (!audio.paused ||
-      audio.seeking ||
-      current.writing !== null ||
-      !state.synced);
+    !endedNaturally(current) && (!audio.paused || audio.seeking || current.writing !== null || !state.synced);
 
-  /** Queues the attached episode's sample (a detached one is never sampled again) and sends
-   * the queue: one flight at a time, each carrying the newest queued sample. */
+  /** The journal owns both durable admission and remote delivery. A seek or pause
+   * records the position and original epoch together before a later open can use it. */
   const write = (current: Episode | null = episode): Promise<void> => {
-    if (current === null || current.stopped || current.fenced || !current.active)
+    if (current === null || current !== episode || current.fenced || !current.active || endedNaturally(current))
       return current?.writing ?? Promise.resolve();
-    if (current === episode && !endedNaturally(current))
-      current.queued = listening(current);
-    if (current.writing === null && current.queued !== null)
-      current.writing = send(current);
-    return current.writing ?? Promise.resolve();
-  };
-  const send = async (current: Episode) => {
-    try {
-      for (let body = current.queued; body !== null; body = current.queued) {
-        current.queued = null;
-        try {
-          const receipt = await deps.checkpoint(current.descriptor.media_id,body,current.overrideRevision);
-          current.overrideRevision = receipt.overrideRevision;
-          // A drain's unsent place is stored now, so its line goes.
-          if (current === episode) set(unsentDrain(current) ? { synced: true, error: null } : { synced: true });
-          publishChange("Consumption");
-        } catch (error) {
-          current.queued ??= body;
-          if (current === episode) set({ synced: false });
-          if (handleUnauthenticatedApiError(error)) return;
-          const status = isApiError(error) ? error.status : 0;
-          if (isApiError(error) && error.code === "E_STALE_LISTENING_REVISION") {
-            // The listening was reset elsewhere: the reset wins, so take its position and epoch.
-            // justify-type-assertion: this typed refusal carries the route's canonical observation.
-            const { state: server } = error.details?.current as Schema<"EpisodeConsumptionObservation">;
-            current.queued = null; // sampled under the old epoch
-            adoptInto(current, { position_ms: server.position_ms ?? 0, reset_epoch: server.reset_epoch,
-              consumption_override_revision: server.consumption_override_revision });
-          } else if (status === 0 || status >= 500 || !remoteAttemptAllowed()) {
-            // The attached episode retries on the tick or `online`, unsent while admission refuses.
-            return;
-          } else {
-            // Standing error keeps the sample for an explicit `retry` or `play`, which sends it.
-            current.stopped = true;
-            if (current === episode) set({ error: trouble("Unsaved") });
-            console.warn("listening_write_refused", { status });
-            return;
-          }
-        }
+    const sample = listening(current);
+    const saved = current.saved;
+    if (saved !== null && saved.position_ms === sample.position_ms && saved.duration_ms === sample.duration_ms &&
+        saved.episode_playback_rate === sample.episode_playback_rate)
+      return current.writing ?? Promise.resolve();
+    current.saved = sample;
+    set({ synced: false });
+    const writing = deps.checkpoint(current.descriptor.media_id, current.entryId, sample, current.overrideRevision).then(() => {
+      if (current === episode && current.saved === sample && state.error?.kind !== "Unsaved") set({ synced: true });
+    }, error => {
+      if (current === episode && current.saved === sample) {
+        current.saved = null;
+        set({ error: trouble("Unsaved"), synced: false });
+        deps.onFailure(error);
       }
-    } finally {
-      current.writing = null;
-    }
+    }).finally(() => {
+      if (current.writing === writing) current.writing = null;
+    });
+    current.writing = writing;
+    return writing;
   };
 
-  /** An explicit press over a stopped write: the line goes and the sample sends. */
-  const resend = (current: Episode) => {
-    current.stopped = false;
-    set({ error: null });
-    void write(current);
-  };
-
-  const adoptInto = (
-    target: Episode,
-    position: ListeningPosition,
-  ) => {
-    const {
-      position_ms: positionMs,
-      reset_epoch: resetEpoch,
-      consumption_override_revision: consumptionOverrideRevision,
-    } = position;
-    target.resetEpoch = resetEpoch;
-    target.overrideRevision = consumptionOverrideRevision;
-    target.active = false;
-    target.restsAtEnd = false;
-    if (target !== episode) return;
-    audio.pause();
-    metadataPositionMs = positionMs;
-    audio.currentTime = positionMs / 1000;
-    set({ synced: true, positionMs });
-  };
-
-  /** Detaches the episode, its last sample taken now if it has news (without news, writing it
-   * again would undo a position another device wrote since). Its writes are awaited for at most
-   * 2 s, so a dead network cannot hold the next play. */
   const closeEpisode = async () => {
     const current = episode;
-    if (current !== null && news(current)) void write(current);
+    const settled = current !== null && news(current) ? write(current) : current?.writing;
     episode = null;
     audio.pause();
-    if (current === null) return;
-    current.observer?.close();
-    current.observer = null;
-    current.local?.lease.release();
-    await Promise.race([
-      current.writing,
-      new Promise((resolve) => setTimeout(resolve, LAST_WRITE_BOUND_MS)),
-    ]);
+    current?.observer?.close();
+    current?.local?.lease.release();
+    await settled;
+  };
+
+  const decideLoaded = (current: Episode, intent: ResumeIntent, observation = deps.observations(current.descriptor.media_id)) => {
+    const pending = deps.pending(current.descriptor.media_id);
+    return chooseResume({
+      account: accountPlace(observation),
+      pending,
+      decoded_duration_ms: decodedDuration() ?? undefined,
+      loaded: {
+        position_ms: pendingSeek === null ? ms(audio.currentTime) : pendingPosition, reset_epoch: current.resetEpoch,
+        ended: atEnd(), unsaved_movement: news(current) ||
+          pending.some(fact => fact.kind.kind === "Sample" && fact.reset_epoch === current.resetEpoch),
+        observation_is_newer: observation !== undefined && BigInt(observation.consumption_revision) > current.revision,
+      },
+      gesture_epoch: intent.kind === "ObserveAccount" ? undefined : current.resetEpoch,
+    }, intent);
+  };
+
+  const adoptAccount = (observation: Observation) => {
+    const current = episode;
+    if (current === null || current.descriptor.media_id !== observation.media_id ||
+        BigInt(observation.consumption_revision) < current.revision) return;
+    current.overrideRevision = observation.state.consumption_override_revision;
+    const decision = decideLoaded(current, { kind: "ObserveAccount" }, observation);
+    if (decision.kind !== "PauseAt") return;
+    asked += 1;
+    advanceAllowed = false;
+    current.active = false;
+    current.saved = null;
+    current.restsAtEnd = false;
+    current.resetEpoch = observation.state.reset_epoch;
+    current.revision = BigInt(observation.consumption_revision);
+    current.descriptor = { ...current.descriptor, reset_epoch: current.resetEpoch, position_ms: decision.position_ms,
+      consumption_override_revision: current.overrideRevision };
+    audio.pause();
+    move(decision.position_ms);
+    if (state.source !== null) set({ source: { ...state.source, descriptor: current.descriptor },
+      synced: true, error: null, positionMs: decision.position_ms });
   };
 
   // ---- activity ----
-  const observation = (eligible: boolean): ActivityObservation => {
+  const observationOfAudio = (eligible: boolean): ActivityObservation => {
     const duration = durationMs();
     const positionMs = ms(audio.currentTime);
     return {
@@ -269,19 +218,9 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
     };
   };
   const observe = (current: Episode, eligible: boolean) =>
-    current.observer?.observe(observation(eligible));
+    current.observer?.observe(observationOfAudio(eligible));
 
   // ---- natural end ----
-  const terminalBody = async (current: Episode, terminalListening: ListeningIn): Promise<Schema<"NaturalEndIn">> => {
-    await current.writing;
-    if (!current.local && !state.synced) {
-      const fresh = await deps.fresh(current.descriptor.media_id);
-      if (fresh?.reset_epoch === terminalListening.expected_reset_epoch)
-        current.overrideRevision = fresh.consumption_override_revision;
-    }
-    return { terminal_listening: terminalListening, expected_override_revision: current.overrideRevision };
-  };
-
   // ---- media session ----
   const session =
     typeof navigator !== "undefined" ? navigator.mediaSession : undefined;
@@ -361,7 +300,7 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       if (episode) observe(episode, !audio.paused);
     },
     playing: () => {
-      if (episode?.fenced) { audio.pause(); return; }
+      if (!advanceAllowed || episode?.fenced || audio.paused) { audio.pause(); return; }
       sync();
       showPosition(true);
       if (episode) { episode.active = true; observe(episode, true); }
@@ -385,12 +324,13 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
     ended: () => {
       sync();
       const current = episode;
-      if (current === null || current.restsAtEnd) return;
+      if (current === null || current.restsAtEnd || !current.active ||
+          !audio.ended || ms(audio.currentTime) <= current.lastSeekMs) return;
       observe(current, false);
-      current.queued = null; // the settle carries the terminal sample
+      current.active = false;
       const subject = state.playbackSubject;
       if (subject !== null) void deps.terminal({ mediaId: current.descriptor.media_id, subject, advance: advanceAllowed,
-        body: terminalBody(current, listening(current)) }).catch(error => { set({ synced: false }); deps.onFailure(error); });
+        body: Promise.resolve({ terminal_listening: listening(current), expected_override_revision: current.overrideRevision }) }).catch(error => { set({ synced: false }); deps.onFailure(error); });
     },
     error: () => set({ playbackFailed: true }),
   };
@@ -410,31 +350,41 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
     if (!audio.paused || state.synced === false) void write();
   }, WRITE_EVERY_MS);
   const onPageHide = () => {
-    if (episode === null || episode.stopped || episode.fenced || !episode.active || !news(episode)) return;
+    if (episode === null || episode.fenced || !episode.active || !news(episode)) return;
     void write();
   };
-  const onReset = (event:Event) => {
-    const {mediaId,state} = (event as CustomEvent<{mediaId:string;state:Schema<"EpisodeConsumptionState">}>).detail;
-    if (episode?.descriptor.media_id === mediaId) adoptInto(episode,{position_ms:state.position_ms ?? 0,
-      reset_epoch:state.reset_epoch,consumption_override_revision:state.consumption_override_revision});
-  };
-  window.addEventListener("nexus:listening-reset",onReset);
-  const onOnline = () => void write();
   window.addEventListener("pagehide", onPageHide);
-  window.addEventListener("online", onOnline);
 
-  const seekOnceLoaded = (positionMs: number) => {
-    if (pendingSeek !== null) audio.removeEventListener("loadedmetadata", pendingSeek);
-    metadataPositionMs = positionMs;
-    const mine = generation;
-    const apply = () => {
-      if (mine !== generation) return;
+  const move = (positionMs: number) => {
+    if (pendingSeek !== null) {
+      audio.removeEventListener("loadedmetadata", pendingSeek);
       pendingSeek = null;
-      const duration = durationMs();
-      audio.currentTime = (duration > 0 ? Math.min(metadataPositionMs, duration) : metadataPositionMs) / 1000;
+    }
+    const current = episode;
+    if (current === null) return;
+    pendingPosition = positionMs;
+    const apply = (position: number) => {
+      current.lastSeekMs = position;
+      current.restsAtEnd = decodedDuration() === position;
+      if (current.restsAtEnd) {
+        advanceAllowed = false;
+        audio.pause();
+      }
+      audio.currentTime = position / 1000;
     };
-    pendingSeek = apply;
-    audio.addEventListener("loadedmetadata", apply, { once: true });
+    if (audio.readyState > 0) {
+      apply(positionMs);
+      return;
+    }
+    const mine = generation;
+    const admission = asked;
+    pendingSeek = () => {
+      pendingSeek = null;
+      if (mine !== generation || admission !== asked || current !== episode) return;
+      const decision = decideLoaded(current, { kind: "Explicit", position_ms: positionMs });
+      if (decision.kind === "Position") apply(decision.position_ms);
+    };
+    audio.addEventListener("loadedmetadata", pendingSeek, { once: true });
   };
 
   const capturePlayback = (playing: Promise<boolean>, subject: string, mine: number, admission: number) => {
@@ -443,7 +393,26 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
     });
   };
 
-  const engine: Extract<Engine, { readonly queue: null }> = {
+  const refuseAccess = (current: Episode, error: unknown) => {
+    if (current !== episode || !isApiError(error) || ![401, 403, 404, 410].includes(error.status)) return false;
+    current.active = false;
+    current.accessRefused = true;
+    advanceAllowed = false;
+    audio.pause();
+    set({ playbackFailed: true });
+    handleUnauthenticatedApiError(error);
+    return true;
+  };
+  const readForLoad = (current: Episode, stillCurrent: () => boolean) => {
+    const load = generation;
+    return deps.fresh(current.descriptor.media_id).catch(error => {
+      if (load === generation && refuseAccess(current, error)) return null;
+      if (stillCurrent()) deps.onFailure(error);
+      return null;
+    });
+  };
+
+  const engine: ReturnType<typeof createBrowserEngine> = {
     supportsSilenceSkipping: false,
     state: () => state,
     subscribe(listener) {
@@ -451,135 +420,135 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       return () => listeners.delete(listener);
     },
     queue: null,
-    async load(descriptor, play, requestedPositionMs, explicit = false) {
+    observeAccount: adoptAccount,
+    writeOutcome(mediaId, failure) {
+      const current = episode;
+      if (current?.descriptor.media_id !== mediaId || refuseAccess(current, failure)) return;
+      if (failure === null && state.error?.kind === "Unsaved") set({ synced: true, error: null });
+      if (failure !== null && state.error?.kind !== "Unsaved") set({ synced: false, error: trouble("Unsaved") });
+    },
+    async refreshAccount() {
+      const current = episode;
+      if (current !== null) await readForLoad(current, () => current === episode);
+    },
+    async load(source, entryId, play, requestedPositionMs, gestureEpoch, explicit = false) {
       const mine = ++generation;
-      const local = await deps.open(descriptor.media_id);
-      if (mine !== generation) { local?.lease.release(); return; }
-      descriptor = local?.descriptor ?? descriptor;
-      const outgoing = episode;
-      if (outgoing?.descriptor.media_id === descriptor.media_id && outgoing.resetEpoch === descriptor.reset_epoch && news(outgoing)) {
-        const local = listening(outgoing);
-        // A rest's next play replays it, as the server's own descriptor of a finished episode does.
-        descriptor = { ...descriptor, position_ms: outgoing.restsAtEnd ? 0 : local.position_ms,
-          playback_rate: local.episode_playback_rate ?? descriptor.playback_rate };
-      }
-      if (requestedPositionMs !== null) descriptor = { ...descriptor, position_ms: requestedPositionMs };
-      const {
-        stream_url: streamUrl,
-        playback_rate: playbackRate,
-        position_ms: positionMs,
-        reset_epoch: resetEpoch,
-        media_id: mediaId,
-      } = descriptor;
+      const admission = ++asked;
+      const { local, observation } = source;
+      let { descriptor } = source;
+      advanceAllowed = false;
+      set({ playbackSubject: null });
+      await closeEpisode();
+      try { await warmResume(); }
+      catch (error) { local?.lease.release(); throw error; }
+      if (mine !== generation || admission !== asked) { local?.lease.release(); return; }
+      const { media_id: mediaId } = descriptor;
+      const account = deps.observations(mediaId) ?? observation;
+      const decision = chooseResume({
+        account: accountPlace(account), pending: deps.pending(mediaId), gesture_epoch: gestureEpoch ?? undefined,
+      }, requestedPositionMs !== null ? { kind: "Explicit", position_ms: requestedPositionMs }
+        : { kind: play ? "Open" : "RestorePaused" });
+      if (decision.kind !== "Position") { local?.lease.release(); return; }
+      const positionMs = decision.position_ms;
+      descriptor = { ...descriptor, reset_epoch: account.state.reset_epoch, position_ms: positionMs,
+        consumption_override_revision: account.state.consumption_override_revision,
+        playback_rate: (local === null ? undefined : deps.transportRate(mediaId, entryId)) ?? descriptor.playback_rate };
       const next: Episode = {
-        descriptor, local,
-        resetEpoch,
-        overrideRevision: descriptor.consumption_override_revision,
+        descriptor, local, entryId,
+        resetEpoch: account.state.reset_epoch,
+        overrideRevision: account.state.consumption_override_revision,
+        revision: BigInt(account.consumption_revision),
         ratePinned: false,
-        queued: null,
+        saved: null,
         writing: null,
-        stopped: false,
         observer: null,
         fenced: false,
         active: false,
+        accessRefused: false,
         restsAtEnd: false,
+        lastSeekMs: positionMs,
       };
-      // Retire the current source and play this one, unless a later start wins the close.
-      asked += 1;
-      advanceAllowed = false;
-      const admission = asked;
-      set({ playbackSubject: null });
-      await closeEpisode();
-      if (mine !== generation || admission !== asked) {local?.lease.release(); return;}
       episode = next;
       advanceAllowed = play;
-      audio.src = local?.stream ?? streamUrl;
-      audio.defaultPlaybackRate = playbackRate;
-      audio.playbackRate = playbackRate;
-      seekOnceLoaded(positionMs);
-      set({
-        error: null,
-        playbackFailed: false,
-        synced: true,
-        positionMs,
-        durationMs: 0,
-        bufferedMs: 0,
-        rate: playbackRate,
-      });
-      const playing = play ? audio.play().then(() => true, () => { sync(); return false; }) : null;
-      if (outgoing?.descriptor.media_id === mediaId && outgoing.resetEpoch === next.resetEpoch &&
-          (outgoing.overrideRevision ?? 0) > (next.overrideRevision ?? 0)) next.overrideRevision = outgoing.overrideRevision;
-      next.observer = registerActivityObserver(
-        mediaId,
-        "Listening",
-        observation(false),
-      );
+      audio.src = local?.stream ?? descriptor.stream_url;
+      audio.load();
+      audio.defaultPlaybackRate = descriptor.playback_rate;
+      audio.playbackRate = descriptor.playback_rate;
+      move(positionMs);
+      set({ error: null, playbackFailed: false, synced: true, positionMs, durationMs: 0, bufferedMs: 0, rate: descriptor.playback_rate });
+      next.observer = registerActivityObserver(mediaId, "Listening", observationOfAudio(false));
       const subject = crypto.randomUUID();
       set({ source: { descriptor, packageId: local?.lease.id ?? null }, playbackSubject: subject });
-      if (explicit && playing) capturePlayback(playing, subject, mine, admission);
+      if (play && !next.restsAtEnd) {
+        const playing = audio.play().then(() => true, () => { sync(); return false; });
+        if (explicit) capturePlayback(playing, subject, mine, admission);
+      }
       showSession();
     },
-    async play(given) {
+    async play(deadline = Date.now() + RESUME_READ_BUDGET_MS) {
       const current = episode;
-      if (current?.fenced) {
+      if (current === null || state.playbackSubject === null) throw new ApiError(409, "E_PLAYBACK_STALE", PLAYER_CHANGED);
+      if (current.fenced) {
         await engine.reconcileProgressFence(current.descriptor.media_id);
         if (current.fenced) throw new QueueCommandError("PlaceUnread");
-        throw new ApiError(409, "E_PLAYBACK_REFUSED", "its saved place just changed.");
+        return;
       }
       const mine = ++asked;
+      const load = generation;
+      const stillCurrent = () => mine === asked && load === generation && current === episode;
       advanceAllowed = true;
-      if (state.source === null)
-        throw new ApiError(409, "E_PLAYBACK_STALE", PLAYER_CHANGED);
-      if (current !== null && state.error !== null) resend(current);
-      if (state.playbackFailed) {
-        // A failed element reloads in place; never replace a kept sample with a fresh read.
-        generation += 1;
-        set({ playbackSubject: crypto.randomUUID(), playbackFailed: false });
-        audio.load();
-        seekOnceLoaded(state.positionMs);
-      } else if (current?.local && atEnd()) {
-        audio.currentTime = 0;
-        current.restsAtEnd = false;
-      } else if (current !== null && !current.local && !news(current)) {
-        const fresh = await deps.fresh(current.descriptor.media_id);
-        if (mine !== asked || current !== episode) return;
-        const best = fresh ?? (given && given.reset_epoch > current.resetEpoch ? given : null);
-        const replay = atEnd();
-        if (best !== null && (replay || best.reset_epoch !== current.resetEpoch ||
-            best.position_ms !== ms(audio.currentTime))) {
-          await engine.load(best, true, replay ? 0 : null, true);
-          return;
+      if (state.error?.kind === "Unsaved") void deps.checkCommands();
+      // The ongoing read still has authority over access and a newer reset after the
+      // gesture's time budget. An ordinary late observation never seeks playing audio.
+      const local = current.local !== null;
+      const failed = state.playbackFailed;
+      if (local || !news(current) || failed) {
+        const fresh = readForLoad(current, stillCurrent);
+        if (current.accessRefused || failed && !local) {
+          if (await fresh === null || !stillCurrent()) return;
+          current.accessRefused = false;
+        } else if (!local) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([fresh, new Promise<void>(resolve => { timer = setTimeout(resolve, Math.max(0, deadline - Date.now())); })]);
+          } finally { clearTimeout(timer); }
+          if (!stillCurrent() || state.playbackFailed) return;
         }
-        if (best !== null) current.overrideRevision = best.consumption_override_revision;
+        void fresh.then(value => {
+          if (value === null && stillCurrent() && !local && !state.playbackFailed) set({ error: trouble("Unread") });
+        });
       }
-      if (current?.restsAtEnd) {
-        current.restsAtEnd = false;
-        metadataPositionMs = 0;
-        audio.currentTime = 0;
+      const decision = decideLoaded(current, { kind: "Resume" });
+      if (decision.kind === "PauseAt" || !stillCurrent()) return;
+      if (failed) {
+        generation += 1;
+        audio.load();
+        set({ playbackFailed: false, playbackSubject: crypto.randomUUID() });
       }
+      current.restsAtEnd = false;
+      if (decision.kind === "Position") {
+        const newest = deps.observations(current.descriptor.media_id);
+        if (newest !== undefined) current.revision = BigInt(newest.consumption_revision);
+        move(decision.position_ms);
+      } else if (failed || pendingSeek !== null) move(pendingSeek === null ? state.positionMs : pendingPosition);
       const subject = state.playbackSubject!;
-      capturePlayback(audio.play().then(() => true, () => { sync(); return false; }), subject, generation, mine);
+      if (!current.restsAtEnd) capturePlayback(audio.play().then(() => true, () => { sync(); return false; }), subject, generation, mine);
     },
     async retry() {
       const current = episode;
       if (current === null || state.playbackFailed) return engine.play();
       if (current.fenced) return engine.reconcileProgressFence(current.descriptor.media_id);
-      resend(current);
-    },
-    async resumeLoaded(expectedSubject) {
-      const current = episode;
-      if (current === null || state.playbackSubject !== expectedSubject ||
-          state.phase === "Ended" || state.playbackFailed)
-        throw new ApiError(409, "E_PLAYBACK_STALE", PLAYER_CHANGED);
-      if (current.fenced) {
-        await engine.reconcileProgressFence(current.descriptor.media_id);
-        if (current.fenced) throw new QueueCommandError("PlaceUnread");
-        throw new ApiError(409, "E_PLAYBACK_REFUSED", "its saved place just changed.");
+      if (state.error?.kind === "Unsaved") {
+        await deps.checkCommands();
+      } else if (state.error?.kind === "Unread") {
+        const newest = await readForLoad(current, () => current === episode);
+        if (current === episode && newest !== null) set({ error: null });
       }
-      if (unsentDrain(current)) throw new ApiError(409, "E_PLAYBACK_REFUSED", "its place isn’t saved yet.");
-      const admission = ++asked;
-      advanceAllowed = true;
-      capturePlayback(audio.play().then(() => true, () => { sync(); return false; }), expectedSubject, generation, admission);
+    },
+    async resumeLoaded(expectedSubject, deadline) {
+      if (episode === null || state.playbackSubject !== expectedSubject)
+        throw new ApiError(409, "E_PLAYBACK_STALE", PLAYER_CHANGED);
+      await engine.play(deadline);
     },
     async pause() {
       advanceAllowed = false;
@@ -589,33 +558,29 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
     cancelPendingPlayback() { asked += 1; },
     async seekAndPlay(mediaId, positionMs) {
       const current = episode;
-      if (current?.descriptor.media_id !== mediaId || state.playbackSubject === null || atEnd())
+      if (current?.descriptor.media_id !== mediaId || state.playbackSubject === null)
         throw new ApiError(409, "E_PLAYBACK_STALE", PLAYER_CHANGED);
-      if (current.fenced) throw new ApiError(409, "E_PLAYBACK_REFUSED",
-        state.error?.kind === "Unread" ? "its saved place couldn’t load." : "its progress is changing.");
-      if (state.playbackFailed) throw new ApiError(409, "E_PLAYBACK_REFUSED", "the audio couldn’t play.");
-      if (unsentDrain(current)) throw new ApiError(409, "E_PLAYBACK_REFUSED", "its place isn’t saved yet.");
+      if (current.fenced || state.playbackFailed) throw new ApiError(409, "E_PLAYBACK_REFUSED", "the audio couldn’t play.");
+      const decision = decideLoaded(current, { kind: "Explicit", position_ms: positionMs });
+      if (decision.kind !== "Position") return;
       const admission = ++asked;
       advanceAllowed = true;
       current.active = true;
-      metadataPositionMs = Math.min(positionMs, durationMs() || Infinity);
-      if (audio.readyState === 0) seekOnceLoaded(metadataPositionMs);
-      audio.currentTime = metadataPositionMs / 1000;
-      capturePlayback(audio.play().then(() => true, () => { sync(); return false; }), state.playbackSubject, generation, admission);
+      current.restsAtEnd = false;
+      move(decision.position_ms);
+      if (!current.restsAtEnd) capturePlayback(audio.play().then(() => true, () => { sync(); return false; }), state.playbackSubject, generation, admission);
       sync();
     },
     seekTo({ positionMs, expectedSubject }) {
+      const current = episode;
       const subject = expectedSubject ?? state.playbackSubject;
-      if (subject === null || subject !== state.playbackSubject || episode?.fenced) return;
+      if (current === null || subject === null || subject !== state.playbackSubject || current.fenced) return;
+      const decision = decideLoaded(current, { kind: "Explicit", position_ms: positionMs });
+      if (decision.kind !== "Position") return;
       advanceAllowed = !audio.paused;
       asked += 1;
-      const duration = durationMs();
-      metadataPositionMs = Math.max(0, duration > 0 ? Math.min(positionMs, duration) : positionMs);
-      if (episode) {
-        episode.active = true;
-        episode.restsAtEnd = audio.paused && duration > 0 && metadataPositionMs === duration;
-      }
-      audio.currentTime = metadataPositionMs / 1000;
+      current.active = true;
+      move(decision.position_ms);
       sync();
     },
     async setRate(rate) {
@@ -640,23 +605,22 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       asked += 1;
       audio.pause();
       await draining;
-      if (current.queued !== null) {
+      if (!state.synced) {
         current.fenced = false;
         if (current === episode) set({ error: remoteAttemptAllowed() ? trouble("Unsaved") : state.error, synced: false });
         throw new ProgressPreparationError();
       }
       current.active = false;
     },
-    async reconcileProgressFence(mediaId) {
+    async reconcileProgressFence(mediaId, observation) {
       const current = episode;
       if (current?.descriptor.media_id !== mediaId || !current.fenced) return;
-      const fresh = await deps.fresh(mediaId);
+      const fresh = observation ?? await deps.fresh(mediaId);
       if (current !== episode) return;
       if (fresh === null) {
         set({ error: trouble("Unread"), synced: false });
         return;
       }
-      adoptInto(current, fresh);
       current.fenced = false;
       set({ error: null });
     },
@@ -678,13 +642,10 @@ export function createBrowserEngine(deps: BrowserEngineDeps): Engine {
       if (pendingSeek !== null) audio.removeEventListener("loadedmetadata", pendingSeek);
       window.clearInterval(cadence);
       window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("nexus:listening-reset",onReset);
       for (const [name, handler] of Object.entries(events))
         audio.removeEventListener(name, handler);
       episode?.local?.lease.release();
       episode?.observer?.close();
-      if (episode !== null) { episode.queued = null; episode.stopped = true; }
       episode = null;
       audio.pause();
       audio.remove();
