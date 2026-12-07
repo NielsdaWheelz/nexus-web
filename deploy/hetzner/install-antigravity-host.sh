@@ -39,4 +39,5 @@ mv /etc/tmpfiles.d/nexus-antigravity.conf.new /etc/tmpfiles.d/nexus-antigravity.
 systemd-tmpfiles --create /etc/tmpfiles.d/nexus-antigravity.conf
 
 install -o root -g root -m 0644 "$here/nexus-antigravity.socket" "$here/nexus-antigravity@.service" /etc/systemd/system/
+install -D -o root -g root -m 0755 "$here/login-antigravity.py" /opt/nexus-antigravity/login
 systemctl daemon-reload

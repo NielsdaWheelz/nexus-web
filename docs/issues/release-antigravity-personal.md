@@ -46,10 +46,10 @@ installation root-owned. the signed-in profile stays under
 `/var/lib/nexus-antigravity/home`. the worker reads only the settings,
 manifest and binary.
 
-sign the profile in with `agy acp --login` as `nexus-agi`, inside the
-service's own sandbox properties, on a terminal the owner attaches. agy prints
-a google link and takes the pasted code there. enable the socket only for
-private qualification or after activation.
+on the owner's terminal, run `ssh -t dev-server-deploy sudo /opt/nexus-antigravity/login`.
+it checks the cli digest and opens stock login as `nexus-agi` in the service's
+sandbox. open the google link and paste the code in that same terminal. enable
+the socket for qualification, then activate only after the readback passes.
 
 `ANTIGRAVITY_HOST_MANIFEST` identifies the closed worker manifest. declare
 profile id, executable, sha256, live profile, verified tier, read-only settings,
