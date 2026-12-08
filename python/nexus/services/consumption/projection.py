@@ -144,7 +144,7 @@ def media_read_states(
 def player_descriptors(
     db: Session, *, viewer_id: UUID, media_ids: list[UUID]
 ) -> dict[UUID, wire.PlayerDescriptor]:
-    """Descriptors of the playable episodes among ``media_ids``; others are missing."""
+    """Playable canonical episodes are point-readable until teardown."""
     from nexus.services.podcasts.episodes import episode_source_rows_sql
 
     duration = listening_duration_sql("pls", "pe")
@@ -165,7 +165,9 @@ def player_descriptors(
             LEFT JOIN podcast_playback_settings ps
               ON ps.user_id = :viewer_id AND ps.podcast_id = pe.podcast_id
             WHERE m.id = ANY(:media_ids) AND m.kind = 'podcast_episode'
-              AND m.id IN ({requested_media_ids_cte_sql()})
+              AND NOT EXISTS (
+                  SELECT 1 FROM media_teardown_intents ti WHERE ti.media_id = m.id
+              )
         """),
         {"viewer_id": viewer_id, "media_ids": media_ids},
     ).all()
