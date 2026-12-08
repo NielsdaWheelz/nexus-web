@@ -10,7 +10,11 @@ from fastapi import APIRouter, Query, Response
 
 from nexus.api.deps import DeviceId
 from nexus.auth.middleware import ViewerDep
-from nexus.db.session import RepeatableReadDbSession
+from nexus.db.session import (
+    RepeatableReadDbSession,
+    get_control_session_factory,
+    get_repeatable_read_db,
+)
 from nexus.errors import ApiErrorCode, ConflictError
 from nexus.responses import Data
 from nexus.schemas import playback_sessions as queue_wire
@@ -30,11 +34,11 @@ router = APIRouter(tags=["media"])
 def get_player(
     media_id: UUID,
     viewer: ViewerDep,
-    db: RepeatableReadDbSession,
     response: Response,
 ) -> Data[PlayerActivationOut]:
     response.headers["Cache-Control"] = "private, no-store"
-    return Data(data=state.get_player(db, viewer.user_id, media_id))
+    with get_control_session_factory()() as db:
+        return Data(data=state.get_player(get_repeatable_read_db(db), viewer.user_id, media_id))
 
 
 @router.put("/media/{media_id}/listening-state")

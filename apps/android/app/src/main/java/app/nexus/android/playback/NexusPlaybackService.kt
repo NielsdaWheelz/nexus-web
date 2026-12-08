@@ -1318,7 +1318,6 @@ class NexusPlaybackService : MediaSessionService(), Player.Listener {
         catch (_: LocalStateError) {
             // justify-ignore-error: retain the selected queue and local repair condition; streaming remains independently admissible.
             error = "downloaded content needs repair · open downloads to review"
-            playbackFailed = true
             return drop(keepError = true)
         } ?: return drop()
         lease.close()
