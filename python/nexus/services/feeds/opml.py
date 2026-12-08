@@ -188,7 +188,7 @@ def create(db: Session, viewer_id: UUID, body: wire.OpmlImportCreateRequest) -> 
         users.require_removal_revision(db, viewer_id, int(body.expected_removal_revision))
         libraries.lock_library_rows_in_order(db, sorted({item.library_id for item in items}))
         for library_id in {item.library_id for item in items}:
-            libraries.access(db, viewer_id, library_id, lock=False).require_add_content(viewer_id)
+            libraries.access(db, viewer_id, library_id, lock=False).require_add_content()
         db.execute(
             text("""INSERT INTO feed_opml_imports(id,user_id,expected_removal_revision,state)
             VALUES (:id,:viewer,:revision,'pending')"""),
@@ -403,7 +403,7 @@ def run_job(*, payload: Mapping[str, Any], context: JobExecutionContext) -> JobR
                         )
                         libraries.access(
                             db, viewer_id, item["library_id"], lock=False
-                        ).require_add_content(viewer_id)
+                        ).require_add_content()
                         feed_id = catalog.adopt_resolved(db, viewer_id, resolved)
                         existing = db.execute(
                             text("""SELECT id,initial_import_id FROM library_feed_subscriptions

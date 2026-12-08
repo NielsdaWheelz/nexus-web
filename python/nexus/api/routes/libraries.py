@@ -14,7 +14,6 @@ from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.responses import Data
 from nexus.schemas import feed as feed_wire
-from nexus.schemas.collection_index import CollectionIndex
 from nexus.schemas.consumption import ConsumptionData
 from nexus.schemas.library import (
     CreateLibraryRequest,
@@ -46,16 +45,6 @@ from nexus.services.feeds import (
 )
 
 router = APIRouter(tags=["libraries"])
-
-
-@router.get("/libraries")
-def list_libraries(
-    request: Request, viewer: ViewerDep, db: RepeatableReadDbSession
-) -> Data[CollectionIndex[LibraryOut]]:
-    """All first, then named libraries in name order."""
-    return Data(
-        data=libraries.list_libraries(db, viewer.user_id, request.query_params.multi_items())
-    )
 
 
 @router.get("/libraries/destinations")
@@ -96,7 +85,7 @@ def get_library(
     """Members only; anyone else gets 404."""
     response.headers["Cache-Control"] = "private, no-store"
     library = libraries.access(db, viewer.user_id, library_id, lock=False)
-    return observation.stamp(db, viewer.user_id, library.out(viewer.user_id), [])
+    return observation.stamp(db, viewer.user_id, library.out(), [])
 
 
 @router.get("/libraries/{library_id}/metadata")

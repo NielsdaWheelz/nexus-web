@@ -70,7 +70,7 @@ class AuthMiddleware:
         try:
             viewer = await self._viewer(scope)
         except ApiError as error:
-            body = error_response(error.code, error.message)
+            body = error_response(error.code, error.message, error.details)
             return await JSONResponse(body, status_code=error.status_code)(scope, receive, send)
         finally:
             if search_read:

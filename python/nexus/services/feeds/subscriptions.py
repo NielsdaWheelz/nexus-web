@@ -255,7 +255,7 @@ def admit_in_current_transaction(
     library_entries.lock_media_for_references(db, media)
     libraries.lock_library_rows_in_order(db, [library_id])
     library = libraries.access(db, viewer_id, library_id, lock=False)
-    library.require_add_content(viewer_id)
+    library.require_add_content()
     users.require_removal_revision(db, viewer_id, expected_removal_revision)
     run_id = new_uuid7()
     db.execute(
@@ -358,12 +358,15 @@ def removal_preview(
         text("""
         WITH destinations AS (
             SELECT l.id AS library_id,l.name,l.is_default,l.order_revision,
-                   (l.is_default AND l.owner_user_id=:viewer) OR m.role='admin' AS can_add_content,
+                   caps.can_add_content,
                    (SELECT count(*)>1 FROM memberships all_m WHERE all_m.library_id=l.id) AS is_shared,
                    s.id AS subscription_id,i.id AS import_id,r.attempt_version AS import_attempt_version,
                    (SELECT count(DISTINCT le.media_id) FROM library_entries le JOIN feed_entries pe ON pe.media_id=le.media_id
                     WHERE le.library_id=l.id AND pe.feed_id=:feed) AS entry_count
             FROM libraries l JOIN memberships m ON m.library_id=l.id AND m.user_id=:viewer
+            CROSS JOIN LATERAL public.library_capabilities(
+                l.is_default, l.system_key IS NOT NULL, l.owner_user_id=:viewer, m.role='admin'
+            ) caps
             LEFT JOIN library_feed_subscriptions s ON s.library_id=l.id AND s.feed_id=:feed
             LEFT JOIN LATERAL (
                 SELECT candidate.* FROM library_feed_imports candidate
@@ -528,9 +531,9 @@ def stop(
                 )
             ):
                 raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Library changed")
-            libraries.access(db, viewer_id, destination.library_id, lock=False).require_add_content(
-                viewer_id
-            )
+            libraries.access(
+                db, viewer_id, destination.library_id, lock=False
+            ).require_add_content()
         if any(item.reason == "subscription_active" for item in current.blocked):
             raise ConflictError(
                 ApiErrorCode.E_FEED_SUBSCRIPTION_ACTIVE,

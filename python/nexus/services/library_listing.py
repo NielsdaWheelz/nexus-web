@@ -186,7 +186,7 @@ def list_library_entries(
         db, viewer_id=viewer_id, media_ids=[row["media_id"] for row in rows]
     )
     return LibraryEntriesIndexOut(
-        library=library.out(viewer_id),
+        library=library.out(),
         feeds=read_library_feed_index(db, viewer_id, library_id),
         items=[
             LibraryMediaEntryOut(
@@ -216,7 +216,7 @@ def metadata(db: Session, viewer_id: UUID, library_id: UUID) -> LibraryMetadataO
         {"viewer_id": viewer_id, "library_id": library_id},
     ).scalar_one()
     return LibraryMetadataOut(
-        library=library.out(viewer_id),
+        library=library.out(),
         kind="personal"
         if library.is_default
         else "system"

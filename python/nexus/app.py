@@ -30,6 +30,7 @@ from nexus.services.generation.catalog import Catalog
 from nexus.services.generation.policy import validate_policy
 from nexus.services.tools.memory import load_memory_client_config
 from nexus.services.tools.run import compose_tools, configured_web_search
+from nexus.wire_schema import wire_schema
 
 logger = get_logger(__name__)
 # a generation selection the body got wrong is 422 E_INVALID_GENERATION_SELECTION
@@ -103,6 +104,8 @@ def create_app() -> FastAPI:
     app.add_exception_handler(HTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, _invalid_request)
     app.include_router(create_api_router())
+    if not hidden:
+        app.openapi_schema = wire_schema()
     # added first, runs second: auth sits inside the edge
     app.add_middleware(
         AuthMiddleware,

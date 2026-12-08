@@ -208,7 +208,7 @@ def _library(db: Session, viewer_id: UUID, library_id: UUID) -> list[ResourceAct
         _simple("MarkCollectionUnread"),
         _simple("AddUnfinishedToLectern"),
     ]
-    out = library.out(viewer_id)
+    out = library.out()
     if out.can_leave:
         actions.append(_simple("LeaveLibrary"))
     if library.mutable:

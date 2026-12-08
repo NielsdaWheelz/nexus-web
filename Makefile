@@ -3,7 +3,7 @@
 
 .PHONY: help setup dev down logs api web worker-interactive worker-background local-runtime-identity \
 	local-storage migrate migrate-down format format-back fix-front build build-android \
-	build-android-release build-icons generate-resource-capabilities
+	build-android-release build-icons generate-resource-capabilities python-api rust-api ingress
 
 -include .env
 -include .dev-ports
@@ -27,6 +27,10 @@ R2_REGION ?= us-east-1
 
 WEB_PORT ?= 3000
 API_PORT ?= 8000
+PYTHON_API_PORT ?= 8002
+RUST_API_PORT ?= 8001
+NEXUS_RUST_DATABASE_URL ?= $(patsubst postgresql+psycopg://%,postgresql://%,$(DATABASE_URL))
+unexport NEXUS_RUST_DATABASE_URL
 APP_PUBLIC_URL ?= https://127.0.0.1:$(WEB_PORT)
 help:
 	@echo "Nexus Development Commands"
@@ -35,7 +39,7 @@ help:
 	@echo "  make setup              - Install locked dependencies"
 	@echo "  make dev                - Start persistent postgres, seaweedfs and supabase auth"
 	@echo "  make down               - Stop local dev services"
-	@echo "  make api                - Start FastAPI on API_PORT (default 8000)"
+	@echo "  make api                - Start the Caddy origin and both API servers (requires caddy and cargo)"
 	@echo "  make web                - Build and serve TLS/HTTP2 on WEB_PORT (default 3000)"
 	@echo "  make worker-interactive - Start the interactive linux queue lane"
 	@echo "  make worker-background  - Start the background linux queue lane"
@@ -112,15 +116,31 @@ local-runtime-identity:
 		mv "$$temporary" "$(LOCAL_RUNTIME_IDENTITY)"
 
 api: local-runtime-identity
+	+$(MAKE) --jobs=3 python-api rust-api ingress
+
+python-api:
 	cd apps/api && PYTHONPATH=$$PWD/../../python DATABASE_URL=$(DATABASE_URL) \
 		NEXUS_RUNTIME_IDENTITY_FILE=$(LOCAL_RUNTIME_IDENTITY) \
 		SUPABASE_AUTH_ADMIN_KEY= \
-		uv run --project ../../python uvicorn main:app --loop asyncio --reload --port $(API_PORT)
+		uv run --project ../../python uvicorn main:app --loop asyncio --reload --port $(PYTHON_API_PORT)
+
+rust-api:
+	cd rust/server && NEXUS_RUST_DATABASE_URL='$(NEXUS_RUST_DATABASE_URL)' \
+		NEXUS_RUST_BIND=127.0.0.1:$(RUST_API_PORT) \
+		NEXUS_PYTHON_ORIGIN=http://127.0.0.1:$(PYTHON_API_PORT) \
+		NEXUS_RUNTIME_IDENTITY_FILE=$(LOCAL_RUNTIME_IDENTITY) \
+		cargo run --locked
+
+ingress:
+	CADDY_ADMIN=off CADDY_SITE=127.0.0.1:$(API_PORT) \
+		CADDY_PYTHON_UPSTREAM=127.0.0.1:$(PYTHON_API_PORT) \
+		CADDY_RUST_UPSTREAM=127.0.0.1:$(RUST_API_PORT) \
+		caddy run --config deploy/hetzner/Caddyfile
 
 web: local-storage
 	cd apps/web && \
 		NEXUS_SOURCE_SHA="$$(git -C ../.. rev-parse HEAD)" \
-		FASTAPI_BASE_URL=http://localhost:$(API_PORT) \
+		FASTAPI_BASE_URL=http://127.0.0.1:$(API_PORT) \
 		NEXUS_ENV=$${NEXUS_ENV:-local} \
 		PORT=$(WEB_PORT) HOSTNAME=127.0.0.1 \
 		NEXT_PUBLIC_SUPABASE_URL=$${NEXT_PUBLIC_SUPABASE_URL:-$(SUPABASE_URL)} \

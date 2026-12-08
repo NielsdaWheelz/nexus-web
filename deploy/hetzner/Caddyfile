@@ -1,4 +1,6 @@
 {
+	admin {$CADDY_ADMIN:localhost:2019}
+	persist_config off
 	log default {
 		format filter {
 			request>headers>Authorization delete
@@ -16,5 +18,19 @@ http://{$CADDY_SITE} {
 	}
 
 	encode zstd gzip
-	reverse_proxy api:8000
+	@private_viewer path /auth/internal/viewer /auth/internal/viewer/*
+	handle @private_viewer {
+		respond 404
+	}
+
+	@library_index {
+		method GET
+		expression {orig_uri} == '/libraries' || {orig_uri}.startsWith('/libraries?')
+	}
+	handle @library_index {
+		reverse_proxy {$CADDY_RUST_UPSTREAM:rust:8001}
+	}
+	handle {
+		reverse_proxy {$CADDY_PYTHON_UPSTREAM:api:8000}
+	}
 }

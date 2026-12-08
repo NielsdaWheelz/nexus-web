@@ -1,0 +1,44 @@
+{
+  "path": "/libraries",
+  "method": "get",
+  "operation": {
+    "operationId": "list_libraries_libraries_get",
+    "summary": "List Libraries",
+    "description": "All first, then named libraries in name order.",
+    "tags": ["libraries"],
+    "responses": {
+      "200": {
+        "description": "Successful Response",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Data_CollectionIndex_LibraryOut__"}}}
+      },
+      "400": {
+        "description": "E_INVALID_REQUEST",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "401": {
+        "description": "E_UNAUTHENTICATED",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "403": {
+        "description": "E_INTERNAL_ONLY",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "409": {
+        "description": "E_RESOURCE_CONFLICT",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "426": {
+        "description": "E_WIRE_MISMATCH",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "500": {
+        "description": "E_INTERNAL",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "503": {
+        "description": "E_AUTH_UNAVAILABLE or E_DATABASE_BUSY",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      }
+    }
+  }
+}

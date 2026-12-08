@@ -77,7 +77,7 @@ services:
     environment:
       CADDY_SITE: ${CADDY_SITE:?set}
     depends_on:
-      api:
+      rust:
         condition: service_healthy
     volumes:
       - /etc/nexus/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -184,6 +184,34 @@ services:
           "/dev/null",
           "http://127.0.0.1:8000/readyz",
         ]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    logging: *default-logging
+
+  rust:
+    image: ${RUST_IMAGE:?set an immutable candidate digest}
+    cgroup_parent: system-nexus.slice
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_reservation: 16m
+    mem_limit: 64m
+    memswap_limit: 64m
+    pids_limit: 64
+    environment:
+      NEXUS_RUST_DATABASE_URL: ${NEXUS_RUST_DATABASE_URL:?publish the Rust reader credential}
+      NEXUS_PYTHON_ORIGIN: http://api:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://127.0.0.1:8001/readyz"]
       interval: 5s
       timeout: 3s
       retries: 6

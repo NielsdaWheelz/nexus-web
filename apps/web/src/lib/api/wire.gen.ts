@@ -1,4 +1,4 @@
-// GENERATED from the FastAPI wire schema by scripts/gen-wire.mjs; do not edit.
+// GENERATED from the API wire schema by scripts/gen-wire.mjs; do not edit.
 // Regenerate: cd apps/web && bun run gen:wire
 
 export const WIRE_REVISION = 28;
@@ -6777,6 +6777,10 @@ export interface components {
             kind: "EpubTextOffsets";
             /** Start Offset */
             start_offset: number;
+        };
+        /** ErrorEnvelope */
+        ErrorEnvelope: {
+            error: components["schemas"]["WireError"];
         };
         /** ExcerptBody */
         ExcerptBody: {
@@ -16230,6 +16234,19 @@ export interface components {
              */
             kind: "resource";
         };
+        /** WireError */
+        WireError: {
+            /** Code */
+            code: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+            /** Request Id */
+            request_id?: string;
+        };
         /** WorkDesignation */
         WorkDesignation: {
             /** Enabled */
@@ -20096,6 +20113,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_CollectionIndex_LibraryOut__"];
+                };
+            };
+            /** @description E_INVALID_REQUEST */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description E_UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description E_INTERNAL_ONLY */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description E_RESOURCE_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description E_WIRE_MISMATCH */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description E_INTERNAL */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description E_AUTH_UNAVAILABLE or E_DATABASE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };

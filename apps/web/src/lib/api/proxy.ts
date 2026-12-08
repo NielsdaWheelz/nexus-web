@@ -1,5 +1,5 @@
 // The bff: every browser, apk and extension request
-// reaches FastAPI here. A lane decides what crosses: an allow-listed header set
+// reaches the origin here. A lane decides what crosses: an allow-listed header set
 // in; the bearer, internal secret, request id, device and (for callers that
 // cannot set headers) this build's wire revision added; an allow-listed header
 // set out. Upstream credentials and cookies never reach the caller (I1).
@@ -32,7 +32,7 @@ const LONG_MS = 280_000;
 const SESSION_IN =
   "content-type accept range if-range if-none-match if-modified-since idempotency-key x-nexus-wire x-nexus-account";
 const SESSION_OUT =
-  "content-type cache-control etag vary content-disposition x-content-type-options content-security-policy accept-ranges content-range location retry-after";
+  "content-type cache-control etag vary content-disposition x-content-type-options content-security-policy accept-ranges content-range location retry-after x-nexus-rust-instance";
 const SHARE_OUT =
   "content-type content-length content-disposition accept-ranges content-range";
 
@@ -229,7 +229,7 @@ async function forward(input: {
   }
 }
 
-/** The session lane: cookies in, the bearer to FastAPI, private answers out (I2, I7, I9). */
+/** The session lane: cookies in, the bearer to the origin, private answers out (I2, I7, I9). */
 export async function proxySession(
   request: Request,
   path: string,

@@ -27,6 +27,7 @@ jobs:
       SOURCE_SHA: ${{ github.sha }}
       API_REPOSITORY: ghcr.io/nielsdawheelz/nexus-api
       WORKER_REPOSITORY: ghcr.io/nielsdawheelz/nexus-worker
+      RUST_REPOSITORY: ghcr.io/nielsdawheelz/nexus-rust
       POSTGRES_REPOSITORY: ghcr.io/nielsdawheelz/nexus-postgres
       DOCKER_BUILD_RECORD_UPLOAD: "false"
       DOCKER_BUILD_SUMMARY: "false"
@@ -146,6 +147,38 @@ jobs:
           provenance: mode=max
           sbom: true
 
+      - name: build and push rust
+        id: rust
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          file: docker/Dockerfile.backend
+          target: rust
+          push: true
+          tags: ${{ env.RUST_REPOSITORY }}:${{ github.sha }}
+          build-args: SOURCE_SHA=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+
+      - name: await public rust digest access
+        shell: bash
+        env:
+          WORKSPACE: ${{ runner.temp }}/nexus-backend-release-${{ github.sha }}
+          RUST_IMAGE: ${{ format('{0}@{1}', env.RUST_REPOSITORY, steps.rust.outputs.digest) }}
+        run: |
+          set -euo pipefail
+          anonymous_config="$WORKSPACE/anonymous-docker-config"
+          echo 'rust package visibility: https://github.com/users/NielsdaWheelz/packages/container/nexus-rust/settings'
+          if ! timeout 300s bash -s -- "$anonymous_config" "$RUST_IMAGE" <<'BASH'
+          until DOCKER_CONFIG="$1" docker manifest inspect "$2" >/dev/null 2>&1; do
+            sleep 5
+          done
+          BASH
+          then
+            echo 'rust digest is not public after 300s; set package visibility at the settings URL above before publishing a fresh source commit' >&2
+            exit 1
+          fi
+
       - name: remove this run's builder before pulling images
         if: ${{ always() && steps.buildx.outcome == 'success' }}
         shell: bash
@@ -159,6 +192,7 @@ jobs:
           WORKSPACE: ${{ runner.temp }}/nexus-backend-release-${{ github.sha }}
           API_IMAGE: ${{ format('{0}@{1}', env.API_REPOSITORY, steps.api.outputs.digest) }}
           WORKER_IMAGE: ${{ format('{0}@{1}', env.WORKER_REPOSITORY, steps.worker.outputs.digest) }}
+          RUST_IMAGE: ${{ format('{0}@{1}', env.RUST_REPOSITORY, steps.rust.outputs.digest) }}
           POSTGRES_IMAGE: ${{ format('{0}@{1}', env.POSTGRES_REPOSITORY, steps.postgres.outputs.digest) }}
         run: |
           set -euo pipefail
@@ -166,8 +200,9 @@ jobs:
           worker_identity="$WORKSPACE/worker-runtime-identity.json"
           docker pull "$API_IMAGE"
           docker pull "$WORKER_IMAGE"
+          docker pull "$RUST_IMAGE"
           docker pull "$POSTGRES_IMAGE"
-          for image in "$API_IMAGE" "$WORKER_IMAGE" "$POSTGRES_IMAGE"; do
+          for image in "$API_IMAGE" "$WORKER_IMAGE" "$RUST_IMAGE" "$POSTGRES_IMAGE"; do
             revision='{{ index .Config.Labels "org.opencontainers.image.revision" }}'
             test "$(docker image inspect --format "$revision" "$image")" = "$SOURCE_SHA"
           done
@@ -179,7 +214,12 @@ jobs:
             --security-opt no-new-privileges --env PYTHONDONTWRITEBYTECODE=1 \
             --entrypoint python "$WORKER_IMAGE" \
             -m nexus.release_artifact print-runtime-identity >"$worker_identity"
+          rust_identity="$WORKSPACE/rust-runtime-identity.json"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --entrypoint cat "$RUST_IMAGE" \
+            /app/runtime-identity.json >"$rust_identity"
           cmp "$api_identity" "$worker_identity"
+          cmp "$api_identity" "$rust_identity"
 
           mkdir -p -- "$WORKSPACE/bundle"
           postgres_proof="$WORKSPACE/bundle/postgres-runtime-proof.txt"
@@ -192,8 +232,10 @@ jobs:
             --source-sha "$SOURCE_SHA" \
             --api-image "$API_IMAGE" \
             --worker-image "$WORKER_IMAGE" \
+            --rust-image "$RUST_IMAGE" \
             --api-runtime-identity "$api_identity" \
             --worker-runtime-identity "$worker_identity" \
+            --rust-runtime-identity "$rust_identity" \
             --output "$WORKSPACE/bundle/candidate-manifest.json"
 
       - name: prove public digest access
@@ -202,6 +244,7 @@ jobs:
           WORKSPACE: ${{ runner.temp }}/nexus-backend-release-${{ github.sha }}
           API_IMAGE: ${{ format('{0}@{1}', env.API_REPOSITORY, steps.api.outputs.digest) }}
           WORKER_IMAGE: ${{ format('{0}@{1}', env.WORKER_REPOSITORY, steps.worker.outputs.digest) }}
+          RUST_IMAGE: ${{ format('{0}@{1}', env.RUST_REPOSITORY, steps.rust.outputs.digest) }}
           POSTGRES_IMAGE: ${{ format('{0}@{1}', env.POSTGRES_REPOSITORY, steps.postgres.outputs.digest) }}
         run: |
           set -euo pipefail
@@ -211,6 +254,7 @@ jobs:
           chmod 700 -- "$anonymous_config"
           DOCKER_CONFIG="$anonymous_config" docker manifest inspect "$API_IMAGE" >/dev/null
           DOCKER_CONFIG="$anonymous_config" docker manifest inspect "$WORKER_IMAGE" >/dev/null
+          DOCKER_CONFIG="$anonymous_config" docker manifest inspect "$RUST_IMAGE" >/dev/null
           DOCKER_CONFIG="$anonymous_config" docker manifest inspect "$POSTGRES_IMAGE" >/dev/null
 
       - name: upload the candidate manifest
@@ -228,10 +272,12 @@ jobs:
           WORKSPACE: ${{ runner.temp }}/nexus-backend-release-${{ github.sha }}
           API_IMAGE: ${{ format('{0}@{1}', env.API_REPOSITORY, steps.api.outputs.digest) }}
           WORKER_IMAGE: ${{ format('{0}@{1}', env.WORKER_REPOSITORY, steps.worker.outputs.digest) }}
+          RUST_IMAGE: ${{ format('{0}@{1}', env.RUST_REPOSITORY, steps.rust.outputs.digest) }}
           POSTGRES_IMAGE: ${{ format('{0}@{1}', env.POSTGRES_REPOSITORY, steps.postgres.outputs.digest) }}
         run: |
           set -euo pipefail
           rm -rf -- "$WORKSPACE"
           if [ -n "${{ steps.api.outputs.digest }}" ]; then docker image rm "$API_IMAGE"; fi
           if [ -n "${{ steps.worker.outputs.digest }}" ]; then docker image rm "$WORKER_IMAGE"; fi
+          if [ -n "${{ steps.rust.outputs.digest }}" ]; then docker image rm "$RUST_IMAGE"; fi
           if [ -n "${{ steps.postgres.outputs.digest }}" ] && docker image inspect "$POSTGRES_IMAGE" >/dev/null 2>&1; then docker image rm "$POSTGRES_IMAGE"; fi

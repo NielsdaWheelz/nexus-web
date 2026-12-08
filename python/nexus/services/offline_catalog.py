@@ -54,16 +54,8 @@ def read_catalog(db: Session, viewer_id: UUID) -> wire.OfflineCatalogOut:
     """Materialize and validate one complete export inside the caller's read snapshot."""
     captured_at = db.execute(text("SELECT statement_timestamp()")).scalar_one()
     params = {"viewer_id": viewer_id, "viewer": viewer_id}
-    library_rows = _ranked(
-        db,
-        f"SELECT * FROM ({libraries.library_index_rows_sql()}) libraries WHERE system_key IS NULL",
-        {"default": libraries.INDEX_PLAN},
-        params,
-    )
-    member_libraries = [
-        libraries.LibraryAccess(**{name: row[name] for name in libraries.LibraryAccess.__slots__})
-        for row in library_rows
-    ]
+    ranked_libraries = libraries.offline_index(db, viewer_id)
+    member_libraries = [library for library, _ in ranked_libraries]
     default_id = libraries.default_library_id(db, viewer_id)
     empty_view = library_listing.EntryView(None, None, None)
     default_order = order_by_sql(
@@ -181,9 +173,9 @@ def read_catalog(db: Session, viewer_id: UUID) -> wire.OfflineCatalogOut:
         consumption_revision=observation.revision(db, viewer_id),
         libraries=[
             wire.CatalogLibraryOut(
-                value=library.out(viewer_id), order=_order(row, wire.LibraryIndexOrder)
+                value=library.out(), order=wire.LibraryIndexOrder(default=ordinal)
             )
-            for library, row in zip(member_libraries, library_rows, strict=True)
+            for library, ordinal in ranked_libraries
         ],
         media=[
             wire.CatalogMediaOut(

@@ -9,7 +9,7 @@ if [ "$#" -ne 0 ]; then
   exit 2
 fi
 
-for command in actionlint bun git shellcheck uv; do
+for command in actionlint bun cargo git shellcheck uv; do
   command -v "$command" >/dev/null 2>&1 || {
     echo "error: $command is required" >&2
     exit 1
@@ -27,6 +27,8 @@ while IFS= read -r -d '' file; do
   fi
 done < <(git ls-files -z '*.sh')
 shellcheck "${shell_files[@]}"
+
+cargo check --locked --manifest-path rust/server/Cargo.toml
 
 (
   cd python
@@ -52,12 +54,17 @@ shellcheck "${shell_files[@]}"
   bun run lint:css-tokens
   bun run lint:icons
   wire="$(mktemp)"
+  rust_wire="$(mktemp)"
   citation_markers="$(mktemp)"
   authored_helper="$(mktemp)"
-  trap 'rm -f "$wire" "$citation_markers" "$authored_helper"' EXIT
-  bun run gen:wire "$wire"
+  trap 'rm -f "$wire" "$rust_wire" "$citation_markers" "$authored_helper"' EXIT
+  bun run gen:wire "$wire" "$rust_wire"
   cmp -s "$wire" src/lib/api/wire.gen.ts || {
     echo "error: src/lib/api/wire.gen.ts is stale; run: cd apps/web && bun run gen:wire" >&2
+    exit 1
+  }
+  cmp -s "$rust_wire" ../../rust/server/src/wire_gen.rs || {
+    echo "error: rust/server/src/wire_gen.rs is stale; run: cd apps/web && bun run gen:wire" >&2
     exit 1
   }
   bun run gen:chat-citations "$citation_markers"

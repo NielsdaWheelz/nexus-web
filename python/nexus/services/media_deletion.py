@@ -231,7 +231,7 @@ def feed_entry_removal_preview(
             WHERE EXISTS(SELECT 1 FROM feed_entries e WHERE e.media_id=:media AND e.feed_id=s.feed_id)
         )
         SELECT l.id,l.name,l.is_default,l.order_revision,
-            ((l.is_default AND l.owner_user_id=:viewer) OR m.role='admin') AS can_add_content,
+            caps.can_add_content,
             (SELECT count(*)>1 FROM memberships member WHERE member.library_id=l.id) AS is_shared,
             (SELECT count(*)::int FROM library_entries held
                 WHERE held.library_id=l.id AND held.media_id=:media) AS item_count,
@@ -245,6 +245,9 @@ def feed_entry_removal_preview(
                 AND EXISTS(SELECT 1 FROM feed_entries e WHERE e.media_id=:media AND e.feed_id=r.feed_id)),
                 '[]'::jsonb) AS imports
         FROM libraries l JOIN memberships m ON m.library_id=l.id AND m.user_id=:viewer
+        CROSS JOIN LATERAL public.library_capabilities(
+            l.is_default, l.system_key IS NOT NULL, l.owner_user_id=:viewer, m.role='admin'
+        ) caps
         WHERE l.system_key IS NULL AND (NOT l.is_default OR l.owner_user_id=:viewer)
         ORDER BY l.id
     """),
@@ -339,9 +342,9 @@ def remove_feed_entry(
                 != {(i.import_id, i.attempt_version) for i in destination.imports}
             ):
                 raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Library or import changed")
-            libraries.access(db, viewer_id, destination.library_id, lock=False).require_add_content(
-                viewer_id
-            )
+            libraries.access(
+                db, viewer_id, destination.library_id, lock=False
+            ).require_add_content()
         imports.mark_processed(db, library_ids=selected, media_id=media_id)
         library_entries.remove_feed_media_locked(db, library_ids=selected, media_ids=[media_id])
         for library_id in selected:

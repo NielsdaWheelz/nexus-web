@@ -29,7 +29,7 @@ TUNNEL_TOKEN_SOURCE="${NEXUS_CLOUDFLARED_TOKEN_FILE:-}"
 # interpolates itself (POSTGRES_*, CADDY_*); the rest are read by the app.
 readonly REQUIRED_KEYS="
 NEXUS_ENV APP_PUBLIC_URL SUPABASE_ISSUER SUPABASE_JWKS_URL SUPABASE_AUDIENCES
-NEXUS_INTERNAL_SECRET CADDY_SITE DATABASE_URL
+NEXUS_INTERNAL_SECRET CADDY_SITE DATABASE_URL NEXUS_RUST_DATABASE_URL
 R2_S3_API_ORIGIN R2_ACCESS_KEY_ID
 R2_SECRET_ACCESS_KEY R2_BUCKET NEXUS_HANDLE_KEY
 GENERATION_API_PROVIDERS
@@ -57,7 +57,7 @@ require_shape() {
     { key = substr($0, 1, index($0, "=") - 1)
       if (key !~ /^[A-Z][A-Z0-9_]*$/ || seen[key]++) { exit 3 } }
   ' "$file" || die "${label} must hold only valid, unique, unquoted-key assignments"
-  grep -Ev '^[[:space:]]*#' "$file" | grep -Eq '[<>]|example\.com|=[Cc][Hh][Aa][Nn][Gg][Ee][Mm][Ee]$' && \
+  grep -Ev '^[[:space:]]*#' "$file" | grep -E '[<>]|example\.com|=[Cc][Hh][Aa][Nn][Gg][Ee][Mm][Ee]$' >/dev/null && \
     die "${label} still contains placeholder values"
   for key in $3; do
     value="$(value_of "$key" "$file")"
@@ -162,16 +162,21 @@ if set(database) != {"POSTGRES_IMAGE", "POSTGRES_USER", "POSTGRES_DB", "POSTGRES
     raise SystemExit("database inputs must contain exactly the declared bootstrap and migration keys")
 try:
     runtime = make_url(application["DATABASE_URL"])
+    rust = make_url(application["NEXUS_RUST_DATABASE_URL"])
     migration = make_url(database["MIGRATION_DATABASE_URL"])
 except (ArgumentError, TypeError, ValueError):
     raise SystemExit("database URLs must be valid explicit PostgreSQL URLs") from None
 if database["POSTGRES_USER"] != "nexus" or database["POSTGRES_DB"] != "nexus":
     raise SystemExit("the database owner and database must both be nexus")
-for url, username in ((runtime, "nexus_runtime"), (migration, "nexus")):
-    if (url.drivername, url.host, url.port, url.database, url.username) != ("postgresql+psycopg", "postgres", 5432, "nexus", username) or not url.password or url.query:
+for url, scheme, username in (
+    (runtime, "postgresql+psycopg", "nexus_runtime"),
+    (migration, "postgresql+psycopg", "nexus"),
+    (rust, "postgresql", "nexus_rust"),
+):
+    if (url.drivername, url.host, url.port, url.database, url.username) != (scheme, "postgres", 5432, "nexus", username) or not url.password or url.query:
         raise SystemExit("database URLs must select their declared login on postgres:5432/nexus")
-if migration.password != database["POSTGRES_PASSWORD"] or runtime.password == migration.password:
-    raise SystemExit("migration must use the bootstrap credential; runtime requires a distinct password")
+if migration.password != database["POSTGRES_PASSWORD"] or len({migration.password, runtime.password, rust.password}) != 3:
+    raise SystemExit("migration must use the bootstrap credential; runtime and Rust require distinct passwords")
 
 config = load_memory_client_config(Path(sys.argv[1]) if sys.argv[1] else None)
 capture = load_memory_capture_config(Path(sys.argv[3]) if sys.argv[3] else None)
@@ -205,7 +210,7 @@ printf '\nNEXUS_MEMORY_CAPTURE_CONFIG_FILE=/etc/nexus/memory-config/%s.json\n' \
   "$capture_digest" >>"$DEPLOYMENT"
 
 readonly RUNTIME="${TEMPORARY}/runtime.env"
-sed -E '/^(CADDY_IMAGE|CADDY_SITE|CLOUDFLARED_IMAGE)=/d' "$APPLICATION" >"$RUNTIME"
+sed -E '/^(CADDY_IMAGE|CADDY_SITE|CLOUDFLARED_IMAGE|NEXUS_RUST_DATABASE_URL)=/d' "$APPLICATION" >"$RUNTIME"
 if grep -Eq '^(POSTGRES_|R2_BACKUP_|CLOUDFLARE|TAILSCALE_|TS_|MIGRATION_DATABASE_URL=|TUNNEL_TOKEN=)' "$RUNTIME"; then
   die "privileged inputs must not enter the runtime config"
 fi
