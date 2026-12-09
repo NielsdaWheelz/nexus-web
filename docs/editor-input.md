@@ -60,6 +60,8 @@ within one text field, the native editor applies its deletion range and the appl
 
 an open native mark owns its text even when an enter event arrives with `isComposing` false. that press carries no structural command. wait for the native composition end, preserve the committed text once, and allow the next distinct enter to run normally.
 
+the marked-enter model checks 33 states within one focused occurrence. it covers paragraph and newline packets, release while the mark is open, the native end and a fresh enter. relying on the event flags or clearing the press too early admits an improper split. defocusing the editor releases its command guard while preserving the composition baseline. [marked enter](models/editor-input/MarkedEnter.tla)
+
 the native-range model checks the route, the platform's edit, and its one abstract save. routing preserves the range. the platform step removes its selected item and reaches a terminal state. tlc checked all three states. set `AlsoDeletes` to `"application"` or `"fallback"` to reproduce the extra deletion. the model assumes the platform eventually delivers its own edit. [native range](models/editor-input/NativeRange.tla)
 
 the caret-window model checks 963 states with two placements and one focus change. it checks that an untargeted partial read preserves the focused rank, that an exact read can establish absence, and that admission progresses when current reads and admission steps arrive. weakening request ownership, the final focus check or the bounded targeted read yields counterexamples. [caret window](models/editor-input/CaretWindow.tla)
