@@ -92,17 +92,17 @@ export default function GenerationPicker({ catalogRead, choice, refused, recallP
     if (!cursor || current?.kind !== "Runnable" || event.nativeEvent.isComposing
       || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey && event.key.length !== 1) return;
     const direction = moves.get(event.key);
-    let next = cursor;
-    if (direction) next = move(makers, selection, cursor, direction);
-    else if (event.key === "Enter" || event.key === " ") {
-      if (!event.repeat) commit(current, current.ladder.find(stop => stop.key === cursor.stop) ?? null);
-    } else if (/^\p{L}$/u.test(event.key)) {
-      const now = performance.now();
-      typed.current = { text: (typed.current.until > now ? typed.current.text : "") + event.key, until: now + 700 };
-      next = find(makers, selection, cursor, typed.current.text);
-    } else return;
+    const activating = event.key === "Enter" || event.key === " ";
+    if (!activating && !direction && !/^\p{L}$/u.test(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
+    if (activating) {
+      if (!event.repeat) commit(current, current.ladder.find(stop => stop.key === cursor.stop) ?? null);
+      return;
+    }
+    const now = performance.now();
+    if (!direction) typed.current = { text: (typed.current.until > now ? typed.current.text : "") + event.key, until: now + 700 };
+    const next = direction ? move(makers, selection, cursor, direction) : find(makers, selection, cursor, typed.current.text);
     arm(next);
     const row = document.getElementById(rowId(next.road));
     if (row && next.road !== cursor.road) {
@@ -231,6 +231,9 @@ export default function GenerationPicker({ catalogRead, choice, refused, recallP
       {catalogRead.status === "ready" && catalogRead.data.routes.map(route => route.readiness.kind === "Ready" ? null : <div key={route.label} className={styles.footer}><Fact
         line={{ fact: `${route.label}: ${unreadyReason(route.readiness)}` }}
         verbs={[{ label: "retry", commandKey: "read model catalog", run: catalogRead.refetch, busy: catalogRead.refreshing }]} /></div>)}
+      {!touch && cursor ? <div className={styles.legend} aria-hidden="true">
+        <span><kbd>↑↓</kbd> model</span><span><kbd>←→</kbd> effort</span><span><kbd>↵</kbd> choose</span><span><kbd>a–z</kbd> find</span>
+      </div> : null}
     </PickerSurface>
   </>;
 }

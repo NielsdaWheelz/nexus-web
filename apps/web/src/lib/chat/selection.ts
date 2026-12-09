@@ -9,8 +9,8 @@ export type Stop = CatalogModel["reasoning"][number];
 type Unready = Exclude<Stop["chat_state"], { kind: "Selectable" }> | Exclude<CatalogRoute["readiness"], { kind: "Ready" }>;
 
 type RoadIdentity = Readonly<{ key: string; route: CatalogRoute; model: CatalogModel; mode: string | null; tag: string }>;
-export type RunnableRoad = RoadIdentity & { kind: "Runnable"; ladder: readonly [Stop, ...Stop[]]; default: Stop | null };
-export type Road = RunnableRoad | (RoadIdentity & { kind: "Unrunnable"; reason: string });
+export type RunnableRoad = RoadIdentity & Readonly<{ kind: "Runnable"; ladder: readonly [Stop, ...Stop[]]; default: Stop | null }>;
+export type Road = RunnableRoad | (RoadIdentity & Readonly<{ kind: "Unrunnable"; reason: string }>);
 export type Family = Readonly<{ key: string; label: string; roads: readonly Road[] }>;
 export type Maker = Readonly<{ label: CatalogModel["maker"]; families: readonly Family[] }>;
 

@@ -24,7 +24,7 @@ export function move(makers: readonly Maker[], selection: Selection | null, at: 
   const roads = runnable(makers);
   const index = roads.findIndex(road => road.key === at.road);
   const road = roads[index];
-  if (!road) return settle(makers, selection, null) ?? at;
+  if (!road) throw new Error("move requires a settled cursor");
   if (key === "up" || key === "down") {
     const next = roads[index + (key === "up" ? -1 : 1)];
     return next ? { road: next.key, stop: standing(next, selection)?.key ?? null } : at;
@@ -37,11 +37,12 @@ export function move(makers: readonly Maker[], selection: Selection | null, at: 
 }
 
 export function find(makers: readonly Maker[], selection: Selection | null, at: Cursor, text: string): Cursor {
+  const query = text.toLowerCase();
   const families = makers.flatMap(maker => maker.families);
   const index = families.findIndex(family => family.roads.some(road => road.key === at.road));
-  const start = Math.max(0, index + Number(text.length === 1));
+  const start = index + ([...text].length === 1 ? 1 : 0);
   for (const family of [...families.slice(start), ...families.slice(0, start)]) {
-    if (!family.label.toLowerCase().split(/[ -]+/).some(word => word.startsWith(text.toLowerCase()))) continue;
+    if (!family.label.toLowerCase().split(/[ -]+/).some(word => word.startsWith(query))) continue;
     const road = family.roads.find(road => road.kind === "Runnable");
     if (road) return { road: road.key, stop: standing(road, selection)?.key ?? null };
   }
