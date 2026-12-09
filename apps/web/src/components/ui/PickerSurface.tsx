@@ -36,6 +36,7 @@ export default function PickerSurface({
   focusKey,
   panelId,
   placement = "below",
+  flip = true,
   align = "start",
   initialFocus,
   desktopRole = "dialog",
@@ -63,6 +64,8 @@ export default function PickerSurface({
   readonly focusKey?: unknown;
   readonly panelId?: string;
   readonly placement?: "above" | "below";
+  /** Allow the desktop panel to open on the other side of its trigger. */
+  readonly flip?: boolean;
   /** Which edge of the trigger the desktop panel lines up with. */
   readonly align?: "start" | "end";
   readonly initialFocus?: (panel: HTMLElement) => HTMLElement | null;
@@ -84,7 +87,7 @@ export default function PickerSurface({
     enabled: desktop,
     placement,
     align,
-    flip: placement !== "above" || heightLimit !== "available",
+    flip,
     keepAnchorVisible: true,
   });
   useCollectionLayout(regionRef, region);

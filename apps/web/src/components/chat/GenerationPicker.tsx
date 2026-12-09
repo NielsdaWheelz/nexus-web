@@ -151,7 +151,7 @@ export default function GenerationPicker({ catalogRead, choice, refused, recallP
       </span>)}
     <PickerSurface active={open !== null} onClose={() => setOpen(null)} anchor={() => trigger.current}
       skipReturnFocus={() => skipReturn.current} returnFocusOnOutside title="model and effort" panelId={id}
-      placement="above" heightLimit="available" className={styles.surface} slipContent={viewport}
+      placement="above" flip={false} heightLimit="available" className={styles.surface} slipContent={viewport}
       initialFocus={() => {
         const port = viewport.current;
         const row = cursor && document.getElementById(rowId(cursor.road));
