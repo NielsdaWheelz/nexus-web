@@ -378,3 +378,22 @@
 .strip[data-mobile="true"] ~ * {
   --mobile-pane-content-offset: 0px;
 }
+
+/* A settled mark owns this short stroke until the reader's paint takes over. */
+.inkStroke { position: absolute; overflow: clip; pointer-events: none; }
+.inkStroke > span {
+  position: absolute;
+  background: currentColor;
+  animation: passageInk linear both;
+}
+.inkStroke[data-pdf] > span { mix-blend-mode: multiply; }
+@keyframes passageInk {
+  from { transform: scaleX(var(--ink-start, 0)); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inkStroke > span { animation: none; }
+}
+@media (forced-colors: active) {
+  .inkStroke > span { background: Highlight; forced-color-adjust: none; }
+}

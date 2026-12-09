@@ -58,6 +58,7 @@ import {
   type Decorations,
   type Reader,
 } from "@/lib/documentReader/DocumentReader";
+import { sameAnchor } from "@/lib/documentReader/anchors";
 import type { ReaderOptions } from "@/lib/documentReader/runtime";
 import { useFind } from "@/lib/find/useFind";
 import { holdProgress } from "@/lib/consumption/state";
@@ -118,6 +119,7 @@ import {
   readerDestinationHref,
   destinationTarget,
 } from "./hostedReader";
+import InkStroke, { measureInk, type Ink } from "./InkStroke";
 import SelectionDock from "./SelectionDock";
 import { HostedReaderView, TranscriptChrome, TranscriptState } from "./Transcript";
 import { useAnnotationVerbs, type AnnotationVerbs } from "./useAnnotationVerbs";
@@ -818,10 +820,32 @@ function MediaPane({ record, lease, overlay }: {
   const verbs = useAnnotationVerbs({ reader, mediaId: id, sourceLabel, isMobile, active: paneActive && paneVisible, store, marks, openEvidence });
   verbsRef.current = { isMobile, verbs };
 
-  const decorations = useMemo<Decorations>(
-    () => ({ ...annotations.decorations, focused: verbs.focused, hovered: verbs.hovered }),
-    [annotations.decorations, verbs.focused, verbs.hovered],
-  );
+  const [ink, setInk] = useState<Ink | null>(null);
+  const stroke = ink && paneActive && paneVisible && ink.passage.identity === doc?.identity ? ink : null;
+  const completeInk = useCallback((id: string) => setInk(current => current?.id === id ? null : current), []);
+  useLayoutEffect(() => {
+    if (!ink) return;
+    if (!stroke) { completeInk(ink.id); return; }
+    let published = false;
+    const check = () => {
+      const mark = store.annotation(ink.id);
+      if (mark ? mark.color !== ink.color || mark.placement.kind !== "placed" : published) completeInk(ink.id);
+      published ||= mark !== null;
+    };
+    check();
+    return store.subscribe(check);
+  }, [ink, stroke, completeInk, store]);
+  const inkId = stroke?.id;
+  const decorations = useMemo<Decorations>(() => ({
+    ...annotations.decorations,
+    marks: inkId ? annotations.decorations.marks.filter(mark => mark.id !== inkId) : annotations.decorations.marks,
+    focused: verbs.focused,
+    hovered: verbs.hovered,
+  }), [annotations.decorations, inkId, verbs.focused, verbs.hovered]);
+  const paintedMarks = useRef(decorations.marks);
+  useLayoutEffect(() => { paintedMarks.current = decorations.marks; }, [decorations.marks]);
+  const activePassage = verbs.composer.activePassage;
+  const strokeOwnsPassage = stroke && activePassage?.identity === stroke.passage.identity && sameAnchor(activePassage.anchor, stroke.passage.anchor);
 
   // ---- find ----
   const findSource = useReaderState(reader, (s) => s.restored ? s.find : null);
@@ -962,7 +986,7 @@ function MediaPane({ record, lease, overlay }: {
         loadFailure={positionFeedback.loadFailure}
         decorations={decorations}
         inspection={inspection}
-        activePassage={verbs.composer.activePassage}
+        activePassage={strokeOwnsPassage ? null : activePassage}
         onSelection={media.capabilities?.can_highlight === false ? undefined : verbs.onSelection}
         onMarks={verbs.onMarks}
         onApparatus={(key, _rect, kind, intent) => {
@@ -1014,9 +1038,15 @@ function MediaPane({ record, lease, overlay }: {
           ) : null
         }
       />
+      {stroke ? <InkStroke key={stroke.id} ink={stroke} reader={reader} theme={profile.theme} onComplete={completeInk} /> : null}
       {media.kind === "pdf" ? prompt : null}
       {isMobile ? <PositionRibbon reader={reader} /> : null}
       <SelectionDock
+        onMarked={(markId, passage, color) => {
+          const pane = root.current;
+          // A late receipt cannot rewind a mark the reader has already painted.
+          if (pane && !paintedMarks.current.some(mark => mark.id === markId)) setInk(measureInk(reader, pane, markId, passage, color));
+        }}
         verbs={verbs}
         reader={reader}
         readerScrollport={readerScrollport}
