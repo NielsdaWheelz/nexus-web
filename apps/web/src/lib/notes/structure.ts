@@ -8,12 +8,12 @@ import {bodyHasContent, emptyBody, parseBody, noteBodySchema, type NoteBody} fro
 import {canonicalSerialization} from "@nexus/authored/canonical";
 import {createNoteIntent, foldPageCredit, prepareChange, type Intent} from "@nexus/authored/commands";
 import {linkId} from "@nexus/authored/identity";
-import {advanceCoverage, isVisible, mergeChanges} from "@nexus/authored/merge";
+import {advanceCoverage, isVisible, mergeChanges, mergeVector} from "@nexus/authored/merge";
 import {CommandTooLargeError, WorkConversionError, WorkUnavailableError, emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, type AuthoredStore, type Corpus, type LinkState, type OutlineChildrenOccurrence, type PageCredit, type Stamp, type Vector} from "@nexus/authored/types";
 import {preparePositions, prepareLink, prepareTarget} from "@/lib/resourceGraph/links";
 import {lowerGraph, LocalCommitError, PageWritingOrigin, transactionUpdate, type GraphIntent, type LocalCommit, type WritingDocument, type WritingRuntime} from "./runtime";
 import type {DisplayedSplit, FocusSelection, NoteEdit} from "./editorTypes";
-import type {EdgeEdit, InputBookmark, Placement, PositionedEdge, PreparedRange, RangePlan, RangeReason} from "./outlineSelection";
+import type {EdgeEdit, InputBookmark, Placement, PositionedEdge, PreparedRange, RangeReason} from "./outlineSelection";
 import {OutlineHistoryAllowance} from "./outlineHistoryAllowance";
 import type {WorkIntent} from "./work";
 import {admitDisplayedText, checkTextReplay, cloneForUndo, TEXT_LIMIT, type DisplayedTextEdit} from "./textAdmission";
@@ -124,7 +124,6 @@ export interface OutlineVisibility {show: readonly OccurrenceBookmark[]; hide: r
 export interface OutlineBirthChange {
   before: InputBookmark; after(document: WritingDocument): InputBookmark;
   placements_before?: readonly OccurrenceBookmark[]; placements_after?(document: WritingDocument): readonly OccurrenceBookmark[];
-  resolvePlacement?(document: WritingDocument): Promise<{placement: OutlinePlacement; placements_after: readonly OccurrenceBookmark[]}>;
 }
 export interface OutlineBirthsChange {before: InputBookmark; after(documents: readonly WritingDocument[]): InputBookmark; placements_before?: readonly OccurrenceBookmark[]; placements_after?(documents: readonly WritingDocument[], links: readonly Promise<LinkState>[]): readonly OccurrenceBookmark[]}
 export interface DisplayedWriting {body_state: string; observed: Promise<Vector>}
@@ -147,7 +146,7 @@ export function advanceRelationship(link: LinkState, receipt: LocalCommit): Link
   return {...link, add_vv: covered};
 }
 interface Coverage {resources: Map<string, Vector>; links: Map<string, Vector>}
-interface Settlement {store_revision: string; links: readonly LinkState[]}
+interface Settlement {store_revision: string; links: readonly LinkState[]; skipped?: boolean}
 interface Group {
   stamp: number;
   positions?: Map<string, Stamp>;
@@ -286,7 +285,7 @@ export class OutlineHistory {
   private track(group: Group, result: Promise<LocalCommit>, eligible: readonly Group[], install?: (receipt: LocalCommit) => void): Promise<LocalCommit> {
     const settled = this.settle(result).then(receipt => {install?.(receipt); this.cover(receipt, eligible); return receipt;});
     const barrier = settled.then(receipt => {
-      const value = {store_revision: receipt.store_revision, links: receipt.change.links};
+      const value = {store_revision: receipt.store_revision, links: receipt.change.links, skipped: receipt.placement?.kind === "skipped"};
       if (group.settled === barrier) group.receipt = value;
       return value;
     });
@@ -530,100 +529,65 @@ export class OutlineHistory {
     history.unsubscribe(); history.manager.clear(); history.manager.destroy(); this.texts.delete(history.document.ref);
   }
 
-  create(args: {placement: OutlinePlacement; body: NoteBody; change: OutlineBirthChange; first?: true}, credit = this.origin.credit()): AdmittedNote {
-    return this.birth({...args, source: null, retiring: null}, credit);
-  }
-  split(args: {source: WritingDocument; displayed: DisplayedSplit; placement: OutlinePlacement; change: OutlineBirthChange}, credit = this.origin.credit()): AdmittedNote {
-    const {suffix, update} = splitDisplayed(args.displayed);
-    return this.birth({placement: args.placement, body: suffix, change: args.change, source: {document: args.source, update}, retiring: null}, credit);
-  }
-  /** Charge the newborn, independent baseline and initial capture, and the source's retained deletion history, before admission. */
-  async splitCharge(source: WritingDocument, displayed: DisplayedSplit, placement: OutlinePlacement): Promise<number | null> {
-    const {suffix, update} = splitDisplayed(displayed), before = Y.encodeStateAsUpdate(source.doc), origin = Symbol("outline split preflight");
-    let growth = 0;
-    const edits = reversibleBody(source, encodeBytes(before), origin, doc => {if (update) Y.applyUpdate(doc, update, origin);},
-      doc => {growth = Math.max(growth, Y.encodeStateAsUpdate(doc).byteLength - before.byteLength);});
-    const charge = await this.birthCharge({body: suffix, placement, source: {ref: source.ref, edits}, retiring: null});
-    return charge === null ? null : charge + 2 * growth;
-  }
-  replaceWithNoteCharge(args: {placement: OutlinePlacement; retiring: LinkState}): Promise<number | null> {
-    return this.birthCharge({body: emptyBody(), placement: args.placement, source: null, retiring: args.retiring});
-  }
-  private async birthCharge(args: {body: NoteBody; placement: OutlinePlacement; source: {ref: string; edits: Intent[][]} | null; retiring: LinkState | null}): Promise<number | null> {
-    const {placement, source, retiring} = args, initializer = createNote(args.body), newborn = noteEncodingBound(args.body);
+  async replaceWithNoteCharge({placement, retiring}: {placement: OutlinePlacement; retiring: LinkState}): Promise<number | null> {
+    const body = emptyBody(), initializer = createNote(body), newborn = noteEncodingBound(body);
     const store = await this.runtime.store, replica = await store.readReplica(), ref = `note_block:${crypto.randomUUID()}`, position = await this.placement(placement);
-    const id = await this.identity(placement.parent_ref, ref);
+    const id = this.runtime.firstNoteLink(placement.parent_ref, ref).link_id;
     const positions = await preparePositions(this.runtime, placement.parent_ref, [{link_id: id, ...position}]);
     if (positions.kind === "refusal") return null;
     const link = await prepareLink(this.runtime, {source_ref: placement.parent_ref, target_ref: ref, source_label: null, target_label: null, ...position}, {value: positions.values.get(id)!, moves: [...positions.moves]});
     const credit = this.origin.credit(MAX_PAGE_WORK_AT_MS);
-    const states = await store.readStates({refs: [...new Set([...(source ? [source.ref] : []), ...(credit ? [credit.ref] : [])])], link_ids: [...link.intents.flatMap(intent => "link_id" in intent ? [intent.link_id] : []), ...(retiring ? [retiring.link_id] : [])], anchor_ids: [], source_refs: []});
+    const states = await store.readStates({refs: credit ? [credit.ref] : [], link_ids: [...link.intents.flatMap(intent => "link_id" in intent ? [intent.link_id] : []), retiring.link_id], anchor_ids: [], source_refs: []});
     const step = reversibleStep(replica.replica_id, credit);
-    const edits = source?.edits ?? [[], [], []];
     try {
-      const forward = step(forwardSeq, [{kind: "create_note", ref, body_update: initializer}, ...edits[0]!, ...link.intents,
-        ...(retiring ? [{kind: "unlink" as const, link_id: retiring.link_id, observed_add: retiring.add_vv}] : [])], states);
+      const forward = step(forwardSeq, [{kind: "create_note", ref, body_update: initializer}, ...link.intents,
+        {kind: "unlink", link_id: retiring.link_id, observed_add: retiring.add_vv}], states);
       if (new TextEncoder().encode(JSON.stringify(forward.change)).byteLength + Math.ceil(newborn * 4 / 3) - initializer.length > MAX_COMMAND_BYTES) return null;
-      const undo = step(undoSeq, [...edits[1]!, {kind: "delete_resource", ref, observed_touch: {[replica.replica_id]: forwardSeq}},
+      const undo = step(undoSeq, [{kind: "delete_resource", ref, observed_touch: {[replica.replica_id]: forwardSeq}},
         {kind: "unlink", link_id: link.link_id, observed_add: {[replica.replica_id]: forwardSeq}},
-        ...(retiring ? [{kind: "restore_link" as const, link_id: retiring.link_id}] : [])], forward.states);
-      step(redoSeq, [...edits[2]!, {kind: "restore_resource", ref}, {kind: "restore_link", link_id: link.link_id},
-        ...(retiring ? [{kind: "unlink" as const, link_id: retiring.link_id, observed_add: {...retiring.add_vv, [replica.replica_id]: undoSeq}}] : [])], undo.states);
+        {kind: "restore_link", link_id: retiring.link_id}], forward.states);
+      step(redoSeq, [{kind: "restore_resource", ref}, {kind: "restore_link", link_id: link.link_id},
+        {kind: "unlink", link_id: retiring.link_id, observed_add: {...retiring.add_vv, [replica.replica_id]: undoSeq}}], undo.states);
       return 3 * newborn;
     } catch (error) {if (error instanceof CommandTooLargeError) return null; throw error;}
   }
-  replaceWithNote(args: {placement: OutlinePlacement; retiring: OccurrenceBookmark & {link: LinkState}; change: OutlineBirthChange}, credit: PageCredit): AdmittedNote {
-    return this.birth({...args, body: emptyBody(), source: null}, credit);
-  }
-  private birth(args: {placement: OutlinePlacement; body: NoteBody; change: OutlineBirthChange; first?: true; source: {document: WritingDocument; update: Uint8Array | null} | null; retiring: (OccurrenceBookmark & {link: LinkState}) | null}, credit: PageCredit): AdmittedNote {
-    const {placement, body, change, source, retiring} = args;
+  replaceWithNote({placement, retiring, change}: {placement: OutlinePlacement; retiring: OccurrenceBookmark & {link: LinkState}; change: OutlineBirthChange}, credit: PageCredit): AdmittedNote {
     this.boundary();
-    const group = this.reserve({before: change.before, after: null, placements_before: change.placements_before}), origin = Symbol("outline birth");
-    const manager = source ? new Y.UndoManager(scope(source.document), {trackedOrigins: new Set([origin]), captureTimeout: 0}) : null;
-    group.cleanup = () => {manager?.clear(); manager?.destroy();};
-    this.hold(group, [placement.parent, source?.document ?? null]);
-    if (retiring) {group.removed = [retiring]; group.coverage.links.set(retiring.link.link_id, {...retiring.link.add_vv});}
+    const group = this.reserve({before: change.before, after: null, placements_before: change.placements_before}), origin = Symbol("replace reference");
+    this.hold(group, [placement.parent]);
+    group.removed = [retiring];
+    group.coverage.links.set(retiring.link.link_id, {...retiring.link.add_vv});
     let relationship = "";
     const eligible = this.groups();
-    const admitted = this.runtime.admitWriting({credit, existing: this.participants(group.documents, origin), notes: [{body, origin}],
-      mutate: () => {if (source?.update) Y.applyUpdate(source.document.doc, source.update, origin);},
-      prepare: async refs => {
-        const settled = await resolved;
-        const at = settled?.placement ?? placement;
-        if (settled) {
-          this.hold(group, [at.parent]);
-          if (!group.refs.includes(at.parent_ref)) group.refs.push(at.parent_ref);
-          group.placements_after = this.relationship(settled.placements_after, link);
-          group.added = group.placements_after;
-        }
-        const first = args.first ? this.runtime.firstNoteLink(at.parent_ref, refs[0]!) : null;
-        const prepared = first ? {link_id: first.link_id, intents: [first]} : await prepareLink(this.runtime,
-          {source_ref: at.parent_ref, target_ref: refs[0]!, source_label: null, target_label: null, ...await this.placement(at)});
-        relationship = prepared.link_id; group.coverage.links.set(relationship, {});
-        return [...prepared.intents, ...(retiring ? [{kind: "unlink" as const, link_id: retiring.link.link_id, observed_add: {...retiring.link.add_vv}}] : [])];
+    const admitted = this.runtime.admitWriting({credit, existing: this.participants(group.documents, origin), notes: [{body: emptyBody(), origin}],
+      mutate: () => {}, prepare: async refs => {
+        const prepared = await prepareLink(this.runtime,
+          {source_ref: placement.parent_ref, target_ref: refs[0]!, source_label: null, target_label: null, ...await this.placement(placement)});
+        relationship = prepared.link_id;
+        group.coverage.links.set(relationship, {});
+        return [...prepared.intents, {kind: "unlink", link_id: retiring.link.link_id, observed_add: {...retiring.link.add_vv}}];
       }});
     const document = admitted.created[0]!;
-    this.hold(group, [document]); group.coverage.resources.set(document.ref, {});
-    group.after = change.after(document); group.placements_after = change.placements_after?.(document) ?? [];
+    this.hold(group, [document]);
+    group.coverage.resources.set(document.ref, {});
+    group.after = change.after(document);
     group.apply = (redo, lower) => {
       const eligible = this.groups();
-      const inverse = this.runtime.admitWriting({credit: this.origin.credit(), existing: this.participants(group.documents, manager ?? origin), notes: [],
-        mutate: () => {if (redo) manager?.redo(); else manager?.undo();},
+      const inverse = this.runtime.admitWriting({credit: this.origin.credit(), existing: [], notes: [], mutate: () => {},
         prepare: async () => {
           await lower;
-          const intents: Intent[] = redo ? [{kind: "restore_resource", ref: document.ref}, {kind: "restore_link", link_id: relationship}]
+          return redo
+            ? [{kind: "restore_resource", ref: document.ref}, {kind: "restore_link", link_id: relationship},
+              {kind: "unlink", link_id: retiring.link.link_id, observed_add: {...group.coverage.links.get(retiring.link.link_id)!}}]
             : [{kind: "delete_resource", ref: document.ref, observed_touch: {...group.coverage.resources.get(document.ref)!}},
-              {kind: "unlink", link_id: relationship, observed_add: {...group.coverage.links.get(relationship)!}}];
-          if (retiring) intents.push(redo ? {kind: "unlink", link_id: retiring.link.link_id, observed_add: {...group.coverage.links.get(retiring.link.link_id)!}} : {kind: "restore_link", link_id: retiring.link.link_id});
-          return intents;
+              {kind: "unlink", link_id: relationship, observed_add: {...group.coverage.links.get(relationship)!}},
+              {kind: "restore_link", link_id: retiring.link.link_id}];
         }});
       return {result: inverse.result, committed: this.track(group, inverse.result, eligible)};
     };
     const completion = this.track(group, admitted.result, eligible), link = this.createdLink(completion, () => relationship);
-    group.placements_after = this.relationship(group.placements_after, link);
+    group.placements_after = this.relationship(change.placements_after?.(document) ?? [], link);
     group.added = group.placements_after;
-    const resolved = change.resolvePlacement?.(document);
-    void resolved?.catch(() => {});
     return {document, result: admitted.result, committed: completion, link};
   }
   /** The source mutation, newborn identity, order and inverse all exist before the account writer runs. */
@@ -673,15 +637,17 @@ export class OutlineHistory {
     const witness = emptyCorpus();
     witness.links = moves.map(({edge}) => ({...edge, position_a: {value: edge.position_a, stamp}, position_b: {value: edge.position_b, stamp}, add_vv: dot, remove_vv: {}}));
     let retained = births.reduce((bytes, birth) => bytes + 3 * noteEncodingBound(birth.body), 0);
-    const edits = source ? (() => {
+    const bodySource = source?.document.bodySource();
+    let edits: Intent[][] = [[], [], []];
+    if (source && bodySource) {
       const base = Y.encodeStateAsUpdate(source.document.doc), state = encodeBytes(base);
-      witness.resources.push({kind: "note", ref: source.document.ref, body_state: state, touch_vv: dot, delete_vv: {}, wake_invalidation_vv: {}});
+      const registers = {ref: source.document.ref, body_state: state, touch_vv: dot, delete_vv: {}};
+      witness.resources.push(bodySource.kind === "note" ? {kind: "note", ...registers, wake_invalidation_vv: {}} : {...bodySource, ...registers});
       let growth = 0;
-      const result = reversibleBody(source.document, state, origin, doc => {if (source.update) Y.applyUpdate(doc, source.update, origin);},
+      edits = reversibleBody(source.document, state, origin, doc => {if (source.update) Y.applyUpdate(doc, source.update, origin);},
         doc => {growth = Math.max(growth, Y.encodeStateAsUpdate(doc).byteLength - base.byteLength);});
       retained += 2 * growth;
-      return result;
-    })() : [[], [], []];
+    }
     // A command may credit its page even when the read sample cannot see that page.
     const step = reversibleStep(maxReplica, null), encoder = new TextEncoder();
     const sized = (sequence: string, batch: Intent[], states: Corpus) => {
@@ -704,7 +670,7 @@ export class OutlineHistory {
     const frame = {...emptyCorpus(), command_seq: redoSeq, lamport: redoSeq,
       resources: [...initializers.map(({ref, body_update}) => ({kind: "note" as const, ref, body_update,
         touch_vv: dot, delete_vv: dot, wake_invalidation_vv: dot})),
-        ...edits.flat().map(intent => ({...intent, touch_vv: dot, delete_vv: dot, wake_invalidation_vv: dot})), ...creation,
+        ...edits.flat().map(intent => ({...intent, ...bodySource, touch_vv: dot, delete_vv: dot, wake_invalidation_vv: dot})), ...creation,
         ...(credit ? [{kind: "page", ref: credit.ref, touch_vv: dot, delete_vv: dot, local_date: null, title_update: null, last_work_at_ms: MAX_PAGE_WORK_AT_MS}] : [])],
       links: edges.map(edge => ({...edge, position_a: {value: edge.position_a, stamp}, position_b: {value: edge.position_b, stamp},
         add_vv: dot, remove_vv: dot}))};
@@ -729,16 +695,19 @@ export class OutlineHistory {
     for (const ref of refs) group.coverage.resources.set(ref, {});
     for (const edge of edges) group.coverage.links.set(edge.link_id, {});
     const eligible = this.groups();
-    let predecessors: LocalCommit[] = [];
+    let predecessors: PromiseSettledResult<LocalCommit>[] = [];
     const admitted = this.runtime.admitWriting({credit, existing: this.participants(group.documents, origin), notes: initializers.map(initializer => ({initializer, origin})),
       mutate: () => {if (source?.update) Y.applyUpdate(source.document.doc, source.update, origin);},
       placement: {selection: {refs: requiredRefs, link_ids: [...edges.map(edge => edge.link_id), ...requiredLinks, ...moves.map(item => item.edge.link_id)]},
-        after: Promise.all(dependencies).then(results => {predecessors = results;}),
+        after: Promise.allSettled(dependencies).then(results => {predecessors = results;}),
         decide: states => {
-          const placed = !predecessors.some(receipt => receipt.placement?.kind === "skipped") &&
+          const placed = predecessors.every(outcome => outcome.status === "fulfilled" && outcome.value.placement?.kind !== "skipped") &&
             requiredRefs.every(ref => creating.has(ref) || !/^(note_block|page|highlight):/u.test(ref) || states.resources.some(row => row.ref === ref && isVisible(row.touch_vv, row.delete_vv))) &&
             requiredLinks.every(id => states.links.some(link => link.link_id === id && isVisible(link.add_vv, link.remove_vv)));
-          return placed ? {kind: "applied", intents: [...moves.filter(item => states.links.some(link => link.link_id === item.edge.link_id && isVisible(link.add_vv, link.remove_vv))).map(move), ...additions]}
+          const retainedMoves = moves.filter(({edge, endpoint}) => states.links.some(link =>
+            link.link_id === edge.link_id && isVisible(link.add_vv, link.remove_vv) &&
+            positionAt(link, endpoint)?.value === (edge.endpoint_a === endpoint ? edge.position_a : edge.position_b)));
+          return placed ? {kind: "applied", intents: [...retainedMoves.map(move), ...additions]}
             : {kind: "skipped", reason: "the outline changed. the new note was saved without a placement."};
         }}});
     this.hold(group, admitted.created);
@@ -922,7 +891,7 @@ export class OutlineHistory {
       let skipped = false, sourcePresent = true;
       const after = Promise.all([observed, lower, first, ...args.dependencies]).then(([, , birth, ...preceding]) => {
         skipped = birth?.placement?.kind === "skipped" || preceding.some(receipt => receipt.placement?.kind === "skipped");
-      });
+      }, () => {skipped = true;});
       const admitted = this.runtime.admitWriting({credit: at, existing: [{document: destination, origin: mode === "apply" ? origin : manager}], notes: [],
         mutate: () => {if (mode === "apply") Y.applyUpdate(destination.doc, transfer, origin); else if (mode === "undo") manager.undo(); else manager.redo();},
         placement: {after, selection: {refs: [source.ref, destination.ref], link_ids: [args.sourceLink, args.destinationLink], incident_refs: [source.ref]},
@@ -930,7 +899,9 @@ export class OutlineHistory {
             sourcePresent = states.links.some(link => link.link_id === args.sourceLink && isVisible(link.add_vv, link.remove_vv));
             if (mode === "undo") return skipped ? {kind: "skipped", reason: "the join was already withdrawn"} : {kind: "applied", intents: [restore]};
             const incident = states.links.filter(link => (link.endpoint_a === source.ref || link.endpoint_b === source.ref) && isVisible(link.add_vv, link.remove_vv));
+            const currentSource = states.resources.find(row => row.ref === source.ref), observed = group.coverage.resources.get(source.ref);
             const eligible = !skipped && incident.length === 1 && incident[0]!.link_id === args.sourceLink &&
+              currentSource && observed && Object.entries(currentSource.touch_vv).every(([replica, sequence]) => BigInt(sequence) <= BigInt(observed[replica] ?? "0")) &&
               states.links.some(link => link.link_id === args.destinationLink && isVisible(link.add_vv, link.remove_vv)) &&
               [source.ref, destination.ref].every(ref => states.resources.some(row => row.ref === ref && isVisible(row.touch_vv, row.delete_vv))) &&
               !states.work_selections.some(row => row.ref === source.ref || row.ref === destination.ref && row.designation.value.kind === "card");
@@ -953,21 +924,16 @@ export class OutlineHistory {
     const edgeOf = (edit: EdgeEdit) => edit.kind === "unfile" ? edit.source.edge : edit.edge;
     const edges = new Map(edits.map(edit => [edgeOf(edit).link_id, edgeOf(edit)]));
     for (const item of required) edges.set(item.edge.link_id, item.edge);
-    const base = emptyCorpus(), stamp = {replica_id: replica, lamport: "1"};
-    for (const edge of edges.values()) {
-      const item = required.find(item => item.edge.link_id === edge.link_id), file = edits.find(edit => edit.kind === "file" && edit.edge.link_id === edge.link_id);
-      const live = item?.membershipBudget ?? {};
-      const old = file?.kind === "file" ? file.previous : edge;
-      if (old) base.links.push({...old, position_a: {value: old.position_a, stamp}, position_b: {value: old.position_b, stamp}, add_vv: {...live, ...dot}, remove_vv: file ? dot : {}});
-    }
-    const intents = (mode: "apply" | "undo" | "redo", coverage: ReadonlyMap<string, Vector>, last: readonly LinkState[], guards?: ReadonlyMap<string, Stamp>): GraphIntent[] => {
+    const revived = new Map<string, PositionedEdge>();
+    const intents = (mode: "apply" | "undo" | "redo", coverage: ReadonlyMap<string, Vector>, last: readonly LinkState[], guards?: ReadonlyMap<string, Stamp>, live?: ReadonlyMap<string, LinkState>): GraphIntent[] => {
       const result: GraphIntent[] = [];
       for (const edit of edits) {
         const edge = edgeOf(edit), id = edge.link_id;
-        if (edit.kind === "unfile") result.push(mode === "undo" ? {kind: "restore_link", link_id: id} : {kind: "unlink", link_id: id, observed_add: {...coverage.get(id)}});
-        if (edit.kind === "file") {
-          if (mode === "apply") result.push({kind: "add_link", ...edge});
-          else result.push(mode === "undo" ? {kind: "unlink", link_id: id, observed_add: {...coverage.get(id)}} : {kind: "restore_link", link_id: id});
+        if (edit.kind !== "position") {
+          const restoring = edit.kind === "unfile" ? mode === "undo" : mode === "redo", current = live?.get(id);
+          if (edit.kind === "file" && mode === "apply") result.push({kind: "add_link", ...edge});
+          else if (!restoring) result.push({kind: "unlink", link_id: id, observed_add: {...coverage.get(id)}});
+          else if (!current || !isVisible(current.add_vv, current.remove_vv)) result.push({kind: "restore_link", link_id: id});
         }
         const restore = (endpoint: string, value: string) => {
           const written = last.findLast(link => link.link_id === id && positionAt(link, endpoint) !== null);
@@ -975,23 +941,36 @@ export class OutlineHistory {
           if (register) result.push({kind: "restore_position", link_id: id, endpoint_ref: endpoint, expected: guards?.get(id + "/" + endpoint) ?? register.stamp, position: value});
         };
         if (edit.kind === "position") {
+          const neighbor = live?.get(id), prior = edit.endpoint === edge.endpoint_a ? edge.position_a : edge.position_b;
+          if (mode === "apply" && edit.neighbor && live && (!neighbor || !isVisible(neighbor.add_vv, neighbor.remove_vv) || positionAt(neighbor, edit.endpoint)?.value !== prior)) continue;
           if (mode === "apply") result.push({kind: "move_link", link_id: id, endpoint_ref: edit.endpoint, position: edit.value});
           else restore(edit.endpoint, mode === "redo" ? edit.value : edit.endpoint === edge.endpoint_a ? edge.position_a : edge.position_b);
-        } else if (edit.kind === "file" && edit.previous && mode !== "apply") {
-          const desired = mode === "undo" ? edit.previous : edge;
+        } else if (edit.kind === "file" && (revived.has(id) || edit.previous) && mode !== "apply") {
+          const desired = mode === "undo" ? revived.get(id) ?? edit.previous! : edge;
           restore(edge.endpoint_a, desired.position_a); restore(edge.endpoint_b, desired.position_b);
         }
       }
       return result;
     };
-    const budget = new Map([...edges.keys()].map(id => [id, {...base.links.find(link => link.link_id === id)?.add_vv, ...dot}]));
-    let witness: Corpus = base, last: readonly LinkState[] = [];
-    for (const [mode, sequence] of [["apply", forwardSeq], ["undo", undoSeq], ["redo", redoSeq]] as const) {
-      const lowered = lowerGraph({replica_id: replica, command_seq: sequence, lamport: sequence}, intents(mode, budget, last), witness, null);
-      if (!lowered || credit && new TextEncoder().encode(JSON.stringify({...lowered.change, resources: [...lowered.change.resources,
-        {kind: "page", ref: credit.ref, local_date: null, title_update: null, touch_vv: {}, delete_vv: {}, last_work_at_ms: MAX_PAGE_WORK_AT_MS}]})).byteLength > MAX_COMMAND_BYTES) {refused("capacity"); return;}
-      last = lowered.change.links; witness = lowered.states;
-    }
+    const fits = () => {
+      const base = emptyCorpus(), stamp = {replica_id: replica, lamport: "1"};
+      for (const edge of edges.values()) {
+        const item = required.find(item => item.edge.link_id === edge.link_id), file = edits.find(edit => edit.kind === "file" && edit.edge.link_id === edge.link_id);
+        const live = item?.membershipBudget ?? {};
+        const old = file?.kind === "file" ? revived.get(file.edge.link_id) ?? file.previous : edge;
+        if (old) base.links.push({...old, position_a: {value: old.position_a, stamp}, position_b: {value: old.position_b, stamp}, add_vv: {...live, ...dot}, remove_vv: file ? dot : {}});
+      }
+      const budget = new Map([...edges.keys()].map(id => [id, {...base.links.find(link => link.link_id === id)?.add_vv, ...dot}]));
+      let witness: Corpus = base, last: readonly LinkState[] = [];
+      for (const [mode, sequence] of [["apply", forwardSeq], ["undo", undoSeq], ["redo", redoSeq]] as const) {
+        const lowered = lowerGraph({replica_id: replica, command_seq: sequence, lamport: sequence}, intents(mode, budget, last), witness, null);
+        if (!lowered || credit && new TextEncoder().encode(JSON.stringify({...lowered.change, resources: [...lowered.change.resources,
+          {kind: "page", ref: credit.ref, local_date: null, title_update: null, touch_vv: {}, delete_vv: {}, last_work_at_ms: MAX_PAGE_WORK_AT_MS}]})).byteLength > MAX_COMMAND_BYTES) return false;
+        last = lowered.change.links; witness = lowered.states;
+      }
+      return true;
+    };
+    if (!fits()) {refused("capacity"); return;}
     this.boundary();
     const group = this.reserve({before: plan.selection_before, after: plan.selection_after});
     group.positions = new Map();
@@ -1004,6 +983,7 @@ export class OutlineHistory {
       observed.set(item.edge.link_id, link);
       if (group.coverage.links.has(link.link_id)) group.coverage.links.set(link.link_id, {...link.add_vv});
     }));
+    const priorRemovals = new Map<string, Vector>();
     let authored: Promise<LocalCommit> | null = null;
     const submit = (mode: "apply" | "undo" | "redo", previous: Promise<Settlement | null>, mayFocus: () => boolean) => {
       const eligible = this.groups(), first = authored;
@@ -1012,8 +992,8 @@ export class OutlineHistory {
       let beforeLinks = new Map<string, LinkState>();
       const after = Promise.all([record, previous, first, ...prepared.dependencies]).then(([, last, birth, ...depends]) => {
         prior = last?.links ?? [];
-        skipped = birth?.placement?.kind === "skipped" || depends.some(receipt => receipt.placement?.kind === "skipped");
-      });
+        skipped = last?.skipped === true || birth?.placement?.kind === "skipped" || depends.some(receipt => receipt.placement?.kind === "skipped");
+      }, () => {skipped = true;});
       const admission = this.runtime.admitWriting({credit: mode === "apply" ? credit : this.origin.credit(), existing: [], notes: [], mutate: () => {},
         placement: {after, selection: {refs: [...prepared.requiredRefs], link_ids: [...edges.keys()]}, decide: states => {
           beforeLinks = new Map(states.links.map(link => [link.link_id, link]));
@@ -1025,8 +1005,30 @@ export class OutlineHistory {
               return !acquired || !current || !isVisible(acquired.add_vv, current.remove_vv);
             }) && !edits.some(edit => edit.kind === "file" && states.links.some(row => row.link_id === edit.edge.link_id && isVisible(row.add_vv, row.remove_vv)));
           }
+          if (mode !== "apply") for (const edit of edits) {
+            if (edit.kind !== (mode === "undo" ? "unfile" : "file")) continue;
+            const id = edgeOf(edit).link_id, link = beforeLinks.get(id);
+            if (!link || !isVisible(link.add_vv, link.remove_vv) && isVisible(link.remove_vv,
+              mergeVector(priorRemovals.get(id) ?? {}, group.coverage.links.get(id) ?? {}))) eligible = false;
+          }
           if (!eligible) return {kind: "skipped", reason: "the outline changed. its placement was skipped."};
-          const changes = intents(mode, group.coverage.links, prior, group.positions);
+          if (mode === "apply") {
+            for (const edit of edits) if (edit.kind !== "position") {
+              const id = edgeOf(edit).link_id; priorRemovals.set(id, beforeLinks.get(id)?.remove_vv ?? {});
+            }
+            revived.clear();
+            let changedInverse = false;
+            for (const edit of edits) if (edit.kind === "file") {
+              const prior = beforeLinks.get(edit.edge.link_id);
+              if (prior?.position_a && prior.position_b) {
+                revived.set(prior.link_id, {link_id: prior.link_id, endpoint_a: prior.endpoint_a, endpoint_b: prior.endpoint_b,
+                  position_a: prior.position_a.value, position_b: prior.position_b.value});
+                changedInverse ||= prior.position_a.value !== edit.previous?.position_a || prior.position_b.value !== edit.previous?.position_b;
+              }
+            }
+            if (changedInverse && !fits()) return {kind: "skipped", reason: "the restored relationship no longer fits the local writing limit."};
+          }
+          const changes = intents(mode, group.coverage.links, prior, group.positions, beforeLinks);
           beforeStamps.clear();
           for (const change of changes) if (change.kind === "move_link" || change.kind === "restore_position" || change.kind === "add_link") {
             const link = states.links.find(link => link.link_id === change.link_id);
@@ -1037,7 +1039,7 @@ export class OutlineHistory {
           return {kind: "applied", intents: changes};
         }}});
       const committed = this.track(group, admission.result, eligible, receipt => {
-        if (mode === "apply" && receipt.placement?.kind === "skipped") this.release(group);
+        if (receipt.placement?.kind === "skipped") this.release(group);
         for (const link of receipt.change.links) for (const endpoint of [link.endpoint_a, link.endpoint_b]) {
           const register = positionAt(link, endpoint); if (!register) continue;
           const key = link.link_id + "/" + endpoint, reinstated = returnsTo.get(key);
@@ -1056,8 +1058,9 @@ export class OutlineHistory {
         const edge = mode === "undo" ? row.mirror ? null : row.original.edge : row.placed;
         if (!edge) continue;
         const basis = observed.get(edge.link_id) ?? required.find(item => item.edge.link_id === edge.link_id)?.membership;
-        links.set(row.before.row_id, Promise.all([committed, basis]).then(([receipt, original]) => {
+        links.set(row.before.row_id, committed.then(async receipt => {
           if (receipt.placement?.kind === "skipped") return null;
+          const original = await basis;
           const patch = receipt.change.links.findLast(link => link.link_id === edge.link_id);
           if (!patch) return original ?? null;
           const before = beforeLinks.get(edge.link_id);

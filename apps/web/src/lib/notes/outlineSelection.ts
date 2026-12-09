@@ -15,7 +15,7 @@ export function positionedEdge(link: LinkState): PositionedEdge {
 export interface PlacementOrder {edges: readonly PositionedEdge[]; first: boolean; last: boolean}
 export interface ObservedEdge {edge: PositionedEdge; membership: LinkState | Promise<LinkState | null>; membershipBudget: Vector}
 export type EdgeEdit = {kind: "unfile"; source: ObservedEdge} | {kind: "file"; edge: PositionedEdge; previous: PositionedEdge | null}
-  | {kind: "position"; edge: PositionedEdge; endpoint: string; value: string};
+  | {kind: "position"; edge: PositionedEdge; endpoint: string; value: string; neighbor?: true};
 export type EdgeView = {link_id: string; edge: PositionedEdge | null};
 export interface PreparedRange {
   plan: RangePlan;
@@ -64,7 +64,7 @@ export interface SelectionRow {
   kind: "body" | "title" | "reference"; root: boolean; seed: boolean; selectable: boolean; eligible_parent: boolean; ready: boolean; gap: boolean;
 }
 export type RangeSnapshot = {rows: readonly SelectionRow[]};
-type Refusal = {kind: "refusal"; reason: RangeReason};
+type Refusal = {kind: "refusal"; reason: Exclude<RangeReason, "gap">} | {kind: "refusal"; reason: "gap"; gap_id: string; end: "first" | "last"};
 
 export function rangeSelection(snapshot: RangeSnapshot, anchor_id: string, head_id: string): {kind: "selection"; selection: BlockRange} | Refusal {
   const anchor = snapshot.rows.find(row => row.row_id === anchor_id), head = snapshot.rows.find(row => row.row_id === head_id);
@@ -72,7 +72,8 @@ export function rangeSelection(snapshot: RangeSnapshot, anchor_id: string, head_
   if (anchor.scope_id !== head.scope_id) return {kind: "refusal", reason: "scope"};
   const order = snapshot.rows.filter(row => row.scope_id === anchor.scope_id), from = order.indexOf(anchor), to = order.indexOf(head);
   const rows = order.slice(Math.min(from, to), Math.max(from, to) + 1);
-  if (rows.some(row => row.gap)) return {kind: "refusal", reason: "gap"};
+  const gap = rows.find(row => row.gap);
+  if (gap) return {kind: "refusal", reason: "gap", gap_id: gap.row_id, end: "first"};
   return {kind: "selection", selection: {anchor_id, head_id, row_ids: rows.filter(row => row.selectable).map(row => row.row_id)}};
 }
 
@@ -90,7 +91,8 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
   if (members.some(row => row.scope_id !== members[0]!.scope_id)) return {kind: "refusal", reason: "scope"};
   const span = snapshot.rows.filter(row => row.scope_id === members[0]!.scope_id);
   const selectedAt = members.map(row => span.indexOf(row));
-  if (span.slice(Math.min(...selectedAt), Math.max(...selectedAt) + 1).some(row => row.gap)) return {kind: "refusal", reason: "gap"};
+  const gap = span.slice(Math.min(...selectedAt), Math.max(...selectedAt) + 1).find(row => row.gap);
+  if (gap) return {kind: "refusal", reason: "gap", gap_id: gap.row_id, end: "first"};
   const beneath = (row: SelectionRow, ancestors: ReadonlySet<string>) => {
     let parent = row.parent_id;
     while (parent !== null) {if (ancestors.has(parent)) return true; parent = rows.get(parent)?.parent_id ?? null;}
@@ -119,7 +121,7 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
       const at = siblings.indexOf(first), preceding = siblings[at - 1], parent = rows.get(first.parent_id!);
       let target: SelectionRow, after_id: string | null, before_id: string | null;
       if (command === "indent") {
-        if (preceding?.gap) return {kind: "refusal", reason: "gap"};
+        if (preceding?.gap) return {kind: "refusal", reason: "gap", gap_id: preceding.row_id, end: "last"};
         if (!preceding || rootIds.has(preceding.row_id)) return {kind: "refusal", reason: "no_preceding"};
         if (!preceding.eligible_parent || !preceding.ready || preceding.ref === null) return {kind: "refusal", reason: "invalid_parent"};
         target = preceding; after_id = null; before_id = null;
@@ -129,13 +131,13 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
         if (!grandparent?.ref) return {kind: "refusal", reason: "unavailable"};
         const peers = snapshot.rows.filter(row => row.parent_id === parent.parent_id && (row.selectable || row.gap));
         const next = peers[peers.indexOf(parent) + 1];
-        if (next?.gap) return {kind: "refusal", reason: "gap"};
+        if (next?.gap) return {kind: "refusal", reason: "gap", gap_id: next.row_id, end: "first"};
         target = grandparent; after_id = outdentedAfter.get(parent.row_id) ?? parent.row_id; before_id = next?.row_id ?? null;
       } else if (command === "move_up" || command === "move_down") {
         if (!parent?.ref) return {kind: "refusal", reason: "unavailable"};
         const neighbour = command === "move_up" ? preceding : siblings[siblings.indexOf(last) + 1];
         if (!neighbour) return {kind: "refusal", reason: command === "move_up" ? "edge_first" : "edge_last"};
-        if (neighbour.gap) return {kind: "refusal", reason: "gap"};
+        if (neighbour.gap) return {kind: "refusal", reason: "gap", gap_id: neighbour.row_id, end: command === "move_up" ? "last" : "first"};
         target = parent; after_id = command === "move_up" ? null : neighbour.row_id; before_id = command === "move_up" ? neighbour.row_id : null;
       } else {
         if (!destination) return {kind: "refusal", reason: "unavailable"};
@@ -144,12 +146,11 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
         for (const id of [destination.after_id, destination.before_id]) {
           if (id === null) continue;
           const anchor = rows.get(id);
-          if (anchor?.gap) return {kind: "refusal", reason: "gap"};
+          if (anchor?.gap) return {kind: "refusal", reason: "gap", gap_id: anchor.row_id, end: id === destination.before_id ? "first" : "last"};
           if (!anchor || rootIds.has(id) || beneath(anchor, rootIds)) return {kind: "refusal", reason: "invalid_parent"};
         }
         target = into; after_id = destination.after_id; before_id = destination.before_id;
       }
-      if (siblings.slice(at, siblings.indexOf(last) + 1).some(row => row.gap)) return {kind: "refusal", reason: "gap"};
       for (const row of run) {
         if (target.ref === row.ref || target.row_id === row.row_id || beneath(target, new Set([row.row_id])))
           return {kind: "refusal", reason: "invalid_parent"};
@@ -160,7 +161,8 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
       if (command === "outdent") {
         // Flat order: the siblings below the run become the last root's children, after its own; a gap there hides siblings.
         const following = siblings.slice(siblings.indexOf(last) + 1).filter(row => !rootIds.has(row.row_id));
-        if (following.some(row => row.gap)) return {kind: "refusal", reason: "gap"};
+        const gap = following.find(row => row.gap);
+        if (gap) return {kind: "refusal", reason: "gap", gap_id: gap.row_id, end: "first"};
         let adopted: string | null = null;
         for (const row of following) {
           if (last.ref === row.ref) return {kind: "refusal", reason: "invalid_parent"};

@@ -6,7 +6,7 @@ import {TextSelection, NodeSelection, type Transaction} from "prosemirror-state"
 import type {EditorView, NodeView} from "prosemirror-view";
 import {bodyHasContent, bodyText, docFromBody, emptyBody, noteBodySchema, parseBody, type NoteBody} from "@nexus/authored/body";
 import {canonicalSerialization} from "@nexus/authored/canonical";
-import {readBody} from "@nexus/authored/documents";
+import {noteEncodingBound, readBody} from "@nexus/authored/documents";
 import {isVisible} from "@nexus/authored/merge";
 import type {Intent} from "@nexus/authored/commands";
 import type {AuthoredQuery, LinkState, OutlineChildrenOccurrence, OutlineIndexItem, OutlineRange, PageCredit, ResourceProjection} from "@nexus/authored/types";
@@ -30,7 +30,7 @@ import {canonicalBody, fieldAt, fieldById, outlineEditorSchema, outlineTransacti
 import {OutlinePendingInput, type PendingOutlineField} from "./outlinePending";
 import {OutlineHistory, splitDisplayed, type EditorHistory, type OccurrenceBookmark, type OutlineVisibility, type PreparedBirth} from "./structure";
 import type {LocalCommit, WritingDocument, WritingRuntime} from "./runtime";
-import {projectOutlineWindow, type OutlineWindow} from "./useOutlineWindow";
+import type {OutlineWindow} from "./useOutlineWindow";
 import type {DisplayedSplit, FocusSelection, NoteEdit, OutlineCommand} from "./editorTypes";
 import type {OutlinePresentationAllowance} from "./outlinePresentationAllowance";
 import {continuationLink, mergeOutlineWindows, provesEmptyOutline, OutlineViewport, type BranchPart} from "./outlineViewport";
@@ -56,7 +56,7 @@ const AT_LIMIT = "this outline has reached its editing limit.";
 export interface OutlineSession {opened: Set<string>; identities: Map<string, {id: string; origin: unknown}>}
 export interface BranchRequest {parent_id: string; ref: string; branch: OutlineBranch; cursor: string | null; anchor: string | null; limit: number; foreground?: boolean;
   ranges?: OutlineRange[];
-  navigation?: {lease(): boolean; previous: BranchRequest; append?: {credit: PageCredit}}}
+  navigation?: {lease(): boolean; previous: BranchRequest}}
 interface Held {document: WritingDocument; captureBytes: number; release(): void}
 interface ReadingWindow {rows: Map<string, OutlineRow>; before: LinkState | null; after: LinkState | null}
 interface EmbeddedBranch {owner: string; projection: {ref: string; branch: OutlineBranch} | null}
@@ -130,7 +130,6 @@ export class OutlineController {
   /** Visible links per resource across the windows and the pending fields, counted once per rebuild for the mirror pill. */
   private incidence = new Map<string, Set<string>>();
   /** A drop into a parent that opened for it; it lands as the first child once that window is shown, unless the projection moved first. */
-  private placing: {rows: readonly string[]; destination: Destination; epoch: number; credit: PageCredit} | null = null;
   private readonly workOwners = new Map<string, readonly string[]>();
   private rangeSelection: {range: BlockRange; members: ReadonlySet<string>} | null = null;
   private readonly emptySelection: ReadonlySet<string> = new Set();
@@ -370,9 +369,6 @@ export class OutlineController {
     this.reads.set(request.parent_id, {request, token, value});
     if (value.error !== null) this.tryFocus();
     if (value.error !== null && this.readingEntry?.parent === request.parent_id && this.readingEntry) {this.readingEntry.resolve(); this.readingEntry = null;}
-    if (value.error !== null && this.placing?.destination.parent_id === request.parent_id) {
-      this.placing = null; this.announce("drop cancelled; the branch could not open");
-    }
     this.notify();
     return () => {if (this.reads.get(request.parent_id)?.token === token) {this.reads.delete(request.parent_id); if (this.active) this.notify();}};
   }
@@ -401,6 +397,7 @@ export class OutlineController {
       document: ref => this.writing(ref),
       occurrence: id => this.retained(id),
       displaced: this.onDisplacedNote,
+      focusedRow: () => this.focused ? this.selectionRow : null,
       observeOrigins: (ids, committed, when) => this.observeOrigins(ids, committed, when),
       prepared: (row, document) => {
         if (!this.documents.has(document.ref)) this.documents.set(document.ref, {document, captureBytes: 0, release: document.retain()});
@@ -491,37 +488,27 @@ export class OutlineController {
       range: this.selection, resolve: value.attachment?.handle.captureSelection() ?? null} : null;
   }
   private async splitAnnotation(row_id: string, source: WritingDocument, displayed: DisplayedSplit): Promise<boolean> {
-    if (this.preparing || !this.active || this.filter.trim() || this.annotations.get(row_id)?.document !== source || !this.annotations.get(row_id)?.attachment) return false;
-    const lease = this.lease(), preparation = {row_id, ref: source.ref}, before = this.annotationBookmark(row_id), credit = this.history.origin.credit();
-    this.preparing = preparation;
+    if (!this.active || this.preparing || this.filter.trim() || this.annotations.get(row_id)?.document !== source || !this.annotations.get(row_id)?.attachment) return false;
+    const sourceRow = this.rows.get(row_id), window = this.windows.get(row_id);
+    const children = [...this.rows.values()].filter(row => row.parent_id === row_id && !row.seed && !row.root);
+    const first = children[0], frontier = window && (this.slices.get(row_id) ?? [window]).find(part => part.data.start_rank === 0 || part.data.total === 0);
+    if (first?.gap || window && !frontier || !window && !this.physicalOrder(row_id, source.ref, null)) {
+      if (first?.gap) this.loadGap(first.row_id); else this.loadOrder(row_id);
+      return false;
+    }
+    const site = this.birthSite(row_id, source.ref, null, first?.row_id ?? null, sourceRow && !sourceRow.root ? row_id : null);
+    if (!site) return false;
+    const {suffix, update} = splitDisplayed(displayed), id = crypto.randomUUID();
+    const row: PendingOutlineField = {row_id: id, parent_id: row_id, parent_ref: source.ref, after_id: null, before_id: first?.row_id, ref: site.ref, link: null,
+      edge: site.edge, kind: "body", body: suffix, hidden: false, pending: true, origin: this.origin(id)};
     try {
-      await this.runtime.committedPrefix();
-      const store = await this.runtime.store;
-      const admitted = await store.withCommand(async () => {
-        if (!lease() || this.runtime.snapshot().saving || this.annotations.get(row_id)?.document !== source) return null;
-        const row = this.rows.get(row_id), parentBranch = row ? enterOutlineOccurrence({branch: row.branch, ref: source.ref, target: {kind: "occurrence", key: row_id}, edgeIds: row.link ? [row.link.link_id] : []}) : this.rootBranch;
-        const boundaryResult = await store.query({kind: "outline_windows", ref: source.ref, ranges: [{start_rank: null, cursor: null, anchor_link_id: null, limit: 1}], excluded_link_ids: [...parentBranch.traversedEdgeIds], entering_link_id: row?.link?.link_id ?? null});
-        const boundary = projectOutlineWindow(boundaryResult, source.ref, parentBranch, 0);
-        if (!boundary.data.scope_available || boundary.data.previous_cursor !== null || boundary.beforeEdge !== null) {this.refuse("the first linked item is not available"); return null;}
-        const first = boundary.rows[0], placement = {parent_ref: source.ref, parent: source, after_ref: null, before_ref: first?.resource.ref ?? null};
-        const charge = await this.history.splitCharge(source, displayed, placement);
-        if (charge === null) {this.refuse("this split exceeds the local writing limit"); return null;}
-        if (!lease() || this.runtime.snapshot().saving) {this.refuse("finish the current writing before adding a child"); return null;}
-        if (!this.admitNew(1, charge)) return null;
-        const first_id = first?.link ? this.id(row_id, first.link.link_id) : undefined;
-        const target: PendingOutlineField = {row_id: crypto.randomUUID(), parent_id: row_id, parent_ref: source.ref, after_id: null, before_id: first_id,
-          ref: null, link: null, kind: "body", body: emptyBody(), resource: null, hidden: false, pending: true, origin: this.history.typingOrigin()};
-        return this.pending.splitChild({source, displayed, row: target,
-          placement, before}, credit);
-      });
-      if (!admitted) return false;
+      if (!this.stageNote(row, site, {document: source, update}, this.annotationBookmark(row_id), this.pending.bookmark(row, {anchor: 1, head: 1}), this.history.origin.credit())) return false;
       if (row_id !== this.pending.root_id) this.opened.add(row_id);
-      this.changed("semantic");
-      await admitted.committed;
-      if (lease()) void this.focus(admitted.row_id, {anchor: 1, head: 1}, lease);
-      return true;
-    } catch (error) {this.error = error; this.notify(); return false;}
-    finally {if (this.preparing === preparation) this.preparing = null;}
+      this.changed("semantic"); void this.focus(id, {anchor: 1, head: 1}); return true;
+    } catch (error) {
+      if (error instanceof CommandTooLargeError) this.refuse("this split exceeds the local writing limit"); else {this.error = error; this.notify();}
+      return false;
+    }
   }
   get rootDocument(): WritingDocument | null {return this.documents.get(this.rootRef)?.document ?? null;}
   rootHistory(): EditorHistory | null {
@@ -819,11 +806,12 @@ export class OutlineController {
       }
     }
   }
-  setFocused(value: boolean): void {this.focused = value; if (value) this.touchCommandsDismissed = false; else {this.releaseKeys(); this.refresh();} this.notify();}
+  setFocused(value: boolean): void {this.focused = value; if (value) this.touchCommandsDismissed = false; else {this.pending.leaveDisplacedCaret(null); this.releaseKeys(); this.refresh();} this.notify();}
   withdraw(): void {
     // the retained header settles a departure after its pointer activation.
     if (this.selectionRow === this.pending.root_id && this.rootAttachment?.ownsFocus()) return;
     this.referenceRow = null;
+    this.pending.leaveDisplacedCaret(null);
     this.releaseKeys(); this.announcement = ""; this.focused = false; this.blockRange = null; this.handle?.setInputMode("text"); this.refresh(); this.syncMetadata(); this.notify();
   }
   ownsInteraction(target: EventTarget | null): boolean {return target instanceof Element && (target.closest(`[data-outline-session="${this.pending.root_id}"]`) !== null || target.closest("[data-outline-commands]") !== null || this.view !== null && ownsOverlayFocus(this.view.dom, target));}
@@ -837,7 +825,7 @@ export class OutlineController {
       this.annotationRow = null;
       if (this.referenceRow !== null && this.referenceRow !== row_id) {this.referenceRow = null; this.changed("semantic");}
     }
-    this.focused = this.view?.hasFocus() ?? false; this.syncMetadata(); this.notify(); if (this.deferred) this.refresh(); else this.project();
+    this.focused = this.view?.hasFocus() ?? false; this.pending.leaveDisplacedCaret(row_id); this.syncMetadata(); this.notify(); if (this.deferred) this.refresh(); else this.project();
     this.tryFocus();
   };
   private changed(reason: ProjectionReason = "projection"): void {this.rebuild(reason); this.publishLayout(); this.demandAnchors(); this.planViewport(); this.notify();}
@@ -1028,6 +1016,7 @@ export class OutlineController {
         if (!row || !("seed" in row) || !row.seed || !bodyHasContent(body)) return;
         const parent = this.writing(row.parent_ref);
         if (!parent) throw new Error("the blank outline has no writing owner");
+        if (!this.commandFits(1, 3 * noteEncodingBound(body))) throw new CommandTooLargeError();
         parent.checkFirstNoteSize(body, this.history.origin.credit());
       },
       deferRefresh: () => this.reading?.rows.has(row_id) === true || [...this.embedded].some(([id, embedded]) => embedded.projection !== null && embedded.owner === row_id && this.protectedDescendants(id))};
@@ -1270,7 +1259,6 @@ export class OutlineController {
         const initial = this.windows.size === 0;
         this.windows.clear(); for (const [id, part] of next) this.windows.set(id, part);
         if (next.size) this.pending.observedThrough([...next.values()].reduce((min, window) => BigInt(window.data.command_seq) < min ? BigInt(window.data.command_seq) : min, BigInt(next.values().next().value!.data.command_seq)).toString());
-        this.pairFacts.clear();
         this.orderFacts.clear();
         for (const part of accepted) {
           const slices = this.proposedSlices.get(part.window) ?? [part.window];
@@ -1329,10 +1317,6 @@ export class OutlineController {
           } else if (continuation.lease()) this.error = new OutlineActionRefusal({fact: "that writing isn’t ready here."});
           this.readingContinuation = null;
         }
-        for (const part of accepted) {
-          const request = part.request, navigation = request?.navigation;
-          if (request && navigation?.append) void this.appendAtTail(part.id, navigation.append.credit, navigation.lease, request.anchor);
-        }
         this.pending.resume(); this.presentationAllowance.changed();
       } finally {for (const [, held] of acquired) held.release(); this.blockedRows.clear(); if (this.active) this.rebuild(); this.syncReadOnly();}
     }).catch(error => {
@@ -1341,9 +1325,6 @@ export class OutlineController {
         const previous = this.admissionFailures.get(parent_id);
         this.admissionFailures.set(parent_id, {request, error, occurrence: previous?.request === request ? previous.occurrence : {}});
         this.tryFocus();
-        if (this.placing?.destination.parent_id === parent_id) {
-          this.placing = null; this.announce("drop cancelled; the branch could not open");
-        }
         this.notify();
       }
     }).finally(() => {
@@ -1671,13 +1652,6 @@ export class OutlineController {
     const order = [...this.rows.keys()], previousOrder = [...previousRows.keys()];
     if (order.length !== previousOrder.length || order.some((id, at) => id !== previousOrder[at] || this.rows.get(id)!.depth !== previousRows.get(id)!.depth || this.rows.get(id)!.parent_id !== previousRows.get(id)!.parent_id)) this.epochCount++;
     this.project(reason); this.syncMetadata(); this.tryFocus();
-    const placing = this.placing;
-    if (placing && this.windows.has(placing.destination.parent_id)) {
-      this.placing = null;
-      const first = [...this.rows.values()].find(row => row.parent_id === placing.destination.parent_id && !row.seed && !row.gap);
-      const plan = this.plan("place", {kind: "blocks", anchor_id: placing.rows[0]!, head_id: placing.rows[placing.rows.length - 1]!, row_ids: placing.rows}, {...placing.destination, before_id: first?.row_id ?? null});
-      if (plan) this.submitRange(plan, placing.credit);
-    } else if (placing && (this.epoch !== placing.epoch || !this.rows.get(placing.destination.parent_id)?.open)) this.placing = null;
   }
   private doc(): PMNode {
     return outlineEditorSchema.topNodeType.create(null, [...this.rows.values()].filter(row => !row.root).map(row => {
@@ -1733,8 +1707,11 @@ export class OutlineController {
     const row = this.rows.get(row_id); if (!row) throw new Error("edited occurrence is not owned by this outline");
     if (row.seed && !this.pending.fields.has(row_id)) {
       if (!bodyHasContent(edit.after)) return;
-      this.pending.create({row_id, parent_id: row.parent_id, parent_ref: row.parent_ref, after_id: null,
-        ref: null, link: null, kind: "body", body: edit.after, hidden: false, pending: true, origin: row.origin}, {first: true});
+      const site = this.birthSite(row.parent_id!, row.parent_ref, null, null, null);
+      if (!site) return;
+      const field: PendingOutlineField = {row_id, parent_id: row.parent_id, parent_ref: row.parent_ref, after_id: null,
+        ref: site.ref, edge: site.edge, link: null, kind: "body", body: edit.after, hidden: false, pending: true, origin: row.origin};
+      if (!this.stageNote(field, site, null, null, this.pending.bookmark(field, edit.selectionAfter), this.history.origin.credit())) return;
       this.seedId = crypto.randomUUID();
       return;
     }
@@ -1809,10 +1786,15 @@ export class OutlineController {
       first = slice.beforeEdge === null && (slice.data.start_rank ?? 0) === 0;
       last = slice.afterEdge === null && (slice.data.start_rank ?? 0) + slice.rows.length >= slice.data.total;
     } else {
-      const row = this.rows.get(parent_id), edge = row ? this.pending.edge(parent_id) : null;
-      const source = row?.parent_id ? this.windows.get(row.parent_id) : null;
-      if (!edge || !source?.soleMembership.get(edge.link_id) && !this.pending.isNewborn(ref)) return null;
-      visible.set(edge.link_id, edge); sequence = source?.data.command_seq ?? "0"; first = true; last = true;
+      let baseline: {edge: LinkState; window: OutlineWindow} | undefined;
+      for (const window of this.windows.values()) {
+        const row = window.rows.find(row => row.resource.ref === ref && row.link && window.soleMembership.get(row.link.link_id));
+        if (row?.link && (!baseline || BigInt(window.data.store_revision) > BigInt(baseline.window.data.store_revision))) baseline = {edge: row.link, window};
+      }
+      if (baseline) {visible.set(baseline.edge.link_id, positionedEdge(baseline.edge)); sequence = baseline.window.data.command_seq;}
+      else if (this.pending.isNewborn(ref)) sequence = "0";
+      else return null;
+      first = true; last = true;
     }
     this.pending.projectEdges(visible, ref, sequence);
     return {edges: [...visible.values()], first, last};
@@ -1836,7 +1818,7 @@ export class OutlineController {
       const edges = new Map(found.positions.map(link => [link.link_id, positionedEdge(link)]));
       if (anchor && !edges.has(anchor)) return;
       const value = (edge: PositionedEdge) => edge.endpoint_a === ref ? edge.position_a : edge.position_b;
-      const [left, right] = [...edges.values()];
+      const pair = [...edges.values()], left = pair.at(0), right = pair.at(1);
       let first = !left || before !== null && !right, last = anchor === null || after !== null && !right;
       if (left && right && value(left) === value(right)) {
         const position = value(left); let cursor: string | null = null, bytes = 0;
@@ -1875,18 +1857,22 @@ export class OutlineController {
     const site = this.birthSite(parent_id, parent_ref, after_id, options.before ?? null, options.beside ?? null); if (!site) return null;
     const id = crypto.randomUUID(), before = this.capture(), body = emptyBody();
     const row: PendingOutlineField = {row_id: id, parent_id, parent_ref, after_id, before_id: options.before, ref: site.ref, link: null, edge: site.edge, kind: "body", body, hidden: false, pending: true, origin: this.origin(id)};
-    const admitted = this.history.stageBirths([{site, body}], [this.writing(parent_ref)], null, {
-      before, after: () => options.stays ? before : this.pending.bookmark(row, {anchor: 1, head: 1}), placements_after: () => [this.pending.placementBookmark(row, true)!]},
-      credit, bytes => this.admitNew(1, bytes));
-    if (!admitted) return null;
-    this.pending.installStaged([row], admitted, []); this.changed("semantic"); return id;
+    if (!this.stageNote(row, site, null, before, options.stays ? before : this.pending.bookmark(row, {anchor: 1, head: 1}), credit)) return null;
+    this.changed("semantic"); return id;
+  }
+  private stageNote(row: PendingOutlineField, site: PreparedBirth, edit: {document: WritingDocument; update: Uint8Array | null} | null,
+    before: InputBookmark, after: InputBookmark, credit: PageCredit): boolean {
+    const admitted = this.history.stageBirths([{site, body: row.body}], [this.writing(row.parent_ref)], edit, {before, after: () => after,
+      placements_after: () => [this.pending.placementBookmark(row, true)!]}, credit, bytes => this.admitNew(1, bytes));
+    if (!admitted) return false;
+    this.pending.installStaged([row], admitted, edit ? [edit.document] : []); return true;
   }
   /** Return at the end of an open loaded parent starts its first child; after_id null is last, so the first shown child anchors it. */
   private async appendAfter(row: OutlineRow): Promise<void> {
     if (!this.admitNew()) return;
     let id: string | null;
     if (row.open && this.windows.has(row.row_id)) {
-      if (this.windows.get(row.row_id)!.beforeEdge) {this.refuse(rangeReasonMessage("gap")); return;}
+      if (this.windows.get(row.row_id)!.beforeEdge) {this.loadOrder(row.row_id); return;}
       const first = [...this.rows.values()].find(child => child.parent_id === row.row_id && !child.gap && !child.seed);
       id = this.born(row.row_id, row.ref!, null, {before: first?.row_id, beside: row.row_id});
     } else id = this.born(row.parent_id!, row.parent_ref, row.row_id, {beside: row.row_id});
@@ -2028,7 +2014,7 @@ export class OutlineController {
   private plan(command: RangeCommand, input: InputBookmark, destination?: Destination): RangePlan | null {
     const result = planRange(command, this.rangeSnapshot(), input, destination);
     if (result.kind === "plan") return result.plan;
-    if (result.reason === "gap") {const row = this.rows.get(input?.kind === "blocks" ? input.head_id : input?.row_id ?? ""); if (row?.parent_id) this.loadOrder(row.parent_id); return null;}
+    if (result.reason === "gap") {this.loadGap(result.gap_id, result.end); this.refuse("loading the adjacent items. repeat the command when ready."); return null;}
     this.refuse(rangeReasonMessage(result.reason)); return null;
   }
   private removeEmpty(row_id: string, direction: "backward" | "forward"): void {
@@ -2069,12 +2055,16 @@ export class OutlineController {
       }
       const positions = positionInOrder({...order, edges: [...visible.values()]}, ref, target, after, before);
       for (const position of positions ?? []) if (position.link_id !== target)
-        edits.push({kind: "position", edge: visible.get(position.link_id)!, endpoint: ref, value: position.position});
+        edits.push({kind: "position", edge: visible.get(position.link_id)!, endpoint: ref, value: position.position, neighbor: true});
       return positions?.find(item => item.link_id === target)?.position ?? null;
     };
     for (const change of plan.changes) {
       const {before, after} = change, source = observed(before.row_id);
       if (!source) {this.refused("changed"); return null;}
+      if ("link_id" in source.membership) {
+        const canonical = this.runtime.firstNoteLink(before.ref, before.parent_ref).link_id;
+        this.pairFacts.set(canonical, {id: source.edge.link_id, link: source.membership});
+      }
       required.set(source.edge.link_id, source); refs.add(before.ref); refs.add(before.parent_ref); dependencies.add(before.row_id); dependencies.add(before.parent_id);
       if (!after) {
         if (!edits.some(edit => edit.kind === "unfile" && edit.source.edge.link_id === source.edge.link_id)) edits.push({kind: "unfile", source});
@@ -2099,7 +2089,7 @@ export class OutlineController {
         const cached = this.pairFacts.get(canonical.link_id);
         if (cached) {
           id = cached.id; previous = cached.link ? positionedEdge(cached.link) : null;
-          if (cached.link && isVisible(cached.link.add_vv, cached.link.remove_vv)) {
+          if (cached.link && isVisible(cached.link.add_vv, cached.link.remove_vv) && this.pending.lastEdge(cached.id) !== null) {
             if (change.mirror) {this.refused("collision"); return null;}
             destination = previous; required.set(id, {edge: previous!, membership: cached.link, membershipBudget: cached.link.add_vv});
           }
@@ -2174,17 +2164,13 @@ export class OutlineController {
     this.runRange(command, row_id);
   }
   canArrange(): boolean {return this.handle?.canArrange() === true;}
-  /** The drop entry. `rows` are the lifted rows; the planner keeps the topmost and lands them in order.
-   * A closed or unloaded parent opens first: a leaf's rows land at once, any other parent's as its first child once its
-   * window is shown (`placing`, settled in `rebuild`). An open the window cannot hold refuses and places nothing. */
   place(rows: readonly string[], destination: Destination): void {
     if (!rows.length || !this.canArrange()) return;
     const parent = this.rows.get(destination.parent_id), credit = this.history.origin.credit();
-    this.placing = null;
     if (parent?.ref && !parent.root && !(parent.open && this.windows.has(parent.row_id))) {
       this.toggle(parent.row_id, true);
       if (!this.opened.has(parent.row_id)) return;
-      if (parent.children?.available !== false) {this.placing = {rows, destination, epoch: this.epoch, credit}; return;}
+      if (parent.children?.available !== false) {this.refuse("loading the destination. drop the items again when ready."); return;}
     }
     const plan = this.plan("place", {kind: "blocks", anchor_id: rows[0]!, head_id: rows[rows.length - 1]!, row_ids: rows}, destination);
     if (plan) this.submitRange(plan, credit);
@@ -2263,13 +2249,13 @@ export class OutlineController {
     if (held) this.readingContinuation = {request: this.requests.get(parent_id)!, token: held.token, direction, edge, lease};
     this.notify();
   }
-  private loadGap(id: string): void {
+  private loadGap(id: string, end?: "first" | "last"): void {
     const row = this.rows.get(id), gap = this.gaps.get(id);
     if (!row?.parent_id || !gap) return;
     if (this.reading?.parent === row.parent_id) {this.load(row.parent_id, gap.direction); return;}
     const request = this.requests.get(row.parent_id);
     if (!request) return;
-    const range = this.viewport.rangeAt(row.parent_id, gap, gap.height / 2, 32);
+    const range = this.viewport.rangeAt(row.parent_id, gap, end === "first" ? 0 : end === "last" ? gap.height : gap.height / 2, 32);
     this.request({...request, ranges: [range]}, true); this.notify();
   }
 
@@ -2372,19 +2358,17 @@ export class OutlineController {
     if (mayFocus && !mayFocus()) return;
     this.revealRoot(); await this.focus(this.pending.root_id, resolve ?? "end", () => lease() && (mayFocus?.() ?? true));
   }
-  append(): Promise<void> {
-    return this.appendAtTail(this.pending.root_id, this.history.origin.credit(), this.lease(), null);
-  }
-  private async appendAtTail(parent_id: string, credit: PageCredit, lease: () => boolean, attemptedTail: string | null): Promise<void> {
+  async append(): Promise<void> {
+    const parent_id = this.pending.root_id, credit = this.history.origin.credit(), lease = this.lease();
     const request = this.requests.get(parent_id), window = this.windows.get(parent_id);
     if (!lease() || !request || !window?.data.scope_available || this.preparing || this.filter.trim()) return;
     try {
       const tail = window.tailEdge?.link_id ?? null;
       if (window.afterEdge || tail !== null && !window.rows.some(row => row.link?.link_id === tail)) {
-        if (tail === null || tail === attemptedTail) {this.refuse(rangeReasonMessage("gap")); return;}
+        if (tail === null) {this.refuse(rangeReasonMessage("gap")); return;}
         this.request({...request, cursor: null, anchor: tail, ranges: undefined,
-          navigation: {lease, previous: request.navigation?.previous ?? request, append: {credit}}});
-        this.notify();
+          navigation: {lease, previous: request.navigation?.previous ?? request}});
+        this.refuse("loading the end of the outline. add the item again when ready.");
         return;
       }
       if (!this.admitNew()) return;
@@ -2997,9 +2981,8 @@ export class OutlineController {
     const ids = lines.map((_, index) => index < first ? at.row_id : crypto.randomUUID());
     const existingEdge = at.seed ? null : this.pending.edge(at.row_id);
     if (!at.seed && !existingEdge) {this.refuse("the outline changed; paste again"); return;}
-    const outer = at.parent_id!, rootOrder = this.physicalOrder(outer, at.parent_ref, existingEdge?.link_id ?? null);
+    const outer = at.parent_id!;
     const orders = new Map<string, PlacementOrder>();
-    if (rootOrder) orders.set(outer, rootOrder);
     const staged: {site: PreparedBirth; row: PendingOutlineField; body: NoteBody}[] = [];
     const previous = new Map<string, {row: string; link: string}>();
     if (existingEdge) previous.set(outer, {row: at.row_id, link: existingEdge.link_id});
@@ -3008,8 +2991,8 @@ export class OutlineController {
       const parent = lines[index]!.parent, ref = refs[index]!, row_id = ids[index]!;
       const parent_id = parent === null ? outer : ids[parent]!, parent_ref = parent === null ? at.parent_ref : refs[parent]!;
       const after = previous.get(parent_id);
-      const order = orders.get(parent_id) ?? (parent === 0 && source ? this.physicalOrder(parent_id, parent_ref, null) : null);
       const link = this.runtime.firstNoteLink(parent_ref, ref);
+      const order = orders.get(parent_id) ?? this.insertionOrder(parent_id, parent_ref, link.link_id, after?.link ?? null, null, true);
       const positions = order && positionInOrder(order, parent_ref, link.link_id, after?.link ?? null, null);
       if (!positions) {
         const following = this.following(at);

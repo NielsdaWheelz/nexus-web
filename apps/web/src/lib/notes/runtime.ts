@@ -9,7 +9,7 @@ import * as Y from "yjs";
 import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type CommandContext } from "@nexus/authored/commands";
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
-import { advanceCoverage, mergeChanges, mergeVector } from "@nexus/authored/merge";
+import { advanceCoverage, mergeChanges, mergeRegister, mergeVector } from "@nexus/authored/merge";
 import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
 import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
 import { syncRefusal } from "@/lib/authored/status";
@@ -27,6 +27,7 @@ export interface WritingDocument {
   readonly textGeneration: number;
   encodedBytes(): number;
   touchVector(): Vector;
+  bodySource(): {kind: "note"} | Pick<HighlightPatch, "kind" | "source_ref" | "selection" | "color">;
   /** Wait for currently pending edits without freezing a causal snapshot. */
   editsSettled(): Promise<void>;
   readonly prelude: readonly Intent[];
@@ -480,21 +481,27 @@ export class WritingRuntime {
   }
   private async attempt(owner: FailedCommit): Promise<LocalCommit> {
     owner.attempting = true;
+    let receipt: LocalCommit | undefined;
     try {
       const store = await this.store;
       owner.store = store;
       return await store.withCommand(async () => {
         owner.held = true;
-        try { return await this.prepareAndPersist(owner, store); }
+        try { receipt = await this.prepareAndPersist(owner, store); }
         catch (error) {
           if (refusedBeforePrepare(owner, error)) throw error;
           owner.attempting = false;
           this.reportFailure(owner, error);
           // Retain the account lease until these exact bytes settle or the
           // account is deliberately discarded. Other tabs cannot reuse its seq.
-          return await owner.settled;
+          receipt = await owner.settled;
         } finally { owner.held = false; }
+        return receipt;
       });
+    } catch (error) {
+      // The command is already durable if only release of the lease failed.
+      if (receipt) return receipt;
+      throw error;
     } finally { owner.attempting = false; }
   }
   private async prepareAndPersist(owner: FailedCommit, store: AuthoredStore): Promise<LocalCommit> {
@@ -681,16 +688,23 @@ export class WritingRuntime {
       get textGeneration() { return textGeneration; },
       encodedBytes: () => encodedBytes ??= Y.encodeStateAsUpdate(doc).byteLength,
       touchVector: () => ({...observed_touch}),
+      bodySource: () => {
+        if (current.kind === "page") throw new TypeError("A title has no body registers");
+        return current.kind === "note" ? {kind: "note"} :
+          {kind: "highlight", source_ref: current.source_ref, selection: current.selection, color: current.color};
+      },
       text_pending: new Set(), read_attempt: 0, read_subscription: 0,
       receive: latest => {
         if (this.retired) return;
         if (cached.prelude.length > 0) textEnvelope = null;
         if (Object.entries(latest.touch_vv).some(([replica,sequence])=>BigInt(sequence)>BigInt(latest.delete_vv[replica]??"0"))) cached.prelude=[];
-        if (current.kind === "highlight" && latest.kind === "highlight" && [current.selection, current.color].some((register, index) => {
-          const stamp = (index === 0 ? latest.selection : latest.color).stamp;
-          return stamp.lamport !== register.stamp.lamport || stamp.replica_id !== register.stamp.replica_id;
-        })) textEnvelope = null;
-        observed_touch = mergeVector(observed_touch, latest.touch_vv); current = latest;
+        if (current.kind === "highlight" && latest.kind === "highlight") {
+          const selection = mergeRegister(current.selection, latest.selection)!;
+          const color = mergeRegister(current.color, latest.color)!;
+          if (selection !== current.selection || color !== current.color) textEnvelope = null;
+          current = {...latest, selection, color};
+        } else current = latest;
+        observed_touch = mergeVector(observed_touch, latest.touch_vv);
         Y.applyUpdate(doc, decodeBytes(latest.kind !== "page" ? latest.body_state : latest.title_state), REMOTE);
         cached.read_attempt++;
         void this.evict();
