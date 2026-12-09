@@ -8,6 +8,7 @@ import { admissionTransport, staleBuild, TRANSPORT_LINES, transportOf } from "@/
 import { useThrowLater } from "@/lib/api/serverState";
 import { isAbortError } from "@/lib/errors";
 import { remoteAdmission, remoteAttemptAllowed, subscribeAdmission } from "@/lib/native/admission";
+import { haptic } from "@/lib/native/client";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { OverlayContext } from "@/lib/ui/overlay";
@@ -17,7 +18,7 @@ import { createStage, ShellContext, StageContext, useShell, useTransportVerbs, v
 /** One account's presentation, below geometry and above every owner that speaks.
  * The host owns sign-in. Its busy state updates in-flow verbs without replacing the command. */
 export function FeedbackProvider({ shell, children }: { shell: Shell; children: ReactNode }) {
-  const [stage] = useState(createStage);
+  const [stage] = useState(() => createStage({ feel: haptic }));
   useEffect(() => stage.connect(), [stage]);
   return <StageContext value={stage}><ShellContext value={shell}>
     {children}

@@ -100,6 +100,7 @@ type Slip = {
 };
 type Said = { text: string; occurrence: object };
 export type Speech = { Polite: Said | null; Assertive: Said | null };
+export type Feel = "Tick" | "Knock";
 export type SlipView = { id: number; row: Row; leaving: Leaving | null; replaced: Line | null;
   clock: { life: number; remaining: number; running: boolean } | null };
 export type RoomView = { id: number; anchor: Anchor; element: HTMLElement; slips: readonly SlipView[]; tucked: readonly Row[]; held: boolean; speaks: boolean };
@@ -136,7 +137,7 @@ function stopClock(clock: Clock | null): void {
   clock.running = null;
 }
 
-export function createStage() {
+export function createStage({ feel }: { feel: (kind: Feel) => void }) {
   const rooms: Room[] = [];
   const listeners = new Set<() => void>();
   let slips: Slip[] = [];
@@ -230,13 +231,16 @@ export function createStage() {
       else if (clock.running === null)
         clock.running = { since: performance.now(), timer: setTimeout(() => expire(slip), clock.remaining) };
     }
+    let felt: Feel | null = null;
     for (const slip of slips) {
       if (slip.room === null || slip.spoken === slip.row.attempt) continue;
       slip.spoken = slip.row.attempt;
+      if (!slip.row.tucked && felt !== "Knock") felt = slip.row.weight === "Plain" ? "Tick" : "Knock";
       const level = slip.row.weight === "Risk" ? "Assertive" : "Polite";
       unsaid[level].add(sentence(slip.row.line));
       speech = { ...speech, [level]: { text: [...unsaid[level]].join(" "), occurrence: {} } };
     }
+    if (felt !== null && !document.hidden) feel(felt);
     const voice = roomOf(modal ? { kind: "Modal", layer: modal } : { kind: "Root" });
     if (voice !== speaker) {
       speaker = voice;
