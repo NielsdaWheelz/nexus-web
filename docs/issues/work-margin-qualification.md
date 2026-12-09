@@ -115,7 +115,7 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   cleanup passed. the reopened receipt is in
   `work-margin-jarvis-59f266ef/tool-reopen` (`b910f85ed486`).
 - within the specified nexus runtime scope, executable source lines grew from
-  804 to 904 and explicit branch sites from 383 to 452 at `2a96b04ff`.
+  804 to 905 and explicit branch sites from 383 to 456 at `eeff071b8`.
   the count skips type declarations, type-only imports and comments. branch
   sites include conditionals, case clauses, loops, catches and short-circuit
   expressions. the added flows outweighed the deleted receipt and dialog.

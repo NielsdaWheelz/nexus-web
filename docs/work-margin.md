@@ -57,11 +57,11 @@ accessible names carry what the page stops printing: `complete today: replot fig
 
 | phase | drawn | ends |
 | --- | --- | --- |
-| **leaving** | at its place, sign done or the prior sign while undo is pending | after D and once the row is not in use → gone. when a read at or after its commit lists the row again → dropped (something reopened it: keyboard undo, or another replica). a second press queues the conditional undo behind the write, and the timer waits on it: undo lands → returning; undo refused → dropped, say `this todo changed after completion.` write refused → dropped. |
+| **leaving** | at its place, sign done or the prior sign while undo is pending | after D and once the row is not in use → gone. when a read at or after its commit lists the row again → dropped (something reopened it: keyboard undo, or another replica). a second press inside D queues the conditional undo behind the write, and the timer waits on it: undo lands → returning; undo refused → dropped, say `this todo changed after completion.` write refused → dropped. |
 | **gone** | nowhere | when the read reaches the write's commit. |
 | **returning** | at its place, open, from its snapshot | when the read reaches the undo's commit. |
 
-a press names its record; a late promise or timer for an older press changes nothing. undo stays `restore_todo_lifecycle` against the completing write's stamp, so it restores the exact prior state only if still current. keyboard undo is unchanged and also restores the exact prior state.
+a press names its record; a late promise or timer for an older press changes nothing. sign undo expires at D even if a caret still keeps the row drawn. undo stays `restore_todo_lifecycle` against the completing write's stamp, so it restores the exact prior state only if still current. keyboard undo is unchanged and also restores the exact prior state.
 
 the [presence model](models/WorkPresence.tla) has one todo, in-order writes, other writers and a lagging read. the drawing follows a second press while the conditional undo is pending. macbook tlc checked 1,411 distinct states with two presses and two other writes and 14,524 states with three each. a read that has not caught up never contradicts the last gesture (`NoStaleOpen`, `NoStaleDone`), settled records agree with the store (`Truthful`), and each record ends under the model's fairness assumptions (`Converges`).
 
