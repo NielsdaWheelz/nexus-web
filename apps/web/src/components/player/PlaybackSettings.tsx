@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { useOutcome } from "@/components/feedback/Feedback";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import type { Line } from "@/components/feedback/stage";
 import Button from "@/components/ui/Button";
@@ -86,6 +87,7 @@ export function PlaybackPanel({ loaded, preferences, supportsSilenceSkipping, se
   readonly presentation: "Popup" | "Embedded";
 }) {
   const commands = Player.usePlayerCommands();
+  const outcome = useOutcome();
   const { read, save } = settings;
   const episode = loaded.source.descriptor;
   const podcast = episode.subtitle ?? "this podcast";
@@ -107,7 +109,7 @@ export function PlaybackPanel({ loaded, preferences, supportsSilenceSkipping, se
       expected_settings_version: baseline.settings_version,
       default_playback_speed: preferences.rate,
       pause_shortening_mode: supportsSilenceSkipping ? (preferences.skipSilence ? "Natural" : "Off") : baseline.pause_shortening_mode,
-    });
+    }, outcome);
   };
   const unread = operation?.kind === "ReadFailed" && operation.reason === "Conflict";
   const fact: Line | null = replaced ? { fact: "these defaults were replaced elsewhere.", reason: "reopen to edit them." }

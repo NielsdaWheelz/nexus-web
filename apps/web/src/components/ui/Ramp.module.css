@@ -1,0 +1,108 @@
+.rungs { display: inline-flex; flex: none; align-self: stretch; }
+.rung {
+  position: relative;
+  inline-size: var(--ramp-pitch, 5px);
+  min-inline-size: 0;
+}
+.tick {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: var(--ramp-base, 9px);
+  inline-size: var(--ramp-tick-width, 2px);
+  block-size: calc(var(--ramp-floor, 3px) + var(--ramp-level, 0) * var(--ramp-rise, 9px));
+  transform: translateX(-50%);
+  border-radius: 1px;
+  background: var(--ramp-tick, var(--edge-strong));
+  transition: block-size var(--duration-fast) var(--ease-snap);
+}
+.rung[data-tone="chosen"] { --ramp-tick: var(--ramp-chosen, var(--accent)); }
+.rung[data-tone="preview"] { --ramp-tick: var(--ink); }
+.rung[data-tone="rest"] { --ramp-tick: var(--ink-faint); }
+.rung[data-preview] { --ramp-tick-width: 3px; }
+.rung[data-preview]::before {
+  content: "";
+  position: absolute;
+  inset: 4px 2px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.ramp { cursor: pointer; touch-action: pan-y; user-select: none; }
+.track { position: relative; display: flex; align-self: stretch; }
+.native {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.ramp:has(.native:disabled) { cursor: default; }
+.ramp:has(.native:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: calc(-1 * var(--focus-ring-offset));
+}
+.ramp[data-layout="inline"] {
+  --ramp-base: 10px;
+  --ramp-chosen: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-md);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+}
+.ramp[data-layout="inline"]:is(:focus-within, :has(.track:hover)) {
+  --ramp-pitch: 24px;
+  --ramp-rise: 13px;
+  --ramp-chosen: var(--accent);
+  --ramp-rule: linear-gradient(var(--edge-strong), var(--edge-strong)) left 0 bottom 7px / 100% 1px no-repeat;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.ramp[data-layout="inline"] .rungs { background: var(--ramp-rule, none); }
+@media (any-hover: none) {
+  .ramp[data-layout="inline"]:hover:not(:focus-within) {
+    --ramp-pitch: 5px;
+    --ramp-rise: 9px;
+    --ramp-chosen: var(--ink-muted);
+    --ramp-rule: none;
+    background: transparent;
+    color: inherit;
+  }
+}
+
+.ramp[data-layout="ladder"] {
+  --ramp-base: 26px;
+  --ramp-floor: 4px;
+  --ramp-rise: 20px;
+  --ramp-tick-width: 3px;
+  display: block;
+}
+.ramp[data-layout="ladder"] .rungs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  inline-size: 100%;
+  min-block-size: 60px;
+}
+.ramp[data-layout="ladder"] .rung { inline-size: auto; }
+.ramp[data-layout="ladder"] .rung > span {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: var(--space-1);
+  color: var(--ink-muted);
+  font: var(--weight-medium) var(--text-xs) / 1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.ramp[data-layout="ladder"] .rung[data-chosen] > span { color: var(--accent-ink); }
+
+@media (forced-colors: active) {
+  .tick { background: GrayText; forced-color-adjust: none; }
+  .rung:is([data-tone="preview"], [data-tone="rest"]) .tick { background: CanvasText; }
+  .rung[data-tone="chosen"] .tick { background: Highlight; }
+  .ramp:has(.native:focus-visible) { outline-color: Highlight; }
+}

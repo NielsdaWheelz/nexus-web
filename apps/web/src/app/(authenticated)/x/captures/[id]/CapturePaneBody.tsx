@@ -2,6 +2,7 @@
 
 import type { CommandKey } from "@nexus/authored/types";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { StageAnchor } from "@/components/feedback/Slips";
 import { useOutcome } from "@/components/feedback/Feedback";
 import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -311,6 +312,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
   </>;
   return <>
     <DocumentReaderView reader={reader} profile={profile} isMobile={mobile} playback={null}
+      brow={<StageAnchor kind="Pane" paneId={runtime.paneId} />}
       decorations={annotations.decorations} inspection={inspection} onSelection={annotations.onSelection} onMarks={annotations.onMarks}
       renderCitation={citation => <ReaderCitation {...citation} />}
       renderPostActions={unit => unit.xPost ? <PostActions key={JSON.stringify([unit.id, unit.xPost.owner?.capture_id ?? null])} post={unit.xPost} hostMediaId={null} state={postSaves} /> : null}

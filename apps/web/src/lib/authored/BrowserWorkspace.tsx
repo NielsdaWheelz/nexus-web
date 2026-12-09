@@ -177,7 +177,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
     };
 
     const select = (accountId: string, match: NonNullable<ReturnType<typeof selectedRoute> | StartedSelection>): SelectedEntry => match.kind === "note"
-      ? { note: startNoteView(accountId, match.block, match.via, signal, "note" in match ? match.note : undefined), libraries: null }
+      ? { note: startNoteView(accountId, match.block, signal, "note" in match ? match.note : undefined), libraries: null }
       : { note: null, libraries: startLibraryView(accountId, signal, "libraries" in match ? match : undefined) };
 
     const present = (selected: SelectedEntry, accountId: string, lifetime: string | null, local: boolean, finish: (early: EarlyRead) => Promise<void>) => {

@@ -11,9 +11,8 @@ export type NoteView = ApiJson<"/authored/note-view/{block_id}", "get">["data"];
  * adopt an entry response, including Strict Mode reattachment of that visit. */
 export type DisplayedNoteView = Exclude<NoteView, { kind: "changed" }>;
 
-export async function readNoteView(accountId: string, blockId: string, via: string | null, continuation: string | null, signal: AbortSignal, started?: StartedGet): Promise<DisplayedNoteView> {
+export async function readNoteView(accountId: string, blockId: string, continuation: string | null, signal: AbortSignal, started?: StartedGet): Promise<DisplayedNoteView> {
   const query = new URLSearchParams();
-  if (via !== null) query.set("via", via);
   if (continuation !== null) query.set("continuation", continuation);
   while (true) {
     signal.throwIfAborted();
@@ -23,12 +22,12 @@ export async function readNoteView(accountId: string, blockId: string, via: stri
     query.set("continuation", data.restart);
   }
 }
-export function startNoteView(accountId: string, blockId: string, via: string | null, signal: AbortSignal, started?: StartedGet) {
-  const result = readNoteView(accountId, blockId, via, null, signal, started);
+export function startNoteView(accountId: string, blockId: string, signal: AbortSignal, started?: StartedGet) {
+  const result = readNoteView(accountId, blockId, null, signal, started);
   // The entry can be abandoned before the pane mounts; the pane still observes any rejection.
   void result.catch(() => {});
   let owner: string | null = null;
-  return { accountId, blockId, via, result, claim(visit: string) {
+  return { accountId, blockId, result, claim(visit: string) {
     if (signal.aborted || owner !== null && owner !== visit) return null;
     owner = visit;
     return result;

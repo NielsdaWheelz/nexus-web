@@ -2,7 +2,7 @@
 
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import { useLayoutEffect, useSyncExternalStore, type ReactNode } from "react";
-import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
+import { Hold, useResendFeedback, type Outcome } from "@/components/feedback/Feedback";
 import { modeledApiError, useThrowLater } from "@/lib/api/serverState";
 import { useUnauthenticatedApiHandler } from "@/lib/auth/UnauthenticatedApiBoundary";
 import type { LibraryDestination } from "@/lib/libraries/api";
@@ -15,6 +15,7 @@ type Attempt = {
   readonly id: string;
   readonly name: string;
   readonly scope: string;
+  readonly outcome: Outcome;
   readonly onCreated: (destination: LibraryDestination) => void;
   sending: boolean;
   /** Attempts that left its outcome unconfirmed; past zero only a resend of this id is safe, and it holds. */
@@ -51,11 +52,10 @@ export function createDestinationCreation(): DestinationCreation {
 const unsure = (attempt: Attempt) => `not sure creating “${attempt.name}” saved.`;
 
 /** The form owns creation; picker visibility never retires its requests. A refusal speaks once
- * where the form is; an unknown outcome holds, with its resend of the same id, while the form
+ * from the admitting chooser; an unknown outcome holds, with its resend of the same id, while the form
  * renders `holds`. */
 export function useDestinationCreation(form: string, state: ReturnType<typeof createDestinationCreation>) {
   const snapshot = useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot);
-  const outcome = useOutcome();
   const fail = useThrowLater();
   const signIn = useUnauthenticatedApiHandler();
   const resendFeedback = useResendFeedback();
@@ -93,7 +93,7 @@ export function useDestinationCreation(form: string, state: ReturnType<typeof cr
     state.publish();
     if (result.kind === "Refused") {
       signIn(result.error);
-      refuseLibrary(outcome, result.error, `couldn’t create “${attempt.name}”.`);
+      refuseLibrary(attempt.outcome, result.error, `couldn’t create “${attempt.name}”.`);
       return;
     }
     try { attempt.onCreated({ id: result.library.id, name: result.library.name }); }
@@ -108,14 +108,14 @@ export function useDestinationCreation(form: string, state: ReturnType<typeof cr
   }
   const holds: ReactNode = snapshot.pending.filter(attempt => attempt.form === form && attempt.unconfirmed > 0).map(attempt => {
     const id = `library-creation:${attempt.id}`;
-    return <Hold key={id} id={id} attempt={attempt.unconfirmed - 1} {...resendFeedback({ line: { fact: unsure(attempt), reason: UNKNOWN_OUTCOME_REASON },
+    return <Hold key={id} id={id} attempt={attempt.unconfirmed - 1} modal={attempt.outcome.modal} {...resendFeedback({ line: { fact: unsure(attempt), reason: UNKNOWN_OUTCOME_REASON },
       resend: { label: "retry", commandKey: id, run: () => void send(attempt), busy: attempt.sending } })} />;
   });
   return {
     ...project(null),
     holds,
     forScope: (scope: string) => project(scope),
-    admit({ name, scope, onCreated }: { name: string; scope: string; onCreated: (destination: LibraryDestination) => void }): boolean {
+    admit({ name, scope, outcome, onCreated }: { name: string; scope: string; outcome: Outcome; onCreated: (destination: LibraryDestination) => void }): boolean {
       name = name.trim();
       if (state.form !== form || libraryNameError(name) !== null) return false;
       const key = name.toLowerCase();
@@ -125,7 +125,7 @@ export function useDestinationCreation(form: string, state: ReturnType<typeof cr
         void send(existing);
         return true;
       }
-      const attempt: Attempt = { form, id: crypto.randomUUID(), name, scope, onCreated, sending: false, unconfirmed: 0 };
+      const attempt: Attempt = { form, id: crypto.randomUUID(), name, scope, outcome, onCreated, sending: false, unconfirmed: 0 };
       state.attempts.set(key, attempt);
       void send(attempt);
       return true;

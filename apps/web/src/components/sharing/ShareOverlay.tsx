@@ -234,7 +234,7 @@ function SharePanel({ session, commands, onClose }: { session: ShareSession; com
       {pending !== null && pending.unknown > 0 ? <Hold id={`share-change:${session.key}:${pending.key}`} attempt={pending.unknown}
         {...resendFeedback({line: {fact: "not sure that saved.", reason: UNKNOWN_OUTCOME_REASON},
           resend: {label: "retry", commandKey: `share-retry:${session.key}:${pending.key}`, busy: pending.running,
-            run: () => void commands.retry(session, pending.request).then(change => change && setSnapshot(current => current && applyChange(current, change)))},
+            run: () => void commands.retry(session, pending.request, outcome).then(change => change && setSnapshot(current => current && applyChange(current, change)))},
           secondary: {label: "check", commandKey: `share-check:${session.key}`, busy: loading,
             run: () => void load()}})} /> : null}
     </div>
@@ -278,6 +278,7 @@ function GrantEditor(props: {
   actions: PanelActions;
 }) {
   const { snapshot, onChange, actions, session, commands } = props;
+  const outcome = useOutcome();
   // One change at a time: `busy` names the change in flight and disables every other one.
   const [busy, setBusy] = useState<string | null>(null);
   // One question at a time: a grant's id, or "Native" / "X" for a bearer-link warning.
@@ -292,13 +293,13 @@ function GrantEditor(props: {
     key: string,
     fact: string,
   ) => {
-    const change = await commands.create(session, audience, key, fact);
+    const change = await commands.create(session, audience, key, fact, outcome);
     if (change) onChange(applyChange(snapshot, change));
     return change !== null;
   };
 
   const revoke = async (id: string, fact: string) => {
-    const change = await commands.revoke(session, id, fact);
+    const change = await commands.revoke(session, id, fact, outcome);
     if (change) {onChange(applyChange(snapshot, change)); setConfirm(null);}
   };
   const blocked = busy !== null || commands.pending !== null;

@@ -1,7 +1,7 @@
 // GENERATED from the API wire schema by scripts/gen-wire.mjs; do not edit.
 // Regenerate: cd apps/web && bun run gen:wire
 
-export const WIRE_REVISION = 28;
+export const WIRE_REVISION = 29;
 
 export interface paths {
     "/assistant-writes": {
@@ -8193,7 +8193,6 @@ export interface components {
         GenerationCatalogRoute: {
             /** Billing */
             billing: components["schemas"]["SubscriptionBilling"] | components["schemas"]["MeteredApiBilling"];
-            default_model: components["schemas"]["GenerationModelDefault"];
             /** Label */
             label: string;
             /** Models */
@@ -8205,12 +8204,12 @@ export interface components {
             /** Route */
             route: components["schemas"]["CodexPersonalRoute"] | components["schemas"]["AntigravityPersonalRoute"] | components["schemas"]["ProviderApiRoute"];
         };
-        /** GenerationModelDefault */
-        GenerationModelDefault: {
-            /** Mode */
-            mode: string | null;
-            /** Model Key */
-            model_key: string;
+        /** GenerationFamily */
+        GenerationFamily: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
         };
         /** GenerationModelRow */
         GenerationModelRow: {
@@ -8220,12 +8219,18 @@ export interface components {
             effective_chat_context_budget_tokens: number;
             /** Effective Chat Output Budget Tokens */
             effective_chat_output_budget_tokens: number;
+            family: components["schemas"]["GenerationFamily"];
             /** Input Modalities */
             input_modalities: ("text" | "image")[];
             /** Key */
             key: string;
             /** Label */
             label: string;
+            /**
+             * Maker
+             * @enum {string}
+             */
+            maker: "OpenAI" | "Anthropic" | "Google" | "DeepSeek" | "xAI";
             /** Readiness */
             readiness: components["schemas"]["Ready"] | components["schemas"]["OperatorActionRequired"] | components["schemas"]["TemporarilyUnavailable"];
             /** Reasoning */
@@ -17074,7 +17079,6 @@ export interface operations {
     note_view_authored_note_view__block_id__get: {
         parameters: {
             query?: {
-                via?: string | null;
                 limit?: number;
                 continuation?: string | null;
             };

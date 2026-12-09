@@ -155,6 +155,7 @@ function createAdmissions(accountId: string, guard: WorkGuard, stage: Stage) {
     if (intent.kind === "MetadataResearch" && entry.retract === null) {
       entry.retract = stage.say({
         address: intent.originPaneId === null ? { kind: "Workspace" } : { kind: "Pane", paneId: intent.originPaneId },
+        modal: intent.originModal,
         line: metadataRequestLine(intent.title, intent.purpose), verbs: null,
       });
     }

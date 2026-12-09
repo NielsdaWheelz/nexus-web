@@ -1,0 +1,85 @@
+.when {
+  color: var(--ink-muted);
+  font: var(--apparatus-font);
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+
+.when[data-tone="today"] {color: var(--accent);}
+.when[data-tone="late"] {color: var(--danger-ink);}
+
+.week {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 1lh;
+  border: 0;
+  border-radius: var(--radius-xs);
+  padding: 0;
+  background: none;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+
+.week:focus-visible {
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.week > [data-day] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 6px;
+  height: 6px;
+}
+
+.week > [data-day]::after {
+  content: "";
+  box-sizing: border-box;
+  width: 2px;
+  height: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.week > [data-day]:is([data-kept="true"], [data-last="true"])::after {
+  width: 5px;
+  height: 5px;
+  border-radius: 0;
+  rotate: 45deg;
+}
+
+.week > [data-day][data-kept="true"] {
+  color: var(--accent);
+}
+
+.week > [data-day][data-kept="true"]::after {
+  background: currentColor;
+}
+
+.week > [data-day][data-joined="true"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 50%;
+  width: 12px;
+  border-top: 1px solid currentColor;
+}
+
+@media (any-pointer: coarse) {
+  .week::before {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 44px;
+    translate: 0 -50%;
+  }
+}
+
+@media (forced-colors: active) {
+  .week > [data-day][data-kept="true"]::after {background: CanvasText; border-color: CanvasText; forced-color-adjust: none;}
+}

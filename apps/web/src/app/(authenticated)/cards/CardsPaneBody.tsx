@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Leaf } from "@/components/notes/Leaf";
 import { parseBody, type InlineNode } from "@nexus/authored/body";
 import { selectedExcerpt } from "@nexus/authored/excerpt";
 import { sortedEndpoints } from "@nexus/authored/identity";
@@ -21,8 +22,6 @@ import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { cardsDueLabel, tryWorkCommand, useWorkHistory } from "@/lib/notes/work";
 import { usePaneChrome, usePaneTitleYield } from "@/lib/panes/paneChrome";
 import { usePaneIsVisible } from "@/lib/panes/paneRuntime";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { readerType } from "@/lib/reader/typography";
 import { highlightSourceHref, localResourceHref } from "@/lib/resources/localResource";
 import type { MenuOption } from "@/lib/ui/actionDescriptor";
 import { isEditableTarget, isInteractiveTarget } from "@/lib/ui/eventTarget";
@@ -46,8 +45,8 @@ export default function CardsPaneBody() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{error: unknown} | null>(null);
   const submitting = useRef(false);
-  const root = useRef<HTMLElement>(null);
-  const title = useRef<HTMLParagraphElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [title, setTitle] = useState<HTMLParagraphElement | null>(null);
   const show = useRef<HTMLButtonElement>(null);
   const forgot = useRef<HTMLButtonElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
@@ -99,7 +98,6 @@ export default function CardsPaneBody() {
   usePaneTitleYield(title);
   const settledEmpty = current?.total === 0 && head === null;
   usePaneReturnReady(today === null || held !== null || settledEmpty || due.error !== null || question.error !== null, dueRevision);
-  const type = readerType(useReaderProfile());
 
   useLayoutEffect(() => {
     const target = held?.phase === "answer" ? forgot.current : show.current ?? empty.current;
@@ -126,14 +124,14 @@ export default function CardsPaneBody() {
       const commit = await tryWorkCommand(history, {
         kind: "review_card", ref, review_id: reviewId, local_date: day,
         at_ms: Math.min(MAX_PAGE_WORK_AT_MS, Math.max(1, at)), grade: value, today: day,
-      }, say, receipt => {
+      }, say, {settled: receipt => {
         const review = receipt.change.card_reviews.find(row => row.id === reviewId);
         if (!review) return;
         setRestoredRef(review.grade.value === null ? ref : null);
         if (review.grade.value !== null) setLastReviewDay(review.local_date);
         focusNext.current = true;
         advance(receipt.store_revision);
-      });
+      }});
       focusNext.current = true;
       if (commit !== null) {
         setLastReviewDay(day);
@@ -171,9 +169,9 @@ export default function CardsPaneBody() {
   if (error !== null) throw error;
   if (failure !== null) throw failure.error;
 
-  return <section ref={root} {...type} className={styles.pane}>
+  return <Leaf ref={root} className={styles.pane}>
     <header className={styles.header}>
-      <p ref={title} className="reader-display" tabIndex={-1}>cards</p>
+      <p ref={setTitle} className="reader-display" tabIndex={-1}>cards</p>
       {current && current.total > 0 ? <span className={styles.count}>{cardsDueLabel(current.total)}</span> : null}
     </header>
     {held === null ? <>
@@ -198,7 +196,7 @@ export default function CardsPaneBody() {
       </>}
     </>}
     {history?.canUndo() ? <div className={styles.controls}><Button disabled={busy} onClick={history.undo}>undo</Button></div> : null}
-  </section>;
+  </Leaf>;
 }
 
 /** The stored answer is readable only through its visible pair. An unlinked or

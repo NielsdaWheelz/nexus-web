@@ -7,6 +7,7 @@ import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import RadioGroup from "@/components/ui/RadioGroup";
 import { Fact, Failed } from "@/components/feedback/Fact";
+import { useOutcome } from "@/components/feedback/Feedback";
 import CommandRefusal from "./CommandRefusal";
 import { Ruling } from "@/components/feedback/Ruling";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
@@ -60,6 +61,7 @@ function AcquisitionReview({ target, feedKind, title, mode, libraryId, onAccepte
   readonly onModeChange: ((value: string) => void) | null;
 }) {
   const { ctx } = useActionRuntime();
+  const outcome = useOutcome();
   const items = feedKind === "podcast" ? "episodes" : "articles";
   const [sending, setSending] = useState(false);
   const waitingId = useId();
@@ -96,7 +98,7 @@ function AcquisitionReview({ target, feedKind, title, mode, libraryId, onAccepte
     const guards = { target, expected_removal_revision: facts.removal_revision };
     setDispatched(true);
     setSending(true);
-    await ctx.feeds.submit({ subject, title, library: library.is_default ? null : destination, shown: () => live.current, onAccepted: () => {
+    await ctx.feeds.submit({ subject, title, library: library.is_default ? null : destination, outcome, shown: () => live.current, onAccepted: () => {
       if (mode === "follow") onAccepted?.();
       if (live.current) onClose();
     }, command: mode === "follow"

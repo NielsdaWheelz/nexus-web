@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { Announcement } from "@/components/feedback/Announcement";
 import { Fact } from "@/components/feedback/Fact";
 import { DestinationTrigger } from "@/components/libraries/DestinationChooser";
-import LibraryChooser, { type ChooserRow } from "@/components/libraries/LibraryChooser";
+import { LibraryChooserView, type ChooserRow } from "@/components/libraries/LibraryChooser";
 import Button from "@/components/ui/Button";
 import { creditNamesForRole } from "@/lib/contributors/credits";
 import { MEDIA_REMOVAL_CONFIRMATION } from "@/lib/media/removalCopy";
@@ -191,7 +191,7 @@ function Libraries({ op, editable }: { op: NonNullable<ViewState["operation"]>; 
     <DestinationTrigger label="libraries" emptyLabel="no additional libraries" chosen={chosen} expanded={open} disabled={false}
       controls={{ kind: "region", id }} onToggle={() => { setOpen(value => !value); if (!open) send({ kind: "read" }); }} />
     {open ? <div className={styles.chooser} id={id} data-collection-body>
-      <LibraryChooser context={op.id} membershipKind="Confirmed" rows={rows} loading={false} create={null} summary={null}
+      <LibraryChooserView context={op.id} membershipKind="Confirmed" rows={rows} loading={false} create={null} summary={null}
         empty="no additional libraries" onToggle={({ id: library_id, included }) => {
           if (!editable) return false; send({ kind: "place", library_id, included }); return true;
         }} />

@@ -8,16 +8,17 @@ import { admissionTransport, staleBuild, TRANSPORT_LINES, transportOf } from "@/
 import { useThrowLater } from "@/lib/api/serverState";
 import { isAbortError } from "@/lib/errors";
 import { remoteAdmission, remoteAttemptAllowed, subscribeAdmission } from "@/lib/native/admission";
+import { haptic } from "@/lib/native/client";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
-import { OverlayContext } from "@/lib/ui/overlay";
+import { OverlayContext, type Layer } from "@/lib/ui/overlay";
 import Slips from "./Slips";
 import { createStage, ShellContext, StageContext, useShell, useTransportVerbs, verbsForTransport, useStage, type Address, type CommandVerb, type Line, type Owner, type Retract, type Shell, type Verb, type Verbs } from "./stage";
 
 /** One account's presentation, below geometry and above every owner that speaks.
  * The host owns sign-in. Its busy state updates in-flow verbs without replacing the command. */
 export function FeedbackProvider({ shell, children }: { shell: Shell; children: ReactNode }) {
-  const [stage] = useState(createStage);
+  const [stage] = useState(() => createStage({ feel: haptic }));
   useEffect(() => stage.connect(), [stage]);
   return <StageContext value={stage}><ShellContext value={shell}>
     {children}
@@ -32,6 +33,7 @@ function useAddress(): Address {
 }
 
 export interface Outcome {
+  readonly modal: Layer | null;
   say(line: Line, verbs?: Verbs): Retract;
   /** `title` is the command's fact; its reason and verb come from the transport. `verb` is the
    * owner's retry, shown only where the transport offers one, so a stale build gets reload alone.
@@ -39,24 +41,30 @@ export interface Outcome {
   fail(error: unknown, title: string, verb?: Verb): Retract;
 }
 
-/** Any owner, above or below panes: the address follows the pane the owner renders in. */
-export function useOutcome(): Outcome {
+/** Reports from the owner's pane and modal. Controllers outside a modal can bind its exact
+ * layer when admitting an operation, then keep that outcome with the operation. */
+export function useOutcome(): Outcome & { at(modal: Layer | null): Outcome } {
   const stage = useStage();
   const address = useAddress();
+  const modal = useContext(OverlayContext);
   const { signIn } = useShell();
   const throwLater = useThrowLater();
-  const say = useCallback<Outcome["say"]>((line, verbs) => stage.say({ address, line, verbs: verbs ?? null }), [stage, address]);
-  // Admission is read as `fail` is called, so no owner renders again as it moves.
-  const fail = useCallback<Outcome["fail"]>((error, title, verb) => {
-    if (isAbortError(error)) return () => {};
-    if (!isApiError(error) || isSameSystemApiDefect(error)) {
-      throwLater({ error });
-      return () => {};
-    }
-    const transport = transportOf(error);
-    return stage.say({ address, line: TRANSPORT_LINES[transport].command(title), verbs: verbsForTransport(transport, { retry: verb, signIn }) });
-  }, [stage, address, signIn, throwLater]);
-  return useMemo(() => ({ say, fail }), [say, fail]);
+  return useMemo(() => {
+    const at = (origin: Layer | null): Outcome => ({
+      modal: origin,
+      say: (line, verbs) => stage.say({ address, modal: origin, line, verbs: verbs ?? null }),
+      fail(error, title, verb) {
+        if (isAbortError(error)) return () => {};
+        if (!isApiError(error) || isSameSystemApiDefect(error)) {
+          throwLater({ error });
+          return () => {};
+        }
+        const transport = transportOf(error);
+        return stage.say({ address, modal: origin, line: TRANSPORT_LINES[transport].command(title), verbs: verbsForTransport(transport, { retry: verb, signIn }) });
+      },
+    });
+    return { ...at(modal), at };
+  }, [stage, address, modal, signIn, throwLater]);
 }
 
 /** A held remote write's presentation at its owner's render. An update preserves the owned
@@ -88,14 +96,14 @@ export function useResendFeedback(): (input: { line: Line; resend: CommandVerb |
  * and stands it where it now renders; two owners of one id share one row, standing where the
  * earlier renders; an owner whose id changes lets the old row go at once. `attempt` keys speech,
  * so a failed retry speaks again. */
-export function Hold({ id, attempt = 0, line, verbs, risk = false }: { id: string; attempt?: number; line: Line; verbs?: Verbs | null; risk?: boolean }) {
+export function Hold({ id, attempt = 0, line, verbs, risk = false, modal }: { id: string; attempt?: number; line: Line; verbs?: Verbs | null; risk?: boolean; modal?: Layer | null }) {
   const stage = useStage();
   const address = useAddress();
   const frame = useContext(OverlayContext);
   const owner = useRef<Owner>({ address });
   useLayoutEffect(() => {
     owner.current.address = address;
-    stage.hold({ key: id, owner: owner.current, frame, risk, line, verbs: verbs ?? null, attempt });
+    stage.hold({ key: id, owner: owner.current, frame: modal === undefined ? frame : modal, risk, line, verbs: verbs ?? null, attempt });
   });
   useLayoutEffect(() => stage.own(id, owner.current), [stage, id]);
   return null;

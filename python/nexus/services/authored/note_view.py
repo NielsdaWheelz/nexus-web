@@ -33,7 +33,6 @@ from nexus.services.search.query import decode_cursor, encode_cursor
 class Position(Closed):
     viewer: UUID
     block: UUID
-    via: UUID | None
     head: Counter
     direction: Literal["before", "after"]
     position: str = Field(max_length=8192)
@@ -50,7 +49,6 @@ _EDGES = " UNION ALL ".join(
         l.state->>'endpoint_{other}' AS peer,l.state
     FROM authored_links l
     WHERE l.account_id=:viewer AND l.state->>'endpoint_{side}'=:ref
-      AND l.link_id IS DISTINCT FROM CAST(:via AS text)
       AND EXISTS (SELECT 1 FROM resource_edges e WHERE e.id=l.link_id::uuid
         AND e.user_id=l.account_id AND e.origin='user' AND e.authored_visible)
     """
@@ -59,7 +57,7 @@ _EDGES = " UNION ALL ".join(
 
 
 def selected_note(
-    db: Session, viewer: UUID, block: UUID, via: UUID | None, limit: int, continuation: str | None
+    db: Session, viewer: UUID, block: UUID, limit: int, continuation: str | None
 ) -> NoteView:
     ref = f"note_block:{block}"
     # Match the outline's bounded rich body. A large body is explicit; a missing
@@ -69,13 +67,8 @@ def selected_note(
         SELECT CASE WHEN octet_length(body_pm_json::text)+octet_length(body_text)<=16770000
             THEN jsonb_build_object('body_pm_json',body_pm_json,'body_text',body_text) END AS body
         FROM note_blocks WHERE id=:block AND user_id=:viewer AND authored_visible
-          AND (CAST(:via AS uuid) IS NULL OR EXISTS (
-              SELECT 1 FROM resource_edges e
-              WHERE e.user_id=:viewer AND e.id=CAST(:via AS uuid) AND e.origin='user' AND e.authored_visible
-                AND ((e.source_scheme='note_block' AND e.source_id=:block)
-                  OR (e.target_scheme='note_block' AND e.target_id=:block))))
     """),
-        {"block": block, "viewer": viewer, "via": via},
+        {"block": block, "viewer": viewer},
     ).one_or_none()
     current = str(head(db, viewer))
     if note is None:
@@ -88,7 +81,7 @@ def selected_note(
             raise InvalidRequestError(
                 ApiErrorCode.E_INVALID_CURSOR, "Invalid note position"
             ) from error
-        if (position.viewer, position.block, position.via) != (viewer, block, via):
+        if (position.viewer, position.block) != (viewer, block):
             raise InvalidRequestError(
                 ApiErrorCode.E_INVALID_CURSOR, "Note position belongs to another view"
             )
@@ -100,9 +93,7 @@ def selected_note(
 
     params = {
         "viewer": viewer,
-        "block": block,
         "ref": ref,
-        "via": str(via) if via else None,
         "limit": limit,
     }
     descending = position is not None and position.direction == "before"
@@ -160,7 +151,6 @@ def selected_note(
         key = Position(
             viewer=viewer,
             block=block,
-            via=via,
             head=current,
             direction=direction,
             position=row.position or "",

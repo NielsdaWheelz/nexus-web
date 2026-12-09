@@ -19,6 +19,7 @@ import { useMediaAdmissions } from "@/lib/media/admissions";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { prepareActionSelect } from "@/lib/ui/actionDescriptor";
+import { getModalForTarget } from "@/lib/ui/overlay";
 
 /** Repair focus only when the control owning it actually left the document. */
 async function landing(control: HTMLElement, work: () => Promise<void>) {
@@ -52,7 +53,7 @@ export default function MetadataResearchActions({
   const transportVerbs = useTransportVerbs();
   const admissions = useMediaAdmissions();
   const pending = admissions.pending("MetadataResearch", mediaId);
-  const { say, fail } = useOutcome();
+  const feedback = useOutcome();
   const resendFeedback = useResendFeedback();
   const heldBack = admissionTransport(useRemoteAdmission());
   const ref = `media:${mediaId}`;
@@ -84,6 +85,8 @@ export default function MetadataResearchActions({
     trigger: HTMLButtonElement,
     retry: Schema<"MetadataRetryAllowed">,
   ) => {
+    const originModal = getModalForTarget(trigger);
+    const { say, fail } = feedback.at(originModal);
     run({
       ref,
       id: "RetryMetadata",
@@ -95,6 +98,7 @@ export default function MetadataResearchActions({
       execute: () => landing(trigger, async () => {
         const result = await admissions.admit({ kind: "MetadataResearch", mediaId, title, purpose: retry.purpose,
           originPaneId: trigger.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? ctx.workspace().state.active_primary_pane_id,
+          originModal,
           request: { expected_job_id: retry.expected_job_id } });
         if (result.kind !== "LocalFailure") return;
         if (result.error) fail(result.error, result.line.fact);

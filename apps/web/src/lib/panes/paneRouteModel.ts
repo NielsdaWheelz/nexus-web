@@ -115,6 +115,7 @@ const SECTION: Traits<DestinationId> = {
 };
 // These routes publish resource credits once their bodies have read them.
 const RESOURCE_HEADER: ReadonlySet<PaneRouteId> = new Set(["browsePreview", "media"]);
+const NO_CONTEXT = new Set<PaneRouteId>(["xCapture", "highlight", "page", "pageNew", "note", "dailyDate"]);
 export type PaneReturnKind = "ShellScroll" | "NoVerticalScroll" | "Reader" | "Chat";
 const RETURN_KIND: Traits<PaneReturnKind> = {
   media: "Reader",
@@ -197,7 +198,7 @@ const TABLE = (Object.keys(PANE_PATHS) as PaneRouteId[]).map((id) => {
     section,
     header: RESOURCE_HEADER.has(id)
       ? { kind: "Resource" }
-      : pattern.length === 1 || id === "xCapture" || id === "highlight"
+      : pattern.length === 1 || NO_CONTEXT.has(id)
         ? { kind: "Section", context: "None" }
         : { kind: "Section", context: "Destination", destinationId: section! },
     returnKind,
@@ -300,9 +301,8 @@ export function resolvePaneRouteModel(href: string): ResolvedPaneRouteModel {
     // A reading id must be a resource ref, so retired literal paths stay
     // unsupported.
     if (id === "oracleReading" && !locator) continue;
-    // `via` names the link a bullet opened the route through: an arrival on every route, never a view.
     const query = new URLSearchParams(search);
-    for (const key of id === "librarian" ? ["via", "message", "start_offset", "end_offset"] : ["via"]) query.delete(key);
+    if (id === "librarian") for (const key of ["message", "start_offset", "end_offset"]) query.delete(key);
     const viewSearch = query.size ? `?${query}` : "";
     const routeKey = `${id}:${pathname}${viewSearch}`;
     const resourceKey = paneResourceLocatorKey(locator);
@@ -345,7 +345,7 @@ export function resolveWorkspaceActivationRouteId(href: string): string {
   const arrival = route.id === "media" || route.id === "xCapture"
     ? ["fragment", "loc", "apparatus", "apparatus_id", "x_post", "post_revision"]
     : route.id === "librarian" ? ["message", "start_offset", "end_offset"] : [];
-  for (const key of [...arrival, "via"]) query.delete(key);
+  for (const key of arrival) query.delete(key);
   query.sort();
   return `${route.id}:${route.resourceKey ?? route.pathname}${query.size ? `?${query}` : ""}`;
 }

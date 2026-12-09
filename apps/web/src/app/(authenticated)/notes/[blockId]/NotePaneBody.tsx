@@ -5,10 +5,10 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, us
 import { useAuthoredAccountId, useAuthoredAvailability } from "@/lib/authored/provider";
 import { NoteViewEntryContext, readNoteView, type NoteView } from "@/lib/authored/noteView";
 import { captureNoteSelection, restoreNoteSelection, type NoteViewSelection } from "@/lib/authored/noteViewSelection";
-import { usePaneIsActive, usePaneParam, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
+import { usePaneIsActive, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import {SelectedReadPlacementContext, SelectedReadSlot} from "@/lib/workspace/selectedReadPlacement";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
-import { Failed, Fact } from "@/components/feedback/Fact";
+import { Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import {useUsablePaint} from "@/lib/workspace/useUsablePaint";
 import type {OpenReadLink} from "@/components/resources/ResourceReference";
@@ -24,13 +24,13 @@ const noSubscription = () => () => {};
 const LocalNote = lazy(() => import("./LocalNote"));
 
 export default function NotePaneBody() {
-  const blockId = usePaneParam("blockId"), via = usePaneSearchParams().get("via");
+  const blockId = usePaneParam("blockId");
   const account = useAuthoredAccountId(), pane = usePaneRuntime();
   if (!blockId || !pane) throw new Error("note requires an account, visit and block");
-  return <Note key={JSON.stringify([account, pane.visitId, blockId, via])} account={account} visit={pane.visitId} block={blockId} via={via}/>;
+  return <Note key={JSON.stringify([account, pane.visitId, blockId])} account={account} visit={pane.visitId} block={blockId}/>;
 }
 
-function Note({account, visit, block, via}: {account: string; visit: string; block: string; via: string | null}) {
+function Note({account, visit, block}: {account: string; visit: string; block: string}) {
   const availability = useAuthoredAvailability();
   const store = availability.kind === "ready" ? availability.store : null;
   const active = usePaneIsActive(), entry = useContext(NoteViewEntryContext);
@@ -45,11 +45,11 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
   const committedLocal = useRef(false);
   const hasShown = useRef(false);
   const candidate = useContext(SelectedReadPlacementContext);
-  const placement = (active || hasShown.current) && entry?.accountId === account && entry.blockId === block && entry.via === via
+  const placement = (active || hasShown.current) && entry?.accountId === account && entry.blockId === block
     && candidate?.matches(entry, visit) ? candidate : null;
   const transferred = useSyncExternalStore(placement?.subscribe ?? noSubscription, placement?.getSnapshot ?? noPlacement, noPlacement);
   const page = placement ? transferred : received;
-  const [local, setLocal] = useState<"note" | "missing" | null>(null), [presented, setPresented] = useState(false);
+  const [local, setLocal] = useState(false), [presented, setPresented] = useState(false);
   const [localError, setLocalError] = useState<unknown>(null), [attempt, retry] = useState(0);
   const remote = useRef<HTMLDivElement>(null);
   const selection = useRef<{saved: NoteViewSelection; find(id: string): HTMLElement | null} | null>(null);
@@ -60,11 +60,11 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     if (!mayFetch) return;
     const controller = new AbortController();
     const {signal} = controller;
-    const issued = first.current && request.cursor === null && entry?.accountId === account && entry.blockId === block && entry.via === via
+    const issued = first.current && request.cursor === null && entry?.accountId === account && entry.blockId === block
       ? entry.claim(visit) : null;
     const load = async () => {
       setReading(true); setError(null);
-      const view = await (issued ?? readNoteView(account, block, via, request.cursor, signal));
+      const view = await (issued ?? readNoteView(account, block, request.cursor, signal));
       if (signal.aborted || committedLocal.current) return;
       if (hasShown.current) head.current = view.head_cursor;
       first.current = false;
@@ -79,7 +79,7 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     })
       .finally(() => { if (!signal.aborted) setReading(false); });
     return () => controller.abort();
-  }, [mayFetch, entry, request, account, block, via, visit]);
+  }, [mayFetch, entry, request, account, block, visit]);
   const canShow = availability.kind !== "opening";
   useLayoutEffect(() => {
     if (!active || !page || !transferred && (!canShow || store && !hasShown.current) || local) return;
@@ -100,33 +100,16 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
       try {
         do {
           again = false;
-          const ref = `note_block:${block}`;
-          let missing = false;
-          if (placement || hasShown.current || via !== null) {
-            const selection = {refs: [ref], link_ids: via === null ? [] : [via], source_refs: [], anchor_ids: []};
-            // A link's endpoints are immutable. Resolve its peer first, then read
-            // liveness, body and the applied feed prefix in a single transaction.
-            if (via !== null) {
-              const edge = (await store.readStates({...selection, refs: []})).links[0];
-              if (edge) selection.refs.push(edge.endpoint_a === ref ? edge.endpoint_b : edge.endpoint_a);
-            }
-            const {replica, states} = await store.readSnapshot(selection);
+          if (placement || hasShown.current) {
+            const {replica} = await store.readSnapshot({refs: [`note_block:${block}`], link_ids: [], source_refs: [], anchor_ids: []});
             if (!live || committedLocal.current) return;
             if (replica.account_id !== account) throw new Error("note promotion crossed accounts");
             if (!replica.provisioning_complete || BigInt(replica.server_cursor) < BigInt(head.current)) continue;
-            if (via !== null) {
-              const {isVisible} = await import("@nexus/authored/merge");
-              const edge = states.links[0];
-              missing = !edge || ![edge.endpoint_a, edge.endpoint_b].includes(ref)
-                || !isVisible(edge.add_vv, edge.remove_vv)
-                || states.resources.some(row => row.ref !== ref && !isVisible(row.touch_vv, row.delete_vv));
-            }
-            if (!live || committedLocal.current) return;
-            if (placement ? !placement.freezeIfCovered(replica.server_cursor) : BigInt(replica.server_cursor) < BigInt(head.current)) continue;
+            if (placement && !placement.freezeIfCovered(replica.server_cursor)) continue;
           }
           if (!live) return;
           committedLocal.current = true;
-          setLocal(missing ? "missing" : "note");
+          setLocal(true);
           return;
         } while (again);
       } catch (cause) { if (live) setLocalError(cause); }
@@ -134,7 +117,7 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     };
     const stop = store.sync_status(() => { void check(); });
     return () => { live = false; stop(); };
-  }, [store, active, block, via, account, local, attempt, placement]);
+  }, [store, active, block, account, local, attempt, placement]);
   const localUsable = useCallback((find: (id: string) => HTMLElement | null) => {
     if (presented) return;
     if (remote.current) {
@@ -162,11 +145,10 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     if (scroll.current) { scroll.current.pane.scrollTop = scroll.current.top; scroll.current = null; }
   }, [presented]);
   const waiting = availability.kind === "unavailable" ? availability.reason : null;
-  const showRemote = local !== "missing" && !presented && page !== null && (transferred !== null || canShow && (!store || hasShown.current));
-  usePaneReturnReady(local === "missing" || presented || showRemote || error !== null || localError !== null);
-  useUsablePaint(active && (local === "missing" || presented || showRemote));
+  const showRemote = !presented && page !== null && (transferred !== null || canShow && (!store || hasShown.current));
+  usePaneReturnReady(presented || showRemote || error !== null || localError !== null);
+  useUsablePaint(active && (presented || showRemote));
   return <>
-    {local === "missing" && <Fact line={{fact: "this note is no longer available."}}/>}
     {!presented && local !== "missing" && <div {...type} ref={remote}>
       {placement && (showRemote || !local) ? <SelectedReadSlot placement={placement} entry={entry} visit={visit} open={open} waiting={waiting}/> : showRemote ? <NoteReadPage page={page} open={open} waiting={waiting}
         reading={reading} navigate={cursor => setRequest({cursor})}/>
@@ -174,7 +156,7 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
       {error !== null && !store && <Failed noun="this note" error={error} retry={{run: () => setRequest({...request})}}/>}
       {localError !== null && <AuthoredReadFailure noun="this note" error={localError} retry={() => retry(n => n + 1)}/>}
     </div>}
-    {local === "note" && <div style={!presented && showRemote ? {position: "absolute", visibility: "hidden", pointerEvents: "none", width: "100%"} : undefined}>
+    {local && <div style={!presented && showRemote ? {position: "absolute", visibility: "hidden", pointerEvents: "none", width: "100%"} : undefined}>
       <Suspense fallback={showRemote ? null : <Ruling/>}><LocalNote onUsable={localUsable}/></Suspense>
     </div>}
   </>;

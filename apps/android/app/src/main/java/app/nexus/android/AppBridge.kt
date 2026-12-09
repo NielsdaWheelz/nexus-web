@@ -1,6 +1,8 @@
 package app.nexus.android
 
 import android.annotation.SuppressLint
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
 import app.nexus.android.webkit.OwnedOriginWebMessage
@@ -111,6 +113,15 @@ internal class AppBridge(
                         val forecast = frame.getJSONObject("forecast")
                         require(session.accountId()?.toString() == forecast.getString("account_id"))
                         CardsReminder.saveForecast(webView.context, forecast)
+                        JSONObject()
+                    }
+                    "haptic" -> {
+                        val feedback = when (frame.getString("kind")) {
+                            "Tick" -> HapticFeedbackConstants.CLOCK_TICK
+                            "Knock" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+                            else -> throw IllegalArgumentException("unknown haptic kind")
+                        }
+                        webView.performHapticFeedback(feedback)
                         JSONObject()
                     }
                     "session_check" -> JSONObject().put("remote_admission", session.checkSession())

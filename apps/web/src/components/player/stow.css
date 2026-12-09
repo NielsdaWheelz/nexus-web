@@ -1,0 +1,15 @@
+:root { view-transition-name: none; }
+
+::view-transition { pointer-events: none; }
+
+::view-transition-group(nexus-player-disc),
+::view-transition-group(nexus-player-mini) {
+  animation-duration: var(--duration-base);
+  animation-timing-function: var(--ease-snap);
+}
+
+::view-transition-old(nexus-player-mini) { animation: player-mini-leave var(--duration-base) var(--ease-snap) both; }
+::view-transition-new(nexus-player-mini) { animation: player-mini-arrive var(--duration-base) var(--ease-snap) both; }
+
+@keyframes player-mini-leave { to { translate: 0 100%; } }
+@keyframes player-mini-arrive { from { translate: 0 100%; } }

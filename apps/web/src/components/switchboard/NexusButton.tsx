@@ -1,14 +1,13 @@
 "use client";
 
 // The mobile Nexus trigger: a tap opens the switchboard inside the gesture; a horizontal
-// touch swipe switches to the adjacent pane instead (left: next, right: previous) and names
-// where it landed for 600ms.
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+// touch swipe switches to the adjacent pane instead (left: next, right: previous).
+import { useId, useLayoutEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import AsterismMark from "@/components/AsterismMark";
+import { StageAnchor } from "@/components/feedback/Slips";
 import { useMobileChromeSurface } from "@/lib/mobileShell/chrome";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
-import { SWIPE_CHIP_MS } from "@/lib/nexus/policy";
 import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import type { WorkspaceAdjacentPaneDirection } from "@/lib/workspace/store";
 import styles from "./Switchboard.module.css";
@@ -24,26 +23,24 @@ export default function NexusButton({
   buttonRef,
   paneCount,
   open,
+  witness,
+  description,
   onOpen,
   onSwipe,
 }: {
   buttonRef: RefObject<HTMLButtonElement | null>;
   paneCount: number;
   open: boolean;
+  witness?: ReactNode;
+  description?: string;
   onOpen(): void;
-  /** Switches panes and returns the destination's title, `first pane` / `last pane` at the clamp, or null when it has no title to name. */
-  onSwipe(input: { readonly direction: WorkspaceAdjacentPaneDirection }): string | null;
+  onSwipe(input: { readonly direction: WorkspaceAdjacentPaneDirection }): void;
 }) {
+  const descriptionId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const press = useRef<Press>(null);
   const suppressClick = useRef(false);
   const mobileViewport = useMobileViewport();
-  const [chip, setChip] = useState<{ readonly text: string } | null>(null);
-  useEffect(() => {
-    if (chip === null) return;
-    const timer = setTimeout(() => setChip(null), SWIPE_CHIP_MS);
-    return () => clearTimeout(timer);
-  }, [chip]);
   // The chrome module owns the button's own inert (retreat); the open switchboard inerts the wrapper.
   useMobileChromeSurface(buttonRef, true);
   useLayoutEffect(() => {
@@ -65,13 +62,13 @@ export default function NexusButton({
   };
 
   return (
-    <>
     <div ref={wrapperRef} className={styles.nexusWrapper} inert={open || undefined}>
       <button
         ref={buttonRef}
         type="button"
         className={styles.nexusButton}
         aria-label={paneCount === 1 ? "Open Nexus, 1 pane" : `Open Nexus, ${paneCount} panes`}
+        aria-describedby={description === undefined ? undefined : descriptionId}
         aria-haspopup="dialog"
         data-switchboard-open={open || undefined}
         onPointerDown={(event) => {
@@ -115,8 +112,7 @@ export default function NexusButton({
           if (current.phase === "Tracking") {
             flushSync(onOpen);
           } else if (current.phase === "Locked" && Math.abs(dx) >= COMMIT_PX) {
-            const text = onSwipe({ direction: dx < 0 ? "Next" : "Previous" });
-            setChip(text === null ? null : { text });
+            onSwipe({ direction: dx < 0 ? "Next" : "Previous" });
           }
         }}
         onPointerCancel={cancel}
@@ -134,12 +130,13 @@ export default function NexusButton({
         <span className={styles.nexusFace}>
           <AsterismMark className={styles.nexusMark} />
         </span>
+        {witness}
+        {description !== undefined ? <span id={descriptionId} className="sr-only">{description}</span> : null}
         <span className={styles.nexusCount} aria-hidden="true">
           {paneCount}
         </span>
       </button>
+      <StageAnchor kind="Foot" />
     </div>
-    <div className={styles.toast} role="status" aria-live="polite">{chip ? <span>{chip.text}</span> : null}</div>
-    </>
   );
 }

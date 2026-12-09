@@ -11,8 +11,7 @@ import styles from "./PlayerSheet.module.css";
  * Now playing on phones: the caller's player content, then up next, in one sheet. Opening for
  * the queue reveals and focuses its current entry; opening for the player focuses the disc.
  */
-export default function PlayerSheet({ active, target, contentRef, onDismiss, skipReturnFocus, returnFocusTo, returnFocusFallback, runtime, onOpened, children }: {
-  readonly active: boolean;
+export default function PlayerSheet({ target, contentRef, onDismiss, skipReturnFocus, returnFocusTo, returnFocusFallback, runtime, onOpened, children }: {
   readonly target: "Player" | "Queue";
   readonly contentRef: Ref<HTMLDivElement>;
   readonly onDismiss: () => void;
@@ -23,7 +22,7 @@ export default function PlayerSheet({ active, target, contentRef, onDismiss, ski
   readonly onOpened: () => void;
   readonly children: ReactNode;
 }) {
-  return <MobileSheet active={active} onDismiss={onDismiss} ariaLabel="now playing" handleLabel="collapse player"
+  return <MobileSheet active onDismiss={onDismiss} ariaLabel="now playing" handleLabel="collapse player"
     skipReturnFocus={skipReturnFocus} returnFocusTo={returnFocusTo} returnFocusFallback={returnFocusFallback}
     initialFocus={sheet => {
       const focus = target === "Queue"

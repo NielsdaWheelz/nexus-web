@@ -177,6 +177,7 @@
 
 .nexusButton {
   --mobile-chrome-offset: var(--space-2);
+  view-transition-name: nexus-player-disc;
   position: relative;
   display: block;
   box-sizing: border-box;
@@ -231,9 +232,7 @@
 .nexusButton:active .nexusFace { background: var(--surface-active); box-shadow: var(--shadow-1); }
 .nexusButton[data-switchboard-open="true"] { visibility: hidden; transition: none; }
 
-/* A swipe's destination, shown for 600ms: a notice, not motion, so reduced motion keeps it. */
-.toast { position: fixed; z-index: var(--z-overlay); inset-inline: 0; bottom: calc(var(--mobile-nexus-bottom-offset) + 72px); display: grid; justify-content: center; pointer-events: none; }
-.toast > span { padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--ink); font-size: var(--text-sm); box-shadow: var(--shadow-3); }
+.nexusButton[data-mobile-chrome-visibility="Hidden"] + [data-stage-foot] [data-stage-bead] { visibility: hidden; }
 
 @media (hover: hover) {
   .nexusButton:hover .nexusFace { background: var(--surface-hover); }
@@ -255,5 +254,4 @@
   .nexusMark { color: CanvasText; }
   .nexusCount { border-color: Canvas; background: CanvasText; color: Canvas; }
   .nexusButton:focus-visible { outline-color: Highlight; }
-  .toast > span { border-color: CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }
 }

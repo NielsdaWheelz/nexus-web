@@ -6,7 +6,7 @@
  * An already admitted SQL commit finishes before the next queued preparation read.
  * This needs no cross-port ordering assumption or durable mutation ledger. */
 import { changedResourceRefs } from "@nexus/authored/queries";
-import { FORMAT_REVISION, indexValue, type CommitFrame, type AuthoredQuery, type StateSelection } from "@nexus/authored/types";
+import { FORMAT_REVISION, indexValue, isCapturedIndexQuery, type CommitFrame, type AuthoredQuery, type StateSelection } from "@nexus/authored/types";
 import { ApiError, readResponse } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { isAbortError } from "@/lib/errors";
@@ -160,9 +160,7 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
     case "states": return persistence.states(input.selection as unknown as StateSelection);
     case "query": {
       const query = input.query as unknown as AuthoredQuery;
-      if ((query.kind !== "page_register" && query.kind !== "habits" && query.kind !== "mentions" &&
-        query.kind !== "work_pending" && query.kind !== "work_completed") ||
-        !("token" in query.at)) return persistence.query(query);
+      if (!isCapturedIndexQuery(query) || !("token" in query.at)) return persistence.query(query);
       const {kind, token} = query.at;
       const orders = indexOrders.get(port) ?? new Set<string>();
       if (kind === "retain") {

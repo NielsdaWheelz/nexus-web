@@ -168,12 +168,11 @@ def note_view(
     viewer: AuthoredViewer,
     db: RepeatableReadDbSession,
     response: Response,
-    via: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=48)] = 24,
     continuation: Annotated[str | None, Query(max_length=16384)] = None,
 ) -> Data[NoteView]:
     response.headers["Cache-Control"] = "private, no-store"
-    return Data(data=selected_note(db, viewer.user_id, block_id, via, limit, continuation))
+    return Data(data=selected_note(db, viewer.user_id, block_id, limit, continuation))
 
 
 @router.get("/snapshot")

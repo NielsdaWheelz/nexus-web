@@ -62,7 +62,7 @@ const commandFact = (entry: Entry) => entry.kind === "Undo"
   : `couldn’t mark “${entry.title}” ${verb(entry.target, entry.desiredState)}.`;
 
 export function createCollectionCommands({ accountId, guard, outcome, fail, supersedeSingle, fence }: {
-  fence: typeof withProgressFence; accountId: string; guard: WorkGuard; outcome: Outcome;
+  fence: typeof withProgressFence; accountId: string; guard: WorkGuard; outcome: Pick<Outcome, "say" | "fail">;
   fail(input: { error: unknown }): void; supersedeSingle(revisions: ReadonlyMap<string, number>): void;
 }) {
   let lifetime: AbortController | null = null;

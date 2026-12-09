@@ -1,0 +1,67 @@
+.arc,
+.fault {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* the 48px disc leaves a 3px margin. the gap at the upper right clears the pane count. */
+.arc {
+  inset: 0;
+  --arc-track: var(--edge);
+  --arc-cold: var(--edge-strong);
+  mask: conic-gradient(from 78deg, black 294deg, transparent 0);
+}
+
+.arc::before,
+.played,
+.played::after {
+  position: absolute;
+  inset: 0;
+}
+
+.arc::before {
+  content: "";
+  background: var(--arc-track);
+  mask: radial-gradient(circle, transparent calc(22.5px - var(--stroke-hairline) / 2),
+    black 0 calc(22.5px + var(--stroke-hairline) / 2), transparent 0);
+}
+
+.played {
+  background: var(--accent);
+  mask:
+    conic-gradient(from 78deg, black calc(var(--played, 0) * 294deg), transparent 0),
+    radial-gradient(circle, transparent 21.5px, black 0 23.5px, transparent 0);
+  mask-composite: intersect;
+}
+
+:global([data-theme="elvish"]) .played { background: linear-gradient(90deg, var(--gilt-a), var(--gilt-b)); }
+
+.played::after {
+  content: "";
+  background: var(--arc-cold);
+  opacity: 0;
+  transition: opacity var(--duration-instant) var(--ease-glide);
+}
+
+[data-cold="true"] > .played::after {
+  opacity: 1;
+  transition: opacity var(--duration-deliberate) var(--ease-glide);
+}
+
+.fault {
+  inset-inline-start: 6px;
+  inset-block-end: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+:global(:root:active-view-transition-type(player-return)) :is(.arc, .fault) { opacity: 0.65; }
+
+@media (forced-colors: active) {
+  .arc, .fault { forced-color-adjust: none; }
+  .arc { --arc-track: GrayText; --arc-cold: CanvasText; }
+  .played, :global([data-theme="elvish"]) .played { background: Highlight; }
+  .fault { background: CanvasText; }
+}

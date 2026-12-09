@@ -40,7 +40,7 @@ function EarlyNote({ entry, placement, local, proceed, open }: {
     const load = async () => {
       setReading(true);
       setFailed(false);
-      const view = await (cursor === null && attempt === 0 ? entry.result : readNoteView(entry.accountId, entry.blockId, entry.via, cursor, signal));
+      const view = await (cursor === null && attempt === 0 ? entry.result : readNoteView(entry.accountId, entry.blockId, cursor, signal));
       if (!signal.aborted) placement.show(view);
     };
     void load().catch(error => {

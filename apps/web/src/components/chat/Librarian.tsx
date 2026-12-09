@@ -193,7 +193,7 @@ export default function Librarian() {
       </LibrarianVisit>
       <div className={styles.dock} data-pane-dock="" data-has-messages={searching || (timeline?.order.length ?? 0) > 0 || adopted.length > 0 || undefined}>
         <div className={styles.dockAction} ref={setActionSlot} />
-        <div className={styles.composerAnchor}><StageAnchor kind="Pane" paneId={runtime.paneId} below={actionSlot} /></div>
+        <StageAnchor kind="Pane" paneId={runtime.paneId} below={actionSlot} />
         <div className={styles.composerSlot}>
           {commandFeedback}
           {!searching && history.status === "ready" && history.error ? <Fact line={{ fact: "messages stopped updating." }} verbs={[{ label: "retry", commandKey: "refresh librarian", run: history.refetch }]} /> : null}

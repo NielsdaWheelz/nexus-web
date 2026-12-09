@@ -7,6 +7,7 @@ import { staleBuild, TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { conditionLine, useCondition, useLagging } from "@/lib/account/condition";
 import { installedApp, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure } from "@/lib/notes/runtime";
+import { openFoldMemory, type FoldMemory } from "@/lib/notes/foldMemory";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { browserReplicaAbsent } from "./binding";
 import { startOfflineShell } from "./shell";
@@ -35,6 +36,8 @@ const OPENING: AuthoredAvailability = { kind: "opening" };
 const Availability = createContext<AuthoredAvailability>(OPENING);
 const NO_EVIDENCE: SaveEvidence = { protected: false, pending: false };
 const Evidence = createContext<SaveEvidence>(NO_EVIDENCE);
+const FoldMemoryContext = createContext<FoldMemory | null>(null);
+export function useFoldMemory(): FoldMemory | null { return useContext(FoldMemoryContext); }
 const DetailContext = createContext<string | null>(null);
 const StatusContext = createContext<SyncStatus>("preparing");
 
@@ -76,6 +79,7 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
   const { accountId, children, host = "workspace" } = props;
   const [availability, setAvailability] = useState<AuthoredAvailability>(OPENING);
   const [evidence, setEvidence] = useState(NO_EVIDENCE);
+  const [foldMemory, setFoldMemory] = useState<FoldMemory | null>(null);
   const [sync, setSync] = useState(PREPARING);
   const ready = availability.kind === "ready";
   const [failure, setFailure] = useState<unknown | null>(null);
@@ -141,6 +145,7 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
   }, [accountId, host]);
 
   useEffect(() => {
+    setFoldMemory(null);
     if (props.browserDocumentOnly) {
       setAvailability({ kind: "unavailable", reason: "device storage is unavailable in this tab." });
       return;
@@ -169,6 +174,9 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
       const value = await openingStore;
       if (!live) { void value.close(); return; }
       opened = value;
+      void openFoldMemory(value, line => { if (live && !explicitlyRetired) say(line); }).then(memory => {
+        if (live && !explicitlyRetired) setFoldMemory(memory);
+      }, error => { if (live && !explicitlyRetired) fail(error); });
       const check = async () => {
         if (!live || published) return;
         if (checking) { checkAgain = true; return; }
@@ -196,7 +204,7 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
       unsubscribe?.();
       if (opened) void (explicitlyRetired ? discardWritingRuntime(accountId) : closeWritingRuntime(accountId)).then(() => opened?.close()).catch(reportError);
     };
-  }, [accountId, attempt, fail, host, props.browserDocumentOnly]);
+  }, [accountId, attempt, fail, host, props.browserDocumentOnly, say]);
   if (defect && host === "share") throw defect.error;
   const state: AuthoredAvailability = failure === null && defect === null ? availability : {
     kind: "unavailable",
@@ -205,7 +213,8 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
       : "this device couldn’t open its notes storage.",
   };
   if (host === "workspace" || state.kind === "ready") return <SignInContext value={{ signIn, busy: signingIn }}><AccountContext value={accountId}><Availability value={state}><StatusContext value={sync.status}><DetailContext value={sync.detail}><Evidence value={evidence}>
-    {state.kind === "ready" ? <AccountSlips accountId={accountId} signIn={signInVerb} /> : null}{children}
+    {state.kind === "ready" ? <AccountSlips accountId={accountId} signIn={signInVerb} /> : null}
+    <FoldMemoryContext value={state.kind === "ready" ? foldMemory : null}>{children}</FoldMemoryContext>
   </Evidence></DetailContext></StatusContext></Availability></AccountContext></SignInContext>;
   const retryVerb: CommandVerb = { label: "retry", commandKey: "RetrySetup", run: () => retry(value => value + 1), busy: opening && failure === null };
   const leaveVerb: CommandVerb = { label: "open workspace", commandKey: "LeaveSetup", run: () => props.host === "share" && props.openWorkspace() };

@@ -3,7 +3,7 @@ import * as Icon from "@/lib/ui/icons";
 
 import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Fact, Field } from "@/components/feedback/Fact";
-
+import { useOutcome, type Outcome } from "@/components/feedback/Feedback";
 import { Ruling } from "@/components/feedback/Ruling";
 import { ControlContents } from "@/components/ui/control";
 import Input from "@/components/ui/Input";
@@ -33,7 +33,31 @@ export interface ChooserCreation {
   /** Why creation waits, said on its row while unavailable; without it the row is not offered. */
   readonly gate?: string;
   readonly pendingNames: readonly string[];
-  readonly onCreate: (name: string) => boolean;
+  readonly onCreate: (name: string, outcome: Outcome) => boolean;
+}
+
+type Choice = { id: string; included: boolean };
+type ChooserProps = {
+  readonly context: string;
+  readonly scrollRef?: RefObject<HTMLDivElement | null>;
+  readonly membershipKind: "Confirmed" | "Chosen";
+  readonly rows: readonly ChooserRow[];
+  readonly onToggle: (change: Choice, outcome: Outcome) => boolean;
+  readonly loading: boolean;
+  readonly summary: string | null;
+  /** The owner's read failure: its `Failed`, or a domain `Fact`. */
+  readonly failure?: ReactNode;
+  readonly create: ChooserCreation | null;
+  readonly empty: string;
+  readonly alwaysIncludesAll?: boolean;
+  readonly label?: string;
+};
+
+/** Give an admitted command the mounted chooser's origin even when another owner runs it. */
+export default function LibraryChooser({ onToggle, create, ...props }: ChooserProps) {
+  const outcome = useOutcome();
+  return <LibraryChooserView {...props} onToggle={change => onToggle(change, outcome)}
+    create={create === null ? null : { ...create, onCreate: name => create.onCreate(name, outcome) }} />;
 }
 
 function membership(value: Membership | null, kind: "Confirmed" | "Chosen"): string {
@@ -59,23 +83,12 @@ function progress(row: ChooserRow): string | null {
  * lock) and its membership (check, minus, or `?` while unknown). The only failure in the list region
  * is the owner's read; a command's outcome speaks where its owner raises it. A create row its owner
  * gates stands disabled with the reason. */
-export default function LibraryChooser({
+export function LibraryChooserView({
   context, membershipKind, rows, onToggle, loading, summary, failure, create, empty, scrollRef, alwaysIncludesAll = false,
   label = create === null ? "search libraries" : "search or create a library",
-}: {
-  readonly context: string;
-  readonly scrollRef?: RefObject<HTMLDivElement | null>;
-  readonly membershipKind: "Confirmed" | "Chosen";
-  readonly rows: readonly ChooserRow[];
-  readonly onToggle: (change: { id: string; included: boolean }) => boolean;
-  readonly loading: boolean;
-  readonly summary: string | null;
-  /** The owner's read failure: its `Failed`, or a domain `Fact`. */
-  readonly failure?: ReactNode;
-  readonly create: ChooserCreation | null;
-  readonly empty: string;
-  readonly alwaysIncludesAll?: boolean;
-  readonly label?: string;
+}: Omit<ChooserProps, "onToggle" | "create"> & {
+  readonly onToggle: (change: Choice) => boolean;
+  readonly create: (Omit<ChooserCreation, "onCreate"> & { readonly onCreate: (name: string) => boolean }) | null;
 }) {
   const base = useId();
   const input = useRef<HTMLInputElement>(null);

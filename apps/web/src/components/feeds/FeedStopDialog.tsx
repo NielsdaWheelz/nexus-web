@@ -9,6 +9,7 @@ import Dialog from "@/components/ui/Dialog";
 import Select from "@/components/ui/Select";
 import RadioGroup from "@/components/ui/RadioGroup";
 import { Fact, Failed } from "@/components/feedback/Fact";
+import { useOutcome } from "@/components/feedback/Feedback";
 import CommandRefusal from "./CommandRefusal";
 import FeedRemovalBlockers from "./FeedRemovalBlockers";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -96,6 +97,7 @@ export default function FeedStopDialog(props: StopProps) {
 }
 function StopReview({ feedId, feedKind, title, libraryId, items, onClose, onSaved, cleanup }: StopProps & { readonly onSaved: () => void; readonly cleanup: boolean }) {
   const { ctx } = useActionRuntime();
+  const outcome = useOutcome();
   const [sending, setSending] = useState(false);
   const waitingId = useId();
   const live = useRef(false);
@@ -119,7 +121,7 @@ function StopReview({ feedId, feedKind, title, libraryId, items, onClose, onSave
   const submit = async () => {
     if (sending || source.error !== null || source.refreshing || !preview.can_execute || pending !== null) return;
     setSending(true);
-    await ctx.feeds.submit({ subject, title, shown: () => live.current, onAccepted: () => { if (live.current) onSaved(); }, command: { kind: "Stop", feedId, body: {
+    await ctx.feeds.submit({ subject, title, outcome, shown: () => live.current, onAccepted: () => { if (live.current) onSaved(); }, command: { kind: "Stop", feedId, body: {
       scope: preview.scope, items: preview.items, expected_removal_revision: preview.removal_revision,
       destinations: preview.destinations.map(destination => ({ library_id: destination.library_id,
         expected_subscription_id: destination.subscription_id, expected_import_id: destination.import_id,

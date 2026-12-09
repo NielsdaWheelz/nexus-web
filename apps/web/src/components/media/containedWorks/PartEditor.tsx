@@ -4,7 +4,7 @@ import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 // The draft owns its baseline/version and exact unconfirmed command. Preparation
 // changes available geometry, never the user's title or a reviewed generation.
 // A confirmed save stays busy until refresh and close settle together.
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Hold, useResendFeedback, useOutcome, type Outcome } from "@/components/feedback/Feedback";
 import { Fact, Failed, Field } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -14,7 +14,7 @@ import Input from "@/components/ui/Input";
 import SelectField from "@/components/ui/SelectField";
 import { captureApiAccount, isCurrentApiAccount, isApiError, type ApiError } from "@/lib/api/client";
 import type { Schema } from "@/lib/api/wire";
-import type { ReturnFocusTarget } from "@/lib/ui/overlay";
+import type { Layer, ReturnFocusTarget } from "@/lib/ui/overlay";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import { prepareParts, savePart } from "@/lib/media/parts";
@@ -68,7 +68,8 @@ export default function PartEditor({ source, initialSection, initialTitle, initi
   /** The sections' failed read, if it failed. */
   readonly readError: ApiError | null; readonly readPending: boolean; readonly returnFocusTo: ReturnFocusTarget;
 }) {
-  const outcome = useOutcome();
+  const feedback = useOutcome();
+  const interactionLayer = useRef<Layer | null>(null);
   const resendFeedback = useResendFeedback();
   const fieldId = useId();
   const blockedId = useId();
@@ -128,6 +129,7 @@ export default function PartEditor({ source, initialSection, initialTitle, initi
   const blocking = busy || request !== null;
   const run = async (sent: Request, retry = false) => {
     if (state.read().busy || state.read().request !== null && !retry) return;
+    const outcome = feedback.at(interactionLayer.current);
     const account = captureApiAccount();
     state.set(value => ({ ...value, request: sent, busy: true, failed: retry && value.failed }));
     let receipt: Schema<"PartReceipt"> | null = null;
@@ -165,7 +167,7 @@ export default function PartEditor({ source, initialSection, initialTitle, initi
   };
   const freshChoice = canBounds && (!start || !selectionCurrent);
   const savedLabels = definition?.selection?.section_ids.map(id => navigation?.sections.find(section => section.section_id === id)?.label ?? null) ?? null;
-  return <Dialog open title={definition === null ? "extract work" : "edit work"} onClose={onClose} returnFocusTo={returnFocusTo}
+  return <Dialog open interactionLayer={interactionLayer} title={definition === null ? "extract work" : "edit work"} onClose={onClose} returnFocusTo={returnFocusTo}
     onDismissRequest={() => {
       if (state.read().busy && state.read().request === null) return "blocked";
       if (!guard.confirmLoss({ scopes: [], ownerIds: [state.owner] })) return "blocked";

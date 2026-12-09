@@ -1,0 +1,68 @@
+"use client";
+
+import {useContext, useMemo, useRef, useState, type CSSProperties} from "react";
+import type {WorkIndexItem} from "@nexus/authored/types";
+import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+import WorkCheckbox from "@/components/notes/WorkCheckbox";
+import {useVariableIndex} from "@/lib/collections/variableIndex";
+import {formatDay} from "@/lib/localDate";
+import {useAccountToday} from "@/lib/notes/accountDay";
+import {useWorkLabel} from "@/lib/notes/hooks";
+import type {OutlineHistory} from "@/lib/notes/structure";
+import {WorkHistoryContext} from "@/lib/notes/work";
+import {useActionFocusRecovery} from "@/lib/ui/useActionFocusRecovery";
+import {PaneRefreshAnchor, usePaneIndexRevision} from "@/lib/workspace/paneReturnMemento";
+import type {useWorkRegister} from "./workRegister";
+import styles from "./dayRecord.module.css";
+
+type Register = ReturnType<typeof useWorkRegister>;
+
+export default function DayRecord({date, work}:{date:string; work:Register}) {
+  const history = useContext(WorkHistoryContext);
+  const presentation = work.presentation;
+  const scope = `record:${date}`;
+  usePaneIndexRevision(scope, presentation?.revision ?? null,
+    presentation !== null || work.error !== null || work.read.error !== null);
+  if (!history || (presentation?.count ?? 0) === 0) return null;
+  return <RecordRows date={date} work={work} history={history} scope={scope}/>;
+}
+
+function RecordRows({date, work, history, scope}: {date:string; work:Register; history:OutlineHistory; scope:string}) {
+  const today = useAccountToday();
+  const list = useRef<HTMLUListElement>(null);
+  const article = useRef<HTMLElement | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const pins = useMemo(() => new Set(focused === null ? [] : [focused]), [focused]);
+  const ids = useMemo(() => [...work.rows.keys()], [work.rows]);
+  const ranked = work.presentation?.ranked;
+  const index = useVariableIndex({scope, list, ids, ranked, windowed:ranked !== undefined, estimate:32, pinned:pins});
+  useActionFocusRecovery(list, () => article.current);
+  const layout = useMemo(() => ({read:work.read.data, windowed:index.windowed}), [work.read.data, index.windowed]);
+  return <PaneRefreshAnchor identity={scope} value={layout} ready={work.revision !== null}>
+    <ul ref={element => {list.current = element; if (element) article.current = element.closest("article");}}
+      className={styles.record} data-pane-return-scope={scope} aria-label={`record on ${formatDay(date,today).toLowerCase()}`}
+      data-windowed={index.windowed || undefined} style={index.windowed ? {height:index.height} : undefined}
+      onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);}}>
+      {index.slots.map(({id, rank, top, size}) => {
+        const row = work.rows.get(id);
+        if (row === undefined) return null;
+        const style:CSSProperties | undefined = top === undefined ? undefined :
+          {position:"absolute", insetInline:0, top, blockSize:size, overflow:size === undefined ? undefined : "clip"};
+        return <li key={id} ref={index.measure} data-index={rank} data-collection-row-id={id}
+          aria-posinset={index.windowed ? rank + 1 : undefined} aria-setsize={index.windowed ? index.count : undefined}
+          data-habit={row.work.designation.kind === "habit" || undefined}
+          onFocus={() => setFocused(id)} style={style} className={styles.row}><RecordItem row={row} date={date} today={today} history={history}/></li>;
+      })}
+    </ul>
+  </PaneRefreshAnchor>;
+}
+
+function RecordItem({row, date, today, history}:{row:WorkIndexItem; date:string; today:string | null; history:OutlineHistory}) {
+  const {label, read} = useWorkLabel(row);
+  const habit = row.work.designation.kind === "habit";
+  return <>
+    <span className={styles.sign}><WorkCheckbox resource={{...row, label}} today={today} date={date} history={history} menu/></span>
+    {habit ? <span>{label}</span> : <a href={`/notes/${row.ref.slice(11)}`}>{label}</a>}
+    <AuthoredReadFailure {...read} noun="this note name"/>
+  </>;
+}

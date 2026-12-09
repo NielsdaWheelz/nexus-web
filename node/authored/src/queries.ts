@@ -9,14 +9,17 @@ import { normalizeQuote, validateLocalDate } from "./identity.ts";
 import { foldFilterText } from "./filter.ts";
 import { clippedHighlightFields, highlightFitsReading, ScopeQuoteScanner, SCOPE_SQL, SEARCH_FAMILIES, type ScopeInterval, type ScopeReading } from "./scope.ts";
 const WORK_LABEL_SQL = "trim(substr(COALESCE(body_text,'')||char(10),1,instr(COALESCE(body_text,'')||char(10),char(10))-1))";
-const workIndexItem = (work: string) => `'ref',ref,'label',CASE WHEN length(CAST(json_quote(label) AS BLOB))<=512 THEN label END,
-        'work',${work}`;
+const WORK_ITEM = `'ref',ref,'label',CASE WHEN length(CAST(json_quote(label) AS BLOB))<=512 THEN label END,'work',json(work)`;
 const WORK_KEYS = "r.ref,r.captured_lamport AS lamport,r.captured_replica AS replica";
 const WORK_OPEN_TODO = "r.enabled=1 AND r.role='todo' AND r.lifecycle_state NOT IN ('done','cancelled')";
 const WORK_ACTIVE_HABIT = "r.enabled=1 AND r.role='habit'";
+const WORK_DUE = "(SELECT t.due_date FROM todos t WHERE t.ref=r.ref)";
+const WORK_AGENDA = `(r.lifecycle_state IN ('doing_now','next_up') OR
+  coalesce(${WORK_DUE}<=coalesce(date(?1,'+6 days'),'9999-12-31'),0))`;
 const checkedHabit = (day: string) => `EXISTS(SELECT 1 FROM habit_checks h WHERE h.ref=r.ref AND h.checked=1${day})`;
-const workOnDay = (date: string) => `json_set(json_extract(r.projection_json,'$.work'),'$.habit_dates',
-  json(CASE WHEN ${checkedHabit(` AND h.local_date=${date}`)} THEN json_array(${date}) ELSE '[]' END))`;
+const workWeek = (date: string) => `json_set(json_extract(r.projection_json,'$.work'),'$.habit_dates',
+  json((SELECT json_group_array(h.local_date ORDER BY h.local_date) FROM habit_checks h
+    WHERE h.ref=r.ref AND h.checked=1 AND h.local_date BETWEEN date(${date},'-6 days') AND ${date})))`;
 export interface CompiledQuery { sql: string; params: (string | number | null)[] }
 const COMPLETE_REGISTER_ROWS = 200;
 const HIGHLIGHT_TEXT_FIELDS = ["prefix", "quote_exact", "suffix"] as const;
@@ -358,6 +361,12 @@ function eligibleChildren(endpoint: string, excluded: string): string {
   }).join(" OR ");
 }
 
+export const INCIDENT_LINKS_SQL = `SELECT state_json FROM (
+  SELECT state_json FROM links INDEXED BY links_a WHERE endpoint_a=?1 AND visible=1 LIMIT 2
+) UNION ALL SELECT state_json FROM (
+  SELECT state_json FROM links INDEXED BY links_b WHERE endpoint_b=?1 AND visible=1 LIMIT 2
+) LIMIT 2`;
+
 /** One bounded graph proof. Structural ranks exclude traversed edges. Raw
  * cursor and anchor slices keep the existing command boundaries. */
 function outlineWindow(query: Omit<Extract<AuthoredQuery, {kind: "outline_windows"}>, "ranges"> & OutlineRange): CompiledQuery {
@@ -386,6 +395,8 @@ function outlineWindow(query: Omit<Extract<AuthoredQuery, {kind: "outline_window
   const previous = around ? `previous_candidates AS(${orderedIncident("AND(POSITION,l.link_id)<((SELECT position FROM raw_first),(SELECT link_id FROM raw_first))", "DESC", "1", "NULL")}),` : "";
   const previousCursor = around ? "CASE WHEN EXISTS(SELECT 1 FROM previous_candidates) THEN (SELECT link_id FROM raw_first) ELSE NULL END" : "NULL";
   const child = `CASE WHEN ${live("p.other_ref")} THEN (${eligibleChildren("p.other_ref", "l.link_id=p.link_id OR EXISTS(SELECT 1 FROM json_each(?6) excluded WHERE excluded.value=l.link_id)")}) ELSE NULL END`;
+  const sole = (["a", "b"] as const).map(side =>
+    `NOT EXISTS(SELECT 1 FROM links l INDEXED BY links_${side} WHERE l.endpoint_${side}=p.other_ref AND l.visible=1 AND l.link_id<>p.link_id)`).join(" AND ");
   // Internal part/ref/value_json records carry a resource projection or an edge
   // (raw/before/after/tail); only raw edges have child_available. The single meta
   // record carries next_cursor/previous_cursor. SQL's position/link_id/ref order
@@ -401,17 +412,17 @@ function outlineWindow(query: Omit<Extract<AuthoredQuery, {kind: "outline_window
     before_edge AS(SELECT * FROM before_candidates ORDER BY position DESC,link_id DESC LIMIT 1),
     after_edge AS(SELECT * FROM after_candidates ORDER BY position,link_id LIMIT 1),
     tail_edge AS(SELECT * FROM tail_candidates ORDER BY position DESC,link_id DESC LIMIT 1),
-    edges(part,link_id,position,position_json,other_ref,child_available) AS MATERIALIZED(
-      SELECT 'raw',p.link_id,p.position,p.position_json,p.other_ref,${child} FROM page_links p
-      UNION ALL SELECT 'before',link_id,position,position_json,other_ref,NULL FROM before_edge
-      UNION ALL SELECT 'after',link_id,position,position_json,other_ref,NULL FROM after_edge
-      UNION ALL SELECT 'tail',link_id,position,position_json,other_ref,NULL FROM tail_edge),
+    edges(part,link_id,position,position_json,other_ref,child_available,sole_membership) AS MATERIALIZED(
+      SELECT 'raw',p.link_id,p.position,p.position_json,p.other_ref,${child},(${sole}) FROM page_links p
+      UNION ALL SELECT 'before',link_id,position,position_json,other_ref,NULL,NULL FROM before_edge
+      UNION ALL SELECT 'after',link_id,position,position_json,other_ref,NULL,NULL FROM after_edge
+      UNION ALL SELECT 'tail',link_id,position,position_json,other_ref,NULL,NULL FROM tail_edge),
     wanted(ref) AS(SELECT ?1 UNION SELECT other_ref FROM page_links),
     readable AS NOT MATERIALIZED(${boundedReadable(PASSAGE_PROJECTION_SQL)})
-    SELECT 'resource' AS part,r.ref,r.projection_json AS value_json,NULL AS child_available,
+    SELECT 'resource' AS part,r.ref,r.projection_json AS value_json,NULL AS child_available,NULL AS sole_membership,
       NULL AS next_cursor,NULL AS previous_cursor,NULL AS position,NULL AS link_id,NULL AS total,NULL AS start_rank FROM readable r
-    UNION ALL SELECT part,other_ref,position_json,child_available,NULL,NULL,position,link_id,NULL,NULL FROM edges
-    UNION ALL SELECT 'meta',NULL,NULL,NULL,
+    UNION ALL SELECT part,other_ref,position_json,child_available,sole_membership,NULL,NULL,position,link_id,NULL,NULL FROM edges
+    UNION ALL SELECT 'meta',NULL,NULL,NULL,NULL,
       CASE WHEN (SELECT COUNT(*) FROM page_links)=?5 THEN (SELECT json_array(position,link_id) FROM page_links ORDER BY position DESC,link_id DESC LIMIT 1) ELSE NULL END,
       ${previousCursor},NULL,NULL,(SELECT count(*) FROM branch_keys),
       CASE WHEN EXISTS(SELECT 1 FROM first_kept) THEN
@@ -692,29 +703,46 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
     case "work_row": {
       if (query.local_date !== null) validateLocalDate(query.local_date);
       return {sql: `WITH detail AS (
-        SELECT r.ref,${WORK_LABEL_SQL} AS label,${workOnDay("?2")} AS work
+        SELECT r.ref,${WORK_LABEL_SQL} AS label,${workWeek("?2")} AS work
         FROM work_index r WHERE r.ref=?1)
         SELECT json_object('kind','row','item',
-          json((SELECT json_object(${workIndexItem("json(work)")}) FROM detail WHERE work IS NOT NULL))) AS register`,
+          json((SELECT json_object(${WORK_ITEM}) FROM detail WHERE work IS NOT NULL))) AS register`,
         params: [query.ref,query.local_date]};
     }
-    case "work_pending":
-    case "work_completed": {
+    case "work_agenda":
+    case "work_waiting":
+    case "work_habits":
+    case "work_record": {
       validateLocalDate(query.local_date);
-      const completed = query.kind === "work_completed";
-      const current = `(${WORK_OPEN_TODO}) OR (${WORK_ACTIVE_HABIT})`;
-      const history = `r.completed_on=?1 OR ${checkedHabit(" AND h.local_date=?1")}`;
-      const matches = completed
-        ? `r.role IN ('todo','habit') AND (${query.include_active_habits ? `${history} OR (${WORK_ACTIVE_HABIT})` : `(${history}) AND NOT (${current})`})`
-        : current;
-      const members = `SELECT ${WORK_KEYS} FROM work_index r WHERE (${matches})`;
+      const params = [query.local_date];
+      let matches: string;
+      switch (query.kind) {
+        case "work_agenda": matches = `${WORK_OPEN_TODO} AND ${WORK_AGENDA}`; break;
+        case "work_waiting": matches = `${WORK_OPEN_TODO} AND NOT ${WORK_AGENDA}`; break;
+        case "work_habits": matches = WORK_ACTIVE_HABIT; break;
+        case "work_record":
+          validateLocalDate(query.today);
+          params.push(query.today);
+          matches = `(r.role='todo' AND r.lifecycle_state='done' AND r.completed_on=?1) OR
+            (r.role='habit' AND (?1<>?2 OR r.enabled=0) AND ${checkedHabit(" AND h.local_date=?1")})`;
+          break;
+      }
+      const priority: [name: string, sql: string][] = query.kind === "work_record" ? [["is_habit", "r.role='habit'"]]
+        : query.kind === "work_habits" ? [] : [
+          ["doing", "r.lifecycle_state<>'doing_now'"],
+          ["due", `coalesce(${WORK_DUE},'9999-12-31')`],
+        ];
+      const keys = [...priority.map(([name]) => name), "lamport", "replica", "ref"];
+      const order = keys.join(",");
+      const keyFields = priority.map(([name, sql]) => `,${sql} AS ${name}`).join("");
+      const members = `SELECT ${WORK_KEYS}${keyFields} FROM work_index r WHERE (${matches})`;
       const eligible = `eligible AS NOT MATERIALIZED (${members})`;
-      const order = "lamport,replica,ref";
+      const rankable = `eligible AS MATERIALIZED (${members})`;
+      const first = params.length + 1;
       // Visit the slice first. A reordered join scans bodies to find their keys.
-      const fields = `${WORK_LABEL_SQL} AS label,${workOnDay("?1")} AS work`;
+      const fields = `${WORK_LABEL_SQL} AS label,${workWeek("?1")} AS work`;
       const detail = `detail AS (SELECT slice.*,${fields}
         FROM slice CROSS JOIN resources r ON r.ref=slice.ref)`;
-      const item = workIndexItem("json(work)");
       switch (query.at.kind) {
         case "retain":
         case "held":
@@ -722,39 +750,48 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
         case "landing":
         case "release":
           return compileCapturedIndex(query.at, {members: `FROM (${members})`, order, group: "''",
-            visible: `(${matches}) AND ?1 IS NOT NULL`, details: fields, item,
-            matches: "", params: [query.local_date], source: "work_index"});
-        case "describe":
+            visible: `(${matches}) AND ?1 IS NOT NULL`, details: fields, item: WORK_ITEM,
+            matches: "", params, source: "work_index"});
+        case "describe": {
+          const summary = query.kind === "work_agenda" ? `,'waiting',json((SELECT json_object(
+            'backlog',count(*) FILTER (WHERE r.lifecycle_state='backlog'),
+            'blocked',count(*) FILTER (WHERE r.lifecycle_state='blocked'))
+            FROM work_index r WHERE ${WORK_OPEN_TODO} AND NOT ${WORK_AGENDA}))`
+            : query.kind === "work_habits" ? `,'all_kept',json(iif(total>0 AND NOT EXISTS(
+              SELECT 1 FROM eligible r WHERE NOT ${checkedHabit(" AND h.local_date=?1")}), 'true','false'))` : "";
           return {sql: `WITH ${eligible},extent AS (SELECT count(*) AS total FROM eligible),
             slice AS (SELECT * FROM eligible ORDER BY ${order}
               LIMIT (SELECT CASE WHEN total<=${COMPLETE_REGISTER_ROWS} THEN total ELSE 24 END FROM extent)),${detail}
-            SELECT json_object('kind','description','total',total,'groups',json('[]'),
-              'items',json((SELECT json_group_array(json_object(${item}) ORDER BY ${order}) FROM detail))) AS register FROM extent`, params: [query.local_date]};
+            SELECT json_object('kind','description','total',total,'groups',json('[]')${summary},
+              'items',json((SELECT json_group_array(json_object(${WORK_ITEM}) ORDER BY ${order}) FROM detail))) AS register FROM extent`, params};
+        }
         case "range": {
           const {start,limit} = query.at;
           if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > AUTHORED_INDEX_RANGE)
             throw new RangeError("Invalid work range");
-          return {sql: `WITH ${eligible},slice AS (SELECT * FROM eligible ORDER BY ${order} LIMIT ?2 OFFSET ?3),${detail}
-            SELECT json_object('kind','range','start',?3,'items',json_group_array(json_object(${item}) ORDER BY ${order})) AS register FROM detail`,
-            params: [query.local_date,limit,start]};
+          return {sql: `WITH ${eligible},slice AS (SELECT * FROM eligible ORDER BY ${order} LIMIT ?${first} OFFSET ?${first + 1}),${detail}
+            SELECT json_object('kind','range','start',?${first + 1},'items',json_group_array(json_object(${WORK_ITEM}) ORDER BY ${order})) AS register FROM detail`,
+            params: [...params,limit,start]};
         }
         case "locate": {
           if (query.at.refs.length > 100) throw new RangeError("Too many work locations");
-          return {sql: `WITH ${eligible},slice AS (SELECT target.*, (SELECT count(*) FROM eligible WHERE
-            (${order}) < (target.lamport,target.replica,target.ref)) AS rank FROM eligible target WHERE ref IN (SELECT value FROM json_each(?2))),${detail}
-            SELECT json_object('kind','locations','items',json_group_array(json_object(${item},'rank',rank))) AS register FROM detail`,
-            params: [query.local_date,JSON.stringify(query.at.refs)]};
+          const targetKey = keys.map(key => `target.${key}`).join(",");
+          return {sql: `WITH ${rankable},slice AS (SELECT target.*, (SELECT count(*) FROM eligible WHERE
+            (${order}) < (${targetKey})) AS rank FROM eligible target WHERE ref IN (SELECT value FROM json_each(?${first}))),${detail}
+            SELECT json_object('kind','locations','items',json_group_array(json_object(${WORK_ITEM},'rank',rank))) AS register FROM detail`,
+            params: [...params,JSON.stringify(query.at.refs)]};
         }
         case "place": {
           if (query.at.rows.length > AUTHORED_INDEX_RANGE) throw new RangeError("Too many retained work rows");
-          return {sql: `WITH ${eligible},overlays AS (SELECT json_extract(value,'$.ref') AS ref,
+          const placement = keys.map(key => `coalesce(target.${key},overlays.${key})`).join(",");
+          return {sql: `WITH ${rankable},overlays AS (SELECT json_extract(value,'$.ref') AS ref,
               CAST(json_extract(value,'$.captured.lamport') AS INTEGER) AS lamport,
-              json_extract(value,'$.captured.replica_id') AS replica FROM json_each(?2)),
-            positions AS (SELECT overlays.ref, (SELECT count(*) FROM eligible WHERE (${order}) <
-              (overlays.lamport,overlays.replica,overlays.ref)) AS rank,
-              EXISTS(SELECT 1 FROM eligible WHERE eligible.ref=overlays.ref) AS present FROM overlays)
+              json_extract(value,'$.captured.replica_id') AS replica,
+              json_extract(value,'$.doing') AS doing,json_extract(value,'$.due') AS due FROM json_each(?${first})),
+            positions AS (SELECT overlays.ref, (SELECT count(*) FROM eligible WHERE (${order}) < (${placement})) AS rank,
+              target.ref IS NOT NULL AS present FROM overlays LEFT JOIN eligible target ON target.ref=overlays.ref)
             SELECT json_object('kind','placements','items',json_group_array(json_object('ref',ref,'rank',rank,
-              'present',json(iif(present,'true','false'))))) AS register FROM positions`, params: [query.local_date,JSON.stringify(query.at.rows)]};
+              'present',json(iif(present,'true','false'))))) AS register FROM positions`, params: [...params,JSON.stringify(query.at.rows)]};
         }
       }
     }

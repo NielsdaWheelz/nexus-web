@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import { Fact, Failed } from "@/components/feedback/Fact";
+import { useOutcome } from "@/components/feedback/Feedback";
 import CommandRefusal from "./CommandRefusal";
 import FeedRemovalBlockers from "./FeedRemovalBlockers";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -14,7 +15,7 @@ import { useChangeStamp } from "@/lib/api/changes";
 import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import { libraryDisplayName } from "@/lib/collections/presenters/library";
 import { getFeedEntryRemovalPreview } from "@/lib/feeds/api";
-import type { ReturnFocusTarget } from "@/lib/ui/overlay";
+import { getModalForTarget, type ReturnFocusTarget } from "@/lib/ui/overlay";
 import styles from "./FeedCommands.module.css";
 
 export default function FeedEntryRemovalDialog({ mediaId, title, returnFocusTo, returnFocusFallback, onClose }: {
@@ -25,6 +26,7 @@ export default function FeedEntryRemovalDialog({ mediaId, title, returnFocusTo, 
   readonly onClose: () => void;
 }) {
   const { ctx } = useActionRuntime();
+  const { at } = useOutcome();
   const [sending, setSending] = useState(false);
   const live = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -34,11 +36,11 @@ export default function FeedEntryRemovalDialog({ mediaId, title, returnFocusTo, 
   });
   const subject = `episode-remove:${mediaId}`;
   const pending = ctx.feeds.pending(subject);
-  const submit = async () => {
+  const submit = async (trigger: HTMLButtonElement) => {
     if (source.status !== "ready" || source.error !== null || source.refreshing || sending || pending !== null || !source.data.can_execute) return;
     const preview = source.data;
     setSending(true);
-    await ctx.feeds.submit({ subject, title, shown: () => live.current, onAccepted: () => { if (live.current) onClose(); }, command: {
+    await ctx.feeds.submit({ subject, title, outcome: at(getModalForTarget(trigger)), shown: () => live.current, onAccepted: () => { if (live.current) onClose(); }, command: {
       kind: "EntryRemove", mediaId, body: { expected_removal_revision: preview.removal_revision,
         destinations: preview.destinations.map(destination => ({ library_id: destination.library_id,
           imports: destination.imports.map(item => ({ import_id: item.import_id, expected_attempt_version: item.attempt_version })), expected_order_revision: destination.order_revision })),
@@ -61,7 +63,7 @@ export default function FeedEntryRemovalDialog({ mediaId, title, returnFocusTo, 
       <CommandRefusal subject={subject} reread={source.refetch} />
       <div className={styles.actions}>
         <Button emphasis="strong" tone="danger" disabled={source.status !== "ready" || source.error !== null || source.refreshing || !source.data.can_execute || sending || pending !== null}
-          aria-busy={sending || pending?.phase === "Sending" || undefined} onClick={() => void submit()}>remove from all</Button>
+          aria-busy={sending || pending?.phase === "Sending" || undefined} onClick={event => void submit(event.currentTarget)}>remove from all</Button>
         <Button onClick={onClose}>cancel</Button>
       </div>
     </div>
