@@ -57,6 +57,9 @@ export interface OutlineSession {opened: Set<string>; identities: Map<string, {i
 export interface BranchRequest {parent_id: string; ref: string; branch: OutlineBranch; cursor: string | null; anchor: string | null; limit: number; foreground?: boolean;
   ranges?: OutlineRange[];
   navigation?: {lease(): boolean; previous: BranchRequest}}
+function targetsLink(range: OutlineRange, link_id: string): boolean {
+  return range.start_rank === null && range.cursor === null && range.anchor_link_id === link_id;
+}
 interface Held {document: WritingDocument; captureBytes: number; release(): void}
 interface ReadingWindow {rows: Map<string, OutlineRow>; before: LinkState | null; after: LinkState | null}
 interface EmbeddedBranch {owner: string; projection: {ref: string; branch: OutlineBranch} | null}
@@ -735,6 +738,7 @@ export class OutlineController {
       if (range) this.wakingRanges.set(metric.parent, range);
       topology = true;
     }
+    const caret = this.unobservedCaretPlacement();
     for (const [parent, parts] of this.slices) {
       const request = this.requests.get(parent);
       if (!request || this.branchRead(parent).error !== null || request.navigation) continue;
@@ -764,6 +768,10 @@ export class OutlineController {
         const range = this.viewport.rangeAt(parent, gap, Math.max(0, (this.viewportRange.top + this.viewportRange.bottom) / 2 - metric.top), limit);
         if (!ranges.some(before => before.start_rank === range.start_rank &&
           before.anchor_link_id === range.anchor_link_id && before.cursor === range.cursor)) ranges.push(range);
+      }
+      if (caret?.parent_id === parent) {
+        const covering = request.ranges?.find(range => targetsLink(range, caret.link_id));
+        if (covering && !ranges.some(range => targetsLink(range, caret.link_id))) ranges.push(covering);
       }
       // A focused title keeps its root proof, not unrelated offscreen bodies.
       if (!ranges.length && parent === this.pending.root_id && this.rowOverscan === 0)
@@ -1149,6 +1157,13 @@ export class OutlineController {
     const request = this.requests.get(parent_id);
     return !!request && window.ref === request.ref && window.branch === request.branch;
   }
+  private unobservedCaretPlacement(): {parent_id: string; link_id: string; sequence: bigint} | null {
+    const field = this.view?.hasFocus() && !this.blockRange && this.selectionRow ? this.pending.fields.get(this.selectionRow) : null;
+    if (!field?.link || field.hidden || field.parent_id === null || !field.placementSequence) return null;
+    const previous = this.windows.get(field.parent_id);
+    const sequence = BigInt(field.placementSequence);
+    return previous && BigInt(previous.data.command_seq) < sequence ? {parent_id: field.parent_id, link_id: field.link.link_id, sequence} : null;
+  }
   private sourceConfirmed(field: PendingOutlineField, candidate: ReadonlyMap<string, OutlineWindow>): boolean {
     if (field.placementSequence !== undefined) {
       const sequence = field.placementSequence, source = field.previousParent ? candidate.get(field.previousParent) : null;
@@ -1190,9 +1205,11 @@ export class OutlineController {
     if (!request || this.admissionFailures.get(parent_id)?.request === request) return;
     this.accept(parent_id, window);
   }
-  acceptWindows(parent_id: string, windows: readonly OutlineWindow[]): void {
+  acceptWindows(request: BranchRequest, windows: readonly OutlineWindow[]): boolean {
+    if (!this.active || this.requests.get(request.parent_id) !== request) return false;
     const window = mergeOutlineWindows(windows);
-    this.proposedSlices.set(window, windows); this.accept(parent_id, window);
+    this.proposedSlices.set(window, windows); this.accept(request.parent_id, window);
+    return true;
   }
   accept(parent_id: string, window: OutlineWindow): void {
     this.refreshChildren(parent_id, window);
@@ -1220,6 +1237,19 @@ export class OutlineController {
         })) return false;
         const actual = this.reachable(new Map([...this.windows, ...selected]));
         if (actual.size !== next.size || [...actual].some(([id, part]) => next.get(id) !== part)) {retryAdmission = true; return false;}
+        const caret = this.unobservedCaretPlacement();
+        const branch = caret && accepted.find(part => part.id === caret.parent_id);
+        const request = branch?.request, window = branch?.window;
+        if (caret && request && window && !request.navigation && window.data.scope_available && BigInt(window.data.command_seq) >= caret.sequence &&
+          window.rows.length < window.data.total && !window.rows.some(row => row.link?.link_id === caret.link_id)) {
+          const ranges = request.ranges ?? [{start_rank: null, cursor: request.cursor, anchor_link_id: request.anchor, limit: request.limit}];
+          if (!ranges.some(range => targetsLink(range, caret.link_id))) {
+            // An incomplete first read would replace the optimistic caret's rank with a gap.
+            this.request({...request, ranges: [...ranges, {start_rank: null, cursor: null, anchor_link_id: caret.link_id, limit: 48}]});
+            this.notify();
+            return false;
+          }
+        }
         return [...this.pending.fields.values()].filter(field => field.relocating).length === placements.length && placements.every(field => {
           const current = this.pending.fields.get(field.row_id);
           if (!current) return false;

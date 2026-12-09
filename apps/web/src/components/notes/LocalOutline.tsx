@@ -330,10 +330,8 @@ function BranchCollector({controller, request, received}: {controller: OutlineCo
   useLayoutEffect(() => controller.publishRead(request, {pending: read.loading, error: read.error, occurrence: read.occurrence, retry: read.retry}),
     [controller, request, read.loading, read.error, read.occurrence, read.retry]);
   useLayoutEffect(() => {
-    if (!read.windows) return;
-    if (received) received(read.windows[0]!);
-    controller.acceptWindows(request.parent_id, read.windows);
-  }, [controller, request.parent_id, read.windows, received]);
+    if (read.windows && controller.acceptWindows(request, read.windows)) received?.(read.windows[0]!);
+  }, [controller, request, read.windows, received]);
   return null;
 }
 
