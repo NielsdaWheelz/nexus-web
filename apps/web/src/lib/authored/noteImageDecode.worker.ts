@@ -43,10 +43,14 @@ function jpegComplete(data:Uint8Array, view:DataView) {
   }
   return false;
 }
-const scope = self as unknown as DedicatedWorkerGlobalScope;
+interface WorkerScope {
+  onmessage: ((event: MessageEvent<DecodeRequest>) => void) | null;
+  postMessage(message: DecodeReply, transfer?: Transferable[]): void;
+}
+const scope = self as unknown as WorkerScope;
 // Browser decoders often silently decode the first frame of an animated image.
 // Read container lengths so compressed pixels cannot be mistaken for chunk tags.
-scope.onmessage = async ({data:{bytes,declaredMime}}: MessageEvent<DecodeRequest>) => {
+scope.onmessage = async ({data:{bytes,declaredMime}}) => {
   try {
     if (bytes.byteLength > MAX_IMAGE_BYTES) fail("too_large");
     const data = new Uint8Array(bytes), view = new DataView(bytes);
@@ -90,9 +94,9 @@ scope.onmessage = async ({data:{bytes,declaredMime}}: MessageEvent<DecodeRequest
     const {width,height} = bitmap;
     bitmap.close();
     if (Math.max(width,height) > MAX_IMAGE_DIMENSION) fail("too_large");
-    scope.postMessage({mime,width,height,sha256,bytes,preview} satisfies DecodeReply, [bytes]);
+    scope.postMessage({mime,width,height,sha256,bytes,preview}, [bytes]);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
-    scope.postMessage({failure:reason === "unsupported" || reason === "too_large" ? reason : "malformed"} satisfies DecodeReply);
+    scope.postMessage({failure:reason === "unsupported" || reason === "too_large" ? reason : "malformed"});
   }
 };
