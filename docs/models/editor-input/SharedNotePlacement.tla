@@ -9,8 +9,9 @@ Facts == {"ancestor","anchor","parent","targetParent"}
 \* R--ancestor-->P--anchor-->S and Q-->S are two appearances of one body.
 Standalone(ref) == body[ref]
 Mirror == Standalone("S")
-Original == IF live["ancestor"] /\ live["parent"] /\ live["anchor"] THEN Standalone("S") ELSE "absent"
-Init == /\ n=0 /\ body=[r \in {"S","K","U"} |-> IF r="S" THEN <<"a","b">> ELSE IF r="K" THEN "absent" ELSE <<>>]
+OriginalVisible == live["ancestor"] /\ live["parent"] /\ live["anchor"]
+Original == [visible |-> OriginalVisible, text |-> IF OriginalVisible THEN Mirror ELSE <<>>]
+Init == /\ n=0 /\ body=[S |-> <<"a","b">>, U |-> <<>>]
         /\ live=[f \in Facts |-> TRUE] /\ removed="none" /\ placed="waiting" /\ moved="waiting"
         /\ sourceLink=FALSE /\ targetLink=FALSE /\ reordered=FALSE
 
@@ -22,12 +23,12 @@ Peer(f) == /\ removed="none" /\ f \in Facts \cup {"newbornLink"}
            /\ sourceLink'=IF f="newbornLink" THEN FALSE ELSE sourceLink
            /\ UNCHANGED <<n,body,placed,moved,targetLink,reordered>>
 Split == /\ n=0 /\ n'=1
-         /\ body'=[body EXCEPT !["S"]=SubSeq(body["S"],1,1), !["K"]=SubSeq(body["S"],2,Len(body["S"]))]
+         /\ body'=[S |-> SubSeq(body["S"],1,1), K |-> SubSeq(body["S"],2,Len(body["S"])), U |-> body["U"]]
          /\ live'=IF RestoreAnchor /\ live["parent"] THEN [live EXCEPT !["anchor"]=TRUE] ELSE live
          /\ sourceLink'=(live'["parent"] /\ live'["anchor"])
          /\ placed'=IF sourceLink' THEN "applied" ELSE "skipped"
          /\ UNCHANGED <<removed,moved,targetLink,reordered>>
-TypeK == /\ n=1 /\ body["K"] # "absent" /\ n'=2 /\ body'=[body EXCEPT !["K"]= <<"x">> \o @]
+TypeK == /\ n=1 /\ n'=2 /\ body'=[body EXCEPT !["K"]= <<"x">> \o @]
          /\ UNCHANGED <<live,removed,placed,moved,sourceLink,targetLink,reordered>>
 CanMove == placed="applied" /\ sourceLink /\ live["parent"] /\ live["targetParent"]
 Move == /\ n=2 /\ n'=3 /\ moved'=IF CanMove THEN "applied" ELSE "skipped"
@@ -42,8 +43,11 @@ Flush == Split \/ TypeK \/ Move \/ Reorder \/ Other
 Next == Flush \/ (\E f \in Facts \cup {"newbornLink"} : Peer(f))
 Spec == Init /\ [][Next]_v /\ WF_v(Flush)
 
-Writing == /\ Mirror=(IF n=0 THEN <<"a","b">> ELSE <<"a">>) /\ Original=(IF removed \in {"ancestor","anchor","parent"} THEN "absent" ELSE Mirror)
-           /\ Standalone("K")=(IF n=0 THEN "absent" ELSE IF n=1 THEN <<"b">> ELSE <<"x","b">>)
+OriginalKept == removed \notin {"ancestor","anchor","parent"}
+Writing == /\ Mirror=(IF n=0 THEN <<"a","b">> ELSE <<"a">>)
+           /\ Original=[visible |-> OriginalKept, text |-> IF OriginalKept THEN Mirror ELSE <<>>]
+           /\ ("K" \in DOMAIN body)=(n>0)
+           /\ (n>0 => Standalone("K")=(IF n=1 THEN <<"b">> ELSE <<"x","b">>))
            /\ Standalone("U")=(IF n=5 THEN <<"z">> ELSE <<>>)
 PeerWins == /\ (removed \in Facts => ~live[removed])
             /\ (removed="newbornLink" => ~sourceLink)
