@@ -31,7 +31,7 @@ when only neighboring rows disappear, keep the accepted order key and link-id ti
 
 a complete covering read may withdraw a live edge from the outline while keeping its known link id. the writer checks the endpoints, membership and previous positions at commit. a truly unknown link still needs its first lookup. a completed load tells the writer to repeat the command.
 
-the first settled read of a locally placed caret must cover its known link. if a partial read omits it, keep the current rows and add one bounded range around that link. require each result to belong to its producing request and recheck focus after awaits. a full or targeted read can prove removal and start the existing displaced-note behavior.
+the first settled read of a locally placed caret must cover its known link. if a partial read omits it, keep the current rows and add one bounded range around that link. require each result to belong to its producing request and recheck focus after awaits. a full or targeted read can prove removal and start the existing displaced-note behavior. the page and note outline leave one spacing token below the final row for the existing caret scroll margin.
 
 editor command outcomes and displaced-note recovery appear while typing. the outline reports a command refusal directly to the notice stage, which owns its display time. a background read can update the outline while the refusal remains readable. the notice frame stays out of the pointer's way. other notices in that frame share its opacity. recovery remains keyboard-reachable and uses the existing hold.
 

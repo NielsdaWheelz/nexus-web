@@ -171,7 +171,8 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   useLayoutEffect(() => {controller?.refresh();}, [controller, childrenVisible]);
   const wrap = (node: ReactNode) => <SharedOutline value={controller}><ResourceBranch value={branch}>{node}</ResourceBranch></SharedOutline>;
   const rootEditor = presented && presentation.rootEditor !== null ? wrap(presentation.rootEditor) : null;
-  const view = current && presented ? <div hidden={!childrenVisible}><MountedOutline key={current.id} controller={current.controller} pending={pending}
+  const view = current && presented ? <div hidden={!childrenVisible} className={rootField && rootPresentation === "paper" ? styles.paper : undefined}>
+    <MountedOutline key={current.id} controller={current.controller} pending={pending}
     rootRef={rootRef} rootField={configuredField} filter={filter} occurrencePrefix={occurrencePrefix} failure={failure} setFailure={setFailure}
     received={received} onReady={setEditor} quietOpening={quietOpening}/></div>
     // Before the session mounts, its ruling stands in the session's own type, whatever hosts the outline.
