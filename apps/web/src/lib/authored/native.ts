@@ -4,7 +4,7 @@ import { bindingQueries, changedResourceRefs, excerptQuery, invalidatesQuery, se
 import { decodeBytes } from "@nexus/authored/documents";
 import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
-import { emptyCorpus, FORMAT_REVISION, MAX_IMAGE_BYTES, type AuthoredQuery, type AuthoredStore, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { emptyCorpus, FORMAT_REVISION, MAX_IMAGE_BYTES, type AuthoredQuery, type AuthoredStore, type CommitFrame, type CommitPreparation, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
 import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationInterval, ScopeRawChunk, ScopeNormalizationObservation, NormalizedScopeChunk } from "@nexus/authored/scope";
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
@@ -17,6 +17,19 @@ import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { observeWorkerUpdate } from "@/lib/native/admission";
 import { syncStatus, uploadStall } from "./status";
 type Port = { postMessage(frame: string | ArrayBuffer): void; onmessage: ((event: { data: string | ArrayBuffer }) => void) | null };
+function preparedForCommit(account: string, frame: CommitFrame, preparation?: CommitPreparation): CommitPreparation | undefined {
+  if (!preparation || preparation.change !== frame.change) return;
+  const {replica, selection} = preparation.snapshot;
+  if (replica.account_id !== account || replica.replica_id !== frame.replica_id || replica.store_revision !== frame.expected_store_revision) return;
+  // Permanent semantic keys can name a different primary id. Resolve them through the native index.
+  if (bindingQueries(frame.change).length) return;
+  const touched = selectionFor(frame.change);
+  for (const key of ["refs", "link_ids", "anchor_ids", "source_refs"] as const) {
+    const observed = new Set(selection[key]), required = new Set(touched[key]);
+    if (observed.size !== required.size || [...required].some(id => !observed.has(id))) return;
+  }
+  return preparation;
+}
 let nextId = 0;
 let installedPort: Port | null = null;
 let protocolFailure: ApiError | null = null;
@@ -460,12 +473,13 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     readReplica: () => serialize(persistence.replica),
     readStates: selection => serialize(() => call("states", { selection })),
     query: query => serialize(() => queryLocal(query)),
-    commit: frame => serialize(async () => {
+    commit: (frame, preparation) => serialize(async () => {
       sync.facts.saving = true; changed();
       try {
-        const states = await changeStates([frame.change]);
+        const prepared = preparedForCommit(accountId, frame, preparation);
+        const states = prepared?.snapshot.states ?? await changeStates([frame.change]);
         await validateBindings(accountId, states, [frame.change]);
-        const merged = mergeChanges(states, [frame.change]);
+        const merged = prepared?.merged ?? mergeChanges(states, [frame.change]);
         const {images,...record} = frame;
         for (const image of images ?? []) await stageNativeImage(accountId, lease, image);
         const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame: {...record, image_ids:images?.map(image=>image.id) ?? [], states: merged}, lease }, undefined, merged.projections);

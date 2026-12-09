@@ -11,7 +11,7 @@ import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type Comm
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeVector } from "@nexus/authored/merge";
-import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
+import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type CommitPreparation, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
 import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
 import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
@@ -71,7 +71,7 @@ interface WritingMutation {
   prepare(created_refs: readonly string[]): Promise<readonly Intent[]>;
 }
 interface WritingAdmission {created: readonly WritingDocument[]; result: Promise<LocalCommit>}
-type CheckedBaseline = Awaited<ReturnType<AuthoredStore["readSnapshot"]>> & {selection: StateSelection};
+type CheckedBaseline = CommitPreparation["snapshot"];
 /** Only the transaction's own inserts and deletes belong to its command. */
 export function transactionUpdate(updates: Uint8Array[]): Uint8Array {
   return updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
@@ -87,7 +87,7 @@ interface FailedCommit {
   intent: Intent | null; selection: StateSelection; change: Change | null;
   task_prefix_ref: string | null;
   baseline: CheckedBaseline | null;
-  prepared: { frame: CommitFrame; states: MergeResult; before: LocalCommit["before"] } | null;
+  prepared: { frame: CommitFrame; states: MergeResult; before: LocalCommit["before"]; merge?: CommitPreparation } | null;
   store: AuthoredStore | null; held: boolean; attempting: boolean;
   settled: Promise<LocalCommit>; committed: boolean; resolve(receipt: LocalCommit): void; reject(error: Error): void;
   result: Promise<LocalCommit>; accept(receipt: LocalCommit): void; refuse(error: unknown): void; retry_failure: ((error: unknown) => void) | null;
@@ -496,6 +496,7 @@ export class WritingRuntime {
       const merged = mergeChanges(states, [owner.change]);
       const images = capturedImagesForCommit(this.accountId, owner.change, merged.projections);
       owner.prepared = { before, frame: { expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change: owner.change, ...(images.length ? {images} : {}) }, states: merged };
+      if (images.length) owner.prepared.merge = {snapshot: {replica, states, selection: owner.selection}, change: owner.change, merged};
       owner.baseline = null;
     }
     const receipt = await this.persist(owner.prepared, store, owner.created_refs, owner.selection);
@@ -518,7 +519,7 @@ export class WritingRuntime {
     const { frame } = prepared;
     for (;;) {
       let result;
-      try { result = await store.commit(frame); }
+      try { result = await store.commit(frame, prepared.merge); }
       catch (error) {
         const replica = await store.readReplica();
         if (BigInt(replica.command_seq) >= BigInt(frame.change.command_seq)) return { command_seq: frame.change.command_seq, store_revision: replica.store_revision, change: frame.change, before: prepared.before };
@@ -530,6 +531,7 @@ export class WritingRuntime {
       prepared.before = commitBefore(frame.change, current.states, selection);
       frame.expected_store_revision = current.replica.store_revision;
       prepared.states = mergeChanges(current.states, [frame.change]);
+      if (prepared.merge) prepared.merge = {snapshot: {...current, selection}, change: frame.change, merged: prepared.states};
     }
   }
   retry(): Promise<void> {

@@ -257,6 +257,12 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
 
 export interface CapturedImage { id: string; sha256: string; mime: import("./body.ts").ImageMime; width: number; height: number; bytes: ArrayBuffer }
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change; images?: readonly CapturedImage[] }
+/** In-process result of mergeChanges(snapshot.states, [change]). The selection names the actual snapshot request. */
+export interface CommitPreparation {
+  snapshot: { replica: ReplicaState; states: Corpus; selection: StateSelection };
+  change: Change;
+  merged: MergeResult;
+}
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
 export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback";
@@ -280,7 +286,7 @@ export interface AuthoredStore {
   subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void): () => void;
   /** Causal state changed outside this document's own command receipts. The caller owns the initial read. */
   onResourceChange(ref: string, listener: () => void): () => void;
-  commit(frame: CommitFrame): Promise<CommitResult>;
+  commit(frame: CommitFrame, preparation?: CommitPreparation): Promise<CommitResult>;
   readImage(id: string, width: number, height: number, sha256: string, signal: AbortSignal): Promise<Blob | null>;
   imageDebt(): Promise<{owed:boolean;refused:boolean}>;
   retryRefusedImages(): Promise<boolean>;
