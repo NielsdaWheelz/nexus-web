@@ -33,6 +33,14 @@ result. the root window read took 247.9 ms cold and 277.9 ms warm, before
 snapshot admission and paint. page and note now start with the existing
 one-row window used by the journal. viewport reads fill the remaining space.
 
+on `d94a8a065`, firefox's profiled cold folds took 151–226 ms. the strict replay
+still measured a 2,326 ms cold fold and a 529 ms cold door. passive sibling
+windows now share snapshot admission when they have the same revision and
+need at most two new documents together. individual window queries keep
+their existing transport. tlc checked 190,493 distinct states in the extended
+admission model. mixed-revision groups and stale publication each produced a
+counterexample.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if

@@ -1208,7 +1208,7 @@ export class OutlineController {
     this.drainAdmissions();
   }
   /** Prefer an explicit request when the admission chain reaches the next proof. */
-  private drainAdmissions(): void {
+  private drainAdmissions(individual: ReadonlyMap<string, OutlineWindow> | null = null): void {
     if (!this.active || this.drainingAdmissions || this.scheduled.size === 0) return;
     this.drainingAdmissions = true;
     this.admission = this.admission.then(async () => {
@@ -1222,25 +1222,59 @@ export class OutlineController {
         next ??= {parent_id, window};
       }
       if (this.scheduled.size !== pending) this.notify();
-      if (next) await this.admit(next.parent_id, next.window);
+      if (next) {
+        if (individual && ![...individual].some(([id, window]) => this.scheduled.has(id) && this.proposals.get(id) === window)) individual = null;
+        const sibling = individual === null ? this.passiveSibling(next.parent_id, next.window) : null;
+        const settled = await this.admit(next.parent_id, next.window, sibling);
+        if (sibling && !settled) individual = new Map([[next.parent_id, next.window], sibling]);
+      }
     }).finally(() => {
       this.drainingAdmissions = false;
-      this.drainAdmissions();
+      this.drainAdmissions(individual);
     });
   }
-  private async admit(parent_id: string, window: OutlineWindow): Promise<void> {
+  private canBatchAdmissions(): boolean {
+    return this.presentation && !this.focused && this.motion === "still" && !this.filter.trim() && this.structureFilter === "" &&
+      this.pending.fields.size === 0 && !this.waiting && !this.preparing && !this.placing && this.anchorDemands.size === 0 &&
+      !this.presentationProtected();
+  }
+  private passiveSibling(parent_id: string, window: OutlineWindow): [string, OutlineWindow] | null {
+    const parent = this.rows.get(parent_id)?.parent_id;
+    if (!parent || !this.canBatchAdmissions()) return null;
+    const eligible = (id: string, part: OutlineWindow) => {
+      const row = this.rows.get(id), request = this.requests.get(id);
+      return row?.parent_id === parent && row.open && request?.parentBranch && request.parentBranch === row.branch &&
+        !request.foreground && !request.navigation && !this.windows.has(id) &&
+        this.admissionFailures.get(id)?.request !== request && this.currentWindow(id) === part &&
+        part.data.scope_available && part.data.store_revision === window.data.store_revision;
+    };
+    if (!eligible(parent_id, window)) return null;
+    const missing = (part: OutlineWindow) => [...part.editableRefs].filter(ref => !this.documents.has(ref));
+    const firstRefs = missing(window);
+    if (firstRefs.length > 2) return null;
+    for (const id of this.scheduled) {
+      const part = this.proposals.get(id);
+      if (id !== parent_id && part && eligible(id, part) && new Set([...firstRefs, ...missing(part)]).size <= 2) return [id, part];
+    }
+    return null;
+  }
+  private async admit(parent_id: string, window: OutlineWindow, sibling: [string, OutlineWindow] | null): Promise<boolean> {
     const version = this.versions.get(parent_id)!;
     const request = this.requests.get(parent_id);
-    let released = false, failed = false, installed = false, retryAdmission = false;
+    let released = false, failed = false, retryAdmission = false;
+    let outcome: "unpublished" | "refreshing" | "installed" = "unpublished";
     try {
-      if (!this.active || !request || this.currentWindow(parent_id) !== window || !this.navigationValid(parent_id)) return;
-      if (this.windows.size && this.view && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return;
+      if (!this.active || !request || this.currentWindow(parent_id) !== window || !this.navigationValid(parent_id)) return false;
+      if (this.windows.size && this.view && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return false;
       const placements = [...this.pending.fields.values()].filter(field => field.relocating);
-      if (placements.some(field => field.settledRevision === undefined)) return;
-      const selected = this.placementWindows(parent_id, window); if (!selected) return;
+      if (placements.some(field => field.settledRevision === undefined)) return false;
+      const selected = this.placementWindows(parent_id, window); if (!selected) return false;
+      if (sibling) selected.set(...sibling);
       const accepted = [...selected].map(([id, part]) => ({id, window: part, request: this.requests.get(id), version: this.versions.get(id)}));
       const next = this.reachable(new Map([...this.windows, ...selected]));
+      if (sibling && (next.size !== this.windows.size + selected.size || next.get(sibling[0]) !== sibling[1])) return false;
       const valid = () => {
+        if (sibling && (!this.canBatchAdmissions() || accepted.some(part => part.request?.foreground || part.request?.navigation || this.windows.has(part.id)))) return false;
         if (!this.active || !accepted.every(part => {
           const row = this.rows.get(part.id);
           return this.requests.get(part.id) === part.request && this.versions.get(part.id) === part.version &&
@@ -1262,18 +1296,30 @@ export class OutlineController {
             (!field.parent_id || !selected.has(field.parent_id) || actual.get(field.parent_id) !== selected.get(field.parent_id) || this.sourceConfirmed(current, actual));
         });
       };
-      if (!valid()) return;
+      if (!valid()) return false;
       const missingRefs = new Set([...this.refs(next)].filter(ref => !this.documents.has(ref)));
+      if (sibling && (missingRefs.size > 2 || [...missingRefs].some(ref => !window.editableRefs.has(ref) && !sibling[1].editableRefs.has(ref)))) return false;
       const snapshot = missingRefs.size === 0 ? null
         : await (await this.runtime.store).readSnapshot({refs: [...missingRefs], link_ids: [], anchor_ids: [], source_refs: []});
-      if (!valid()) return;
+      if (!valid()) return false;
       if (snapshot !== null && snapshot.replica.store_revision !== window.data.store_revision) {
+        if (sibling) {
+          outcome = "refreshing";
+          for (const part of accepted) {
+            if (!part.request || this.requests.get(part.id) !== part.request || this.versions.get(part.id) !== part.version) continue;
+            const read = this.reads.get(part.id);
+            this.invalidate(part.request);
+            if (read?.request === part.request) read.value.retry();
+          }
+          return true;
+        }
         this.reads.get(parent_id)?.value.retry();
-        return;
+        return false;
       }
       const keep = this.refs(next), retired = [...this.documents].filter(([ref]) => !keep.has(ref));
+      if (sibling && retired.length) return false;
       const activeRow = this.selectionRow ? this.rows.get(this.selectionRow) : null;
-      if (this.view?.hasFocus() && activeRow?.ref && retired.some(([ref]) => ref === activeRow.ref)) return;
+      if (this.view?.hasFocus() && activeRow?.ref && retired.some(([ref]) => ref === activeRow.ref)) return false;
       this.reservedWindows = next;
       for (const [ref] of retired) this.settlingRefs.add(ref);
       for (const row of this.rows.values()) if (row.ref && retired.some(([ref]) => row.ref === ref)) this.blockedRows.add(row.row_id);
@@ -1284,7 +1330,7 @@ export class OutlineController {
       try {await Promise.all(retired.map(([ref]) => this.captureDocument(ref)));}
       catch (error) {this.blockedRows.clear(); this.syncReadOnly(); throw error;}
       this.settlingRefs.clear();
-      if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) {this.blockedRows.clear(); this.syncReadOnly(); return;}
+      if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) {this.blockedRows.clear(); this.syncReadOnly(); return false;}
       const retainedFields = new Map<string, OutlineBindingField>();
       for (const row of this.rows.values()) if (!row.root && this.editableReady(row) && !this.blockedRows.has(row.row_id)) retainedFields.set(row.row_id, this.field(row.row_id));
       this.binding.update(retainedFields, this.history.retainedOccurrences());
@@ -1295,15 +1341,16 @@ export class OutlineController {
         const editable = this.refs(next);
         for (const ref of editable) if (!this.documents.has(ref)) {
           // A branch can retire a held document while the selected root is being read.
-          if (snapshot === null || !missingRefs.has(ref)) {retryAdmission = true; return;}
+          if (snapshot === null || !missingRefs.has(ref)) {retryAdmission = true; return false;}
           const resource = snapshot.states.resources.find(resource => resource.ref === ref);
+          if (sibling && (!resource || resource.kind === "highlight")) return false;
           const prelude = ref === this.rootRef ? this.prelude : [];
           const document = await (resource && resource.kind !== "highlight"
             ? this.runtime.openDocumentFromState(resource, snapshot.replica.store_revision, prelude)
             : this.runtime.openDocument(ref, prelude));
           acquired.push([ref, {document, captureBytes: 0, release: document.retain()}]);
         }
-        if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return;
+        if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return false;
         for (const [ref, held] of acquired.splice(0)) this.documents.set(ref, held);
         const initial = this.windows.size === 0;
         this.windows.clear(); for (const [id, part] of next) this.windows.set(id, part);
@@ -1321,7 +1368,7 @@ export class OutlineController {
           this.attempted.delete(part.id);
         }
         for (const part of accepted) this.admissionFailures.delete(part.id);
-        installed = true;
+        outcome = "installed";
         const entry = this.readingEntry;
         const entered = entry && this.reading?.token === entry.token ? accepted.find(part => part.id === entry.parent) : null;
         let refusedEntry = false;
@@ -1372,7 +1419,10 @@ export class OutlineController {
       } finally {for (const [, held] of acquired) held.release(); this.blockedRows.clear(); if (this.active) this.rebuild(); this.syncReadOnly();}
     } catch (error) {
       failed = true;
-      if (this.active && request && this.requests.get(parent_id) === request && this.versions.get(parent_id) === version) {
+      if (sibling) {
+        // A shared snapshot can fail on either ref; the individual admission owns its failure.
+        if (outcome === "installed" && this.active) {this.error = error; this.notify();}
+      } else if (this.active && request && this.requests.get(parent_id) === request && this.versions.get(parent_id) === version) {
         const previous = this.admissionFailures.get(parent_id);
         this.admissionFailures.set(parent_id, {request, error, occurrence: previous?.request === request ? previous.occurrence : {}});
         this.tryFocus();
@@ -1383,18 +1433,23 @@ export class OutlineController {
       }
     } finally {
       const newer = this.proposals.get(parent_id);
-      // A replacement that arrived during admission already owns this slot.
-      if (!newer || newer === window) this.scheduled.delete(parent_id);
+      // A failed cohort leaves both proposals ready for individual admission.
+      // A replacement that arrived during admission already owns its slot.
+      if (!sibling || outcome !== "unpublished") {
+        if (!newer || newer === window) this.scheduled.delete(parent_id);
+        if (sibling && (!this.proposals.has(sibling[0]) || this.proposals.get(sibling[0]) === sibling[1])) this.scheduled.delete(sibling[0]);
+      }
       if (this.active) this.notify();
       this.reservedWindows = null; this.settlingRefs.clear();
-      if (installed && this.active) for (const [id, proposal] of this.proposals) this.resumeAdmission(id, proposal);
-      else if (retryAdmission && !failed && this.active && newer === window && this.versions.get(parent_id) === version) this.resumeAdmission(parent_id, window);
+      if (outcome === "installed" && this.active) for (const [id, proposal] of this.proposals) this.resumeAdmission(id, proposal);
+      else if (!sibling && retryAdmission && !failed && this.active && newer === window && this.versions.get(parent_id) === version) this.resumeAdmission(parent_id, window);
       else if (released && !failed && this.active && [...this.refs(this.windows)].some(ref => !this.documents.has(ref))) {
         const current = this.requests.get(parent_id);
         if (newer === window && current === request && this.handle?.canReplaceProjection() && !this.hasPendingWriting()) this.resumeAdmission(parent_id, window);
         else if (!newer && current === request?.navigation?.previous) {const retained = this.windows.get(parent_id); if (retained) this.resumeAdmission(parent_id, retained);}
       }
     }
+    return outcome !== "unpublished";
   }
   private reachable(candidate: ReadonlyMap<string, OutlineWindow>, entered?: Set<string>): Map<string, OutlineWindow> {
     const result = new Map<string, OutlineWindow>();
