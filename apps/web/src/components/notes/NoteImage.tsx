@@ -98,7 +98,7 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
   const missing = status === "unavailable" ? "image unavailable on this device" : null;
   const picture = source
     // eslint-disable-next-line @next/next/no-img-element -- justify-eslint-override: only this document can resolve the private original blob url.
-    ? <img src={source} alt={alt || "image"} width={width} height={height} draggable={false}/>
+    ? <img decoding="async" src={source} alt={alt || "image"} width={width} height={height} draggable={false}/>
     : <span className={styles.imageMissing} role="img" aria-busy={status === "pending" || undefined}
         aria-label={[alt, missing].filter(Boolean).join(", ") || "image"}>{missing}</span>;
   return <>
