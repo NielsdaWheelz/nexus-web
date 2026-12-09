@@ -18,7 +18,7 @@ import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
 import { readerType } from "@/lib/reader/typography";
-import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
+import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { usePaneInputLease, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
 import { useInteractionOwner } from "@/lib/ui/overlay";
@@ -76,7 +76,6 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
 }) {
   const { visitId, materializePage } = requirePaneRuntime(usePaneRuntime(), "PagePaneBody");
   const accountId = useAuthoredAccountId();
-  const params = usePaneSearchParams();
   const { delivery, claim } = usePaneEntryDelivery();
   const { say } = useOutcome();
   const {query: filter, onQueryChange: setFilter, clearQuery: clearFilter} = usePaneFilterQuery(`open-outline:${rootRef}`);
@@ -88,7 +87,7 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
   }, [say]);
   const outline = useRef<LocalOutlineHandle | null>(null);
   const rootField = useMemo(() => ({label: "page title", placeholder: pageTitle("", date)}), [date]);
-  const root = useLocalOutlineRoot({rootRef, workPageRef: date === null ? rootRef : null, prelude, apiRef: outline, filter, rootField, entering: params.get("via") ?? undefined});
+  const root = useLocalOutlineRoot({rootRef, workPageRef: date === null ? rootRef : null, prelude, apiRef: outline, filter, rootField, primaryWriting: true});
   usePaneReturnReady(root.ready || root.error !== null);
   const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? "", date);
   usePaneChrome({workHistory: root.controller?.history,

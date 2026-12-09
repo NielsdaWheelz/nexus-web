@@ -107,7 +107,7 @@ order: domain and persistence, with the android shell's bridge contract publishe
 
 1. **write red first.** disposable account, browser, android, postgres, the real librarian and jarvis, through `./scripts/lab` with cases under `apps/web/.nexus-lab/cases`. day changes use the browser's clock. the android lab helper can only attach, restart and toggle the network, so the reminder journey is run by hand on the owner's phone with adb.
 2. **paired cut.** first confirm the [preconditions](#preconditions) on the live system. nexus (server, web, apk) and jarvis go out in one window, as todos and habits did; no card is created until both are live. drain every device's outbox, stop writers, back up. the migration locks heads, widens the role check, creates `authored_cards` and `authored_card_reviews`, adds the setting columns, sets the snapshot floor to the head, moves replicas 8 → 9 and sets the default to 9. bump the three format constants together. an updated client rebuilds from the snapshot: schema creation runs first with `IF NOT EXISTS`, so the rebuild list itself drops the work view, the work tables (children first) and their indexes, and recreates every one of them. a format-8 client is refused until it updates. no fallback path.
-3. **green, refactor, final replay, delete the tests.** keep named red, green and final evidence outside scratch.
+3. **green, refactor, final replay, delete the tests.** keep the results of the failing and passing checks.
 
 | journey | observable pass |
 | --- | --- |

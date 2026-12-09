@@ -262,13 +262,17 @@ pattern matched 123 lines across the picker and selection files, up from
 semantics, and focus, no-standing rows and the second navigation axis need
 their own transitions. the legacy symbols and the chat picker range are gone.
 
-verification and cleanup records live under
-`~/.local/state/dev-server/evidence/generation-imprint-5c4cbee29/` on macbook.
+the macbook rehearsal sealed and reopened 499 verification and cleanup
+files. the manifest sha256 was
+`ef6f8a73cd175eeb28e334ac541370ccc528fa305fa2af2d29373fae2a2234a6`.
+the merge cleanup removes the raw rehearsal files and debug apks. this
+record retains the results and the [release record](issues/release-generation-imprint.md)
+retains the build identities.
 owned lab runtimes tore down, the debug app and its adb mappings were
 removed, and talkback settings were restored before the owned emulator shut
 down. the static checkouts were removed separately.
-some detached checkouts remain registered because apple virtualization
-holds open paths after owned lab teardown.
+apple virtualization held open paths in some detached checkouts after
+owned lab teardown.
 [cleanup issue](issues/lab-rehearsal-docker-open-files.md)
 
 the delivery worktree retains the state model and checklist. its temporary

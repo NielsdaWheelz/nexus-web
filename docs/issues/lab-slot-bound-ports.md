@@ -7,9 +7,9 @@ desktop owned the listener seen on 31000. the affected tests stopped before
 their drivers ran.
 
 the locker chooses the first unleased slot and only then probes its ports.
-one unavailable layout can strand a run beside a usable slot. receipts
-and logs are under `~/.local/state/dev-server/evidence/generation-imprint-5c4cbee29/`
-on macbook, in `red-playback`, `red-playback-02` and `talkback-02`.
+one unavailable layout can strand a run beside a usable slot. the macbook
+rehearsals were `red-playback`, `red-playback-02` and `talkback-02` in the
+generation-imprint qualification.
 
 resolve when lab admission probes candidate layouts under their existing
 locks, can use a healthy slot beside a bound one, and reports occupied ports

@@ -7,6 +7,7 @@ import { Ruling, RulingRegion } from "@/components/feedback/Ruling";
 import { useOutcome } from "@/components/feedback/Feedback";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import { useLocalOutlineRoot, type LocalOutlineHandle } from "@/components/notes/LocalOutline";
+import outlineStyles from "@/components/notes/LocalOutline.module.css";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import Button from "@/components/ui/Button";
 import CompletedWork from "@/components/work/CompletedWork";
@@ -239,7 +240,7 @@ function Journal({ arrival }: { arrival: string }) {
   const port = window.geometry.read()?.scrollport;
   const portBand = port && paneVisibleBand(port);
   const bandVisible = Boolean(today && bandBox && portBand && bandBox.bottom > portBand.top && bandBox.top < portBand.bottom);
-  return <WorkHistoryContext.Provider value={work.history}><div {...type}>
+  return <WorkHistoryContext.Provider value={work.history}><div {...type} className={outlineStyles.primaryWriting}>
     {today === null ? null : <div ref={bandRef} tabIndex={-1} data-row-focusable="true" className={styles.band} data-pane-return-scope="journal-band" data-collection-row-id="band">
       <p className={cx(styles.bandDate, "reader-display")}><time dateTime={today}>{formatDay(today, today)}</time></p>
       <JournalBandMenu key={today} date={today} refId={byDate.get(today)?.ref ?? null} visible={bandVisible} />
@@ -351,6 +352,12 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
   }, [shown, hasWriting, hasWork, fullyMeasured, date, measure]);
 
   const reading = (next: string | null) => { if (next !== null) reveal("journal", next, true); };
+  const revealHostRoot = useCallback(() => {
+    const target = article.current;
+    if (!target || target.hidden) return;
+    target.focus({preventScroll: true});
+    reveal("journal", date, false);
+  }, [date, reveal]);
   const failedRead = bindingFailed || outlineResult.error !== null || completedError !== null;
   const waiting = started && !failedRead && (!outlineFirst || !completedFirst);
   const showStatus = visible && (passive || request || window.reading === date) && (waiting || failedRead);
@@ -379,7 +386,7 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
         {outlineStarted && value !== null ? <DayWriting binding={value} date={date} arrival={arrival} attached={started}
           allowance={allowance} presentationAllowance={presentationAllowance} mayArrive={mayArrive}
           onOpening={onOpening} retryRef={outlineRetry} onRetain={setProtectedSession} onController={setController}
-          editTitle={editTitle} onEditTitle={() => setEditTitle(false)} /> : null}
+          editTitle={editTitle} onEditTitle={() => setEditTitle(false)} revealHostRoot={revealHostRoot} /> : null}
         <CompletedWork date={date} work={completed} />
         <nav className={`${styles.continuation} sr-only`} aria-label="journal reading">
           {newer === null ? null : <Button onClick={() => reading(newer)}>newer day</Button>}
@@ -442,18 +449,19 @@ function DayMenu({ date, name, refId, onOpen, edit }: {
     ] }]} /></span>;
 }
 
-function DayWriting({ binding, date, arrival, attached, allowance, presentationAllowance, mayArrive, onOpening, onRetain, onController, editTitle, onEditTitle, retryRef }: {
+function DayWriting({ binding, date, arrival, attached, allowance, presentationAllowance, mayArrive, onOpening, onRetain, onController, editTitle, onEditTitle, retryRef, revealHostRoot }: {
   binding: Binding; date: string; arrival: string; attached: boolean; allowance: OutlineHistoryAllowance; presentationAllowance: OutlinePresentationAllowance;
   mayArrive(activation: string): boolean | null; onOpening(state: Opening, error: unknown | null): void; retryRef: React.RefObject<() => void>; onRetain(keep: boolean): void;
   onController(controller: OutlineController | null): void; editTitle: boolean; onEditTitle(): void;
+  revealHostRoot(): void;
 }) {
   const { delivery, claim } = usePaneEntryDelivery();
   const { say } = useOutcome();
   const reveal = usePaneRevealAnchor();
   const api = useRef<LocalOutlineHandle | null>(null);
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
-  const outline = useLocalOutlineRoot({ rootRef: binding.ref, prelude: binding.prelude, rootField: TITLE, apiRef: api,
-    occurrencePrefix: `journal:${date}:outline`, attached, historyAllowance: allowance, presentationAllowance, rootPresentation: "inline", initialRows: 1, quietOpening: true });
+  const outline = useLocalOutlineRoot({ rootRef: binding.ref, prelude: binding.prelude, rootField: TITLE, apiRef: api, primaryWriting: true,
+    occurrencePrefix: `journal:${date}:outline`, attached, historyAllowance: allowance, presentationAllowance, rootPresentation: "inline", initialRows: 1, quietOpening: true, revealHostRoot });
   const { rootReady, showTitle } = outline;
   useLayoutEffect(() => { onOpening(outline.opening, outline.error); }, [outline.opening, outline.error, onOpening]);
   useLayoutEffect(() => { retryRef.current = outline.retry; });

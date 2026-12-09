@@ -41,15 +41,22 @@ teardown. the same process held the clean qualification checkouts after
 their owned runtimes were removed. when inspection stops checkout cleanup,
 the launcher leaves the receipt's evidence array empty. the receipts and
 independent evidence hashes are under
-`~/.local/state/nexus/new-page-authoring/`. resolve when the launcher can
-remove its clean checkout after an owned lab tears down.
+`~/.local/state/nexus/new-page-authoring/`. resolve when the docker desktop vm releases the lab’s files after teardown
+and its otherwise unused checkout can be removed.
 
 on 2026-12-06 the docker desktop vm also held the root, `deploy/` and
 `deploy/postgres-init.sql` of clean detached rehearsal `rehearsal-xsy80eur`
 at `bf4783301` from [jarvis pr #412](https://github.com/NielsdaWheelz/jarvis/pull/412).
 
+on 2026-12-09 both outline-links labs removed their owned runtimes. the installed
+android lab also verified its package absent. the wrapper retained clean
+`rehearsal-05zlcjke/checkout` and `rehearsal-mkija259/checkout` with pid `5791`.
+the `final-v4` and `device-v6` receipts were independently verified during the
+outline-links qualification.
+
 the generation-imprint rehearsals reproduced this under virtualization pid
 `5791`. the audit found 414 open paths in `rehearsal-f3a1xl_l` after the lab
 had removed its runtime. the initial preflight-only checkout had no holders
-and was removed. receipts and the separate cleanup audit are under
-`~/.local/state/dev-server/evidence/generation-imprint-5c4cbee29/` on macbook.
+and was removed. the final native rehearsal `rehearsal-qex3c14k` was retained
+after teardown for the same reason.
+[generation imprint verification](../generation-imprint.md#verification-record)

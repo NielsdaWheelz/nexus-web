@@ -6,8 +6,8 @@ after a cold start and 321.1 ms in a warm document to paint a composer
 ramp key adjustment. every sample met the 400 ms bound. the 100 ms aim
 was missed. the corresponding browser maxima were 32.5 ms and 30.9 ms.
 
-evidence is `talkback-06/attempt-01/paint-android.json` in the macbook
-[verification directory](../generation-imprint.md#verification-record).
+the [verification record](../generation-imprint.md#verification-record) keeps
+the timings from `talkback-06/attempt-01/paint-android.json`.
 the fixture uses `home` or `end` on the focused range. after observing the
 new effort in an animation frame, it records the following frame. attribute
 the delay on the installed path and repeat the five cold and five warm
