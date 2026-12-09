@@ -52,5 +52,6 @@ on 2026-12-09 the work-margin firefox baseline and first candidate removed
 their owned application runtimes. the extended firefox and paired webview labs
 did too. the detached cleanup guard still found the virtualization process, pid
 `5791`, in `rehearsal-co1y0hxk`, `rehearsal-v4jkekfu`, `rehearsal-j7np6ajc`
-and `rehearsal-o0s5fi10`. the receipts and separately
-reopened logs are in the work-margin evidence directories on macbook.
+and `rehearsal-o0s5fi10`. the focused firefox replay retained
+`rehearsal-wdzfdkj6` with the same holder. the receipts and separately reopened
+logs are in the work-margin evidence directories on macbook.

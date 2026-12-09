@@ -14,21 +14,27 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
 - a second macbook store check covered the todo/habit boundary of a sparse
   220-row record, including locate, retained range and landing. cleanup removed
   the checkouts. a 201-habit rehearsal caught an unchecked off-window row and
-  verified the weekday accent after its check changed. the presence and membership models passed on macbook and
-  their detached checkout was removed.
+  verified the weekday accent after its check changed. the presence and
+  membership models passed bounded checks on macbook. removing read precedence
+  from the membership model reproduced a duplicate. model scratch was removed.
 - the baseline firefox rehearsal reached the signed-in journal and failed on
   standing capture, the absent sign menu and the old work disclosure. the first
   candidate passed standing capture with three rapid entries and the absence
-  of the old disclosure. its facts assertion used a button role for a
-  `menuitemradio` and needs the corrected witness. the extended candidate passed
-  the withheld agenda read and 320 px presentation journeys. the other three
-  journeys stopped while opening the fixture's tracking actions. nexus android
-  and extension bundles, typecheck, eslint, css tokens and icon checks passed.
+  of the old disclosure. corrected firefox cases at `9990f407a` passed capture
+  and date words, sign facts and completion, withholding the agenda read, and
+  the mixed register with 14 todos and four habits. the focused replay at
+  `25df26b62` passed all three earlier fixture failures. those cases cover
+  re-dating from a sign and from the pane root, remote edits while retained,
+  dated habit history and stopped habits, and narrow geometry across all three
+  themes. nexus android and extension bundles, typecheck, eslint, css tokens
+  and icon checks passed in the extended rehearsal.
 - the paired galaxy s22+ lab built and ran a disposable nexus apk. its
   presentation journey passed. the mixed register, facts and habit cases
   stopped before their assertions when a touch hold did not open the setup
-  note's tracking menu. the driver removed the disposable package and its
-  mappings after each case.
+  note's tracking menu. the narrower paired replay at `9990f407a` passed
+  standing capture, touch facts, undo during the hold, completion into the
+  record and reopening. the driver removed each disposable package and its
+  mappings.
 - jarvis's component assertions failed on the baseline and passed at git tree
   `6fa35941c3f5452f1d6aac835fb5417e8933d8f3`. firefox covered the waiting
   disclosure, focus at an exact waiting link, 320 px geometry and forced
@@ -37,6 +43,11 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   nexus work route over tls on postgres 15.19 with `en_US.utf8`. jarvis kept
   the replica/ref order of three tied-lamport todos across the 100-row cursor.
   its api, container and detached checkout were removed.
+- a focused jarvis browser replay failed on a warm exact link against an
+  older index and on reopening the same address after collapsing waiting.
+  both passed at `b1fa2609`, along with opening a fresh loose detail after
+  an index error. the new visit pays for a fresh index read before placing
+  the target. android shares the per-visit policy and needs its replay.
 - within the specified nexus runtime scope, executable source lines grew from
   804 to 903 and explicit branch sites from 383 to 445 at `9990f407a`.
   the count skips type declarations, type-only imports and comments. branch
@@ -48,7 +59,8 @@ macbook evidence is under `~/.local/state/dev-server/evidence/` in
 `work-margin-habit-accent-{red,green}`,
 `nexus-work-margin-models`, `nexus-work-margin-red-firefox`,
 `nexus-work-margin-candidate-firefox`, `nexus-work-margin-extended-firefox`,
-`nexus-work-margin-webview-pinned` and
+`nexus-work-margin-webview-pinned`, `nexus-work-margin-webview-core`,
+`nexus-work-margin-final-firefox`, `nexus-work-margin-focused-firefox` and
 `work-margin-jarvis-59f266ef`.
 [detached checkout cleanup](lab-rehearsal-docker-open-files.md) is a separate
 check from application-runtime teardown.
@@ -59,6 +71,13 @@ check from application-runtime teardown.
   candidate. record the 5,000-row ui seek and the warm and cold samples for
   every input in rule 9. retain the paired-account vocabulary and ordering
   proof for both jarvis clients.
+- the first 5,000-row firefox replay saw all 100 agenda rows and the correct
+  4,900 backlog tally. its waiting list disappeared before the windowed
+  assertion. the seek remains open. the driver log and cleanup outcome were
+  reopened under `nexus-work-margin-scale-firefox`.
+- the paired timing fixture measures facts from shift+f10. the shared touch
+  hold recognizer arms at 500 ms. phone qualification still needs to establish
+  the budget from touch hold recognition to usable facts.
 - finish the installed nexus phone checks in [daily work](release-daily-work.md)
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
