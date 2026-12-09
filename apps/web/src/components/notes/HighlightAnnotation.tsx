@@ -30,7 +30,7 @@ import {getInteractionGeneration, interactionOwnedElsewhere, ownsOverlayFocus, u
 import {usePointerGesture} from "@/lib/ui/pointerGesture";
 import {createLink, prepareLink, prepareTarget, LinkInputRefusal, type LinkTarget} from "@/lib/resourceGraph/links";
 import {ClipboardWriteUnavailableError} from "@/lib/ui/copyText";
-import type {ResourceProjection} from "@nexus/authored/types";
+import {CommandTooLargeError, HighlightCaptureRefusal, type ResourceProjection} from "@nexus/authored/types";
 import BoundNoteEditor from "./BoundNoteEditor";
 import NoteEditor, {type NoteEditorHandle, type NoteInspection} from "./NoteEditor";
 import styles from "./HighlightAnnotation.module.css";
@@ -58,6 +58,7 @@ type Props = {
     draft(value: FirstNote | null): void;
     submit(): void;
     saved(): void;
+    deleted(): void;
   };
 };
 export default function HighlightAnnotation(props: Props) {
@@ -213,21 +214,28 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     if (submitted.reference) return {fact: "finish the reference first."};
     if (hostCommits && !bodyHasContent(submitted.body) && !submitted.links.length) return {fact: "write a note first."};
     const delta = Y.encodeStateAsUpdate(submitted.doc, submitted.vector), revision = submitted.revision;
-    const origin = ownHistory.origin;
-    ownHistory.boundary();
     setDraft({...submitted, commit: {state: "Saving"}});
     const fail = (error: unknown) => {
       setDraft(current => current?.doc === submitted.doc ? {...current, commit: null} : current);
-      setDefect({error});
+      if (hostCommits && error instanceof HighlightCaptureRefusal && error.reason === "Deleted") hostCommits.deleted();
+      else if (hostCommits && error instanceof CommandTooLargeError) say({fact: "this passage is too long to save."});
+      else setDefect({error});
     };
-    let admitted;
-    try {admitted = writing.admitWriting({credit: null, existing: [{document, origin}], notes: [], mutate: () => {Y.applyUpdate(document.doc, delta, origin);}, prepare: async () => {
+    const prepare = async () => {
       const intents = [];
       for (const link of submitted.links) {const target = await prepareTarget(writing, link.target); const prepared = await prepareLink(writing, {source_ref: highlightRef, target_ref: target.ref, source_label: null, target_label: link.label, after: null}); intents.push(...target.intents, ...prepared.intents);}
       return intents;
-    }});
+    };
+    let result: Promise<LocalCommit>;
+    try {
+      if (hostCommits) result = writing.writeHighlightBody(highlightRef, submitted.body, delta, submitted.links.length ? prepare : undefined);
+      else {
+        const {origin} = ownHistory;
+        ownHistory.boundary();
+        result = writing.admitWriting({credit: null, existing: [{document, origin}], notes: [], mutate: () => {Y.applyUpdate(document.doc, delta, origin);}, prepare}).result;
+        ownHistory.boundary();
+      }
     } catch (error) {fail(error); return null;}
-    ownHistory.boundary();
     const finish = () => {
       setEditing(bodyHasContent(readBody(document.doc)));
       const latest = readDraft();
@@ -239,7 +247,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
       }
       else setDraft({...latest, commit: null});
     };
-    void admitted.result.then(finish, (error: unknown) => {
+    void result.then(finish, (error: unknown) => {
       if (!(error instanceof LocalCommitError)) {fail(error); return;}
       const failure: NoteFailure = {occurrence: error.occurrence, retry() {
         const current = readDraft();
@@ -253,7 +261,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
         });
       }};
       setDraft(current => current?.doc === submitted.doc ? {...current, commit: {state: "Retained", failure, busy: false}} : current);
-      void error.completion.then(finish, () => {});
+      void error.completion.then(finish, error => {if (error instanceof HighlightCaptureRefusal) fail(error);});
     });
     return null;
   };

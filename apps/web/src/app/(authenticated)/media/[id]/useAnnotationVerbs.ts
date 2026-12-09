@@ -1,6 +1,6 @@
 "use client";
 import { ExcerptCaptureError } from "@nexus/authored/excerpt";
-import { CommandTooLargeError } from "@nexus/authored/types";
+import { CommandTooLargeError, HighlightCaptureRefusal } from "@nexus/authored/types";
 
 // What a reader does with a selection or a mark. A selection is not yet a
 // resource: highlight, note and share create a new independent highlight and
@@ -176,6 +176,7 @@ export function useAnnotationVerbs(input: {
   const fail = useCallback(
     (error: unknown, title: string, retry?: () => Promise<unknown>): void => {
       if (error instanceof CommandTooLargeError) { showNotice({ fact: "this passage is too long to save." }); return; }
+      if (error instanceof HighlightCaptureRefusal) { showNotice({ fact: error.message }); return; }
       if (handleUnauthenticatedApiError(error)) return;
       // an uncommitted local frame is retried from the pane's writing error notice.
       if (error instanceof LocalCommitError) return;

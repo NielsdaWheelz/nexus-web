@@ -100,6 +100,7 @@ export function transactionUpdate(updates: Uint8Array[]): Uint8Array {
   return updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
 }
 type HighlightRegisters = Pick<HighlightPatch, "selection" | "color">;
+type RecoveryText = {ref: string; text: string};
 interface CachedDocument extends WritingDocument { highlightRegisters(): HighlightRegisters | null; text_pending: Set<Promise<LocalCommit>>; read_attempt: number; read_subscription: number; pins: number; last_used: number; pending: number; prelude: readonly Intent[]; receive(resource: ResourceState): void; track(result: Promise<LocalCommit>, origin: unknown): void; unsubscribe: () => void }
 interface DocumentRefresh {active(): boolean; receive(resource: ResourceState | undefined): void; fail(error: unknown): void}
 interface SaveState { saving: boolean; error: unknown | null; error_occurrence: object | null; error_refs: string[]; revision: number }
@@ -120,6 +121,7 @@ interface FailedCommit {
   ready: Promise<void>; release(): void; faulted: boolean; fault: unknown;
   created_refs: readonly string[];
   capture_note_ref: string | null;
+  recovery_text: RecoveryText | null;
   prepare_graph: (() => Promise<void>) | null;
 }
 const REMOTE = Symbol("incoming authored state");
@@ -188,9 +190,19 @@ export class WritingRuntime {
       selection: {}, credit: null, highlight_registers: null, foldOrigin: null, captureNoteRef: ref,
     });
   }
-  private enqueue(intent: Intent, { selection, credit, highlight_registers, foldOrigin, captureNoteRef = null }: {
+  /** A reader submits its clone's delta. The shared document receives it only on commit. */
+  writeHighlightBody(ref: string, body: NoteBody, delta: Uint8Array, prepare?: () => Promise<readonly Intent[]>): Promise<LocalCommit> {
+    const intents: Intent[] = [{kind: "require_highlight_capture", ref, revision: null}];
+    const {structs, ds} = Y.decodeUpdate(delta);
+    if (structs.length > 0 || ds.clients.size > 0) intents.push({kind: "edit_body", ref, body_update: encodeBytes(delta)});
+    const recoveryText = {ref, text: rawBodyText(noteBodySchema.nodeFromJSON(body.body_pm_json))};
+    return this.enqueue({kind: "batch", intents}, {selection: {}, credit: null, highlight_registers: null, foldOrigin: null, recoveryText, prepare});
+  }
+  private enqueue(intent: Intent, { selection, credit, highlight_registers, foldOrigin, captureNoteRef = null, recoveryText = null, prepare }: {
     selection: Partial<StateSelection>; credit: PageCredit; highlight_registers: ReadonlyMap<string, HighlightRegisters> | null; foldOrigin: unknown;
     captureNoteRef?: string | null;
+    recoveryText?: RecoveryText | null;
+    prepare?: () => Promise<readonly Intent[]>;
   }): Promise<LocalCommit> {
     if (this.retired) return Promise.reject(new Error("Writing account is closed"));
     if (this.capture_scope) {
@@ -207,10 +219,12 @@ export class WritingRuntime {
     const owner = this.reserve(credit);
     if (highlight_registers !== null) owner.highlight_registers = new Map(highlight_registers);
     const capturesExcerpt = (command: Intent): boolean => command.kind === "batch" ? command.intents.some(capturesExcerpt) : command.kind === "create_highlight" || command.kind === "update_highlight" && command.selection !== null || command.kind === "capture_passage";
-    owner.reject_oversize = captureNoteRef !== null || frozen.kind === "create_page" || capturesExcerpt(frozen);
+    owner.reject_oversize = captureNoteRef !== null || recoveryText !== null || frozen.kind === "create_page" || capturesExcerpt(frozen);
     owner.capture_note_ref = captureNoteRef;
+    owner.recovery_text = recoveryText;
     owner.intent = frozen;
     owner.selection = inferred;
+    if (prepare) owner.prepare_graph = this.prepareGraph(owner, [frozen], prepare);
     if (waiting && foldOrigin !== null && foldOrigin !== undefined && frozen.kind === "edit_title") this.queuedTitle = {owner, origin: foldOrigin};
     owner.release();
     this.publish({ saving: true });
@@ -407,30 +421,34 @@ export class WritingRuntime {
         else edits.push({kind:"edit_title",ref,title_update:update});
       }
     } catch (error) { if (!owner.faulted) { owner.faulted = true; owner.fault = error; } }
-    owner.intent = {kind:"batch",intents:[...preludes,...edits]};
+    const intents = [...preludes,...edits];
+    owner.intent = {kind:"batch",intents};
     if (args.placement) {
       const {selection, after, decide} = args.placement;
       owner.placement = {after, decide};
       owner.selection = selectStates({...selection, refs: [...new Set([...owner.selection.refs, ...(selection.refs ?? [])])]});
     }
     const prepare = args.prepare;
-    if (!owner.faulted && prepare) owner.prepare_graph = async () => {
+    if (!owner.faulted && prepare) owner.prepare_graph = this.prepareGraph(owner, intents, () => prepare(owner.created_refs));
+    owner.release();
+    this.publish({ saving: true });
+    return {created,assigned:owner.assigned,result:owner.result};
+  }
+  private prepareGraph(owner: FailedCommit, prefix: readonly Intent[], prepare: () => Promise<readonly Intent[]>): () => Promise<void> {
+    return async () => {
       // The reserved tail already orders every participant's pending local command.
-      const graph = structuredClone(await prepare(owner.created_refs));
+      const graph = structuredClone(await prepare());
       for (const intent of graph) if (intent.kind === "batch" || intent.kind === "create_note" || intent.kind === "create_page" || intent.kind === "create_highlight" || intent.kind === "edit_body" || intent.kind === "edit_title") {
         owner.faulted = true;
         owner.fault = new TypeError("Compound preparation may return graph intents only");
         throw owner.fault;
       }
-      const intent: Intent = {kind:"batch",intents:[...preludes,...edits,...graph]};
+      const intent: Intent = {kind:"batch",intents:[...prefix,...graph]};
       const selected = intentSelection(intent, owner.credit);
       owner.intent = intent;
       owner.selection = selectStates({refs:[...new Set([...selected.refs,...owner.selection.refs])],link_ids:selected.link_ids,anchor_ids:selected.anchor_ids,source_refs:selected.source_refs});
       owner.prepare_graph = null;
     };
-    owner.release();
-    this.publish({ saving: true });
-    return {created,assigned:owner.assigned,result:owner.result};
   }
   private commandOwner(credit: PageCredit): FailedCommit {
     let accept: (receipt: LocalCommit) => void = () => {};
@@ -448,7 +466,7 @@ export class WritingRuntime {
       occurrence: {}, credit, highlight_registers: new Map(), reject_oversize: false, intent: null, selection: selectStates({}), baseline: null, task_prefix_ref: null,
       prepared: null, placement: null, assigned, assign, store: null, held: false, attempting: false, settled, committed: false,
       resolve(receipt) { owner.committed = true; resolve(receipt); },
-      reject, result, accept, refuse, retry_failure: null, ready, release, faulted: false, fault: null, created_refs: [], capture_note_ref: null, prepare_graph: null,
+      reject, result, accept, refuse, retry_failure: null, ready, release, faulted: false, fault: null, created_refs: [], capture_note_ref: null, recovery_text: null, prepare_graph: null,
     };
     return owner;
   }
@@ -667,7 +685,10 @@ export class WritingRuntime {
       }
       else if (intent.kind === "create_page") texts.set(intent.ref, intent.title);
     };
-    for (const owner of this.pending_commands.values()) if (owner?.intent) creation(owner.intent);
+    for (const owner of this.pending_commands.values()) {
+      if (owner?.intent) creation(owner.intent);
+      if (owner?.recovery_text) texts.set(owner.recovery_text.ref, owner.recovery_text.text);
+    }
     for (const [ref, entry] of this.documents) if (entry.value && entry.value.text_pending.size > 0) {
       const { doc } = entry.value;
       texts.set(ref, doc.share.has("title") ? doc.getText("title").toString() : text(readBody(doc)));

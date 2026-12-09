@@ -33,7 +33,8 @@ export type Intent =
   | { kind:"move_link"; link_id:string; endpoint_ref:string; position:string }
   | { kind:"create_highlight"; ref:string; source_ref:string; selection:SelectionCapture; color:HighlightColor; body_update:string }
   | { kind:"update_highlight"; ref:string; selection:SelectionCapture|null; color:HighlightColor|null }
-  | { kind:"require_highlight_capture"; ref:string; revision:string }
+  /** A null revision requires a live mark without fixing its extent. */
+  | { kind:"require_highlight_capture"; ref:string; revision:string|null }
   | { kind:"capture_passage"; anchor_id:string; source_ref:string; normalized_exact:string; prefix:string; suffix:string; capture:PassageCapture }
   | { kind:"capture_source"; source_ref:string; capture:SourceCapture }
   | { kind:"batch"; intents:Intent[] };
@@ -162,7 +163,7 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
       case "require_highlight_capture": {
         const highlight=knownResource(action.ref);
         if(highlight?.kind!=="highlight" || !isVisible(highlight.touch_vv,highlight.delete_vv)) throw new HighlightCaptureRefusal("Deleted");
-        if(captureRevision(highlight.source_ref,{kind:"selection",value:highlight.selection.value})!==action.revision) throw new HighlightCaptureRefusal("Changed");
+        if(action.revision!==null && captureRevision(highlight.source_ref,{kind:"selection",value:highlight.selection.value})!==action.revision) throw new HighlightCaptureRefusal("Changed");
         return;
       }
     }

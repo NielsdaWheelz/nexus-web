@@ -572,7 +572,9 @@ export async function createHighlight(runtime: WritingRuntime, input: NewHighlig
 }
 
 export function recolorHighlight(runtime: WritingRuntime, annotation: ReaderAnnotation, color: HighlightColor): Promise<LocalCommit> {
-  return runtime.run({ kind: "update_highlight", ref: annotation.ref, selection: null, color });
+  const {ref} = annotation;
+  return runtime.run({kind: "batch", intents: [{kind: "require_highlight_capture", ref, revision: null},
+    {kind: "update_highlight", ref, selection: null, color}]});
 }
 
 /** Publication, extent, quote, context and passage move together; identity, colour and annotation stay. */

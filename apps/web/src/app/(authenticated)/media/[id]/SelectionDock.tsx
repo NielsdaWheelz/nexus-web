@@ -474,7 +474,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         focusRequest={matchingRequest?.serial ?? null}
         onFocused={() => setAnnotationRequest(current => current === matchingRequest ? null : current)}
         mayFocus={() => matchingRequest === null || document.hasFocus() && document.activeElement === matchingRequest.trigger}
-        hostCommits={{ draft: reportFirstNote, submit: () => invoke(signs[1]), saved: () => {
+        hostCommits={{ draft: reportFirstNote, submit: () => invoke(signs[1]), deleted: () => composer.highlightDeleted(annotationId), saved: () => {
           composer.release(opening.id);
           setSpoken({ text: "noted" });
         } }} />

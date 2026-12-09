@@ -448,9 +448,7 @@ export function useSelectionComposer(input: {
             delta = Y.encodeStateAsUpdate(clone, vector);
             createdBody = encodeBytes(Y.encodeStateAsUpdate(clone));
           } finally {clone.destroy();}
-          const document = await writing.openDocument(annotation.ref), origin = Symbol("selection annotation save");
-          await writing.admitWriting({credit: null, existing: [{document, origin}], notes: [], mutate: () => {Y.applyUpdate(document.doc, delta, origin);},
-            prepare: async () => []}).result;
+          await writing.writeHighlightBody(annotation.ref, note, delta);
         }
 
         return finish();
