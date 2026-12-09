@@ -151,7 +151,7 @@ class MainActivity : AppCompatActivity() {
         }
 
     private suspend fun chooseNoteImage(): Uri? {
-        check(noteImagePicker === NoteImagePicker.Idle) { "a note image picker is already open" }
+        if (noteImagePicker !== NoteImagePicker.Idle) return null
         val request = NoteImagePicker.Awaiting(CompletableDeferred())
         noteImagePicker = request
         try {

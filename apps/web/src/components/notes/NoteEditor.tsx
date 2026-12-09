@@ -1136,14 +1136,13 @@ function NoteEditorContent(props: NoteEditorProps) {
     };
     const insertImage = async (current: EditorView, target: ImageTarget, input: File | "native-picker"): Promise<void> => {
       const signal = target.controller.signal;
+      target.decoding = true;
       try {
         const original = input === "native-picker" ? await pickNativeNoteImage(account, signal) : input;
-        if (signal.aborted) return;
         if ("kind" in original) {
           if (original.kind === "cancelled") {retireImage(target); return;}
           if (original.kind === "refused") throw new NoteImageRefusal(original.reason);
         }
-        target.decoding = true;
         const prepared = await prepareNoteImage(account, original, signal);
         if (signal.aborted) {prepared.cancel(); return;}
         if (current.composing || compositionBase.current !== null) await new Promise<void>(resolve => {

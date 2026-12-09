@@ -38,7 +38,7 @@ export async function decodeNoteImage(account: string, original: File | {bytes:A
       };
       const decode = (bytes:ArrayBuffer, declaredMime:string) => {
         signal.throwIfAborted();
-        worker.postMessage({bytes,declaredMime} satisfies DecodeRequest,[bytes]);
+        worker.postMessage({bytes,declaredMime,nativePicker:"mime" in original} satisfies DecodeRequest,[bytes]);
       };
       if ("mime" in original) {decode(original.bytes, original.mime); return;}
       // Bound clipboard and browser file inputs during their one read.

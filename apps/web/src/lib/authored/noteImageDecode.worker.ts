@@ -2,7 +2,7 @@ import {imageDigest} from "./imageDigest";
 import {MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, type CapturedImage} from "@nexus/authored/types";
 
 export type Failure = "too_large" | "unsupported" | "malformed";
-export type DecodeRequest = {bytes:ArrayBuffer; declaredMime:string};
+export type DecodeRequest = {bytes:ArrayBuffer; declaredMime:string; nativePicker:boolean};
 export type DecodedImage = Omit<CapturedImage,"id"> & {preview: Blob};
 export type DecodeReply = DecodedImage | {failure: Failure};
 const fail = (reason: Failure): never => {throw new Error(reason);};
@@ -18,6 +18,24 @@ function pngCrc(data:Uint8Array, start:number, end:number) {
 function dimensions(width:number,height:number) {
   if (!width || !height) fail("malformed");
   if (Math.max(width,height)>MAX_IMAGE_DIMENSION) fail("too_large");
+}
+async function decodedDimensions(bytes:ArrayBuffer, preview:Blob, nativePicker:boolean) {
+  if (nativePicker && typeof ImageDecoder !== "undefined" && await ImageDecoder.isTypeSupported(preview.type)) {
+    const decoder = new ImageDecoder({data:bytes,type:preview.type,colorSpaceConversion:"none"});
+    try {
+      const {image,complete} = await decoder.decode({frameIndex:0,completeFramesOnly:true});
+      try {
+        if (!complete) fail("malformed");
+        const track = decoder.tracks.selectedTrack;
+        if (!track) fail("malformed");
+        else if (track.animated || track.frameCount !== 1) fail("unsupported");
+        return {width:image.displayWidth,height:image.displayHeight};
+      } finally {image.close();}
+    } finally {decoder.close();}
+  }
+  const bitmap = await createImageBitmap(preview,{imageOrientation:"from-image"});
+  try {return {width:bitmap.width,height:bitmap.height};}
+  finally {bitmap.close();}
 }
 // A browser may paint an incomplete JPEG. Walk segment boundaries, also skipping
 // escaped ff and restart markers inside entropy-coded scans, until actual EOI.
@@ -50,7 +68,7 @@ interface WorkerScope {
 const scope = self as unknown as WorkerScope;
 // Browser decoders often silently decode the first frame of an animated image.
 // Read container lengths so compressed pixels cannot be mistaken for chunk tags.
-scope.onmessage = async ({data:{bytes,declaredMime}}) => {
+scope.onmessage = async ({data:{bytes,declaredMime,nativePicker}}) => {
   try {
     if (bytes.byteLength > MAX_IMAGE_BYTES) fail("too_large");
     const data = new Uint8Array(bytes), view = new DataView(bytes);
@@ -90,10 +108,8 @@ scope.onmessage = async ({data:{bytes,declaredMime}}) => {
     if (declaredMime && declaredMime !== "application/octet-stream" && declaredMime !== mime) fail("unsupported");
     // Decode and display the same captured original.
     const preview = new Blob([bytes],{type:mime});
-    const [bitmap, sha256] = await Promise.all([createImageBitmap(preview, {imageOrientation:"from-image"}),imageDigest(bytes)]);
-    const {width,height} = bitmap;
-    bitmap.close();
-    if (Math.max(width,height) > MAX_IMAGE_DIMENSION) fail("too_large");
+    const [{width,height}, sha256] = await Promise.all([decodedDimensions(bytes,preview,nativePicker),imageDigest(bytes)]);
+    dimensions(width,height);
     scope.postMessage({mime,width,height,sha256,bytes,preview}, [bytes]);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";

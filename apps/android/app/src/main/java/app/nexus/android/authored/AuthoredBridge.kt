@@ -1,7 +1,6 @@
 package app.nexus.android.authored
 
 import android.content.ContentResolver
-import android.content.res.AssetFileDescriptor
 import android.net.Uri
 import android.os.CancellationSignal
 import android.util.Base64
@@ -34,6 +33,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -54,6 +54,7 @@ private val imageOperations = setOf(
     "export_images", "resume_image_recovery",
 )
 private val sha256Pattern = Regex("[0-9a-f]{64}")
+private data class PickedOriginal(val sha256: String, val bytes: ByteArray)
 private val replicationWrites = setOf(
     "acknowledge", "apply_remote", "reset_provisioning", "stage", "finish_provisioning",
     "scope_reset", "scope_revoke", "scope_metadata", "scope_text", "scope_reuse",
@@ -80,6 +81,7 @@ internal class AuthoredBridge(
     private val uploads = mutableMapOf<String, Pair<Int, ByteArrayOutputStream>>()
     private val outputs = mutableMapOf<String, ByteArray>()
     private val stagedImages = mutableMapOf<UUID, AuthoredImage>()
+    private var recentPick: PickedOriginal? = null
     private val indexOrders = mutableSetOf<String>()
     private var snapshot: File? = null
     private var lease: String? = null
@@ -122,7 +124,7 @@ internal class AuthoredBridge(
         boundAccount = null
         accountLifetime = null
         documentOwner = null
-        framing.onDocumentStarted(); uploads.clear(); outputs.clear(); stagedImages.clear()
+        framing.onDocumentStarted(); uploads.clear(); outputs.clear(); stagedImages.clear(); recentPick = null
         snapshot?.delete(); snapshot = null
         lease?.let { if (preparations.holdsLock(it)) preparations.unlock(it) }; lease = null
     }
@@ -157,6 +159,39 @@ internal class AuthoredBridge(
         require(request.getString("account_id") == account.toString() && current(message, account))
     }
 
+    private fun capturedImage(metadata: JSONObject, pixels: ByteArray?, retained: PickedOriginal? = null): AuthoredImage? {
+        val id = imageId(metadata.getString("image_id"))
+        val mime = ImageMime.parse(metadata.getString("mime"))
+        val width = metadata.get("width") as Int
+        val height = metadata.get("height") as Int
+        val maximum = imageLimits.getInt("dimension")
+        require(width in 1..maximum && height in 1..maximum)
+        val length = pixels?.size ?: metadata.get("length") as Int
+        require(length in 1..imageLimits.getInt("bytes"))
+        val sha256 = metadata.getString("sha256")
+        require(sha256Pattern.matches(sha256))
+        val bytes = pixels ?: retained?.takeIf { it.sha256 == sha256 && it.bytes.size == length }?.bytes ?: return null
+        return AuthoredImage(id, mime, width, height, sha256, bytes)
+    }
+
+    private suspend fun commitWithImages(request: JSONObject, message: OwnedWebMessage, account: UUID): JSONObject {
+        requireLease(request.getString("lease"))
+        val frame = request.getJSONObject("frame")
+        val imageIds = frame.getJSONArray("image_ids")
+        val ids = List(imageIds.length()) { imageId(imageIds.getString(it)) }
+        val retained = recentPick
+        val picked = if (request.has("picked_image")) {
+            val claim = request.getJSONObject("picked_image")
+            requireImageOwner(claim, message, account)
+            require(ids.count { it.toString() == claim.getString("image_id") } == 1)
+            capturedImage(claim, null, retained) ?: return JSONObject().put("kind", "picked_image_missing")
+        } else null
+        val images = ids.map { id -> picked?.takeIf { it.id == id } ?: stagedImages.getValue(id) }
+        val result = local(message, account) { commit(frame, request.optJSONArray("literal_fields"), images) }
+        if (picked != null && result.getString("kind") == "committed" && recentPick === retained) recentPick = null
+        return result
+    }
+
     private fun message(message: OwnedWebMessage, header: JSONObject? = null, pixels: ByteArray? = null) {
         if (!admitted() || message.documentGeneration != framing.currentDocumentGeneration()) return
         val account = session.accountId() ?: return
@@ -182,16 +217,8 @@ internal class AuthoredBridge(
                     "stage_image" -> {
                         requireImageOwner(frame, message, account)
                         requireLease(frame.getString("lease"))
-                        val bytes = requireNotNull(pixels)
-                        require(bytes.size <= imageLimits.getInt("bytes"))
-                        val width = frame.getInt("width")
-                        val height = frame.getInt("height")
-                        val maximum = imageLimits.getInt("dimension")
-                        require(width in 1..maximum && height in 1..maximum)
-                        val key = imageId(frame.getString("image_id"))
-                        val sha256 = frame.getString("sha256")
-                        require(sha256Pattern.matches(sha256))
-                        stagedImages[key] = AuthoredImage(key, ImageMime.parse(frame.getString("mime")), width, height, sha256, bytes)
+                        val image = requireNotNull(capturedImage(frame, requireNotNull(pixels)))
+                        stagedImages[image.id] = image
                         JSONObject()
                     }
                     "read_image" -> {
@@ -280,13 +307,7 @@ internal class AuthoredBridge(
                                 }
                                 JSONObject()
                             }
-                            "commit" -> {
-                                requireLease(request.getString("lease"))
-                                val frame = request.getJSONObject("frame")
-                                val ids = frame.getJSONArray("image_ids")
-                                val images = List(ids.length()) { stagedImages.getValue(imageId(ids.getString(it))) }
-                                local(message, account) { commit(frame, request.optJSONArray("literal_fields"), images) }
-                            }
+                            "commit" -> commitWithImages(request, message, account)
                             "image_upload" -> {
                                 remoteOperation = true
                                 uploadImage(if (request.isNull("after")) "" else request.getString("after"), message, account)
@@ -323,6 +344,7 @@ internal class AuthoredBridge(
                         if (token != null && (orderOperation == "release" || orderOperation == "retain" &&
                                 result.optJSONObject(indexField)?.optString("kind") == "changed")) indexOrders.remove(token)
                         if (operation == "hello") {
+                            if (boundAccount != account || accountLifetime != lifetime || documentOwner?.first?.replyProxy !== message.replyProxy) recentPick = null
                             boundAccount = account; accountLifetime = lifetime; documentOwner = message to account
                             result.put("wire_revision", BuildConfig.NEXUS_WIRE).put("foreground", foreground).put("foreground_revision", foregroundRevision.toString())
                         }
@@ -383,70 +405,86 @@ internal class AuthoredBridge(
             }
         }
 
-    private fun imageHeader(id: Long, mime: String): ByteArray {
-        val metadata = JSONObject().put("id", id).put("mime", mime).toString().toByteArray()
+    private fun imageHeader(id: Long, mime: String, pickedSha256: String? = null): ByteArray {
+        val fields = JSONObject().put("id", id).put("mime", mime)
+        if (pickedSha256 != null) fields.put("sha256", pickedSha256)
+        val metadata = fields.toString().toByteArray()
         return ByteBuffer.allocate(4 + metadata.size).putInt(metadata.size).put(metadata).array()
     }
 
     private suspend fun pickImage(id: Long, frame: JSONObject, message: OwnedWebMessage, account: UUID): JSONObject? {
         requireImageOwner(frame, message, account)
+        val lifetime = session.recentLifetime()
         val uri = requireNotNull(chooseNoteImage).invoke()
         requireImageOwner(frame, message, account)
+        require(session.recentLifetime() == lifetime)
         if (uri == null) return JSONObject().put("kind", "cancelled")
         var refusal = "too_large"
-        val packet = try { readPickedImage(id, uri) } catch (_: Exception) { refusal = "malformed"; null }
+        val picked = try { readPickedImage(id, uri) } catch (_: Exception) { refusal = "malformed"; null }
         currentCoroutineContext().ensureActive()
         requireImageOwner(frame, message, account)
-        if (packet == null) return JSONObject().put("kind", "refused").put("reason", refusal)
+        require(session.recentLifetime() == lifetime)
+        if (picked == null) return JSONObject().put("kind", "refused").put("reason", refusal)
+        val (original, packet) = picked
+        recentPick = original
         message.replyProxy.postMessage(packet)
         return null
     }
 
-    /** Read the selected stream directly into its reply. Null means the first byte over the limit was present. */
-    private suspend fun readPickedImage(id: Long, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+    /** Keep the raw original for a later lease. Null means the first byte over the limit was present. */
+    private suspend fun readPickedImage(id: Long, uri: Uri): Pair<PickedOriginal, ByteArray>? = withContext(Dispatchers.IO) {
         require(uri.scheme == ContentResolver.SCHEME_CONTENT)
         val resolver = context.contentResolver
         val limit = imageLimits.getInt("bytes")
         suspendCancellableCoroutine { continuation ->
             val cancellation = CancellationSignal()
-            val opened = AtomicReference<AssetFileDescriptor?>()
+            val opened = AtomicReference<InputStream?>()
             continuation.invokeOnCancellation {
                 Dispatchers.IO.dispatch(EmptyCoroutineContext) {
-                    val descriptor = opened.get()
-                    if (descriptor == null) cancellation.cancel()
-                    else try { descriptor.close() } catch (_: IOException) {}
+                    val input = opened.getAndSet(null)
+                    if (input == null) cancellation.cancel()
+                    else try { input.close() } catch (_: IOException) {}
                 }
             }
             try {
                 continuation.context.ensureActive()
                 val descriptor = resolver.openAssetFileDescriptor(uri, "r", cancellation) ?: throw IOException("unreadable image")
-                val packet = descriptor.use {
-                    opened.set(it)
+                val input = try {
                     continuation.context.ensureActive()
-                    it.createInputStream().use { input ->
-                        val header = imageHeader(id, "application/octet-stream")
-                        val buffer = header.copyOf(header.size + limit)
-                        var offset = header.size
-                        while (offset < buffer.size) {
-                            continuation.context.ensureActive()
-                            val count = input.read(buffer, offset, minOf(64 * 1024, buffer.size - offset))
-                            if (count < 0) break
-                            if (count == 0) throw IOException("empty provider read")
-                            offset += count
-                        }
-                        continuation.context.ensureActive()
-                        when {
-                            offset == header.size -> throw IOException("empty image")
-                            offset < buffer.size -> buffer.copyOf(offset)
-                            input.read() < 0 -> buffer
-                            else -> null
-                        }
-                    }
+                    descriptor.createInputStream()
+                } catch (error: Throwable) {
+                    descriptor.close()
+                    throw error
                 }
-                continuation.resumeWith(Result.success(packet))
+                // The auto-close stream owns the descriptor from here.
+                opened.set(input)
+                val bytes = try {
+                    val buffer = ByteArray(limit)
+                    var offset = 0
+                    while (offset < buffer.size) {
+                        continuation.context.ensureActive()
+                        val count = input.read(buffer, offset, minOf(64 * 1024, buffer.size - offset))
+                        if (count < 0) break
+                        if (count == 0) throw IOException("empty provider read")
+                        offset += count
+                    }
+                    continuation.context.ensureActive()
+                    when {
+                        offset == 0 -> throw IOException("empty image")
+                        offset < buffer.size -> buffer.copyOf(offset)
+                        input.read() < 0 -> buffer
+                        else -> null
+                    }
+                } finally { opened.getAndSet(null)?.close() }
+                val picked = bytes?.let {
+                    continuation.context.ensureActive()
+                    val original = PickedOriginal(imageHash(it), it)
+                    original to (imageHeader(id, "application/octet-stream", original.sha256) + it)
+                }
+                continuation.resumeWith(Result.success(picked))
             } catch (error: Exception) {
                 continuation.resumeWith(Result.failure(error))
-            } finally { opened.set(null) }
+            }
         }
     }
 

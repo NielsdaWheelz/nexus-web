@@ -4,7 +4,7 @@ import { bindingQueries, changedResourceRefs, excerptQuery, invalidatesQuery, se
 import { decodeBytes } from "@nexus/authored/documents";
 import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
-import { emptyCorpus, FORMAT_REVISION, MAX_IMAGE_BYTES, type AuthoredQuery, type AuthoredStore, type CommitFrame, type CommitPreparation, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { emptyCorpus, FORMAT_REVISION, MAX_IMAGE_BYTES, type AuthoredQuery, type AuthoredStore, type CapturedImage, type CommitFrame, type CommitPreparation, type CommitResult, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
 import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationInterval, ScopeRawChunk, ScopeNormalizationObservation, NormalizedScopeChunk } from "@nexus/authored/scope";
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
@@ -32,6 +32,7 @@ function preparedForCommit(account: string, frame: CommitFrame, preparation?: Co
 }
 let nextId = 0;
 let installedPort: Port | null = null;
+let recentPick: {account:string; sha256:string; length:number} | null = null;
 let protocolFailure: ApiError | null = null;
 let foregroundRevision = BigInt(-1);
 function receiveForeground(active: boolean, revision: string) {
@@ -45,6 +46,7 @@ function refuseNativeProtocol(): ApiError {
   protocolFailure = failure;
   if (installedPort !== null) installedPort.onmessage = null;
   installedPort = null;
+  recentPick = null;
   for (const waiting of pending.values()) waiting.reject(failure);
   pending.clear();
   observeWorkerUpdate();
@@ -56,6 +58,7 @@ function nativePort(): Port {
   if (!port) throw new Error("native authored storage unavailable");
   if (installedPort !== port) {
   installedPort = port;
+  recentPick = null;
   port.onmessage = ({ data }) => {
     if (data instanceof ArrayBuffer) {
       if (data.byteLength < 4) {refuseNativeProtocol(); return;}
@@ -64,12 +67,17 @@ function nativePort(): Port {
       try {
         const header = JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,length)));
         const mime = header.mime;
-        if (Object.keys(header).length !== 2 || !Number.isSafeInteger(header.id) ||
-          !["image/png","image/jpeg","image/webp","application/octet-stream"].includes(mime)) {refuseNativeProtocol(); return;}
+        if (!Number.isSafeInteger(header.id)) {refuseNativeProtocol(); return;}
         const waiting = pending.get(header.id);
         if (!waiting) return;
-        if (waiting.op !== "pick_image" && (waiting.op !== "read_image" || mime === "application/octet-stream")) {refuseNativeProtocol(); return;}
-        waiting.resolve({mime, bytes:new Uint8Array(data,4+length)});
+        const bytes = new Uint8Array(data,4+length);
+        if (waiting.op === "pick_image") {
+          if (Object.keys(header).length !== 3 || mime !== "application/octet-stream" || typeof header.sha256 !== "string" || !/^[a-f0-9]{64}$/u.test(header.sha256)) {refuseNativeProtocol(); return;}
+          waiting.resolve({mime, bytes, sha256:header.sha256});
+        } else {
+          if (waiting.op !== "read_image" || Object.keys(header).length !== 2 || !["image/png","image/jpeg","image/webp"].includes(mime)) {refuseNativeProtocol(); return;}
+          waiting.resolve({mime, bytes});
+        }
       } catch {refuseNativeProtocol();}
       return;
     }
@@ -115,8 +123,11 @@ export async function pickNativeNoteImage(account: string, signal: AbortSignal):
   const result = await frame<unknown>("pick_image", {account_id:account}, signal, null);
   signal.throwIfAborted();
   if (result && typeof result === "object") {
-    if ("bytes" in result && result.bytes instanceof Uint8Array && "mime" in result && typeof result.mime === "string")
+    if ("bytes" in result && result.bytes instanceof Uint8Array && "mime" in result && typeof result.mime === "string" &&
+        "sha256" in result && typeof result.sha256 === "string") {
+      recentPick = {account, sha256:result.sha256, length:result.bytes.byteLength};
       return {kind:"original", bytes:result.bytes.slice().buffer, mime:result.mime};
+    }
     if ("kind" in result && result.kind === "cancelled") return {kind:"cancelled"};
     if ("kind" in result && result.kind === "refused" && "reason" in result && (result.reason === "too_large" || result.reason === "malformed"))
       return {kind:"refused", reason:result.reason};
@@ -480,9 +491,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         const states = prepared?.snapshot.states ?? await changeStates([frame.change]);
         await validateBindings(accountId, states, [frame.change]);
         const merged = prepared?.merged ?? mergeChanges(states, [frame.change]);
-        const {images,...record} = frame;
-        for (const image of images ?? []) await stageNativeImage(accountId, lease, image);
-        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame: {...record, image_ids:images?.map(image=>image.id) ?? [], states: merged}, lease }, undefined, merged.projections);
+        const result = await commitNativeFrame(accountId, lease, frame, merged);
         sync.facts.pending = true;
         if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), true);
         replication.wake();
@@ -538,8 +547,30 @@ async function nativeHello(accountId: string | null): Promise<ReplicaState> {
   return replica;
 }
 
-async function stageNativeImage(account:string,lease:string|null,image:import("@nexus/authored/types").CapturedImage) {
+async function stageNativeImage(account:string,lease:string|null,image:CapturedImage) {
   const {id:image_id,bytes,...attributes} = image;
   if (!lease) throw new Error("image capture requires the active writing command");
   await frame("stage_image",{account_id:account,image_id,lease,...attributes},undefined,30_000,bytes);
+}
+
+async function commitNativeFrame(account: string, lease: string | null, frame: CommitFrame, merged: MergeResult): Promise<CommitResult> {
+  const {images = [], ...record} = frame;
+  const hint = recentPick;
+  const picked = hint?.account === account ? images.find(image => image.sha256 === hint.sha256 && image.bytes.byteLength === hint.length) : undefined;
+  for (const image of images) if (image !== picked) await stageNativeImage(account, lease, image);
+
+  const payload = {...record, image_ids:images.map(image => image.id), states:merged};
+  const claim = picked && {account_id:account, image_id:picked.id, mime:picked.mime, width:picked.width,
+    height:picked.height, sha256:picked.sha256, length:picked.bytes.byteLength};
+  const submit = (picked_image?: typeof claim) => call<CommitResult | {kind:"picked_image_missing"}>("commit", {frame:payload, lease, picked_image}, undefined, merged.projections);
+  let result = await submit(claim);
+  if (result?.kind === "picked_image_missing") {
+    if (!picked || Object.keys(result).length !== 1) throw refuseNativeProtocol();
+    if (recentPick === hint) recentPick = null;
+    await stageNativeImage(account, lease, picked);
+    result = await submit();
+  }
+  if (result?.kind !== "committed" && result?.kind !== "stale") throw refuseNativeProtocol();
+  if (picked && result.kind === "committed" && recentPick === hint) recentPick = null;
+  return result;
 }
