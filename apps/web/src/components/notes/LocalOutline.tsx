@@ -8,7 +8,7 @@ import {useCopyFeedback} from "@/components/ui/useCopyFeedback";
 import {Hold, useOutcome} from "@/components/feedback/Feedback";
 import {Fact} from "@/components/feedback/Fact";
 import {Ruling} from "@/components/feedback/Ruling";
-import type {CommandVerb} from "@/components/feedback/stage";
+import {useStage, type CommandVerb} from "@/components/feedback/stage";
 import {OutlineEmbeddingOccurrence, useEditorDraft} from "@/lib/notes/editorHost";
 import {useWordsAtRisk, useWritingRuntime} from "@/lib/notes/hooks";
 import {useAuthoredAccountId, useAuthoredStore, useFoldMemory} from "@/lib/authored/provider";
@@ -24,6 +24,9 @@ import {WorkHistoryContext} from "@/lib/notes/work";
 import {WorkConversionError, WorkJoinError, WorkUnavailableError} from "@nexus/authored/types";
 import {usePaneAnchorGeometry, usePaneBeforeLayout, usePaneInputLease, usePaneRevealAnchor, usePaneScrollMotion, usePaneVisitRetained} from "@/lib/workspace/paneReturnMemento";
 import {usePaneOutlineCommands} from "@/lib/panes/paneChrome";
+import {activateTargetLink} from "@/lib/panes/targetLinkActivation";
+import {useLatestWorkspace} from "@/lib/workspace/store";
+import {routeFor} from "@/lib/resources/localResource";
 import {useNativeKeyboardVisibility} from "@/lib/ui/useKeyboardInset";
 import {ClipboardWriteUnavailableError} from "@/lib/ui/copyText";
 import {useRenderEnvironment} from "@/lib/renderEnvironment/provider";
@@ -47,7 +50,6 @@ export interface LocalOutlineHandle {
   focusRoot(resolve?: (document: WritingDocument) => FocusSelection, mayFocus?: () => boolean): Promise<void>;
   focusNote(ref: string, signal?: AbortSignal): Promise<boolean>;
   focusFirst(mayFocus?: () => boolean): Promise<void>;
-  rootText(): string;
 }
 type Props = {rootRef: string; rootMode?: "canonical-page" | "canonical-note" | "page-authoring"; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
   filter?: string; occurrencePrefix?: string; attached?: boolean; historyAllowance?: OutlineHistoryAllowance | null; presentationAllowance?: OutlinePresentationAllowance | null; rootPresentation?: RootPresentation; initialRows?: 1 | 32;
@@ -91,6 +93,25 @@ export function useLocalOutlineRoot({rootRef, rootMode, rootField, prelude = EMP
   attached = true, historyAllowance = null, presentationAllowance = null, rootPresentation = "paper", initialRows = 32, quietOpening = false, revealHostRoot, primaryWriting}: Props & {primaryWriting: boolean}): LocalOutlineRoot {
   const canonicalRoot = rootMode === "canonical-page" ? "page" : rootMode === "canonical-note" ? "note" : null;
   const runtime = useWritingRuntime();
+  const stage = useStage(), workspace = useLatestWorkspace();
+  const {say: reportRefusal} = useOutcome("immediate");
+  const onDisplacedNote = useCallback((ref: string, reason: string) => {
+    const href = routeFor(ref);
+    if (href === null) throw new Error("Displaced writing needs a permanent address");
+    const key = `displaced-note:${ref}`;
+    stage.hold({key, owner: {address: {kind: "Workspace"}}, frame: null, risk: false, attempt: 0, delivery: "immediate",
+      line: {fact: "the note is saved on this device.", reason}, verbs: [
+        {label: "open note", href, onActivate: event => {
+          const current = workspace();
+          const result = activateTargetLink({event, target: {href}, runtime: {
+            activateTarget: input => current.activateWorkspaceTarget({...input, originPaneId: current.state.active_primary_pane_id}),
+          }});
+          if (result === "handled-default" || result === "handled-new-pane") stage.dismiss(key);
+          return result;
+        }},
+        {label: "dismiss", commandKey: "DismissDisplacedNote", run: () => stage.dismiss(key)},
+      ]});
+  }, [stage, workspace]);
   const guard = useWorkGuard();
   const accountId = useAuthoredAccountId();
   const foldMemory = useFoldMemory();
@@ -128,14 +149,15 @@ export function useLocalOutlineRoot({rootRef, rootMode, rootField, prelude = EMP
     const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify,
       canonicalRoot === "page" ? {kind: "await-root", ref: rootRef} : {kind: "bound", ref: rootMode === "page-authoring" ? rootRef : null});
     const controller = new OutlineController(runtime, history, input, rootRef, branch, configuredField, prelude, notify, changed, guard, pending.value, presentationAllowance ?? new OutlinePresentationAllowance(notify),
-      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, primaryWriting, foldMemory, canonicalRoot);
+      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null,
+      initialRows, primaryWriting, foldMemory, canonicalRoot, reportRefusal, onDisplacedNote);
     controller.beforeLayout = () => pane.current.beforeLayout();
     setMounted({id: crypto.randomUUID(), controller});
     if (apiRef) apiRef.current = controller;
     return () => {if (apiRef?.current === controller) apiRef.current = null; controller.close(); history.close();};
     // Presentation and latent-page props update the mounted session below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, input, rootRef, rootMode, canonicalRoot, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting, foldMemory]);
+  }, [runtime, input, rootRef, rootMode, canonicalRoot, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting, foldMemory, reportRefusal, onDisplacedNote]);
   const controller = current?.controller ?? null;
   useLayoutEffect(() => {if (controller) controller.revealHostRoot = revealHostRoot ?? null;}, [controller, revealHostRoot]);
   useLayoutEffect(() => {
@@ -151,7 +173,8 @@ export function useLocalOutlineRoot({rootRef, rootMode, rootField, prelude = EMP
   useLayoutEffect(() => {controller?.refresh();}, [controller, showChildren]);
   const wrap = (node: ReactNode) => <SharedOutline value={controller}><ResourceBranch value={branch}>{node}</ResourceBranch></SharedOutline>;
   const rootEditor = presented && rootAvailable && presentation.rootEditor !== null ? wrap(presentation.rootEditor) : null;
-  const view = current && presented ? <div hidden={!showChildren}><MountedOutline key={current.id} controller={current.controller} pending={pending}
+  const view = current && presented ? <div hidden={!showChildren} className={rootField && rootPresentation === "paper" ? styles.paper : undefined}>
+    <MountedOutline key={current.id} controller={current.controller} pending={pending}
     rootRef={rootRef} rootField={configuredField} filter={filter} occurrencePrefix={occurrencePrefix} failure={failure} setFailure={setFailure}
     received={received} onReady={setEditor} quietOpening={quietOpening}/></div>
     // Before the session mounts, its ruling stands in the session's own type, whatever hosts the outline.
@@ -176,7 +199,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   useLayoutEffect(() => controller.setMotion(motion), [controller, motion]);
   useLayoutEffect(() => controller.readLayout().geometry.refreshRange?.());
   controller.platform = useRenderEnvironment().platform;
-  const {say} = useOutcome();
+  const {say} = useOutcome("immediate");
   const [manualCopy, setManualCopy] = useState<string | null>(null);
   const copied = useCopyFeedback(pending.owner);
   const copy = (text: string) => copied.copy(text).then(() => setManualCopy(null), (error: unknown) => {

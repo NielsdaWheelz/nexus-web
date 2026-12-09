@@ -199,7 +199,7 @@ export interface OutlineIndexItem { link_id: string; other_ref: ResourceRef; mat
 export type OutlineFilterResult = {kind: "changed"} | {kind: "range"; total: number; start: number; items: OutlineIndexItem[]};
 export type OutlineFilterRequest = {kind: "outline_filter"; parent_ref: ResourceRef; text: string; start: number; limit: number; expected_revision: Counter | null};
 export interface OutlineRange { start_rank: number | null; cursor: string | null; anchor_link_id: string | null; limit: number }
-export interface OutlineWindowSlice { total: number; start_rank: number | null; rows: QueryRow[]; children: (boolean | null)[]; next_cursor: string | null; previous_cursor: string | null; proof: OutlineWindowProof }
+export interface OutlineWindowSlice { total: number; start_rank: number | null; rows: QueryRow[]; children: (boolean | null)[]; sole_membership: boolean[]; next_cursor: string | null; previous_cursor: string | null; proof: OutlineWindowProof }
 export type AuthoredQuery =
   | PageRegisterRequest
   | {kind: "register_label"; ref: ResourceRef}
@@ -248,7 +248,7 @@ type FieldAnswers = {
 type Answers = {[K in keyof FieldAnswers]: Record<K, FieldAnswers[K]>} &
   Record<PageKind, PageAnswer> & {[K in WorkKind]: {work_index: WorkRegisterResult<K> | null}} & {
     binding: {binding_id: string | null}; positions: {positions: LinkState[]; next_cursor: string | null};
-    outline_children: {children: (boolean | null)[]}; outline_windows: {outline_windows: OutlineWindowSlice[]; scope_available: boolean};
+    outline_children: {children: (boolean | null)[]}; outline_windows: {outline_windows: OutlineWindowSlice[]; scope_available: boolean; command_seq: Counter};
     excerpt: Pick<PageAnswer, "rows" | "scope_available">;
     /** Published source identity grants no permission to read the source. */
     source_alias: {canonical_source_ref: ResourceRef | null};
@@ -271,7 +271,7 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
 
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
-export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
+export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[]; incident_refs?: string[] }
 export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback" | "fold";
 export interface DeviceRow {
   key: string;

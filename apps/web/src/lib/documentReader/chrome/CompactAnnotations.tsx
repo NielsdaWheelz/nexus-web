@@ -1,5 +1,7 @@
 "use client";
 import { CommandTooLargeError } from "@nexus/authored/types";
+import * as Y from "yjs";
+import { encodeBytes, hydrateNote, readBody } from "@nexus/authored/documents";
 import ReaderExcerpt from "@/components/resources/ReaderExcerpt";
 import { ExcerptCaptureError, excerptView } from "@nexus/authored/excerpt";
 
@@ -17,7 +19,8 @@ import ResourceOutlineRow from "@/components/resources/ResourceOutlineRow";
 import Dialog from "@/components/ui/Dialog";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useWritingRuntime } from "@/lib/notes/hooks";
-import { LocalCommitError, isAuthoredStorageFailure } from "@/lib/notes/runtime";
+import { LocalCommitError, isAuthoredStorageFailure, type LocalCommit } from "@/lib/notes/runtime";
+import { applyDraftBody } from "@/lib/notes/editorBinding";
 import { deleteResource } from "@/lib/resourceGraph/links";
 import { localResourceLabel } from "@/lib/resources/localResource";
 import { bodyHasContent, emptyBody, type NoteBody } from "@nexus/authored/body";
@@ -82,6 +85,8 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   const setNote = (body: NoteBody) => setNoteBody(current => ({ ...current, body, revision: current.revision + 1 }));
   const hasNote = bodyHasContent(note.body);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const materialized = useRef<{open: Open; id: string; baseline: string; revision: number} | null>(null);
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
   const copied = useCopyFeedback(open);
   const [manualCopy, setManualCopy] = useState<string | null>(null);
@@ -91,7 +96,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   const [issue, setIssue] = useState<Issue | null>(null);
   const issueId = useId();
   const changedId = useId();
-  const { say } = useOutcome();
+  const { say } = useOutcome("immediate");
   // A failed frame retries through the account writing owner, never a new save.
   const blocked = useSyncExternalStore(writing?.subscribe ?? NO_SUBSCRIPTION, () => writing?.snapshot().error != null, () => false);
   const currentInput = useRef({open, mounted: true});
@@ -103,38 +108,65 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
     [doc, focused, state.marks]);
 
   /** Runs one local commit; the typed annotation clears only once its commit is durable. */
-  const commit = (run: () => Promise<unknown>, done: () => void, op: "Save" | "Delete", recovery: Issue | null = issue): void => {
-    const submitted = {open, revision: draft.read().revision};
-    let failed = false;
-    const finish = () => {
+  const commit = (run: () => Promise<LocalCommit>, done: (receipt: LocalCommit, sameDraft: boolean) => void, op: "Save" | "Delete",
+    submitted = {open, revision: draft.read().revision}, recovery: Issue | null = issue): void => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const finish = (receipt: LocalCommit) => {
       if (!currentInput.current.mounted || currentInput.current.open !== submitted.open) return;
+      const settled = submitted.open?.kind !== "selection" || selectionEditor.current?.settleNativeInput() === true;
       const current = draft.read();
-      if (current.hyperlink || current.attachment || failed && submitted.open?.kind === "selection" && !selectionEditor.current?.settleNativeInput()) return;
-      if (draft.read().revision === submitted.revision) {setIssue(null); setNote(emptyBody()); done();}
+      const sameDraft = settled && !current.hyperlink && !current.attachment && current.revision === submitted.revision;
+      setIssue(current => current === recovery ? null : current);
+      if (sameDraft) setNote(emptyBody());
+      done(receipt, sameDraft);
     };
     setBusy(true);
     void run().then(finish, (error: unknown) => {
-      failed = true;
-      if (error instanceof LocalCommitError) {setIssue(current => current === recovery ? null : current); void error.completion.then(finish, () => {}); return;}
+      if (error instanceof LocalCommitError) {setIssue(current => current === recovery ? null : current); return error.completion.then(finish, () => {});}
       // a dialog closed while its commit ran leaves no input to stand beneath: its refusal is said.
       const closed = currentInput.current.open !== submitted.open;
       if (error instanceof CommandTooLargeError) {if (closed) say({fact: "this passage is too long to save."}); else setIssue({kind: "TooLarge"}); return;}
       if (!isAuthoredStorageFailure(error)) {setDefect({error}); return;}
       if (op === "Delete") {
-        say({fact: "couldn’t delete the highlight."}, [{label: "retry", commandKey: "RetryHighlightDelete", run: () => commit(run, done, "Delete")}]);
+        say({fact: "couldn’t delete the highlight."}, [{label: "retry", commandKey: "RetryHighlightDelete", run: () => commit(run, done, "Delete", submitted)}]);
         return;
       }
-      const failure: Issue = {kind: "Unsaved", retry: () => commit(run, done, "Save", failure)};
+      const failure: Issue = {kind: "Unsaved", retry: () => commit(run, done, "Save", submitted, failure)};
       if (closed) say({fact: "couldn’t save the highlight."}, [{label: "retry", commandKey: "RetryAnnotationSave", run: failure.retry}]);
       else setIssue(failure);
-    }).finally(() => {if (currentInput.current.mounted) setBusy(false);});
+    }).finally(() => {inFlight.current = false; if (currentInput.current.mounted) setBusy(false);});
   };
   const sourceChanged = open?.kind === "selection" && (doc === null || open.identity !== doc.identity);
-  const save = (capture: Capture, withNote: boolean) => {
-    if (!writing || sourceChanged || blocked || busy || note.hyperlink || note.attachment) return;
-    const id = crypto.randomUUID();
-    commit(() => createHighlight(writing, { id, capture, color: "yellow", annotation: withNote && hasNote ? note.body : null,
-      source: capture.sourceRef === `media:${mediaId}` || capture.sourceRef.startsWith("fragment:") ? source : null }), () => setOpen({ kind: "annotation", id, mark: null }), "Save");
+  const save = () => {
+    if (!writing || open?.kind !== "selection" || currentInput.current.open !== open || inFlight.current || blocked || issue?.kind === "Unsaved" || !selectionEditor.current?.settleNativeInput()) return;
+    const shown = reader.getState().document, submitted = draft.read();
+    if (shown.status !== "ready" || shown.doc.identity !== open.identity || submitted.hyperlink || submitted.attachment) return;
+    const previous = materialized.current?.open === open ? materialized.current : null;
+    const id = previous?.id ?? crypto.randomUUID(), ref = `highlight:${id}`, {capture} = open;
+    const show = () => {const target: Open = {kind: "annotation", id, mark: null}; currentInput.current.open = target; setOpen(target);};
+    if (previous?.revision === submitted.revision) {setNote(emptyBody()); show(); return;}
+    let baseline: string | null = null;
+    let run: () => Promise<LocalCommit>;
+    if (previous) {
+      // A newer revision survived its first receipt. Edit the exact Yjs items
+      // that receipt created so another reader’s concurrent text survives.
+      const clone = hydrateNote(previous.baseline), before = Y.encodeStateVector(clone);
+      try {
+        applyDraftBody(clone, readBody(clone), submitted.body);
+        const update = encodeBytes(Y.encodeStateAsUpdate(clone, before));
+        baseline = encodeBytes(Y.encodeStateAsUpdate(clone));
+        run = () => writing.run({kind: "edit_body", ref, body_update: update});
+      } finally {clone.destroy();}
+    } else run = () => createHighlight(writing, {id, capture, color: "yellow", annotation: bodyHasContent(submitted.body) ? submitted.body : null,
+      source: capture.sourceRef === `media:${mediaId}` || capture.sourceRef.startsWith("fragment:") ? source : null});
+    commit(run, (receipt, sameDraft) => {
+      if (sameDraft) {show(); return;}
+      const created = receipt.change.resources.find(patch => patch.ref === ref);
+      const state = baseline ?? (created?.kind === "highlight" ? created.body_update : null);
+      if (!state) {setDefect({error: new Error("saved annotation has no permanent body")}); return;}
+      materialized.current = {open, id, baseline: state, revision: submitted.revision};
+    }, "Save", {open, revision: submitted.revision});
   };
   const annotation = open?.kind === "annotation" ? annotations.annotation(open.id) : null;
   const lastAnnotation = useRef(annotation);
@@ -197,9 +229,9 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
       {open?.kind === "selection" ? <div className={styles.compactAnnotation} onKeyDown={linkedWork.onKeyDown}>
         <ReaderExcerpt excerpt={excerptView(open.capture.selection.excerpt, "full", { kind: "capture" })} color={chat ? null : "yellow"} full />
         {sourceChanged ? <Field id={changedId} line={{ fact: "the text changed.", reason: "your words are kept." }} /> : null}
-        {editor(chat ? "write an annotation or ask a question…" : "write an annotation…", () => save(open.capture, true))}
+        {editor(chat ? "write an annotation or ask a question…" : "write an annotation…", () => queueMicrotask(save))}
         <div className={styles.compactActions}>
-          <Button emphasis="strong" aria-busy={busy} aria-describedby={saveDescribedBy} disabled={sourceChanged || busy || blocked || note.hyperlink || note.attachment} onClick={() => save(open.capture, true)}>{hasNote ? "save annotation" : "save highlight"}</Button>
+          <Button emphasis="strong" aria-busy={busy} aria-describedby={saveDescribedBy} disabled={sourceChanged || busy || blocked || issue?.kind === "Unsaved" || note.hyperlink || note.attachment} onClick={save}>{hasNote ? "save annotation" : "save highlight"}</Button>
           {chat ? <Button disabled={sourceChanged || busy || note.hyperlink || note.attachment} onClick={ask}>ask librarian</Button> : null}
           {workControls}
           <Button onClick={close}>cancel</Button>
@@ -225,7 +257,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
         <div className={styles.compactActions}>
           {chat ? <Button disabled={!annotation?.display || busy} onClick={ask}>ask librarian</Button> : null}
           {workControls}
-          <Button tone="danger" aria-busy={busy} aria-describedby={!annotation ? changedId : undefined} disabled={!annotation || busy || blocked || !writing} onClick={() => commit(() => deleteResource(writing!, { ref: shownAnnotation.ref }), close, "Delete")}>delete highlight</Button>
+          <Button tone="danger" aria-busy={busy} aria-describedby={!annotation ? changedId : undefined} disabled={!annotation || busy || blocked || !writing} onClick={() => commit(() => deleteResource(writing!, { ref: shownAnnotation.ref }), (_receipt, same) => {if (same) close();}, "Delete")}>delete highlight</Button>
         </div>
         {issueNotice}
       </div> : null}

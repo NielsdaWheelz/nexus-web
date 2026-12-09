@@ -1,6 +1,49 @@
 /** Selection names displayed occurrences; plans change their incoming placements. */
 import type {FocusSelection} from "./editorTypes";
 import type {WritingDocument} from "./runtime";
+import type {LocalCommit} from "./runtime";
+import {insertionPositions, type OrderedLink} from "@nexus/authored/commands";
+import type {LinkState, Vector} from "@nexus/authored/types";
+
+/** Order for the two ends of a relationship. Local positions have values immediately,
+ * while membership and register stamps belong to the writer's eventual receipt. */
+export interface PositionedEdge {link_id: string; endpoint_a: string; endpoint_b: string; position_a: string; position_b: string}
+export function positionedEdge(link: LinkState): PositionedEdge {
+  if (!link.position_a || !link.position_b) throw new Error("a stored outline relationship is missing its order");
+  return {link_id: link.link_id, endpoint_a: link.endpoint_a, endpoint_b: link.endpoint_b, position_a: link.position_a.value, position_b: link.position_b.value};
+}
+export interface PlacementOrder {edges: readonly PositionedEdge[]; first: boolean; last: boolean}
+export interface ObservedEdge {edge: PositionedEdge; membership: LinkState | Promise<LinkState | null>; membershipBudget: Vector}
+export type EdgeEdit = {kind: "unfile"; source: ObservedEdge} | {kind: "file"; edge: PositionedEdge; previous: PositionedEdge | null}
+  | {kind: "position"; edge: PositionedEdge; endpoint: string; value: string; neighbor?: true};
+export type EdgeView = {link_id: string; edge: PositionedEdge | null; endpoint?: string};
+export interface PreparedRange {
+  plan: RangePlan;
+  edits: readonly EdgeEdit[];
+  requiredRefs: readonly string[];
+  required: readonly ObservedEdge[];
+  dependencies: readonly Promise<LocalCommit>[];
+  rows: readonly {before: Placement; after: Placement | null; original: ObservedEdge; placed: PositionedEdge | null; mirror: boolean}[];
+}
+export function rangeEdges(edit: EdgeEdit, forward: boolean): EdgeView {
+  if (edit.kind === "unfile") return {link_id: edit.source.edge.link_id, edge: forward ? null : edit.source.edge};
+  if (edit.kind === "file") return {link_id: edit.edge.link_id, edge: forward ? edit.edge : null};
+  const key = edit.endpoint === edit.edge.endpoint_a ? "position_a" : "position_b";
+  return {link_id: edit.edge.link_id, endpoint: edit.endpoint, edge: forward ? {...edit.edge, [key]: edit.value} : edit.edge};
+}
+export function positionInOrder(order: PlacementOrder, endpoint: string, link_id: string, after: string | null, before: string | null): OrderedLink[] | null {
+  const siblings = order.edges.filter(edge => edge.link_id !== link_id).map(edge => ({link_id: edge.link_id,
+    position: edge.endpoint_a === endpoint ? edge.position_a : edge.position_b}))
+    .sort((a, b) => a.position < b.position ? -1 : a.position > b.position ? 1 : a.link_id < b.link_id ? -1 : 1);
+  const anchor = before ?? after, at = anchor === null ? siblings.length : siblings.findIndex(peer => peer.link_id === anchor);
+  if (at < 0) return null;
+  const index = after !== null && before === null ? at + 1 : at;
+  const left = siblings[index - 1]?.position, right = siblings[index]?.position;
+  if (left === undefined && !order.first || right === undefined && !order.last) return null;
+  // Rekeying a tie requires both outside bounds, including the start/end of the whole order.
+  if (left !== undefined && left === right && (!order.first && siblings[0]!.position === left || !order.last && siblings.at(-1)!.position === left)) return null;
+  return insertionPositions(siblings, index, link_id);
+}
 
 export const ACROSS_FIELDS = {fact: "couldn’t change text across fields.", reason: "select the items to change them together."};
 
@@ -21,7 +64,7 @@ export interface SelectionRow {
   kind: "body" | "title" | "reference"; root: boolean; seed: boolean; selectable: boolean; eligible_parent: boolean; ready: boolean; gap: boolean;
 }
 export type RangeSnapshot = {rows: readonly SelectionRow[]};
-type Refusal = {kind: "refusal"; reason: RangeReason};
+type Refusal = {kind: "refusal"; reason: Exclude<RangeReason, "gap">} | {kind: "refusal"; reason: "gap"; gap_id: string; end: "first" | "last"};
 
 export function rangeSelection(snapshot: RangeSnapshot, anchor_id: string, head_id: string): {kind: "selection"; selection: BlockRange} | Refusal {
   const anchor = snapshot.rows.find(row => row.row_id === anchor_id), head = snapshot.rows.find(row => row.row_id === head_id);
@@ -29,7 +72,8 @@ export function rangeSelection(snapshot: RangeSnapshot, anchor_id: string, head_
   if (anchor.scope_id !== head.scope_id) return {kind: "refusal", reason: "scope"};
   const order = snapshot.rows.filter(row => row.scope_id === anchor.scope_id), from = order.indexOf(anchor), to = order.indexOf(head);
   const rows = order.slice(Math.min(from, to), Math.max(from, to) + 1);
-  if (rows.some(row => row.gap)) return {kind: "refusal", reason: "gap"};
+  const gap = rows.find(row => row.gap);
+  if (gap) return {kind: "refusal", reason: "gap", gap_id: gap.row_id, end: "first"};
   return {kind: "selection", selection: {anchor_id, head_id, row_ids: rows.filter(row => row.selectable).map(row => row.row_id)}};
 }
 
@@ -47,7 +91,8 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
   if (members.some(row => row.scope_id !== members[0]!.scope_id)) return {kind: "refusal", reason: "scope"};
   const span = snapshot.rows.filter(row => row.scope_id === members[0]!.scope_id);
   const selectedAt = members.map(row => span.indexOf(row));
-  if (span.slice(Math.min(...selectedAt), Math.max(...selectedAt) + 1).some(row => row.gap)) return {kind: "refusal", reason: "gap"};
+  const gap = span.slice(Math.min(...selectedAt), Math.max(...selectedAt) + 1).find(row => row.gap);
+  if (gap) return {kind: "refusal", reason: "gap", gap_id: gap.row_id, end: "first"};
   const beneath = (row: SelectionRow, ancestors: ReadonlySet<string>) => {
     let parent = row.parent_id;
     while (parent !== null) {if (ancestors.has(parent)) return true; parent = rows.get(parent)?.parent_id ?? null;}
@@ -76,7 +121,7 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
       const at = siblings.indexOf(first), preceding = siblings[at - 1], parent = rows.get(first.parent_id!);
       let target: SelectionRow, after_id: string | null, before_id: string | null;
       if (command === "indent") {
-        if (preceding?.gap) return {kind: "refusal", reason: "gap"};
+        if (preceding?.gap) return {kind: "refusal", reason: "gap", gap_id: preceding.row_id, end: "last"};
         if (!preceding || rootIds.has(preceding.row_id)) return {kind: "refusal", reason: "no_preceding"};
         if (!preceding.eligible_parent || !preceding.ready || preceding.ref === null) return {kind: "refusal", reason: "invalid_parent"};
         target = preceding; after_id = null; before_id = null;
@@ -86,13 +131,13 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
         if (!grandparent?.ref) return {kind: "refusal", reason: "unavailable"};
         const peers = snapshot.rows.filter(row => row.parent_id === parent.parent_id && (row.selectable || row.gap));
         const next = peers[peers.indexOf(parent) + 1];
-        if (next?.gap) return {kind: "refusal", reason: "gap"};
+        if (next?.gap) return {kind: "refusal", reason: "gap", gap_id: next.row_id, end: "first"};
         target = grandparent; after_id = outdentedAfter.get(parent.row_id) ?? parent.row_id; before_id = next?.row_id ?? null;
       } else if (command === "move_up" || command === "move_down") {
         if (!parent?.ref) return {kind: "refusal", reason: "unavailable"};
         const neighbour = command === "move_up" ? preceding : siblings[siblings.indexOf(last) + 1];
         if (!neighbour) return {kind: "refusal", reason: command === "move_up" ? "edge_first" : "edge_last"};
-        if (neighbour.gap) return {kind: "refusal", reason: "gap"};
+        if (neighbour.gap) return {kind: "refusal", reason: "gap", gap_id: neighbour.row_id, end: command === "move_up" ? "last" : "first"};
         target = parent; after_id = command === "move_up" ? null : neighbour.row_id; before_id = command === "move_up" ? neighbour.row_id : null;
       } else {
         if (!destination) return {kind: "refusal", reason: "unavailable"};
@@ -101,12 +146,11 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
         for (const id of [destination.after_id, destination.before_id]) {
           if (id === null) continue;
           const anchor = rows.get(id);
-          if (anchor?.gap) return {kind: "refusal", reason: "gap"};
+          if (anchor?.gap) return {kind: "refusal", reason: "gap", gap_id: anchor.row_id, end: id === destination.before_id ? "first" : "last"};
           if (!anchor || rootIds.has(id) || beneath(anchor, rootIds)) return {kind: "refusal", reason: "invalid_parent"};
         }
         target = into; after_id = destination.after_id; before_id = destination.before_id;
       }
-      if (siblings.slice(at, siblings.indexOf(last) + 1).some(row => row.gap)) return {kind: "refusal", reason: "gap"};
       for (const row of run) {
         if (target.ref === row.ref || target.row_id === row.row_id || beneath(target, new Set([row.row_id])))
           return {kind: "refusal", reason: "invalid_parent"};
@@ -117,7 +161,8 @@ export function planRange(command: RangeCommand, snapshot: RangeSnapshot, select
       if (command === "outdent") {
         // Flat order: the siblings below the run become the last root's children, after its own; a gap there hides siblings.
         const following = siblings.slice(siblings.indexOf(last) + 1).filter(row => !rootIds.has(row.row_id));
-        if (following.some(row => row.gap)) return {kind: "refusal", reason: "gap"};
+        const gap = following.find(row => row.gap);
+        if (gap) return {kind: "refusal", reason: "gap", gap_id: gap.row_id, end: "first"};
         let adopted: string | null = null;
         for (const row of following) {
           if (last.ref === row.ref) return {kind: "refusal", reason: "invalid_parent"};

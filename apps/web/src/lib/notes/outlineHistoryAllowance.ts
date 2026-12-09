@@ -1,11 +1,9 @@
 /** A mounted writing surface shares one finite undo allowance. Presentation
  * leases do not consume it; only actual chronology and causal captures do. */
-import * as Y from "yjs";
 import type {WritingDocument} from "./runtime";
 
 interface Member {
-  documents(): readonly WritingDocument[];
-  bytes(): number;
+  retention(): {documents: readonly WritingDocument[]; bytes: number};
   retiring(): boolean;
   oldest(): number | null;
   retire(): void;
@@ -23,9 +21,10 @@ export class OutlineHistoryAllowance {
   trim(): void {
     // Retirement still owns its documents until settlement calls trim again.
     if (![...this.members].some(member => member.retiring())) {
-      const documents = new Set([...this.members].flatMap(member => member.documents()));
-      const bytes = [...documents].reduce((total, document) => total + Y.encodeStateAsUpdate(document.doc).byteLength, 0)
-        + [...this.members].reduce((total, member) => total + member.bytes(), 0);
+      const retained = [...this.members].map(member => member.retention());
+      const documents = new Set(retained.flatMap(item => item.documents));
+      const bytes = [...documents].reduce((total, document) => total + document.encodedBytes(), 0)
+        + retained.reduce((total, item) => total + item.bytes, 0);
       if (documents.size > 64 || bytes > 16 * 1024 * 1024) {
         let oldest: Member | null = null, stamp = Infinity;
         for (const member of this.members) {

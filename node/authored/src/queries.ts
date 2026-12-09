@@ -357,6 +357,12 @@ function eligibleChildren(endpoint: string, excluded: string): string {
   }).join(" OR ");
 }
 
+export const INCIDENT_LINKS_SQL = `SELECT state_json FROM (
+  SELECT state_json FROM links INDEXED BY links_a WHERE endpoint_a=?1 AND visible=1 LIMIT 2
+) UNION ALL SELECT state_json FROM (
+  SELECT state_json FROM links INDEXED BY links_b WHERE endpoint_b=?1 AND visible=1 LIMIT 2
+) LIMIT 2`;
+
 /** One bounded graph proof. Structural ranks exclude traversed edges. Raw
  * cursor and anchor slices keep the existing command boundaries. */
 function outlineWindow(query: Omit<Extract<AuthoredQuery, {kind: "outline_windows"}>, "ranges"> & OutlineRange): CompiledQuery {
@@ -385,6 +391,8 @@ function outlineWindow(query: Omit<Extract<AuthoredQuery, {kind: "outline_window
   const previous = around ? `previous_candidates AS(${orderedIncident("AND(POSITION,l.link_id)<((SELECT position FROM raw_first),(SELECT link_id FROM raw_first))", "DESC", "1", "NULL")}),` : "";
   const previousCursor = around ? "CASE WHEN EXISTS(SELECT 1 FROM previous_candidates) THEN (SELECT link_id FROM raw_first) ELSE NULL END" : "NULL";
   const child = `CASE WHEN ${live("p.other_ref")} THEN (${eligibleChildren("p.other_ref", "l.link_id=p.link_id OR EXISTS(SELECT 1 FROM json_each(?6) excluded WHERE excluded.value=l.link_id)")}) ELSE NULL END`;
+  const sole = (["a", "b"] as const).map(side =>
+    `NOT EXISTS(SELECT 1 FROM links l INDEXED BY links_${side} WHERE l.endpoint_${side}=p.other_ref AND l.visible=1 AND l.link_id<>p.link_id)`).join(" AND ");
   // Internal part/ref/value_json records carry a resource projection or an edge
   // (raw/before/after/tail); only raw edges have child_available. The single meta
   // record carries next_cursor/previous_cursor. SQL's position/link_id/ref order
@@ -400,17 +408,17 @@ function outlineWindow(query: Omit<Extract<AuthoredQuery, {kind: "outline_window
     before_edge AS(SELECT * FROM before_candidates ORDER BY position DESC,link_id DESC LIMIT 1),
     after_edge AS(SELECT * FROM after_candidates ORDER BY position,link_id LIMIT 1),
     tail_edge AS(SELECT * FROM tail_candidates ORDER BY position DESC,link_id DESC LIMIT 1),
-    edges(part,link_id,position,position_json,other_ref,child_available) AS MATERIALIZED(
-      SELECT 'raw',p.link_id,p.position,p.position_json,p.other_ref,${child} FROM page_links p
-      UNION ALL SELECT 'before',link_id,position,position_json,other_ref,NULL FROM before_edge
-      UNION ALL SELECT 'after',link_id,position,position_json,other_ref,NULL FROM after_edge
-      UNION ALL SELECT 'tail',link_id,position,position_json,other_ref,NULL FROM tail_edge),
+    edges(part,link_id,position,position_json,other_ref,child_available,sole_membership) AS MATERIALIZED(
+      SELECT 'raw',p.link_id,p.position,p.position_json,p.other_ref,${child},(${sole}) FROM page_links p
+      UNION ALL SELECT 'before',link_id,position,position_json,other_ref,NULL,NULL FROM before_edge
+      UNION ALL SELECT 'after',link_id,position,position_json,other_ref,NULL,NULL FROM after_edge
+      UNION ALL SELECT 'tail',link_id,position,position_json,other_ref,NULL,NULL FROM tail_edge),
     wanted(ref) AS(SELECT ?1 UNION SELECT other_ref FROM page_links),
     readable AS NOT MATERIALIZED(${boundedReadable(PASSAGE_PROJECTION_SQL)})
-    SELECT 'resource' AS part,r.ref,r.projection_json AS value_json,NULL AS child_available,
+    SELECT 'resource' AS part,r.ref,r.projection_json AS value_json,NULL AS child_available,NULL AS sole_membership,
       NULL AS next_cursor,NULL AS previous_cursor,NULL AS position,NULL AS link_id,NULL AS total,NULL AS start_rank FROM readable r
-    UNION ALL SELECT part,other_ref,position_json,child_available,NULL,NULL,position,link_id,NULL,NULL FROM edges
-    UNION ALL SELECT 'meta',NULL,NULL,NULL,
+    UNION ALL SELECT part,other_ref,position_json,child_available,sole_membership,NULL,NULL,position,link_id,NULL,NULL FROM edges
+    UNION ALL SELECT 'meta',NULL,NULL,NULL,NULL,
       CASE WHEN (SELECT COUNT(*) FROM page_links)=?5 THEN (SELECT json_array(position,link_id) FROM page_links ORDER BY position DESC,link_id DESC LIMIT 1) ELSE NULL END,
       ${previousCursor},NULL,NULL,(SELECT count(*) FROM branch_keys),
       CASE WHEN EXISTS(SELECT 1 FROM first_kept) THEN

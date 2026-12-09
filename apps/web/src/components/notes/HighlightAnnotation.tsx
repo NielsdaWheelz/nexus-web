@@ -63,7 +63,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
   const opening = useRef(false); opening.current ||= wanted;
   const opened = useWritingDocument(editable && owned.current === highlightRef && opening.current ? highlightRef : null);
   const guard = useWorkGuard();
-  const {say} = useOutcome();
+  const {say} = useOutcome("immediate");
   const [history, setHistory] = useState<{document: WritingDocument; value: EditorHistory} | null>(null);
   useEffect(() => {
     const document = opened.document;
@@ -71,7 +71,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     const origin = Symbol("highlight annotation occurrence");
     const manager = new Y.UndoManager([document.doc.getXmlFragment("body"), bodyInline(document.doc)], {trackedOrigins: new Set([origin]), captureTimeout: 500});
     const step = (redo: boolean) => replayLocalText(document, manager, redo, () => say({fact: TEXT_LIMIT}));
-    setHistory({document, value: {origin, admitText: (baseline, write) => admitDisplayedText(document, baseline, origin, write, manager),
+    setHistory({document, value: {origin, admitText: (baseline, edit) => admitDisplayedText(document, baseline, origin, edit, manager),
       retain: document.retain, undo: () => step(false), redo: () => step(true), boundary: () => manager.stopCapturing(), record: () => {}}});
     return () => {manager.clear(); manager.destroy();};
   }, [opened.document, say]);
@@ -180,13 +180,14 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     draft.read()?.doc.destroy(); draft.set(null);
   };
   const save = () => {
-    const current = draft.read(), document = opened.document;
-    if (!current || !document || !writing || !ownHistory || busy || current.committing || current.reference || current.hyperlink || current.attachment || !editor.current?.settleNativeInput()) return;
-    if (!resource) return;
-    const submitted = draft.read()!;
+    const document = opened.document;
+    if (!resource || !document || !writing || !ownHistory || busy || !editor.current?.settleNativeInput()) return;
+    const submitted = draft.read();
+    if (!submitted || submitted.committing || submitted.reference || submitted.hyperlink || submitted.attachment) return;
     const delta = Y.encodeStateAsUpdate(submitted.doc, submitted.vector), revision = submitted.revision;
     const origin = ownHistory.origin;
     ownHistory.boundary();
+    draft.set({...submitted, committing: true});
     setBusy(true);
     let admitted;
     try {admitted = writing.admitWriting({credit: null, existing: [{document, origin}], notes: [], mutate: () => {Y.applyUpdate(document.doc, delta, origin);}, prepare: async () => {
@@ -194,8 +195,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
       for (const link of submitted.links) {const target = await prepareTarget(writing, link.target); const prepared = await prepareLink(writing, {source_ref: highlightRef, target_ref: target.ref, source_label: null, target_label: link.label, after: null}); intents.push(...target.intents, ...prepared.intents);}
       return intents;
     }});
-    } catch (error) {setBusy(false); setDefect({error}); return;}
-    draft.set(current => current?.doc === submitted.doc ? {...current, committing: true} : current);
+    } catch (error) {draft.set(current => current?.doc === submitted.doc ? {...current, committing: false} : current); setBusy(false); setDefect({error}); return;}
     ownHistory.boundary();
     const finish = () => {
       setBusy(false); setEditing(bodyHasContent(readBody(document.doc)));

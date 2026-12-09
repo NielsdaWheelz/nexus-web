@@ -43,6 +43,7 @@ import ResourceOutlineList, {
 } from "@/components/resources/ResourceOutlineList";
 import ResourceOutlineRow from "@/components/resources/ResourceOutlineRow";
 import NoteBodyPreview from "./NoteBodyPreview";
+import {isCompletedMarkEnter, type CompositionMark} from "./compositionMark";
 import {useAuthoredQuery} from "@/lib/notes/hooks";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import {authoredItem} from "@/lib/notes/presentation";
@@ -152,7 +153,6 @@ export interface TextEditorHandle {
 export interface NoteEditorHandle extends TextEditorHandle {
   canReplaceProjection(): boolean;
   setInputMode(mode: "text" | "blocks" | "controls"): void;
-  refuse(message: string): void;
 }
 
 /** prosemirror-view 1.41.8 exposes no public DOM reconciliation operation.
@@ -271,7 +271,7 @@ interface CompositionInput {
   body: NoteBody;
   selection: {anchor: number; head: number};
   reference: boolean;
-  returning: {packet: number; active: boolean} | null;
+  returning: {packet: number; active: boolean; action: "confirm" | "split"} | null;
   editBase: TextEditBase | null;
 }
 
@@ -377,7 +377,7 @@ function NoteEditorContent(props: NoteEditorProps) {
   const [active, setActive] = useState<ReadonlySet<Format>>(new Set());
   const [presentation, setPresentation] = useState<"title" | "reference" | "prose" | "code">("prose");
   const [activeRowId, setActiveRowId] = useState<string | null>(null);
-  const { say, fail } = useOutcome();
+  const { say, fail } = useOutcome("immediate");
   const [referenceFocused, setReferenceFocused] = useState(false);
   const [referenceVisible, setReferenceVisible] = useState(true);
   const referenceHost = activeRowId !== null && props.projection ? props.projection.reference(activeRowId) : props.reference ?? null;
@@ -545,6 +545,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       referenceRef.current.close();
       literalSuppressed.current = {row_id: field.row_id};
       view.updateState(EditorState.create({doc: view.state.doc, selection: view.state.selection, plugins: view.state.plugins}));
+      bindingRef.current?.refresh();
     }
     return true;
   };
@@ -559,7 +560,6 @@ function NoteEditorContent(props: NoteEditorProps) {
       bindingRef.current?.handoff(edit.before, edit.after, target ?? undefined);
       if (target !== null && target !== undefined) latest.current.projection?.onEdit(target, edit);
       else latest.current.onEdit(edit);
-      queueMicrotask(() => bindingRef.current?.refresh());
       return true;
     } catch (error) { warn(error instanceof CommandTooLargeError ? WRITING_LIMIT : NOT_INSERTED); return false; }
   }, [warn]);
@@ -862,7 +862,10 @@ function NoteEditorContent(props: NoteEditorProps) {
     };
     nativeInputOpen.current = false;
     let nativePacket = 0;
+    let nativeMark: CompositionMark | null = null;
+    const compositionOpen = () => nativeMark?.end === null;
     let shiftedReturn = false;
+    let confirmingReturn: "down" | "released" | null = null;
     let deletionKey: string | null = null;
     let keylessDeletion: {row_id: string; backward: boolean} | null = null;
     let reconciling = false;
@@ -872,7 +875,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       try { flushNativeDOM(current); } finally { reconciling = false; }
     };
     const commandSelection = (current: EditorView, preserveAtom = false) => {
-      if (current.composing) return;
+      if (current.composing || compositionOpen()) return;
       if (compositionBase.current) finishComposition(current, compositionBase.current, null);
       reconcile(current);
       const selection = current.state.selection;
@@ -918,14 +921,17 @@ function NoteEditorContent(props: NoteEditorProps) {
       binding?.refresh();
     };
     const beginNativeInput = (current: EditorView, event: Event) => {
+      const previous = compositionBase.current;
+      if (previous?.returning?.action === "confirm" && !compositionOpen() && !current.composing)
+        finishComposition(current, previous, null);
       const packet = ++nativePacket;
       nativeInputOpen.current = true;
       // A consumed event has no browser edit to await. Otherwise input/keyup
       // ends the native packet, including default actions after keydown.
       queueMicrotask(() => { if (event.defaultPrevented && packet === nativePacket) releaseNativeInput(current); });
     };
-    const structuralInput = (current: EditorView, inputType: string): boolean => {
-      if (!latest.current.editable || busy.current || current.composing) return false;
+    const structuralInput = (current: EditorView, inputType: string): boolean | "native-range" => {
+      if (!latest.current.editable || busy.current || current.composing || compositionOpen()) return false;
       commandSelection(current, inputType === "deleteContentBackward" || inputType === "deleteContentForward");
       if (current.isDestroyed) return false;
       const referenceField = editingField(current.state);
@@ -959,10 +965,8 @@ function NoteEditorContent(props: NoteEditorProps) {
         warn(ACROSS_FIELDS);
         return true;
       }
-      if ((inputType === "deleteContentBackward" || inputType === "deleteContentForward") && !selection.empty) {
-        current.dispatch(current.state.tr.deleteSelection().scrollIntoView());
-        return true;
-      }
+      // The native editor owns deletion within a text field, including a range supplied by the IME.
+      if (!selection.empty && (inputType === "deleteContentBackward" || inputType === "deleteContentForward")) return "native-range";
       const body = field.node;
       const keys = structuralKeys(current.state);
       if (inputType === "insertLineBreak" && field.kind !== "title") return enter(current.state, current.dispatch);
@@ -1026,7 +1030,7 @@ function NoteEditorContent(props: NoteEditorProps) {
               .setMeta(SOURCE, "external").setMeta(outlineTransactionSource, "projection").setMeta("addToHistory", false));
             field = original.row_id === null ? editingField(current.state) : editingRow(current.state.doc, original.row_id);
             if (!field) throw new Error("a committed composition field was withdrawn");
-            returning = true;
+            returning = original.returning.action === "split";
           }
         }
         const block = field.node, committed = fieldBody(field);
@@ -1243,6 +1247,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       },
       handleDOMEvents: {
         pointerdown(current, event) {
+          confirmingReturn = null;
           const field = event.target instanceof Element ? event.target.closest("[data-outline-field]") : null;
           if (field?.closest(".ProseMirror") === current.dom) {deletionKey = null; keylessDeletion = null;}
           return false;
@@ -1256,13 +1261,18 @@ function NoteEditorContent(props: NoteEditorProps) {
             return true;
           if (["Shift", "Control", "Meta", "Alt", "AltGraph"].includes(event.key)) return false;
           shiftedReturn = event.key === "Enter" && event.shiftKey;
+          // A hardware Enter can arrive unmarked while the IME still owns the text.
+          // Its paragraph default belongs to that press, even if compositionend comes between them.
+          const composing = compositionOpen() || current.composing || event.isComposing || event.keyCode === 229;
+          const markedEnter = isCompletedMarkEnter(nativeMark, event);
+          if (markedEnter) nativeMark = null;
+          confirmingReturn = markedEnter || event.key === "Enter" && composing ? "down" : null;
           if ((event.key === "Backspace" || event.key === "Delete") && !current.composing && !event.isComposing && event.keyCode !== 229) deletionKey = event.key;
           else if (!event.isComposing && event.keyCode !== 229 && event.key !== "Unidentified") {deletionKey = null; keylessDeletion = null;}
           beginNativeInput(current, event);
           // Returning true leaves the browser event alone while stopping PM's
           // keymap/capture fallback from turning composition into a newline.
-          if (current.composing || event.isComposing || event.keyCode === 229)
-            return true;
+          if (composing || confirmingReturn) return true;
           commandSelection(current, event.key === "Backspace" || event.key === "Delete");
           const intent = activeReference(current.state);
           if (intent && referenceRef.current.bindings.handleKey(event, current.composing)) {
@@ -1294,7 +1304,10 @@ function NoteEditorContent(props: NoteEditorProps) {
           return false;
         },
         keyup(current, event) {
-          if (event.key === "Enter") shiftedReturn = false;
+          if (event.key === "Enter") {
+            shiftedReturn = false;
+            confirmingReturn = confirmingReturn && compositionOpen() ? "released" : null;
+          }
           if (event.key === deletionKey) {deletionKey = null; keylessDeletion = null;}
           releaseNativeInput(current); return false;
         },
@@ -1306,10 +1319,16 @@ function NoteEditorContent(props: NoteEditorProps) {
         beforeinput(current, event) {
           beginNativeInput(current, event);
           const composition = compositionBase.current;
+          if ((event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") &&
+              (confirmingReturn || compositionOpen() || current.composing || event.isComposing)) {
+            if (event.cancelable) event.preventDefault();
+            return true;
+          }
           if (composition && event.inputType === "insertCompositionText") {
             const field = editingField(current.state), keys = structuralKeys(current.state);
-            composition.returning = !shiftedReturn && !latest.current.onSave && event.data?.endsWith("\n") === true &&
-              !!field && !!(keys?.split || keys?.enter) && (field.kind !== "body" || field.node.attrs.presentation !== "code") ? {packet: nativePacket, active: true} : null;
+            const split = !latest.current.onSave && !!field && !!(keys?.split || keys?.enter) && (field.kind !== "body" || field.node.attrs.presentation !== "code");
+            composition.returning = !shiftedReturn && event.data?.endsWith("\n") === true && (confirmingReturn || split)
+              ? {packet: nativePacket, active: true, action: confirmingReturn ? "confirm" : "split"} : null;
           }
           if (!current.composing && !event.isComposing)
             commandSelection(current, event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward");
@@ -1349,9 +1368,10 @@ function NoteEditorContent(props: NoteEditorProps) {
           const redo = event.inputType === "historyRedo";
           if (!redo && event.inputType !== "historyUndo") {
             if (!event.cancelable || event.isComposing) return false;
-            if (!structuralInput(current, event.inputType)) return false;
-            event.preventDefault();
-            return true;
+            const structural = structuralInput(current, event.inputType);
+            if (structural === true) event.preventDefault();
+            // Native ranges still take their default action. Skip ProseMirror's Android Backspace fallback.
+            return Boolean(structural);
           }
           if (!event.cancelable) return false;
           event.preventDefault();
@@ -1369,6 +1389,8 @@ function NoteEditorContent(props: NoteEditorProps) {
           return false;
         },
         blur(current) {
+          confirmingReturn = null;
+          nativeMark = null;
           deletionKey = null;
           releaseNativeInput(current);
           if (current.isDestroyed) return false;
@@ -1376,9 +1398,12 @@ function NoteEditorContent(props: NoteEditorProps) {
           latest.current.history?.boundary();
           return false;
         },
-        compositionstart(current) {
+        compositionstart(current, event) {
+          if (compositionOpen() && !event.isTrusted) return true;
           const previous = compositionBase.current;
           if (previous) finishComposition(current, previous, null);
+          confirmingReturn = null;
+          nativeMark = event.isTrusted ? {start: event.timeStamp, end: null} : null;
           syncNativeSelection(current);
           const field = editingField(current.state), block = field?.node;
           if (block && field && compositionBase.current === null)
@@ -1396,6 +1421,8 @@ function NoteEditorContent(props: NoteEditorProps) {
           return false;
         },
         compositionend(current, event) {
+          if (nativeMark?.end === null) nativeMark.end = event.timeStamp;
+          if (confirmingReturn === "released") confirmingReturn = null;
           latest.current.history?.boundary();
           const packet = nativePacket;
           const original = compositionBase.current;
@@ -1453,6 +1480,8 @@ function NoteEditorContent(props: NoteEditorProps) {
         cut(current) {if (!current.composing) commandSelection(current, true); return false;},
       },
       handleKeyDown(current, event) {
+        // ProseMirror also calls this hook directly when a DOM change resembles Enter.
+        if (event.key === "Enter" && (confirmingReturn || compositionOpen())) return true;
         if (current.composing || event.isComposing || event.keyCode === 229)
           return false;
         if (
@@ -1639,7 +1668,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           notifySelection(view.state);
         refreshMarks(view.state);
         if (view.hasFocus()) {setToolbar(!view.state.selection.empty); placeToolbar();}
-        if (binding && !external) queueMicrotask(() => binding.refresh());
+        if (binding && tr.docChanged && !external) binding.refresh();
       },
     });
     viewRef.current = view;
@@ -1755,7 +1784,6 @@ function NoteEditorContent(props: NoteEditorProps) {
         view.setProps({editable: () => latest.current.editable && !busy.current && inputMode.current === "text"});
         if (mode !== "text") {setToolbar(false); setLinkVisible(false);}
       },
-      refuse(message) {warn({ fact: "couldn’t change this outline.", reason: message });},
       canArrange() {
         return latest.current.editable && this.canReplaceProjection();
       },
@@ -1764,7 +1792,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           compositionBase.current === null && referenceRef.current.getState() === null;
       },
       settleNativeInput() {
-        if (nativeInputOpen.current || view.composing) return false;
+        if (nativeInputOpen.current || view.composing || compositionOpen()) return false;
         if (compositionBase.current) {
           const hadReference = referenceRef.current.getState() !== null;
           // an ended composition may still need transfer before this command;

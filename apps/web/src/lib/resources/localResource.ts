@@ -10,7 +10,7 @@ const ROUTES: Partial<Record<string, string>> = {
   highlight: "/highlights", page: "/pages", note_block: "/notes", media: "/media",
   library: "/libraries", podcast: "/podcasts", feed: "/feeds", oracle_reading: "/oracle",
 };
-const routeFor = (ref: string): string | null => {
+export const routeFor = (ref: string): string | null => {
   const parsed = parseResourceRef(ref);
   if (parsed?.scheme === "message") return `/librarian?message=${parsed.id}`;
   const prefix = parsed ? ROUTES[parsed.scheme] : undefined;
