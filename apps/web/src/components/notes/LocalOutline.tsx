@@ -293,7 +293,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
         projection={controller.projection} body={emptyBody()} revision={0} editable={!filter.trim()} label="edit linked items" wordsAtRisk={wordsAtRisk || pendingError !== null}
         history={{undo: history.undo, redo: history.redo, boundary: () => history.boundary()}}
         onEdit={() => {}} onEditorReady={editorReady}/>
-      <OutlineEditorRows mounts={[...controller.mounts.values()]} rows={controller.chrome()} history={history} primaryWriting={primaryWriting}/>
+      <OutlineEditorRows mounts={[...controller.mounts.values()]} rows={controller.chrome()} history={history}/>
     </OutlineDrag></div>
   </OpenOutlineScopes></SharedOutline></WorkHistoryContext>;
 }

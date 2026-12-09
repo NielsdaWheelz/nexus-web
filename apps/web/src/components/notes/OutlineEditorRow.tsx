@@ -108,6 +108,7 @@ export interface OutlineRowChrome {
   parentRef: string;
   parentLabel: string;
   childrenAvailable: boolean;
+  touchDisclose: boolean;
   read: BranchRead;
   open: boolean;
   returnLine: {kind: "absent"} | {kind: "return"; label: string; target: OutlineTarget};
@@ -141,10 +142,10 @@ function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["retu
   </button>;
 }
 
-export default function OutlineEditorRows({mounts, rows, history, primaryWriting}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history: OutlineHistory; primaryWriting: boolean}) {
+export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history: OutlineHistory}) {
   const runtime = usePaneRuntime();
   const today = useAccountToday();
-  const discloseInert = useTouchCapable() && !primaryWriting;
+  const coarse = useTouchCapable();
   // A node view can unmount while its row stays in the session. The admitted rows own the
   // source set, so scrolling past a citation does not by itself restart its subscription.
   const citations = new Map<string, Citation[]>();
@@ -203,8 +204,9 @@ export default function OutlineEditorRows({mounts, rows, history, primaryWriting
             data-row-focusable="true" aria-label={`actions for ${identity}: ${row.label}`} onClick={extended}>{glyph}</button>;
         }}/>
     </span>;
+    const discloseInert = coarse && !row.touchDisclose;
     const disclose = row.childrenAvailable ? <button type="button" className={styles.control} inert={discloseInert} data-row-focusable={discloseInert ? undefined : "true"}
-      data-outline-touch-disclose={primaryWriting ? "" : undefined}
+      data-outline-touch-disclose={row.touchDisclose ? "" : undefined}
       aria-label={`${row.open ? "collapse" : "expand"} ${row.label}`} aria-expanded={row.open} aria-busy={row.read.pending}
       onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); row.toggle();}}><Icon.Disclose open={row.open} size={12}/></button> : null;
     const back = row.returnLine;

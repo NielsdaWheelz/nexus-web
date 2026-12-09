@@ -7,6 +7,7 @@ import { Ruling, RulingRegion } from "@/components/feedback/Ruling";
 import { useOutcome } from "@/components/feedback/Feedback";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import { useLocalOutlineRoot, type LocalOutlineHandle } from "@/components/notes/LocalOutline";
+import outlineStyles from "@/components/notes/LocalOutline.module.css";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import Button from "@/components/ui/Button";
 import CompletedWork from "@/components/work/CompletedWork";
@@ -239,7 +240,7 @@ function Journal({ arrival }: { arrival: string }) {
   const port = window.geometry.read()?.scrollport;
   const portBand = port && paneVisibleBand(port);
   const bandVisible = Boolean(today && bandBox && portBand && bandBox.bottom > portBand.top && bandBox.top < portBand.bottom);
-  return <WorkHistoryContext.Provider value={work.history}><div {...type}>
+  return <WorkHistoryContext.Provider value={work.history}><div {...type} className={outlineStyles.primaryWriting}>
     {today === null ? null : <div ref={bandRef} tabIndex={-1} data-row-focusable="true" className={styles.band} data-pane-return-scope="journal-band" data-collection-row-id="band">
       <p className={cx(styles.bandDate, "reader-display")}><time dateTime={today}>{formatDay(today, today)}</time></p>
       <JournalBandMenu key={today} date={today} refId={byDate.get(today)?.ref ?? null} visible={bandVisible} />
