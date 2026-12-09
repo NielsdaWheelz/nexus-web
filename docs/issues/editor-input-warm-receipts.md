@@ -10,4 +10,6 @@ reproduce from the loaded body, title and reorder cases in `~/.local/state/dev-s
 
 `warm-05` verified the owned chromium process and its normal window. macos declined activation. chromium gained document focus and then reported the page hidden. the fixture withheld the primer. the real lifecycle check needs an actually foreground browser session.
 
+`warm-06` repeated the standard headed driver on `1067267e3`. all six inputs returned exact local receipts within 400 ms. foreground took 27.8 and 27.6 ms, reader tabs 41.7 and 42.0 ms, inert tabs 179.5 and 175.1 ms. the first foreground result presented within 25.6 ms. the run produced no qualified compositor bounds for the other samples and recorded no physical visibility transitions. the earlier slow receipts did not recur. the reopened manifest digest is `e5ef5539402473090df4afc508b6ba66b9d57445ccaa197dc4db80f6ae025ac2`.
+
 close after an explained cause and qualified cold and warm replays on both supported clients, each within 400 ms from input to durable receipt and usable presentation. [editor acceptance](../editor-input.md#acceptance)

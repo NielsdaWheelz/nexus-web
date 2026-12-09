@@ -31,6 +31,8 @@ when only neighboring rows disappear, keep the accepted order key and link-id ti
 
 a complete covering read may withdraw a live edge from the outline while keeping its known link id. the writer checks the endpoints, membership and previous positions at commit. a truly unknown link still needs its first lookup. a completed load tells the writer to repeat the command.
 
+the first settled read of a locally placed caret must cover its known link. if a partial read omits it, keep the current rows and add one bounded range around that link. require each result to belong to its producing request and recheck focus after awaits. a full or targeted read can prove removal and start the existing displaced-note behavior.
+
 editor command outcomes and displaced-note recovery appear while typing. the outline reports a command refusal directly to the notice stage, which owns its display time. a background read can update the outline while the refusal remains readable. the notice frame stays out of the pointer's way. other notices in that frame share its opacity. recovery remains keyboard-reachable and uses the existing hold.
 
 ## small cuts
@@ -57,6 +59,8 @@ paths start at `apps/web/src`. each designer supplies starting content, keystrok
 within one text field, the native editor applies its deletion range and the application reconciles the resulting text once. the application keeps ownership of structural deletion, explicit history commands and atomic objects. a native keyboard can present a gesture as a text-range deletion. honor the input the platform delivered.
 
 the native-range model checks the route, the platform's edit, and its one abstract save. routing preserves the range. the platform step removes its selected item and reaches a terminal state. tlc checked all three states. set `AlsoDeletes` to `"application"` or `"fallback"` to reproduce the extra deletion. the model assumes the platform eventually delivers its own edit. [native range](models/editor-input/NativeRange.tla)
+
+the caret-window model checks 963 states with two placements and one focus change. it checks that an untargeted partial read preserves the focused rank, that an exact read can establish absence, and that admission progresses when current reads and admission steps arrive. weakening request ownership, the final focus check or the bounded targeted read yields counterexamples. [caret window](models/editor-input/CaretWindow.tla)
 
 keep a displaced draft until focus leaves it. retain ownership of a skipped move until its repair finishes. the handoff model checks 24 states across these paths. to reproduce the counterexamples, set `Policy` to `"prune"` in a scratch copy of the cfg. use `Kinds = {FALSE}` to isolate the skipped move. this model abstracts newer gestures and the exact window contents. [editor handoff](models/editor-input/EditorHandoff.tla)
 
