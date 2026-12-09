@@ -350,11 +350,7 @@ export function createStage() {
         entry.leaving = { owner, timer: setTimeout(() => resolve(id), HANDOFF_MS) };
       };
     },
-    tuck(key: object | string): void {
-      const slip = slipOf(key);
-      if (slip) leave(slip, "Tucking");
-    },
-    /** Esc and swipe: every row in the frame closes or tucks by its weight. */
+    /** Put away the frame: every row closes or tucks by its weight. */
     sweep(room: number): void {
       for (const slip of slips.filter(slip => slip.room?.id === room && !slip.row.tucked))
         leave(slip, slip.row.weight === "Plain" ? "Dismissed" : "Tucking");

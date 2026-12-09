@@ -177,6 +177,12 @@ export const Warning: Glyph = TriangleAlert;          // needs a look
 export const Blocked: Glyph = Lock;                   // not allowed
 
 // Drawn glyphs carry a nexus- name, so their class never matches a stock glyph.
+export const Obelus: Glyph = /*#__PURE__*/ createLucideIcon("nexus-obelus", [ // unsettled
+  ["path", { d: "M12 3v15m-2 3 2-3 2 3M5 10q7-3 14 0", strokeWidth: "2.8", key: "mark" }],
+]);
+export const Diesis: Glyph = /*#__PURE__*/ createLucideIcon("nexus-diesis", [ // at risk
+  ["path", { d: "M12 3v15m-2 3 2-3 2 3M5 8q7-3 14 0m-14 6q7 3 14 0", strokeWidth: "2.8", key: "mark" }],
+]);
 // The lectern: a closed desk with converging sides, a ledge, a post and splayed legs.
 // Its axis sits 0.75 off centre so every edge lands on a pixel at 1x.
 export const Lectern: Glyph = /*#__PURE__*/ createLucideIcon("nexus-lectern", [ // what you are working through

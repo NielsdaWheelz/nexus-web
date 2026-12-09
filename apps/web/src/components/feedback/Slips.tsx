@@ -5,12 +5,13 @@
  * nothing about where or when. A frame is a labelled region after its anchor's content in tab
  * order, so it is reachable without ever taking focus. Only the topmost room speaks. */
 import * as Icon from "@/lib/ui/icons";
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type RefObject } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type FocusEvent, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Button from "@/components/ui/Button";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { matchesShortcut, SHORTCUTS } from "@/lib/shortcuts";
+import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { MODAL_GEOMETRY_CHANGE, OverlayContext } from "@/lib/ui/overlay";
 import { findActivePaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { takeFocus, useFocusReturn, VerbControl } from "./Fact";
@@ -24,44 +25,69 @@ const SWIPE_DISMISSES_PX_PER_MS = 0.11;
 /** Speed is the hand's over this span before the lift, so a finger that stopped reads still and
  * one quick sample is no flick. */
 const SWIPE_SPEED_SPAN_MS = 100;
-const SWIPE_UPWARD_FRICTION = 0.3;
+const TAP_MS = 300;
 
 /** The frame on the finger, or back in place. */
-function follow(element: HTMLElement | null, offset: number | null) {
+function follow(element: HTMLElement | null, offset: { x: number; y: number } | null) {
   if (!element) return;
   element.toggleAttribute("data-dragging", offset !== null);
-  element.style.transform = offset === null || matchMedia("(prefers-reduced-motion: reduce)").matches ? "" : `translateY(${offset}px)`;
+  element.style.translate = offset === null ? "" : `${offset.x}px ${offset.y}px`;
 }
 
-/** Touch only. The frame follows the finger on `transform`; down past the line, or fast enough
- * as it lifts, `sweep` takes it from where it was let go. Everything else settles it back. */
+type TouchPoint = { x: number; y: number; at: number };
+const touchPoint = (event: PointerEvent): TouchPoint => ({ x: event.clientX, y: event.clientY, at: event.timeStamp });
+
+/** Implicit touch capture keeps moves on their original target, including a verb. */
 function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep: () => void) {
-  const drag = useRef<{ pointer: number; startY: number; y: number; trail: { y: number; at: number }[] } | null>(null);
+  const drag = useRef<{ pointer: number; start: TouchPoint; end: 1 | -1; tap: boolean; trail: TouchPoint[] } | null>(null);
   // A frame that stops leaving outlived its sweep, so it stands back where it belongs.
   useLayoutEffect(() => { if (!leaving) follow(frame.current, null); }, [frame, leaving]);
   return {
     onPointerDown(event: PointerEvent) {
-      if (event.pointerType === "touch") drag.current = { pointer: event.pointerId, startY: event.clientY, y: event.clientY, trail: [{ y: event.clientY, at: event.timeStamp }] };
+      if (event.pointerType !== "touch" || !event.isPrimary || leaving) return;
+      const start = touchPoint(event);
+      drag.current = {
+        pointer: event.pointerId,
+        start,
+        end: getComputedStyle(event.currentTarget).direction === "rtl" ? -1 : 1,
+        tap: !(event.target instanceof Element && event.target.closest("button, a")),
+        trail: [start],
+      };
     },
     onPointerMove(event: PointerEvent) {
       const current = drag.current;
       if (current?.pointer !== event.pointerId) return;
-      current.y = event.clientY;
-      current.trail.push({ y: event.clientY, at: event.timeStamp });
-      const offset = current.y - current.startY;
-      if (Math.abs(offset) >= SWIPE_STARTS_PX) follow(frame.current, offset < 0 ? offset * SWIPE_UPWARD_FRICTION : offset);
+      const point = touchPoint(event);
+      const x = point.x - current.start.x;
+      const y = point.y - current.start.y;
+      current.trail.push(point);
+      if (Math.hypot(x, y) <= SWIPE_STARTS_PX) {
+        follow(frame.current, null);
+        return;
+      }
+      current.tap = false;
+      follow(frame.current, { x: x * current.end < 0 ? x * 0.3 : x, y: y < 0 ? y * 0.3 : y });
     },
     onPointerUp(event: PointerEvent) {
       const current = drag.current;
       if (current?.pointer !== event.pointerId) return;
       drag.current = null;
-      const offset = current.y - current.startY;
-      const from = current.trail.findLast(({ at }) => at <= event.timeStamp - SWIPE_SPEED_SPAN_MS) ?? current.trail[0];
-      const speed = (current.y - from.y) / Math.max(1, event.timeStamp - from.at);
-      if (offset >= SWIPE_STARTS_PX && (offset > SWIPE_DISMISSES_PX || speed >= SWIPE_DISMISSES_PX_PER_MS)) sweep();
-      else follow(frame.current, null);
+      const point = touchPoint(event);
+      const from = current.trail.findLast(({ at }) => at <= point.at - SWIPE_SPEED_SPAN_MS) ?? current.start;
+      const elapsed = Math.max(1, point.at - from.at);
+      const dismisses = (distance: number, recent: number) => distance >= SWIPE_STARTS_PX
+        && (distance > SWIPE_DISMISSES_PX || recent / elapsed >= SWIPE_DISMISSES_PX_PER_MS);
+      const x = point.x - current.start.x;
+      const y = point.y - current.start.y;
+      const tap = current.tap && Math.hypot(x, y) <= SWIPE_STARTS_PX && point.at - current.start.at <= TAP_MS
+        && !document.elementFromPoint(point.x, point.y)?.closest("button, a");
+      if (tap || dismisses(x * current.end, (point.x - from.x) * current.end) || dismisses(y, point.y - from.y)) {
+        suppressPointerReleaseClick(event.pointerId);
+        sweep();
+      } else follow(frame.current, null);
     },
-    onPointerCancel() {
+    onPointerCancel(event: PointerEvent) {
+      if (drag.current?.pointer !== event.pointerId) return;
       drag.current = null;
       follow(frame.current, null);
     },
@@ -71,8 +97,12 @@ function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep:
 const ROOT: Anchor = { kind: "Root" };
 /** A hint would take the frame's first Escape. */
 const NO_HINT = { text: "" };
-/** Every row carries a control, so a frame is reached through its first one. */
+/** The frame's verbs precede its put-away; an unsigned sentence still has a way in. */
 const firstControl = (room: HTMLElement | null) => room?.querySelector<HTMLElement>("button, a") ?? null;
+
+/** An interrupted animation's queued end cannot end a new exit. The exit fills forwards. */
+const finishedExit = (event: AnimationEvent) => event.currentTarget.getAnimations().some(animation =>
+  animation instanceof CSSAnimation && animation.animationName === event.animationName && animation.playState === "finished");
 
 function useRoom(anchor: Anchor, floor = false) {
   const stage = useStage();
@@ -101,7 +131,7 @@ function PaneAnchor({ paneId, floor, below }: { paneId: string; floor?: true; be
   useLayoutEffect(() => {
     const anchor = element.current;
     if (!anchor || !below) return;
-    const controls = `.${styles.frame}, .${styles.tab}`;
+    const controls = `.${styles.frame}, .${styles.bead}`;
     const measure = () => {
       const top = anchor.getBoundingClientRect().top;
       const clearance = [...anchor.querySelectorAll<HTMLElement>(controls)].reduce(
@@ -145,15 +175,13 @@ function ModalAnchor({ panel, content, motionElement }: { panel: HTMLElement | n
     let observedContent: HTMLElement | null = null;
     const place = (geometry = false) => {
       const frame = anchor.querySelector<HTMLElement>("[aria-label='notices']");
+      const scroller = frame?.querySelector<HTMLElement>(`.${styles.scroller}`);
       if (frame !== observedFrame) {
         if (observedFrame) observer.unobserve(observedFrame);
         if (frame) observer.observe(frame);
         observedFrame = frame;
       }
-      if (!geometry && anchor.hasAttribute("data-stage-held") && selected !== null) {
-        frame?.toggleAttribute("data-scrolls", frame.scrollHeight > frame.clientHeight);
-        return;
-      }
+      if (!geometry && anchor.hasAttribute("data-stage-held") && selected !== null) return;
       const body = content.current;
       if (!body) return;
       if (content.current !== observedContent) {
@@ -179,14 +207,13 @@ function ModalAnchor({ panel, content, motionElement }: { panel: HTMLElement | n
         width: `${Math.max(0, band.right - band.left)}px`, height: `${Math.max(0, band.bottom - band.top)}px`,
       });
       anchor.removeAttribute("data-constrained");
-      const coarse = matchMedia("(any-pointer: coarse)").matches;
       const fits = (index: number) => {
         const band = bands[index];
-        if (band.right - band.left < (coarse ? 48 : 44) + 24) return false;
+        if (band.right - band.left < 44 + 24) return false;
         apply(band);
-        const rowHeight = frame ? Math.max(...Array.from(frame.children, child => child.getBoundingClientRect().height)) : 0;
-        return band.bottom - band.top >= Math.max(rowHeight, coarse ? 52 : 40) + 26
-          && (!frame || frame.scrollWidth <= frame.clientWidth);
+        const rowHeight = scroller ? Math.max(...Array.from(scroller.children, child => child.getBoundingClientRect().height)) : 0;
+        return band.bottom - band.top >= Math.max(rowHeight, 42) + 26
+          && (!scroller || scroller.scrollWidth <= scroller.clientWidth);
       };
       const order = [0, 1, 2, 3];
       if (selected !== null && selected >= 0) order.unshift(...order.splice(order.indexOf(selected), 1));
@@ -201,7 +228,6 @@ function ModalAnchor({ panel, content, motionElement }: { panel: HTMLElement | n
       selected = index;
       anchor.toggleAttribute("data-constrained", index < 0);
       apply(band);
-      frame?.toggleAttribute("data-scrolls", frame.scrollHeight > frame.clientHeight);
     };
     const observer = new ResizeObserver(entries => place(entries.some(({ target }) => target === room || target === panel || target === content.current)));
     observer.observe(room);
@@ -282,7 +308,7 @@ export default function Slips() {
   useLayoutEffect(() => {
     const root = view.rooms.findLast(({ anchor }) => anchor.kind === "Root");
     if (!root || root.held) return;
-    const tops = view.rooms.flatMap(({ anchor, element }) => anchor.kind === "Pane" ? [...element.querySelectorAll<HTMLElement>(`.${styles.frame}, .${styles.tab}`)].map(child => child.getBoundingClientRect().top) : []);
+    const tops = view.rooms.flatMap(({ anchor, element }) => anchor.kind === "Pane" ? [...element.querySelectorAll<HTMLElement>(`.${styles.frame}, .${styles.bead}`)].map(child => child.getBoundingClientRect().top) : []);
     const clearance = tops.length > 0 ? root.element.getBoundingClientRect().bottom - Math.min(...tops) : 0;
     root.element.style.setProperty("--stage-pane-clearance", `${clearance}px`);
   }, [view]);
@@ -297,9 +323,9 @@ type FocusHome = {
   target(): HTMLElement | null;
   /** Where focus goes when one of the room's own controls withdraws. */
   stay(): HTMLElement | null;
-  /** Focus arrived on a frame or a tab; from outside the room, that is where it came from. */
+  /** Focus arrived in the room. */
   entered(event: FocusEvent): void;
-  /** Focus left a frame or a tab. */
+  /** Focus left the room. */
   left(event: FocusEvent): void;
   /** Focus moves between the room's own controls, so its origin stands, whatever the event says. */
   pass(next: HTMLElement): void;
@@ -339,10 +365,6 @@ function Room({ room, speech }: { room: RoomView; speech: Speech }) {
       origin.current = from;
     },
   };
-  const controls = <>
-    {room.slips.length > 0 ? <Frame room={room} focus={focus} /> : null}
-    {room.tucked.length > 0 ? <Tab room={room} focus={focus} /> : null}
-  </>;
   const polite = room.speaks ? speech.Polite : null;
   const assertive = room.speaks ? speech.Assertive : null;
   return <>
@@ -350,61 +372,84 @@ function Room({ room, speech }: { room: RoomView; speech: Speech }) {
       <Announcement text={polite?.text ?? ""} level="Polite" occurrence={polite?.occurrence} onPublish={() => stage.delivered("Polite")} />
       <Announcement text={assertive?.text ?? ""} level="Assertive" occurrence={assertive?.occurrence} onPublish={() => stage.delivered("Assertive")} />
     </>}
-    <div className={styles.group}>{controls}</div>
+    <div className={styles.group}>
+      {room.slips.length > 0 ? <Frame room={room} focus={focus} /> : room.tucked.length > 0 ? <Bead room={room} focus={focus} /> : null}
+    </div>
   </>;
 }
 
 function Frame({ room, focus }: { room: RoomView; focus: FocusHome }) {
   const stage = useStage();
   const { frame } = focus;
-  const [onset, setOnset] = useState<"Risk" | "Notice" | null>(room.slips.some(({ row }) => row.weight === "Risk") ? "Risk" : "Notice");
+  const [onset, setOnset] = useState(true);
+  const scroller = useRef<HTMLDivElement>(null);
   const standing = useRef(false);
   const end = useRef<HTMLElement>(null);
+  const pressed = useRef<number | null>(null);
   useFocusReturn(frame, focus.target);
-  // Nothing changes under a hold: a row stacking in cannot widen the frame beneath a pointer.
   useLayoutEffect(() => {
     const element = frame.current;
-    if (element) element.style.inlineSize = room.held ? `${element.getBoundingClientRect().width}px` : "";
+    if (element) element.style.inlineSize = room.held ? getComputedStyle(element).inlineSize : "";
   }, [frame, room.held]);
   // Three rows, then internal scroll. The frame ends at the third, and a hold keeps that row: what
   // lands grows the frame above the rows that stand, and the cap returns when the hold ends.
   useLayoutEffect(() => {
-    const element = frame.current;
+    const element = scroller.current;
     if (!element) return;
     const third = element.children[2];
-    if (!room.held || !end.current?.isConnected) end.current = third instanceof HTMLElement ? third : null;
-    element.style.maxBlockSize = element.children.length > 3 && end.current
-      ? `min(${end.current.offsetTop + end.current.offsetHeight + 2 * element.clientTop}px, var(--stage-ceiling) - 2 * var(--stage-gap, 12px))` : "";
-  }, [frame, room.slips, room.held]);
+    if (!room.held || end.current?.parentElement !== element) end.current = third instanceof HTMLElement ? third : null;
+    const measure = () => {
+      if (element.children.length > 3 && end.current)
+        element.style.setProperty("--stage-rows", `${end.current.offsetTop + end.current.offsetHeight}px`);
+      else element.style.removeProperty("--stage-rows");
+      element.toggleAttribute("data-scrolls", element.scrollHeight > element.clientHeight);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of element.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [room.slips, room.held]);
   useEffect(() => {
     standing.current = true;
-    const release = () => stage.holdRoom(room.id, "Press", false);
+    const release = (event: Event) => {
+      if (pressed.current === null || event instanceof globalThis.PointerEvent && pressed.current !== event.pointerId) return;
+      pressed.current = null;
+      stage.holdRoom(room.id, "Press", false);
+    };
     window.addEventListener("pointerup", release);
     window.addEventListener("pointercancel", release);
+    window.addEventListener("lostpointercapture", release);
+    window.addEventListener("blur", release);
     return () => {
       window.removeEventListener("pointerup", release);
       window.removeEventListener("pointercancel", release);
+      window.removeEventListener("lostpointercapture", release);
+      window.removeEventListener("blur", release);
       stage.releaseRoom(room.id);
     };
   }, [stage, room.id]);
   const leaving = room.slips.some(slip => slip.leaving === null) ? null : room.slips[0].leaving;
-  const swipe = useSwipe(frame, leaving !== null, () => stage.sweep(room.id));
+  if (leaving && onset) setOnset(false);
+  const putAway = () => stage.sweep(room.id);
+  const swipe = useSwipe(frame, leaving !== null, putAway);
   return <section
     ref={frame}
     className={styles.frame}
     aria-label="notices"
-    data-onset={onset ?? undefined}
+    data-onset={onset || undefined}
     data-leaving={leaving ?? undefined}
-    data-many={room.slips.length > 3 || undefined}
     onAnimationEnd={event => {
       if (event.target !== event.currentTarget) return;
-      setOnset(null);
-      if (leaving) for (const { row } of room.slips) stage.gone(row.key);
+      setOnset(false);
+      if (leaving && finishedExit(event)) for (const { row } of room.slips) stage.gone(row.key);
     }}
     onPointerEnter={event => { if (event.pointerType === "mouse") stage.holdRoom(room.id, "Pointer", true); }}
-    onPointerLeave={() => stage.holdRoom(room.id, "Pointer", false)}
+    onPointerLeave={event => { if (event.pointerType === "mouse") stage.holdRoom(room.id, "Pointer", false); }}
     {...swipe}
     onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      pressed.current = event.pointerId;
       stage.holdRoom(room.id, "Press", true);
       swipe.onPointerDown(event);
     }}
@@ -420,23 +465,42 @@ function Frame({ room, focus }: { room: RoomView; focus: FocusHome }) {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      stage.sweep(room.id);
+      putAway();
     }}
   >
-    {room.slips.toReversed().map(slip => <Slip key={slip.id} slip={slip} stacked={standing.current} frameLeaving={leaving !== null} focus={focus} />)}
+    <div ref={scroller} className={styles.scroller}>
+      {room.slips.toReversed().map(slip => <Slip key={slip.id} slip={slip} stacked={standing.current} frameLeaving={leaving !== null} focus={focus} />)}
+    </div>
+    <Button className={styles.putAway} iconOnly icon={<Icon.Dismiss />} aria-label="put away" tooltip={NO_HINT} onClick={putAway} />
   </section>;
+}
+
+function NoticeSign({ weight }: { weight: "Held" | "Risk" }) {
+  return <span className={styles.sign} role="img" aria-label={weight === "Risk" ? "at risk" : "unsettled"}>
+    {weight === "Risk" ? <Icon.Diesis size={15} aria-hidden="true" /> : <Icon.Obelus size={15} aria-hidden="true" />}
+  </span>;
 }
 
 function Slip({ slip, stacked, frameLeaving, focus }: { slip: SlipView; stacked: boolean; frameLeaving: boolean; focus: FocusHome }) {
   const stage = useStage();
   const { row, leaving } = slip;
   const element = useRef<HTMLDivElement>(null);
+  const underline = useRef<HTMLSpanElement>(null);
   const lineId = useId();
   const [outgoing, setOutgoing] = useState(slip.replaced);
-  const [onset, setOnset] = useState(stacked && outgoing === null ? row.weight === "Risk" ? "Risk" : "Notice" : undefined);
+  const [onset, setOnset] = useState(stacked && outgoing === null);
+  if (leaving && onset) setOnset(false);
   useFocusReturn(element, focus.stay, focus.pass);
   const withdrawal = { target: focus.stay, give: focus.pass };
   const plain = row.weight === "Plain";
+  const clock = plain && row.verbs ? slip.clock : null;
+  useLayoutEffect(() => {
+    if (!clock || !underline.current) return;
+    const animation = underline.current.animate([{ scale: "1 1" }, { scale: "0 1" }], { duration: clock.life, fill: "both" });
+    animation.currentTime = clock.life - clock.remaining;
+    if (!clock.running) animation.pause();
+    return () => animation.cancel();
+  }, [clock]);
   const activated = (verb: Verb) => () => {
     focus.navigated.current = "href" in verb;
     if (plain) stage.dismiss(row.key);
@@ -445,32 +509,35 @@ function Slip({ slip, stacked, frameLeaving, focus }: { slip: SlipView; stacked:
     ref={element}
     className={styles.row}
     data-weight={row.weight}
-    data-onset={onset}
+    data-onset={onset || undefined}
+    data-two-verbs={row.verbs?.length === 2 || undefined}
     data-leaving={frameLeaving ? undefined : leaving ?? undefined}
     onAnimationEnd={event => {
       if (event.target !== event.currentTarget) return;
-      setOnset(undefined);
-      if (leaving) stage.gone(row.key);
+      setOnset(false);
+      if (leaving && !frameLeaving && finishedExit(event)) stage.gone(row.key);
     }}
   >
-    <p id={lineId} className={styles.line}>
-      {outgoing ? <span className={styles.outgoing} aria-hidden="true" onAnimationEnd={() => setOutgoing(null)}>
-        <span className={styles.fact}>{outgoing.fact}</span>{outgoing.reason ? <span className={styles.reason}> {outgoing.reason}</span> : null}
-      </span> : null}
-      <span data-incoming={slip.replaced ? true : undefined} className={styles.text}>
+    <div className={styles.sentence}>
+      {row.weight !== "Plain" ? <NoticeSign weight={row.weight} /> : null}
+      <p id={lineId} className={styles.line}>
+        {outgoing ? <span className={styles.outgoing} aria-hidden="true" onAnimationEnd={() => setOutgoing(null)}>
+          <span className={styles.fact}>{outgoing.fact}</span>{outgoing.reason ? <span className={styles.reason}> {outgoing.reason}</span> : null}
+        </span> : null}
         <span className={styles.fact}>{row.line.fact}</span>{row.line.reason ? <span className={styles.reason}> {row.line.reason}</span> : null}
-      </span>
-    </p>
-    {row.verbs ? <VerbControl verb={row.verbs[0]} contextId={lineId} onActivated={activated(row.verbs[0])} withdrawal={withdrawal} /> : null}
-    {row.verbs?.[1] ? <VerbControl verb={row.verbs[1]} contextId={lineId} onActivated={activated(row.verbs[1])} withdrawal={withdrawal} /> : null}
-    {plain
-      ? <Button className={styles.close} iconOnly icon={<Icon.Dismiss />} aria-label="close notice" tooltip={NO_HINT} onClick={() => stage.dismiss(row.key)} />
-      : <Button className={styles.close} iconOnly icon={<Icon.Disclose open />} aria-label="tuck notice" tooltip={NO_HINT} onClick={() => stage.tuck(row.key)} />}
+      </p>
+    </div>
+    {row.verbs ? <div className={styles.verbs}>
+      {row.verbs.map((verb, index) => <div key={index} className={styles.verb}>
+        <VerbControl verb={verb} contextId={lineId} onActivated={activated(verb)} withdrawal={withdrawal} />
+        {index === 0 && clock ? <span ref={underline} className={styles.underline} aria-hidden="true" /> : null}
+      </div>)}
+    </div> : null}
   </div>;
 }
 
-/** Tucked rows on the anchor's edge: reachable until their owners resolve, retaining nothing. */
-function Tab({ room, focus }: { room: RoomView; focus: FocusHome }) {
+/** Folded rows yield the frame's place only while something stands there. */
+function Bead({ room, focus }: { room: RoomView; focus: FocusHome }) {
   const stage = useStage();
   const element = useRef<HTMLButtonElement>(null);
   const press = useRef<{ pointer: number; x: number; y: number } | null>(null);
@@ -480,12 +547,14 @@ function Tab({ room, focus }: { room: RoomView; focus: FocusHome }) {
     if (start?.pointer === event.pointerId) cancelClick.current ||= Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8;
   };
   const count = room.tucked.length;
+  const weight = room.tucked.some(row => row.weight === "Risk") ? "Risk" : "Held";
   useFocusReturn(element, focus.stay, focus.pass);
   return <button
     ref={element}
     type="button"
-    className={styles.tab}
-    data-weight={room.tucked.some(row => row.weight === "Risk") ? "Risk" : "Held"}
+    className={styles.bead}
+    data-stage-bead
+    data-weight={weight}
     aria-label={count > 1 ? `show ${count} notices` : "show notice"}
     onFocus={focus.entered}
     onBlur={focus.left}
@@ -514,7 +583,6 @@ function Tab({ room, focus }: { room: RoomView; focus: FocusHome }) {
     onClick={event => {
       if (event.detail > 0 && cancelClick.current) return;
       stage.restore(room.id);
-      requestAnimationFrame(() => focus.frame.current?.scrollTo({ top: 0 }));
     }}
     onKeyDown={event => {
       if (event.key !== "Escape") return;
@@ -523,5 +591,5 @@ function Tab({ room, focus }: { room: RoomView; focus: FocusHome }) {
       const target = focus.target();
       if (target) takeFocus(target);
     }}
-  >{count > 1 ? <span aria-hidden="true">{count}</span> : null}</button>;
+  ><span className={styles.beadFace} aria-hidden="true"><NoticeSign weight={weight} />{count > 1 ? <span>{count}</span> : null}</span></button>;
 }
