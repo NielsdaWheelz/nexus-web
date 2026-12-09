@@ -2,7 +2,7 @@
 
 **promise.** on a phone no dock is lifted by the nexus disc. a dock rests on the floor and leaves the disc an empty seat at the right end of its foot. the disc does not move for a dock. the librarian and the selection band each gain about 52 css px, the reader's strip 40 or more (from source, unmeasured).
 
-**baseline (owner).** this lands after [the foot](foot.md) pr g and [player stow](player-stow.md) pr 2. until they merge, those specs live on `feat/foot` and `feat/player-legend`. this was read against main `8af5dd060`, `feat/foot` at `41bbc523d` and both specs' stated final states, so it names symbols and selectors, never lines. step 0 of the proof rebaselines.
+**baseline (owner).** this lands after [the foot](foot.md) pr g and [player stow](player-stow.md) pr 2. the predecessor worktrees are `feat/foot` and `feat/player-stow`. this was read against main `8af5dd060`, `feat/foot` at `41bbc523d` and both specs' stated final states, so it names symbols and selectors, never lines. step 0 requires both predecessors on main before runtime work or qualification begins. [baseline blocker](issues/seat-predecessors.md).
 
 ## words
 
@@ -19,7 +19,7 @@
 
 1. **still.** the disc's box is a function of shown bands alone. no dock height, draft, fact or seat reaches it. `--mobile-nexus-bottom-offset` is not edited.
 2. **rest.** a dock's block end stands on its floor. the disc lifts no dock.
-3. **clear.** at rest no dock content lies under the disc. a foot row's content ends 12 px left of the disc. its end controls are 48 px tall and end-aligned, so their block range is the disc's in every state. the composer's draft scrolls above its foot row, never through it.
+3. **clear.** at rest no dock content lies under the disc. a foot row's content stays at least 12 px left of the disc. its end controls are 48 px tall and end-aligned. with the disc shown and the bands settled, the controls' block range matches the disc's. the composer's draft scrolls above its foot row, never through it.
 4. **tall enough.** a dock that shows anything is at least its foot, so its brow never stands below the disc's top.
 5. **tap.** a seat follows the disc's registration, never its visibility: the reader's tap changes no seat and so no dock height. floors follow visibility, as content clearance does today.
 6. **scrollers keep the disc.** `--mobile-content-bottom-clearance`, `--reader-content-inset-bottom`, `--reader-occlusion-bottom`, `--stage-bottom-clearance` and anchored-surface clamps are untouched.
@@ -57,7 +57,7 @@ in `measure`:
 | `--reader-floor-bottom`, `--reader-seat` | the reader port | the same two facts for the port's box |
 | `--nexus-size: 48px`, `--nexus-gap: 12px` | `:root` in `globals.css` | the disc's only two numbers. `Switchboard.module.css` and the foot's `.footAnchor` read them; the literals and `--nexus-bottom-gap` are deleted |
 
-**why one pass settles.** a floor consumer pads inside a box whose block end the padding cannot move; each consumer already assumes its block end is its surface's, as it does for clearance today. a seat is horizontal: it reads a row's right edge and the disc's left edge, and no property written in the pass moves either. the disc reads neither. nothing holds state between passes, so there is no machine to model and the rules above are the invariants; the foot's and the stow's models are unaffected.
+**why one pass settles.** a floor consumer pads inside a box whose block end the padding cannot move. each consumer already assumes its block end is its surface's, as it does for clearance today. a seat is horizontal. it reads a row's right edge and the disc's left edge. no property written in the pass moves either. the disc reads neither. subtracting the same 12 px chin from the two band edges preserves their difference, so exact vertical alignment requires equal shown and visible band edges. the projection holds no state between passes. the foot and stow keep their existing state models.
 
 **docks.** all three keep the foot schema. phone rules sit in each file's existing phone block.
 
@@ -69,8 +69,8 @@ in `measure`:
 
 **designers.** each fixes what good looks like before green, as one table of states × widths in the pr description; the cases assert it.
 
-- **composer designer.** states: empty, one line, eight lines, quoted passage, refusal fact, picker wrapped, send busy. good: send's block range is the disc's in every state; 12 px between their boxes; the picker wraps upward and is never clipped; the row reads as one surface with the draft, not as a bar.
-- **reader designer.** band states: fresh, saved, refining with and without a draft, failed. strip states: one fact, two facts, a fact with two verbs. good: the note's line and every verb end 12 px left of the disc; every control stays a 44 px target at least; a one-fact strip's fact sits on the disc's centre line.
+- **composer designer.** states: empty, one line, eight lines, quoted passage, refusal fact, picker wrapped, send busy. good: send's block range matches the shown disc's once the bands settle. the horizontal gap is at least 12 px and exactly 12 px where the seat sets the boundary. the picker wraps upward and stays visible. the row reads as one surface with the draft.
+- **reader designer.** band states: fresh, saved, refining with and without a draft, failed. strip states: one fact, two facts, a fact with two verbs. good: the note's line and every verb clear the disc by at least 12 px. every control stays a 44 px target at least. a one-fact strip's fact sits on the disc's centre line.
 
 widths for both: 320, 360, 384, 412 portrait; 832×384 landscape, where a centred column ends left of the disc and its seat is 0. text at 200%. press, study, solar.
 
@@ -80,7 +80,7 @@ ranks: a, then b ∥ c, then d. prs of one rank share no file. each leaves typec
 
 | pr | owns | output |
 | --- | --- | --- |
-| **a. shell** | `lib/mobileShell/viewport.tsx`, `app/globals.css`, `components/switchboard/Switchboard.module.css`, the one `--nexus-bottom-gap` line of `components/feedback/Slips.module.css` | the contract above, unconsumed. |
+| **a. shell** | `lib/mobileShell/viewport.tsx`, `app/globals.css`, `components/switchboard/Switchboard.module.css`, the disc gap and the disc's share of the `53px` width deduction in `components/feedback/Slips.module.css` | the contract above, unconsumed by docks. |
 | **b. librarian** | the composer's three files | rules 2–4 in chat. |
 | **c. reader** | the band's and the strip's five files | rules 2–5 in the reader. |
 | **d. close** | `docs/` | records below; temporary cases deleted. |
@@ -89,22 +89,24 @@ budget: at most +60 handwritten runtime lines in sum, reported per pr with any e
 
 ## proof and delivery
 
-0. **rebaseline.** confirm foot g and stow 2 are on main. re-read `measure`, `NexusButton`, `Librarian`, `SelectionDock`, `syncFeedback`, and grep every reader of `--nexus-bottom-gap`. if `registerBottomSurface("Nexus", …)`, the content-surface loop, `syncFeedback`'s boxes or the docks' brows differ from what those specs promised, stop and amend this spec first.
-1. **red.** on macbook through dev-server's `scripts/rehearse-worktree` with a synthetic account, cases under `apps/web/.nexus-lab/cases/`, by accessible name and role, asserting control boxes and centres, never raw row boxes. record the red cases failing on the baseline and the controls passing. a broken fixture is inconclusive.
-2. **green.** land a–c. every case passes twice in a row in lab chromium with touch and overlay scrollbars, the keyboard stood in for by the layout viewport's height. cases 1, 4 and 8 also pass on the packaged android emulator with gboard shown **(owner)**; verify the ime is up before asserting.
+0. **rebaseline.** confirm foot g and stow 2 are on main. re-read `measure`, `NexusButton`, `Librarian`, `SelectionDock`, `syncFeedback`, and grep every reader of `--nexus-bottom-gap`. confirm the disc's shown bands reach the same edge as the docks' visible floor in each settled, disc-shown case requiring alignment. if that fails, or `registerBottomSurface("Nexus", …)`, the content-surface loop, `syncFeedback`'s boxes or the docks' brows differ from what those specs promised, stop and amend this spec first. remove the baseline blocker record and its link once this step passes.
+1. **red.** on macbook through dev-server's `scripts/rehearse-worktree` with a synthetic account, cases under `apps/web/.nexus-lab/cases/`, by accessible name and role, asserting control boxes and centres, never raw row boxes. compare against independently measured band and viewport edges, with 1 css px tolerance for rounded geometry. record the red cases failing on the baseline and the controls passing. a broken fixture is inconclusive.
+2. **green.** land a–c. every case passes twice in a row in lab chromium with verified coarse touch and overlay scrollbars, the keyboard stood in for by the layout viewport's height. cases 1, 4 and 8 also pass on the packaged android emulator with gboard **(owner)**. verify gboard is visible against the app window in the keyboard-up phases of case 1, while editing the note in case 4, and before each timed tap in case 8. check draftless refinement and the keyboard-down phases in their ordinary focus state.
 3. **refactor.** house rules, the line count, an independent adversarial review of the diff, then delete the cases and rerun the static checks on the cleaned head.
 4. **finish.** land d. hash and reopen named red, green and timing evidence outside scratch; report check and cleanup outcomes separately.
+
+at rebaseline also check the 832×384 column at 200% text. a zero seat requires the row's right edge to clear the disc's left edge by 12 px, and the current librarian column scales with the reader font. check that the notices inside `composerSlot` leave at least 60 px to the composer foot whenever the dock's cap can fit it. the foot snapshot puts some facts beside the composer in that slot.
 
 | case | kind | observable pass |
 | --- | --- | --- |
 | 1. composer rests | red | keyboard up: send's block range is the disc's within 1 px, 12 px between their boxes, and the dock's block end is the keyboard's top. keyboard down with the bar: the same on the bar's top. bar stowed: the same on the safe inset once the transition ends. |
 | 2. still | control | grow a draft from one line to eight, attach a passage, raise a refusal, wrap the picker, stow the bar: the disc keeps 12 px above the shown bands and no dock state moves it. |
 | 3. long draft | red | eight lines and a passage, keyboard up: send keeps case 1's box, the caret is on screen above the row, and no draft text intersects the disc. |
-| 4. band rests | red | select text in a reader: `more` and `close` have the disc's block range, are hit at their centres, and the note's line ends 12 px left of the disc. refining without a draft: `apply selection` and `cancel` likewise. |
-| 5. strip rests | red | a reader away from its place: the strip's block end is the bar's top, or the safe inset with no bar; its top is at or above the disc's; every verb is hit and ends 12 px left of the disc; a notice on its brow does not intersect the disc. hide chrome by tap: the strip's height is unchanged. return to the place: the strip leaves no bar and the port's `--reader-feedback-height` is 0. |
+| 4. band rests | red | select text in a reader: `more` and `close` have the disc's block range and are hit at their centres. the rightmost control ends 12 px left of the disc where the seat sets its boundary. the note line and other controls clear the disc by at least 12 px. refining without a draft: `apply selection` and `cancel` likewise. |
+| 5. strip rests | red | a reader away from its place: the strip's block end is the bar's top, or the safe inset with no bar. its top is at or above the disc's. every verb is hit and stays at least 12 px left of the disc. the rightmost verb meets that boundary where its row extends to the seat. a notice on its brow does not intersect the disc. hide chrome by tap: the strip's height is unchanged. return to the place: the strip leaves no bar and the port's `--reader-feedback-height` is 0. |
 | 6. neighbours | control | `latest`, the last answer's foot controls and a notice on the composer's brow are each hit at their centre. a list pane and a strip-less reader keep the baseline's bottom clearance and last-row reach. the outline row up: the disc 12 px above it. |
 | 7. widths | red | the designers' tables at every width, 200% text and the three themes. at 832×384 the composer's seat is 0 and its dock clears the bar. |
-| 8. time | control | keyboard up: `pointerup` on the disc to the sheet's first painted frame, and `pointerup` on send to its acknowledgement (send busy, or the question in the transcript), each within 400 ms, five warm samples, worst reported. after the sheet closes case 1 holds. |
+| 8. time | control | keyboard up: `pointerup` on the disc to the sheet's first painted frame, and `pointerup` on send to its acknowledgement (send busy, or the question in the transcript), each within 400 ms, five warm samples each, worst reported. after the sheet closes, include the returned composer in case 1's green geometry checks. |
 
 rule to case: still 2; rest 1, 4, 5; clear 1, 3, 4, 5; tall enough 5; tap 5; scrollers and bands 6; 400 ms 8.
 
