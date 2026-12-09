@@ -28,3 +28,8 @@ player stow seats now playing at the fixed legend end and puts account after
 import in the scrolling strip. repeat the immediate-opening tap on now playing
 and verify palette closure, player sheet admission and focus inside the sheet.
 exercise the account sheet from its new seat separately.
+
+on macbook, both chromium runs of `41ce59d6f` passed ten immediate disc-to-sign
+taps with focus inside now playing, and a normal-motion sign tap passed in
+each run. the account sheet opened from its scrolling seat. the historical
+opening-frame account timing remains unqualified at that seat.
