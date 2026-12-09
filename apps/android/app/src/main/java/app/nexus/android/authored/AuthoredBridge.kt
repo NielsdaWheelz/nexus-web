@@ -48,6 +48,7 @@ import kotlin.coroutines.EmptyCoroutineContext
  * its source clock. Main-thread adoption rechecks document generation. Same-account
  * remote admission and foreground publication do not reopen local writing. */
 private class AuthoredStorageError(cause: java.io.IOException) : java.io.IOException("couldn’t prepare notes on this device", cause)
+private const val DIRECT_REQUEST_BYTES = 3 * 1024 * 1024
 private val remoteOperations = setOf("register", "push", "pull", "snapshot", "scope_inputs", "scope_text_remote")
 private val imageOperations = setOf(
     "image_upload", "image_debt", "image_recovery_state", "retry_refused_images",
@@ -137,12 +138,13 @@ internal class AuthoredBridge(
         message.documentGeneration == framing.currentDocumentGeneration() && session.accountId() == account &&
             (accountLifetime ?: session.recentLifetime()) == session.recentLifetime()
     private fun binary(message: OwnedWebMessage, bytes: ByteArray) {
-        if (bytes.size < 4 || bytes.size > imageLimits.getInt("bytes") + 4100) return
+        if (bytes.size < 4 || bytes.size > maxOf(DIRECT_REQUEST_BYTES, imageLimits.getInt("bytes")) + 4100) return
         val size = ByteBuffer.wrap(bytes).getInt()
         if (size !in 1..4096 || bytes.size <= 4 + size) return
         val header = try { JSONObject(String(bytes, 4, size, Charsets.UTF_8)) } catch (_: Exception) { return }
-        if (header.optString("op") == "stage_image")
-            message(message, header, bytes.copyOfRange(4 + size, bytes.size))
+        when (header.optString("op")) {
+            "stage_image", "invoke_inline" -> message(message, header, bytes, 4 + size)
+        }
     }
 
     private fun imageId(value: String): UUID = UUID.fromString(value).also {
@@ -204,7 +206,7 @@ internal class AuthoredBridge(
         return result
     }
 
-    private fun message(message: OwnedWebMessage, header: JSONObject? = null, pixels: ByteArray? = null) {
+    private fun message(message: OwnedWebMessage, header: JSONObject? = null, body: ByteArray? = null, bodyOffset: Int = 0) {
         if (!admitted() || message.documentGeneration != framing.currentDocumentGeneration()) return
         val account = session.accountId() ?: return
         val lifetime = session.recentLifetime()
@@ -231,7 +233,9 @@ internal class AuthoredBridge(
                     "stage_image" -> {
                         requireImageOwner(frame, message, account)
                         requireLease(frame.getString("lease"))
-                        val image = requireNotNull(capturedImage(frame, requireNotNull(pixels)))
+                        val packet = requireNotNull(body)
+                        require(packet.size - bodyOffset <= imageLimits.getInt("bytes"))
+                        val image = requireNotNull(capturedImage(frame, packet.copyOfRange(bodyOffset, packet.size)))
                         stagedImages[image.id] = image
                         JSONObject()
                     }
@@ -267,10 +271,12 @@ internal class AuthoredBridge(
                         val transferId = frame.getString("transfer_id")
                         val inlineRequest = frame.getString("op") == "invoke_inline"
                         val request = if (inlineRequest) {
-                            val bytes = Base64.decode(frame.getString("base64"), Base64.NO_WRAP)
-                            require(bytes.size <= 24 * 1024)
-                            require(uploads.size < 8 && uploads.values.sumOf { it.first } + bytes.size <= AUTHORED_TRANSFER_BYTES)
-                            JSONObject(String(bytes, Charsets.UTF_8))
+                            require(body == null || !frame.has("base64"))
+                            val bytes = body ?: Base64.decode(frame.getString("base64"), Base64.NO_WRAP)
+                            val length = bytes.size - bodyOffset
+                            require(length <= if (body == null) 24 * 1024 else DIRECT_REQUEST_BYTES)
+                            require(uploads.size < 8 && uploads.values.sumOf { it.first } + length <= AUTHORED_TRANSFER_BYTES)
+                            JSONObject(String(bytes, bodyOffset, length, Charsets.UTF_8))
                         } else {
                             val transfer = uploads[transferId] ?: error("no authored upload")
                             val pending = transfer.second

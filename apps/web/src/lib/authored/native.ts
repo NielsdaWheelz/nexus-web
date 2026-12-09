@@ -17,6 +17,7 @@ import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { observeWorkerUpdate } from "@/lib/native/admission";
 import { syncStatus, uploadStall } from "./status";
 type Port = { postMessage(frame: string | ArrayBuffer): void; onmessage: ((event: { data: string | ArrayBuffer }) => void) | null };
+const DIRECT_REQUEST_BYTES = 3 * 1024 * 1024;
 function preparedForCommit(account: string, frame: CommitFrame, preparation?: CommitPreparation): CommitPreparation | undefined {
   if (!preparation || preparation.change !== frame.change) return;
   const {replica, selection} = preparation.snapshot;
@@ -95,7 +96,7 @@ function nativePort(): Port {
   }
   return port;
 }
-async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?: AbortSignal, timeout: number | null = 30_000, pixels?: ArrayBuffer, transport?: {port:Port; posted?:()=>void}): Promise<T> {
+async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?: AbortSignal, timeout: number | null = 30_000, bytes?: Uint8Array, transport?: {port:Port; posted?:()=>void}): Promise<T> {
   signal?.throwIfAborted();
   const id = ++nextId;
   const port = transport?.port ?? nativePort();
@@ -112,10 +113,10 @@ async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?
     signal?.addEventListener("abort", abort, { once: true });
     try {
       const json = JSON.stringify({id, op, ...input});
-      if (pixels) {
-        const header = new TextEncoder().encode(json), payload = new Uint8Array(4+header.length+pixels.byteLength);
+      if (bytes) {
+        const header = new TextEncoder().encode(json), payload = new Uint8Array(4+header.length+bytes.byteLength);
         new DataView(payload.buffer).setUint32(0,header.length);
-        payload.set(header,4); payload.set(new Uint8Array(pixels),4+header.length);
+        payload.set(header,4); payload.set(bytes,4+header.length);
         port.postMessage(payload.buffer);
       } else port.postMessage(json);
       transport?.posted?.();
@@ -167,17 +168,19 @@ async function call<T>(op: string, input: Record<string, unknown> = {}, signal?:
     if (!wake.aborted) await new Promise<void>(resolve => wake.addEventListener("abort", () => resolve(), {once:true}));
     signal?.throwIfAborted();
   }
-  const send = <R,>(name: string, fields: Record<string, unknown>, timeout?: number, posted?: () => void) => {
+  const send = <R,>(name: string, fields: Record<string, unknown>, timeout?: number, payload?: Uint8Array, posted?: () => void) => {
     if (nativePort() !== port) throw new Error("native authored channel changed");
-    return frame<R>(name, fields, signal, timeout, undefined, {port, posted});
+    return frame<R>(name, fields, signal, timeout, payload, {port, posted});
   };
   const transfer_id = crypto.randomUUID();
   let releaseInput: (() => void) | undefined;
   try {
     let byte_count: number;
     const timeout = op === "snapshot" || op === "export_images" ? 300_000 : op === "image_upload" ? 245_000 : 30_000;
-    if (bytes.byteLength <= 24 * 1024) {
-      const result = await send<{ kind: "inline"; byte_count: number; base64: string } | { kind: "transfer"; byte_count: number }>("invoke_inline", { transfer_id, base64: base64(bytes) }, timeout);
+    if (bytes.byteLength <= DIRECT_REQUEST_BYTES) {
+      const binary = bytes.byteLength > 24 * 1024;
+      const result = await send<{ kind: "inline"; byte_count: number; base64: string } | { kind: "transfer"; byte_count: number }>(
+        "invoke_inline", binary ? {transfer_id} : {transfer_id, base64: base64(bytes)}, timeout, binary ? bytes : undefined);
       if (result.kind === "inline") {
         const raw = unbase64(result.base64);
         if (raw.byteLength !== result.byte_count || raw.byteLength > 24 * 1024) throw new Error("invalid native authored inline framing");
@@ -196,7 +199,7 @@ async function call<T>(op: string, input: Record<string, unknown> = {}, signal?:
       };
       await send("begin", { transfer_id, byte_count: bytes.byteLength });
       for (let offset = 0; offset < bytes.byteLength; offset += 24 * 1024) await send("chunk", { transfer_id, offset, base64: base64(bytes.subarray(offset, offset + 24 * 1024)) });
-      ({ byte_count } = await send<{ byte_count: number }>("invoke", { transfer_id }, timeout, releaseInput));
+      ({ byte_count } = await send<{ byte_count: number }>("invoke", { transfer_id }, timeout, undefined, releaseInput));
     }
     const output = new Uint8Array(byte_count);
     for (let offset = 0; offset < byte_count;) {
@@ -604,7 +607,7 @@ async function nativeHello(accountId: string | null): Promise<ReplicaState> {
 async function stageNativeImage(account:string,lease:string|null,image:CapturedImage) {
   const {id:image_id,bytes,...attributes} = image;
   if (!lease) throw new Error("image capture requires the active writing command");
-  await frame("stage_image",{account_id:account,image_id,lease,...attributes},undefined,30_000,bytes);
+  await frame("stage_image",{account_id:account,image_id,lease,...attributes},undefined,30_000,new Uint8Array(bytes));
 }
 
 async function commitNativeFrame(account: string, lease: string | null, frame: CommitFrame, merged: MergeResult): Promise<CommitResult> {
