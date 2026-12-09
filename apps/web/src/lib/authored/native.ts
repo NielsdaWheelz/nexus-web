@@ -639,7 +639,9 @@ async function commitNativeFrame(account: string, lease: string | null, frame: C
     await stageNativeImage(account, lease, picked);
     result = await submit();
   }
-  if (result?.kind === "committed" ? typeof result.pending !== "boolean" : result?.kind !== "stale") throw refuseNativeProtocol();
-  if (picked && result.kind === "committed" && recentPick === hint) recentPick = null;
+  if (result?.kind === "committed") {
+    if (typeof result.pending !== "boolean") throw refuseNativeProtocol();
+    if (picked && recentPick === hint) recentPick = null;
+  } else if (result?.kind !== "stale") throw refuseNativeProtocol();
   return result;
 }

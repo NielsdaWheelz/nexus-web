@@ -22,7 +22,7 @@ export function installImageDownloads(worker: ServiceWorkerGlobalScope, isWorksp
     if (!port || !owner || !("type" in owner) || owner.type !== "window" || !isWorkspace(owner.url)) return;
     event.waitUntil((async () => {
       const current = await readBrowserAdmission();
-      if (!current.binding || current.binding.account.account_id !== data.account || !(data.stream instanceof ReadableStream)) {
+      if (current.kind !== "bound" || current.binding.account.account_id !== data.account || !(data.stream instanceof ReadableStream)) {
         port.postMessage("unavailable"); port.close(); return;
       }
       // At most one unused stream per live originating window. Even a window
@@ -47,7 +47,7 @@ export function installImageDownloads(worker: ServiceWorkerGlobalScope, isWorksp
       if (event.clientId && transfer.owner !== event.clientId) return new Response(null,{status:404});
       const owner = await worker.clients.get(transfer.owner);
       const current = await readBrowserAdmission().catch(() => null);
-      if (!owner || !isWorkspace(owner.url) || current?.lifetime !== transfer.lifetime || current.binding?.account.account_id !== transfer.account || waiting.get(token)!==transfer) {
+      if (!owner || !isWorkspace(owner.url) || current?.kind !== "bound" || current.lifetime !== transfer.lifetime || current.binding.account.account_id !== transfer.account || waiting.get(token)!==transfer) {
         stop(token);return new Response(null,{status:404});
       }
       waiting.delete(token); worker.clearTimeout(transfer.timer);
