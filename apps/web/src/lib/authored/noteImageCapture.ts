@@ -60,6 +60,10 @@ export async function decodeNoteImage(account: string, file: File, gesture: Abor
     images.set(id, {capture:{id,...parsed}, preview});
     const attrs: ImageAttrs = {id,width:parsed.width,height:parsed.height,sha256:parsed.sha256,alt:null};
     return {attrs, preview, cancel: () => releaseImageCaptures(account,[{id}])};
+  } catch (error) {
+    gesture.throwIfAborted();
+    lifetime.signal.throwIfAborted();
+    throw error;
   } finally {read.abort(); worker.terminate();}
 }
 
