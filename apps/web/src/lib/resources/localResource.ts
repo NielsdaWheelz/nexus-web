@@ -4,7 +4,7 @@ import { excerptTextParts } from "@nexus/authored/excerpt";
 import type { QueriedResourceProjection, ResourceProjection, ResourceRef } from "@nexus/authored/types";
 import { pageTitle } from "@nexus/authored/queries";
 import { parseBody, type BodyJson } from "@nexus/authored/body";
-import { embedDisplayLabel, hasAuthoredContent, parseResourceRef, resourceTypeLabel } from "@/lib/resourceGraph/resourceRef";
+import { embedDisplayLabel, hasAuthoredContent, parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 
 const ROUTES: Partial<Record<string, string>> = {
   highlight: "/highlights", page: "/pages", note_block: "/notes", media: "/media",

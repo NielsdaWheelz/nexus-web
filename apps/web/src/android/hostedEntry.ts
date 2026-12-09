@@ -4,10 +4,10 @@ if (location.pathname !== "/share" && !("nexusApp" in window)) {
   const launch = beginBrowserEntry();
   // The initial app module may fail before the parser has created the body.
   const failed = (event: Event) => {
-    const module = event.target instanceof HTMLScriptElement && event.target.type === "module";
+    const moduleLoadFailed = event.target instanceof HTMLScriptElement && event.target.type === "module";
     const exception = event instanceof ErrorEvent && event.target === window &&
       event.filename.startsWith(location.origin + "/_nexus/app/assets/");
-    if (!window.nexusBrowserEntry || !(module || exception)) return;
+    if (!window.nexusBrowserEntry || !(moduleLoadFailed || exception)) return;
     launch.controller.abort();
     window.nexusBrowserEntry.release();
     delete window.nexusBrowserEntry;
