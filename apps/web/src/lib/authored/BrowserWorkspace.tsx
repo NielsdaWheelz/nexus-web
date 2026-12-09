@@ -123,7 +123,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
     window.addEventListener("pagehide", cover);
     window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", visibility);
-    const open = async (binding: BrowserBinding, lifetime: string | null, selected: SelectedEntry | null = null, early: EarlyRead | null = null) => {
+    const open = async (binding: BrowserBinding, lifetime: string | null, selected: SelectedEntry | null = null, early: EarlyRead | null = null, restored = true) => {
       const { enterWorkspace, parseNexusOpenUrl } = await loadShell();
       signal.throwIfAborted();
       const url = new URL(location.href);
@@ -139,7 +139,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       }
       if (opened === null && selected === null) { releaseAccount(); releaseAccount = bindApiAccount(binding.account.account_id); }
       opened = { accountId: binding.account.account_id, lifetime };
-      const cardsPacingPending = selected === null && lifetime !== null && navigator.onLine && navigator.locks !== undefined;
+      const cardsPacingPending = restored && lifetime !== null && navigator.onLine && navigator.locks !== undefined;
       setState({ kind: "open", early, binding: { ...binding, workspace: enterWorkspace(binding.workspace, null, href) }, lifetime, locationFailure, selected, cardsPacingPending });
       if (cardsPacingPending) {
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
@@ -226,7 +226,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
           if (storageUnavailable(error)) return null;
           throw error;
         }) : null;
-        await open(binding, lifetime, selected, early);
+        await open(binding, lifetime, selected, early, false);
       };
       if (selected !== null && (!local || await browserReplicaAbsent(identity.user_id))) {
         present(selected, identity.user_id, null, local, finish);
