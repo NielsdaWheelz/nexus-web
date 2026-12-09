@@ -34,7 +34,7 @@ function useAddress(): Address {
 
 export interface Outcome {
   readonly modal: Layer | null;
-  say(line: Line, verbs?: Verbs): Retract;
+  say(line: Line, verbs?: Verbs, replacementKey?: string): Retract;
   /** `title` is the command's fact; its reason and verb come from the transport. `verb` is the
    * owner's retry, shown only where the transport offers one, so a stale build gets reload alone.
    * An abort is no outcome and shows nothing. A defect rethrows through the owner's boundary. */
@@ -52,7 +52,7 @@ export function useOutcome(): Outcome & { at(modal: Layer | null): Outcome } {
   return useMemo(() => {
     const at = (origin: Layer | null): Outcome => ({
       modal: origin,
-      say: (line, verbs) => stage.say({ address, modal: origin, line, verbs: verbs ?? null }),
+      say: (line, verbs, replacementKey) => stage.say({ address, modal: origin, line, verbs: verbs ?? null, replacementKey }),
       fail(error, title, verb) {
         if (isAbortError(error)) return () => {};
         if (!isApiError(error) || isSameSystemApiDefect(error)) {

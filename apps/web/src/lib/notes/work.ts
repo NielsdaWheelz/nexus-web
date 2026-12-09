@@ -1,7 +1,7 @@
 "use client";
 
 /** Work surfaces borrow the same visit history as their writing. No separate writer. */
-import {createContext, useLayoutEffect, useContext, useRef, useState, type KeyboardEvent} from "react";
+import {createContext, useLayoutEffect, useContext, useState, type KeyboardEvent} from "react";
 import type {Intent} from "@nexus/authored/commands";
 import type {LocalDate, ResourceProjection, TodoState, WorkView} from "@nexus/authored/types";
 import {CommandTooLargeError, WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
@@ -95,12 +95,10 @@ export function useLocalWorkHistory(suppliedAllowance?: OutlineHistoryAllowance)
 
 export function useCardNotice(): (undo: () => boolean) => void {
   const {say} = useOutcome();
-  const notice = useRef<() => void>(() => {});
   return undo => {
-    notice.current();
-    notice.current = say({fact: "card added."}, [{label: "undo", commandKey: "UndoCardCapture", run: () => {
+    say({fact: "card added."}, [{label: "undo", commandKey: "UndoCardCapture", run: () => {
       if (!undo()) say({fact: "this undo is no longer available."});
-    }}]);
+    }}], "card-added");
   };
 }
 
