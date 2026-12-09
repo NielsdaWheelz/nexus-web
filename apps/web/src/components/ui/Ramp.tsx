@@ -104,6 +104,11 @@ export function Ramp({ label, stops, value, rest = 0, valueText, layout, onChang
       <Rungs stops={stops} chosen={value} preview={preview} rest={value === null ? rest : null} labelled={!inline} />
       <input ref={input} className={styles.native} type="range" min={0} max={stops.length - 1} step={1}
         value={position} aria-label={label} aria-valuetext={valueText ?? stops[position]}
+        onPointerDown={event => {
+          // Accessibility activation targets the input. Physical pointers hit the track.
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onChange={event => {
           const stop = event.currentTarget.valueAsNumber;
           if (stop !== value) onChange(stop);
