@@ -55,6 +55,7 @@ type Props = {
   onPrepareOutline?: () => void;
   hostCommits?: {
     draft(value: FirstNote | null): void;
+    submit(): void;
     saved(): void;
   };
 };
@@ -289,7 +290,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     {value ? <>
       <NoteEditor editorKey={`annotation-draft:${occurrenceKey}`} containingNoteRef={highlightRef} body={value.body} revision={value.revision} label={hostCommits ? "note" : "annotation"} placeholder={hostCommits ? "note…" : "write an annotation…"} editable={value.commit === null} history={null}
         reference={{source_ref: highlightRef, replacement: null, label: "annotation", onActiveChange: reference => draft.set(current => current && {...current, reference}), onSelected: (target, item) => draft.set(current => current && {...current, reference: false, links: [...current.links, {target, label: item.label}], revision: current.revision + 1})}}
-        onEditorReady={ready} onSave={() => queueMicrotask(() => {const refused = save(); if (hostCommits && refused) say(refused);})} onEdit={edit => {const current = draft.read(); if (!current || current.commit !== null) return; applyDraftBody(current.doc, edit.before, edit.after); draft.set({...current, body: edit.after, revision: current.revision + 1});}}
+        onEditorReady={ready} onSave={() => queueMicrotask(hostCommits?.submit ?? save)} onEdit={edit => {const current = draft.read(); if (!current || current.commit !== null) return; applyDraftBody(current.doc, edit.before, edit.after); draft.set({...current, body: edit.after, revision: current.revision + 1});}}
         onLinkInputActiveChange={hyperlink => draft.set(current => current && {...current, hyperlink})}
         onAttachmentActiveChange={attachment => draft.set(current => current && {...current, attachment})}/>
       {!hostCommits ? <>
