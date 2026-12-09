@@ -467,6 +467,7 @@ export class OutlineController {
           if (this.annotationRow !== row_id) this.history.boundary();
           this.annotationRow = row_id; this.referenceRow = null; this.selectionRow = row_id; this.selection = at; this.blockRange = null;
           this.focused = true; this.touchCommandsDismissed = false; this.handle?.setInputMode("text");
+          this.pending.leaveDisplacedCaret(row_id);
           value.before = value.attachment.handle.captureSelection(); this.syncMetadata(); this.notify();
         },
         blur: () => {queueMicrotask(() => {if (!value.attachment?.ownsFocus() && this.annotationRow === row_id && !(document.activeElement instanceof Element && document.activeElement.closest("[data-outline-commands]"))) this.setFocused(false);});},
@@ -529,6 +530,7 @@ export class OutlineController {
     if (this.reading === null && this.rootAttachment?.ownsFocus()) {
       if (this.selectionRow !== this.pending.root_id) this.history.boundary();
       this.selectionRow = this.pending.root_id; this.annotationRow = null; this.referenceRow = null; this.selection = at; this.blockRange = null; this.handle?.setInputMode("text"); this.announcement = ""; this.focused = true;
+      this.pending.leaveDisplacedCaret(this.pending.root_id);
       this.rootSelectionBefore = this.rootAttachment.handle.captureSelection(); this.syncMetadata(); this.notify();
     }
     this.tryFocus();
