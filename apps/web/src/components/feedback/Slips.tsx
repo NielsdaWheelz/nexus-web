@@ -16,7 +16,7 @@ import { MODAL_GEOMETRY_CHANGE, OverlayContext } from "@/lib/ui/overlay";
 import { findActivePaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { takeFocus, useFocusReturn, VerbControl } from "./Fact";
 import { Announcement } from "./Announcement";
-import { useStage, type Anchor, type RoomView, type SlipView, type Speech, type Verb } from "./stage";
+import { useStage, type Anchor, type RoomView, type SlipView, type Speech } from "./stage";
 import styles from "./Slips.module.css";
 
 const SWIPE_STARTS_PX = 4;
@@ -505,10 +505,6 @@ function Slip({ slip, stacked, frameLeaving, focus }: { slip: SlipView; stacked:
     if (!clock.running) animation.pause();
     return () => animation.cancel();
   }, [clock]);
-  const activated = (verb: Verb) => () => {
-    focus.navigated.current = "href" in verb;
-    if (plain) stage.dismiss(row.key);
-  };
   return <div
     ref={element}
     className={styles.row}
@@ -533,7 +529,10 @@ function Slip({ slip, stacked, frameLeaving, focus }: { slip: SlipView; stacked:
     </div>
     {row.verbs ? <div className={styles.verbs}>
       {row.verbs.map((verb, index) => <div key={index} className={styles.verb}>
-        <VerbControl verb={verb} contextId={lineId} onActivated={activated(verb)} withdrawal={withdrawal} />
+        <VerbControl verb={verb} contextId={lineId} withdrawal={withdrawal} onActivated={movement => {
+          focus.navigated.current = movement === "Moved";
+          if (plain) stage.dismiss(row.key);
+        }} />
         {index === 0 && clock ? <span ref={underline} className={styles.underline} aria-hidden="true" /> : null}
       </div>)}
     </div> : null}
