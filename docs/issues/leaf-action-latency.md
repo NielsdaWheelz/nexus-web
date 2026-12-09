@@ -85,6 +85,17 @@ uses the same single passive-read admission as the webview. cancelled and
 superseded subscriptions withdraw before sending. the exact profile is in
 `door-profile-v2-web/leaf-door-profile-firefox.json`.
 
+on `aac8879b2` chromium passed all 40 samples, with a worst of 86.2 ms.
+firefox completed 40 eligible samples. three cold actions
+missed: leaf 402 ms, fold 497 ms and door 741 ms. the slow door took 610 ms
+after click. the paired webview completed 40 eligible samples with no setup
+failures. 12 missed: two leaves, eight folds and two doors. maxima were
+544.7 ms for leaf open, 1,379.6 ms for fold, 755.6 ms for door and 101.9 ms
+for dates. seven of the eight fold misses already exceeded 400 ms after click.
+the paired host started at one-minute load 36.35 on 18 logical cpus.
+`final-aac-v3-2-web/firefox-timing.sha256` and
+`android-merged-aac8879b-retry/timing-phase.sha256` verify those runs.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if
