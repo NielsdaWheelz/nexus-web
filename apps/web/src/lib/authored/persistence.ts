@@ -14,7 +14,7 @@ import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
-import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_STAGE_INDEX_SQL, SEARCH_STAGE_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
+import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_STAGE_INDEX_SQL, SEARCH_STAGE_REMOVE_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
 import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, type AuthoredQuery, type CommandKey, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
 import type { Database } from "./sqlite";
 import { SCOPE_SQL, type ScopeInputsPage, type ScopeProgress, type ScopeTextPage, type ScopeNormalizationInterval, type ScopeRawChunk, type ScopeNormalizationObservation, type NormalizedScopeChunk } from "@nexus/authored/scope";
@@ -72,11 +72,6 @@ export class Persistence {
       for (const sql of DEVICE_SCHEMA) await this.db.run(sql);
       await this.db.run("INSERT OR IGNORE INTO replica_state VALUES (1,?,?,0,0,0,0,?,0)", [accountId, crypto.randomUUID(), FORMAT_REVISION]);
       if (rebuild) for (const sql of REBUILD_DEVICE_SQL) await this.db.run(sql);
-      for (;;) {
-        const missing = await this.db.all(LITERAL_MISSING_SQL);
-        if (!missing.length) break;
-        for (const row of missing) await this.indexLiteral(String(row.ref));
-      }
     });
   }
   private async indexLiteral(ref: string) {
