@@ -145,7 +145,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 - **nothing follows live:** not a second occurrence, pane or tab.
 - **fold rows are never pruned.** ten thousand presses cost about a megabyte, read once at account open.
 - **first sight costs one live query per open branch, level by level.** no batched tree read is added; the viewport already sleeps branches out of view. if a rule-10 sample fails, batching `outline_windows` is the remedy and needs its own decision.
-- **ready explicit folds take precedence.** passive window admissions wait behind a ready explicit fold. work already in admission finishes first, and closing a branch or retiring an embed keeps its place on the same chain.
+- **ready explicit folds take precedence.** passive window admissions wait behind a ready explicit fold. viewport refreshes keep their loading feedback. work already in admission finishes first, and closing a branch or retiring an embed keeps its place on the same chain.
 - **two passive siblings can share admission.** they need proofs from one revision and at most two new documents between them. a failed shared snapshot sends the two proofs through individual admission so the right branch owns any error.
 - **the first window holds one row.** page and note use the journal's small opening read. the viewport requests the remaining rows as needed, so the first row can appear while the rest of the paper fills.
 - **which occurrence of a shared note opens** depends on load order. the gate bounds a clique; it is not a canonical choice.

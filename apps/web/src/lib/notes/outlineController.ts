@@ -53,7 +53,7 @@ export class OutlineActionRefusal extends Error {
 const AT_LIMIT = "this outline has reached its editing limit.";
 /** What a session retains across its controllers: open occurrences by row id, and the ids by parent row and link. */
 export interface OutlineSession {opened: Set<string>; seen: Set<string>; identities: Map<string, {id: string; origin: unknown}>}
-export interface BranchRequest {parent_id: string; ref: string; branch: OutlineBranch; cursor: string | null; anchor: string | null; limit: number; parentBranch?: OutlineBranch; foreground?: boolean;
+export interface BranchRequest {parent_id: string; ref: string; branch: OutlineBranch; cursor: string | null; anchor: string | null; limit: number; parentBranch?: OutlineBranch; showPending?: boolean; explicit?: boolean;
   ranges?: OutlineRange[];
   navigation?: {lease(): boolean; previous: BranchRequest; append?: {credit: PageCredit}}}
 interface Held {document: WritingDocument; captureBytes: number; release(): void}
@@ -382,11 +382,11 @@ export class OutlineController {
     const read = collected !== undefined && collected.request === request ? collected.value : null;
     const admission = this.admissionFailures.get(parent_id);
     const failed = admission?.request === request ? admission : null;
-    const pending = read?.pending === true || this.scheduled.has(parent_id) && (request?.foreground === true || !this.windows.has(parent_id));
+    const pending = read?.pending === true || this.scheduled.has(parent_id) && (request?.showPending === true || !this.windows.has(parent_id));
     return {pending, error: read?.error ?? failed?.error ?? null, occurrence: read?.occurrence ?? failed?.occurrence ?? null,
       retry: () => {
         if (!request || this.requests.get(parent_id) !== request) return;
-        request.foreground = true;
+        request.showPending = true; request.explicit = true;
         // renew navigation without replacing the collector's request identity.
         if (request.navigation) request.navigation.lease = this.lease();
         if (read?.error !== null && read?.error !== undefined) read.retry();
@@ -1218,7 +1218,7 @@ export class OutlineController {
       for (const parent_id of this.scheduled) {
         const request = this.requests.get(parent_id), window = this.proposals.get(parent_id);
         if (!request || !window || this.observed.get(request) !== window) {this.scheduled.delete(parent_id); continue;}
-        if (parent_id === this.pending.root_id || request.foreground) {next = {parent_id, window}; break;}
+        if (parent_id === this.pending.root_id || request.explicit || request.navigation?.lease()) {next = {parent_id, window}; break;}
         next ??= {parent_id, window};
       }
       if (this.scheduled.size !== pending) this.notify();
@@ -1244,7 +1244,7 @@ export class OutlineController {
     const eligible = (id: string, part: OutlineWindow) => {
       const row = this.rows.get(id), request = this.requests.get(id);
       return row?.parent_id === parent && row.open && request?.parentBranch && request.parentBranch === row.branch &&
-        !request.foreground && !request.navigation && !this.windows.has(id) &&
+        !request.explicit && !request.navigation && !this.windows.has(id) &&
         this.admissionFailures.get(id)?.request !== request && this.currentWindow(id) === part &&
         part.data.scope_available && part.data.store_revision === window.data.store_revision;
     };
@@ -1274,7 +1274,7 @@ export class OutlineController {
       const next = this.reachable(new Map([...this.windows, ...selected]));
       if (sibling && (next.size !== this.windows.size + selected.size || next.get(sibling[0]) !== sibling[1])) return false;
       const valid = () => {
-        if (sibling && (!this.canBatchAdmissions() || accepted.some(part => part.request?.foreground || part.request?.navigation || this.windows.has(part.id)))) return false;
+        if (sibling && (!this.canBatchAdmissions() || accepted.some(part => part.request?.explicit || part.request?.navigation || this.windows.has(part.id)))) return false;
         if (!this.active || !accepted.every(part => {
           const row = this.rows.get(part.id);
           return this.requests.get(part.id) === part.request && this.versions.get(part.id) === part.version &&
@@ -1363,7 +1363,7 @@ export class OutlineController {
           this.pending.fields.set(field.row_id, {...current, relocating: undefined, previousParent: undefined, previousParentRef: undefined});
         }
         for (const part of accepted) {
-          if (part.request) part.request.foreground = false;
+          if (part.request) {part.request.showPending = false; part.request.explicit = false;}
           if (this.proposals.get(part.id) === part.window) this.proposals.delete(part.id);
           this.attempted.delete(part.id);
         }
@@ -2180,7 +2180,7 @@ export class OutlineController {
     this.changed();
   }
   /** The same gate admits a newly opened row and an open leaf whose parent now proves children. */
-  private disclosedBranch(row: OutlineRow, foreground = false): OutlineBranch {
+  private disclosedBranch(row: OutlineRow, explicit = false): OutlineBranch {
     const {row_id, ref, branch, link} = row;
     let request = this.requests.get(row_id);
     const needsWindow = this.childProof(row) !== false || this.returnTarget(row, false) === null;
@@ -2190,7 +2190,7 @@ export class OutlineController {
       request = undefined;
     }
     if (request) {
-      if (foreground) request.foreground = true;
+      if (explicit) {request.showPending = true; request.explicit = true;}
       return request.branch;
     }
     if (!needsWindow && this.branchHeights.has(row_id)) this.retireBranch(row_id);
@@ -2198,7 +2198,7 @@ export class OutlineController {
     if (needsWindow && ref && link && row.resource && !this.dormantBranches.has(row_id)) {
       const range = this.wakingRanges.get(row_id);
       this.wakingRanges.delete(row_id);
-      this.requests.set(row_id, {parent_id: row_id, ref, parentBranch: branch, branch: entered, foreground, cursor: range?.cursor ?? null,
+      this.requests.set(row_id, {parent_id: row_id, ref, parentBranch: branch, branch: entered, showPending: explicit, explicit, cursor: range?.cursor ?? null,
         anchor: range?.anchor_link_id ?? null, limit: range?.limit ?? 32, ranges: range ? [range] : undefined});
       this.attempted.add(row_id); this.notify();
     }
@@ -2264,7 +2264,7 @@ export class OutlineController {
     const prior = this.requests.get(request.parent_id);
     if (prior && request.ranges === prior.ranges && (request.anchor !== prior.anchor || request.cursor !== prior.cursor || request.branch !== prior.branch)) request = {...request, ranges: undefined};
     if (navigation) {const previous = this.requests.get(request.parent_id)!; request = {...request, navigation: {lease: typeof navigation === "function" ? navigation : this.lease(), previous: previous.navigation?.previous ?? previous}};}
-    request.foreground = true;
+    request.showPending = true;
     this.requests.set(request.parent_id, request); this.attempted.add(request.parent_id); this.versions.set(request.parent_id, (this.versions.get(request.parent_id) ?? 0) + 1); this.proposals.delete(request.parent_id);
   }
   capture(): InputBookmark {
