@@ -33,7 +33,7 @@ interface PlayerPresentation {
   visible: boolean;                        // the listener's choice on both viewports
   sheet: "Player" | "Queue" | null;        // now playing on the phone; replaces sheetOpen + sheetTarget
   show(options: { focus: boolean }): void;
-  hide(): void;
+  hide(): Promise<void> | undefined;        // native snapshot update, when animated
   openSheet(target: "Player" | "Queue"): void;
   closeSheet(): void;
   regionId: string; railRef; regionRef;    // unchanged
@@ -46,7 +46,7 @@ playerStatus(session: PlayerSession): { failed: boolean; sounding: boolean; desc
 - **derived, never stored.** `bar = phone ∧ visible ∧ miniKeys(mode) ≠ null ∧ sheet = null ∧ ¬typing`. `ring = disc on screen ∧ miniKeys(mode) ≠ null ∧ (¬visible ∨ typing)`. absence and stow join the surfaces' existing `suppressed`, so the slot is hidden, inert and unregistered and the disc drops; an empty footer would still hold it up.
 - **storage.** `sessionStorage["nexus:player:<accountId>"]`, `shown | hidden`, default shown. the old `nexus:desktop-player:` key is not read; it was session-scoped. the provider re-reads on an account change: today `explicitChoice` is never reset, so a second account inherits the first one's choice.
 - **transitions.** `visible` changes only in `show`, `hide` and an account change. `sheet` closes on a viewport or account change and when a target opens from it, as today.
-- **model.** [PlayerStow.tla](models/PlayerStow.tla), tlc `2026.12.06.053005`, no bounds: 110 distinct states, `TypeOK Witness Spare PhoneOnly Door Reveals Sticky` hold. each mutation fails its own property: `TypingRing=FALSE` → `Witness`, `PlayShows=FALSE` → `Reveals`, `SignShows=TRUE` → `Sticky`, `IdleBar=TRUE` → `Spare`, `SignIdle=FALSE` → `Door`. it is a small model: four properties restate the definitions above and their mutations show the definitions carry the rules; `Sticky` is the one check across actions. writing it found the keyboard case: a ring tied to stowing alone leaves a typing listener with sound and no witness. scope: with the reader's chrome put away the disc is gone too, and sound has no witness. that is the reader's existing contract.
+- **model.** [PlayerStow.tla](models/PlayerStow.tla), tlc `2026.12.06.053005`, the committed draft checked 110 distinct states. the two-account model checks 1,180 distinct states. `TypeOK Witness Spare PhoneOnly Door Reveals Sticky AccountChoice KeepsOtherAccounts` hold. each mutation fails its own property: `TypingRing=FALSE` → `Witness`, `PlayShows=FALSE` → `Reveals`, `SignShows=TRUE` → `Sticky`, `IdleBar=TRUE` → `Spare`, `SignIdle=FALSE` → `Door`, `SwapReads=FALSE` → `AccountChoice`, `EngineShows=TRUE` and `SwapWrites=TRUE` → `Sticky`. each step records its cause so an engine start cannot satisfy the property by looking like an explicit play. the model abstracts the engine into modes, folds a reload into a switch to the same account, and assumes successful session storage. every write changes at most the active account's choice. an account switch reads its destination and writes nothing. writing it found the keyboard case: a ring tied to stowing alone leaves a typing listener with sound and no witness. scope: with the reader's chrome put away the disc is gone too, and sound has no witness. that is the reader's existing contract.
 
 ## work split
 

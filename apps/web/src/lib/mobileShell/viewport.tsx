@@ -13,8 +13,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { readNativeKeyboardVisibility } from "@/lib/native/client";
+import { getBrowserViewportKind } from "@/lib/renderEnvironment/provider";
 import { isTextEntryTarget } from "@/lib/ui/eventTarget";
-import { useKeyboardInset } from "@/lib/ui/useKeyboardInset";
+import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
+import { useKeyboardInset, useNativeKeyboardVisibility } from "@/lib/ui/useKeyboardInset";
 
 export type MobileTopSurfaceId = "Header" | "Controls";
 export type MobileBottomSurfaceId = "Nexus" | "Player";
@@ -327,13 +330,17 @@ function createMobileViewport() {
 }
 
 const MobileViewportContext = createContext<MobileViewport | null>(null);
+const TypingSuppressedContext = createContext<boolean | null>(null);
 
 export function MobileViewportProvider({ children }: { children: ReactNode }) {
   const [viewport] = useState(createMobileViewport);
   const { keyboardBottomInsetPx } = useKeyboardInset();
+  const suppressed = useTypingSuppression();
   useEffect(() => viewport.listen(), [viewport]);
   useLayoutEffect(() => viewport.reportStageKeyboardInset(keyboardBottomInsetPx), [viewport, keyboardBottomInsetPx]);
-  return <MobileViewportContext value={viewport}>{children}</MobileViewportContext>;
+  return <MobileViewportContext value={viewport}>
+    <TypingSuppressedContext value={suppressed}>{children}</TypingSuppressedContext>
+  </MobileViewportContext>;
 }
 
 export function useMobileViewport(): MobileViewport {
@@ -342,22 +349,65 @@ export function useMobileViewport(): MobileViewport {
   return viewport;
 }
 
-/** A text field outside every modal layer has focus: the root owns the soft keyboard. */
-export function useRootTextEntryFocused(): boolean {
+export function useTypingSuppressed(): boolean {
+  const suppressed = useContext(TypingSuppressedContext);
+  if (suppressed === null) throw new Error("useTypingSuppressed requires MobileViewportProvider");
+  return suppressed;
+}
+
+/** While active, the newest report owns --mobile-overlay-keyboard-inset. */
+export function useKeyboardReport(active: boolean): void {
+  const { keyboardBottomInsetPx } = useKeyboardInset();
+  const viewport = useMobileViewport();
+  useLayoutEffect(() => {
+    if (active) return viewport.reportMobileOverlayKeyboardInset(keyboardBottomInsetPx);
+  }, [active, keyboardBottomInsetPx, viewport]);
+}
+
+/** The root keyboard and the press that leaves it both hold the bottom geometry. */
+function useTypingSuppression(): boolean {
+  const mobile = useIsMobileViewport();
+  const nativeKeyboard = useNativeKeyboardVisibility();
   const [focused, setFocused] = useState(false);
+  const [held, setHeld] = useState(false);
   useEffect(() => {
-    const read = () => {
+    const textEntryFocused = () => {
       const target = document.activeElement;
-      setFocused(isTextEntryTarget(target) && target?.closest("[data-modal-backdrop='true']") === null);
+      return isTextEntryTarget(target) && target?.closest("[data-modal-backdrop='true']") === null;
     };
+    const read = () => setFocused(textEntryFocused());
     const later = () => queueMicrotask(read);
+    let pointer: number | null = null;
+    let release = 0;
+    const down = (event: PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0 || getBrowserViewportKind() !== "mobile" || readNativeKeyboardVisibility() === false || !textEntryFocused()) return;
+      cancelAnimationFrame(release);
+      pointer = event.pointerId;
+      setHeld(true);
+    };
+    const up = (event: PointerEvent) => {
+      if (event.pointerId !== pointer) return;
+      pointer = null;
+      release = requestAnimationFrame(() => setHeld(false));
+    };
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
+    const capture = { signal, capture: true };
     read();
-    document.addEventListener("focusin", read);
-    document.addEventListener("focusout", later);
+    document.addEventListener("focusin", read, { signal });
+    document.addEventListener("focusout", later, { signal });
+    document.addEventListener("pointerdown", down, capture);
+    document.addEventListener("pointerup", up, capture);
+    document.addEventListener("pointercancel", up, capture);
+    window.addEventListener("blur", () => {
+      cancelAnimationFrame(release);
+      pointer = null;
+      setHeld(false);
+    }, { signal });
     return () => {
-      document.removeEventListener("focusin", read);
-      document.removeEventListener("focusout", later);
+      lifetime.abort();
+      cancelAnimationFrame(release);
     };
   }, []);
-  return focused;
+  return mobile && (held || (focused && nativeKeyboard !== false));
 }

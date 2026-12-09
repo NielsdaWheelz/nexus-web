@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The desktop choice and the phone's sheet, independent of playback.
+ * The tab's bar choice and the phone's sheet, independent of playback.
  * Only explicit choices write the tab's optional session preference. Rail-open
  * focus waits for the visible region's commit; later commands retire that request.
  */
@@ -17,6 +17,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { getInteractionOwner } from "@/lib/ui/overlay";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 
@@ -26,7 +27,8 @@ interface PlayerPresentation {
   visible: boolean;
   sheet: SheetTarget | null;
   show(options: { focus: boolean }): void;
-  hide(): void;
+  /** An animated exit returns its snapshot-update completion so a drag can hold its final offset. */
+  hide(): Promise<void> | undefined;
   openSheet(target: SheetTarget): void;
   closeSheet(): void;
   regionId: string;
@@ -47,26 +49,34 @@ export function PlayerPresentationProvider({ accountId, children }: { accountId:
   const regionId = useId();
   const railRef = useRef<HTMLButtonElement>(null);
   const regionRef = useRef<HTMLElement>(null);
-  const explicitChoice = useRef(false);
+  const pendingChoice = useRef<(() => void) | null>(null);
   const focusRequested = useRef(false);
-  const storageKey = `nexus:desktop-player:${accountId}`;
+  const storageKey = `nexus:player:${accountId}`;
 
   useLayoutEffect(() => {
-    if (!explicitChoice.current) {
-      let shown = true;
-      try { shown = window.sessionStorage.getItem(storageKey) !== "hidden"; }
-      catch { /* Visibility remains usable when optional browser storage is denied. */ }
-      setVisible(shown);
-    }
-    return () => { focusRequested.current = false; };
+    let shown = true;
+    try { shown = window.sessionStorage.getItem(storageKey) !== "hidden"; }
+    catch { /* Visibility remains usable when optional browser storage is denied. */ }
+    setVisible(shown);
+    return () => { pendingChoice.current = null; focusRequested.current = false; };
   }, [storageKey]);
 
   const chooseVisibility = useCallback((shown: boolean) => {
-    explicitChoice.current = true;
-    setVisible(shown);
+    const commit = () => {
+      if (pendingChoice.current !== commit) return;
+      pendingChoice.current = null;
+      setVisible(shown);
+    };
+    pendingChoice.current = commit;
     try { window.sessionStorage.setItem(storageKey, shown ? "shown" : "hidden"); }
     catch { /* This tab keeps its in-memory choice when storage is denied. */ }
-  }, [storageKey]);
+    if (isMobile && sheet === null && shown !== visible && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const transition = document.startViewTransition(() => flushSync(commit));
+      void Promise.allSettled([transition.ready, transition.finished, transition.updateCallbackDone]);
+      return transition.updateCallbackDone;
+    }
+    commit();
+  }, [isMobile, sheet, storageKey, visible]);
 
   const show = useCallback(({ focus }: { focus: boolean }) => {
     focusRequested.current = focus;
@@ -76,14 +86,16 @@ export function PlayerPresentationProvider({ accountId, children }: { accountId:
   const hide = useCallback(() => {
     focusRequested.current = false;
     const region = regionRef.current;
-    const active = document.activeElement;
-    const layer = getInteractionOwner();
-    const opener = layer?.opener;
-    const openerElement = opener instanceof HTMLElement ? opener : opener?.element ?? null;
-    const portalFocused = region !== null && openerElement !== null && region.contains(openerElement)
-      && layer?.options.current.inside?.().some(element => element?.contains(active));
-    if (region?.contains(active) || portalFocused) railRef.current?.focus({ preventScroll: true });
-    chooseVisibility(false);
+    if (region !== null) {
+      const active = document.activeElement;
+      const layer = getInteractionOwner();
+      const opener = layer?.opener;
+      const openerElement = opener instanceof HTMLElement ? opener : opener?.element ?? null;
+      const portalFocused = openerElement !== null && region.contains(openerElement)
+        && layer?.options.current.inside?.().some(element => element?.contains(active));
+      if (region.contains(active) || portalFocused) railRef.current?.focus({ preventScroll: true });
+    }
+    return chooseVisibility(false);
   }, [chooseVisibility]);
 
   useLayoutEffect(() => {

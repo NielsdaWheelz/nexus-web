@@ -24,5 +24,7 @@ without the focus wait.
 in run `20261028-172107-ee2d53d2c712`; unchanged-source baseline runs also passed.
 this did not reproduce the old intermittent failure and establishes no repair.
 
-the thumb index moves account to an icon-only trigger at the fixed legend end.
-repeat the immediate-opening tap at that target; the admit-click guard remains.
+player stow seats now playing at the fixed legend end and puts account after
+import in the scrolling strip. repeat the immediate-opening tap on now playing
+and verify palette closure, player sheet admission and focus inside the sheet.
+exercise the account sheet from its new seat separately.
