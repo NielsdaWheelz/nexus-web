@@ -56,6 +56,7 @@ export class OutlinePendingInput {
   private readonly effects = new Set<{edges: readonly EdgeView[]; assigned: string | null; committed: Promise<LocalCommit>; settled: boolean; skipped: boolean}>();
   private owner: InputOwner | null = null;
   private displacedCaret: string | null = null;
+  private covered = "0";
   private notify = () => {};
   private inflight = 0;
   private finishing: Promise<void> | null = null;
@@ -171,8 +172,9 @@ export class OutlinePendingInput {
     for (const [id, link] of links) this.restoreRelationship(id, link);
     this.inflight++; this.notify();
     void admission.result.catch(error => this.fail(error));
+    const relationships = Promise.all(links.values()); void relationships.catch(() => {});
     void admission.committed.then(async receipt => {
-      await Promise.all(links.values());
+      await relationships;
       for (const id of ids) {
         const row = this.fields.get(id);
         if (row?.receiptOwner !== token) continue;
@@ -201,6 +203,9 @@ export class OutlinePendingInput {
     const row = this.row(row_id);
     return row.edge ?? (row.link ? positionedEdge(row.link) : null);
   }
+  keepsCaret(id: string): boolean {
+    return this.displacedCaret === id || this.bound.get(id)?.birth !== undefined && this.owner?.focusedRow() === id;
+  }
   leaveDisplacedCaret(next: string | null): void {
     const id = this.displacedCaret;
     if (id === null || id === next) return;
@@ -210,7 +215,7 @@ export class OutlinePendingInput {
     this.notify();
   }
   isNewborn(ref: string): boolean {return this.bornRefs.has(ref);}
-  stagePlacements(rows: readonly string[], edges: readonly EdgeView[], admission: {assigned: Promise<string>; committed: Promise<LocalCommit>}): void {
+  stagePlacements(rows: readonly string[], edges: readonly EdgeView[], admission: {assigned: Promise<string>; committed: Promise<LocalCommit>}, recoverSkipped = false): () => void {
     const effect = {edges, assigned: null as string | null, committed: admission.committed, settled: false, skipped: false};
     this.effects.add(effect);
     for (const id of rows) this.placements.set(id, admission.committed);
@@ -221,7 +226,12 @@ export class OutlinePendingInput {
         if (field && this.currentPlacement(id) === admission.committed) this.fields.set(id, {...field, placementSequence: seq});
       }
     });
-    void admission.committed.then(receipt => {effect.settled = true; effect.skipped = receipt.placement?.kind === "skipped";}).catch(error => this.fail(error));
+    const settled = () => {effect.settled = true; this.observedThrough(this.covered);};
+    void admission.committed.then(receipt => {
+      effect.skipped = receipt.placement?.kind === "skipped";
+      if (!recoverSkipped || !effect.skipped) settled();
+    }).catch(error => {settled(); this.fail(error);});
+    return settled;
   }
   currentPlacement(id: string): Promise<LocalCommit> | undefined {return this.placements.get(id);}
   lastEdge(id: string): PositionedEdge | null | undefined {
@@ -240,6 +250,7 @@ export class OutlinePendingInput {
     }
   }
   observedThrough(sequence: string): void {
+    this.covered = sequence;
     for (const effect of this.effects) if (effect.settled && effect.assigned !== null && BigInt(effect.assigned) <= BigInt(sequence)) {
       this.effects.delete(effect);
       for (const [id, receipt] of this.placements) if (receipt === effect.committed) {this.placements.delete(id); this.filed.delete(id);}
@@ -361,7 +372,7 @@ export class OutlinePendingInput {
         const location = admission.committed.then(receipt => receipt.placement?.kind === "skipped" ? before : placement && edge ? {placement, edge} : null, () => before);
         this.filed.set(id, location); return location;
       });
-      this.stagePlacements(ids, edits.map(edit => rangeEdges(edit, forward)), admission);
+      const reconciled = this.stagePlacements(ids, edits.map(edit => rangeEdges(edit, forward)), admission, true);
       const links = new Map<string, Promise<LinkState | null>>();
       const changes = rows.map(row => {
         const id = mirrors.get(row.before.row_id) ?? row.before.row_id;
@@ -407,11 +418,12 @@ export class OutlinePendingInput {
           this.fields.set(id, {...current, parent_id: placement.parent_id, parent_ref: placement.parent_ref, after_id: placement.after_id, before_id: placement.before_id ?? undefined,
             link: source, edge: positionedEdge(source), hidden: false, relocating: undefined});
           this.place(id, placement.after_id, placement.before_id); this.restoreRelationship(id, source);
+          this.owner?.identity(this.fields.get(id)!);
         }
         if (this.owner === owner && ids.some(id => this.currentPlacement(id) === admission.committed))
           owner.installRange({...plan, changes: [], selection_after: forward ? plan.selection_before : plan.selection_after}, mayFocus, null);
         refused("changed"); this.owner?.notify();
-      }).catch(error => this.fail(error));
+      }).catch(error => this.fail(error)).finally(reconciled);
     }, refused);
   }
   resume(): void {

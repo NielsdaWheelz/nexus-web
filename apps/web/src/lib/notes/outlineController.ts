@@ -160,8 +160,8 @@ export class OutlineController {
   private admission: Promise<void> = Promise.resolve();
   private versions = new Map<string, number>();
   private readonly proposals = new Map<string, OutlineWindow>();
-  private readonly pairFacts = new Map<string, {id: string; link: LinkState | null}>();
-  private readonly orderFacts = new Map<string, {edges: readonly PositionedEdge[]; first: boolean; last: boolean; sequence: string}>();
+  private readonly pairFacts = new Map<string, {id: string; link: LinkState | null; revision: string}>();
+  private readonly orderFacts = new Map<string, PlacementOrder & {ref: string; sequence: string; revision: string}>();
   private readonly loadingOrders = new Set<string>();
   private readonly scheduled = new Set<string>();
   private readonly blockedRows = new Set<string>();
@@ -411,10 +411,10 @@ export class OutlineController {
         return this.binding.document(row.row_id) === document;
       },
       identity: row => {
-        if (!this.active || this.view === null) return;
+        if (!this.active) return;
         if (row.link && (row.link.endpoint_a === row.ref ? row.link.endpoint_b : row.link.endpoint_a) === row.parent_ref)
           this.transfer(row.row_id, row.parent_id!, row.link.link_id, row.origin);
-        this.changed();
+        if (this.view) this.changed();
       },
     });
     for (const row of this.pending.fields.values()) if (row.link && (row.link.endpoint_a === row.ref ? row.link.endpoint_b : row.link.endpoint_a) === row.parent_ref)
@@ -493,7 +493,8 @@ export class OutlineController {
     const children = [...this.rows.values()].filter(row => row.parent_id === row_id && !row.seed && !row.root);
     const first = children[0], frontier = window && (this.slices.get(row_id) ?? [window]).find(part => part.data.start_rank === 0 || part.data.total === 0);
     if (first?.gap || window && !frontier || !window && !this.physicalOrder(row_id, source.ref, null)) {
-      if (first?.gap) this.loadGap(first.row_id); else this.loadOrder(row_id);
+      if (first?.gap) {this.loadGap(first.row_id, "first"); this.refuse("loading the adjacent links. repeat the command when ready.");}
+      else this.loadOrder(row_id);
       return false;
     }
     const site = this.birthSite(row_id, source.ref, null, first?.row_id ?? null, sourceRow && !sourceRow.root ? row_id : null);
@@ -1257,9 +1258,9 @@ export class OutlineController {
         if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return;
         for (const [ref, held] of acquired.splice(0)) this.documents.set(ref, held);
         const initial = this.windows.size === 0;
+        for (const part of accepted) this.observeOrders(this.windows.get(part.id), part.window);
         this.windows.clear(); for (const [id, part] of next) this.windows.set(id, part);
         if (next.size) this.pending.observedThrough([...next.values()].reduce((min, window) => BigInt(window.data.command_seq) < min ? BigInt(window.data.command_seq) : min, BigInt(next.values().next().value!.data.command_seq)).toString());
-        this.orderFacts.clear();
         for (const part of accepted) {
           const slices = this.proposedSlices.get(part.window) ?? [part.window];
           this.slices.set(part.id, slices); if (part.request) this.admittedRequests.set(part.id, part.request);
@@ -1485,14 +1486,16 @@ export class OutlineController {
       depth: 0, branch: this.rootBranch, resource: this.windows.get(root)?.rootResource ?? null, kind: this.rootRef.startsWith("page:") ? "title" : "body", children: null, open: true, terminal: false, root: true, seed: false, origin: this.origin(root)});
     const collect = (parent_id: string, ref: string, branch: OutlineBranch, depth: number) => {
       const window = this.windows.get(parent_id), parent = this.rows.get(parent_id);
-      const overlay = (field: PendingOutlineField) => !window || field.placementSequence == null || BigInt(field.placementSequence) > BigInt(window.data.command_seq);
+      const sequence = BigInt(window?.data.command_seq ?? "0");
+      const overlay = [...this.pending.fields.values()].filter(field => !window || field.placementSequence == null ||
+        BigInt(field.placementSequence) > sequence || this.pending.keepsCaret(field.row_id));
       const siblings: OutlineRow[] = (window?.rows ?? []).flatMap<OutlineRow>(item => {
-        const link = item.link!, moving = [...this.pending.fields.values()].find(row => overlay(row) && row.relocating && row.parent_id === parent_id && row.ref === item.resource.ref);
+        const link = item.link!, moving = overlay.find(row => row.relocating && row.parent_id === parent_id && row.ref === item.resource.ref);
         // Links are undirected: a window read through a request that excludes a former edge lists the parent's own entering edge. It is never a child.
         if (parent?.link?.link_id === link.link_id) return [];
         let id = moving?.row_id ?? this.id(parent_id, link.link_id);
         const terminal = classifyOutlineOccurrence({branch, targetRef: item.resource.ref, edgeId: link.link_id}).kind === "reference";
-        const withdrawal = [...this.pending.fields.values()].find(row => overlay(row) && row.relocating && row.previousParent === parent_id && row.previousParentRef === ref && row.ref === item.resource.ref && row.parent_id !== parent_id);
+        const withdrawal = overlay.find(row => row.relocating && row.previousParent === parent_id && row.previousParentRef === ref && row.ref === item.resource.ref && row.parent_id !== parent_id);
         if (withdrawal && !this.sourceConfirmed(withdrawal, this.windows)) return [];
         const override = this.pending.fields.get(id);
         if (override && override.parent_id !== parent_id) {id = crypto.randomUUID(); this.identities.set(`${parent_id}/${link.link_id}`, {id, origin: this.history.typingOrigin()});}
@@ -1504,7 +1507,7 @@ export class OutlineController {
         row.children = this.childProof(row, window);
         return row;
       });
-      for (const pending of this.pending.fields.values()) if (overlay(pending) && pending.parent_id === parent_id) {
+      for (const pending of overlay) if (pending.parent_id === parent_id) {
         const at = siblings.findIndex(row => row.row_id === pending.row_id);
         if (pending.hidden) {if (at >= 0) siblings.splice(at, 1); continue;}
         if (at >= 0 && !pending.relocating) continue;
@@ -1514,7 +1517,7 @@ export class OutlineController {
         siblings.splice(before >= 0 ? before : after >= 0 ? after + 1 : siblings.length, 0, {row_id: pending.row_id, ref: pending.ref, link: pending.link, parent_id, parent_ref: pending.parent_ref, depth, branch,
           resource: pending.resource ?? existing?.resource ?? null, kind: existing?.oversized ? "reference" : pending.kind, oversized: existing?.oversized, children: existing?.children ?? null, open: this.opened.has(pending.row_id), terminal: existing?.terminal ?? false, root: false, seed: false, origin: pending.origin});
       }
-      if ([...this.pending.fields.values()].some(row => overlay(row) && row.parent_id === parent_id && row.relocating)) {
+      if (overlay.some(row => row.parent_id === parent_id && row.relocating)) {
         const rank = new Map(this.pending.order.map((id, index) => [id, index]));
         siblings.sort((a, b) => (rank.get(a.row_id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.row_id) ?? Number.MAX_SAFE_INTEGER));
       }
@@ -1528,7 +1531,7 @@ export class OutlineController {
       }
       const byLink = new Map(siblings.flatMap(row => {
         const field = this.pending.fields.get(row.row_id);
-        return row.link && !(field?.relocating && overlay(field)) ? [[row.link.link_id, row] as const] : [];
+        return row.link && !(field?.relocating && overlay.includes(field)) ? [[row.link.link_id, row] as const] : [];
       }));
       const ordered: OutlineRow[] = [];
       for (const part of parts) {
@@ -1707,8 +1710,9 @@ export class OutlineController {
     const row = this.rows.get(row_id); if (!row) throw new Error("edited occurrence is not owned by this outline");
     if (row.seed && !this.pending.fields.has(row_id)) {
       if (!bodyHasContent(edit.after)) return;
-      const site = this.birthSite(row.parent_id!, row.parent_ref, null, null, null);
-      if (!site) return;
+      const ref = `note_block:${crypto.randomUUID()}`;
+      const site: PreparedBirth = {ref, edge: this.runtime.firstNoteLink(row.parent_ref, ref), moves: [], requiredLinks: [],
+        requiredRefs: [row.parent_ref], dependencies: this.pending.placementDependencies([row.parent_id])};
       const field: PendingOutlineField = {row_id, parent_id: row.parent_id, parent_ref: row.parent_ref, after_id: null,
         ref: site.ref, edge: site.edge, link: null, kind: "body", body: edit.after, hidden: false, pending: true, origin: row.origin};
       if (!this.stageNote(field, site, null, null, this.pending.bookmark(field, edit.selectionAfter), this.history.origin.credit())) return;
@@ -1799,15 +1803,35 @@ export class OutlineController {
     this.pending.projectEdges(visible, ref, sequence);
     return {edges: [...visible.values()], first, last};
   }
+  private observeOrders(before: OutlineWindow | undefined, next: OutlineWindow): void {
+    if (!this.pairFacts.size && !this.orderFacts.size) return;
+    const shown = new Map(next.physicalEdges.map(edge => [edge.link_id, edge]));
+    const complete = next.data.scope_available && next.beforeEdge === null && next.afterEdge === null && next.rows.length === next.data.total;
+    for (const [key, fact] of this.pairFacts) {
+      if (BigInt(next.data.store_revision) < BigInt(fact.revision)) continue;
+      const edge = shown.get(fact.id);
+      if (edge) this.pairFacts.set(key, {id: fact.id, link: edge, revision: next.data.store_revision});
+      else if (complete && fact.link && (fact.link.endpoint_a === next.ref || fact.link.endpoint_b === next.ref) &&
+        !next.branch.traversedEdgeIds.has(fact.id) && isVisible(fact.link.add_vv, fact.link.remove_vv)) this.pairFacts.delete(key);
+    }
+    const relevant = [...this.orderFacts].filter(([, fact]) => fact.ref === next.ref && BigInt(next.data.store_revision) >= BigInt(fact.revision));
+    if (!relevant.length) return;
+    const order = (window: OutlineWindow) => JSON.stringify([window.data.total, window.data.start_rank,
+      ...[window.beforeEdge, ...window.physicalEdges, window.afterEdge, window.tailEdge].map(edge => edge && [edge.link_id,
+        (edge.endpoint_a === window.ref ? edge.position_a : edge.position_b)?.value])]);
+    if (!before || order(before) !== order(next)) for (const [key] of relevant) this.orderFacts.delete(key);
+  }
   private insertionOrder(parent: string, ref: string, target: string, after: string | null, before: string | null, fresh: boolean): PlacementOrder | null {
+    const order = this.physicalOrder(parent, ref, before ?? after);
+    if (order && positionInOrder(order, ref, target, after, before)) return order;
     const key = JSON.stringify([ref, fresh ? null : target, after, before]), proof = this.orderFacts.get(key);
     if (proof) {
       const edges = new Map(proof.edges.map(edge => [edge.link_id, edge]));
       this.pending.projectEdges(edges, ref, proof.sequence);
-      return {...proof, edges: [...edges.values()]};
+      const projected = {...proof, edges: [...edges.values()]};
+      if (positionInOrder(projected, ref, target, after, before)) return projected;
+      this.orderFacts.delete(key);
     }
-    const order = this.physicalOrder(parent, ref, before ?? after);
-    if (order && positionInOrder(order, ref, target, after, before)) return order;
     if (this.loadingOrders.has(key)) return null;
     this.loadingOrders.add(key);
     void (async () => {
@@ -1816,7 +1840,7 @@ export class OutlineController {
       const head = await store.readReplica();
       const found = await store.query({...selected, at: anchor === null ? {kind: "tail"} : {kind: "neighbors", link_id: anchor, side: before ? "before" : "after"}});
       const edges = new Map(found.positions.map(link => [link.link_id, positionedEdge(link)]));
-      if (anchor && !edges.has(anchor)) return;
+      if (anchor && !edges.has(anchor)) {if (this.active) this.refuse("the adjacent item moved. repeat the command in its current outline."); return;}
       const value = (edge: PositionedEdge) => edge.endpoint_a === ref ? edge.position_a : edge.position_b;
       const pair = [...edges.values()], left = pair.at(0), right = pair.at(1);
       let first = !left || before !== null && !right, last = anchor === null || after !== null && !right;
@@ -1832,8 +1856,8 @@ export class OutlineController {
         const outside = bounds.positions.map(positionedEdge); for (const edge of outside) edges.set(edge.link_id, edge);
         first = outside.every(edge => value(edge) >= position); last = outside.every(edge => value(edge) <= position);
       }
-      if (this.active && head.store_revision === (await store.readReplica()).store_revision) {
-        this.orderFacts.set(key, {edges: [...edges.values()], first, last, sequence: head.command_seq}); this.announce("adjacent items ready");
+      if (this.active) {
+        this.orderFacts.set(key, {ref, edges: [...edges.values()], first, last, sequence: head.command_seq, revision: found.store_revision}); this.announce("adjacent items ready");
       }
     })().catch(error => {if (this.active) {this.error = error; this.notify();}}).finally(() => this.loadingOrders.delete(key));
     return null;
@@ -2034,11 +2058,14 @@ export class OutlineController {
   private submitRange(plan: RangePlan, credit = this.history.origin.credit()): void {
     if (plan.command === "remove" && this.removalBlocked(new Set(plan.changes.map(change => change.before.row_id)))) return;
     const prepared = this.prepareRange(plan);
-    if (prepared) this.pending.stageRange(prepared, this.refused, credit);
+    if (prepared) this.pending.stageRange(prepared, reason => {
+      if (reason === "changed") for (const row of prepared.rows) if (row.after) this.pairFacts.delete(this.runtime.firstNoteLink(row.after.parent_ref, row.after.ref).link_id);
+      this.refused(reason);
+    }, credit);
   }
   private prepareRange(plan: RangePlan): PreparedRange | null {
     const edits: EdgeEdit[] = [], required = new Map<string, ObservedEdge>(), refs = new Set<string>(), dependencies = new Set<string>();
-    const finished: PreparedRange["rows"][number][] = [], placed = new Map<string, PositionedEdge>();
+    const finished: PreparedRange["rows"][number][] = [], placed = new Map<string, PositionedEdge>(), orders = new Map<string, PlacementOrder>();
     const observed = (id: string): ObservedEdge | null => {
       const edge = this.pending.edge(id), membership = this.pending.observedLink(id) ?? this.retained(id)?.link;
       return edge && membership ? {edge, membership, membershipBudget: this.retained(id)?.link?.add_vv ?? {}} : null;
@@ -2052,9 +2079,10 @@ export class OutlineController {
       for (const row of finished) if (row.placed?.link_id === edge.link_id) row.placed = {...row.placed, [side]: value};
     };
     const insert = (id: string, ref: string, target: string, after: string | null, before: string | null): string | null => {
-      const plannedAnchor = (before ?? after) !== null && [...placed.values()].some(edge => edge.link_id === (before ?? after));
-      const order = plannedAnchor ? this.physicalOrder(id, ref, null) : this.insertionOrder(id, ref, target, after, before, this.pending.isNewborn(ref) || !this.rows.get(id)?.link);
+      const anchor = before ?? after;
+      const order = (anchor && orders.get(ref + "/" + anchor)) || this.insertionOrder(id, ref, target, after, before, this.pending.isNewborn(ref) || !this.rows.get(id)?.link);
       if (!order) return null;
+      orders.set(ref + "/" + target, order);
       const visible = new Map(order.edges.map(edge => [edge.link_id, edge]));
       for (const edit of edits) {
         if (edit.kind === "position" && edit.endpoint !== ref) continue;
@@ -2071,7 +2099,8 @@ export class OutlineController {
       if (!source) {this.refused("changed"); return null;}
       if ("link_id" in source.membership) {
         const canonical = this.runtime.firstNoteLink(before.ref, before.parent_ref).link_id;
-        this.pairFacts.set(canonical, {id: source.edge.link_id, link: source.membership});
+        if (!this.pairFacts.has(canonical)) this.pairFacts.set(canonical, {id: source.edge.link_id, link: source.membership,
+          revision: this.windows.get(before.parent_id)?.data.store_revision ?? "0"});
       }
       required.set(source.edge.link_id, source); refs.add(before.ref); refs.add(before.parent_ref); dependencies.add(before.row_id); dependencies.add(before.parent_id);
       if (!after) {
@@ -2098,7 +2127,7 @@ export class OutlineController {
         if (cached) {
           id = cached.id; previous = cached.link ? positionedEdge(cached.link) : null;
           if (cached.link && isVisible(cached.link.add_vv, cached.link.remove_vv) && this.pending.lastEdge(cached.id) !== null) {
-            if (change.mirror) {this.refused("collision"); return null;}
+            if (change.mirror) {this.pairFacts.delete(canonical.link_id); this.refused("collision"); return null;}
             destination = previous; required.set(id, {edge: previous!, membership: cached.link, membershipBudget: cached.link.add_vv});
           }
         } else if (!this.pending.isNewborn(after.ref) && !this.pending.isNewborn(after.parent_ref)) {
@@ -2128,8 +2157,11 @@ export class OutlineController {
       const store = await this.runtime.store;
       const binding = await store.query({kind: "binding", key: {kind: "link", endpoint_a: edge.endpoint_a, endpoint_b: edge.endpoint_b}});
       const id = binding.binding_id ?? edge.link_id;
-      const states = await store.readStates({refs: [], link_ids: [id], anchor_ids: [], source_refs: []});
-      if (this.active) {this.pairFacts.set(edge.link_id, {id, link: states.links.find(link => link.link_id === id) ?? null}); this.announce("relationship ready");}
+      const {states, replica} = await store.readSnapshot({refs: [], link_ids: [id], anchor_ids: [], source_refs: []});
+      if (this.active && BigInt(this.pairFacts.get(edge.link_id)?.revision ?? "0") <= BigInt(replica.store_revision)) {
+        this.pairFacts.set(edge.link_id, {id, link: states.links.find(link => link.link_id === id) ?? null, revision: replica.store_revision});
+        this.announce("relationship ready");
+      }
     } catch (error) {if (this.active) {this.error = error; this.notify();}}
   }
   private loadOrder(parent: string): void {
@@ -2456,7 +2488,7 @@ export class OutlineController {
     if (!row || !this.handle?.canArrange()) return {enabled: false, reason: "select one item to arrange"};
     const input = this.blockRange ? {kind: "blocks" as const, ...this.blockRange} : {kind: "text" as const, row_id: row.row_id, ref: row.ref ?? row.parent_ref, range: this.selection, resolve: null};
     const result = planRange(command, this.rangeSnapshot(), input);
-    return {enabled: result.kind === "plan", reason: result.kind === "refusal" ? rangeReasonMessage(result.reason) : null};
+    return {enabled: result.kind === "plan" || result.reason === "gap", reason: result.kind === "refusal" ? rangeReasonMessage(result.reason) : null};
   }
   publication() {return this.focused || this.selected.size ? {session: `outline:${this.pending.root_id}`, touchVisible: this.selected.size > 0 || !this.touchCommandsDismissed, commandState: (command: OutlineCommand) => this.commandState(command), executeCommand: (command: OutlineCommand) => {
     if (!this.commandState(command).enabled) return;

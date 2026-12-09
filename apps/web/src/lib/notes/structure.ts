@@ -1074,6 +1074,7 @@ export class OutlineHistory {
         }));
       }
       const surviving = committed.then(() => new Map([...beforeLinks].filter(([, link]) => isVisible(link.add_vv, link.remove_vv))));
+      void surviving.catch(() => {});
       publish(mode !== "undo", mode === "apply" ? null : mode, {...admission, links, committed, observed: surviving}, mayFocus);
       return true;
     };
