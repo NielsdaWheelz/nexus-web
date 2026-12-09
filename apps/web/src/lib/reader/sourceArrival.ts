@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOutcome } from "@/components/feedback/Feedback";
 import type { PassageState } from "@nexus/authored/types";
-import { useAuthoredStore } from "@/lib/authored/provider";
+import { useAuthoredAvailability } from "@/lib/authored/provider";
 import { selectStates } from "@/lib/notes/runtime";
 import { apiFetch, isApiError, isSameSystemApiDefect, type ApiError } from "@/lib/api/client";
 import { remoteReady } from "@/lib/native/admission";
@@ -91,7 +91,7 @@ export function useSourceArrival(input: {
 }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "useSourceArrival");
   const active = usePaneIsActive();
-  const authored = useAuthoredStore();
+  const availability = useAuthoredAvailability();
   const mobile = useIsMobileViewport();
   const workspace = useLatestWorkspace();
   const captured = useRef<ArrivalIntent | null>(null);
@@ -165,6 +165,12 @@ export function useSourceArrival(input: {
   const activationId = intent?.activationId ?? null;
   const { ready, sourceIdentity } = input;
   const restoreOutcome = input.restoreVisit?.outcome ?? null;
+  const route = runtime.routeId;
+  const anchor = intent?.target.kind === "resource" && intent.target.resource_ref.startsWith("passage_anchor:") &&
+    (route === "media" || route === "xCapture" || route === "note" || route === "highlight")
+    ? intent.target.resource_ref.slice("passage_anchor:".length) : null;
+  const authored = anchor !== null && availability.kind === "ready" ? availability.store : null;
+  const waitingForPassage = anchor !== null && (availability.kind === "opening" || availability.kind === "preparing");
   useLayoutEffect(() => () => {
     operation.current?.abort();
     operation.current = null;
@@ -258,14 +264,13 @@ export function useSourceArrival(input: {
         else if (ready && intent.target.kind === "resource" && (latest.current.runtime.routeId === "note" || latest.current.runtime.routeId === "highlight") &&
             intent.target.resource_ref === latest.current.runtime.resourceRef) target = intent.target;
         else if (local !== null) target = { kind: "highlight", highlight_id: local };
-        else if (intent.target.kind === "resource" && intent.target.resource_ref.startsWith("passage_anchor:") &&
-            (latest.current.runtime.routeId === "media" || latest.current.runtime.routeId === "xCapture" || latest.current.runtime.routeId === "note" || latest.current.runtime.routeId === "highlight")) {
-          const anchor = intent.target.resource_ref.slice("passage_anchor:".length);
-          const states = await authored.readStates(selectStates({ anchor_ids: [anchor] }));
+        else if (anchor !== null) {
+          if (waitingForPassage) return;
+          const states = await authored?.readStates(selectStates({ anchor_ids: [anchor] }));
           if (!current()) return;
-          const passage = states.passages.find(passage => passage.anchor_id === anchor);
+          const passage = states?.passages.find(passage => passage.anchor_id === anchor);
           let canonical_source_ref: string | null = null;
-          if (passage?.capture.value.locator === null && passage.source_ref.startsWith("media:") &&
+          if (authored && passage?.capture.value.locator === null && passage.source_ref.startsWith("media:") &&
               latest.current.runtime.routeId === "media" && passage.source_ref !== latest.current.runtime.resourceRef) {
             canonical_source_ref = (await authored.query({ kind: "source_alias", ref: passage.source_ref })).canonical_source_ref;
             if (!current()) return;
@@ -356,7 +361,7 @@ export function useSourceArrival(input: {
     // The stable activation id owns one operation. apply reads current host
     // callbacks; acknowledging the same intent does not create another arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- justify-eslint-override: activation, visit and source identity own the operation
-  }, [activationId, ready, restoreOutcome, runtime.visitId, sourceIdentity, workspace, publishStatus, remember, authored]);
+  }, [activationId, ready, restoreOutcome, runtime.visitId, sourceIdentity, workspace, publishStatus, remember, anchor, authored, waitingForPassage]);
 
   useEffect(() => {
     if (!active || intent?.phase !== "Applied") return;
