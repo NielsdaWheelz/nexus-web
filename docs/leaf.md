@@ -44,7 +44,7 @@ per session, in the visit draft as now: `opened: Set<row_id>` and one new set `s
 
 seeing only ever adds to `opened`. two occurrences of one edge, two panes and two tabs each keep their own `opened` and do not follow each other live; all agree from memory at their next first sight. two tabs hold separate copies of memory, loaded at account open; the last device write wins per edge. no filter-mode change: the filter reads `opened` and writes nothing.
 
-no model. after this cut every write is a press carrying its own value, so no interleaving yields a value nobody chose; the one race is last write wins. an earlier draft derived writes after each rebuild; review found it could echo a second occurrence's state into memory, and it is gone. rule 9 changes the outline-links model's `Return` and `Sound`; that model is rechecked where rule 9 is implemented.
+the [fold model](models/FoldMemory.tla) covers two tabs, two occurrences, link settlement, two queued writes per tab, failure and end of visit. seeing an occurrence preserves all device and tab memory. every kept value comes from a press or from an earlier press on a linkless row that settled open. tab writes remain ordered per edge and the last device write wins. tlc explored 219,370 states, and restoring a derived write on see violated the invariant. the [amended outline-links model](models/OutlineLinks.tla) checked 15,472 states over all 64 graphs on four vertices. the unconditional return violated soundness while a child read was loading.
 
 ## contracts
 
@@ -140,7 +140,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 - **always follow.** a click meant to place the caret inside a link follows it. the specimen's caret-line mode is cut. following a door from the keyboard inside editable text is not added.
 - **the journal's `today` is two presses** from the header, one from the rail. the band date is not a second dates trigger. the day name yields on its top edge, as a page title does, not on any intersection.
 - **folds are per device.** what you open on the desk is shut on the phone until first sight opens it. syncing a fold is a replicated field on the link; not bought.
-- **a moved bullet starts at first sight** under its new parent: a move makes a new link.
+- **a moved bullet starts at first sight** under its new parent. if the store revives an existing destination link, that exact edge can have a kept choice.
 - **nothing follows live:** not a second occurrence, pane or tab.
 - **fold rows are never pruned.** ten thousand presses cost about a megabyte, read once at account open.
 - **first sight costs one live query per open branch, level by level.** no batched tree read is added; the viewport already sleeps branches out of view. if a rule-10 sample fails, batching `outline_windows` is the remedy and needs its own decision.
