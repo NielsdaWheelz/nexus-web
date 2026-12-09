@@ -14,7 +14,7 @@ import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
-import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
+import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_STAGE_INDEX_SQL, SEARCH_STAGE_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
 import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, type AuthoredQuery, type CommandKey, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
 import type { Database } from "./sqlite";
 import { SCOPE_SQL, type ScopeInputsPage, type ScopeProgress, type ScopeTextPage, type ScopeNormalizationInterval, type ScopeRawChunk, type ScopeNormalizationObservation, type NormalizedScopeChunk } from "@nexus/authored/scope";
@@ -198,7 +198,7 @@ export class Persistence {
     }
     return {store_revision, rows, next_cursor: next, scope_available: true};
   }
-  async write(states: MergeResult) {
+  private async write(states: MergeResult, mode: "change" | "snapshot" = "change") {
     for (const state of states.resources) {
       const projection = states.projections.find(value => value.ref === state.ref);
       if (!projection) throw new Error("missing authored projection");
@@ -231,8 +231,15 @@ export class Persistence {
     }
     for (const state of states.source_stubs) await this.db.run("INSERT INTO source_stubs VALUES(?,?) ON CONFLICT(source_ref) DO UPDATE SET state_json=excluded.state_json", [state.source_ref, JSON.stringify(state)]);
     const indexed = new Set([...states.resources.map(state => state.ref), ...states.passages.map(state => `passage_anchor:${state.anchor_id}`), ...states.source_stubs.map(state => state.source_ref)]);
+    for (const ref of indexed) await this.indexLiteral(ref);
+    if (!indexed.size) return;
+    if (mode === "snapshot") {
+      const refs = JSON.stringify([...indexed]);
+      await this.db.run(SEARCH_STAGE_REMOVE_SQL, [refs]);
+      await this.db.run(SEARCH_STAGE_INDEX_SQL, [refs]);
+      return;
+    }
     for (const ref of indexed) {
-      await this.indexLiteral(ref);
       await this.db.run(SEARCH_REMOVE_SQL, [ref]);
       await this.db.run(SEARCH_INDEX_SQL, [ref]);
     }
@@ -289,7 +296,7 @@ export class Persistence {
       for (const table of ["resources", "links", "passages", "source_stubs", "reference_index", "search_documents", "literal_fields"]) await this.db.run(`DELETE FROM ${table}`);
     });
   }
-  async stage(states: MergeResult) { await this.db.transaction(() => this.write(states)); }
+  async stage(states: MergeResult) { await this.db.transaction(() => this.write(states, "snapshot")); }
   async finishProvisioning(cursor: string, counts: Record<string, number>, lamport: string) {
     await this.db.transaction(async () => {
       for (const table of ["resources", "links", "passages", "source_stubs", ...WORK_TABLES]) {
