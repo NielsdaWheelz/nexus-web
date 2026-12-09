@@ -29,7 +29,7 @@ import {canonicalBody, fieldAt, fieldById, outlineEditorSchema, outlineTransacti
 import {OutlinePendingInput, type PendingOutlineField} from "./outlinePending";
 import {OutlineHistory, splitDisplayed, type Birth, type EditorHistory, type OccurrenceBookmark, type OutlineVisibility} from "./structure";
 import type {LocalCommit, WritingDocument, WritingRuntime} from "./runtime";
-import {projectOutlineWindow, type OutlineWindow} from "./useOutlineWindow";
+import {projectOutlineWindow, type OutlineWindow} from "./outlineWindow";
 import type {DisplayedSplit, FocusSelection, NoteEdit, OutlineCommand} from "./editorTypes";
 import type {OutlinePresentationAllowance} from "./outlinePresentationAllowance";
 import {continuationLink, mergeOutlineWindows, provesEmptyOutline, OutlineViewport, type BranchPart} from "./outlineViewport";
@@ -37,11 +37,10 @@ import type {AnchorGeometry, AnchorGeometryFrame, AnchorPosition} from "@/lib/wo
 import type {ScrollMotion} from "@/lib/collections/scrollMotion";
 import {clipboardPlainText, OUTLINE_CLIPBOARD, RESOURCE_CLIPBOARD_TYPE, plainClipboardBody, readOutlineClipboard, writeOutlineClipboard, type ClipItem} from "./clipboard";
 
-interface ChildProof {descriptor: string; store_revision: string; available: boolean | null}
 export interface OutlineRow {
   row_id: string; ref: string | null; link: LinkState | null; parent_id: string | null; parent_ref: string;
   depth: number; branch: OutlineBranch; resource: ResourceProjection | null; kind: "body" | "title" | "reference";
-  children: ChildProof | null; open: boolean; terminal: boolean; root: boolean; seed: boolean;
+  open: boolean; terminal: boolean; root: boolean; seed: boolean;
   gap?: "before" | "after"; gapHeight?: number; oversized?: boolean;
   origin: unknown;
 }
@@ -53,7 +52,7 @@ export class OutlineActionRefusal extends Error {
 const AT_LIMIT = "this outline has reached its editing limit.";
 /** What a session retains across its controllers: open occurrences by row id, and the ids by parent row and link. */
 export interface OutlineSession {opened: Set<string>; identities: Map<string, {id: string; origin: unknown}>}
-export interface BranchRequest {parent_id: string; ref: string; branch: OutlineBranch; cursor: string | null; anchor: string | null; limit: number; foreground?: boolean;
+export interface BranchRequest {parent_id: string; ref: string; branch: OutlineBranch; cursor: string | null; anchor: string | null; limit: number; parentBranch?: OutlineBranch; foreground?: boolean;
   ranges?: OutlineRange[];
   navigation?: {lease(): boolean; previous: BranchRequest; append?: {credit: PageCredit}}}
 interface Held {document: WritingDocument; captureBytes: number; release(): void}
@@ -84,6 +83,7 @@ export class OutlineController {
   private readonly viewport = new OutlineViewport();
   private readonly slices = new Map<string, readonly OutlineWindow[]>();
   private readonly admittedRequests = new Map<string, BranchRequest>();
+  private readonly observed = new WeakMap<BranchRequest, OutlineWindow>();
   private readonly proposedSlices = new WeakMap<OutlineWindow, readonly OutlineWindow[]>();
   private readonly dormantBranches = new Set<string>();
   private readonly wakingRanges = new Map<string, OutlineRange>();
@@ -129,7 +129,7 @@ export class OutlineController {
   /** Visible links per resource across the windows and the pending fields, counted once per rebuild for the mirror pill. */
   private incidence = new Map<string, Set<string>>();
   /** A drop into a parent that opened for it; it lands as the first child once that window is shown, unless the projection moved first. */
-  private placing: {rows: readonly string[]; destination: Destination; epoch: number; credit: PageCredit} | null = null;
+  private placing: {rows: readonly string[]; destination: Destination; parent: OutlineRow; epoch: number; credit: PageCredit} | null = null;
   private readonly workOwners = new Map<string, readonly string[]>();
   private rangeSelection: {range: BlockRange; members: ReadonlySet<string>} | null = null;
   private readonly emptySelection: ReadonlySet<string> = new Set();
@@ -332,12 +332,13 @@ export class OutlineController {
     return () => {live = false; stop?.();};
   }
   error: unknown | null = null;
+  revealHostRoot: (() => void) | null = null;
   revealExternal: ((target: OutlineTarget) => void) | null = null;
   constructor(readonly runtime: WritingRuntime, readonly history: OutlineHistory, readonly pending: OutlinePendingInput,
     readonly rootRef: string, readonly rootBranch: OutlineBranch, public rootField: RootField | undefined,
     readonly prelude: readonly Intent[], private readonly notify: () => void, private readonly pendingChanged: () => void,
     private readonly workGuard: Pick<WorkGuard, "confirmLoss" | "hasWork">, session: OutlineSession, private readonly presentationAllowance: OutlinePresentationAllowance,
-    private readonly revealAnchor: (anchor: string, focus: boolean) => void, private readonly paneInputLease: (() => () => boolean) | null, initialRows: 1 | 32) {
+    private readonly revealAnchor: (anchor: string, focus: boolean) => void, private readonly paneInputLease: (() => () => boolean) | null, initialRows: 1 | 32, private readonly primaryWriting: boolean) {
     // fold state and occurrence ids belong to the session (decision 4): a remount, as a pane's return, reopens what was
     // open under the same row ids. a typing origin is the history's own, so each retained id takes a fresh one.
     this.opened = session.opened; this.identities = session.identities;
@@ -1074,31 +1075,57 @@ export class OutlineController {
     this.error = new OutlineActionRefusal({fact: "couldn’t add more writing here.", reason: AT_LIMIT}); this.notify(); return false;
   }
 
-  private childDescriptor(row: OutlineRow): string | null {
-    if (!row.parent_id || !row.ref || !row.link) return null;
-    return JSON.stringify([row.parent_id, row.parent_ref, row.ref, row.link.link_id,
-      [...row.branch.ancestors].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-        .map(([ref, target]) => [ref, target.kind, target.kind === "occurrence" ? target.key : null]),
-      [...row.branch.traversedEdgeIds].sort()]);
+  private currentWindow(id: string): OutlineWindow | null {
+    const request = this.requests.get(id);
+    return request ? this.observed.get(request) ?? null : null;
   }
-  private childProof(row: OutlineRow, window: OutlineWindow | undefined): ChildProof | null {
-    if (row.terminal || !window || !row.link || !window.rows.some(item => item.link?.link_id === row.link!.link_id && item.resource.ref === row.ref)) return null;
-    const descriptor = this.childDescriptor(row);
-    if (descriptor === null || descriptor !== this.childDescriptor({...row, parent_ref: window.ref, branch: window.branch})) return null;
-    const available = window.childAvailability.get(row.link.link_id);
-    return typeof available === "boolean" ? {descriptor, store_revision: window.data.store_revision, available} : null;
+  /** A retained edge may keep its chevron during a read. Publishing a target or using a child proof needs a fresh window. */
+  private occurrenceWindow(row: OutlineRow, fresh: boolean): OutlineWindow | null {
+    if (!row.parent_id || !row.ref || !row.link || row.terminal) return null;
+    const request = this.requests.get(row.parent_id);
+    if (!request) return null;
+    const window = fresh ? this.currentWindow(row.parent_id) : this.observed.get(request) ?? this.windows.get(row.parent_id);
+    if (!window || row.parent_ref !== window.ref || row.branch !== window.branch ||
+      !window.childAvailability.has(row.link.link_id) || this.identities.get(`${row.parent_id}/${row.link.link_id}`)?.id !== row.row_id) return null;
+    const {endpoint_a, endpoint_b} = row.link;
+    return endpoint_a === row.ref && endpoint_b === row.parent_ref || endpoint_b === row.ref && endpoint_a === row.parent_ref ? window : null;
   }
-  private refreshChildren(parent_id: string, window: OutlineWindow): void {
-    if (!this.active || !this.requests.has(parent_id)) return;
-    let changed = false;
-    for (const row of this.rows.values()) {
-      if (row.parent_id !== parent_id) continue;
-      const proof = this.childProof(row, window);
-      if (!proof || row.children?.descriptor === proof.descriptor && (BigInt(row.children.store_revision) > BigInt(proof.store_revision)
-        || row.children.available !== null && row.children.store_revision === proof.store_revision)) continue;
-      row.children = proof; changed = true;
+  private childProof(row: OutlineRow): boolean | null {
+    return this.occurrenceWindow(row, true)?.childAvailability.get(row.link!.link_id) ?? null;
+  }
+  private occurrenceScope(row: OutlineRow, fresh: boolean): string | null {
+    let owner = row;
+    while (owner.parent_id) {
+      const field = this.pending.fields.get(owner.row_id), window = this.occurrenceWindow(owner, fresh);
+      if (!window || field && (field.hidden || field.parent_id !== owner.parent_id || field.ref !== owner.ref)) return null;
+      if ((field?.pending || field?.relocating) && (!field.settledRevision || BigInt(window.data.store_revision) < BigInt(field.settledRevision))) return null;
+      if (owner.parent_id === this.pending.root_id || this.embedded.get(owner.parent_id)?.projection) return owner.parent_id;
+      const parent = this.rows.get(owner.parent_id);
+      if (!parent?.open || parent.ref !== owner.parent_ref) return null;
+      owner = parent;
     }
-    if (changed) {this.syncMetadata(); this.notify();}
+    return null;
+  }
+  private returnTarget(row: OutlineRow, fresh = true): OutlineTarget | null {
+    if (!this.primaryWriting || !row.resource?.visible || this.occurrenceScope(row, fresh) !== this.pending.root_id) return null;
+    const prior = classifyOutlineOccurrence({branch: row.branch, targetRef: row.parent_ref, edgeId: null});
+    if (prior.kind !== "reference" || (prior.target.kind === "root" ? this.pending.root_id : prior.target.key) !== row.parent_id) return null;
+    return prior.target;
+  }
+  private returnLine(row: OutlineRow): OutlineRowChrome["returnLine"] {
+    const target = row.open && !this.filter.trim() ? this.returnTarget(row) : null;
+    return target ? {kind: "return", target, label: this.labelOf(row.parent_id)} : {kind: "absent"};
+  }
+  private canDisclose(row: OutlineRow): boolean {
+    return !row.terminal && (row.open || this.requests.has(row.row_id) || this.childProof(row) === true ||
+      !this.filter.trim() && this.returnTarget(row, false) !== null);
+  }
+  private admittedWindow(row: OutlineRow): OutlineWindow | null {
+    const window = this.currentWindow(row.row_id), request = this.requests.get(row.row_id);
+    if (!window || this.windows.get(row.row_id) !== window || request?.parentBranch !== row.branch ||
+      this.admittedRequests.get(row.row_id) !== request || this.occurrenceScope(row, true) === null || this.childProof(row) === false) return null;
+    const read = this.branchRead(row.row_id);
+    return read.pending || read.error !== null ? null : window;
   }
   private compatibleWindow(parent_id: string, window: OutlineWindow): boolean {
     const request = this.requests.get(parent_id);
@@ -1141,12 +1168,25 @@ export class OutlineController {
     if (!request || this.admissionFailures.get(parent_id)?.request === request) return;
     this.accept(parent_id, window);
   }
-  acceptWindows(parent_id: string, windows: readonly OutlineWindow[]): void {
-    const window = mergeOutlineWindows(windows);
-    this.proposedSlices.set(window, windows); this.accept(parent_id, window);
+  invalidate(request: BranchRequest): void {
+    const id = request.parent_id;
+    if (!this.active || this.requests.get(id) !== request) return;
+    this.observed.delete(request);
+    this.proposals.delete(id);
+    this.versions.set(id, (this.versions.get(id) ?? 0) + 1);
   }
-  accept(parent_id: string, window: OutlineWindow): void {
-    this.refreshChildren(parent_id, window);
+  acceptWindows(request: BranchRequest, windows: readonly OutlineWindow[]): boolean {
+    const id = request.parent_id;
+    if (!this.active || this.requests.get(id) !== request) return false;
+    const window = mergeOutlineWindows(windows);
+    if (!this.compatibleWindow(id, window)) return false;
+    this.observed.set(request, window);
+    this.proposedSlices.set(window, windows);
+    this.accept(id, window);
+    return true;
+  }
+  private accept(parent_id: string, window: OutlineWindow): void {
+    if (this.currentWindow(parent_id) !== window) return;
     if (this.proposals.get(parent_id) !== window) {this.proposals.set(parent_id, window); this.versions.set(parent_id, (this.versions.get(parent_id) ?? 0) + 1);}
     if (this.scheduled.has(parent_id)) return;
     this.scheduled.add(parent_id);
@@ -1163,8 +1203,12 @@ export class OutlineController {
       const accepted = [...selected].map(([id, part]) => ({id, window: part, request: this.requests.get(id), version: this.versions.get(id)}));
       const next = this.reachable(new Map([...this.windows, ...selected]));
       const valid = () => {
-        if (!this.active || !accepted.every(part => this.requests.get(part.id) === part.request && this.versions.get(part.id) === part.version &&
-          this.proposals.get(part.id) === part.window && this.compatibleWindow(part.id, part.window) && this.navigationValid(part.id))) return false;
+        if (!this.active || !accepted.every(part => {
+          const row = this.rows.get(part.id);
+          return this.requests.get(part.id) === part.request && this.versions.get(part.id) === part.version &&
+            this.proposals.get(part.id) === part.window && this.currentWindow(part.id) === part.window && this.navigationValid(part.id) &&
+            (!part.request?.parentBranch || !!row?.open && row.branch === part.request.parentBranch && this.occurrenceScope(row, true) !== null);
+        })) return false;
         if (this.motion !== "still" && this.structureFilter === "" && accepted.some(part => {
           const before = this.windows.get(part.id);
           return before !== undefined && part.request?.navigation === undefined && before.data.store_revision !== part.window.data.store_revision;
@@ -1235,7 +1279,6 @@ export class OutlineController {
         }
         for (const part of accepted) {
           if (part.request) part.request.foreground = false;
-          if (part.request?.navigation) this.requests.set(part.id, {...part.request, navigation: undefined});
           if (this.proposals.get(part.id) === part.window) this.proposals.delete(part.id);
           this.attempted.delete(part.id);
         }
@@ -1284,6 +1327,7 @@ export class OutlineController {
         }
         for (const part of accepted) {
           const request = part.request, navigation = request?.navigation;
+          if (request) delete request.navigation;
           if (request && navigation?.append) void this.appendAtTail(part.id, navigation.append.credit, navigation.lease, request.anchor);
         }
         this.pending.resume(); this.presentationAllowance.changed();
@@ -1368,11 +1412,10 @@ export class OutlineController {
     } catch (error) {this.error = error; this.notify();}
     finally {if (this.preparing === preparation) this.preparing = null;}
   }
-  /** An empty item with its field admitted and no child this outline knows of, shown or still unsaved. It may take a
-   * reference in its place; whether it is childless is the store's to say (`childQuery`). */
+  /** A childless empty field may take a reference. The write rechecks its proof in the store. */
   private consumable(row: OutlineRow): boolean {
     return !row.root && !row.seed && !row.gap && row.kind === "body" && row.ref !== null && !this.filter.trim() && this.editableReady(row) &&
-      !bodyHasContent(this.body(row.row_id)) && !this.hasChildren(row);
+      !bodyHasContent(this.body(row.row_id)) && this.leaf(row) === "empty";
   }
   /** The store's question for an occurrence's children: the links on its resource, but for the edges that led to it. */
   private childQuery(row: OutlineRow, ref: string, link: LinkState): OutlineChildrenOccurrence {
@@ -1454,7 +1497,7 @@ export class OutlineController {
     const root = this.pending.root_id;
     if (this.seedMembership?.revision && BigInt(this.windows.get(root)?.data.store_revision ?? "0") >= BigInt(this.seedMembership.revision)) this.seedMembership = null;
     if (this.rootField && (this.documents.has(this.rootRef) || this.pending.fields.get(root)?.pending)) this.rows.set(root, {row_id: root, ref: this.rootRef, link: null, parent_id: null, parent_ref: this.rootRef,
-      depth: 0, branch: this.rootBranch, resource: this.windows.get(root)?.rootResource ?? null, kind: this.rootRef.startsWith("page:") ? "title" : "body", children: null, open: true, terminal: false, root: true, seed: false, origin: this.origin(root)});
+      depth: 0, branch: this.rootBranch, resource: this.windows.get(root)?.rootResource ?? null, kind: this.rootRef.startsWith("page:") ? "title" : "body", open: true, terminal: false, root: true, seed: false, origin: this.origin(root)});
     const collect = (parent_id: string, ref: string, branch: OutlineBranch, depth: number) => {
       const window = this.windows.get(parent_id), parent = this.rows.get(parent_id);
       const siblings: OutlineRow[] = (window?.rows ?? []).flatMap<OutlineRow>(item => {
@@ -1471,8 +1514,7 @@ export class OutlineController {
         const oversized = window!.oversizedRefs.has(item.resource.ref);
         const row: OutlineRow = {row_id: id, ref: item.resource.ref, link, parent_id, parent_ref: ref, depth, branch, resource: item.resource, oversized,
           kind: oversized || terminal || item.resource.kind !== "note" && item.resource.kind !== "page" ? "reference" : item.resource.kind === "page" ? "title" : "body",
-          children: null, open: this.opened.has(id), terminal, root: false, seed: false, origin: this.origin(id)};
-        row.children = this.childProof(row, window);
+          open: this.opened.has(id), terminal, root: false, seed: false, origin: this.origin(id)};
         return row;
       });
       for (const pending of this.pending.fields.values()) if (pending.parent_id === parent_id) {
@@ -1483,7 +1525,7 @@ export class OutlineController {
         const after = pending.after_id === null ? siblings.length - 1 : siblings.findIndex(row => row.row_id === pending.after_id);
         const before = pending.before_id ? siblings.findIndex(row => row.row_id === pending.before_id) : -1;
         siblings.splice(before >= 0 ? before : after >= 0 ? after + 1 : siblings.length, 0, {row_id: pending.row_id, ref: pending.ref, link: pending.link, parent_id, parent_ref: pending.parent_ref, depth, branch,
-          resource: pending.resource ?? existing?.resource ?? null, kind: existing?.oversized ? "reference" : pending.kind, oversized: existing?.oversized, children: existing?.children ?? null, open: this.opened.has(pending.row_id), terminal: existing?.terminal ?? false, root: false, seed: false, origin: pending.origin});
+          resource: pending.resource ?? existing?.resource ?? null, kind: existing?.oversized ? "reference" : pending.kind, oversized: existing?.oversized, open: this.opened.has(pending.row_id), terminal: existing?.terminal ?? false, root: false, seed: false, origin: pending.origin});
       }
       if ([...this.pending.fields.values()].some(row => row.parent_id === parent_id && row.relocating)) {
         const rank = new Map(this.pending.order.map((id, index) => [id, index]));
@@ -1494,7 +1536,7 @@ export class OutlineController {
         const row_id = `dormant:${parent_id}`, range = this.viewport.rangeFor(parent_id, 0.5) ?? {start_rank: null, cursor: null, anchor_link_id: null, limit: 32};
         const gap = {kind: "gap", key: row_id, height: this.branchHeights.get(parent_id)!, range, direction: "after", waiting: true} as const;
         this.gaps.set(row_id, gap);
-        this.rows.set(row_id, {row_id, ref: null, link: null, parent_id, parent_ref: ref, depth, branch, resource: null, kind: "reference", children: null,
+        this.rows.set(row_id, {row_id, ref: null, link: null, parent_id, parent_ref: ref, depth, branch, resource: null, kind: "reference",
           open: false, terminal: false, root: false, seed: false, gap: "after", gapHeight: gap.height, origin: null});
       }
       const byLink = new Map(siblings.flatMap(row => row.link ? [[row.link.link_id, row] as const] : []));
@@ -1503,7 +1545,7 @@ export class OutlineController {
         if (part.kind === "row") {const row = byLink.get(part.link); if (row) {ordered.push(row); byLink.delete(part.link);} continue;}
         const row_id = `gap:${part.key}`;
         this.gaps.set(row_id, part);
-        ordered.push({row_id, ref: null, link: null, parent_id, parent_ref: ref, depth, branch, resource: null, kind: "reference", children: null,
+        ordered.push({row_id, ref: null, link: null, parent_id, parent_ref: ref, depth, branch, resource: null, kind: "reference",
           open: false, terminal: false, root: false, seed: false, gap: part.direction, gapHeight: part.height, origin: null});
       }
       for (const row of siblings) if (!ordered.includes(row)) {
@@ -1517,27 +1559,13 @@ export class OutlineController {
           !protectedRows.has(row.row_id)) continue;
         this.rows.set(row.row_id, row);
         for (const [id, embedded] of this.embedded) if (embedded.projection !== null && embedded.owner === row.row_id) collect(id, embedded.projection.ref, embedded.projection.branch, depth + 1);
-        if (row.open && !row.terminal) {
-          const entered = row.ref ? enterOutlineOccurrence({branch, ref: row.ref, target: {kind: "occurrence", key: row.row_id}, edgeIds: row.link ? [row.link.link_id] : []}) : branch;
-          const existing = this.requests.get(row.row_id);
-          if (!existing && !this.dormantBranches.has(row.row_id) && row.resource && row.link && row.ref) {
-            const range = this.wakingRanges.get(row.row_id);
-            this.wakingRanges.delete(row.row_id);
-            this.requests.set(row.row_id, {parent_id: row.row_id, ref: row.ref, branch: entered, cursor: range?.cursor ?? null, anchor: range?.anchor_link_id ?? null,
-              limit: range?.limit ?? 32, ranges: range ? [range] : undefined});
-            this.attempted.add(row.row_id); this.notify();
-          } else if (existing && row.link && !existing.branch.traversedEdgeIds.has(row.link.link_id)) {
-            // A row open before its move keeps a request built on its former edge; the window must exclude the current one.
-            this.request({...existing, navigation: undefined, branch: entered, cursor: null, anchor: null}); this.notify();
-          }
-          collect(row.row_id, row.ref ?? row.parent_ref, entered, depth + 1);
-        }
+        if (row.open && !row.terminal) collect(row.row_id, row.ref ?? row.parent_ref, this.disclosedBranch(row), depth + 1);
       }
       if (parent_id === root && this.rootField && window && provesEmptyOutline(window) && siblings.length === 0 &&
         !this.filter.trim() && !this.branchRead(root).pending && this.branchRead(root).error === null && this.seedMembership === null && !this.pending.fields.has(this.seedId) &&
         ![...this.pending.fields.values()].some(field => field.parent_id === root && (field.pending || field.relocating)))
         this.rows.set(this.seedId, {row_id: this.seedId, ref: null, link: null, parent_id, parent_ref: ref, depth, branch, resource: null,
-          kind: "body", children: null, open: false, terminal: false, root: false, seed: true, origin: this.origin(this.seedId)});
+          kind: "body", open: false, terminal: false, root: false, seed: true, origin: this.origin(this.seedId)});
     };
     collect(root, this.rootRef, this.rootBranch, 0);
     for (const [id, embedded] of this.embedded) if (embedded.projection !== null && embedded.owner === root) collect(id, embedded.projection.ref, embedded.projection.branch, 1);
@@ -1565,7 +1593,7 @@ export class OutlineController {
         this.gaps.set(row_id, {kind: "gap", key: row_id, height: this.viewport.estimate, range: {start_rank: null, cursor: null, anchor_link_id: edge.link_id, limit: 32}, direction});
         ordered.splice(Math.max(0, insert), 0, {row_id, ref: null, link: null, parent_id: this.reading.parent,
           parent_ref: boundary?.parent_ref ?? parent?.ref ?? this.rootRef, depth: boundary?.depth ?? (parent && !parent.root ? parent.depth + 1 : 0),
-          branch: boundary?.branch ?? parent?.branch ?? this.rootBranch, resource: null, kind: "reference", children: null,
+          branch: boundary?.branch ?? parent?.branch ?? this.rootBranch, resource: null, kind: "reference",
           open: false, terminal: false, root: false, seed: false, gap: direction, gapHeight: this.viewport.estimate, origin: null});
       }
       this.rows.clear(); for (const row of ordered) this.rows.set(row.row_id, row);
@@ -1574,17 +1602,8 @@ export class OutlineController {
       this.rows.clear(); for (const [id, row] of previousRows) this.rows.set(id, row);
       this.deferred = true; return;
     }
-    for (const row of this.rows.values()) {
-      const descriptor = this.childDescriptor(row);
-      if (row.children?.descriptor !== descriptor) row.children = null;
-      const proof = (previousRows.get(row.row_id) ?? this.occurrences.get(row.row_id))?.children;
-      if (proof && descriptor !== null) {
-        const newer = !row.children || BigInt(proof.store_revision) > BigInt(row.children.store_revision);
-        if (proof.descriptor === descriptor && (newer || row.children?.available === null && proof.store_revision === row.children.store_revision)) row.children = proof;
-        // Relocation invalidates availability, but an older admitted window
-        // must not resurrect a proof already superseded before relocation.
-        else if (newer) row.children = {descriptor, store_revision: proof.store_revision, available: null};
-      }
+    for (const [id, request] of this.requests) {
+      if (request.parentBranch && !this.rows.get(id)?.open) this.retireBranch(id);
     }
     if (reason === "semantic" && this.blockRange) {
       const previous = this.blockRange, row_ids = previous.row_ids.filter(id => this.rows.has(id) && !this.pending.fields.get(id)?.hidden);
@@ -1621,12 +1640,20 @@ export class OutlineController {
     if (order.length !== previousOrder.length || order.some((id, at) => id !== previousOrder[at] || this.rows.get(id)!.depth !== previousRows.get(id)!.depth || this.rows.get(id)!.parent_id !== previousRows.get(id)!.parent_id)) this.epochCount++;
     this.project(reason); this.syncMetadata(); this.tryFocus();
     const placing = this.placing;
-    if (placing && this.windows.has(placing.destination.parent_id)) {
+    const destination = placing && this.rows.get(placing.parent.row_id);
+    const admitted = destination?.open ? this.admittedWindow(destination) : null;
+    if (placing && (!destination?.open || destination.branch !== placing.parent.branch || !this.sameOccurrence(placing.parent))) this.placing = null;
+    else if (placing && destination?.open && (admitted || this.childProof(destination) === false)) {
       this.placing = null;
-      const first = [...this.rows.values()].find(row => row.parent_id === placing.destination.parent_id && !row.seed && !row.gap);
-      const plan = this.plan("place", {kind: "blocks", anchor_id: placing.rows[0]!, head_id: placing.rows[placing.rows.length - 1]!, row_ids: placing.rows}, {...placing.destination, before_id: first?.row_id ?? null});
+      let target = placing.destination;
+      if (target.before_id === null && target.after_id === null) {
+        const first = [...this.rows.values()].find(row => row.parent_id === target.parent_id && !row.seed && !row.gap);
+        if (admitted && (admitted.beforeEdge || admitted.data.total > 0 && !first)) {this.refuse(rangeReasonMessage("gap")); return;}
+        target = {...target, before_id: first?.row_id ?? null};
+      }
+      const plan = this.plan("place", {kind: "blocks", anchor_id: placing.rows[0]!, head_id: placing.rows[placing.rows.length - 1]!, row_ids: placing.rows}, target);
       if (plan) this.submitRange(plan, placing.credit);
-    } else if (placing && (this.epoch !== placing.epoch || !this.rows.get(placing.destination.parent_id)?.open)) this.placing = null;
+    } else if (placing && this.epoch !== placing.epoch) this.placing = null;
   }
   private doc(): PMNode {
     return outlineEditorSchema.topNodeType.create(null, [...this.rows.values()].filter(row => !row.root).map(row => {
@@ -1709,7 +1736,7 @@ export class OutlineController {
     const arranging = () => this.pending.busy() || this.preparing !== null;
     const arrangement: StructuralKeys = row.seed ? {arranging} : {arranging, indent: () => this.runRange("indent", row_id), outdent: () => this.runRange("outdent", row_id),
       move: direction => this.runRange(direction === "up" ? "move_up" : "move_down", row_id), selectBlock: () => this.selectPrepared(row_id),
-      collapse: open => {if (this.hasChildren(row)) this.toggle(row_id, open);}, extendBlock: direction => this.extendBlock(row_id, direction)};
+      collapse: open => {if (this.canDisclose(row)) this.toggle(row_id, open);}, extendBlock: direction => this.extendBlock(row_id, direction)};
     if (row.kind === "reference") return this.canEditReference(row) ? {...arrangement,
       enter: () => {if (this.admitNew()) {const id = this.born(row.parent_id!, row.parent_ref, row.row_id, {beside: row.row_id}); void this.focus(id, {anchor: 1, head: 1});}},
       emptyDelete: () => {void this.convertReference(row);}, selectBlock: () => {this.referenceRow = null; this.changed("semantic"); this.selectPrepared(row_id);}}
@@ -1749,19 +1776,25 @@ export class OutlineController {
   }
   /** Return at the end of an open loaded parent starts its first child; after_id null is last, so the first shown child anchors it. */
   private async appendAfter(row: OutlineRow): Promise<void> {
-    if (!this.admitNew()) return;
+    if (!this.sameOccurrence(row) || !this.admitNew()) return;
     let id: string;
-    if (row.open && this.windows.has(row.row_id)) {
+    const window = row.open ? this.admittedWindow(row) : null;
+    if (window && window.data.total > 0) {
       if (this.pending.busy()) {this.refuse("finish moving the items before adding a child"); return;}
-      if (this.windows.get(row.row_id)!.beforeEdge) {this.refuse(rangeReasonMessage("gap")); return;}
+      if (window.beforeEdge || !window.rows.length) {this.refuse(rangeReasonMessage("gap")); return;}
       const first = [...this.rows.values()].find(child => child.parent_id === row.row_id && !child.gap && !child.seed);
-      id = this.born(row.row_id, row.ref!, null, {before: first?.row_id});
+      if (!first) {this.refuse(rangeReasonMessage("gap")); return;}
+      id = this.born(row.row_id, row.ref!, null, {before: first.row_id});
     } else id = this.born(row.parent_id!, row.parent_ref, row.row_id, {beside: row.row_id});
     await this.focus(id, {anchor: 1, head: 1});
   }
-  /** Proven children: a window proof, shown rows in its window, or a pending field under it; an open request alone proves nothing. */
-  private hasChildren(row: OutlineRow): boolean {
-    return row.children?.available === true || (this.windows.get(row.row_id)?.rows.length ?? 0) > 0 || [...this.pending.fields.values()].some(field => field.parent_id === row.row_id && !field.hidden);
+  /** A destructive command needs current evidence that a confirmed item has no children. */
+  private leaf(row: OutlineRow): "empty" | "has-children" | "unknown" {
+    const proof = this.childProof(row);
+    if (proof === true || (this.windows.get(row.row_id)?.rows.length ?? 0) > 0 ||
+      [...this.pending.fields.values()].some(field => field.parent_id === row.row_id && !field.hidden)) return "has-children";
+    const field = this.pending.fields.get(row.row_id);
+    return proof === false || !field?.relocating && (!row.link || field?.pending) ? "empty" : "unknown";
   }
   /** The preceding actual occurrence; a gap row returns as itself for its refusal. */
   private previousVisible(row: OutlineRow): OutlineRow | null {
@@ -1781,13 +1814,14 @@ export class OutlineController {
     if (!peer || peer.kind !== "body" || peer.terminal || peer.ref !== null && peer.ref === row.ref) return;
     const destination = direction === "backward" ? peer : row, source = direction === "backward" ? row : peer;
     if (source.resource?.work) {this.refuse("this note has work records. remove its outline link instead."); return;}
-    if (this.hasChildren(source)) {this.refuse("join its children first"); return;}
+    const leaf = this.leaf(source);
+    if (leaf !== "empty") {this.refuse(leaf === "has-children" ? "join its children first" : "wait for its linked items and join again"); return;}
     const dest = this.binding.captureDisplayed(destination.row_id), src = this.binding.captureDisplayed(source.row_id);
     if (!dest || !src) {this.refuse("the outline changed; join again"); return;}
     const lease = this.lease();
     void this.pending.join(destination.row_id, source.row_id, this.capture(), {destination: dest, source: src},
       revision => {
-        if (!this.sameOccurrence(destination) || !this.sameOccurrence(source) || this.hasChildren(this.rows.get(source.row_id)!)) return false;
+        if (!this.sameOccurrence(destination) || !this.sameOccurrence(source) || this.leaf(this.rows.get(source.row_id)!) !== "empty") return false;
         const pressed = this.rows.get(row_id)!, neighbour = direction === "backward" ? this.previousVisible(pressed) : this.following(pressed);
         if (neighbour?.row_id !== peer.row_id) return false;
         // A newer store can have inserted a sibling before its window has painted.
@@ -1796,7 +1830,7 @@ export class OutlineController {
         if (direction === "backward") {
           for (const id of [source.parent_id, destination.parent_id]) for (let parent = id; parent !== null; parent = this.parent(parent))
             if (this.requests.has(parent)) branches.add(parent);
-          if (this.rows.get(destination.row_id)?.open) branches.add(destination.row_id);
+          if (this.requests.has(destination.row_id)) branches.add(destination.row_id);
         }
         return [...branches].every(id => this.windows.get(id)?.data.store_revision === revision);
       },
@@ -1914,7 +1948,8 @@ export class OutlineController {
   }
   private removeEmpty(row_id: string, direction: "backward" | "forward"): void {
     const row = this.rows.get(row_id); if (!row?.ref || row.root || row.seed || row.gap) return;
-    if (this.hasChildren(row)) {this.refuse("remove its children first"); return;}
+    const leaf = this.leaf(row);
+    if (leaf !== "empty") {this.refuse(leaf === "has-children" ? "remove its children first" : "wait for its linked items and try again"); return;}
     const above = this.previousVisible(row), previous = above && !above.gap ? above : null, following = this.following(row);
     const next = direction === "backward" ? previous ?? following : following ?? previous;
     const result = planRange("remove", this.rangeSnapshot(), {kind: "text", row_id, ref: row.ref, range: this.selection, resolve: null});
@@ -1970,10 +2005,10 @@ export class OutlineController {
     if (!rows.length || !this.canArrange()) return;
     const parent = this.rows.get(destination.parent_id), credit = this.history.origin.credit();
     this.placing = null;
-    if (parent?.ref && !parent.root && !(parent.open && this.windows.has(parent.row_id))) {
+    if (parent?.ref && !parent.root && !(parent.open && this.admittedWindow(parent))) {
       this.toggle(parent.row_id, true);
       if (!this.opened.has(parent.row_id)) return;
-      if (parent.children?.available !== false) {this.placing = {rows, destination, epoch: this.epoch, credit}; return;}
+      if (this.childProof(parent) !== false) {this.placing = {rows, destination, parent, epoch: this.epoch, credit}; return;}
     }
     const plan = this.plan("place", {kind: "blocks", anchor_id: rows[0]!, head_id: rows[rows.length - 1]!, row_ids: rows}, destination);
     if (plan) this.submitRange(plan, credit);
@@ -1995,8 +2030,8 @@ export class OutlineController {
           await Promise.all([...refs].map(ref => this.captureDocument(ref)));
           if (!this.active || !lease() || this.keepReason(descendants) !== null || !this.handle?.canArrange()) return;
           this.opened.delete(row_id);
-          for (const id of [row_id, ...descendants]) {this.viewport.forgetBranch(id); this.requests.delete(id); this.windows.delete(id); this.slices.delete(id); this.admittedRequests.delete(id); this.proposals.delete(id); this.versions.set(id, (this.versions.get(id) ?? 0) + 1);}
-          for (const [id, embed] of this.embedded) if (embed.projection !== null && descendants.has(embed.owner)) {this.viewport.forgetBranch(id); this.requests.delete(id); this.windows.delete(id); this.slices.delete(id); this.admittedRequests.delete(id); this.proposals.delete(id); this.versions.set(id, (this.versions.get(id) ?? 0) + 1);}
+          for (const id of [row_id, ...descendants]) this.retireBranch(id);
+          for (const [id, embed] of this.embedded) if (embed.projection !== null && descendants.has(embed.owner)) this.retireBranch(id);
           this.changed();
           const keep = this.refs(this.windows);
           for (const [ref, held] of this.documents) if (!keep.has(ref)) {held.release(); this.documents.delete(ref); this.historyLeases.get(ref)?.(); this.historyLeases.delete(ref);}
@@ -2006,10 +2041,35 @@ export class OutlineController {
       return;
     }
     this.opened.add(row_id);
-    this.attempted.add(row_id);
-    const branch = enterOutlineOccurrence({branch: row.branch, ref: row.ref, target: {kind: "occurrence", key: row_id}, edgeIds: row.link ? [row.link.link_id] : []});
-    this.requests.set(row_id, {parent_id: row_id, ref: row.ref, branch, cursor: null, anchor: null, limit: 32});
+    this.disclosedBranch(row);
     this.changed();
+  }
+  /** The same gate admits a newly opened row and an open leaf whose parent now proves children. */
+  private disclosedBranch(row: OutlineRow): OutlineBranch {
+    const {row_id, ref, branch, link} = row;
+    let request = this.requests.get(row_id);
+    const needsWindow = this.childProof(row) !== false || this.returnTarget(row, false) === null;
+    if (request && (!needsWindow || request.parentBranch !== branch || request.ref !== ref ||
+      !link || !request.branch.traversedEdgeIds.has(link.link_id))) {
+      this.retireBranch(row_id);
+      request = undefined;
+    }
+    if (request) return request.branch;
+    if (!needsWindow && this.branchHeights.has(row_id)) this.retireBranch(row_id);
+    const entered = ref ? enterOutlineOccurrence({branch, ref, target: {kind: "occurrence", key: row_id}, edgeIds: link ? [link.link_id] : []}) : branch;
+    if (needsWindow && ref && link && row.resource && !this.dormantBranches.has(row_id)) {
+      const range = this.wakingRanges.get(row_id);
+      this.wakingRanges.delete(row_id);
+      this.requests.set(row_id, {parent_id: row_id, ref, parentBranch: branch, branch: entered, cursor: range?.cursor ?? null,
+        anchor: range?.anchor_link_id ?? null, limit: range?.limit ?? 32, ranges: range ? [range] : undefined});
+      this.attempted.add(row_id); this.notify();
+    }
+    return entered;
+  }
+  private retireBranch(id: string): void {
+    this.viewport.forgetBranch(id); this.requests.delete(id); this.windows.delete(id); this.slices.delete(id);
+    this.reads.delete(id); this.admissionFailures.delete(id); this.admittedRequests.delete(id); this.proposals.delete(id); this.versions.set(id, (this.versions.get(id) ?? 0) + 1);
+    this.dormantBranches.delete(id); this.branchHeights.delete(id); this.wakingRanges.delete(id); this.attempted.delete(id);
   }
   private descendants(row_id: string): Set<string> {
     const descendants = new Set<string>();
@@ -2026,7 +2086,7 @@ export class OutlineController {
     const roots = this.roots(), row_ids = roots.map(row => row.row_id);
     if (row_ids.length !== range.row_ids.length) this.setRange({anchor_id: row_ids.includes(range.anchor_id) ? range.anchor_id : row_ids[0]!,
       head_id: row_ids.includes(range.head_id) ? range.head_id : row_ids[row_ids.length - 1]!, row_ids}, false);
-    const folding = roots.filter(row => row.ref && !row.terminal && this.hasChildren(row) && row.open !== open);
+    const folding = roots.filter(row => row.ref && !row.terminal && this.canDisclose(row) && row.open !== open);
     if (!open && folding.some(root => this.protectedBeneath(this.descendants(root.row_id)))) {this.refuse("finish the writing in this branch before closing it"); return;}
     for (const root of folding) this.toggle(root.row_id, open);
   }
@@ -2280,11 +2340,29 @@ export class OutlineController {
     return new Map([...this.rows.values()].filter(row => !row.root && !row.seed && !row.gap).map(row => [row.row_id, {row_id: row.row_id, ref: row.ref, resource: row.resource, kind: row.kind === "body" ? "note" : row.kind,
       depth: row.depth, parent_id: row.parent_id, label: this.label(row), href: this.href(row), mirrors: this.mirrors(row),
       parentRef: row.parent_ref, parentLabel: this.labelOf(row.parent_id), day: this.day(row), oversized: row.oversized === true,
-      childrenAvailable: !row.terminal && (row.children?.available === true || this.requests.has(row.row_id)), read: this.branchRead(row.row_id), open: row.open, terminal: row.terminal, selected: this.selected.has(row.row_id),
+      childrenAvailable: this.canDisclose(row), returnLine: this.returnLine(row), read: this.branchRead(row.row_id), open: row.open, terminal: row.terminal, selected: this.selected.has(row.row_id),
       workOwners: owners => this.workOwners.set(row.row_id, owners),
       annotation: row.resource?.kind === "highlight" && !row.oversized && !row.terminal && !this.filter.trim() ? this.annotation(row.row_id) : null,
       toggle: () => {this.toggle(row.row_id); this.focused = false; this.notify();}, select: () => this.select(row.row_id),
-      extend: this.blockRange ? () => this.select(row.row_id, true) : null, answerToParent: this.answerToParent(row), unlink: () => this.unlink(row.row_id), reveal: () => {
+      extend: this.blockRange ? () => this.select(row.row_id, true) : null, answerToParent: this.answerToParent(row), unlink: () => this.unlink(row.row_id), reveal: target => {
+        if (target) {
+          const lease = this.lease();
+          const valid = () => {
+            const current = this.rows.get(row.row_id);
+            if (!lease() || !current?.open || this.filter.trim() || current.branch !== row.branch || !this.sameOccurrence(row)) return false;
+            const prior = this.returnTarget(current);
+            return prior?.kind === target.kind && (target.kind === "root" || target.key === current.parent_id);
+          };
+          if (!valid()) return;
+          if (target.kind === "root") {
+            if (this.revealHostRoot) this.revealHostRoot(); else void this.focusRoot(() => ({anchor: 1, head: 1}), valid);
+          } else {
+            const parent = this.rows.get(target.key), anchor = parent && this.anchorFor(parent);
+            if (anchor) this.revealAnchor(anchor, false);
+            if (valid()) this.mounts.get(target.key)?.leading.focus({preventScroll: true});
+          }
+          return;
+        }
         if (row.ref) {const ancestor = row.branch.ancestors.get(row.ref); if (ancestor?.kind === "root" && this.rootField) void this.focusRoot();
           else if (ancestor?.kind === "occurrence" && this.rows.has(ancestor.key)) void this.focus(ancestor.key); else if (ancestor) this.revealExternal?.(ancestor);}
       }}]));
@@ -2381,11 +2459,10 @@ export class OutlineController {
         leading.dataset.outlineTarget = "true"; leading.dataset.rowFocusable = "true"; leading.setAttribute("role", "group"); leading.setAttribute("aria-label", `outline item: ${this.label(row)}`);
       } else {delete leading.dataset.outlineTarget; delete leading.dataset.rowFocusable; leading.removeAttribute("role"); leading.removeAttribute("aria-label");}
       if (this.editableItem(row)) leading.setAttribute("aria-keyshortcuts", "F2"); else leading.removeAttribute("aria-keyshortcuts");
-      // the chevron leaves with its children; its focus returns to the bullet before React unmounts it.
-      if (!(row.children?.available === true || this.requests.has(row.row_id)) && document.activeElement && disclose.contains(document.activeElement))
+      // Hand focus back to the bullet before React removes its focused chevron.
+      if (disclose.contains(document.activeElement) && !this.canDisclose(row))
         leading.querySelector<HTMLElement>("[data-outline-bullet]")?.focus({preventScroll: true});
       const work = row.resource?.work?.designation.enabled ? row.resource.work : null;
-      trailing.hidden = this.branchRead(id).error === null && this.mirrors(row) <= 1 && work === null && !row.terminal;
       if (work?.designation.kind === "todo" && work.lifecycle?.state === "done") dom.dataset.done = "true"; else delete dom.dataset.done;
       if (row.resource?.kind === "highlight" && row.resource.color !== null) dom.dataset.highlightColor = row.resource.color; else delete dom.dataset.highlightColor;
       if (row.ref) dom.dataset.resourceRef = row.ref; else delete dom.dataset.resourceRef;
@@ -2439,7 +2516,8 @@ export class OutlineController {
     const mount: OutlineRowMount & {sync(): void} = {row_id: id, dom, leading, disclose, trailing, content, presentation, annotation, openMenu: null, sync};
     sync(); this.mounts.set(id, mount); this.notify();
     return {dom, contentDOM: content, update: next => {if (next.type !== node.type || next.attrs.row_id !== id) return false; node = next; sync(); return true;},
-      stopEvent: event => event.target instanceof Node && (leading.contains(event.target) || trailing.contains(event.target) || guides.contains(event.target) || presentation.contains(event.target) || annotation.contains(event.target) || this.rows.get(id)?.kind === "reference" && (this.referenceRow !== id || !content.contains(event.target))),
+      stopEvent: event => event.target instanceof Node && (leading.contains(event.target) || trailing.contains(event.target) || guides.contains(event.target) || presentation.contains(event.target) || annotation.contains(event.target) ||
+        event.target instanceof Element && event.target.closest("[data-outline-return]") !== null || this.rows.get(id)?.kind === "reference" && (this.referenceRow !== id || !content.contains(event.target))),
       ignoreMutation: mutation => mutation.type !== "selection" && (!content.contains(mutation.target) || mutation.type === "attributes" && mutation.target === content),
       destroy: () => {if (this.mounts.get(id) === mount) {this.mounts.delete(id); this.notify();}}};
   };
@@ -2528,11 +2606,14 @@ export class OutlineController {
   /** With items selected the focused outline owns the clipboard wherever the browser aims its events; cancelling a
    * before-event is what lets chromium fire copy, cut and paste over read-only rows. */
   private blockClipboard = (event: Event): void => {
+    const active = document.activeElement, view = this.view?.dom;
+    if (active?.matches("[data-outline-return]") && active.closest(".ProseMirror") === view) {
+      event.preventDefault(); event.stopImmediatePropagation(); return;
+    }
     const reason = this.nativeRangeRefusal();
     if (reason) {event.preventDefault(); event.stopImmediatePropagation(); this.refuseSelection(reason); this.restoreNativeSelection(); return;}
-    const active = document.activeElement, view = this.view?.dom;
     if (!this.blockRange || !active || !view?.contains(active)) return;
-    // a field or an embedded outline inside the view keeps its own clipboard; row chrome does not.
+    // A field or embedded outline keeps the standing block selection off its clipboard.
     const inner = active.closest("input, textarea, select, .note-object-embed");
     if (inner && view.contains(inner)) return;
     if (event.type.startsWith("before")) {event.preventDefault(); return;}

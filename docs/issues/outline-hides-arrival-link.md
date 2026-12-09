@@ -33,8 +33,9 @@ records how the same projection presents another filing page as a child.
 the owner approved the [implementation contract](../outline-links.md).
 the primary outline covers direct authored links. the first inline return
 names and focuses the earlier occurrence. mentions and server connections
-stay in the inspector. retire the whole pane arrival path and measure its
-scoped diff. runtime implementation and live acceptance remain open.
+stay in the inspector. the pane cut in `e2bfaaae4` takes 13 arrival-dependent
+runtime lines and six conditional sites to zero. the six-file diff is
++12/−23. saved visits with the retired query may remain separate views.
 
 opus 5.5 passed the final design at sha256
 `4286589c4deaff7da39f958fdc80fb7a9db0e3426ea26db1f68d3e8acdbe788e`.
@@ -42,3 +43,12 @@ the review required a revision-bound leaf proof and an explicit enter-key
 destination during pending or failed reads. the keyboard journey must also
 show that tab from the bullet reaches return while indentation still works
 in the editor.
+
+on 2026-12-08, macbook rehearsal `20261208-231853-02438adc47d6` reached
+the baseline web build. it failed before chromium started. free space fell
+to 124 mib and docker reported a read-only filesystem on cleanup and a
+separate volume-write probe. the checkout was removed. docker still listed
+the owned lab. the corrected inventory and hashes are under
+`~/.local/state/dev-server/evidence/outline-links-532a20f2c/red-v2/`.
+the owner is restoring macbook capacity and docker. keep the temporary
+journeys through the live baseline, candidate, timing, and final checks.

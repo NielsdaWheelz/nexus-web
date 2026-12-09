@@ -20,6 +20,7 @@ import {catalogLine} from "@/lib/catalog/copy";
 import {useActionFocusRecovery} from "@/lib/ui/useActionFocusRecovery";
 import * as Icon from "@/lib/ui/icons";
 import type {BranchRead, OutlineAnnotationCapability} from "@/lib/notes/outlineController";
+import type {OutlineTarget} from "@/lib/resources/outlineProjection";
 import AuthoredReadFailure from "./AuthoredReadFailure";
 import {resolveResourceItem, type ResourceItem} from "@/lib/resources/items";
 import {usePaneFreeServerValue} from "@/lib/api/serverState";
@@ -109,6 +110,7 @@ export interface OutlineRowChrome {
   childrenAvailable: boolean;
   read: BranchRead;
   open: boolean;
+  returnLine: {kind: "absent"} | {kind: "return"; label: string; target: OutlineTarget};
   terminal: boolean;
   oversized: boolean;
   selected: boolean;
@@ -124,10 +126,20 @@ export interface OutlineRowChrome {
   extend: (() => void) | null;
   answerToParent: (() => void) | null;
   unlink(): void;
-  reveal(): void;
+  reveal(target?: OutlineTarget): void;
 }
 /** `openMenu` is the bullet menu's opener while the bullet is mounted; a touch hold released in place calls it. */
 export interface OutlineRowMount {row_id: string; dom: HTMLElement; leading: HTMLElement; disclose: HTMLElement; trailing: HTMLElement; content: HTMLElement; presentation: HTMLElement; annotation: HTMLElement; openMenu: (() => void) | null}
+
+function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["returnLine"], {kind: "return"}>; mount: OutlineRowMount; reveal(target: OutlineTarget): void}) {
+  const button = useRef<HTMLButtonElement>(null);
+  useActionFocusRecovery(button, () => mount.leading.querySelector<HTMLElement>("[data-outline-bullet]"));
+  return <button ref={button} type="button" contentEditable={false} data-outline-return=""
+    className={`${styles.control} ${styles.returnLine}`} aria-label={`show earlier occurrence of ${back.label}`}
+    onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); reveal(back.target);}}>
+    <Icon.Locate className={styles.glyph} aria-hidden="true"/><span className={styles.content}>{back.label}</span><span className={styles.tail}>see above</span>
+  </button>;
+}
 
 export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history:OutlineHistory}) {
   const runtime = usePaneRuntime();
@@ -194,6 +206,11 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     const disclose = row.childrenAvailable ? <button type="button" className={styles.control} inert={coarse} data-row-focusable={coarse ? undefined : "true"}
       aria-label={`${row.open ? "collapse" : "expand"} ${row.label}`} aria-expanded={row.open} aria-busy={row.read.pending}
       onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); row.toggle();}}><Icon.Disclose open={row.open} size={12}/></button> : null;
+    const back = row.returnLine;
+    const returnLine = back.kind === "return" && (row.parentRef.startsWith("message:")
+      ? <LinkedMessage subject={row.parentRef}>{item =>
+        <ReturnLine back={item ? {...back, label: item.label} : back} mount={mount} reveal={row.reveal}/>}</LinkedMessage>
+      : <ReturnLine back={back} mount={mount} reveal={row.reveal}/>);
     // tails never change on hover. a repeat's figure is a floor: the links loaded here, not all there are.
     const due = resource?.work?.card?.due_on;
     const trailing = <>
@@ -212,6 +229,7 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       citations.get(resource.source_ref)!.push(citation);
     }
     return [createPortal(leading, mount.leading, `${row.row_id}:leading`), createPortal(disclose, mount.disclose, `${row.row_id}:disclose`), createPortal(trailing, mount.trailing, `${row.row_id}:trailing`),
+      ...(returnLine ? [createPortal(returnLine, mount.dom, `${row.row_id}:return`)] : []),
       ...(row.kind === "reference" && row.ref !== null ? [createPortal(<>
         {!row.oversized && resource?.kind === "highlight" ? <div className={styles.excerpt}><FullResourceBody item={authoredItem(resource, null, row.href)}/></div> : resource?.excerpt ? <FullResourceBody item={authoredItem(resource, null, row.href)} /> : row.href ? <a href={row.href} data-workspace-rich-target="true" onClick={event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})}>{row.label}</a> : row.label}
         {scheme === "media" ? <EpisodeBibliography mediaId={parsed!.id} returnFocus={() => mount.leading.querySelector<HTMLElement>("[data-row-focusable]")}/> : null}

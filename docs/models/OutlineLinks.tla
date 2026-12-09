@@ -19,13 +19,18 @@ Init == /\ graph \in SUBSET Pairs /\ \E v \in V : path = <<v>>
         /\ request = "none" /\ payload = {}
 
 \* Retiring a view invalidates ownership even if the same path is reopened.
-Fresh(p) == /\ path' = p /\ phase' = "loading" /\ focus' = Len(p) /\ window' = {}
-            /\ request' = IF request = "none" THEN "none" ELSE "retired"
-            /\ UNCHANGED payload
-Open == \E v \in V : Fresh(<<v>>) /\ UNCHANGED graph
-Expand == /\ phase = "shown" /\ \E v \in window \ Seen(path) : Fresh(Append(path,v))
+Fresh(p, leaf) ==
+    /\ path' = p /\ phase' = IF leaf THEN "shown" ELSE "loading"
+    /\ focus' = Len(p) /\ window' = {}
+    /\ request' = IF request = "none" THEN "none" ELSE "retired"
+    /\ UNCHANGED payload
+Open == \E v \in V : Fresh(<<v>>, FALSE) /\ UNCHANGED graph
+\* A current parent slice also supplies the child's structural availability.
+Expand == /\ phase = "shown"
+          /\ \E v \in window \ Seen(path) :
+                LET p == Append(path,v) IN Fresh(p, Read(graph,p) = {})
           /\ UNCHANGED graph
-Collapse == /\ Len(path)>1 /\ Fresh(SubSeq(path,1,Len(path)-1)) /\ UNCHANGED graph
+Collapse == /\ Len(path)>1 /\ Fresh(SubSeq(path,1,Len(path)-1), FALSE) /\ UNCHANGED graph
 Take == /\ phase = "loading" /\ request = "none"
         /\ request' = "current" /\ payload' = Read(graph,path)
         /\ UNCHANGED <<graph,path,phase,window,focus>>
@@ -35,14 +40,14 @@ Deliver == /\ request # "none" /\ request' = "none" /\ payload' = {}
            /\ UNCHANGED <<graph,path,focus>>
 Fail == /\ request = "current" /\ request' = "none" /\ payload' = {}
         /\ phase' = "failed" /\ UNCHANGED <<graph,path,window,focus>>
-Retry == /\ phase = "failed" /\ Fresh(path) /\ UNCHANGED graph
+Retry == /\ phase = "failed" /\ Fresh(path, FALSE) /\ UNCHANGED graph
 Reveal == /\ Return # {} /\ focus' = Len(path)-1
           /\ UNCHANGED <<graph,path,phase,window,request,payload>>
 Flip == \E e \in Pairs :
           LET g == IF e \in graph THEN graph \ {e} ELSE graph \cup {e}
               cuts == {i \in 1..(Len(path)-1) : {path[i],path[i+1]} \notin g}
               last == IF cuts = {} THEN Len(path) ELSE CHOOSE i \in cuts : \A j \in cuts : i <= j
-          IN graph' = g /\ Fresh(SubSeq(path,1,last))
+          IN graph' = g /\ Fresh(SubSeq(path,1,last), FALSE)
 
 Next == Open \/ Expand \/ Collapse \/ Take \/ Deliver \/ Fail \/ Retry \/ Reveal \/ Flip
 Spec == Init /\ [][Next]_vars

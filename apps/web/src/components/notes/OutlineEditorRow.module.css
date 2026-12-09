@@ -111,7 +111,7 @@
   min-height: 1lh;
 }
 
-.trailing[hidden] {
+.trailing:empty {
   display: none;
 }
 
@@ -157,6 +157,20 @@
 .control:focus-visible {
   outline: var(--focus-ring-width) solid var(--accent);
   outline-offset: var(--focus-ring-offset);
+}
+
+/* the return occupies one child line in the owner's measured box. */
+.returnLine {
+  display: flex;
+  inline-size: 100%;
+  min-block-size: var(--outline-row-pitch);
+  padding-inline-start: calc(var(--outline-indent) + var(--outline-disclose));
+  text-align: start;
+  user-select: none;
+}
+
+.returnLine > .glyph {
+  margin-inline: calc((var(--outline-sign) - var(--outline-glyph)) / 2);
 }
 
 /* the chevron holds its slot on every pointer. it shows when usable (row hover, its own focus, selection)

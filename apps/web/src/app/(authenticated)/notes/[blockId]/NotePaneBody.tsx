@@ -25,7 +25,7 @@ export default function NotePaneBody() {
   const outline = useRef<LocalOutlineHandle | null>(null);
   const [inspection, setInspection] = useState<{ text: string; view: NoteInspection } | null>(null);
   const rootField = useMemo(() => ({label: "note body", inspection: inspection?.view ?? null}), [inspection]);
-  const read = useLocalOutlineRoot({rootRef: ref, apiRef: outline, rootField});
+  const read = useLocalOutlineRoot({rootRef: ref, apiRef: outline, rootField, primaryWriting: true});
   const resource = read.rootRead.resource;
   const {say} = useOutcome();
   const type = readerType(useReaderProfile());

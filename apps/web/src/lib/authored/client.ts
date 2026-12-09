@@ -195,11 +195,12 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     readStates: selection => call("states", { selection }),
     query: query => call("query", { query }),
     commit: async frame => { const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame, lease: commandLease }); if (result.kind === "committed") replication?.wake(); return result; },
-    subscribe: (query, listener, failed) => {
+    subscribe: (query, listener, failed, invalidated) => {
       let active = true;
       let generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
         if (!invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (generation > 0) invalidated?.();
         const current = ++generation;
         void call<Parameters<typeof listener>[0]>("query", { query }).then(value => {
           if (!active || generation !== current) return;
