@@ -94,6 +94,7 @@ interface FailedCommit {
   result: Promise<LocalCommit>; accept(receipt: LocalCommit): void; refuse(error: unknown): void; retry_failure: ((error: unknown) => void) | null;
   ready: Promise<void>; release(): void; faulted: boolean; fault: unknown;
   created_refs: readonly string[];
+  capture_note_ref: string | null;
   prepare_graph: (() => Promise<void>) | null;
 }
 const REMOTE = Symbol("incoming authored state");
@@ -155,8 +156,15 @@ export class WritingRuntime {
   run(intent: Intent, selection: Partial<StateSelection> = {}, credit: PageCredit = null, highlight_registers: ReadonlyMap<string, HighlightRegisters> = new Map()): Promise<LocalCommit> {
     return this.enqueue(intent, { selection, credit, highlight_registers, foldOrigin: null });
   }
-  private enqueue(intent: Intent, { selection, credit, highlight_registers, foldOrigin }: {
+  /** A capture has no live document mutation to recover if admission refuses its size. */
+  runCapture(ref: string, intents: readonly Intent[]): Promise<LocalCommit> {
+    return this.enqueue({kind: "batch", intents: [...intents]}, {
+      selection: {}, credit: null, highlight_registers: null, foldOrigin: null, captureNoteRef: ref,
+    });
+  }
+  private enqueue(intent: Intent, { selection, credit, highlight_registers, foldOrigin, captureNoteRef = null }: {
     selection: Partial<StateSelection>; credit: PageCredit; highlight_registers: ReadonlyMap<string, HighlightRegisters> | null; foldOrigin: unknown;
+    captureNoteRef?: string | null;
   }): Promise<LocalCommit> {
     if (this.retired) return Promise.reject(new Error("Writing account is closed"));
     if (this.capture_scope) {
@@ -173,7 +181,8 @@ export class WritingRuntime {
     const owner = this.reserve(credit);
     if (highlight_registers !== null) owner.highlight_registers = new Map(highlight_registers);
     const capturesExcerpt = (command: Intent): boolean => command.kind === "batch" ? command.intents.some(capturesExcerpt) : command.kind === "create_highlight" || command.kind === "update_highlight" && command.selection !== null || command.kind === "capture_passage";
-    owner.reject_oversize = frozen.kind === "create_page" || capturesExcerpt(frozen);
+    owner.reject_oversize = captureNoteRef !== null || frozen.kind === "create_page" || capturesExcerpt(frozen);
+    owner.capture_note_ref = captureNoteRef;
     owner.intent = frozen;
     owner.selection = inferred;
     if (waiting && foldOrigin !== null && foldOrigin !== undefined && frozen.kind === "edit_title") this.queuedTitle = {owner, origin: foldOrigin};
@@ -405,7 +414,7 @@ export class WritingRuntime {
       occurrence: {}, credit, highlight_registers: new Map(), reject_oversize: false, intent: null, selection: selectStates({}), baseline: null, task_prefix_ref: null,
       change: null, prepared: null, store: null, held: false, attempting: false, settled, committed: false,
       resolve(receipt) { owner.committed = true; resolve(receipt); },
-      reject, result, accept, refuse, retry_failure: null, ready, release, faulted: false, fault: null, created_refs: [], prepare_graph: null,
+      reject, result, accept, refuse, retry_failure: null, ready, release, faulted: false, fault: null, created_refs: [], capture_note_ref: null, prepare_graph: null,
     };
     return owner;
   }
@@ -482,6 +491,7 @@ export class WritingRuntime {
       const { replica, states } = owner.baseline ?? await store.readSnapshot(owner.selection);
       if (this.retired) throw new Error("Writing account is closed");
       if (states.resources.some(resource=>owner.created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
+      if (owner.capture_note_ref !== null && states.resources.some(resource => resource.ref === owner.capture_note_ref)) owner.capture_note_ref = null;
       if (owner.change === null) {
         if (owner.task_prefix_ref !== null && states.work_selections.some(row => row.ref === owner.task_prefix_ref && row.designation.value.kind === "card"))
           throw new WorkUnavailableError();
@@ -498,12 +508,21 @@ export class WritingRuntime {
       owner.prepared = { before, frame: { expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change: owner.change }, states: mergeChanges(states, [owner.change]) };
       owner.baseline = null;
     }
-    const receipt = await this.persist(owner.prepared, store, owner.created_refs, owner.selection);
+    const receipt = await this.persist(owner, owner.prepared, store);
     // Subscriptions may arrive after the receipt. Install the complete committed
     // baseline before a later edit can reference identities introduced by it.
     for (const resource of owner.prepared.states.resources) {
       const entry = this.documents.get(resource.ref);
-      if (!entry || this.retired) continue;
+      if (this.retired) continue;
+      if (!entry) {
+        // A recovered acknowledgement can name a revision newer than these bytes.
+        if (resource.ref === owner.capture_note_ref && resource.kind === "note" &&
+            BigInt(receipt.store_revision) === BigInt(owner.prepared.frame.expected_store_revision) + 1n)
+          void this.openDocumentFromState(resource, receipt.store_revision).catch(error => {
+            if (!this.retired && !isAuthoredStorageFailure(error)) reportError(error);
+          });
+        continue;
+      }
       if (entry.value) entry.value.receive(resource);
       else void entry.promise.then(document => {
         if (!this.retired && this.documents.get(resource.ref) === entry) document.receive(resource);
@@ -513,7 +532,7 @@ export class WritingRuntime {
     }
     return receipt;
   }
-  private async persist(prepared: NonNullable<FailedCommit["prepared"]>, store: AuthoredStore, created_refs: readonly string[], selection: StateSelection): Promise<LocalCommit> {
+  private async persist(owner: FailedCommit, prepared: NonNullable<FailedCommit["prepared"]>, store: AuthoredStore): Promise<LocalCommit> {
     const { frame } = prepared;
     for (;;) {
       let result;
@@ -524,9 +543,10 @@ export class WritingRuntime {
         throw error;
       }
       if (result.kind === "committed") return { command_seq: result.command_seq, store_revision: result.store_revision, change: frame.change, before: prepared.before };
-      const current = await store.readSnapshot(selection);
-      if (current.states.resources.some(resource=>created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
-      prepared.before = commitBefore(frame.change, current.states, selection);
+      const current = await store.readSnapshot(owner.selection);
+      if (current.states.resources.some(resource=>owner.created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
+      if (owner.capture_note_ref !== null && current.states.resources.some(resource => resource.ref === owner.capture_note_ref)) owner.capture_note_ref = null;
+      prepared.before = commitBefore(frame.change, current.states, owner.selection);
       frame.expected_store_revision = current.replica.store_revision;
       prepared.states = mergeChanges(current.states, [frame.change]);
     }
@@ -822,7 +842,7 @@ export class WritingRuntime {
   private async evict(): Promise<void> {
     const opened = await Promise.allSettled([...this.documents.values()].map(entry=>entry.promise));
     const entries=opened.flatMap(entry=>entry.status==="fulfilled"?[entry.value]:[]);
-    const unmounted = entries.filter(d => d.pins === 0).sort((a, b) => a.last_used - b.last_used);
+    const unmounted = entries.filter(d => d.pins === 0 && this.documents.get(d.ref)?.value === d).sort((a, b) => a.last_used - b.last_used);
     let count = unmounted.length;
     let bytes = unmounted.reduce((n, d) => n + d.bytes, 0);
     for (const entry of unmounted) {

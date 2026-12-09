@@ -4,7 +4,7 @@
 import {createContext, useLayoutEffect, useContext, useState, type KeyboardEvent} from "react";
 import type {Intent} from "@nexus/authored/commands";
 import type {LocalDate, ResourceProjection, TodoState, WorkView} from "@nexus/authored/types";
-import {WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
+import {CommandTooLargeError, WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {useActionRuntime} from "@/lib/actions/ResourceActionsProvider";
 import {useRenderEnvironment} from "@/lib/renderEnvironment/provider";
@@ -85,7 +85,7 @@ export function useLocalWorkHistory(suppliedAllowance?: OutlineHistoryAllowance)
     const owner = new OutlineHistory(runtime, error => {
       if (error instanceof WorkConversionError) say({fact:"use a new note to change work type while completion history exists."});
       else if (error instanceof WorkUnavailableError) say({fact:error.message});
-      else if (!(error instanceof LocalCommitError)) setError(error);
+      else if (!(error instanceof LocalCommitError || error instanceof CommandTooLargeError)) setError(error);
     }, allowance, () => changed(value => value + 1));
     setHistory(owner);
     return () => {owner.close(); setHistory(current => current === owner ? null : current);};

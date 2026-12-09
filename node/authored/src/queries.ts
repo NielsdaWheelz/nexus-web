@@ -741,14 +741,16 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
             visible: `(${matches}) AND ?1 IS NOT NULL`, details: fields, item: WORK_ITEM,
             matches: "", params, source: "work_index"});
         case "describe": {
-          const waiting = query.kind === "work_agenda" ? `,'waiting',json((SELECT json_object(
+          const summary = query.kind === "work_agenda" ? `,'waiting',json((SELECT json_object(
             'backlog',count(*) FILTER (WHERE r.lifecycle_state='backlog'),
             'blocked',count(*) FILTER (WHERE r.lifecycle_state='blocked'))
-            FROM work_index r WHERE ${WORK_OPEN_TODO} AND NOT ${WORK_AGENDA}))` : "";
+            FROM work_index r WHERE ${WORK_OPEN_TODO} AND NOT ${WORK_AGENDA}))`
+            : query.kind === "work_habits" ? `,'all_kept',json(iif(total>0 AND NOT EXISTS(
+              SELECT 1 FROM eligible r WHERE NOT ${checkedHabit(" AND h.local_date=?1")}), 'true','false'))` : "";
           return {sql: `WITH ${eligible},extent AS (SELECT count(*) AS total FROM eligible),
             slice AS (SELECT * FROM eligible ORDER BY ${order}
               LIMIT (SELECT CASE WHEN total<=${COMPLETE_REGISTER_ROWS} THEN total ELSE 24 END FROM extent)),${detail}
-            SELECT json_object('kind','description','total',total,'groups',json('[]')${waiting},
+            SELECT json_object('kind','description','total',total,'groups',json('[]')${summary},
               'items',json((SELECT json_group_array(json_object(${WORK_ITEM}) ORDER BY ${order}) FROM detail))) AS register FROM extent`, params};
         }
         case "range": {

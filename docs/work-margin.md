@@ -17,7 +17,7 @@ each row names the designer who owns its content. the schema is fixed here; glyp
 | **date words** | interaction | when the capture text ends in a date word the row offers a chip (`fri → fri 11 dec`). tab accepts it, removes the word and sets the deadline; escape dismisses it; an unaccepted word stays text. vocabulary: today, tomorrow, the weekday names and their three-letter forms (the next such day, seven days on if it is today), next week (the next monday). |
 | **press and leave** | interaction | the sign is the control. the drawing changes in the frame of the press. on the agenda a completed row stands done for D, a stroke sweeps through its words and exits, then the row folds away. a second press inside D returns it. D is the designer's, 600–1500 ms. reduced motion keeps the hold and drops the sweep and fold. a completion is announced once to assistive technology: `completed: {words}`. |
 | **facts** | interaction | the sign is also the row's menu anchor: context click, shift+f10, touch hold. for an enabled todo the menu opens with its facts: a rail of the six signs (one selected), `done on` with a date field when done, and deadline choices `none · today · tomorrow · next week` plus a date field. every commit closes the menu. a choice commits at once. a date field owns its own keys and commits on enter or blur, never on a typed intermediate; escape discards. a `done on` after today is refused in place. `done on` cannot be cleared. no dialog, no save. a habit's week is a button that opens the existing habit history at the row's day. |
-| **a day's record** | typographer | under each journal day, after a short hairline: the todos done that day as rows (sign, then the words as a link), then one run-in line of the habits kept that day (sign and name; the line breaks only between items). no label, no `clear`. today's record omits what stands in the agenda. an empty record draws nothing. |
+| **a day's record** | typographer | under each journal day, after a short hairline: the todos done that day as rows (sign, then the words as a link), then one run-in line of the habits kept that day (sign and name; the line breaks only between items). no label, no `clear`. today's record omits enabled habits. a newly completed todo can stand in both places during its leave. an empty record draws nothing. |
 
 **glyphs.** one geometry, transcribed by three renderers (nexus `icons.tsx`, jarvis web, jarvis compose). 24-unit box, 1.5 stroke, round caps unless noted.
 
@@ -39,7 +39,7 @@ accessible names carry what the page stops printing: `complete today: replot fig
 2. **days.** a habit's sign and week read and write the row's day: `row.day ?? today` under an outline, the record's date in a record, today elsewhere. a day after today refuses. a todo's press always records today; `done on` backdates it.
 3. **press.** open todo → `(done, today)`. done or cancelled todo → `(next_up, null)`, except a leaving row, whose press is the undo below. habit → toggle the check for its day. unknown account day → no press.
 4. **agenda membership.** an enabled todo is on the agenda when it is open and (`doing_now` or `next_up` or `due_date ≤ today + 6`). every other open enabled todo is waiting. the two sets partition open enabled todos. so: *if its deadline has a weekday name, it is on the agenda.*
-5. **order.** agenda and waiting todos sort by `(doing, due, lamport, replica, ref)` ascending, where `doing` is 0 for `doing_now` else 1 and `due` is the deadline or `9999-12-31`. habits and records keep capture order.
+5. **order.** agenda and waiting todos sort by `(doing, due, lamport, replica, ref)` ascending, where `doing` is 0 for `doing_now` else 1 and `due` is the deadline or `9999-12-31`. habits keep capture order. a record keeps capture order within its todo rows and within its habit line.
 6. **records.** day `d` records todos with `completed_on = d` and habits checked on `d`, in capture order. when `d` is today it omits enabled habits. cancelled todos carry no date and enter no record. a stopped item still records, with its sign drawn and inert.
 7. **capture.** one batch: the note, its link under today's page, the todo designation, and `set_todo (next_up, null)` with the accepted deadline. the row chains its captures on one promise, so they commit in entry order. the field clears at enter. a refused capture says `couldn't add "{words}".` and leaves the field alone.
 8. **retention and presence.** see below.
@@ -50,20 +50,22 @@ accessible names carry what the page stops printing: `complete today: replot fig
 **retention** is today's rule, kept: a row the reader is using (focus in its writing, pending editor input, an open menu or overlay) is never removed from under them. three clauses follow from the new order and the second list.
 
 - no key is frozen. a retained row sorts by its current key while its list still lists it, and by its last-seen key once it does not. so `place` ranks a listed ref by its stored key and uses the supplied key only for an unlisted one.
-- one owner retains for both lists, and a ref is drawn once: a list omits any ref the other retains. in a sparse list that omission is the existing removal at a placed rank, so each list's `place` also asks for the refs the other retains.
+- one owner retains for both lists, and a ref is drawn once: a list omits any ref the other retains. when both reads list an unretained ref, the newer read supplies the row. in a sparse list that omission is the existing removal at a placed rank, so each list's `place` also asks for the refs the other retains.
 - in a sparse list no record ends while its placement is unread, and a returning record ends only once its row is loaded or unlisted. these are today's guards at `WorkSection.tsx:108` and `:114`.
 
 **presence.** a press is drawn before the store or the read has answered. per ref the section keeps one record. this is the existing `Completion` machine with its `receipt` phase removed and its undo moved onto the sign. `presentDone` no longer disables the sign.
 
 | phase | drawn | ends |
 | --- | --- | --- |
-| **leaving** | at its place, sign done | after D and once the row is not in use → gone. when a read at or after its commit lists the row again → dropped (something reopened it: keyboard undo, or another replica). a second press queues the conditional undo behind the write, and the timer waits on it: undo lands → returning; undo refused → dropped, say `this todo changed after completion.` write refused → dropped. |
+| **leaving** | at its place, sign done or the prior sign while undo is pending | after D and once the row is not in use → gone. when a read at or after its commit lists the row again → dropped (something reopened it: keyboard undo, or another replica). a second press inside D queues the conditional undo behind the write, and the timer waits on it: undo lands → returning; undo refused → dropped, say `this todo changed after completion.` write refused → dropped. |
 | **gone** | nowhere | when the read reaches the write's commit. |
 | **returning** | at its place, open, from its snapshot | when the read reaches the undo's commit. |
 
-a press names its record; a late promise or timer for an older press changes nothing. undo stays `restore_todo_lifecycle` against the completing write's stamp, so it restores the exact prior state only if still current. keyboard undo is unchanged and also restores the exact prior state.
+a press names its record; a late promise or timer for an older press changes nothing. sign undo expires at D even if a caret still keeps the row drawn. undo stays `restore_todo_lifecycle` against the completing write's stamp, so it restores the exact prior state only if still current. keyboard undo is unchanged and also restores the exact prior state.
 
-the [tla+ model](models/WorkPresence.tla) has one todo, its own in-order writes, other writers (a remote replica or keyboard undo) and a lagging read. [tlc](models/WorkPresence.cfg) checked 1,437 states at two presses and two other writes, and 14,842 at three and three, depth 17. it holds: a read that has not caught up never contradicts the reader's last gesture (`NoStaleOpen`, `NoStaleDone`); at rest nothing is hidden or invented, and a row still leaving is truly done (`Truthful`); every record ends (`Converges`). four mutations each fail: no `gone`, no `returning`, `gone` ending before its commit is read, and a leaving row that ignores a later listing. no property needs the receipt. the model abstracts refusal, retention, sparse placement, focus and wall time. qualify those in the client.
+the [presence model](models/WorkPresence.tla) has one todo, in-order writes, other writers and a lagging read. the drawing follows a second press while the conditional undo is pending. macbook tlc checked 1,744 distinct states with two presses and two other writes and 18,090 states with three each. an elapsed hold admits no sign undo (`NoLateUndo`), a lagging read never contradicts the last gesture (`NoStaleOpen`, `NoStaleDone`), settled records agree with the store (`Truthful`), and each record ends under the model's fairness assumptions (`Converges`). removing the deadline check reproduced a late undo.
+
+the [membership model](models/WorkMembership.tla) checks one ref in two independently delivered reads with one retention owner. macbook tlc checked 6,270 distinct states through four writes. the ref appears at most once, a hold takes precedence, and caught-up reads show the authoritative membership (`Unique`, `Retained`, `Settled`). the models abstract refusal before admission, sparse placement, focus and wall time. client qualification covers those edges.
 
 ## contracts
 
@@ -79,6 +81,7 @@ export type WorkRegisterSource = {local_date: LocalDate} & (
 export type WorkPlacement = {ref: ResourceRef; doing: 0 | 1; due: LocalDate; captured: Stamp};
 // `place` is admitted on work_agenda and work_waiting: rows: WorkPlacement[]
 // the work_agenda description adds: waiting: {backlog: number; blocked: number}
+// the work_habits description adds: all_kept: boolean
 ```
 
 - a register row's `work.habit_dates` holds the kept days in `[local_date − 6, local_date]`. `work_row` does the same. outline projections already carry every date.
@@ -152,13 +155,33 @@ jarvis draws the same items from the same nexus wire fields (`kind`, `state`, `d
 ## decisions and their costs
 
 - **backlog leaves the journal.** it waits behind one line. a jarvis capture still defaults to backlog, so it shows only as a tally. surfacing "captured today" needs a wall-clock capture fact the model lacks.
+- **waiting reads its description before opening.** a positive tally adds one
+  compact read while the list is closed. rank reads and editors begin when
+  waiting opens, and stay only while the list or an active row needs them.
 - **a past day shows what was kept.** corrections go through the week and habit history. the prototype's per-day `+` is cut: it would appear only on days that already had a kept habit.
+- **an attached past-date arrival reads its record while placing focus.** this
+  can spend one local read if the reader cancels placement.
+- **the first work read preserves the journal's reading position.** an agenda
+  can arrive after the requested day already received focus. its first layout
+  change uses the same anchor preservation as subsequent work changes.
 - **journal capture creates next up.** other creation paths keep backlog.
+  the standing capture mints a fresh note id and reads only the page's tail
+  to place its first link. captures with a caller-supplied id still resolve
+  existing bindings so a replay can reuse the original note and link.
+  a visible daily page resolves its canonical ref and liveness in one read.
+  an empty day or a deleted page pays an extra point read before the usual
+  creation or restoration path.
+- **a new linked capture opens its committed note in the writing cache.**
+  the editor reuses the same note state and subscription as any open editor.
+  the command warms one cache entry even when no row asks for it. an existing
+  note, an already opened entry or a receipt without an exact revision uses
+  the ordinary document owner.
 - **reopen goes to next up,** in nexus and in jarvis. a reopened backlog item would vanish from the page it was pressed on. keyboard undo still restores the exact prior state, so an undone backlog item does return to waiting.
 - **a todo's press records today, wherever its row stands.** today the outline records the page's day, so a todo carried from monday and pressed on wednesday is dated monday. backdating is now two gestures, through `done on`.
 - **lozenges for habits,** in both products. the year view keeps its dots. jarvis shows no week.
 - **jarvis loses its state sections.** `due` and `next deadline` headings go; the order carries them. an apk older than i misorders its sections until updated.
-- **the receipt goes.** after D, a mis-tap is corrected from today's record (it returns as next up) or by keyboard undo (it returns exactly).
+- **the receipt goes.** the hold is 800 ms followed by a 240 ms sweep and fold. reduced motion keeps the hold. after D, a mis-tap is corrected from today's record (it returns as next up) or by keyboard undo (it returns exactly).
+- **a pressed sign keeps a point read while mounted.** the read supplies its revision after a durable write, so a slower parent projection cannot restore the previous drawing. this adds one subscription for a used sign.
 - **the rank overlay stays.** `useWorkOrder` and `place` are what keep a row from leaving under a focused editor in a sparse list. an earlier claim that a short agenda retires them was wrong.
 - **a row moves when its state or deadline changes,** even with the caret in it. it keeps its caret. holding its place would need a move event the overlay lacks: it knows additions and removals only.
 - **the facts have no visible control of their own.** on a row they sit behind the sign's context gesture; on a pane root they are in the header's overflow menu (`SurfaceHeader.tsx:279`), where today a labelled button opens them in one press.
@@ -167,6 +190,9 @@ jarvis draws the same items from the same nexus wire fields (`kind`, `state`, `d
 - **a completion made from the rail gets no leaving ceremony.**
 - **a leaving row also stands in today's record for the length of D.** hiding it would need the record to read the agenda's presence.
 - **records do not dedupe against the outline.** a todo done on its own day page shows in both. the prototype hid it; that needs a tree-membership read.
+- **a windowed record gives each habit its own ranked row.** a whole record
+  wraps the habit run-in between items. the existing window measures each
+  rank alone, and cannot infer wrap positions from the unloaded names.
 - **a cancelled sign is still a checkbox.** its name says `reopen`. the glyph designer and the screen-reader pass decide whether that suffices.
 - **date words stay,** against review advice to cut them. they are owner-approved in the prototype and isolated in d′.
 - **deleting the journeys** gives up continuous coverage of them.
@@ -197,4 +223,4 @@ an independent opus reviewer read the code against this document twice and ran n
 - **first pass,** on the nexus draft: two blockers, ten majors. all folded: a pr plan that broke its own imports, `work_completed` could not be additive (hence `work_record`), the in-use gate on leaving, the yield clause and a too-weak `Truthful`, the sparse guards, double drawing across two lists, unsafe date fields, the day a todo's press records, capture ordering, the timing gate, the deadline expression.
 - **second pass,** on the jarvis sections and the revised plan: two blockers, five majors. all folded: two undeclared crossings (`workRegister.ts:17`, `JournalPaneBody.tsx:319`), the omission across lists, an unreachable exact link in jarvis, jarvis's own payload change, an unowned doc. one was answered differently from its proposed fix: the reviewer showed a frozen order key needs a move event, so the freeze was cut, not the event added.
 
-unverified: nothing here has run in the app. tlc ran in a local container, not on macbook, and only the author ran it. the retention clauses as now written postdate both passes. postgres may order equal-lamport rows differently from sqlite; journey 10's seeded pair decides, and a difference costs one collation at `python/nexus/services/work/reads.py:265`, the only server change this could need.
+the retention clauses postdate both design reviews. the implementation evidence and open gates are tracked in [work-margin qualification](issues/work-margin-qualification.md).
