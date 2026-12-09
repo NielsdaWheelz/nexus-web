@@ -58,13 +58,15 @@ paths start at `apps/web/src`. each designer supplies starting content, keystrok
 
 within one text field, the native editor applies its deletion range and the application reconciles the resulting text once. the application keeps ownership of structural deletion, explicit history commands and atomic objects. a native keyboard can present a gesture as a text-range deletion. honor the input the platform delivered.
 
+an open native mark owns its text even when an enter event arrives with `isComposing` false. that press carries no structural command. wait for the native composition end, preserve the committed text once, and allow the next distinct enter to run normally.
+
 the native-range model checks the route, the platform's edit, and its one abstract save. routing preserves the range. the platform step removes its selected item and reaches a terminal state. tlc checked all three states. set `AlsoDeletes` to `"application"` or `"fallback"` to reproduce the extra deletion. the model assumes the platform eventually delivers its own edit. [native range](models/editor-input/NativeRange.tla)
 
 the caret-window model checks 963 states with two placements and one focus change. it checks that an untargeted partial read preserves the focused rank, that an exact read can establish absence, and that admission progresses when current reads and admission steps arrive. weakening request ownership, the final focus check or the bounded targeted read yields counterexamples. [caret window](models/editor-input/CaretWindow.tla)
 
 keep a displaced draft until focus leaves it. retain ownership of a skipped move until its repair finishes. the handoff model checks 24 states across these paths. to reproduce the counterexamples, set `Policy` to `"prune"` in a scratch copy of the cfg. use `Kinds = {FALSE}` to isolate the skipped move. this model abstracts newer gestures and the exact window contents. [editor handoff](models/editor-input/EditorHandoff.tla)
 
-an admitted empty branch keeps its subscription. an offscreen branch with rows may become dormant, then resume when its placeholder enters view. tlc checked eight states at a fixed viewport and store revision. set `KeepEmpty = FALSE` to reproduce the old cycle through dormancy and two identical requests. [branch dormancy](models/editor-input/BranchDormancy.tla)
+an admitted empty branch keeps its subscription. an offscreen branch with rows may become dormant, then resume when its placeholder enters view. forget the cached height when an admitted branch has no projected rows, even while the last read still shows a child. tlc checked 16 states at a fixed viewport. set `UseCurrentGeometry = FALSE` to reproduce a blank slot after a local move. [branch dormancy](models/editor-input/BranchDormancy.tla)
 
 a separate retained-binding check explored 120 states with permanent ids and a revision-matched write snapshot. without the write check, an apparently empty destination could lose the source after a peer re-add or a hidden endpoint. the model checks placement ownership. live checks cover presentation and measured latency.
 

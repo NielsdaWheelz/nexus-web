@@ -693,6 +693,8 @@ export class OutlineController {
     const branchHeights = new Map<string, number>();
     for (const metric of this.viewport.metrics) for (let parent = metric.parent; parent && parent !== this.pending.root_id; parent = this.parent(parent))
       branchHeights.set(parent, (branchHeights.get(parent) ?? 0) + metric.height);
+    // An admitted branch can show no rows while its former child remains in the last read.
+    for (const parent of this.slices.keys()) if (!branchHeights.has(parent)) this.branchHeights.delete(parent);
     for (const [parent, height] of branchHeights) this.branchHeights.set(parent, height);
     const port = view.dom.closest<HTMLElement>('[data-pane-content][data-body-mode="standard"]');
     if (!port) {this.frame = null; return;}
