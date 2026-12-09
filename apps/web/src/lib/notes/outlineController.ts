@@ -2043,19 +2043,27 @@ export class OutlineController {
       const edge = this.pending.edge(id), membership = this.pending.observedLink(id) ?? this.retained(id)?.link;
       return edge && membership ? {edge, membership, membershipBudget: this.retained(id)?.link?.add_vv ?? {}} : null;
     };
+    const position = (edge: PositionedEdge, endpoint: string, value: string, neighbor?: true) => {
+      const side = edge.endpoint_a === endpoint ? "position_a" : "position_b";
+      const previous = edits.find(edit => edit.kind !== "unfile" && edit.edge.link_id === edge.link_id && (edit.kind === "file" || edit.endpoint === endpoint));
+      if (previous?.kind === "file") previous.edge[side] = value;
+      else if (previous?.kind === "position") {previous.value = value; previous.neighbor = previous.neighbor && neighbor;}
+      else edits.push({kind: "position", edge, endpoint, value, neighbor});
+      for (const row of finished) if (row.placed?.link_id === edge.link_id) row.placed = {...row.placed, [side]: value};
+    };
     const insert = (id: string, ref: string, target: string, after: string | null, before: string | null): string | null => {
       const plannedAnchor = (before ?? after) !== null && [...placed.values()].some(edge => edge.link_id === (before ?? after));
       const order = plannedAnchor ? this.physicalOrder(id, ref, null) : this.insertionOrder(id, ref, target, after, before, this.pending.isNewborn(ref) || !this.rows.get(id)?.link);
       if (!order) return null;
       const visible = new Map(order.edges.map(edge => [edge.link_id, edge]));
       for (const edit of edits) {
+        if (edit.kind === "position" && edit.endpoint !== ref) continue;
         const {link_id, edge} = rangeEdges(edit, true);
         if (edge === null) visible.delete(link_id);
         else if (edge.endpoint_a === ref || edge.endpoint_b === ref) visible.set(link_id, edge);
       }
       const positions = positionInOrder({...order, edges: [...visible.values()]}, ref, target, after, before);
-      for (const position of positions ?? []) if (position.link_id !== target)
-        edits.push({kind: "position", edge: visible.get(position.link_id)!, endpoint: ref, value: position.position, neighbor: true});
+      for (const item of positions ?? []) if (item.link_id !== target) position(visible.get(item.link_id)!, ref, item.position, true);
       return positions?.find(item => item.link_id === target)?.position ?? null;
     };
     for (const change of plan.changes) {
@@ -2099,15 +2107,15 @@ export class OutlineController {
       }
       if (!same && !change.mirror) edits.push({kind: "unfile", source});
       const alreadyAnchor = destination !== null && (id === preceding || id === following);
-      const position = alreadyAnchor ? null : insert(after.parent_id, after.parent_ref, id, preceding, following);
-      if (!alreadyAnchor && position === null) {this.loadOrder(after.parent_id); return null;}
+      const value = alreadyAnchor ? null : insert(after.parent_id, after.parent_ref, id, preceding, following);
+      if (!alreadyAnchor && value === null) {this.loadOrder(after.parent_id); return null;}
       const side = canonical.endpoint_a === after.parent_ref ? "position_a" : "position_b";
       if (destination) {
-        if (position !== null) {edits.push({kind: "position", edge: destination, endpoint: after.parent_ref, value: position}); destination = {...destination, [side]: position};}
+        if (value !== null) {position(destination, after.parent_ref, value); destination = {...destination, [side]: value};}
       } else {
         const opposite = insert(before.row_id, after.ref, id, null, null);
         if (opposite === null) {this.loadOrder(before.row_id); return null;}
-        destination = {link_id: id, endpoint_a: canonical.endpoint_a, endpoint_b: canonical.endpoint_b, position_a: opposite, position_b: opposite, [side]: position!};
+        destination = {link_id: id, endpoint_a: canonical.endpoint_a, endpoint_b: canonical.endpoint_b, position_a: opposite, position_b: opposite, [side]: value!};
         edits.push({kind: "file", edge: destination, previous});
       }
       placed.set(before.row_id, destination);

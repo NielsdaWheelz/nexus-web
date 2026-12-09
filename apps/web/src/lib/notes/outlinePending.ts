@@ -232,7 +232,8 @@ export class OutlinePendingInput {
   projectEdges(edges: Map<string, PositionedEdge>, endpoint: string, sequence: string): void {
     for (const effect of this.effects) {
       if (effect.skipped || effect.assigned !== null && BigInt(effect.assigned) <= BigInt(sequence)) continue;
-      for (const {link_id, edge} of effect.edges) {
+      for (const {link_id, edge, endpoint: side} of effect.edges) {
+        if (side !== undefined && side !== endpoint) continue;
         if (edge === null) edges.delete(link_id);
         else if (edge.endpoint_a === endpoint || edge.endpoint_b === endpoint) edges.set(link_id, edge);
       }

@@ -924,7 +924,7 @@ export class OutlineHistory {
     const edgeOf = (edit: EdgeEdit) => edit.kind === "unfile" ? edit.source.edge : edit.edge;
     const edges = new Map(edits.map(edit => [edgeOf(edit).link_id, edgeOf(edit)]));
     for (const item of required) edges.set(item.edge.link_id, item.edge);
-    const revived = new Map<string, PositionedEdge>();
+    const previousOrders = new Map<string, PositionedEdge>();
     const intents = (mode: "apply" | "undo" | "redo", coverage: ReadonlyMap<string, Vector>, last: readonly LinkState[], guards?: ReadonlyMap<string, Stamp>, live?: ReadonlyMap<string, LinkState>): GraphIntent[] => {
       const result: GraphIntent[] = [];
       for (const edit of edits) {
@@ -944,9 +944,12 @@ export class OutlineHistory {
           const neighbor = live?.get(id), prior = edit.endpoint === edge.endpoint_a ? edge.position_a : edge.position_b;
           if (mode === "apply" && edit.neighbor && live && (!neighbor || !isVisible(neighbor.add_vv, neighbor.remove_vv) || positionAt(neighbor, edit.endpoint)?.value !== prior)) continue;
           if (mode === "apply") result.push({kind: "move_link", link_id: id, endpoint_ref: edit.endpoint, position: edit.value});
-          else restore(edit.endpoint, mode === "redo" ? edit.value : edit.endpoint === edge.endpoint_a ? edge.position_a : edge.position_b);
-        } else if (edit.kind === "file" && (revived.has(id) || edit.previous) && mode !== "apply") {
-          const desired = mode === "undo" ? revived.get(id) ?? edit.previous! : edge;
+          else {
+            const previous = previousOrders.get(id) ?? edge;
+            restore(edit.endpoint, mode === "redo" ? edit.value : edit.endpoint === edge.endpoint_a ? previous.position_a : previous.position_b);
+          }
+        } else if (edit.kind === "file" && (previousOrders.has(id) || edit.previous) && mode !== "apply") {
+          const desired = mode === "undo" ? previousOrders.get(id) ?? edit.previous! : edge;
           restore(edge.endpoint_a, desired.position_a); restore(edge.endpoint_b, desired.position_b);
         }
       }
@@ -957,7 +960,7 @@ export class OutlineHistory {
       for (const edge of edges.values()) {
         const item = required.find(item => item.edge.link_id === edge.link_id), file = edits.find(edit => edit.kind === "file" && edit.edge.link_id === edge.link_id);
         const live = item?.membershipBudget ?? {};
-        const old = file?.kind === "file" ? revived.get(file.edge.link_id) ?? file.previous : edge;
+        const old = previousOrders.get(edge.link_id) ?? (file?.kind === "file" ? file.previous : edge);
         if (old) base.links.push({...old, position_a: {value: old.position_a, stamp}, position_b: {value: old.position_b, stamp}, add_vv: {...live, ...dot}, remove_vv: file ? dot : {}});
       }
       const budget = new Map([...edges.keys()].map(id => [id, {...base.links.find(link => link.link_id === id)?.add_vv, ...dot}]));
@@ -984,6 +987,8 @@ export class OutlineHistory {
       if (group.coverage.links.has(link.link_id)) group.coverage.links.set(link.link_id, {...link.add_vv});
     }));
     const priorRemovals = new Map<string, Vector>();
+    group.metadata = () => ({edits, plan, observed: [...observed.values()], orders: [...previousOrders.values()],
+      positions: [...group.positions!], returnsTo: [...returnsTo], removals: [...priorRemovals]});
     let authored: Promise<LocalCommit> | null = null;
     const submit = (mode: "apply" | "undo" | "redo", previous: Promise<Settlement | null>, mayFocus: () => boolean) => {
       const eligible = this.groups(), first = authored;
@@ -1016,14 +1021,14 @@ export class OutlineHistory {
             for (const edit of edits) if (edit.kind !== "position") {
               const id = edgeOf(edit).link_id; priorRemovals.set(id, beforeLinks.get(id)?.remove_vv ?? {});
             }
-            revived.clear();
+            previousOrders.clear();
             let changedInverse = false;
-            for (const edit of edits) if (edit.kind === "file") {
-              const prior = beforeLinks.get(edit.edge.link_id);
+            for (const edit of edits) if (edit.kind !== "unfile") {
+              const prior = beforeLinks.get(edit.edge.link_id), expected = edit.kind === "file" ? edit.previous : edit.edge;
               if (prior?.position_a && prior.position_b) {
-                revived.set(prior.link_id, {link_id: prior.link_id, endpoint_a: prior.endpoint_a, endpoint_b: prior.endpoint_b,
+                previousOrders.set(prior.link_id, {link_id: prior.link_id, endpoint_a: prior.endpoint_a, endpoint_b: prior.endpoint_b,
                   position_a: prior.position_a.value, position_b: prior.position_b.value});
-                changedInverse ||= prior.position_a.value !== edit.previous?.position_a || prior.position_b.value !== edit.previous?.position_b;
+                changedInverse ||= prior.position_a.value !== expected?.position_a || prior.position_b.value !== expected?.position_b;
               }
             }
             if (changedInverse && !fits()) return {kind: "skipped", reason: "the restored relationship no longer fits the local writing limit."};

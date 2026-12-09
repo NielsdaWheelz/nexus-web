@@ -16,7 +16,7 @@ export interface PlacementOrder {edges: readonly PositionedEdge[]; first: boolea
 export interface ObservedEdge {edge: PositionedEdge; membership: LinkState | Promise<LinkState | null>; membershipBudget: Vector}
 export type EdgeEdit = {kind: "unfile"; source: ObservedEdge} | {kind: "file"; edge: PositionedEdge; previous: PositionedEdge | null}
   | {kind: "position"; edge: PositionedEdge; endpoint: string; value: string; neighbor?: true};
-export type EdgeView = {link_id: string; edge: PositionedEdge | null};
+export type EdgeView = {link_id: string; edge: PositionedEdge | null; endpoint?: string};
 export interface PreparedRange {
   plan: RangePlan;
   edits: readonly EdgeEdit[];
@@ -29,7 +29,7 @@ export function rangeEdges(edit: EdgeEdit, forward: boolean): EdgeView {
   if (edit.kind === "unfile") return {link_id: edit.source.edge.link_id, edge: forward ? null : edit.source.edge};
   if (edit.kind === "file") return {link_id: edit.edge.link_id, edge: forward ? edit.edge : null};
   const key = edit.endpoint === edit.edge.endpoint_a ? "position_a" : "position_b";
-  return {link_id: edit.edge.link_id, edge: forward ? {...edit.edge, [key]: edit.value} : edit.edge};
+  return {link_id: edit.edge.link_id, endpoint: edit.endpoint, edge: forward ? {...edit.edge, [key]: edit.value} : edit.edge};
 }
 export function positionInOrder(order: PlacementOrder, endpoint: string, link_id: string, after: string | null, before: string | null): OrderedLink[] | null {
   const siblings = order.edges.filter(edge => edge.link_id !== link_id).map(edge => ({link_id: edge.link_id,
