@@ -6,9 +6,9 @@
 }
 
 .title {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-1);
+  display: grid;
+  grid-template-columns: var(--resource-title-sign-slot, calc(var(--resource-type-size, var(--text-md)) + var(--space-1))) minmax(0, 1fr);
+  align-items: start;
   min-width: 0;
 }
 

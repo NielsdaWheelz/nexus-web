@@ -37,7 +37,7 @@ export default function PlayerTransport({ variant, mode, keys, discRef, previous
       tooltip={options.tooltip === undefined ? undefined : { text: options.tooltip }}
       aria-disabled={state === "Disabled" || undefined} tabIndex={state === undefined ? -1 : undefined}
       aria-busy={options.busy ? true : undefined} aria-description={options.busy ?? undefined}
-      data-player-play={name === "disc" || undefined}
+      data-player-play={name === "disc" && state !== undefined || undefined}
       className={cx(styles.key, options.className, state === undefined && styles.absent)} />;
   };
   const disc = key("disc", offerPause ? "pause media player" : "play media player", <Icon.PlayPause playing={offerPause} />,

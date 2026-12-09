@@ -2,7 +2,3 @@
 .session {
   min-inline-size: 0;
 }
-
-@media (any-pointer: coarse) {
-  div.primaryWriting {--outline-disclose: 24px;}
-}

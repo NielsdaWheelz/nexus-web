@@ -172,6 +172,13 @@ interface FocusOwner {
   publish(documents: readonly WritingDocument[], target: InputBookmark, source: InputBookmark, mayFocus: () => boolean, committed: Promise<LocalCommit>, action: "undo" | "redo"): void;
 }
 
+export type WorkReplay = {
+  admitted?(redo: boolean, committed: Promise<LocalCommit>): void;
+  settled?(receipt: LocalCommit): void;
+};
+
+type PageWork = {kind: "bound"; ref: string | null} | {kind: "await-root"; ref: string};
+
 export class OutlineHistory {
   private readonly past: Group[] = [];
   private readonly future: Group[] = [];
@@ -182,9 +189,13 @@ export class OutlineHistory {
   private closed = false;
   private occurrenceRetention: (() => {documents: readonly WritingDocument[]; bytes: number}) | null = null;
   private readonly leaveAllowance: () => void;
+  private readonly creditRef = () => {
+    if (this.pageWork.kind === "await-root") throw new Error("page writing requires an admitted root");
+    return this.pageWork.ref;
+  };
   constructor(readonly runtime: WritingRuntime, private readonly failure: (error: unknown) => void,
-    private readonly allowance: OutlineHistoryAllowance, changed: () => void, pageRef: string | null = null) {
-    this.origin = new this.TypingOrigin(pageRef);
+    private readonly allowance: OutlineHistoryAllowance, changed: () => void, private pageWork: PageWork = {kind: "bound", ref: null}) {
+    this.origin = this.typingOrigin();
     this.leaveAllowance = allowance.join({
       documents: () => [...new Set([...this.retainedHistoryDocuments(), ...(this.occurrenceRetention?.().documents ?? [])])],
       bytes: () => this.retainedBytes() + (this.occurrenceRetention?.().bytes ?? 0),
@@ -195,7 +206,12 @@ export class OutlineHistory {
   }
   trackOccurrences(read: () => {documents: readonly WritingDocument[]; bytes: number}): void {this.occurrenceRetention = read;}
   hasRetained(): boolean {return this.groups().length > 0;}
-  typingOrigin(): PageWritingOrigin {return new this.TypingOrigin(this.origin.pageRef);}
+  bindPageCredit(ref: string, localDate: string | null): void {
+    if (this.pageWork.kind === "bound") return;
+    if (this.pageWork.ref !== ref) throw new Error("page work credit requires its own root proof");
+    this.pageWork = {kind: "bound", ref: localDate === null ? ref : null};
+  }
+  typingOrigin(): PageWritingOrigin {return new this.TypingOrigin(this.creditRef);}
   boundary(): void {for (const history of this.texts.values()) history.manager.stopCapturing();}
   retainedHistoryDocuments(): readonly WritingDocument[] {return [...new Set(this.groups().flatMap(group => group.documents))];}
   retainedDocuments(): readonly WritingDocument[] {return [...new Set([...this.retainedHistoryDocuments(), ...[...this.texts.values()].filter(history => history.active).map(history => history.document)])];}
@@ -369,7 +385,7 @@ export class OutlineHistory {
 
   /** One work gesture owns its exact conditional inverse, including any typed prefix. */
   work(command: WorkIntent | readonly WorkIntent[], prefix: {document: WritingDocument; body_state: string} | null = null,
-    onReplay?: (receipt: LocalCommit) => void): AdmittedStructure {
+    onReplay?: WorkReplay): AdmittedStructure {
     const intents = "kind" in command ? [command] : command;
     this.boundary();
     const bookmark = this.focus?.capture() ?? null;
@@ -403,10 +419,12 @@ export class OutlineHistory {
           try {await lower;} catch (error) {if (error instanceof WorkConversionError || error instanceof WorkUnavailableError) return []; throw error;}
           return inverse;
         }});
-      return {result: applied.result, committed: this.track(group, applied.result, eligible, receipt => {
+      const committed = this.track(group, applied.result, eligible, receipt => {
         inverse = inverseWork(receipt);
-        if (!this.closed) onReplay?.(receipt);
-      })};
+        if (!this.closed) onReplay?.settled?.(receipt);
+      });
+      if (!this.closed) onReplay?.admitted?.(redo, committed);
+      return {result:applied.result, committed};
     };
     const committed = this.track(group, admitted.result, eligible, receipt => {inverse = inverseWork(receipt); if (!inverse.length && !manager?.undoStack.length && !manager?.redoStack.length) this.release(group);});
     void admitted.result.catch(error => {

@@ -7,8 +7,8 @@ import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import AccountCalendarUnavailable from "@/components/notes/AccountCalendarUnavailable";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+import { Leaf } from "@/components/notes/Leaf";
 import ButtonLink from "@/components/ui/ButtonLink";
-import PaneSurface from "@/components/ui/PaneSurface";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import type { RankedIndex } from "@/lib/collections/measuredIndexWindow";
 import { presentNote } from "@/lib/collections/presenters/note";
@@ -21,8 +21,6 @@ import { useRankedAuthoredWindow } from "@/lib/notes/rankedAuthoredWindow";
 import { truncatePaneSearchQuery, usePaneChrome } from "@/lib/panes/paneChrome";
 import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { readerType } from "@/lib/reader/typography";
 import * as Icon from "@/lib/ui/icons";
 import type { TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { definePaneVisitDataKey, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
@@ -49,7 +47,6 @@ function LongTitleRow(props: CollectionViewRowRenderProps) {
 
 export default function NotesPaneBody() {
   const runtime = requirePaneRuntime(usePaneRuntime(), "NotesPaneBody");
-  const type = readerType(useReaderProfile());
   const { calendarTimeZone } = useAuthenticatedAccount();
   const today = useAccountToday();
   const saved = usePaneVisitData(REGISTER, (): RegisterVisit => visit);
@@ -160,34 +157,32 @@ export default function NotesPaneBody() {
   const daily = today === null ? { href: null, "aria-disabled": true } as const : { href: "/daily" } as const;
   const openJournal = (event: TargetActivationEvent, kind: "RevealDailyDate" | "AppendNote") =>
     activateTargetLink({ event, runtime, target: { href: "/daily" }, entry: { kind } });
-  const failure = <AuthoredReadFailure {...(read.error ? read : order.error ? order : {error: rangeError, retry: retryRange})} noun="pages" />;
-  return <div {...type}>
-    <PaneSurface className={styles.register}>
-      <div data-pane-return-scope="Notes.Journal" className={styles.journal}>
-        <div className={styles.band}>
-          <ButtonLink {...daily} className={styles.journalLink} data-collection-row-id="journal" data-row-focusable=""
-            data-workspace-rich-target="true" onClick={event => openJournal(event, "RevealDailyDate")} onKeyDown={event => openJournal(event, "RevealDailyDate")}>
-            <span className={styles.journalLabel}><span className={styles.journalName}>journal</span>{" "}
-              {today !== null ? <time dateTime={today} className={styles.journalDate}>{formatDay(today, today)}</time> : null}
-            </span>
-          </ButtonLink>
-          <ButtonLink {...daily} className={styles.add} data-collection-row-id="entry" data-row-focusable=""
-            data-workspace-rich-target="true" onClick={event => openJournal(event, "AppendNote")} onKeyDown={event => openJournal(event, "AppendNote")}>add entry</ButtonLink>
-        </div>
-        {today === null ? <AccountCalendarUnavailable /> : null}
+  const failure = <div data-leaf-prose=""><AuthoredReadFailure {...(read.error ? read : order.error ? order : {error: rangeError, retry: retryRange})} noun="pages" /></div>;
+  return <Leaf className={styles.register}>
+    <div data-pane-return-scope="Notes.Journal" className={styles.journal}>
+      <div className={styles.band}>
+        <ButtonLink {...daily} className={styles.journalLink} data-collection-row-id="journal" data-row-focusable=""
+          data-workspace-rich-target="true" onClick={event => openJournal(event, "RevealDailyDate")} onKeyDown={event => openJournal(event, "RevealDailyDate")}>
+          <span className={styles.journalLabel}><span className="reader-display">journal</span>{" "}
+            {today !== null ? <time dateTime={today} className={styles.journalDate}>{formatDay(today, today)}</time> : null}
+          </span>
+        </ButtonLink>
+        <ButtonLink {...daily} className={styles.add} data-collection-row-id="entry" data-row-focusable=""
+          data-workspace-rich-target="true" onClick={event => openJournal(event, "AppendNote")} onKeyDown={event => openJournal(event, "AppendNote")}>add entry</ButtonLink>
       </div>
-      <section aria-label="pages">
-        <h2 className={styles.pages}>pages</h2>
-        <CollectionView surface={false} returnScope="Notes.Pages" rows={list.rows} ariaLabel="pages"
-          status={description !== null ? "ready" : error !== null ? "error" : "loading"}
-          geometry="UniformIndex" ranked={ranked}
-          collectionBusy={!complete && error === null} anchorKey={JSON.stringify([shownSource.text, shownSource.order])}
-          notice={description !== null && (error !== null || rangeError !== null) ? failure : null} error={failure}
-          empty={complete ? <Fact line={{ fact: text ? "no pages match this filter." : "no pages yet." }} /> : error === null ? <Ruling /> : null}
-          renderRow={props => list.long.has(props.row.id) ? <LongTitleRow {...props}/> : <CollectionRow {...props}/>}
-          headBefore={!sparse && !worked ? headBefore : undefined}
-        />
-      </section>
-    </PaneSurface>
-  </div>;
+      {today === null ? <div data-leaf-prose=""><AccountCalendarUnavailable /></div> : null}
+    </div>
+    <section aria-label="pages">
+      <h2 className={styles.pages} data-leaf-prose="">pages</h2>
+      <CollectionView surface={false} returnScope="Notes.Pages" rows={list.rows} ariaLabel="pages"
+        status={description !== null ? "ready" : error !== null ? "error" : "loading"}
+        geometry="UniformIndex" ranked={ranked}
+        collectionBusy={!complete && error === null} anchorKey={JSON.stringify([shownSource.text, shownSource.order])}
+        notice={description !== null && (error !== null || rangeError !== null) ? failure : null} error={failure}
+        empty={<div data-leaf-prose="">{complete ? <Fact line={{ fact: text ? "no pages match this filter." : "no pages yet." }} /> : error === null ? <Ruling /> : null}</div>}
+        renderRow={props => list.long.has(props.row.id) ? <LongTitleRow {...props}/> : <CollectionRow {...props}/>}
+        headBefore={!sparse && !worked ? headBefore : undefined}
+      />
+    </section>
+  </Leaf>;
 }

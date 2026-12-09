@@ -16,9 +16,10 @@ import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
 /** A shared document receives the originating occurrence on each local Yjs transaction. */
 export class PageWritingOrigin {
-  constructor(readonly pageRef: string | null) {}
+  constructor(private readonly pageRef: string | null | (() => string | null)) {}
   credit(at_ms = Date.now()): PageCredit {
-    return this.pageRef === null ? null : {ref: this.pageRef, at_ms};
+    const ref = typeof this.pageRef === "function" ? this.pageRef() : this.pageRef;
+    return ref === null ? null : {ref, at_ms};
   }
 }
 export interface WritingSnapshot { body_state: string; observed_touch: Vector }
@@ -77,6 +78,7 @@ export function transactionUpdate(updates: Uint8Array[]): Uint8Array {
 }
 type HighlightRegisters = Pick<HighlightPatch, "selection" | "color">;
 interface CachedDocument extends WritingDocument { highlightRegisters(): HighlightRegisters | null; text_pending: Set<Promise<LocalCommit>>; read_attempt: number; read_subscription: number; pins: number; bytes: number; last_used: number; pending: number; prelude: readonly Intent[]; receive(resource: ResourceState): void; track(result: Promise<LocalCommit>, origin: unknown): void; unsubscribe: () => void }
+interface DocumentRefresh {active(): boolean; receive(resource: ResourceState | undefined): void; fail(error: unknown): void}
 interface SaveState { saving: boolean; error: unknown | null; error_occurrence: object | null; error_refs: string[]; revision: number }
 interface FailedCommit {
   occurrence: object;
@@ -118,6 +120,7 @@ export class WritingRuntime {
     return this.opened_store;
   }
   private readonly documents = new Map<string, {promise:Promise<CachedDocument>;value:CachedDocument|null}>();
+  private readonly documentRefreshes = new Map<string, DocumentRefresh>();
   private readonly listeners = new Set<() => void>();
   private tail: Promise<unknown> = Promise.resolve();
   // The tail's last title owner can collect edits until its preparation starts.
@@ -772,21 +775,49 @@ export class WritingRuntime {
     cached.read_attempt++;
     cached.unsubscribe();
     const current = () => !this.retired && this.documents.get(ref) === entry && cached.read_subscription === subscription && (!entry?.value || entry.value === cached);
-    const failed = (error: unknown) => {if (current() && !isAuthoredStorageFailure(error)) reportError(error);};
     const refresh = (initial: { revision: string; resource: ResourceState } | null) => {
       if (!current()) return;
       const attempt = ++cached.read_attempt;
-      const read = async () => {
-        if (initial && (await store.readReplica()).store_revision === initial.revision) return initial.resource;
-        return (await store.readStates(selectStates({refs: [ref]}))).resources.find(resource => resource.ref === ref);
+      const active = () => current() && cached.read_attempt === attempt;
+      const fail = (error: unknown) => {if (active() && !isAuthoredStorageFailure(error)) reportError(error);};
+      const receive = (latest: ResourceState | undefined) => {
+        if (active() && latest) {
+          try {cached.receive(latest);} catch (error) {fail(error);}
+        }
       };
-      void read().then(latest => {
-        if (!current() || cached.read_attempt !== attempt) return;
-        if (latest) cached.receive(latest);
-      }).catch(error => {if (current() && cached.read_attempt === attempt) failed(error);});
+      const read = () => {
+        if (!active()) return;
+        if (!this.documentRefreshes.size) queueMicrotask(() => {void this.refreshDocuments(store);});
+        this.documentRefreshes.set(ref, {active, receive, fail});
+      };
+      if (initial === null) read();
+      else void store.readReplica().then(replica => {
+        if (replica.store_revision === initial.revision) receive(initial.resource);
+        else read();
+      }, fail);
     };
     cached.unsubscribe = store.onResourceChange(ref, () => refresh(null));
     refresh(loaded);
+  }
+  /** A synchronous invalidation wave shares reads. Large waves yield between bounded selections. */
+  private async refreshDocuments(store: AuthoredStore): Promise<void> {
+    const queued = [...this.documentRefreshes];
+    this.documentRefreshes.clear();
+    const read = async (requested: [string, DocumentRefresh][]): Promise<void> => {
+      const batch = requested.filter(([, refresh]) => refresh.active());
+      if (!batch.length) return;
+      const selection = selectStates({refs: batch.map(([ref]) => ref)});
+      try {
+        const states = batch.length === 1 ? await store.readStates(selection) : (await store.readSnapshot(selection)).states;
+        const resources = new Map(states.resources.map(resource => [resource.ref, resource]));
+        for (const [ref, refresh] of batch) refresh.receive(resources.get(ref));
+      } catch (error) {
+        if (batch.length === 1) batch[0]![1].fail(error);
+        else for (const entry of batch) await read([entry]);
+      }
+    };
+    const limit = 32;
+    for (let offset = 0; offset < queued.length; offset += limit) await read(queued.slice(offset, offset + limit));
   }
   private async evict(): Promise<void> {
     const opened = await Promise.allSettled([...this.documents.values()].map(entry=>entry.promise));

@@ -11,7 +11,7 @@ Walk(p) == {{p[i],p[i+1]} : i \in 1..(Len(p)-1)}
 Prior(p) == IF Len(p) = 1 THEN {} ELSE {p[Len(p)-1]}
 Neighbors(g,v) == {u \in V : {u,v} \in g}
 Read(g,p) == Neighbors(g \ Walk(p), Tip(p))
-Return == Prior(path)
+Return == IF phase = "shown" /\ window = {} THEN Prior(path) ELSE {}
 Shown == window \cup Return
 
 Init == /\ graph \in SUBSET Pairs /\ \E v \in V : path = <<v>>
@@ -54,7 +54,8 @@ Spec == Init /\ [][Next]_vars
 Sound == /\ Cardinality(Seen(path)) = Len(path) /\ Len(path) <= Cardinality(V)
          /\ focus \in 1..Len(path) /\ Walk(path) \subseteq graph
          /\ Return \subseteq Neighbors(graph,Tip(path))
-         /\ IF phase = "shown" THEN /\ Shown = Neighbors(graph,Tip(path))
-                                   /\ window \cap Return = {}
-            ELSE window = {}
+         /\ IF phase = "shown"
+            THEN /\ window = Read(graph,path)
+                 /\ Shown = IF Read(graph,path) = {} THEN Prior(path) ELSE Read(graph,path)
+            ELSE /\ window = {} /\ Return = {}
 =============================================================================

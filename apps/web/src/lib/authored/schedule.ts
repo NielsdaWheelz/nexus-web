@@ -3,6 +3,16 @@ import { installedApp, remoteAdmission, subscribeAdmission } from "@/lib/native/
 import { nativeIsForeground, subscribeNativeForeground } from "@/lib/native/foreground";
 import type { SyncStep } from "./sync";
 
+/** A store adapter offers passive outline reads to its usual queue one at a time. */
+export function schedulePassiveOutlineReads() {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(read: () => T | Promise<T>): Promise<T> => {
+    const result = tail.then(read);
+    tail = result.catch(() => undefined);
+    return result;
+  };
+}
+
 /** Foreground replication polls because a waiting serverless request reserves memory.
  * Only this document schedules successors; the durable worker performs finite units. */
 export function scheduleReplication(step: (refresh: boolean) => Promise<SyncStep>, failed: (error: unknown) => void): { wake(): void; close(): void } {

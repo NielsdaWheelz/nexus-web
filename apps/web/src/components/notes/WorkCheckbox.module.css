@@ -1,5 +1,6 @@
 /* the work sign: a button that draws the task glyph. it rests muted, as a control, and falls to faint once done. */
 .checkbox {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -23,13 +24,24 @@
   color: var(--ink-faint);
 }
 
-.checkbox[aria-disabled="true"] {
+.checkbox:is([aria-disabled="true"], [role="img"]) {
   cursor: default;
 }
 
 .checkbox:focus-visible {
   outline: var(--focus-ring-width) solid var(--ring);
   outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+@media (any-pointer: coarse) {
+  button.checkbox::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 44px;
+    height: 44px;
+    translate: -50% -50%;
+  }
 }
 
 /* the sign is never natively disabled, so forced colours give it no GrayText of their own: a busy, dwelling or
