@@ -35,4 +35,4 @@ pane-width negotiation, sentence focus, the link composer's per-code error copy)
 
 done when: the owner accepts a new gate or the cuts land under the old one.
 
-legend at `24e7bbb37` adds 215 physical source lines in the hosted media-pane directory relative to `782f24b76` (898 added, 683 removed). the raw delta is a separate measure from the prettier-formatted gate above. the cut removes the picker and simplifies the dock's css, and adds the fan, the ink stroke and draft custody. [legend source size](../legend.md#source-size-after-review)
+legend at `83685df6b` adds 222 physical source lines in the hosted media-pane directory relative to `782f24b76` (907 added, 685 removed). the raw delta is a separate measure from the prettier-formatted gate above. the cut removes the picker and simplifies the dock's css, and adds the fan, the ink stroke and draft custody. [legend source size](../legend.md#source-size-after-review)

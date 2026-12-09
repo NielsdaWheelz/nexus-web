@@ -279,19 +279,19 @@ ranks: a ∥ b ∥ c, then d, then e ∥ f, then g. prs of one rank share no fil
 
 ### source size after review
 
-physical lines and typescript syntax sites at runtime revision `24e7bbb37`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
+physical lines and typescript syntax sites at runtime revision `83685df6b`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
 
 | file | lines | sites |
 | --- | ---: | ---: |
 | `SelectionDock.tsx` | 541 → 567 | 366 → 377 |
-| `useSelectionComposer.ts` | 602 → 718 | 435 → 498 |
+| `useSelectionComposer.ts` | 602 → 721 | 435 → 499 |
 | `HighlightColourPicker.tsx` | 137 → 0 | 39 → 0 |
 | `LinkedTodoDialog.tsx` | 86 → 0 | 33 → 0 |
 | `media.module.css` | 458 → 401 | — |
 | `SwitchboardTask.tsx` | 446 → 364 | 257 → 209 |
 | `rows.ts` | 484 → 477 | 158 → 156 |
 | `CompactAnnotations.tsx` | 328 → 329 | 208 → 199 |
-| total | 3,082 → 2,856 | 1,496 → 1,439 |
+| total | 3,082 → 2,859 | 1,496 → 1,440 |
 
 ## decisions and their costs
 
@@ -313,10 +313,13 @@ physical lines and typescript syntax sites at runtime revision `24e7bbb37`, comp
 - **`page` does not pair while a slip is held.** cost: a page from held text is two taps, `use as words` then page. the alternative drops the slip in silence.
 - **the legend is 48 px in the band and 56 px in the nexus.** one component, one custom property. the band's row is the disc's, so the disc reads as the row's sixth sign. cost: two heights for one name.
 - **one 300 ms hold threshold.** 500 ms could never meet rule 13. the nexus's hold-to-open-beside fires 200 ms earlier. the browser and webview runs time the first usable frame.
+- **the wipe runs for 160 ms.** the first browser replay measured a 233.3 ms handoff with a 200 ms wipe. the final line's animation event now owns the handoff. the shorter animation leaves room for the browser's start and delivery frames.
+- **one recovery notice per durable write.** a visible passage supplies the account notice's place, exact retry and draft copy action. on leaving the pane the account takes its presentation back. preparation failures still belong to the passage. this adds one explicit address to the feedback contract.
+- **the reopened note belongs to the visit.** the composer identifies its protected work by the same visit and highlight as the note editor. hiding an editor can no longer release its first note if another pane deletes the mark.
 - **`Still` has two exemptions.** a note that settles while a finger rests on another sign takes the bar away under it, and a mark deleted elsewhere changes the slip. local commits settle in milliseconds; deferring either to the lift costs a pointer ledger in the engine.
 - **the engine is cut in two prs.** c adds and d deletes, so the shipped dock stands on the new engine for one pr. cost: for that pr the engine carries `setColor`, `chatIssue` and the outside-click reason beside their replacements.
 - **this lands last of four.** foot, stow and seat each edit a file this cut rewrites. cost: it waits. landed first, the seat's band row and the foot's brow would need rewording, and stow's legend sign would land on a moved strip.
-- **the 5× cut remains unmet.** the eight measured files lose 226 source lines. the complete web change adds 611, including shared press admission, ink, held passage routing and exact draft recovery. a stronger cut needs a smaller feature surface or a separate simplification of the shipped selection and authored-writing machinery.
+- **the 5× cut remains unmet.** the eight measured files lose 223 source lines. the complete web change adds 631, including shared press admission, ink, held passage routing and exact draft recovery. a stronger cut needs a smaller feature surface or a separate simplification of the shipped selection and authored-writing machinery.
 - **no handset in red.** the fan's hold-and-slide is proven on the emulator and once on the phone. if a webview cancels the pointer after its own long press, the fan stays open and is tapped: rule 2 survives, the slide does not.
 - **the share page keeps `add to today`.** it is a fourth surface and not in this cut. cost: the today act has two names until it is.
 - **journey 10 may be half manual.** the lab cannot fault a local commit today and no product seam is added for it.
