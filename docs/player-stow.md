@@ -33,7 +33,7 @@ interface PlayerPresentation {
   visible: boolean;                        // the listener's choice on both viewports
   sheet: "Player" | "Queue" | null;        // now playing on the phone; replaces sheetOpen + sheetTarget
   show(options: { focus: boolean }): void;
-  hide(): void;
+  hide(): Promise<void> | undefined;        // native snapshot update, when animated
   openSheet(target: "Player" | "Queue"): void;
   closeSheet(): void;
   regionId: string; railRef; regionRef;    // unchanged
@@ -45,8 +45,8 @@ playerStatus(session: PlayerSession): { failed: boolean; sounding: boolean; desc
 
 - **derived, never stored.** `bar = phone ∧ visible ∧ miniKeys(mode) ≠ null ∧ sheet = null ∧ ¬typing`. `ring = disc on screen ∧ miniKeys(mode) ≠ null ∧ (¬visible ∨ typing)`. absence and stow join the surfaces' existing `suppressed`, so the slot is hidden, inert and unregistered and the disc drops; an empty footer would still hold it up.
 - **storage.** `sessionStorage["nexus:player:<accountId>"]`, `shown | hidden`, default shown. the old `nexus:desktop-player:` key is not read; it was session-scoped. the provider re-reads on an account change: today `explicitChoice` is never reset, so a second account inherits the first one's choice.
-- **transitions.** `visible` changes only in `show`, `hide` and an account change. `sheet` closes on a viewport or account change and when a target opens from it, as today.
-- **model.** [PlayerStow.tla](models/PlayerStow.tla), tlc `2026.12.06.053005`, no bounds: 110 distinct states, `TypeOK Witness Spare PhoneOnly Door Reveals Sticky` hold. each mutation fails its own property: `TypingRing=FALSE` → `Witness`, `PlayShows=FALSE` → `Reveals`, `SignShows=TRUE` → `Sticky`, `IdleBar=TRUE` → `Spare`, `SignIdle=FALSE` → `Door`. it is a small model: four properties restate the definitions above and their mutations show the definitions carry the rules; `Sticky` is the one check across actions. writing it found the keyboard case: a ring tied to stowing alone leaves a typing listener with sound and no witness. scope: with the reader's chrome put away the disc is gone too, and sound has no witness. that is the reader's existing contract.
+- **transitions.** `visible` changes only in `show`, `hide` and an account change. `sheet` closes on a viewport or account change and when a target opens from it, as today. the model treats a choice as one step. in the browser, issuing it writes the tab choice and replaces the only callback authorized to publish it. a later choice or account change retires that callback. a drag keeps its final offset through capture, and its completion can clear only that drag's offset.
+- **model.** [PlayerStow.tla](models/PlayerStow.tla), tlc `2026.12.06.053005`, the committed draft checked 110 distinct states. the two-account model checks 1,180 distinct states. `TypeOK Witness Spare PhoneOnly Door Reveals Sticky AccountChoice KeepsOtherAccounts` hold. each mutation fails its own property: `TypingRing=FALSE` → `Witness`, `PlayShows=FALSE` → `Reveals`, `SignShows=TRUE` → `Sticky`, `IdleBar=TRUE` → `Spare`, `SignIdle=FALSE` → `Door`, `SwapReads=FALSE` → `AccountChoice`, `EngineShows=TRUE` and `SwapWrites=TRUE` → `Sticky`. each step records its cause so an engine start cannot satisfy the property by looking like an explicit play. the model abstracts the engine into modes, folds a reload into a switch to the same account, and assumes successful session storage. every write changes at most the active account's choice. an account switch reads its destination and writes nothing. writing it found the keyboard case: a ring tied to stowing alone leaves a typing listener with sound and no witness. scope: with the reader's chrome put away the disc is gone too, and sound has no witness. that is the reader's existing contract.
 
 ## work split
 
@@ -96,3 +96,13 @@ lab emulation only **(owner)**: the disposable lab's chromium at 390×844 with t
 - the sign is one tap further than a bar toggle when you only want the bar back. it buys a sign that is never dead.
 - handset flick feel, android back, talkback and the webview's view transition are unproved until the owner's checks.
 - not in this cut: a dismiss button on the mini; stop-on-hide; a flick up on the disc or the mini (it takes the gesture [the pane scrub](issues/thumb-index-scrub.md) wants); artwork in the legend; a stored first-frame hint; any surface for the account's condition; video; haptics.
+
+## qualification
+
+the pinned chromium baseline at `ecb19f703` retained the bar and its geometry for empty, unread and finished queues. it had no pinned player sign. the sheet-drag and desktop controls passed. the legend candidate at `b2281a5ba` passed eight cases twice. that candidate lacked stow, the visibility row and the typing witness. the episode-row reveal baseline at `adb6e982e` reached the real episode row and failed at the missing stow gesture. the baseline cannot enter stowed state, so later pause, advance and reveal behavior is established by the candidate journeys.
+
+the scoped runtime changes are +59 lines for legend and +226 for stow. the stow excess buys interruption handling and first-frame feedback. the gesture keeps custody when its pressed control disappears, and an earlier native snapshot completion can retire neither a newer visibility choice nor a newer drag. the return cue uses the browser's active transition state. there is no second application presentation state.
+
+on macbook, unthrottled chromium at 390 × 844 with touch passed all 22 cases twice on `41ce59d6f`. all 108 timed observations met 400 ms. the slowest was the elvish stow release at 328.5 ms. the frame checks observed the first move past 8 px and a visible response to return and sign activation. the run captured five room and motion screenshots per pass. the lab removed its owned runtime. docker retained an open handle to the clean detached checkout.
+
+after removing the temporary cases, `./scripts/test` passed using node 22 on `e7d1eafb7`. tlc passed the original model and the expanded committed model. the browser, model and static evidence was reopened and hashed before disposal. the model and static checkouts were removed after their checks passed.

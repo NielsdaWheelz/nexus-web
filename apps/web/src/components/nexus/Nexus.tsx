@@ -3,6 +3,7 @@
 // The Nexus mount: one controller, the desktop palette or the phone's sheet and disc.
 import { useRef } from "react";
 import ImportDoors from "@/components/imports/ImportDoors";
+import { PlayerWitness } from "@/components/player/PlayerWitness";
 import NexusButton from "@/components/switchboard/NexusButton";
 import SwitchboardTask from "@/components/switchboard/SwitchboardTask";
 import DesktopNexus from "./desktop/DesktopNexus";
@@ -17,7 +18,8 @@ export default function Nexus() {
       <ImportDoors admit={controller.admitImport} />
       {controller.open && !controller.hydrated ? null : controller.isMobile ? <>
         <SwitchboardTask controller={controller} />
-        <NexusButton
+        <PlayerWitness paletteOpen={controller.open}>{witness => <NexusButton
+          {...witness}
           buttonRef={buttonRef}
           paneCount={controller.panes.length}
           open={controller.open}
@@ -32,7 +34,7 @@ export default function Nexus() {
             const title = controller.panes.find(pane => pane.id === result.paneId)?.presentation.title;
             return title ? title : null;
           }}
-        />
+        />}</PlayerWitness>
       </> : <DesktopNexus controller={controller} />}
     </>
   );

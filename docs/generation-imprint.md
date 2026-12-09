@@ -2,7 +2,7 @@
 
 baseline `ecb19f703`. decisions the owner took on 2026-12-08 are marked **owner**. the visual reference is preserved in the spec commit `5c4cbee29`. [state model](models/GenerationImprint.tla)
 
-**status.** implemented on `feat/generation-imprint`. see the verification record below and the [paired release gate](issues/release-generation-imprint.md).
+**status.** implemented. see the verification record below and the [paired release gate](issues/release-generation-imprint.md).
 
 today's popup shows six of some twenty-eight choices through a 12rem window. it groups by billing route, so one model sits under three headings. choosing a model closes it; effort then needs a second opening and a native slider whose labels drift from its stops. this cut replaces it with one table and one control.
 
@@ -271,8 +271,10 @@ retains the build identities.
 owned lab runtimes tore down, the debug app and its adb mappings were
 removed, and talkback settings were restored before the owned emulator shut
 down. the static checkouts were removed separately.
-apple virtualization held open paths in some detached checkouts after
-owned lab teardown.
+apple virtualization pid `5791` held 414 paths open in
+`rehearsal-f3a1xl_l` after runtime teardown. the preflight-only
+checkout had no file holders and was removed. the runner also retained
+the final native checkout, `rehearsal-qex3c14k`, after teardown.
 [cleanup issue](issues/lab-rehearsal-docker-open-files.md)
 
 the delivery worktree retains the state model and checklist. its temporary

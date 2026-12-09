@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, type ReactNode, type RefObject } from "react";
-import { useKeyboardInset, useKeyboardReport } from "@/lib/ui/useKeyboardInset";
+import { useKeyboardReport } from "@/lib/mobileShell/viewport";
+import { useKeyboardInset } from "@/lib/ui/useKeyboardInset";
 import ModalFrame, { type ModalProps } from "./ModalFrame";
 import styles from "./MobileFullScreenTask.module.css";
 
