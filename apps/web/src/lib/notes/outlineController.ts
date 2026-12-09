@@ -102,7 +102,7 @@ export class OutlineController {
   private readonly missingAnchors = new Set<string>();
   private nativeSelection: {anchor: Node; anchorOffset: number; head: Node; headOffset: number; rows: readonly string[]} | null = null;
   private readingContinuation: {request: BranchRequest; token: object; direction: "before" | "after"; edge: LinkState; lease(): boolean} | null = null;
-  private readingEntry: {token: object; parent: string; row: string; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease(): boolean; resolve(): void} | null = null;
+  private readingEntry: {token: object; parent: string; row: string; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease(): boolean; reveal?: "caret"; resolve(): void} | null = null;
   private readonly geometry: AnchorGeometry = {
     layoutReady: () => true,
     read: () => this.frame,
@@ -182,7 +182,7 @@ export class OutlineController {
   private rootSelectionBefore: ((document: WritingDocument) => FocusSelection) | null = null;
   private disconnect: (() => void) | null = null;
   private unbindFocus: (() => void) | null = null;
-  private waiting: {row_id: string | null; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease: () => boolean; resolve(result?: Promise<void>): void; annotation?: true; native?: {ref: string | null; kind: "body" | "title" | "reference"}} | null = null;
+  private waiting: {row_id: string | null; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease: () => boolean; resolve(result?: Promise<void>): void; annotation?: true; reveal?: "caret"; native?: {ref: string | null; kind: "body" | "title" | "reference"}} | null = null;
   private deferred = false;
   private readonly originNotices = new Map<string, "watching" | "reported">();
   filter = "";
@@ -343,6 +343,7 @@ export class OutlineController {
     readonly prelude: readonly Intent[], private readonly notify: () => void, private readonly pendingChanged: () => void,
     private readonly workGuard: Pick<WorkGuard, "confirmLoss" | "hasWork">, session: OutlineSession, private readonly presentationAllowance: OutlinePresentationAllowance,
     private readonly revealAnchor: (anchor: string, focus: boolean) => void, private readonly paneInputLease: (() => () => boolean) | null, initialRows: 1 | 32,
+    private readonly reportRefusal: (line: OutlineActionRefusal["line"]) => void,
     readonly onDisplacedNote: (ref: string, reason: string) => void = () => {}) {
     // fold state and occurrence ids belong to the session (decision 4): a remount, as a pane's return, reopens what was
     // open under the same row ids. a typing origin is the history's own, so each retained id takes a fresh one.
@@ -1115,7 +1116,7 @@ export class OutlineController {
   }
   private admitNew(count = 1, extraBytes = 0): boolean {
     if (this.commandFits(count, extraBytes)) {this.error = null; return true;}
-    this.error = new OutlineActionRefusal({fact: "couldn’t add more writing here.", reason: AT_LIMIT}); this.notify(); return false;
+    this.refuse(AT_LIMIT, "couldn’t add more writing here."); return false;
   }
 
   private childDescriptor(row: OutlineRow): string | null {
@@ -1305,7 +1306,7 @@ export class OutlineController {
           this.readingEntry = null;
           if (available) {
             this.reading = null; this.binding.refresh(); this.changed("semantic");
-            if (entry.lease()) void this.focus(entry.row, entry.selection, entry.lease).then(entry.resolve); else entry.resolve();
+            if (entry.lease()) void this.focus(entry.row, entry.selection, entry.lease, entry.reveal).then(entry.resolve); else entry.resolve();
           } else {refusedEntry = true; entry.resolve();}
         }
         this.blockedRows.clear(); this.error = refusedEntry ? new OutlineActionRefusal({fact: "that writing is no longer available here."}) : null;
@@ -2054,9 +2055,9 @@ export class OutlineController {
     const parent = this.labelOf(merged[0]!.after!.parent_id);
     return count === 1 ? `moved; it was already under ${parent}` : `moved ${count} items; ${merged.length} already under ${parent}`;
   }
-  private refuse(message: string): void {
+  private refuse(message: string, fact = "couldn’t change this outline."): void {
     if (message === rangeReasonMessage("gap")) {this.refuseSelection("gap"); return;}
-    if (this.handle) this.handle.refuse(message); else {this.error = new OutlineActionRefusal({fact: "couldn’t change this outline.", reason: message}); this.notify();}
+    this.reportRefusal({fact, reason: message});
   }
   /** The adjacent selectable or gap row in the same scope. */
   private neighbour(row_id: string, direction: "up" | "down"): SelectionRow | undefined {
@@ -2252,7 +2253,7 @@ export class OutlineController {
       if (!field.pending || field.hidden || affected.has(field.row_id)) continue;
       let parent = field.parent_id;
       while (parent) {
-        if (affected.has(parent)) {this.handle?.refuse("finish the writing in this branch before removing it"); return true;}
+        if (affected.has(parent)) {this.refuse("finish the writing in this branch before removing it"); return true;}
         parent = this.parent(parent);
       }
     }
@@ -2379,16 +2380,16 @@ export class OutlineController {
     return row?.ref ? {kind: "text", row_id: row.row_id, ref: row.ref, range: this.selection, resolve: row.kind === "reference" ? null : this.handle?.captureSelection() ?? null} : null;
   }
 
-  focus(row_id: string | null, selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection) = "end", lease = this.lease()): Promise<void> {
+  focus(row_id: string | null, selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection) = "end", lease = this.lease(), reveal?: "caret"): Promise<void> {
     if (row_id !== null && this.reading && (this.reading.rows.has(row_id) || row_id === this.pending.root_id) && selection !== null) {
       this.readingEntry?.resolve();
       return new Promise(resolve => {
         const parent = row_id === this.pending.root_id ? this.pending.root_id : this.reading!.parent;
-        this.readingEntry = {token: this.reading!.token, parent, row: row_id, selection, lease, resolve};
+        this.readingEntry = {token: this.reading!.token, parent, row: row_id, selection, lease, reveal, resolve};
         this.reads.get(parent)?.value.retry();
       });
     }
-    this.waiting?.resolve(); return new Promise(resolve => {this.waiting = {row_id, selection, lease, resolve}; this.tryFocus();});
+    this.waiting?.resolve(); return new Promise(resolve => {this.waiting = {row_id, selection, lease, reveal, resolve}; this.tryFocus();});
   }
   private tryFocus(): void {
     const request = this.waiting; if (!request) return;
@@ -2398,7 +2399,7 @@ export class OutlineController {
       const first = [...this.rows.values()].find(row => !row.root && !row.gap && row.kind !== "reference");
       if (!first) return;
       this.waiting = null;
-      request.resolve(this.focus(first.row_id, request.selection, request.lease));
+      request.resolve(this.focus(first.row_id, request.selection, request.lease, request.reveal));
       return;
     }
     const row = this.rows.get(request.row_id);
@@ -2446,12 +2447,21 @@ export class OutlineController {
       this.waiting = null; this.setRange({anchor_id: request.row_id, head_id: request.row_id, row_ids: [request.row_id]}); request.resolve(); return;
     }
     if (row?.kind === "reference" && this.referenceRow !== row.row_id) {this.referenceRow = row.row_id; this.annotationRow = null; this.changed("semantic"); return;}
-    const field = fieldById(this.view.state.doc, request.row_id); if (!field) return;
-    if (!row || !this.editableReady(row) && !(row.kind === "reference" && this.referenceRow === row.row_id && this.canEditReference(row))) return;
+    const view = this.view;
+    let field = fieldById(view.state.doc, request.row_id);
+    if (!field || !this.editableReady(row) && !(row.kind === "reference" && this.referenceRow === row.row_id && this.canEditReference(row))) return;
     this.blockRange = null; this.handle?.setInputMode("text"); this.syncReadOnly();
+    if (request.reveal === "caret" && !view.hasFocus()) {
+      view.focus();
+      if (this.waiting !== request || this.view !== view) return;
+      field = fieldById(view.state.doc, request.row_id);
+      if (!field) return;
+    }
     const at = request.selection === "end" ? {anchor: field.to, head: field.to} : {anchor: field.from + request.selection.anchor - 1, head: field.from + request.selection.head - 1};
     this.waiting = null; this.selectionRow = request.row_id; this.selection = request.selection === "end" ? {anchor: field.to - field.from + 1, head: field.to - field.from + 1} : request.selection;
-    this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, Math.min(field.to, at.anchor), Math.min(field.to, at.head)))); this.view.focus(); request.resolve();
+    const transaction = view.state.tr.setSelection(TextSelection.create(view.state.doc, Math.min(field.to, at.anchor), Math.min(field.to, at.head)));
+    view.dispatch(request.reveal === "caret" ? transaction.scrollIntoView() : transaction);
+    view.focus(); request.resolve();
   }
   rootText(): string {
     if (!this.rootAttachment) throw new Error("the root editor is not bound");
@@ -3139,7 +3149,7 @@ export class OutlineController {
     for (const line of lines) if (line.parent !== null) this.opened.add(ids[line.parent]!);
     this.pending.installStaged(rows, admitted, source ? [source] : []);
     this.announce(count === 1 ? "added" : `added ${count} items`);
-    if (range) void this.focus(final.row_id, end);
+    if (range) void this.focus(final.row_id, end, undefined, "caret");
   }
   close(): void {
     this.setView(null); this.leavePresentationAllowance(); this.binding.close(); this.active = false; this.revoke(); this.disconnect?.(); this.unbindFocus?.(); this.view = null;

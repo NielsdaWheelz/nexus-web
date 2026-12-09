@@ -96,6 +96,7 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   attached = true, historyAllowance = null, presentationAllowance = null, rootPresentation = "paper", initialRows = 32, quietOpening = false}: Props): LocalOutlineRoot {
   const runtime = useWritingRuntime();
   const stage = useStage(), workspace = useLatestWorkspace();
+  const {say: reportRefusal} = useOutcome("immediate");
   const onDisplacedNote = useCallback((ref: string, reason: string) => {
     const href = routeFor(ref);
     if (href === null) throw new Error("Displaced writing needs a permanent address");
@@ -150,14 +151,14 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   useLayoutEffect(() => {
     const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify, workPageRef);
     const controller = new OutlineController(runtime, history, input, rootRef, branch, configuredField, prelude, notify, changed, guard, pending.value, presentationAllowance ?? new OutlinePresentationAllowance(notify),
-      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, onDisplacedNote);
+      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, reportRefusal, onDisplacedNote);
     controller.beforeLayout = () => pane.current.beforeLayout();
     setMounted({id: crypto.randomUUID(), controller});
     if (apiRef) apiRef.current = controller;
     return () => {if (apiRef?.current === controller) apiRef.current = null; controller.close(); history.close();};
     // Presentation and latent-page props update the mounted session below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, onDisplacedNote]);
+  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, reportRefusal, onDisplacedNote]);
   const controller = current?.controller ?? null;
   useLayoutEffect(() => {
     if (attached) setPresented(true);

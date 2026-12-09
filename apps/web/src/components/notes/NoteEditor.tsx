@@ -147,7 +147,6 @@ export interface TextEditorHandle {
 export interface NoteEditorHandle extends TextEditorHandle {
   canReplaceProjection(): boolean;
   setInputMode(mode: "text" | "blocks" | "controls"): void;
-  refuse(message: string): void;
 }
 
 /** prosemirror-view 1.41.8 exposes no public DOM reconciliation operation.
@@ -1680,7 +1679,6 @@ function NoteEditorContent(props: NoteEditorProps) {
         view.setProps({editable: () => latest.current.editable && !busy.current && inputMode.current === "text"});
         if (mode !== "text") {setToolbar(false); setLinkVisible(false);}
       },
-      refuse(message) {warn({ fact: "couldn’t change this outline.", reason: message });},
       canArrange() {
         return latest.current.editable && this.canReplaceProjection();
       },
