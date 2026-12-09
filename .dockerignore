@@ -32,6 +32,12 @@
 !rust/podcast-resume/uniffi.toml
 !rust/podcast-resume/src/**
 
+!rust/text/Cargo.toml
+!rust/text/Cargo.lock
+!rust/text/pyproject.toml
+!rust/text/rust-toolchain.toml
+!rust/text/src/**
+
 !rust/server/Cargo.toml
 !rust/server/Cargo.lock
 !rust/server/rust-toolchain.toml

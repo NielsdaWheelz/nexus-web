@@ -758,6 +758,7 @@ dependencies = [
     { name = "llm-tools" },
     { name = "lxml" },
     { name = "mcp" },
+    { name = "nexus-text" },
     { name = "numpy" },
     { name = "openai" },
     { name = "pillow" },
@@ -797,6 +798,7 @@ requires-dist = [
     { name = "llm-tools", specifier = "==0.1.0" },
     { name = "lxml", specifier = ">=5.0.0" },
     { name = "mcp", specifier = "==2.3.0" },
+    { name = "nexus-text", directory = "../rust/text" },
     { name = "numpy", specifier = ">=2.5.3" },
     { name = "openai", specifier = "==2.53.0" },
     { name = "pillow", specifier = ">=10.0.0" },
@@ -817,6 +819,11 @@ requires-dist = [
     { name = "youtube-transcript-api", specifier = ">=1.2.4" },
 ]
 provides-extras = ["dev"]
+
+[[package]]
+name = "nexus-text"
+version = "0.1.0"
+source = { directory = "../rust/text" }
 
 [[package]]
 name = "nodeenv"

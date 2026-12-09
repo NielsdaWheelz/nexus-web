@@ -14,7 +14,7 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY python/pyproject.toml python/uv.lock python/README.md ./
-RUN uv sync --frozen --no-dev --no-install-project --no-install-package podcast-resume
+RUN uv sync --frozen --no-dev --no-install-project --no-install-package podcast-resume --no-install-package nexus-text
 
 FROM python-dependencies AS python-runtime-dependencies
 
@@ -23,6 +23,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY rust/podcast-resume /rust/podcast-resume
+COPY rust/text /rust/text
 RUN --mount=from=rust-toolchain,source=/usr/local/cargo/bin,target=/opt/rust/bin \
     --mount=from=rust-toolchain,source=/usr/local/rustup,target=/opt/rust/toolchains \
     --mount=type=tmpfs,target=/tmp/rust-target \

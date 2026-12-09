@@ -72,3 +72,9 @@ cleanup finished separately. the lab removed its containers and volumes. after d
 relative to the spec commit, handwritten product and delivery files add 1507 lines and remove 300. of those changed lines, 59 added and 17 removed begin with an explicit branch clause. the model adds 142 lines. generated bindings and the cargo lockfile add 2254 lines and remove one. the old python list and its separate offline sort plan are gone. the new release checks the actual restricted tcp login before draining and waits for anonymous access to the first published rust digest.
 
 [production and handset qualification](issues/rust-library-index-live.md)
+
+## the shared text rule
+
+`rust/text` uses the resume crate's pinned rust toolchain, maturin and uniffi. the locked python sync builds and installs `nexus_text` in ci and on a checkout. the backend dependency stage installs it alongside `podcast_resume`. the checkout-worker image key includes the text crate's manifests, lockfile and rust sources.
+
+the first native caller is the read-only coordinates census. the wasm build and caller cutovers land in later rows. [coordinates contract](reader-coordinates.md)
