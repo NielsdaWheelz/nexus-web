@@ -82,6 +82,23 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   `work-margin-jarvis-59f266ef/navigation-emulator-replay`. a separate
   custody check verified the emulator was gone, removed the retained
   checkout and reopened the hashes.
+- a real nexus journal at `da9cd7541` captured six todos and one habit, set
+  their facts and checked the habit through firefox. a separate macbook
+  rehearsal replayed those ids and facts in a new disposable postgres account
+  and gave two captures lamport 100 on distinct replicas. the real nexus tls
+  work route returned all seven items. jarvis firefox at `3a265f80` drew the
+  legacy groups. at `b1fa2609` it matched the journal's agenda order, signs,
+  visible deadlines, spoken status and deadline, kept habit and waiting
+  tally. opening the exact waiting address disclosed the list and focused the
+  addressed row. that visit's jarvis index and upstream nexus item returned
+  200. the ensuing jarvis detail read returned 500 when its fixture lacked the
+  database used to read `work_reminder`. the rendered row check and cleanup
+  passed with the evidence reopened in
+  `work-margin-jarvis-59f266ef/one-account-web-canonical` (firefox
+  `e517bb3d716b`, receipt `bee8b09cabb14`). the earlier android apk trusted a
+  different fixture origin and ca and was removed with its checkout. android
+  order and tally for these recorded rows still need a certificate-bound
+  build and replay in the same fixture.
 - the detached jarvis tool confirmation produced a done todo through the real
   nexus route, then confirmed a next-up proposal through workstore. the item
   returned in agenda with the same id and deadline. an identical local replay
