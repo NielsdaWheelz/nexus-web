@@ -9,6 +9,8 @@ import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
 import {useLocalOutlineRoot, type LocalOutlineHandle} from "@/components/notes/LocalOutline";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {Fact} from "@/components/feedback/Fact";
+import {Ruling} from "@/components/feedback/Ruling";
+import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import { Leaf } from "@/components/notes/Leaf";
 import type { NoteInspection } from "@/components/notes/NoteEditor";
 import { useResourceInspector } from "@/components/resource-inspector/useResourceInspector";
@@ -24,21 +26,22 @@ export default function NotePaneBody() {
   const outline = useRef<LocalOutlineHandle | null>(null);
   const [inspection, setInspection] = useState<{ text: string; view: NoteInspection } | null>(null);
   const rootField = useMemo(() => ({label: "note body", inspection: inspection?.view ?? null}), [inspection]);
-  const read = useLocalOutlineRoot({rootRef: ref, apiRef: outline, rootField, primaryWriting: true, initialRows: 1});
+  const read = useLocalOutlineRoot({rootRef: ref, rootMode: "canonical-note", apiRef: outline, rootField, primaryWriting: true, initialRows: 1});
   const resource = read.rootRead.resource;
+  const gone = read.rootRead.known && resource === null;
   const {say} = useOutcome();
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
-  usePaneReturnReady(read.ready || read.error !== null || read.rootRead.known && !resource);
+  usePaneReturnReady(gone || read.ready || read.error !== null);
   const { delivery, claim } = usePaneEntryDelivery();
   useEffect(() => {
     const handle = outline.current;
-    if (delivery?.entry.kind === "EditNoteBody" && read.rootRead.known && !resource) {claim(delivery); return;}
+    if (delivery?.entry.kind === "EditNoteBody" && gone) {claim(delivery); return;}
     if (delivery?.entry.kind !== "EditNoteBody" || !resource || !read.rootReady || !handle || !claim(delivery)) return;
     void handle.focusRoot().catch(error => {
       if (isAuthoredStorageFailure(error)) say({fact: "couldn’t start writing in this note."});
       else if (!(error instanceof LocalCommitError)) setDefect({error});
     });
-  }, [resource, read.rootRead.known, read.rootReady, delivery, claim, say]);
+  }, [resource, gone, read.rootReady, delivery, claim, say]);
   const arrival = useSourceArrival({
     ready: resource !== null && read.rootReady,
     sourceIdentity: resource?.body_text ?? null,
@@ -89,15 +92,16 @@ export default function NotePaneBody() {
   const connections = useMemo(() => <ConnectionsSurface resourceRef={{ scheme: "note_block", id: blockId }} resourceLabel={read.rootTitle} />, [blockId, read.rootTitle]);
   useResourceInspector({ scheme: "note_block", handle: resource ? blockId : null, bodies: { linkedItems: connections } });
   const resourceRef = resource ? canonicalResourceRef({ scheme: "note_block", id: blockId }) : undefined;
-  usePaneChrome({workHistory: read.controller?.history, resourceRef, displayTitle: resource ? read.rootTitle ?? undefined : undefined});
+  usePaneChrome(resource ? {workHistory: read.controller?.history, resourceRef, displayTitle: read.rootTitle ?? undefined} : null);
   // An arrival's failure is its command's outcome: one slip, retracted when it clears.
   const arrivalFailure = arrival.failure?.title ?? null;
   useEffect(() => arrivalFailure === null ? undefined : say({fact: arrivalFailure}), [arrivalFailure, say]);
   if (defect) throw defect.error;
-  // The paper's type stands under every read state. Until the root is known, the outline's view owns the
-  // empty region: its ruling or its failure.
   return <Leaf>
-    {resource ? read.rootEditor : null}
-    {read.rootRead.known && !resource ? <div data-leaf-prose=""><Fact line={{fact: "this note is no longer available."}}/></div> : read.view}
+    {gone ? <div data-leaf-prose=""><Fact line={{fact: "this note is no longer available."}}/></div>
+      : read.opening !== "ready" ? <div data-leaf-prose="">{read.error === null ? <Ruling />
+        : <AuthoredReadFailure error={read.error} pending={read.pending} retry={read.retry} noun="this note" />}</div> : null}
+    {read.rootEditor}
+    {read.view}
   </Leaf>;
 }

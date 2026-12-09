@@ -101,10 +101,9 @@ function PageEditing({id, source, mayFocus}: {
     else if (!(error instanceof LocalCommitError)) setEntryDefect({ error });
   }, [say]);
   const outline = useRef<LocalOutlineHandle | null>(null);
-  const root = useLocalOutlineRoot({rootRef, pageRoot: source.kind,
+  const root = useLocalOutlineRoot({rootRef, rootMode: source.kind === "canonical" ? "canonical-page" : "page-authoring",
     prelude: source.kind === "authoring" ? source.prelude : undefined, apiRef: outline, filter, rootField: TITLE, primaryWriting: true, initialRows: 1});
-  const resource = root.rootRead.resource;
-  const page = source.kind === "authoring" ? source.page : resource?.kind === "page" && resource.visible ? resource : null;
+  const page = source.kind === "authoring" ? source.page : root.rootRead.resource;
   const gone = source.kind === "canonical" && root.rootRead.known && page === null;
   usePaneReturnReady(gone || root.ready || root.error !== null);
   const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? "", page?.local_date ?? null);

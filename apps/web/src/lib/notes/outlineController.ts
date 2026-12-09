@@ -46,6 +46,7 @@ export interface OutlineRow {
   origin: unknown;
 }
 export interface BranchRead {pending: boolean; error: unknown | null; occurrence: object | null; retry(): void}
+export interface RootObservation {ref: string; known: true; resource: ResourceProjection | null; store_revision: string}
 /** A command the outline refused before it changed anything: its fact and, where one is known, why. */
 export class OutlineActionRefusal extends Error {
   constructor(readonly line: {readonly fact: string; readonly reason?: string}) {super(line.fact);}
@@ -348,7 +349,7 @@ export class OutlineController {
     readonly prelude: readonly Intent[], private readonly notify: () => void, private readonly pendingChanged: () => void,
     private readonly workGuard: Pick<WorkGuard, "confirmLoss" | "hasWork">, session: OutlineSession, private readonly presentationAllowance: OutlinePresentationAllowance,
     private readonly revealAnchor: (anchor: string, focus: boolean) => void, private readonly paneInputLease: (() => () => boolean) | null, initialRows: 1 | 32, private readonly primaryWriting: boolean,
-    private readonly foldMemory: FoldMemory, private readonly canonicalPage: boolean) {
+    private readonly foldMemory: FoldMemory, private readonly canonicalRoot: "page" | "note" | null) {
     // fold state and occurrence ids belong to the session (decision 4): a remount, as a pane's return, reopens what was
     // open under the same row ids. a typing origin is the history's own, so each retained id takes a fresh one.
     this.opened = session.opened; this.seen = session.seen; this.identities = session.identities;
@@ -533,7 +534,7 @@ export class OutlineController {
     finally {if (this.preparing === preparation) this.preparing = null;}
   }
   get rootDocument(): WritingDocument | null {
-    if (this.canonicalPage && !this.livePage(this.windows.get(this.pending.root_id))) return null;
+    if (this.canonicalRoot !== null && !this.rootResource(this.windows.get(this.pending.root_id))) return null;
     return this.documents.get(this.rootRef)?.document ?? null;
   }
   rootHistory(): EditorHistory | null {
@@ -1058,18 +1059,19 @@ export class OutlineController {
     return false;
   }
   private hasPendingWriting(): boolean {return [...this.pending.fields.values()].some(row => row.pending);}
-  private livePage(window: OutlineWindow | undefined): ResourceProjection | null {
-    const resource = window?.rootResource;
-    return resource?.kind === "page" && resource.visible && resource.ref === this.rootRef ? resource : null;
+  private rootResource(window: OutlineWindow | undefined): ResourceProjection | null {
+    const resource = window?.rootResource ?? null;
+    if (this.canonicalRoot === null) return resource;
+    return resource && resource.kind === this.canonicalRoot && resource.visible && resource.ref === this.rootRef ? resource : null;
   }
   private refs(windows?: ReadonlyMap<string, OutlineWindow>): Set<string> {
     const current = windows ?? this.reservedWindows ?? this.windows;
-    const missingPage = this.canonicalPage && !this.livePage(current.get(this.pending.root_id));
-    const refs = new Set([...this.binding.capturedDocuments().map(document => document.ref), ...[...this.documents].filter(([, held]) => held.captureBytes > 0).map(([ref]) => ref), ...(this.rootField && !missingPage ? [this.rootRef] : []), ...[...current.values()].flatMap(window => [...window.editableRefs]),
+    const missingRoot = this.canonicalRoot !== null && !this.rootResource(current.get(this.pending.root_id));
+    const refs = new Set([...this.binding.capturedDocuments().map(document => document.ref), ...[...this.documents].filter(([, held]) => held.captureBytes > 0).map(([ref]) => ref), ...(this.rootField && !missingRoot ? [this.rootRef] : []), ...[...current.values()].flatMap(window => [...window.editableRefs]),
       ...[...this.pending.retainedRefs()].filter(ref => /^(note_block|page):/u.test(ref)), ...[...this.protectedRows()].flatMap(id => {const row = this.rows.get(id); return row?.ref && !row.oversized && /^(note_block|page):/u.test(row.ref) ? [row.ref] : [];}),
       ...[...this.annotations.values()].flatMap(value => value.attachment && value.document ? [value.document.ref] : []), ...(this.preparing ? [this.preparing.ref] : []),
       ...this.history.retainedHistoryDocuments().map(document => document.ref), ...(windows === undefined ? [...this.documents.keys(), ...this.settlingRefs] : [])]);
-    if (missingPage && !this.documents.has(this.rootRef)) refs.delete(this.rootRef);
+    if (missingRoot && !this.documents.has(this.rootRef)) refs.delete(this.rootRef);
     return refs;
   }
   private baselineRefs(windows: ReadonlyMap<string, OutlineWindow>): Map<string, string> {
@@ -1209,16 +1211,20 @@ export class OutlineController {
     this.proposals.delete(id);
     this.versions.set(id, (this.versions.get(id) ?? 0) + 1);
   }
-  acceptWindows(request: BranchRequest, windows: readonly OutlineWindow[]): boolean {
+  acceptWindows(request: BranchRequest, windows: readonly OutlineWindow[]): {kind: "branch"} | {kind: "root"; observation: RootObservation} | null {
     const id = request.parent_id;
-    if (!this.active || this.requests.get(id) !== request) return false;
+    if (!this.active || this.requests.get(id) !== request) return null;
     const window = mergeOutlineWindows(windows);
     this.observed.set(request, window);
-    // A missing page has metadata but no initial writing to admit.
-    if (this.canonicalPage && id === this.pending.root_id && !this.windows.has(id) && !this.livePage(window)) return true;
-    this.proposedSlices.set(window, windows);
-    this.accept(id, window);
-    return true;
+    const root: RootObservation | null = id === this.pending.root_id
+      ? {ref: request.ref, known: true, resource: this.rootResource(window), store_revision: window.data.store_revision}
+      : null;
+    // A missing canonical resource has metadata but no initial writing to admit.
+    if (root === null || this.canonicalRoot === null || this.windows.has(id) || root.resource !== null) {
+      this.proposedSlices.set(window, windows);
+      this.accept(id, window);
+    }
+    return root === null ? {kind: "branch"} : {kind: "root", observation: root};
   }
   private accept(parent_id: string, window: OutlineWindow): void {
     if (this.currentWindow(parent_id) !== window) return;
@@ -1372,8 +1378,8 @@ export class OutlineController {
           acquired.push([ref, {document, captureBytes: 0, release: document.retain()}]);
         }
         if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return false;
-        if (this.canonicalPage && selected.has(this.pending.root_id)) {
-          const page = this.livePage(next.get(this.pending.root_id));
+        if (this.canonicalRoot === "page" && selected.has(this.pending.root_id)) {
+          const page = this.rootResource(next.get(this.pending.root_id));
           if (page) this.history.bindPageCredit(page.ref, page.local_date);
         }
         for (const [ref, held] of acquired.splice(0)) this.documents.set(ref, held);
@@ -1626,7 +1632,7 @@ export class OutlineController {
     }
     this.rows.clear();
     const root = this.pending.root_id;
-    const writableRoot = this.rootField && (!this.canonicalPage || this.livePage(this.windows.get(root)) !== null);
+    const writableRoot = this.rootField && (this.canonicalRoot === null || this.rootResource(this.windows.get(root)) !== null);
     if (this.seedMembership?.revision && BigInt(this.windows.get(root)?.data.store_revision ?? "0") >= BigInt(this.seedMembership.revision)) this.seedMembership = null;
     if (writableRoot && (this.documents.has(this.rootRef) || this.pending.fields.get(root)?.pending)) this.rows.set(root, {row_id: root, ref: this.rootRef, link: null, parent_id: null, parent_ref: this.rootRef,
       depth: 0, branch: this.rootBranch, resource: this.windows.get(root)?.rootResource ?? null, kind: this.rootRef.startsWith("page:") ? "title" : "body", open: true, terminal: false, root: true, seed: false, origin: this.origin(root)});

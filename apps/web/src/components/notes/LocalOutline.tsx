@@ -12,10 +12,10 @@ import type {CommandVerb} from "@/components/feedback/stage";
 import {OutlineEmbeddingOccurrence, useEditorDraft} from "@/lib/notes/editorHost";
 import {useWordsAtRisk, useWritingRuntime} from "@/lib/notes/hooks";
 import {useAuthoredAccountId, useAuthoredStore, useFoldMemory} from "@/lib/authored/provider";
-import {OutlineController, OutlineActionRefusal, type BranchRequest, type OutlineSession, type RootField} from "@/lib/notes/outlineController";
+import {OutlineController, OutlineActionRefusal, type BranchRequest, type OutlineSession, type RootField, type RootObservation} from "@/lib/notes/outlineController";
 import {OutlinePendingInput} from "@/lib/notes/outlinePending";
 import {OutlineHistory} from "@/lib/notes/structure";
-import {projectOutlineWindow, type OutlineWindow} from "@/lib/notes/outlineWindow";
+import {projectOutlineWindow} from "@/lib/notes/outlineWindow";
 import {OutlinePresentationAllowance} from "@/lib/notes/outlinePresentationAllowance";
 import {OutlineHistoryAllowance} from "@/lib/notes/outlineHistoryAllowance";
 import {OpenOutlineScopes, type OpenOutlineScope} from "@/lib/resourceGraph/openOutlineScopes";
@@ -33,7 +33,6 @@ import {useWorkGuard} from "@/lib/unsavedWork";
 import {LocalCommitError, isAuthoredStorageFailure} from "@/lib/notes/runtime";
 import {emptyBody} from "@nexus/authored/body";
 import type {Intent} from "@nexus/authored/commands";
-import type {ResourceProjection} from "@nexus/authored/types";
 import type {FocusSelection} from "@/lib/notes/editorTypes";
 import type {WritingDocument} from "@/lib/notes/runtime";
 import NoteEditor, {type NoteEditorHandle} from "./NoteEditor";
@@ -50,7 +49,7 @@ export interface LocalOutlineHandle {
   focusFirst(mayFocus?: () => boolean): Promise<void>;
   rootText(): string;
 }
-type Props = {rootRef: string; pageRoot?: "canonical" | "authoring"; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
+type Props = {rootRef: string; rootMode?: "canonical-page" | "canonical-note" | "page-authoring"; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
   filter?: string; occurrencePrefix?: string; attached?: boolean; historyAllowance?: OutlineHistoryAllowance | null; presentationAllowance?: OutlinePresentationAllowance | null; rootPresentation?: RootPresentation; initialRows?: 1 | 32;
   onControllerReady?(controller: OutlineController | null): void; childrenVisible?: boolean; quietOpening?: boolean; revealHostRoot?(): void};
 const EMPTY_INTENTS: readonly Intent[] = [];
@@ -66,7 +65,7 @@ export default function LocalOutline(props: Props) {
 
 export type OutlineRootMetadata =
   | {ref: string; known: false; resource: null; store_revision: null}
-  | {ref: string; known: true; resource: ResourceProjection | null; store_revision: string};
+  | RootObservation;
 export interface LocalOutlineRoot {
   rootEditor: ReactNode | null;
   rootTitle: string | null;
@@ -88,8 +87,9 @@ function OutlineRoot(props: Props) {return useLocalOutlineRoot({...props, primar
 
 /** The route and editing host consume one root read; descendants retain their
  * own collectors. Canonical root metadata survives paging and refresh failure. */
-export function useLocalOutlineRoot({rootRef, pageRoot, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, onControllerReady, childrenVisible = true,
+export function useLocalOutlineRoot({rootRef, rootMode, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, onControllerReady, childrenVisible = true,
   attached = true, historyAllowance = null, presentationAllowance = null, rootPresentation = "paper", initialRows = 32, quietOpening = false, revealHostRoot, primaryWriting}: Props & {primaryWriting: boolean}): LocalOutlineRoot {
+  const canonicalRoot = rootMode === "canonical-page" ? "page" : rootMode === "canonical-note" ? "note" : null;
   const runtime = useWritingRuntime();
   const guard = useWorkGuard();
   const accountId = useAuthoredAccountId();
@@ -118,25 +118,24 @@ export function useLocalOutlineRoot({rootRef, pageRoot, rootField, prelude = EMP
   const current = mounted?.controller.runtime === runtime && mounted.controller.pending === input && mounted.controller.rootRef === rootRef && mounted.controller.rootBranch === branch ? mounted : null;
   const [metadata, setMetadata] = useState<{accountId: string | null; root: OutlineRootMetadata}>(() => ({accountId, root: {ref: rootRef, resource: null, store_revision: null, known: false}}));
   const rootRead = metadata.accountId === accountId && metadata.root.ref === rootRef ? metadata.root : {ref: rootRef, resource: null, store_revision: null, known: false} as const;
-  const received = useCallback((window: OutlineWindow) => {
-    setMetadata(previous => previous.accountId === accountId && previous.root.ref === rootRef && previous.root.store_revision !== null &&
-      BigInt(previous.root.store_revision) > BigInt(window.data.store_revision) ? previous :
-      {accountId, root: {ref: rootRef, resource: window.rootResource, store_revision: window.data.store_revision, known: true}});
-  }, [accountId, rootRef]);
+  const received = useCallback((root: RootObservation) => {
+    setMetadata(previous => previous.accountId === accountId && previous.root.ref === root.ref && previous.root.store_revision !== null &&
+      BigInt(previous.root.store_revision) > BigInt(root.store_revision) ? previous : {accountId, root});
+  }, [accountId]);
   const configuredField = useMemo(() => rootField?.inspection && rootField.inspection.text !== rootRead.resource?.body_text ? {...rootField, inspection: null} : rootField, [rootField, rootRead.resource?.body_text]);
   useLayoutEffect(() => {
     if (foldMemory === null) return;
     const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify,
-      pageRoot === "canonical" ? {kind: "await-root", ref: rootRef} : {kind: "bound", ref: pageRoot === "authoring" ? rootRef : null});
+      canonicalRoot === "page" ? {kind: "await-root", ref: rootRef} : {kind: "bound", ref: rootMode === "page-authoring" ? rootRef : null});
     const controller = new OutlineController(runtime, history, input, rootRef, branch, configuredField, prelude, notify, changed, guard, pending.value, presentationAllowance ?? new OutlinePresentationAllowance(notify),
-      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, primaryWriting, foldMemory, pageRoot === "canonical");
+      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, primaryWriting, foldMemory, canonicalRoot);
     controller.beforeLayout = () => pane.current.beforeLayout();
     setMounted({id: crypto.randomUUID(), controller});
     if (apiRef) apiRef.current = controller;
     return () => {if (apiRef?.current === controller) apiRef.current = null; controller.close(); history.close();};
     // Presentation and latent-page props update the mounted session below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, input, rootRef, pageRoot, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting, foldMemory]);
+  }, [runtime, input, rootRef, rootMode, canonicalRoot, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting, foldMemory]);
   const controller = current?.controller ?? null;
   useLayoutEffect(() => {if (controller) controller.revealHostRoot = revealHostRoot ?? null;}, [controller, revealHostRoot]);
   useLayoutEffect(() => {
@@ -147,7 +146,7 @@ export function useLocalOutlineRoot({rootRef, pageRoot, rootField, prelude = EMP
   const type = readerType(useReaderProfile());
   usePaneAnchorGeometry({scope: `outline:${occurrencePrefix}`, geometry: controller?.readLayout().geometry ?? null, ready: true});
   useLayoutEffect(() => {onControllerReady?.(controller); return () => onControllerReady?.(null);}, [controller, onControllerReady]);
-  const rootAvailable = pageRoot !== "canonical" || rootRead.resource?.kind === "page" && rootRead.resource.visible && controller?.rootDocument != null;
+  const rootAvailable = canonicalRoot === null || rootRead.resource !== null && controller?.rootDocument != null;
   const showChildren = childrenVisible && rootAvailable;
   useLayoutEffect(() => {controller?.refresh();}, [controller, showChildren]);
   const wrap = (node: ReactNode) => <SharedOutline value={controller}><ResourceBranch value={branch}>{node}</ResourceBranch></SharedOutline>;
@@ -156,7 +155,7 @@ export function useLocalOutlineRoot({rootRef, pageRoot, rootField, prelude = EMP
     rootRef={rootRef} rootField={configuredField} filter={filter} occurrencePrefix={occurrencePrefix} failure={failure} setFailure={setFailure}
     received={received} onReady={setEditor} quietOpening={quietOpening}/></div>
     // Before the session mounts, its ruling stands in the session's own type, whatever hosts the outline.
-    : presented && !quietOpening && pageRoot !== "canonical" ? <div {...type}><Ruling/></div> : null;
+    : presented && !quietOpening && canonicalRoot === null ? <div {...type}><Ruling/></div> : null;
   if (current && rootAvailable && painted !== current.controller && editor === current.controller && current.controller.structureReady &&
     [...current.controller.requests.keys()].every(id => current.controller.windows.has(id) || current.controller.branchRead(id).error !== null)) setPainted(current.controller);
   const read = controller?.branchRead(input.root_id);
@@ -170,7 +169,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   controller: OutlineController; pending: ReturnType<typeof useEditorDraft<Session>>;
   rootRef: string; rootField: RootField | undefined; filter: string; occurrencePrefix: string; failure: unknown | null;
   setFailure: React.Dispatch<React.SetStateAction<unknown | null>>;
-  received(window: OutlineWindow): void; onReady(controller: OutlineController | null): void; quietOpening: boolean;
+  received(root: RootObservation): void; onReady(controller: OutlineController | null): void; quietOpening: boolean;
 }) {
   const resources = useContext(ResourceOutlineContext);
   const motion = usePaneScrollMotion();
@@ -294,7 +293,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
         : controller.windows.has(pending.value.input.root_id) && controller.structureReady ? null : <Ruling/>}
       <AuthoredReadFailure error={structureError} retry={() => retryStructure(attempt => attempt + 1)} noun="the outline index"/>
       {filterText && controller.structureReady && structureError === null && remote.complete && !remote.matches && !controller.hasFilteredRows ? <Fact line={{fact: "no linked items match this filter."}}/> : null}
-      {[...controller.requests.values()].map(request => <BranchCollector key={request.parent_id} controller={controller} request={request} received={request.parent_id === pending.value.input.root_id ? received : null}/>)}
+      {[...controller.requests.values()].map(request => <BranchCollector key={request.parent_id} controller={controller} request={request} received={received}/>)}
       <NoteEditor editorKey={`outline:${occurrencePrefix}`} occurrenceKey={`outline:${occurrencePrefix}`} containingNoteRef={rootRef}
         projection={controller.projection} body={emptyBody()} revision={0} editable={!filter.trim()} label="edit linked items" wordsAtRisk={wordsAtRisk || pendingError !== null}
         history={{undo: history.undo, redo: history.redo, boundary: () => history.boundary()}}
@@ -304,7 +303,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   </OpenOutlineScopes></SharedOutline></WorkHistoryContext>;
 }
 
-function BranchCollector({controller, request, received}: {controller: OutlineController; request: BranchRequest; received: ((window: OutlineWindow) => void) | null}) {
+function BranchCollector({controller, request, received}: {controller: OutlineController; request: BranchRequest; received(root: RootObservation): void}) {
   const store = useAuthoredStore();
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
@@ -326,9 +325,10 @@ function BranchCollector({controller, request, received}: {controller: OutlineCo
         try {
           if (data.outline_windows?.length !== ranges.length) throw new Error("outline windows result length mismatch");
           const windows = ranges.map((_, index) => projectOutlineWindow(data, ref, branch, index));
-          if (!controller.acceptWindows(request, windows)) return;
+          const accepted = controller.acceptWindows(request, windows);
+          if (accepted === null) return;
           publish(false, null);
-          received?.(windows[0]!);
+          if (accepted.kind === "root") received(accepted.observation);
         } catch (error) {failed(error);}
       }, failed, invalidated, () => !controller.isDirectRequest(request));
     return () => {stop(); release?.();};
