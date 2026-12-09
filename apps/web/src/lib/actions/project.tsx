@@ -8,7 +8,7 @@ import FeedSubscriptionIcon from "@/components/feeds/FeedSubscriptionIcon";
 import type { MetadataSubject } from "./subjects";
 import type { CollectionSelection, CollectionTarget } from "@/lib/consumption/api";
 import type { EpisodeState } from "@/lib/podcasts/api";
-import type { ReturnFocusTarget } from "@/lib/ui/overlay";
+import { getModalForTarget, type ReturnFocusTarget } from "@/lib/ui/overlay";
 import type { FeedTarget } from "@/lib/feeds/api";
 
 import * as Icon from "@/lib/ui/icons";
@@ -812,6 +812,7 @@ export function projectResourceActions(
             const result = await ctx.admissions.admit({ kind: "MetadataResearch", mediaId: id,
               title: facts.label, purpose: retry.purpose,
               originPaneId: triggerEl?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? originPaneId(),
+              originModal: getModalForTarget(triggerEl),
               request: { expected_job_id: retry.expected_job_id } });
             if (!ctx.isActive()) return;
             if (result.kind === "LocalFailure") throw new ResourceActionFailure(result.line);
