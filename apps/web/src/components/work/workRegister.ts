@@ -16,12 +16,13 @@ type WorkRanks = Omit<RankedIndex, "heads" | "returnOrder"> & {
 
 const EMPTY_SOURCE = {kind:"work_habits", local_date:"0001-01-01"} as const;
 
-export function useWorkRegister(source: WorkRegisterSource | null) {
+export function useWorkRegister(source: WorkRegisterSource | null, presented = true) {
   const account = useAuthoredAccountId();
   const read = useAuthoredQuery(source === null ? null : {...source, at: {kind: "describe"}, expected_revision: null});
-  const answer = read.data?.work_index;
+  const published = presented ? read.data : null;
+  const answer = published?.work_index;
   const description = answer?.kind === "description" ? answer : null;
-  const revision = read.data?.store_revision ?? null;
+  const revision = published?.store_revision ?? null;
   const count = description?.total ?? 0;
   const sparse = description !== null && count > description.items.length;
   const motion = usePaneScrollMotion();
@@ -43,8 +44,8 @@ export function useWorkRegister(source: WorkRegisterSource | null) {
   };
   const next = revision === null || sparse && order.data === null ? null : {account, source, revision, count, ranked};
   const prior = useRef<typeof next>(null);
-  const presentation = next ?? (prior.current?.account === account && prior.current.source === source ? prior.current : null);
-  useLayoutEffect(() => {if (next !== null) prior.current = next;});
+  const presentation = next ?? (presented && prior.current?.account === account && prior.current.source === source ? prior.current : null);
+  useLayoutEffect(() => {if (!presented || next !== null) prior.current = next;});
   return {read, description, revision, sparse, rows, presentation,
     error: order.error ?? window.error, retry: order.error === null ? window.retry : order.retry};
 }

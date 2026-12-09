@@ -17,9 +17,8 @@ export async function deletePage(runtime: WritingRuntime, pageId: string): Promi
 export async function dailyPage(runtime: WritingRuntime, local_date: string): Promise<{ ref: string; prelude: Intent[] }> {
   if (!isLocalDate(local_date)) throw new TypeError("A daily date must be YYYY-MM-DD");
   const store = await runtime.store;
-  const replica = await store.readReplica();
   const binding = await store.query({ kind: "binding", key: { kind: "daily", local_date } });
-  const ref = binding.binding_id ?? `page:${dailyId(replica.account_id, local_date)}`;
+  const ref = binding.binding_id ?? `page:${dailyId(runtime.accountId, local_date)}`;
   const states = await store.readStates(selectStates({ refs: [ref] }));
   const existing = states.resources.find(resource => resource.ref === ref);
   return { ref, prelude: existing ? isVisible(existing.touch_vv, existing.delete_vv) ? [] : [{ kind: "restore_resource", ref }] : [{ kind: "create_page", ref, title: "", local_date }] };

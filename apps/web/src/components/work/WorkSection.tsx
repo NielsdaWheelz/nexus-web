@@ -127,8 +127,10 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
   const waitingPresence = [...board.presence.values()].filter(item => item.list === "work_waiting");
   const waitingInUse = [...board.held.values()].some(item => item.list === "work_waiting") ||
     waitingPresence.some(item => item.phase !== "gone");
-  const waitingActive = open || waitingPresence.length > 0;
-  const waiting = useWorkRegister(useMemo(() => !waitingActive || today === null ? null : {kind:"work_waiting", local_date:today}, [waitingActive, today]));
+  const waitingActive = open || waitingInUse || waitingPresence.length > 0;
+  const tally = agenda.description?.waiting;
+  const readWaiting = waitingActive || !!(tally?.backlog || tally?.blocked);
+  const waiting = useWorkRegister(useMemo(() => !readWaiting || today === null ? null : {kind:"work_waiting", local_date:today}, [readWaiting, today]), waitingActive);
   // The two subscriptions can deliver different revisions. When both contain a
   // ref, the newer read owns it unless the reader still holds the other row.
   const waitingNewer = waiting.revision !== null && agenda.revision !== null && BigInt(waiting.revision) > BigInt(agenda.revision);
@@ -136,7 +138,6 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
     const other = waiting.rows.get(ref);
     return other === undefined ? [] : [[ref, waitingNewer ? {list:"work_waiting", row:other} : {list:"work_agenda", row}] as const];
   })), [agenda.rows, waiting.rows, waitingNewer]);
-  const tally = agenda.description?.waiting;
   const summary = [tally?.backlog ? `${tally.backlog} in backlog` : "", tally?.blocked ? `${tally.blocked} blocked` : ""].filter(Boolean).join(" · ");
   const week = today === null ? [] : Array.from({length:7}, (_, index) => shiftLocalDate(today, index - 6));
   const kept = habits.description?.all_kept ?? false;
@@ -157,7 +158,7 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
       {cardsDue > 0 ? <ButtonLink href="/cards">{cardsDueLabel(cardsDue)}</ButtonLink> : null}
     </div> : null}
     <div id={waitingId} hidden={!open || !summary && !waitingInUse}>
-      <WorkList kind="work_waiting" work={waiting} today={today} history={history} board={board} ariaLabel="waiting todos" duplicates={duplicates}/>
+      {waitingActive ? <WorkList kind="work_waiting" work={waiting} today={today} history={history} board={board} ariaLabel="waiting todos" duplicates={duplicates}/> : null}
     </div>
     <Announcement text={board.speech?.text ?? ""} occurrence={board.speech?.occurrence} onPublish={board.spoke} level="Polite"/>
   </section>;
