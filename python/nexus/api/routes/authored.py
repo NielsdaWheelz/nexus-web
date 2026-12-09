@@ -36,8 +36,10 @@ from nexus.schemas.authored import (
     ScopeTextRequest,
     UploadChanges,
 )
+from nexus.schemas.note_view import NoteView
 from nexus.services import authored
 from nexus.services.authored import scope as search_scope
+from nexus.services.authored.note_view import selected_note
 
 
 class AuthoredRoute(APIRoute):
@@ -158,6 +160,20 @@ def scope_inputs(request: ScopeInputsRequest, viewer: AuthoredViewer) -> Data[Sc
 def scope_text(request: ScopeTextRequest, viewer: AuthoredViewer) -> Data[ScopeTextPage]:
     with _scope_read_db() as db:
         return Data(data=search_scope.source_text(db, viewer.user_id, request))
+
+
+@router.get("/note-view/{block_id}")
+def note_view(
+    block_id: UUID,
+    viewer: AuthoredViewer,
+    db: RepeatableReadDbSession,
+    response: Response,
+    via: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=48)] = 24,
+    continuation: Annotated[str | None, Query(max_length=16384)] = None,
+) -> Data[NoteView]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return Data(data=selected_note(db, viewer.user_id, block_id, via, limit, continuation))
 
 
 @router.get("/snapshot")

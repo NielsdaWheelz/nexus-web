@@ -154,6 +154,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/authored/note-view/{block_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Note View */
+        get: operations["note_view_authored_note_view__block_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/authored/replicas": {
         parameters: {
             query?: never;
@@ -5911,6 +5928,10 @@ export interface components {
         Data_NexusUsageMapOut_: {
             data: components["schemas"]["NexusUsageMapOut"];
         };
+        /** Data[NoteView] */
+        Data_NoteView_: {
+            data: components["schemas"]["NoteView"];
+        };
         /** Data[OfflineCatalogOut] */
         Data_OfflineCatalogOut_: {
             data: components["schemas"]["OfflineCatalogOut"];
@@ -10424,6 +10445,73 @@ export interface components {
             wake_invalidation_vv: {
                 [key: string]: string;
             };
+        };
+        NoteView: components["schemas"]["NoteViewReady"] | components["schemas"]["NoteViewMissing"] | components["schemas"]["NoteViewChanged"];
+        /** NoteViewBody */
+        NoteViewBody: {
+            /** Body Pm Json */
+            body_pm_json: {
+                [key: string]: unknown;
+            };
+            /** Body Text */
+            body_text: string;
+        };
+        /** NoteViewChanged */
+        NoteViewChanged: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "changed";
+            /** Restart */
+            restart: string;
+        };
+        /** NoteViewMissing */
+        NoteViewMissing: {
+            /** Head Cursor */
+            head_cursor: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "missing";
+        };
+        /** NoteViewReady */
+        NoteViewReady: {
+            body: components["schemas"]["NoteViewBody"] | null;
+            /** Head Cursor */
+            head_cursor: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ready";
+            /** Ref */
+            ref: string;
+            window: components["schemas"]["NoteViewWindow"];
+        };
+        /** NoteViewRow */
+        NoteViewRow: {
+            item: components["schemas"]["ResourceItemOut"];
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+        };
+        /** NoteViewWindow */
+        NoteViewWindow: {
+            after: components["schemas"]["LinkState-Output"] | null;
+            before: components["schemas"]["LinkState-Output"] | null;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Oversized Refs */
+            oversized_refs: string[];
+            /** Previous Cursor */
+            previous_cursor: string | null;
+            /** Rows */
+            rows: components["schemas"]["NoteViewRow"][];
+            tail: components["schemas"]["LinkState-Output"] | null;
         };
         /** Observation */
         Observation: {
@@ -16970,6 +17058,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_AcceptedChanges_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    note_view_authored_note_view__block_id__get: {
+        parameters: {
+            query?: {
+                via?: string | null;
+                limit?: number;
+                continuation?: string | null;
+            };
+            header: {
+                "X-Nexus-Account": string;
+            };
+            path: {
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_NoteView_"];
                 };
             };
             /** @description Validation Error */
