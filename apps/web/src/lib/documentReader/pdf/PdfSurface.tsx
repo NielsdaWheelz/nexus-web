@@ -304,7 +304,6 @@ export default function PdfSurface({
           element.className = styles.pdfMark;
           element.toggleAttribute("data-focused", mark.id === current?.focused);
           element.toggleAttribute("data-hovered", mark.id === current?.hovered);
-          element.dataset.readerMark = mark.id;
           element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;background:var(--highlight-page-${mark.color})`;
           layer.append(element);
         }

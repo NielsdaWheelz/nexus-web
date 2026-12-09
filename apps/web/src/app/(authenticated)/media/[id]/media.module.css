@@ -284,12 +284,6 @@
   border-radius: var(--radius-full);
 }
 
-.colourFill[data-color="yellow"] { box-shadow: inset 0 0 0 2px var(--highlight-yellow-ink); }
-.colourFill[data-color="green"] { box-shadow: inset 0 0 0 2px var(--highlight-green-ink); }
-.colourFill[data-color="blue"] { box-shadow: inset 0 0 0 2px var(--highlight-blue-ink); }
-.colourFill[data-color="pink"] { box-shadow: inset 0 0 0 2px var(--highlight-pink-ink); }
-.colourFill[data-color="purple"] { box-shadow: inset 0 0 0 2px var(--highlight-purple-ink); }
-
 .colour[aria-pressed="true"] {
   border-color: var(--ink);
 }

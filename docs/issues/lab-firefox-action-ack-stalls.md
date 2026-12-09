@@ -13,8 +13,10 @@ view menu with light selected. the second repeat timed out in `port.focus()`
 with the reader visible. the cause and dispatch-to-paint timing remain
 unestablished; host load and browser-protocol acknowledgement are not isolated.
 
-reproduce with repeated room reloads and real reader-theme choices through
-`openLabBrowser`, retaining click and UI-mutation timestamps. a larger explicit
+reader page row 3 removed the reader-theme radio.
+reproduce with repeated room reloads and clicks on the stay-open drawing menu
+radio (`View.Drawing` in `SurfaceHeader`) through `openLabBrowser`, retaining
+click and UI-mutation timestamps. a larger explicit
 visual-case deadline can qualify rendering but does not explain this stall.
 resolved when the cause is identified and normal action acknowledgement is
 bounded, with UI response and protocol latency reported separately.

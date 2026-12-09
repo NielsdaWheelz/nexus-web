@@ -74,7 +74,9 @@ export function createPdfFind(
   /** Shows every match and selects `active`; pdf.js re-renders the touched text layers. */
   function paint(active: { readonly page: number; readonly index: number } | null, any: boolean) {
     if (!options || !any) return dispatch("findbarclose");
-    if (!controller.highlightMatches) find("highlightallchange", true);
+    // pdf.js declares its getter as null, but it returns the last find event.
+    const state = controller.state as { readonly highlightAll: boolean } | null;
+    if (!state?.highlightAll) find("highlightallchange", true);
     const previous = controller.choice.pageIdx;
     controller.choice = active
       ? { pageIdx: active.page - 1, matchIdx: active.index }
@@ -107,7 +109,7 @@ export function createPdfFind(
       const counted = (event: { source?: unknown }) => { if (event.source === controller) finish(); };
       eventBus.on("updatefindmatchescount", counted);
       signal.addEventListener("abort", finish, { once: true });
-      if (signal.aborted) finish(); else find("nexus-query", true);
+      if (signal.aborted) finish(); else find("nexus-query", false);
     });
     if (signal.aborted) throw new DOMException("PDF find was superseded.", "AbortError");
     return { starts: controller.pageMatches ?? [], lengths: controller.pageMatchesLength ?? [] };

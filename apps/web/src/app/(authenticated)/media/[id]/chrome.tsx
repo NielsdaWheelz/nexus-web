@@ -25,18 +25,10 @@ import { readerSurfaceStyle } from "@/lib/reader/typography";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
 import { createRandomId } from "@/lib/createRandomId";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
-import type { MenuOption } from "@/lib/ui/actionDescriptor";
 import { hasActiveInteractionOwner, isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { isEditableTarget } from "@/lib/ui/eventTarget";
 
 const ReaderSettingsIcon = getPaneRouteIcon(getDestination("reader").href);
-const menuActions: MenuOption[] = [{
-  kind: "link",
-  id: "ViewAction.Reader.Settings",
-  label: getDestination("reader").label,
-  icon: <ReaderSettingsIcon />,
-  href: getDestination("reader").href,
-}];
 
 export function useReaderChrome(input: {
   readonly media: MediaDetail;
@@ -105,7 +97,13 @@ export function useReaderChrome(input: {
           ? { kind: "Find" as const, session: find }
           : undefined,
         resourceRef: canonicalResourceRef({ scheme: "media", id }),
-        menuActions,
+        menuActions: [{
+          kind: "link" as const,
+          id: "ViewAction.Reader.Settings",
+          label: getDestination("reader").label,
+          icon: <ReaderSettingsIcon />,
+          href: getDestination("reader").href,
+        }],
       }),
       [summary, documentFailed, find, id, input.gone, isMobile, navigation, media, readable],
     ),

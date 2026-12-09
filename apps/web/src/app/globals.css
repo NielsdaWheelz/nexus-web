@@ -591,15 +591,9 @@ a:hover {
   transition: none;
 }
 
-/* A custom highlight paints its own copy of the door's underline. */
-[data-reader-text] a:is([href], [role="link"])::highlight(hl-yellow),
-[data-reader-text] a:is([href], [role="link"])::highlight(hl-green),
-[data-reader-text] a:is([href], [role="link"])::highlight(hl-blue),
-[data-reader-text] a:is([href], [role="link"])::highlight(hl-pink),
-[data-reader-text] a:is([href], [role="link"])::highlight(hl-purple),
-[data-reader-text] a:is([href], [role="link"])::highlight(hl-hover) {
-  text-decoration: underline var(--door-line) var(--accent);
-  text-underline-offset: var(--door-offset);
+:is([data-rendered-html], [data-leaf]) a:is([href], [role="link"]):hover {
+  background-color: var(--accent-muted);
+  text-decoration-thickness: 2px;
 }
 
 button {

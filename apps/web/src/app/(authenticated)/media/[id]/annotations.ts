@@ -169,7 +169,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
       }
       for (const root of roots) {
         const key = evidenceRootKey(root);
-        const color = root.content.kind === "Highlight" ? root.content.color : undefined;
+        const color = root.content.kind === "Highlight" ? root.content.color : null;
         const extent = root.resolution?.kind === "Resolved" ? rootExtent(root.resolution, doc) : null;
         if (!extent || extent.kind === "pdf") {
           const marker = wire?.identity === doc.identity ? wire.markers.find(item => item.item_id === key && (extent !== null || item.kind === "GeneratedCitation")) : null;
@@ -187,7 +187,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
           preview: body.kind === "passage" ? (body.excerpt.kind === "content" ? excerptTextParts(body.excerpt.body).exact : "table excerpt") : body.kind === "prose" ? body.excerpt.text : null });
       }
       if (wire && wire.identity === doc.identity) markers.push(...wire.markers.filter(marker => marker.item_id.startsWith("embed:")).map(marker => ({
-        id: marker.item_id, position: marker.position, end: marker.end_position, kind: marker.kind, tone: marker.tone, label: marker.label, preview: marker.preview })));
+        id: marker.item_id, position: marker.position, end: marker.end_position, kind: marker.kind, tone: marker.tone, color: null, label: marker.label, preview: marker.preview })));
       markers.sort((a, b) => a.position - b.position);
     }
     state = { remoteRead: { failed: remoteFailed, running: remoteReading }, local: localState, links, remote, decorations: { identity: doc?.identity ?? "", marks: [...localState.marks, ...shared], noteRefs }, markers };

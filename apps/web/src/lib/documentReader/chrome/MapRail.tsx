@@ -23,7 +23,7 @@ export interface RailMarker {
   readonly end: number | null;
   readonly kind: Schema<"ReaderDocumentMapMarkerOut">["kind"];
   readonly tone: Schema<"ReaderDocumentMapMarkerOut">["tone"];
-  readonly color?: HighlightColor;
+  readonly color: HighlightColor | null;
   readonly label: string;
   readonly preview: string | null;
 }
@@ -33,7 +33,7 @@ interface Tick {
   readonly lane: "structure" | "evidence";
   readonly kind: "Section" | RailMarker["kind"];
   readonly tone: RailMarker["tone"] | null;
-  readonly color?: HighlightColor;
+  readonly color: HighlightColor | null;
   readonly name: string;
   readonly target: ReaderDestination["target"];
   readonly local: (() => void) | null;
@@ -106,7 +106,7 @@ function ReadyMap({ reader, evidence, ready }: MapRailProps & {
       if (section.at === null) return [];
       const point = { kind: "text" as const, ...section.at };
       const position = structure.fraction(point);
-      return [{ id: `section:${section.id}`, position, lane: "structure", kind: "Section", tone: null,
+      return [{ id: `section:${section.id}`, position, lane: "structure", kind: "Section", tone: null, color: null,
         name: displayName(sectionCategory, clean(section.label), position, false),
         target: { kind: "point", point }, local: null }];
     }),
@@ -177,7 +177,7 @@ function ReadyMap({ reader, evidence, ready }: MapRailProps & {
         const stroke = tick.tone === "Highlight" ? 5 : 1;
         const top = region?.top ?? 0;
         const bottom = region ? region.top + region.height : height;
-        return <span key={tick.id} className={styles.tick} data-lane={tick.lane} data-tone={tick.tone?.toLowerCase()} data-color={tick.color}
+        return <span key={tick.id} className={styles.tick} data-lane={tick.lane} data-tone={tick.tone?.toLowerCase()} data-color={tick.color ?? undefined}
           aria-hidden="true" style={{ top: Math.max(top, Math.min(bottom - stroke, tick.position * height - stroke / 2)), height: stroke }} />;
       })}
     </div>

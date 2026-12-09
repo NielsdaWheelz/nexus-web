@@ -6,7 +6,6 @@
   min-width: 0;
   min-height: 0;
   height: 100%;
-  font-weight: var(--reader-weight);
 }
 
 .live {
@@ -180,6 +179,10 @@
 .column {
   padding-block: var(--space-4);
   line-height: var(--reader-line-height, var(--leading-normal));
+}
+
+.unit > [data-reader-text] {
+  font-weight: var(--reader-weight);
 }
 
 /* Preserve auto's containment when positioning temporarily forces a unit visible. */
@@ -458,7 +461,6 @@
   position: absolute;
   inset: 0;
   mix-blend-mode: multiply;
-  isolation: isolate;
   pointer-events: none;
 }
 

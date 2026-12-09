@@ -17,10 +17,6 @@
   margin-inline-start: var(--outline-text-start);
 }
 
-.leaf a[href]:hover {
-  background-color: var(--accent-muted);
-}
-
 @media (any-pointer: coarse) {
   .leaf {
     --leaf-disclose-width: 24px;

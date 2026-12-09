@@ -92,7 +92,6 @@
   flex: 1 0 auto;
   height: 75dvh;
   margin-block: var(--space-5);
-  background: var(--surface-canvas);
 }
 
 .withContents {
