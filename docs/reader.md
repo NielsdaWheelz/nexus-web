@@ -58,7 +58,7 @@ the page's first six prs land first: they are visible and delete the most. the p
 | `lib/authored/binding.ts` | 5 | — | — | inline-note-images |
 | `lib/authored/BrowserEarlyRead.tsx` | 4 | — | — | inline-note-images |
 | `lib/authored/client.ts`, `sync.ts` | — | — | 2 | inline-note-images |
-| `app/globals.css`, `app/layout.tsx`, `lib/reader/typography.ts` | 3, 4; 1, 4; 1, 4 | — | — | feat/seat |
+| `app/globals.css`, `app/layout.tsx`, `lib/reader/typography.ts` | 3, 4; 4; 1, 4 | — | — | feat/seat |
 | `lib/api/wire.gen.ts`, `rust/server/src/wire_gen.rs`, `python/nexus/api/edge.py`, `DeviceSession.kt` | 5 | — | — | inline-note-images |
 | `node/authored/src/types.ts`, `schema.ts`, `lib/authored/signOut.ts` | 4 | — | — | inline-note-images |
 | `node/authored/src/identity.ts`, `queries.ts` | — | — | 2 | — |
