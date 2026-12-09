@@ -148,7 +148,7 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   const rootEditor = presented && presentation.rootEditor !== null ? wrap(presentation.rootEditor) : null;
   const view = current && presented ? <div hidden={!childrenVisible}><MountedOutline key={current.id} controller={current.controller} pending={pending}
     rootRef={rootRef} rootField={configuredField} filter={filter} occurrencePrefix={occurrencePrefix} failure={failure} setFailure={setFailure}
-    received={received} onReady={setEditor} quietOpening={quietOpening}/></div>
+    received={received} onReady={setEditor} quietOpening={quietOpening} primaryWriting={primaryWriting}/></div>
     // Before the session mounts, its ruling stands in the session's own type, whatever hosts the outline.
     : presented && !quietOpening ? <div {...type}><Ruling/></div> : null;
   if (current && painted !== current.controller && editor === current.controller && current.controller.structureReady &&
@@ -160,11 +160,11 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
     retainSession: controller?.retainsSession() ?? false, showTitle: presentation.showTitle, view};
 }
 
-function MountedOutline({controller, pending, rootRef, rootField, filter, occurrencePrefix, failure, setFailure, received, onReady, quietOpening}: {
+function MountedOutline({controller, pending, rootRef, rootField, filter, occurrencePrefix, failure, setFailure, received, onReady, quietOpening, primaryWriting}: {
   controller: OutlineController; pending: ReturnType<typeof useEditorDraft<Session>>;
   rootRef: string; rootField: RootField | undefined; filter: string; occurrencePrefix: string; failure: unknown | null;
   setFailure: React.Dispatch<React.SetStateAction<unknown | null>>;
-  received(window: OutlineWindow): void; onReady(controller: OutlineController | null): void; quietOpening: boolean;
+  received(window: OutlineWindow): void; onReady(controller: OutlineController | null): void; quietOpening: boolean; primaryWriting: boolean;
 }) {
   const resources = useContext(ResourceOutlineContext);
   const motion = usePaneScrollMotion();
@@ -272,7 +272,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   }};
   return <WorkHistoryContext value={history}><SharedOutline value={controller}>
     <OpenOutlineScopes value={{filter: filterText, results: remote.results, remember, close, retry: remote.retry}}>
-    <div {...type} className={styles.session} data-outline-session={pending.value.input.root_id} data-pane-return-scope={`outline:${occurrencePrefix}`} onFocusCapture={event => {
+    <div {...type} className={primaryWriting ? `${styles.session} ${styles.primaryWriting}` : styles.session} data-outline-session={pending.value.input.root_id} data-pane-return-scope={`outline:${occurrencePrefix}`} onFocusCapture={event => {
       if (event.target instanceof Element && event.target.matches('.ProseMirror') && event.target.closest("[data-reference-editor]")?.getAttribute("data-reference-editor") === `outline:${occurrencePrefix}`) controller.setFocused(true);
     }} onBlurCapture={event => {
       const next = event.relatedTarget;
@@ -293,7 +293,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
         projection={controller.projection} body={emptyBody()} revision={0} editable={!filter.trim()} label="edit linked items" wordsAtRisk={wordsAtRisk || pendingError !== null}
         history={{undo: history.undo, redo: history.redo, boundary: () => history.boundary()}}
         onEdit={() => {}} onEditorReady={editorReady}/>
-      <OutlineEditorRows mounts={[...controller.mounts.values()]} rows={controller.chrome()} history={history}/>
+      <OutlineEditorRows mounts={[...controller.mounts.values()]} rows={controller.chrome()} history={history} primaryWriting={primaryWriting}/>
     </OutlineDrag></div>
   </OpenOutlineScopes></SharedOutline></WorkHistoryContext>;
 }

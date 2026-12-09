@@ -299,11 +299,15 @@
 }
 
 @media (any-pointer: coarse) {
-  /* the slot shows a shut branch and takes no press: folding is in the row's menu. */
-  .row .leading > [data-outline-disclose] > .control {pointer-events: none;}
-  .row .leading > [data-outline-disclose] > .control[aria-expanded="true"] {opacity: 0;}
-  /* the bullet spans its row: the line and both pads, the pads given back so adjacent targets abut. */
-  .bullet {height: calc(1lh + 2 * var(--outline-pad)); margin-block: calc(-1 * var(--outline-pad));}
+  .row .leading > [data-outline-disclose] > .control:not([data-outline-touch-disclose]) {pointer-events: none;}
+  .row .leading > [data-outline-disclose] > .control:not([data-outline-touch-disclose])[aria-expanded="true"] {opacity: 0;}
+  .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {opacity: 1;}
+  /* the controls span the first line and both pads without changing row height. */
+  .bullet,
+  .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {
+    height: var(--outline-row-pitch);
+    margin-block: calc(-1 * var(--outline-pad));
+  }
   .row > [data-outline-guides] > span {pointer-events: none;}
 }
 

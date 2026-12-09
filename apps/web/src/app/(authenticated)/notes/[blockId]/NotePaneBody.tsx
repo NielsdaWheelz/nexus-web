@@ -100,7 +100,7 @@ export default function NotePaneBody() {
   // The paper's type stands under every read state. Until the root is known, the outline's view owns the
   // empty region: its ruling or its failure.
   return <div {...type}>
-    {resource ? <>{read.rootEditor}{read.view}</>
-      : read.rootRead.known ? <Fact line={{fact: "this note is no longer available."}}/> : read.view}
+    {resource ? read.rootEditor : null}
+    {read.rootRead.known && !resource ? <Fact line={{fact: "this note is no longer available."}}/> : read.view}
   </div>;
 }
