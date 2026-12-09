@@ -49,6 +49,8 @@ export function mergeOutlineWindows(windows: readonly OutlineWindow[]): OutlineW
   });
   const head = parts[0]!, tail = parts.at(-1)!;
   return {...first, rows, childAvailability, oversizedRefs, editableRefs: new Set(windows.flatMap(window => [...window.editableRefs])),
+    soleMembership: new Map(windows.flatMap(window => [...window.soleMembership])),
+    physicalEdges: [...new Map(windows.flatMap(window => window.physicalEdges.map(edge => [edge.link_id, edge] as const))).values()],
     beforeEdge: head.beforeEdge, afterEdge: tail.afterEdge, tailEdge: tail.tailEdge,
     // Each original slice owns its rank. The command view can join disjoint slices.
     data: {...first.data, start_rank: null, hasRawRows: windows.some(window => window.data.hasRawRows),

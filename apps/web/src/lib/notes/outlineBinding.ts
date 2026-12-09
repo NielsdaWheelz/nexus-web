@@ -24,7 +24,7 @@ export interface OutlineBindingField {
   deferRefresh?(): boolean;
 }
 interface BoundField {
-  row_id: string; captureBytes: number; retiring: boolean;
+  row_id: string; captureBytes: number; baselineBytes: number | null; retiring: boolean;
   field: OutlineBindingField;
   baseline: Y.Doc | null;
   /** A paired capture may still await a dot dominating unseen queued writing. */
@@ -32,7 +32,9 @@ interface BoundField {
   safe: Vector;
   release(): void;
 }
-function fieldBytes(entry: BoundField): number {return entry.captureBytes + (entry.baseline ? Y.encodeStateAsUpdate(entry.baseline).byteLength : 0);}
+function fieldBytes(entry: BoundField): number {
+  return entry.captureBytes + (entry.baseline ? entry.baselineBytes ??= Y.encodeStateAsUpdate(entry.baseline).byteLength : 0);
+}
 
 /** Vectors cannot represent an unseen earlier write from the same replica.
  * A structural command may cover a newer dot only when its frozen displayed
@@ -161,7 +163,7 @@ export class OutlineBinding implements EditorBinding {
   }
   private captureDocument(entry: BoundField): Promise<Vector> {
     const document = entry.field.document!;
-    const bytes = Y.encodeStateAsUpdate(document.doc).byteLength;
+    const bytes = document.encodedBytes();
     entry.captureBytes += bytes;
     return document.capture().then(snapshot => snapshot.observed_touch).finally(() => this.releaseCapture(entry, bytes));
   }
@@ -190,15 +192,11 @@ export class OutlineBinding implements EditorBinding {
   }
   private bind(row_id: string, field: OutlineBindingField): BoundField {
     const document = field.document;
-    if (!document) return {row_id, captureBytes: 0, retiring: false, field, baseline: null, frontier: Promise.resolve({}), safe: {}, release() {}};
+    if (!document) return {row_id, captureBytes: 0, baselineBytes: null, retiring: false, field, baseline: null, frontier: Promise.resolve({}), safe: {}, release() {}};
     const baseline = new Y.Doc();
     // capture() freezes its state/frontier synchronously, then waits for writes
     // already admitted. No event can intervene between this clone and capture.
     Y.applyUpdate(baseline, Y.encodeStateAsUpdate(document.doc));
-    const frontier = Promise.resolve({});
-    // The runtime owns write failures. Preserve rejection for a later structural
-    // capture without an unobserved admission/refresh promise rejection.
-    void frontier.catch(() => {});
     const unpin = document.retain();
     const receive = (update: Uint8Array) => {
       this.dirty.set(row_id, this.dirty.has(row_id) ? null : update);
@@ -212,7 +210,8 @@ export class OutlineBinding implements EditorBinding {
       });
     };
     document.doc.on("update", receive);
-    const entry: BoundField = {row_id, captureBytes: 0, retiring: false, field, baseline, frontier, safe: {}, release: () => {document.doc.off("update", receive); this.dirty.delete(row_id); stop(); baseline.destroy(); unpin();}};
+    const entry: BoundField = {row_id, captureBytes: 0, baselineBytes: null, retiring: false, field, baseline, frontier: Promise.resolve({}), safe: {}, release: () => {document.doc.off("update", receive); this.dirty.delete(row_id); stop(); baseline.destroy(); unpin();}};
+    baseline.on("update", () => {entry.baselineBytes = null;});
     entry.frontier = this.captureDocument(entry);
     void entry.frontier.catch(() => {});
     const stop = document.onCommitted((receipt, origin) => {

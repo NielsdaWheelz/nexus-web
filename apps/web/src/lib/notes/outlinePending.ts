@@ -21,6 +21,7 @@ export interface PendingOutlineField {
   relocating?: string; previousParent?: string | null; previousParentRef?: string; settledRevision?: string;
   receiptOwner?: object; revision?: number;
   edge?: PositionedEdge;
+  placementSequence?: string | null;
   visibilityOwner?: object;
 }
 interface BoundField {
@@ -207,7 +208,13 @@ export class OutlinePendingInput {
     const effect = {edges, assigned: null as string | null, committed: admission.committed, settled: false, skipped: false};
     this.effects.add(effect);
     for (const id of rows) this.placements.set(id, admission.committed);
-    void admission.assigned.then(seq => {effect.assigned = seq;});
+    void admission.assigned.then(seq => {
+      effect.assigned = seq;
+      for (const id of rows) {
+        const field = this.fields.get(id);
+        if (field && this.currentPlacement(id) === admission.committed) this.fields.set(id, {...field, placementSequence: seq});
+      }
+    });
     void admission.committed.then(receipt => {effect.settled = true; effect.skipped = receipt.placement?.kind === "skipped";}).catch(error => this.fail(error));
   }
   currentPlacement(id: string): Promise<LocalCommit> | undefined {return this.placements.get(id);}
@@ -247,7 +254,7 @@ export class OutlinePendingInput {
     this.stagePlacements(rows.map(row => row.row_id), admitted.edges.map(edge => ({link_id: edge.link_id, edge})), admitted);
     rows.forEach((row, index) => {
       const document = admitted.documents[index]!, link = admitted.links[index]!;
-      const field = {...row, edge: byId.get(row.edge!.link_id)!};
+      const field = {...row, edge: byId.get(row.edge!.link_id)!, placementSequence: null};
       this.fields.set(row.row_id, field); this.place(row.row_id, row.after_id, row.before_id ?? null);
       this.bindBirth(row.row_id, {document, link, result: admitted.result});
       owner.prepared(field, document);
@@ -350,7 +357,7 @@ export class OutlinePendingInput {
         const placement = forward ? row.after : row.mirror ? null : row.before;
         const field = this.fields.get(id) ?? original.get(row.before.row_id)!;
         const edge = forward ? row.placed : row.original.edge;
-        const next: PendingOutlineField = {...field, row_id: id, hidden: placement === null, visibilityOwner: undefined, pending: true, settledRevision: undefined,
+        const next: PendingOutlineField = {...field, row_id: id, hidden: placement === null, visibilityOwner: undefined, pending: true, placementSequence: null, settledRevision: undefined,
           relocating: crypto.randomUUID(), previousParent: field.relocating ? field.previousParent : row.mirror ? null : field.parent_id,
           previousParentRef: field.relocating ? field.previousParentRef : field.parent_ref, edge: edge ?? undefined};
         if (placement) {
@@ -371,13 +378,14 @@ export class OutlinePendingInput {
       owner.observeOrigins(ids.filter(id => !this.fields.get(id)?.hidden), admission.committed);
       owner.installRange({...plan, changes, selection_before: forward ? plan.selection_before : plan.selection_after,
         selection_after: forward ? plan.selection_after : plan.selection_before}, mayFocus, action);
-      void admission.committed.then(receipt => {
+      void Promise.all([admission.committed, admission.observed]).then(([receipt, live]) => {
         if (receipt.placement?.kind !== "skipped") return;
         for (const [index, id] of ids.entries()) {
           if (this.currentPlacement(id) !== admission.committed) continue;
-          const baseline = original.get(rows[index]!.before.row_id)!, current = this.fields.get(id);
-          if (current) this.fields.set(id, {...current, parent_id: baseline.parent_id, parent_ref: baseline.parent_ref, after_id: baseline.after_id, before_id: baseline.before_id,
-            link: baseline.link, edge: baseline.edge, hidden: true, relocating: undefined});
+          const row = rows[index]!, baseline = original.get(row.before.row_id)!, current = this.fields.get(id), source = live.get(row.original.edge.link_id);
+          if (current) this.fields.set(id, {...current, parent_id: baseline.parent_id, parent_ref: baseline.parent_ref, after_id: row.before.after_id, before_id: row.before.before_id ?? undefined,
+            link: source ?? null, edge: source ? positionedEdge(source) : undefined, hidden: row.mirror || !source, relocating: undefined});
+          if (source && !row.mirror) this.place(id, row.before.after_id, row.before.before_id);
         }
         refused("changed"); this.owner?.notify();
       }).catch(error => this.fail(error));

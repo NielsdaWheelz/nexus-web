@@ -25,6 +25,7 @@ export interface WritingSnapshot { body_state: string; observed_touch: Vector }
 export interface WritingDocument {
   ref: string; doc: Y.Doc; retain(): () => void; capture(): Promise<WritingSnapshot>;
   readonly textGeneration: number;
+  encodedBytes(): number;
   touchVector(): Vector;
   /** Wait for currently pending edits without freezing a causal snapshot. */
   editsSettled(): Promise<void>;
@@ -94,7 +95,7 @@ export function transactionUpdate(updates: Uint8Array[]): Uint8Array {
   return updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
 }
 type HighlightRegisters = Pick<HighlightPatch, "selection" | "color">;
-interface CachedDocument extends WritingDocument { highlightRegisters(): HighlightRegisters | null; text_pending: Set<Promise<LocalCommit>>; read_attempt: number; read_subscription: number; pins: number; bytes: number; last_used: number; pending: number; prelude: readonly Intent[]; receive(resource: ResourceState): void; track(result: Promise<LocalCommit>, origin: unknown): void; unsubscribe: () => void }
+interface CachedDocument extends WritingDocument { highlightRegisters(): HighlightRegisters | null; text_pending: Set<Promise<LocalCommit>>; read_attempt: number; read_subscription: number; pins: number; last_used: number; pending: number; prelude: readonly Intent[]; receive(resource: ResourceState): void; track(result: Promise<LocalCommit>, origin: unknown): void; unsubscribe: () => void }
 interface SaveState { saving: boolean; error: unknown | null; error_occurrence: object | null; error_refs: string[]; revision: number }
 interface FailedCommit {
   occurrence: object;
@@ -670,13 +671,15 @@ export class WritingRuntime {
   }
   private cacheDocument(ref: string, resource: ResourceState, doc: Y.Doc, prelude: readonly Intent[], store: AuthoredStore | null, loadedRevision: string | null): CachedDocument {
     let observed_touch = resource.touch_vv, current = resource, textGeneration = 0;
+    let encodedBytes: number | null = null;
     let textEnvelope: {prelude: readonly Intent[] | null; page: string | null; bytes: number} | null = null;
     const pending_edits = new Set<Promise<LocalCommit>>();
     const committed = new Set<(receipt: LocalCommit, origin: unknown) => void>();
     const pendingListeners = new Set<() => void>();
     const cached: CachedDocument = {
-      ref, doc, pins: 0, pending: 0, prelude, bytes: Y.encodeStateAsUpdate(doc).byteLength, last_used: Date.now(), unsubscribe: () => {},
+      ref, doc, pins: 0, pending: 0, prelude, last_used: Date.now(), unsubscribe: () => {},
       get textGeneration() { return textGeneration; },
+      encodedBytes: () => encodedBytes ??= Y.encodeStateAsUpdate(doc).byteLength,
       touchVector: () => ({...observed_touch}),
       text_pending: new Set(), read_attempt: 0, read_subscription: 0,
       receive: latest => {
@@ -689,7 +692,6 @@ export class WritingRuntime {
         })) textEnvelope = null;
         observed_touch = mergeVector(observed_touch, latest.touch_vv); current = latest;
         Y.applyUpdate(doc, decodeBytes(latest.kind !== "page" ? latest.body_state : latest.title_state), REMOTE);
-        cached.bytes = Y.encodeStateAsUpdate(doc).byteLength;
         cached.read_attempt++;
         void this.evict();
       },
@@ -763,6 +765,7 @@ export class WritingRuntime {
     let changes: Uint8Array[] = [], at_ms = 0;
     doc.on("update", (update: Uint8Array) => {
       textGeneration++;
+      encodedBytes = null;
       if (!changes.length) at_ms = Date.now();
       changes.push(update);
     });
@@ -853,12 +856,12 @@ export class WritingRuntime {
     const entries=opened.flatMap(entry=>entry.status==="fulfilled"?[entry.value]:[]);
     const unmounted = entries.filter(d => d.pins === 0).sort((a, b) => a.last_used - b.last_used);
     let count = unmounted.length;
-    let bytes = unmounted.reduce((n, d) => n + d.bytes, 0);
+    let bytes = unmounted.reduce((n, d) => n + d.encodedBytes(), 0);
     for (const entry of unmounted) {
       if (count <= 64 && bytes <= 16 * 1024 * 1024) break;
       if (entry.pending>0) continue;
       entry.unsubscribe(); entry.doc.destroy(); this.documents.delete(entry.ref);
-      count--; bytes -= entry.bytes;
+      count--; bytes -= entry.encodedBytes();
     }
   }
   async discard(): Promise<void> {

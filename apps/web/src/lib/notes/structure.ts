@@ -136,7 +136,7 @@ export interface StagedNotes extends AdmittedStructure {documents: readonly Writ
 /** `documents` are the newborns in birth order; `links` align with the births. */
 export interface AdmittedNotes extends AdmittedStructure {documents: readonly WritingDocument[]; links: readonly Promise<LinkState>[]}
 export interface AdmittedJoin extends AdmittedStructure {selection: (document: WritingDocument) => FocusSelection}
-export interface StagedRange extends AdmittedStructure {assigned: Promise<string>; links: ReadonlyMap<string, Promise<LinkState | null>>}
+export interface StagedRange extends AdmittedStructure {assigned: Promise<string>; links: ReadonlyMap<string, Promise<LinkState | null>>; observed: Promise<ReadonlyMap<string, LinkState>>}
 /** Extend only the membership this occurrence already observed. A command may
  * carry several patches for one pair; every extension uses its actual prestate. */
 export function advanceRelationship(link: LinkState, receipt: LocalCommit): LinkState {
@@ -185,8 +185,10 @@ export class OutlineHistory {
     private readonly allowance: OutlineHistoryAllowance, changed: () => void, pageRef: string | null = null) {
     this.origin = new this.TypingOrigin(pageRef);
     this.leaveAllowance = allowance.join({
-      documents: () => [...new Set([...this.retainedHistoryDocuments(), ...(this.occurrenceRetention?.().documents ?? [])])],
-      bytes: () => this.retainedBytes() + (this.occurrenceRetention?.().bytes ?? 0),
+      retention: () => {
+        const occurrences = this.occurrenceRetention?.();
+        return {documents: [...this.retainedHistoryDocuments(), ...(occurrences?.documents ?? [])], bytes: this.retainedBytes() + (occurrences?.bytes ?? 0)};
+      },
       retiring: () => this.groups().some(group => group.released),
       oldest: () => this.groups().some(group => group.released) ? null : this.groups().reduce<number | null>((oldest, group) => oldest === null || group.stamp < oldest ? group.stamp : oldest, null),
       retire: () => this.releaseOldest(), changed: () => {if (!this.closed) changed();},
@@ -954,7 +956,7 @@ export class OutlineHistory {
     const base = emptyCorpus(), stamp = {replica_id: replica, lamport: "1"};
     for (const edge of edges.values()) {
       const item = required.find(item => item.edge.link_id === edge.link_id), file = edits.find(edit => edit.kind === "file" && edit.edge.link_id === edge.link_id);
-      const live = item && "link_id" in item.membership ? item.membership.add_vv : {};
+      const live = item?.membershipBudget ?? {};
       const old = file?.kind === "file" ? file.previous : edge;
       if (old) base.links.push({...old, position_a: {value: old.position_a, stamp}, position_b: {value: old.position_b, stamp}, add_vv: {...live, ...dot}, remove_vv: file ? dot : {}});
     }
@@ -1007,12 +1009,14 @@ export class OutlineHistory {
       const eligible = this.groups(), first = authored;
       let prior: readonly LinkState[] = [], skipped = false;
       const beforeStamps = new Map<string, Stamp>();
+      let beforeLinks = new Map<string, LinkState>();
       const after = Promise.all([record, previous, first, ...prepared.dependencies]).then(([, last, birth, ...depends]) => {
         prior = last?.links ?? [];
         skipped = birth?.placement?.kind === "skipped" || depends.some(receipt => receipt.placement?.kind === "skipped");
       });
       const admission = this.runtime.admitWriting({credit: mode === "apply" ? credit : this.origin.credit(), existing: [], notes: [], mutate: () => {},
         placement: {after, selection: {refs: [...prepared.requiredRefs], link_ids: [...edges.keys()]}, decide: states => {
+          beforeLinks = new Map(states.links.map(link => [link.link_id, link]));
           let eligible = !skipped;
           if (mode === "apply") {
             eligible &&= prepared.requiredRefs.every(ref => !/^(note_block|page|highlight):/u.test(ref) || states.resources.some(row => row.ref === ref && isVisible(row.touch_vv, row.delete_vv)));
@@ -1049,18 +1053,20 @@ export class OutlineHistory {
       if (mode === "apply") authored = committed;
       const links = new Map<string, Promise<LinkState | null>>();
       for (const row of prepared.rows) {
-        const edge = mode === "undo" || row.mirror ? row.original.edge : row.placed;
+        const edge = mode === "undo" ? row.mirror ? null : row.original.edge : row.placed;
         if (!edge) continue;
         const basis = observed.get(edge.link_id) ?? required.find(item => item.edge.link_id === edge.link_id)?.membership;
         links.set(row.before.row_id, Promise.all([committed, basis]).then(([receipt, original]) => {
           if (receipt.placement?.kind === "skipped") return null;
           const patch = receipt.change.links.findLast(link => link.link_id === edge.link_id);
           if (!patch) return original ?? null;
-          return advanceRelationship({...patch, position_a: patch.position_a ?? original?.position_a ?? null, position_b: patch.position_b ?? original?.position_b ?? null,
+          const before = beforeLinks.get(edge.link_id);
+          return advanceRelationship({...patch, position_a: patch.position_a ?? before?.position_a ?? null, position_b: patch.position_b ?? before?.position_b ?? null,
             add_vv: {...original?.add_vv}}, receipt);
         }));
       }
-      publish(mode !== "undo", mode === "apply" ? null : mode, {...admission, links, committed}, mayFocus);
+      const surviving = committed.then(() => new Map([...beforeLinks].filter(([, link]) => isVisible(link.add_vv, link.remove_vv))));
+      publish(mode !== "undo", mode === "apply" ? null : mode, {...admission, links, committed, observed: surviving}, mayFocus);
       return true;
     };
     group.range = {replay: (redo, lower, focus) => submit(redo ? "redo" : "undo", lower, focus)};

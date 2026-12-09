@@ -3,17 +3,17 @@ import type {FocusSelection} from "./editorTypes";
 import type {WritingDocument} from "./runtime";
 import type {LocalCommit} from "./runtime";
 import {insertionPositions, type OrderedLink} from "@nexus/authored/commands";
-import type {LinkState} from "@nexus/authored/types";
+import type {LinkState, Vector} from "@nexus/authored/types";
 
 /** Order for the two ends of a relationship. Local positions have values immediately,
  * while membership and register stamps belong to the writer's eventual receipt. */
 export interface PositionedEdge {link_id: string; endpoint_a: string; endpoint_b: string; position_a: string; position_b: string}
 export function positionedEdge(link: LinkState): PositionedEdge {
   if (!link.position_a || !link.position_b) throw new Error("a stored outline relationship is missing its order");
-  return {...link, position_a: link.position_a.value, position_b: link.position_b.value};
+  return {link_id: link.link_id, endpoint_a: link.endpoint_a, endpoint_b: link.endpoint_b, position_a: link.position_a.value, position_b: link.position_b.value};
 }
 export interface PlacementOrder {edges: readonly PositionedEdge[]; first: boolean; last: boolean}
-export interface ObservedEdge {edge: PositionedEdge; membership: LinkState | Promise<LinkState | null>}
+export interface ObservedEdge {edge: PositionedEdge; membership: LinkState | Promise<LinkState | null>; membershipBudget: Vector}
 export type EdgeEdit = {kind: "unfile"; source: ObservedEdge} | {kind: "file"; edge: PositionedEdge; previous: PositionedEdge | null}
   | {kind: "position"; edge: PositionedEdge; endpoint: string; value: string};
 export type EdgeView = {link_id: string; edge: PositionedEdge | null};
