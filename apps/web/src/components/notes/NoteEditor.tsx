@@ -946,10 +946,8 @@ function NoteEditorContent(props: NoteEditorProps) {
         warn(ACROSS_FIELDS);
         return true;
       }
-      if ((inputType === "deleteContentBackward" || inputType === "deleteContentForward") && !selection.empty) {
-        current.dispatch(current.state.tr.deleteSelection().scrollIntoView());
-        return true;
-      }
+      // The native editor owns deletion within a text field, including a range supplied by the IME.
+      // Applying that range here can leave the platform's following mutation at a new, collapsed caret.
       const body = field.node;
       const keys = structuralKeys(current.state);
       if (inputType === "insertLineBreak" && field.kind !== "title") return enter(current.state, current.dispatch);
