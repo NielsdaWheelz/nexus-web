@@ -1375,11 +1375,12 @@ function NoteEditorContent(props: NoteEditorProps) {
           latest.current.history?.boundary();
           return false;
         },
-        compositionstart(current) {
+        compositionstart(current, event) {
+          if (nativeCompositionOpen && !event.isTrusted) return true;
           const previous = compositionBase.current;
           if (previous) finishComposition(current, previous, null);
           confirmingReturn = null;
-          nativeCompositionOpen = true;
+          nativeCompositionOpen = event.isTrusted;
           syncNativeSelection(current);
           const field = editingField(current.state), block = field?.node;
           if (block && field && compositionBase.current === null)
@@ -1397,6 +1398,8 @@ function NoteEditorContent(props: NoteEditorProps) {
           return false;
         },
         compositionend(current, event) {
+          // A synthesized end cannot release the IME's real mark in this view or ProseMirror.
+          if (nativeCompositionOpen && !event.isTrusted) return true;
           nativeCompositionOpen = false;
           if (confirmingReturn === "released") confirmingReturn = null;
           latest.current.history?.boundary();
