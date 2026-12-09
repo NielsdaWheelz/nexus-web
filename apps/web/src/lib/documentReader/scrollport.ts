@@ -72,12 +72,16 @@ export function useScrollport(
       const overlay = port.style.getPropertyValue("--reader-content-inset-top") !== "";
       readerFrame.toggleAttribute("data-reader-overlay", overlay);
       const style = getComputedStyle(port);
-      const chrome = Number.parseFloat(style.getPropertyValue("--reader-occlusion-bottom")) || 0;
+      const floor = Number.parseFloat(style.getPropertyValue("--reader-floor-bottom")) || 0;
       const portBounds = port.getBoundingClientRect();
       const frameBounds = readerFrame.getBoundingClientRect();
-      feedback.style.bottom = overlay ? `${chrome}px` : "";
+      feedback.style.bottom = overlay ? `${frameBounds.bottom - portBounds.bottom + floor}px` : "";
       feedback.style.left = overlay ? `${portBounds.left + port.clientLeft - frameBounds.left}px` : "";
       feedback.style.right = overlay ? `${frameBounds.right - portBounds.left - port.clientLeft - port.clientWidth}px` : "";
+      if (overlay) {
+        const seat = Number.parseFloat(style.getPropertyValue("--reader-seat")) || 0;
+        feedback.style.setProperty("--nexus-seat", `${Math.max(0, seat - (portBounds.right - feedback.getBoundingClientRect().right))}px`);
+      } else feedback.style.removeProperty("--nexus-seat");
       const bounds = feedback.getBoundingClientRect();
       const height = overlay ? bounds.height : 0;
       const previous = Number.parseFloat(port.style.getPropertyValue("--reader-feedback-height")) || 0;
@@ -289,6 +293,7 @@ export function useScrollport(
       feedback.style.removeProperty("bottom");
       feedback.style.removeProperty("left");
       feedback.style.removeProperty("right");
+      feedback.style.removeProperty("--nexus-seat");
       port.style.removeProperty("--reader-feedback-height");
       port.style.removeProperty("--reader-feedback-occlusion-bottom");
       if (idle !== null) clearTimeout(idle);

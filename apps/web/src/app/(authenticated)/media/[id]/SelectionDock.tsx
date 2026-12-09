@@ -154,7 +154,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     openingId: string; highlightId: string; serial: number; trigger: HTMLElement;
   } | null>(null);
   const mobileSurface = useRef<HTMLDivElement | null>(null);
-  const mobileActive = isMobile && paneActive && (draft !== null && opening !== null || verbs.bounds !== null);
+  const hasDraft = draft !== null && opening !== null;
+  const mobileActive = isMobile && paneActive && (hasDraft || verbs.bounds !== null);
   const confirming = verbs.bounds !== null || composer.reselection !== null;
   const dismissMobile = () => {
     const ownsFocus = mobileSurface.current?.contains(document.activeElement) === true;
@@ -302,9 +303,11 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       : selectionFocus.current?.control === event.currentTarget ? selectionFocus.current.subject : null;
     if (subject && verbs.selectionCurrent(subject)) verbs.applySelection(subject);
   };
-  const refinementControls = confirming ? <div className={styles.selectionRefinement}>
+  const refinementControls = confirming ? <div className={styles.selectionRefinement}
+    ref={hasDraft ? undefined : viewport.registerSeat} data-dock-foot={!hasDraft || undefined}>
     <span id={refinementId}>{verbs.bounds?.issue?.fact ?? "select the passage, then apply."}</span>
     <Button size="comfortable" emphasis="strong" data-passage-apply="true"
+      aria-label={hasDraft ? undefined : "apply selection"}
       aria-describedby={refinementId}
       aria-disabled={verbs.mobileSelection === null || verbs.bounds?.phase === "Submitting" || undefined}
       onKeyDown={event => {
@@ -314,7 +317,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         if (owned?.control === event.currentTarget && verbs.selectionCurrent(owned.subject)) return;
         const subject = verbs.captureSelection();
         selectionFocus.current = subject ? { subject, control: event.currentTarget } : null;
-      }} onClick={apply}>apply selection</Button>
+      }} onClick={apply}>{hasDraft ? "apply selection" : "apply"}</Button>
     <Button size="comfortable" onClick={dismissMobile}>cancel</Button>
   </div> : null;
 
@@ -455,7 +458,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     return <div data-mobile={isMobile} className={styles.selectionComposer} onKeyDown={linkedWork.onKeyDown}>
       {toolbar}
       {isMobile ? <div className={styles.selectionDetails} data-fresh={fresh}>{refinementControls}{savedAnnotation}{feedback}</div> : <>{savedAnnotation}</>}
-      <div className={isMobile ? styles.selectionInputRow : undefined}>
+      <div className={isMobile ? styles.selectionInputRow : undefined}
+        ref={isMobile ? viewport.registerSeat : undefined} data-dock-foot={isMobile || undefined}>
         <div data-selection-composer={opening.id} data-passage-interaction data-passage-question className={styles.selectionInput}
           onCompositionStartCapture={composer.compositionStart} onChangeCapture={composer.compositionStart} onPasteCapture={composer.compositionStart} onDropCapture={composer.compositionStart}>
           <PaneReturnVisitScope visitId={visitScope.visitId} routeKey={visitScope.routeKey}>
@@ -483,10 +487,10 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   return <>
     {composer.hiddenPreparationFailures.map(failure => <HiddenPreparationFailure key={failure.id} failure={failure} copy={copy} />)}
     {draft === null ? copying.notice : null}
-    {isMobile ? (draft && opening) || verbs.bounds ? <div ref={mobileSurface} className={styles.mobileComposer} role="group" aria-label="passage composer"
+    {isMobile ? hasDraft || verbs.bounds ? <div ref={mobileSurface} className={styles.mobileComposer} role="group" aria-label="passage composer"
       data-selection-composer={opening?.id} onPointerDownCapture={pointerDown} onClickCapture={click} onFocusCapture={focus}>
       {paneId ? <StageAnchor kind="Pane" paneId={paneId} /> : null}
-      {draft && opening ? renderComposer(true, false) : <div className={styles.selectionComposer} data-mobile="true"><div className={styles.selectionDetails}>{refinementControls}</div></div>}
+      {hasDraft ? renderComposer(true, false) : <div className={styles.selectionComposer} data-mobile="true"><div className={styles.selectionDetails}>{refinementControls}</div></div>}
     </div> : null : draft && opening ? <FloatingActionSurface anchor={anchor} subscribeAnchor={reader.subscribe}
       strategy="text-selection" label="passage annotation" className={styles.composerSurface}
       containsPoint={(event) => {
