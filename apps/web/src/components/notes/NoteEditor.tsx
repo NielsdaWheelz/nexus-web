@@ -1228,7 +1228,6 @@ function NoteEditorContent(props: NoteEditorProps) {
       handleDOMEvents: {
         pointerdown(current, event) {
           confirmingReturn = null;
-          if (nativeMark?.end != null) nativeMark = null;
           const field = event.target instanceof Element ? event.target.closest("[data-outline-field]") : null;
           if (field?.closest(".ProseMirror") === current.dom) {deletionKey = null; keylessDeletion = null;}
           return false;
@@ -1245,9 +1244,10 @@ function NoteEditorContent(props: NoteEditorProps) {
           // A hardware Enter can arrive unmarked while the IME still owns the text.
           // Its paragraph default belongs to that press, even if compositionend comes between them.
           const composing = compositionOpen() || current.composing || event.isComposing || event.keyCode === 229;
-          const withinMark = nativeMark?.end != null && event.isTrusted && nativeMark.start <= event.timeStamp && event.timeStamp <= nativeMark.end;
-          if (nativeMark?.end != null) nativeMark = null;
-          confirmingReturn = event.key === "Enter" && (composing || withinMark) ? "down" : null;
+          const markedEnter = event.key === "Enter" && nativeMark?.end != null && event.isTrusted &&
+            nativeMark.start <= event.timeStamp && event.timeStamp <= nativeMark.end;
+          if (markedEnter) nativeMark = null;
+          confirmingReturn = markedEnter || event.key === "Enter" && composing ? "down" : null;
           if ((event.key === "Backspace" || event.key === "Delete") && !current.composing && !event.isComposing && event.keyCode !== 229) deletionKey = event.key;
           else if (!event.isComposing && event.keyCode !== 229 && event.key !== "Unidentified") {deletionKey = null; keylessDeletion = null;}
           beginNativeInput(current, event);
