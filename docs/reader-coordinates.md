@@ -133,6 +133,30 @@ a family with no retained source, or whose regeneration does not reproduce its b
 
 **verify.** rule 3 holds for every fragment. the index queue is drained and each search family answers by its own ids. every part of a changed source opens. twenty sampled highlights, every unplaced one and every unresolved place are reopened by hand. a handset that holds the old edition of a changed media and a pending mark on it syncs: the mark is placed by its quote, the edition is replaced, and it reopens offline. evidence, with the exact script and its plan, is hashed outside scratch.
 
+## the count
+
+lab run `20261209-123230-1d9a70a52adb` used the fresh lab's seeded account and six synthetic fragments across a web article and a transcript. the driver also seeded a block, a highlight, two authored passages and a server manifest.
+
+| lab result | count |
+| --- | ---: |
+| text changes in the article | 2 (one table, one carriage return) |
+| html-only changes in the article | 2 (one with a changed first-write tree) |
+| transcript respellings | 1 (same text and tree) |
+| depth refusals | 1 (512 levels) |
+| most passes for a storable string | 3 |
+| changed media pinned by a part / unpinned | 0 / 2 |
+
+the affected stores held one block, one highlight anchor, two authored passages and one server manifest. the anchor placed at its old range. one passage matched its id and normal form. the other was seeded with a different id and an unnormalized tuple. the lab contained no capture fragments. postgres refused an update with sqlstate `25006`, and the fragments were identical before and after the count. these are lab counts. the restored corpus still needs its own run.
+
+run from the checkout root with `NEXUS_RESTORED_DATABASE_URL` set to the restored backup's database connection string.
+
+```sh
+uv run --locked --project python python python/scripts/recanonicalize.py \
+  --database-url "$NEXUS_RESTORED_DATABASE_URL"
+```
+
+the script emits json lines in one repeatable-read, read-only transaction. text-change labels use the surviving markup as evidence, in table, carriage-return, long-node and comment order. each text change includes its first differing code-point offset and the surrounding text for review. the server's saved workspace visits are counted from their current and history hrefs.
+
 ## boundaries
 
 | pr | owns | output | after |
