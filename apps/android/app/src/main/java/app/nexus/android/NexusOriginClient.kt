@@ -238,14 +238,14 @@ internal class NexusOriginClient(
                 if (reply.code != 200 || length !in 1L..limit.toLong() || reply.header("ETag") != "\"$sha256\"" || detected == null ||
                     reply.header("X-Nexus-Image-Width")?.toIntOrNull() != width ||
                     reply.header("X-Nexus-Image-Height")?.toIntOrNull() != height)
-                    throw NexusNetworkError(IOException("invalid image response"))
+                    error("invalid image response")
                 mime = detected
             })
         if (response.status == 404) return null
         checkStatus(response)
         val bytes = output.toByteArray()
         if (bytes.size.toLong() != length || imageHash(bytes) != sha256)
-            throw NexusNetworkError(IOException("image response failed its integrity check"))
+            error("image response failed its integrity check")
         return AuthoredImage(id, mime, width, height, sha256, bytes)
     }
 
