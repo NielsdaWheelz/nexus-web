@@ -54,7 +54,6 @@ type PdfLink =
   | { readonly kind: "Ready"; readonly destination: ReaderDestination }
   | { readonly kind: "Unavailable"; readonly signal: AbortSignal };
 
-const MARK = "data-reader-mark";
 const PASSAGE = "data-reader-passage";
 const INSPECTION = "data-reader-inspection";
 /** pdf.js leaves this much of the container's width beside a page fitted to it. */
@@ -293,21 +292,24 @@ export default function PdfSurface({
     (page: number) => {
       const shown = pageView(live.current?.viewer, page);
       if (!shown) return;
-      for (const old of shown.div.querySelectorAll(`[${MARK}],[${PASSAGE}],[${INSPECTION}]`)) old.remove();
+      for (const old of shown.div.querySelectorAll(`.${styles.pdfMarks},[${PASSAGE}],[${INSPECTION}]`)) old.remove();
       const current = viewRef.current.decorations;
       const below = shown.div.querySelector(".textLayer");
-      for (const mark of current?.identity === doc.identity ? current.marks : []) {
+      const layer = document.createElement("div");
+      layer.className = styles.pdfMarks;
+      for (const mark of current?.identity === doc.identity ? current.marks.toReversed() : []) {
         if (mark.anchor.kind !== "pdf" || mark.anchor.page !== page) continue;
         for (const rect of quadRects(mark.anchor.quads, shown.viewport)) {
           const element = document.createElement("div");
-          element.className = `${styles.pdfMark} hl-${mark.color}`;
+          element.className = styles.pdfMark;
           element.toggleAttribute("data-focused", mark.id === current?.focused);
           element.toggleAttribute("data-hovered", mark.id === current?.hovered);
-          element.setAttribute(MARK, mark.id);
-          element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;background:var(--highlight-${mark.color})`;
-          shown.div.insertBefore(element, below);
+          element.dataset.readerMark = mark.id;
+          element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;background:var(--highlight-page-${mark.color})`;
+          layer.append(element);
         }
       }
+      if (layer.hasChildNodes()) shown.div.insertBefore(layer, below);
       const passage = viewRef.current.activePassage;
       if (passage?.identity === doc.identity && passage.anchor.kind === "pdf" && passage.anchor.page === page) {
         for (const rect of quadRects(passage.anchor.quads, shown.viewport)) {

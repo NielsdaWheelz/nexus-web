@@ -11,7 +11,7 @@ import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import { useReaderState, type Reader, type ReaderState } from "../DocumentReader";
 import type { ReaderDestination } from "../location";
-import { sourceTarget, type Structure } from "../model";
+import { sourceTarget, type HighlightColor, type Structure } from "../model";
 import { activateReaderDestination, ReaderLink } from "../navigation";
 import styles from "./chrome.module.css";
 
@@ -23,6 +23,7 @@ export interface RailMarker {
   readonly end: number | null;
   readonly kind: Schema<"ReaderDocumentMapMarkerOut">["kind"];
   readonly tone: Schema<"ReaderDocumentMapMarkerOut">["tone"];
+  readonly color?: HighlightColor;
   readonly label: string;
   readonly preview: string | null;
 }
@@ -32,6 +33,7 @@ interface Tick {
   readonly lane: "structure" | "evidence";
   readonly kind: "Section" | RailMarker["kind"];
   readonly tone: RailMarker["tone"] | null;
+  readonly color?: HighlightColor;
   readonly name: string;
   readonly target: ReaderDestination["target"];
   readonly local: (() => void) | null;
@@ -112,7 +114,7 @@ function ReadyMap({ reader, evidence, ready }: MapRailProps & {
       const description = clean(marker.preview ?? "") || clean(marker.label);
       const graphemes = [...segmenter.segment(description)];
       const excerpt = graphemes.length > 120 ? `${graphemes.slice(0, 120).map(part => part.segment).join("")}…` : description;
-      return { id: `evidence:${marker.id}`, position: marker.position, lane: "evidence", kind: marker.kind, tone: marker.tone,
+      return { id: `evidence:${marker.id}`, position: marker.position, lane: "evidence", kind: marker.kind, tone: marker.tone, color: marker.color,
         name: displayName(categories[marker.kind], excerpt, marker.position, marker.tone === "Warning"),
         target: evidence.markerTarget(marker.id), local: () => evidence.onMarker(marker.id) };
     }) : []),
@@ -175,7 +177,7 @@ function ReadyMap({ reader, evidence, ready }: MapRailProps & {
         const stroke = tick.tone === "Highlight" ? 5 : 1;
         const top = region?.top ?? 0;
         const bottom = region ? region.top + region.height : height;
-        return <span key={tick.id} className={styles.tick} data-lane={tick.lane} data-tone={tick.tone?.toLowerCase()}
+        return <span key={tick.id} className={styles.tick} data-lane={tick.lane} data-tone={tick.tone?.toLowerCase()} data-color={tick.color}
           aria-hidden="true" style={{ top: Math.max(top, Math.min(bottom - stroke, tick.position * height - stroke / 2)), height: stroke }} />;
       })}
     </div>

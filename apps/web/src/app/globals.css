@@ -154,6 +154,15 @@
   --resize-handle-width: 8px;
   --content-max-width: 700px;
 
+  --door-line: 1px;
+  --door-offset: .2em;
+  --highlight-page-yellow: #e4d48d;
+  --highlight-page-green: #a6e1b1;
+  --highlight-page-blue: #abd9fb;
+  --highlight-page-pink: #fcc5d6;
+  --highlight-page-purple: #ddccfb;
+  --find-page: #06717a;
+
 }
 
 /* A host beside a text uses margin type; a full-screen companion keeps page type. */
@@ -233,12 +242,6 @@
 html:root,
 [data-theme] {
   color-scheme: dark;
-  /* a highlight's ink is its wash's pigment carried toward the room's ink; each room derives its own. */
-  --highlight-yellow-ink: color-mix(in srgb, rgb(from var(--highlight-yellow) r g b / 1) 55%, var(--ink));
-  --highlight-green-ink: color-mix(in srgb, rgb(from var(--highlight-green) r g b / 1) 55%, var(--ink));
-  --highlight-blue-ink: color-mix(in srgb, rgb(from var(--highlight-blue) r g b / 1) 55%, var(--ink));
-  --highlight-pink-ink: color-mix(in srgb, rgb(from var(--highlight-pink) r g b / 1) 55%, var(--ink));
-  --highlight-purple-ink: color-mix(in srgb, rgb(from var(--highlight-purple) r g b / 1) 55%, var(--ink));
 }
 html:root[data-theme="light"],
 [data-theme="light"] {
@@ -255,11 +258,20 @@ html:root[data-theme="light"],
   --paper-rule: #b2a583;
   --finish: #c4a472;
 
-  --highlight-yellow: rgba(249, 226, 175, 0.4);
-  --highlight-green: rgba(166, 227, 161, 0.35);
-  --highlight-blue: rgba(137, 180, 250, 0.35);
-  --highlight-pink: rgba(243, 139, 168, 0.35);
-  --highlight-purple: rgba(203, 166, 247, 0.35);
+  --highlight-yellow: #695725;
+  --highlight-green: #376241;
+  --highlight-blue: #305d7d;
+  --highlight-pink: #7c4a5b;
+  --highlight-purple: #62517d;
+  --highlight-yellow-ink: #fad86f;
+  --highlight-green-ink: #6ccd83;
+  --highlight-blue-ink: #85c9fc;
+  --highlight-pink-ink: #ffb5cd;
+  --highlight-purple-ink: #b793ec;
+  --find: #91dde1;
+  --ink-on-find: #0e0e10;
+  --rubric: #fea387;
+  --reader-weight: 380;
 
   --name-font:
     normal 600 var(--text-lg) / var(--leading-snug) var(--font-sans);
@@ -316,11 +328,20 @@ html:root[data-theme="light"],
   --paper-off: #e6dcc5;
   --paper-rule: #cbbe9f;
   --finish: #9a7228;
-  --highlight-yellow: rgba(255, 235, 59, 0.4);
-  --highlight-green: rgba(76, 175, 80, 0.35);
-  --highlight-blue: rgba(33, 150, 243, 0.35);
-  --highlight-pink: rgba(233, 30, 99, 0.35);
-  --highlight-purple: rgba(156, 39, 176, 0.35);
+  --highlight-yellow: #e4d48d;
+  --highlight-green: #a6e1b1;
+  --highlight-blue: #abd9fb;
+  --highlight-pink: #fcc5d6;
+  --highlight-purple: #ddccfb;
+  --highlight-yellow-ink: #b68b16;
+  --highlight-green-ink: #21763c;
+  --highlight-blue-ink: #2677b2;
+  --highlight-pink-ink: #c45480;
+  --highlight-purple-ink: #633f90;
+  --find: #06717a;
+  --ink-on-find: #faf8f3;
+  --rubric: #9e2e21;
+  --reader-weight: 400;
   --name-font:
     normal 500 var(--text-2xl) / var(--leading-tight) var(--font-eb-garamond),
     Charter, Georgia, "Times New Roman", serif;
@@ -373,11 +394,20 @@ html:root[data-theme="light"],
   --paper-off: #c8c3a7;
   --paper-rule: #aeab8a;
   --finish: var(--gilt-b);
-  --highlight-yellow: rgba(249, 226, 175, 0.4);
-  --highlight-green: rgba(166, 227, 161, 0.35);
-  --highlight-blue: rgba(137, 180, 250, 0.35);
-  --highlight-pink: rgba(243, 139, 168, 0.35);
-  --highlight-purple: rgba(203, 166, 247, 0.35);
+  --highlight-yellow: #624f25;
+  --highlight-green: #38593c;
+  --highlight-blue: #27576d;
+  --highlight-pink: #72444f;
+  --highlight-purple: #594b71;
+  --highlight-yellow-ink: #f9d783;
+  --highlight-green-ink: #82c88c;
+  --highlight-blue-ink: #8bcbec;
+  --highlight-pink-ink: #fcb8c8;
+  --highlight-purple-ink: #b298e3;
+  --find: #9ee8de;
+  --ink-on-find: #15201b;
+  --rubric: #fdaa86;
+  --reader-weight: 400;
   /* green-black: the canopy */
   --overlay-scrim: rgb(5 15 10 / 0.45);
   --surface-canvas: #15201b;
@@ -554,6 +584,12 @@ a:hover {
   color: var(--accent-hover);
 }
 
+:is([data-rendered-html], [data-leaf]) a[href] {
+  color: inherit;
+  text-decoration: underline var(--door-line) var(--accent);
+  text-underline-offset: var(--door-offset);
+}
+
 button {
   cursor: pointer;
 }
@@ -671,17 +707,16 @@ body [data-modal-backdrop="true"][data-suspended="true"] {
   background: transparent;
 }
 
-/* Pane find. Literal colours: chromium and android webview <= 113 ignore var() here. */
+/* Find sits at the reading link's underline. */
 ::highlight(nexus-find-all) {
-  background-color: rgba(255, 235, 59, 0.4);
-  color: inherit;
+  text-decoration: underline 3px var(--find);
+  text-underline-offset: var(--door-offset);
 }
 
 ::highlight(nexus-find-active) {
-  background-color: rgba(255, 193, 7, 0.65);
-  color: inherit;
-  text-decoration: underline double currentColor;
-  text-underline-offset: 0.14em;
+  background-color: var(--find);
+  color: var(--ink-on-find);
+  text-decoration: none;
 }
 
 @media (forced-colors: active) {

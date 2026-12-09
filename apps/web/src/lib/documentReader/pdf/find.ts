@@ -107,7 +107,7 @@ export function createPdfFind(
       const counted = (event: { source?: unknown }) => { if (event.source === controller) finish(); };
       eventBus.on("updatefindmatchescount", counted);
       signal.addEventListener("abort", finish, { once: true });
-      if (signal.aborted) finish(); else find("nexus-query", false);
+      if (signal.aborted) finish(); else find("nexus-query", true);
     });
     if (signal.aborted) throw new DOMException("PDF find was superseded.", "AbortError");
     return { starts: controller.pageMatches ?? [], lengths: controller.pageMatchesLength ?? [] };

@@ -82,7 +82,6 @@
 .callout blockquote,
 .callout p {
   margin: var(--space-2) 0 0;
-  font-family: var(--font-eb-garamond), serif;
   font-size: var(--text-lg);
   line-height: var(--leading-relaxed);
 }
@@ -93,6 +92,7 @@
   flex: 1 0 auto;
   height: 75dvh;
   margin-block: var(--space-5);
+  background: var(--surface-canvas);
 }
 
 .withContents {

@@ -17,12 +17,6 @@
   margin-inline-start: var(--outline-text-start);
 }
 
-.leaf a[href] {
-  color: inherit;
-  text-decoration: underline 1px var(--accent);
-  text-underline-offset: .2em;
-}
-
 .leaf a[href]:hover {
   background-color: var(--accent-muted);
   text-decoration-thickness: 2px;

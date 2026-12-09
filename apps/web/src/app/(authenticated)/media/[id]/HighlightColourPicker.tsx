@@ -32,7 +32,7 @@ export function Colours({ selected, onSelect, disabledReason = null, persisted =
           aria-describedby={cx(help["aria-describedby"], reason ? reasonId : undefined) || undefined}
           aria-pressed={selected === color} aria-disabled={reason !== null || undefined}
           onClick={(event) => { if (reason) event.preventDefault(); else if (!persisted || selected !== color) onSelect(color); }}>
-          <span className={styles.colourFill} style={{ background: `var(--highlight-${color})` }} aria-hidden="true">
+          <span className={styles.colourFill} data-color={color} style={{ background: `var(--highlight-${color})` }} aria-hidden="true">
             {selected === color ? <Icon.Check size={16} /> : null}
           </span>
         </button>

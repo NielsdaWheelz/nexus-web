@@ -1,7 +1,3 @@
-/* The reader primitive: frame and reader theme, status strip, the text scroll
- * and its units, painted marks, the pdf viewport. Typography arrives as
- * --reader-* properties from the profile; the theme sets the reader colours. */
-
 .frame {
   position: relative;
   display: flex;
@@ -10,30 +6,7 @@
   min-width: 0;
   min-height: 0;
   height: 100%;
-  background: var(--reader-bg);
-  color: var(--reader-text);
-}
-
-.frame[data-theme="light"] {
-  --reader-bg: #faf8f3;
-  --reader-bg-secondary: #f3efe6;
-  --reader-text: #1a1916;
-  --reader-text-secondary: #4a463e;
-  --reader-text-muted: #7a7468;
-  --reader-border: #d8d3c9;
-  --reader-border-subtle: #ece8df;
-  --reader-accent: #7d5e35;
-}
-
-.frame[data-theme="dark"] {
-  --reader-bg: #15140f;
-  --reader-bg-secondary: #1f1d18;
-  --reader-text: #ebe5d6;
-  --reader-text-secondary: #c2baa7;
-  --reader-text-muted: #8a8270;
-  --reader-border: #2e2c25;
-  --reader-border-subtle: #1f1d18;
-  --reader-accent: #c4a472;
+  font-weight: var(--reader-weight);
 }
 
 .live {
@@ -46,20 +19,6 @@
 }
 
 /* ===== Status strip ===== */
-
-.head,
-.feedback,
-.end {
-  --ink: var(--reader-text);
-  --ink-muted: var(--reader-text-secondary);
-  --ink-faint: var(--reader-text-muted);
-  --accent: var(--reader-accent);
-  --surface-1: var(--reader-bg);
-  --surface-2: var(--reader-bg-secondary);
-  --surface-hover: var(--reader-bg-secondary);
-  --edge: var(--reader-border);
-  --edge-subtle: var(--reader-border-subtle);
-}
 
 .feedback {
   padding-inline: var(--space-3);
@@ -74,8 +33,7 @@
 }
 
 .head {
-  --running-head-rule: var(--reader-border);
-  background: var(--reader-bg);
+  --running-head-rule: var(--edge);
 }
 
 .frame > .head {
@@ -131,7 +89,7 @@
 }
 
 .scrollport:focus-visible {
-  outline: 2px solid var(--reader-accent, var(--accent));
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -163,8 +121,8 @@
 .scrollIndicatorHorizontal {
   position: absolute;
   border-radius: var(--radius-full);
-  background: var(--reader-text-secondary);
-  box-shadow: 0 0 0 1px var(--reader-bg);
+  background: var(--ink-muted);
+  box-shadow: 0 0 0 1px var(--surface-canvas);
 }
 
 .scrollIndicatorVertical {
@@ -243,12 +201,12 @@
   inset-inline-start: 0;
   inline-size: 2px;
   pointer-events: none;
-  background-color: var(--reader-text-secondary);
+  background-color: var(--ink-muted);
   transition: background-color var(--duration-deliberate) var(--ease-glide);
 }
 
 .unit[data-playback-warm="true"]::before {
-  background-color: var(--reader-accent);
+  background-color: var(--accent);
   transition-duration: var(--duration-instant);
 }
 
@@ -262,12 +220,12 @@
 .unit .unit {
   margin: var(--space-4) 0;
   padding-inline-start: var(--space-4);
-  border-inline-start: 2px solid var(--reader-border);
+  border-inline-start: 2px solid var(--edge);
 }
 
 .postMeta,
 .capture {
-  color: var(--reader-text-secondary);
+  color: var(--ink-muted);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   margin-block: var(--space-3);
@@ -294,7 +252,7 @@
   flex-wrap: wrap;
   gap: var(--space-3);
   margin-block: var(--space-3);
-  color: var(--reader-accent);
+  color: var(--accent);
 }
 
 .citations :is(a, button) {
@@ -313,7 +271,7 @@
 }
 
 .postMeta > p a {
-  color: var(--reader-accent);
+  color: var(--accent);
   font: inherit;
   background: none;
   border: 0;
@@ -334,7 +292,7 @@
 
 .time {
   margin: 0 0 var(--space-1);
-  color: var(--reader-text-muted, var(--ink-faint));
+  color: var(--ink-faint);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
 }
@@ -351,51 +309,32 @@
 .end {
   margin-top: var(--space-8);
   padding: var(--space-5) 0 var(--space-8);
-  border-top: 1px solid var(--reader-border-subtle, var(--edge-subtle));
-  color: var(--reader-text-muted, var(--ink-faint));
+  border-top: 1px solid var(--edge-subtle);
+  color: var(--ink-faint);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
 }
 
-/* Marks are custom highlights. Colours are literal (chromium and android
- * webview <= 113 ignore var() inside ::highlight); highlights print as shown
- * when the printer prints backgrounds. */
 .frame ::highlight(hl-yellow) {
-  background-color: rgba(255, 235, 59, 0.4);
+  background-color: var(--highlight-yellow);
 }
 .frame ::highlight(hl-green) {
-  background-color: rgba(76, 175, 80, 0.35);
+  background-color: var(--highlight-green);
 }
 .frame ::highlight(hl-blue) {
-  background-color: rgba(33, 150, 243, 0.35);
+  background-color: var(--highlight-blue);
 }
 .frame ::highlight(hl-pink) {
-  background-color: rgba(233, 30, 99, 0.35);
+  background-color: var(--highlight-pink);
 }
 .frame ::highlight(hl-purple) {
-  background-color: rgba(156, 39, 176, 0.35);
-}
-.frame[data-theme="dark"] ::highlight(hl-yellow) {
-  background-color: rgba(249, 226, 175, 0.4);
-}
-.frame[data-theme="dark"] ::highlight(hl-green) {
-  background-color: rgba(166, 227, 161, 0.35);
-}
-.frame[data-theme="dark"] ::highlight(hl-blue) {
-  background-color: rgba(137, 180, 250, 0.35);
-}
-.frame[data-theme="dark"] ::highlight(hl-pink) {
-  background-color: rgba(243, 139, 168, 0.35);
-}
-.frame[data-theme="dark"] ::highlight(hl-purple) {
-  background-color: rgba(203, 166, 247, 0.35);
+  background-color: var(--highlight-purple);
 }
 .frame ::highlight(hl-hover) {
-  background-color: rgba(125, 94, 53, 0.16);
+  background-color: var(--accent-muted);
 }
 .frame ::highlight(hl-focus) {
-  text-decoration: underline rgb(125, 94, 53);
-  text-decoration-thickness: 2px;
+  text-decoration: underline 2px var(--accent);
 }
 .frame ::highlight(source-inspection) {
   text-decoration: underline var(--accent) solid;
@@ -479,11 +418,11 @@
   padding-inline: var(--space-4);
   z-index: 2;
   inset-inline: 0;
-  background: var(--reader-bg);
+  background: var(--surface-canvas);
 }
 
 .frame[data-reader-overlay] .statusStack:not(:empty) {
-  border-top: 1px solid var(--reader-border, var(--edge));
+  border-top: 1px solid var(--edge);
 }
 
 /* pdf.js sizes its canvas and text layer from the page's content box. */
@@ -515,15 +454,33 @@
 
 /* ===== Pdf ===== */
 
+.pdfMarks {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: multiply;
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.pdfScrollport :global(.textLayer .highlight) {
+  --highlight-bg-color: transparent;
+  --highlight-selected-bg-color: transparent;
+  box-shadow: inset 0 -3px 0 var(--find-page);
+}
+
+.pdfScrollport :global(.textLayer .highlight.selected) {
+  outline: 2px solid var(--find-page);
+  outline-offset: 1px;
+}
+
 .pdfMark {
   position: absolute;
   z-index: 1;
   pointer-events: none;
-  mix-blend-mode: multiply;
 }
 
 .pdfMark[data-hovered] {
-  filter: brightness(0.9);
+  outline: 1px solid var(--accent);
 }
 
 .pdfMark[data-focused] {

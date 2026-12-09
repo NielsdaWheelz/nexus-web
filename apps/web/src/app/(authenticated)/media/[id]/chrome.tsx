@@ -30,6 +30,13 @@ import { hasActiveInteractionOwner, isTopmostInteractionOwner } from "@/lib/ui/o
 import { isEditableTarget } from "@/lib/ui/eventTarget";
 
 const ReaderSettingsIcon = getPaneRouteIcon(getDestination("reader").href);
+const menuActions: MenuOption[] = [{
+  kind: "link",
+  id: "ViewAction.Reader.Settings",
+  label: getDestination("reader").label,
+  icon: <ReaderSettingsIcon />,
+  href: getDestination("reader").href,
+}];
 
 export function useReaderChrome(input: {
   readonly media: MediaDetail;
@@ -51,7 +58,7 @@ export function useReaderChrome(input: {
   const { ctx } = useActionRuntime();
   const runtime = requirePaneRuntime(usePaneRuntime(), "useReaderChrome");
   const { requestSecondarySurface, toggleSecondaryPane, paneId } = runtime;
-  const { profile, editable, setTheme } = useReaderContext();
+  const { profile } = useReaderContext();
   const documentFailed = useReaderState(reader, (s) => s.document.status === "failed");
   const kind = useReaderState(reader, (s) => (s.document.status === "ready" ? s.document.doc.kind : null));
   const sectioned = useReaderState(reader, (s) => s.document.status === "ready" && s.document.doc.kind === "text" && s.document.doc.sections.length > 0);
@@ -76,27 +83,6 @@ export function useReaderChrome(input: {
       : undefined,
     [hasPdf, isMobile, kind, profile, readable, reader, sectioned],
   );
-  const menuActions = useMemo<MenuOption[]>(() => {
-    const theme: MenuOption[] = readable ? [{
-      kind: "choice", id: "ViewAction.Reader.Theme", label: "Reader theme", value: profile.theme,
-      choices: [
-        { value: "light", label: "Light" },
-        { value: "dark", label: "Dark" },
-      ],
-      onChange: value => setTheme(value === "dark" ? "dark" : "light"),
-      disabled: !editable, disabledReason: editable ? undefined : "requires a connection",
-    }] : [];
-    return [
-      ...theme,
-      {
-        kind: "link",
-        id: "ViewAction.Reader.Settings",
-        label: getDestination("reader").label,
-        icon: <ReaderSettingsIcon />,
-        href: getDestination("reader").href,
-      },
-    ];
-  }, [editable, profile.theme, readable, setTheme]);
   usePaneChrome(
     useMemo(
       () => ({
@@ -121,7 +107,7 @@ export function useReaderChrome(input: {
         resourceRef: canonicalResourceRef({ scheme: "media", id }),
         menuActions,
       }),
-      [summary, documentFailed, find, id, input.gone, isMobile, navigation, media, menuActions, readable],
+      [summary, documentFailed, find, id, input.gone, isMobile, navigation, media, readable],
     ),
   );
   // a pdf's own width is the pane's minimum; the map rail sits beside the body.
