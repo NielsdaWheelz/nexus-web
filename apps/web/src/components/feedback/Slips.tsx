@@ -5,7 +5,7 @@
  * nothing about where or when. A frame is a labelled region after its anchor's content in tab
  * order, so it is reachable without ever taking focus. Only the topmost room speaks. */
 import * as Icon from "@/lib/ui/icons";
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type FocusEvent, type PointerEvent, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent as ReactAnimationEvent, type FocusEvent, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Button from "@/components/ui/Button";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
@@ -103,7 +103,7 @@ const NO_HINT = { text: "" };
 const firstControl = (room: HTMLElement | null) => room?.querySelector<HTMLElement>("button, a") ?? null;
 
 /** An interrupted animation's queued end cannot end a new exit. The exit fills forwards. */
-const finishedExit = (event: AnimationEvent) => event.currentTarget.getAnimations().some(animation =>
+const finishedExit = (event: ReactAnimationEvent) => event.currentTarget.getAnimations().some(animation =>
   animation instanceof CSSAnimation && animation.animationName === event.animationName && animation.playState === "finished");
 
 function useRoom(anchor: Anchor, floor = false) {
