@@ -4,7 +4,7 @@
 // selection), pane recency and close marks, and the one activation core every
 // row, verb, keybinding, open request and workflow goes through.
 import { bodyText } from "@nexus/authored/body";
-import { heldBody, useTakeHeld, type Held } from "@/lib/passage/held";
+import { HeldCitationRefusal, heldBody, useTakeHeld, type Held } from "@/lib/passage/held";
 import { useRecent } from "@/lib/recent/store";
 import { recentTargetKey } from "@/lib/recent/model";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -599,12 +599,12 @@ export function useNexusController() {
         await write();
       } catch (error) {
         if (ctx.sessionSignal().aborted) return null;
-        if (running.destination.kind === "Page" && error instanceof CommandTooLargeError) {
+        if (error instanceof HeldCitationRefusal || (running.destination.kind === "Page" && error instanceof CommandTooLargeError)) {
           if (visible.current && currentPage.current === running) {
             rootFocus.current = "Search";
             setQuery(running.origin.query);
             setPage({ kind: "Root" });
-            say({ fact: "shorten this page title." });
+            say(error instanceof HeldCitationRefusal ? error.line : { fact: "shorten this page title." });
           }
           return null;
         }

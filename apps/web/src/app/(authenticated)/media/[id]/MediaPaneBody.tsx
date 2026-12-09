@@ -817,7 +817,7 @@ function MediaPane({ record, lease, overlay }: {
     : doc?.kind === "text" && doc.units.some(unit => unit.xPost?.owner && `fragment:${unit.xPost.owner.fragment_id}` === sourceRef) ? { kind: "x_capture", label: "post" }
     : media.part_source && doc?.kind === "text" && doc.part && sourceRef === `media:${doc.part.mediaId}` ? { kind: "media", label: media.part_source.title }
     : null, [doc, id, media]);
-  const verbs = useAnnotationVerbs({ reader, mediaId: id, sourceLabel, isMobile, active: paneActive && paneVisible, store, marks, openEvidence });
+  const verbs = useAnnotationVerbs({ reader, mediaId: id, sourceLabel, isMobile, canQuote, active: paneActive && paneVisible, store, marks, openEvidence });
   verbsRef.current = { isMobile, verbs };
 
   const [ink, setInk] = useState<Ink | null>(null);
@@ -1052,7 +1052,6 @@ function MediaPane({ record, lease, overlay }: {
         readerScrollport={readerScrollport}
         store={store}
         isMobile={isMobile}
-        canQuote={canQuote}
         returnFocus={returnFocus}
         sharePiece={media.kind === "text_part" ? trigger => openShare(resourceShareTarget(`media:${id}`), anchoredShareOpenOptions(trigger, () => root.current)) : null}
       />

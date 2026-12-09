@@ -42,7 +42,7 @@ export default function ColourFan({ anchor, current, opened, onPick, onClose }: 
     subscribeContentClearance: viewport.subscribeContentBottomClearance,
   });
   const [preview, setPreview] = useState<{ opening: FanOpening; color: HighlightColor | null } | null>(null);
-  const released = useRef<FanOpening | null>(null);
+  const handled = useRef<FanOpening | null>(null);
   useOverlay(opened !== null, {
     kind: "transient",
     inside: () => [position.ref.current, anchor.current],
@@ -53,16 +53,16 @@ export default function ColourFan({ anchor, current, opened, onPick, onClose }: 
   });
 
   useLayoutEffect(() => {
-    if (!opened) return;
+    if (!opened || handled.current === opened) return;
     const panel = position.ref.current;
     if (opened.by === "Tap") {
       if (position.placed) {
+        handled.current = opened;
         const target = panel?.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? panel?.querySelector("button");
         target?.focus({ preventScroll: true });
       }
       return;
     }
-    if (released.current === opened) return;
     const tracking = new AbortController();
     const swatch = (target: Element | null) => {
       const button = target?.closest<HTMLButtonElement>("button[data-colour]");
@@ -70,7 +70,7 @@ export default function ColourFan({ anchor, current, opened, onPick, onClose }: 
     };
     const finish = (event: PointerEvent) => {
       if (event.pointerId !== opened.pointer) return;
-      released.current = opened;
+      handled.current = opened;
       tracking.abort();
       setPreview(null);
       if (event.type === "pointercancel") return;

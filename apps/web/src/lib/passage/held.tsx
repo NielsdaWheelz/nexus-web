@@ -12,6 +12,9 @@ export type Held =
       ask(gloss: string): Line | null;
       cite: ((runtime: WritingRuntime) => Promise<{ ref: string; intents: Intent[] }>) | null };
 type TakePassage = () => Extract<Held, { kind: "Passage" }> | null;
+export class HeldCitationRefusal extends Error {
+  constructor(readonly line: Line) { super(line.fact); }
+}
 const Offers = createContext<Map<string, TakePassage> | null>(null);
 
 export function HeldProvider({ children }: { children: ReactNode }) {

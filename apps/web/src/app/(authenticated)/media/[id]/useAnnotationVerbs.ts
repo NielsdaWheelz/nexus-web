@@ -97,6 +97,7 @@ export function useAnnotationVerbs(input: {
   readonly sourceLabel: (sourceRef: string) => SourceLabel | null;
   readonly active: boolean;
   readonly isMobile: boolean;
+  readonly canQuote: boolean;
   readonly store: MediaAnnotations;
   /** The marks mounted in the reader; pane entries wait for their first load. */
   readonly marks: readonly Mark[] | null;
@@ -188,7 +189,7 @@ export function useAnnotationVerbs(input: {
     [outcome, showNotice],
   );
 
-  const composer = useSelectionComposer({ reader, mediaId, annotations: store, sourceLabel, active, isMobile, boundsActive: bounds !== null, onError: fail });
+  const composer = useSelectionComposer({ reader, mediaId, annotations: store, sourceLabel, active, isMobile, canQuote: input.canQuote, boundsActive: bounds !== null, onError: fail });
   const { highlightDeleted } = composer;
   const withHighlight = composer.ensure;
 

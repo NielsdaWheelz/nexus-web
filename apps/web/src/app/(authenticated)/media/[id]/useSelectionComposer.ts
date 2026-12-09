@@ -25,7 +25,7 @@ import { useChatSelection } from "@/lib/chat/selectionMemory";
 import { captureReaderQuote, launchReaderChat } from "@/lib/chat/readerIntent";
 import { type Catalog } from "@/lib/chat/wire";
 import { createRandomId } from "@/lib/createRandomId";
-import { rejectedSelectionFact, useReaderState, type DraftAnchor, type Mark, type SelectionCapture, type SelectionEvent, type SelectionNotice } from "@/lib/documentReader/DocumentReader";
+import { rejectedSelectionFact, useReaderState, type DraftAnchor, type Mark, type Passage, type SelectionCapture, type SelectionEvent, type SelectionNotice } from "@/lib/documentReader/DocumentReader";
 import type { Reader } from "@/lib/documentReader/runtime";
 import { type HighlightColor } from "@/lib/documentReader/model";
 import { captureSelection, citeReaderCapture, createHighlight, recolorHighlight, type SourceLabel, type Capture, type ReaderAnnotation } from "@/lib/documentReader/annotations";
@@ -36,7 +36,7 @@ import { captureCard, createLink, LinkInputRefusal, prepareTarget, type CardAnsw
 import type { ReferenceInputHost } from "@/lib/resourceGraph/useReferenceInput";
 import { bodyHasContent, emptyBody } from "@nexus/authored/body";
 import { useAuthoredQuery, useWritingRuntime } from "@/lib/notes/hooks";
-import { useOfferHeld } from "@/lib/passage/held";
+import { HeldCitationRefusal, useOfferHeld } from "@/lib/passage/held";
 import { definePaneVisitDataKey, usePaneVisitIdentity } from "@/lib/workspace/paneReturnMemento";
 import type { MediaAnnotations } from "./annotations";
 import { emptyDraftHistory, recordDraftEdit, samePassage, type ComposerDraft, type DraftIssue, type NoteEdit } from "./selectionDrafts";
@@ -48,7 +48,7 @@ type SelectionSubject = { readonly id: string; readonly capture: SelectionCaptur
 type Command =
   | { kind: "Save" }
   | { kind: "Ensure" }
-  | { kind: "Highlight"; color: HighlightColor; picked: boolean; onMarked?: (id: string) => void }
+  | { kind: "Highlight"; color: HighlightColor; picked: boolean; onMarked?: (id: string, passage: Passage) => void }
   | { kind: "Card" };
 export type Settled =
   | { kind: "Done"; id: string }
@@ -66,6 +66,7 @@ export function useSelectionComposer(input: {
   sourceLabel: (sourceRef: string) => SourceLabel | null;
   active: boolean;
   isMobile: boolean;
+  canQuote: boolean;
   boundsActive: boolean;
   onError: (error: unknown, title: string, retry?: () => Promise<unknown>) => void;
 }) {
@@ -82,7 +83,7 @@ export function useSelectionComposer(input: {
   const catalogRead = useServerValue({ ...memory.catalog, visit: CATALOG_VISIT });
   const refreshCatalog = catalogRead.status === "ready" && !catalogRead.error ? () => catalogRead.revalidate() : catalogRead.refetch;
   const retained = useResourceDraft<ComposerDraft | null>("Reader.SelectionComposer", () => null,
-    entry => ({changed: entry !== null && (bodyHasContent(entry.body) || entry.referenceActive || entry.linkInputActive), unconfirmed: false, stopsBrowserWork: entry?.attachmentActive ?? false}));
+    entry => ({changed: entry !== null && (entry.operation !== null || bodyHasContent(entry.body) || entry.referenceActive || entry.linkInputActive), unconfirmed: false, stopsBrowserWork: entry?.attachmentActive ?? false}));
   const {read, set, owner: draftOwner} = retained;
   const store = useMemo(() => ({
     put: (entry: ComposerDraft) => set(entry),
@@ -161,10 +162,15 @@ export function useSelectionComposer(input: {
   const copyQuote = draft?.highlightId ? copyResource?.capture_revision === copyAnnotation?.projection.capture_revision && copyResource?.excerpt?.kind === "content" ? fullCopyText : null : draft?.passage.quote ?? null;
   const copyUnavailable = draft?.highlightId && copyQuote === null ? copyRead.error ? "couldn’t load this passage." : copyRead.data ? "this passage isn’t in this reading." : "loading the passage." : copyQuote?.trim() ? null : "this highlight has no text to copy.";
   const annotationOwners = useRef<readonly string[]>([]);
+  const firstNoteAbandon = useRef<(() => void) | null>(null);
+  const protectFirstNote = useCallback((abandon: (() => void) | null) => { firstNoteAbandon.current = abandon; }, []);
+  const protectOwners = useCallback((ownerIds: readonly string[]) => { annotationOwners.current = ownerIds; }, []);
   const owners = useCallback((id: string) => ({scopes: [], ownerIds: [...annotationOwners.current, draftOwner, noteEditorAttachmentOwnerId(visitId, `reader-draft:${id}`)]}), [draftOwner, visitId]);
   const canAbandon = () => {
     const id = read()?.id;
-    return id === undefined || guard.confirmLoss(owners(id));
+    if (id !== undefined && !guard.confirmLoss(owners(id))) return false;
+    firstNoteAbandon.current?.();
+    return true;
   };
   const close = useCallback((id: string | null) => {
     if (id === null) return;
@@ -405,7 +411,7 @@ export function useSelectionComposer(input: {
         issue: failed !== null && value.issue === failed ? null : value.issue,
         ...(consume ? { body: emptyBody(), revision: value.revision + 1, selection: null, history: emptyDraftHistory() } : {}) }));
       if (complete && release(opened.id) && restoreFocus) reader.focusSource();
-      if (!annotation && command.kind === "Highlight") command.onMarked?.(id);
+      if (!annotation && command.kind === "Highlight") command.onMarked?.(id, submitted.passage);
       return done;
     };
     const attempt = async (): Promise<Settled> => {
@@ -492,6 +498,7 @@ export function useSelectionComposer(input: {
   };
   const transferringChat = useRef(false);
   const sendChat = (gloss?: string): Line | null => {
+    if (!input.canQuote) return { fact: "asking isn’t available here." };
     if (transferringChat.current) return { fact: "the last action is still running." };
     if (!prepareInteraction()) return { fact: "select a passage first." };
     const opened = current.current;
@@ -524,6 +531,8 @@ export function useSelectionComposer(input: {
       return null;
     } finally { transferringChat.current = false; }
   };
+  const latestAsk = useRef(sendChat);
+  latestAsk.current = sendChat;
   useOfferHeld(pane.paneId, active && draft ? () => {
     if (!prepareInteraction()) return null;
     const opened = current.current;
@@ -535,16 +544,27 @@ export function useSelectionComposer(input: {
     const sourceRef = mark?.sourceRef ?? capture?.sourceRef;
     if (!sourceRef || !text) return null;
     const source = sourceLabel(sourceRef);
+    const changed = () => {
+      if (mark) {
+        const currentMark = annotations.annotation(mark.id);
+        if (!currentMark) return HIGHLIGHT_DELETED;
+        if (currentMark.projection.capture_revision !== mark.projection.capture_revision) return SOURCE_CHANGED;
+      }
+      const live = read();
+      return current.current?.id === opened.id && live && live.highlightId === entry.highlightId &&
+        samePassage(live.passage, entry.passage) ? null : { fact: "select the passage again.", reason: "your words are kept." };
+    };
     return {
       kind: "Passage", text, source: source?.label ?? null,
-      cite: mark ? async () => ({ ref: mark.ref, intents: [] })
-        : capture?.passage ? runtime => citeReaderCapture(runtime, capture, source) : null,
+      cite: mark || capture?.passage ? async runtime => {
+        const issue = changed();
+        if (issue) throw new HeldCitationRefusal(issue);
+        if (mark) return { ref: mark.ref, intents: [] };
+        if (!capture) throw new Error("a passage citation requires its capture");
+        return citeReaderCapture(runtime, capture, source);
+      } : null,
       ask(gloss) {
-        const live = read();
-        if (current.current?.id !== opened.id || !live || live.highlightId !== entry.highlightId || !samePassage(live.passage, entry.passage)) {
-          return { fact: "select the passage again.", reason: "your words are kept." };
-        }
-        return sendChat(gloss);
+        return changed() ?? latestAsk.current(gloss);
       },
     };
   } : null);
@@ -554,10 +574,11 @@ export function useSelectionComposer(input: {
   const hidden = retained.value?.id !== draft?.id && retained.value?.issue?.kind === "Failed" && retained.value.issue.phase === "Preparation" ? retained.value : null;
   if (historyError) throw historyError;
   return {
-    protectOwners(owners: readonly string[]) {annotationOwners.current = owners;},
+    protectOwners, protectFirstNote,
     draft, opening, copyQuote, copyUnavailable, prepareInteraction, selectionBlocked,
     release,
     cardAvailable: cardHistory !== null,
+    canAsk: input.canQuote,
     hiddenPreparationFailures: hidden && hidden.issue?.kind === "Failed" && hidden.issue.phase === "Preparation"
       ? [{id: hidden.id, issue: hidden.issue, busy: hidden.operation !== null, text: bodyHasContent(hidden.body) ? hidden.body.body_text : null}] : [],
     annotation: copyAnnotation,
@@ -682,7 +703,7 @@ export function useSelectionComposer(input: {
     save: () => submit({kind: "Save"}, current.current),
     card: () => submit({kind: "Card"}, current.current),
     sendChat,
-    highlight(color: HighlightColor, picked = false, onMarked?: (id: string) => void) {
+    highlight(color: HighlightColor, picked = false, onMarked?: (id: string, passage: Passage) => void) {
       return submit({kind: "Highlight", color, picked, onMarked}, current.current);
     },
     async ensure(): Promise<{ id: string; isCurrent: () => boolean } | null> {

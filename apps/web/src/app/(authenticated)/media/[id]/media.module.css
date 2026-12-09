@@ -168,12 +168,13 @@
   padding: var(--space-2);
   min-block-size: 0;
 }
+.noteSlip:empty { display: none; }
 .passageSlip {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  border-inline-start: var(--stroke-thin) solid;
+  border-inline-start: var(--stroke-hairline) solid;
   overflow-wrap: anywhere;
 }
 .noteSlip {
@@ -186,6 +187,7 @@
   position: relative;
   min-block-size: 0;
   padding: var(--space-2);
+  overflow: auto;
   border-block-start: var(--stroke-hairline) solid var(--edge-subtle);
 }
 

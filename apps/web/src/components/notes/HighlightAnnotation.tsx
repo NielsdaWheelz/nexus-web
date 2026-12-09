@@ -34,6 +34,7 @@ import NoteEditor, {type NoteEditorHandle, type NoteInspection} from "./NoteEdit
 import styles from "./HighlightAnnotation.module.css";
 
 type Draft = {committing: boolean; doc: Y.Doc; vector: Uint8Array; body: NoteBody; revision: number; reference: boolean; hyperlink: boolean; attachment: boolean; links: {target: LinkTarget; label: string}[]};
+export type FirstNote = { state: "Draft" | "Saving" | "Retained"; changed: boolean; save(): Line | null; abandon(): void; copy(): void };
 const risk = (value: Draft | null) => ({changed: value !== null && (value.committing || bodyHasContent(value.body) || value.reference || value.hyperlink || value.links.length > 0), unconfirmed: false, stopsBrowserWork: value?.attachment === true});
 type Props = {
   onWorkOwners?: (owners: readonly string[]) => void;
@@ -47,7 +48,7 @@ type Props = {
   outline?: OutlineAnnotationCapability | null;
   onPrepareOutline?: () => void;
   hostCommits?: {
-    draft(value: {save(): Line | null; abandon(): void} | null): void;
+    draft(value: FirstNote | null): void;
     saved(): void;
   };
 };
@@ -64,7 +65,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
   const [asked, setAsked] = useState(false);
   const hasBody = resource?.body_pm_json !== null && resource?.body_pm_json !== undefined;
   // a blank row opens no document until asked; opening is one way, so emptying never closes it.
-  const wanted = asked || focusRequest !== null || draft.value !== null || (hasBody || editing) && rest;
+  const wanted = hostCommits !== undefined || asked || focusRequest !== null || draft.value !== null || (hasBody || editing) && rest;
   const opening = useRef(false); opening.current ||= wanted;
   const opened = useWritingDocument(editable && owned.current === highlightRef && opening.current ? highlightRef : null);
   const guard = useWorkGuard();
@@ -82,7 +83,10 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
   }, [opened.document, say]);
   const ownHistory = history?.document === opened.document ? history.value : null;
   const input = useEditorDraft(`Highlight.Input:${occurrenceKey}`, () => ({reference: false, hyperlink: false, attachment: false}), value => ({changed: value.reference || value.hyperlink, unconfirmed: false, stopsBrowserWork: value.attachment}));
-  useEffect(() => {onWorkOwners?.([draft.owner, input.owner]);}, [onWorkOwners, draft.owner, input.owner]);
+  useLayoutEffect(() => {
+    onWorkOwners?.([draft.owner, input.owner]);
+    return () => onWorkOwners?.([]);
+  }, [onWorkOwners, draft.owner, input.owner]);
   const [busy, setBusy] = useState(false);
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
   const [manualCopy, setManualCopy] = useState<string | null>(null);
@@ -138,7 +142,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     if (pending.generation === getInteractionGeneration() && (mayFocus?.() ?? true)) handle.focus("end");
     if (pending.kind === "External") onFocused?.();
   }, [highlightRef, focusRequest, mayFocus, onFocused]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const pending = pendingFocus.current;
     if (pending?.kind === "External" && (pending.highlightRef !== highlightRef || pending.token !== focusRequest)) pendingFocus.current = null;
     if (focusRequest === null || consumed.current?.highlightRef === highlightRef && consumed.current.token === focusRequest) return;
@@ -197,6 +201,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     if (submitted.attachment) return {fact: "finish the attachment first."};
     if (submitted.hyperlink) return {fact: "finish the link first."};
     if (submitted.reference) return {fact: "finish the reference first."};
+    if (hostCommits && !bodyHasContent(submitted.body) && !submitted.links.length) return {fact: "write a note first."};
     const delta = Y.encodeStateAsUpdate(submitted.doc, submitted.vector), revision = submitted.revision;
     const origin = ownHistory.origin;
     ownHistory.boundary();
@@ -229,14 +234,16 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     });
     return null;
   };
-  const controls = useRef({save, abandon});
-  controls.current = {save, abandon};
+  const controls = useRef({save, abandon, copy: copyWriting});
+  controls.current = {save, abandon, copy: copyWriting};
   const reportDraft = hostCommits?.draft, hasDraft = value !== null;
+  const state = busy ? "Saving" : value?.committing ? "Retained" : "Draft";
+  const changed = risk(value).changed || risk(value).stopsBrowserWork;
   useLayoutEffect(() => {
     if (!reportDraft || !hasDraft) return;
-    reportDraft({save: () => controls.current.save(), abandon: () => controls.current.abandon()});
+    reportDraft({state, changed, save: () => controls.current.save(), abandon: () => controls.current.abandon(), copy: () => controls.current.copy()});
     return () => reportDraft(null);
-  }, [reportDraft, hasDraft]);
+  }, [reportDraft, hasDraft, state, changed]);
   if (defect) throw defect.error;
   // The host owns the projection read; a failed document open stays beside its annotation.
   const coldFailure = opened.error !== null ? opened : null;

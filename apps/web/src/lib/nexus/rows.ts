@@ -59,7 +59,7 @@ function paneRow(pane: NexusPane, tier: RankTier, usage: UsageMap, recency: numb
   };
 }
 
-/** The identity learned by a selection; the today place is date-free, quick note does not learn. */
+/** The today place learns a date-free identity. Note capture learns no target. */
 export function learnedHref(target: NexusTarget): string | null {
   if (target.kind === "InternalHref") return target.href;
   if (target.kind === "Ask") return "/librarian";
