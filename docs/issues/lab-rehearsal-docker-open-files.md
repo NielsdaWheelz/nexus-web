@@ -47,3 +47,9 @@ remove its clean checkout after an owned lab tears down.
 on 2026-12-06 the docker desktop vm also held the root, `deploy/` and
 `deploy/postgres-init.sql` of clean detached rehearsal `rehearsal-xsy80eur`
 at `bf4783301` from [jarvis pr #412](https://github.com/NielsdaWheelz/jarvis/pull/412).
+
+the generation-imprint rehearsals reproduced this under virtualization pid
+`5791`. the audit found 414 open paths in `rehearsal-f3a1xl_l` after the lab
+had removed its runtime. the initial preflight-only checkout had no holders
+and was removed. receipts and the separate cleanup audit are under
+`~/.local/state/dev-server/evidence/generation-imprint-5c4cbee29/` on macbook.

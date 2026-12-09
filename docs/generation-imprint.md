@@ -1,8 +1,8 @@
 # the imprint: model and effort in the composer
 
-baseline `ecb19f703`. decisions the owner took on 2026-12-08 are marked **owner**. [look and feel](generation-imprint.prototype.html) · [state model](models/GenerationImprint.tla)
+baseline `ecb19f703`. decisions the owner took on 2026-12-08 are marked **owner**. the visual reference is preserved in the spec commit `5c4cbee29`. [state model](models/GenerationImprint.tla)
 
-**status.** specified, unbuilt. no code has changed. an adversarial review on 2026-12-08 found one blocker and seven major gaps; all are folded in below.
+**status.** implemented on `feat/generation-imprint`. see the verification record below and the [paired release gate](issues/release-generation-imprint.md).
 
 today's popup shows six of some twenty-eight choices through a 12rem window. it groups by billing route, so one model sits under three headings. choosing a model closes it; effort then needs a second opening and a native slider whose labels drift from its stops. this cut replaces it with one table and one control.
 
@@ -124,9 +124,39 @@ deleted: `DefaultUnavailable`, `chooseModel`, `ModelVariant`, `modelVariants`, `
 the draft is uninitialised or selected. the roster is closed or open with a cursor. events: open, close, arm, point, commit, nudge (the composer's ramp), recall (memory fills an untouched draft), reset (an accepted send empties the draft), and a catalog change at any moment. [`generation-catalog-refresh-races`](issues/generation-catalog-refresh-races.md) shows such changes are real. a draft belongs to one pane, so no other pane writes it.
 
 - **sound.** an open roster rests on a runnable road, or on none when none can run. its cursor is a stop on that road's ladder, or none.
-- **exact.** navigation and catalog changes never change the draft. a commit writes only a road and stop the catalog runs at that moment.
+- **exact.** navigation and catalog changes preserve the draft. a commit writes the armed road and stop. a nudge can only move between runnable stops on the source road.
 
-tlc 2.19 checked two roads by three stops over all 400 catalogs: 52,117 states, depth 5. four mutations each fail. ignoring a catalog change under an open roster breaks sound. so does keeping a cursor the new ladder does not name. nudging a draft whose road stopped running breaks exact. so does committing on arm, which is today's select-on-activate. ladders are sets in the model, so the order of stops and every step along it are unchecked there; case 8 checks them. the model also abstracts source order, scrolling, type-to-find, focus, the surface and wall time. `Home`, `Rest` and `Refresh` are `settle`; `Arm` and `Point` are `move`, `find` and the pointer.
+| event | roster transition | draft transition |
+| --- | --- | --- |
+| open or refresh | keep a runnable road and its named stop, or settle at standing | preserve |
+| close | discard cursor | preserve |
+| arm or point | choose only a runnable road and a named stop or empty cursor | preserve |
+| commit | close the grid or keep the touch row unfolded | write exactly the cursor's road and stop when it names both |
+| nudge | derive any open cursor from the current catalog | write another runnable stop on the same road |
+| recall or accepted send | settle against the updated draft | fill an untouched draft or empty the accepted draft |
+
+tlc 2.19 checked two roads by three stops over all 400 catalogs. the final
+model (`cf78248ec`) visited 53,881 distinct states at depth 5. seven mutations
+fail, covering orphaned cursor stops, the wrong runnable commit pair,
+cross-road nudges, invalid nudge endpoints, same-stop nudges and writes on
+arm. an earlier pass found that the original soundness predicate would
+also accept a cursor on an emptied ladder while another road could run.
+
+the soundness argument extends to any finite catalog. opening and refreshing
+take a road from the runnable set before resolving its stop. arm and point
+restrict their target to the same set. commit can read only a named stop on
+that road, and nudge requires both its source and destination on the road's
+ladder. a direct press supplies its target in one browser event. in the
+model it is arm or point followed by commit. the grid derives its active
+cell id from the same settled identity it uses to render cells. row and stop
+ids acquire their uniqueness from the wire keys, with their route and mode
+included for rows.
+
+ladders are sets in the model. case 8 checks their ordered traversal. every
+in-bounds left or right step changes the index by one. clamping preserves both
+endpoints and induction reaches every stop from the first. from no stop, left,
+right and home enter at zero. end enters at the last index. the model
+also abstracts scrolling, type-to-find, focus, the surface and wall time.
 
 ## three boundaries
 
@@ -155,6 +185,75 @@ no file belongs to two; b ships the whole of `Ramp.*`, `cell` included. a ships 
 3. **refactor.** `rg` finds no `DefaultUnavailable`, `chooseModel`, `Icon.Effort` or `type="range"` under `components/chat`. report lines by `wc -l` over the picker, `selection.ts`, the rate editor and their css (567 today, plus the 18-line `Effort` glyph) and branch sites by `rg -c '\?|&&|\|\||\bif\b|\bcase\b'` over the picker and `selection.ts` (107 today). per platform, time five cold and five warm samples of open, arm, commit and nudge, input to first correct paint. report dataset, host, build and worst sample.
 4. **finish.** hash and reopen named red, green, post-refactor, timing and cleanup evidence outside scratch. then delete the cases and the prototype. keep the model and this list. run `scripts/test`. report checks and teardown separately. amend [`composer-effort-keys`](issues/composer-effort-keys.md) (the line now reaches effort by tab and arrow; no chord exists) and [`catalog-disclosures-have-no-reader`](issues/catalog-disclosures-have-no-reader.md) (`billing.kind` gains a reader). close [`composer-single-effort-unobserved`](issues/composer-single-effort-unobserved.md) only if a real one-stop road was seen. add a release record for the paired deploy and the apk. deployment is a separate decision.
 
+## verification record
+
+live and timing source `be196d761`. the macbook lab at
+`20261209-001221-517ed99b7ea0` used wire 29 and a 12-road catalog. cases 1–6
+passed in the authenticated browser. the send checks matched the submitted
+selection and the stored answer signature. the saved catalog and all its
+one-road and one-stop deletions gave 77 catalogs, 76 stale cursors and 43,269
+passing assertions. a second fixture from the pinned registry exercised 114
+catalogs and four makers. `scripts/test` passed.
+
+`23083bf7f` made the roster's fixed placement explicit. source review
+confirmed that the roster and playback panels receive the same options as
+the rehearsed source. the desktop chapters panel regains its baseline
+placement behavior. the apk and timing evidence names the rehearsed source.
+
+the live candidate also passed playback press, drag, arrow, retained
+rate and disabled-fieldset checks. lab `20261209-010037-c1ca2f201644` also
+verified initial focus at podcast defaults, the desktop playback popup and
+the narrow playback disclosure.
+
+in `20261209-012103-b3fa8f4af15f` the roster opened while a fixture held the
+app's catalog request. the reply removed the armed rung. the grid kept
+focus, settled to the standing stop and preserved the draft and send state.
+
+at the baseline, `red-05` failed the maker, grid, inline control, touch and
+deletion cases. `red-playback-03` reached the retained-rate and disabled
+fieldset checks, then failed on the missing labelled ramp.
+
+macbook apple m5 pro, arm64. browser runs used headless chrome 156.0.8078.4.
+the installed build used the `sdk_gphone64_arm64` emulator, android 15, api
+35, and webview 124.0.6367.219. it used the same dataset, the real device
+handoff and webview cdp for touch, vertical swipe, pointer and keyboard
+events. cold installed samples restarted the app. each row reports the
+worst of five input-to-paint samples in milliseconds.
+
+| surface | start | open | arm | commit | nudge |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1280×860 | cold | 32.3 | 53.4 | 31.2 | 32.5 |
+| 1280×860 | warm | 26.3 | 45.2 | 28.0 | 30.9 |
+| 390×844, mouse in sheet | cold | 38.4 | 48.8 | 36.2 | 26.9 |
+| 390×844, mouse in sheet | warm | 33.2 | 51.3 | 31.8 | 24.4 |
+| installed webview | cold | 192.1 | 58.5 | 90.2 | 289.1 |
+| installed webview | warm | 73.1 | 50.6 | 51.7 | 321.1 |
+
+every measured action met 400 ms. installed nudge exceeded the 100 ms aim.
+[android nudge timing issue](issues/generation-imprint-android-nudge-latency.md)
+
+press, study, solar, reduced-motion and forced-colour frames were compared
+with the prototype by eye. the grid reserves its rung hit areas before
+arming. changing their width on arming could move a different stop under a
+stationary pointer before its press. the active row instead changes the
+tick height and weight. the composer ramp still spreads under hover or focus.
+
+the five measured existing files went from 567 to 547 lines. with the new
+navigation and shared ramp files they total 819 lines. the branch-site
+pattern matched 123 lines across the picker and selection files, up from
+107. the proposed reduction was missed. the two row modes carry different
+semantics, and focus, no-standing rows and the second navigation axis need
+their own transitions. the legacy symbols and the chat picker range are gone.
+
+verification and cleanup records live under
+`~/.local/state/dev-server/evidence/generation-imprint-5c4cbee29/` on macbook.
+some detached checkouts remain registered because apple virtualization
+holds open paths after owned lab teardown.
+[cleanup issue](issues/lab-rehearsal-docker-open-files.md)
+
+the delivery worktree retains the state model and checklist. its temporary
+cases and visual prototype were removed after the completed legs were sealed.
+
 ## limits and trade-offs
 
 - the lab has one maker. grouping across makers is first seen with live provider keys through `--live-config`, or in production.
@@ -166,7 +265,6 @@ no file belongs to two; b ships the whole of `Ramp.*`, `cell` included. a ships 
 - how talkback's double-tap reaches a range under our pointer mapping is unknown until case 7 runs on a device.
 - playback still fires once per stop crossed in a drag; [`player-native-rate-drag-disk-io`](issues/player-native-rate-drag-disk-io.md) is untouched. keys on a retained rate still step from its nearest stop: [`playback-rate-keys-from-retained-rate`](issues/playback-rate-keys-from-retained-rate.md).
 - about fifty lines of navigation that react-aria owned become ours, in exchange for the second axis. the rows have two modes, grid and touch, because the two inputs want different semantics.
-- lines rise by about a hundred, nearly all the shared ramp. branch sites in the picker and `selection.ts` should fall by a third. a fivefold cut is not available without dropping behaviour.
 - deleting the cases gives up continuous coverage; this repo keeps no suite. the model and the list above remain.
 
 **not in this cut.** prices, context sizes, modalities, privacy text, latency. automatic routing or any substitution. a chord for effort from the caret. search, favourites, recents. the reader's ranges and the seek bar, which are continuous. the defaults policy.
