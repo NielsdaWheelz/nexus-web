@@ -4,6 +4,8 @@
  * holds the account WebLock through preparation, uncertain commit and exact retry;
  * the worker independently fences its clientId and ephemeral lease. Closing a tab
  * never retires the account or discards committed pending changes. */
+import {browserImageExport} from "./browserImageExport";
+import {forgetNoteImages} from "./noteImageCapture";
 import { observeWorkerUpdate, observeRemoteFailure } from "@/lib/native/admission";
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
@@ -25,7 +27,7 @@ export class AuthoredWorkerStoppedError extends Error {
 }
 const retiredAccounts = new Set<string>();
 export function retireAuthoredAccount(accountId: string): void {
-  retiredAccounts.add(accountId); accounts.delete(accountId);
+  retiredAccounts.add(accountId); accounts.delete(accountId); forgetNoteImages(accountId);
   window.dispatchEvent(new Event("nexus:authored-retired"));
 }
 const protocol = { local_revision: LOCAL_WORKER_REVISION, wire_revision: WIRE_REVISION, format_revision: FORMAT_REVISION };
@@ -160,10 +162,17 @@ async function openStore(accountId: string, usable: Promise<void>): Promise<Auth
     const id = ++sequence;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
-        waiting.delete(id); unresponsive++;
+        waiting.delete(id);
+        // A read can spend its whole deadline waiting on the origin. Its timeout
+        // says nothing about the SQL owner that still accepts local text edits.
+        if (op === "read_image") {
+          port.postMessage({id:++sequence,op:"cancel_image_read",token:input.token});
+          resolve(null as T); return;
+        }
+        unresponsive++;
         if (unresponsive >= 2) failPort("the local notes store isn’t responding. keep this page open and copy unfinished writing before restarting nexus.");
         reject(terminalFailure ?? Object.assign(new Error("local notes did not acknowledge completion. keep this page open and retry saving."), {code: "E_AUTHORED_LOCAL"}));
-      }, op === "sync_step" ? 300_000 : 30_000);
+      }, op === "sync_step" ? 300_000 : op === "read_image" ? 40_000 : 30_000);
       waiting.set(id, { resolve: value => { clearTimeout(timer); unresponsive = 0; resolve(value as T); }, reject: error => { clearTimeout(timer); reject(error); } });
       port.postMessage({ id, op, ...input });
     });
@@ -277,6 +286,25 @@ async function openStore(accountId: string, usable: Promise<void>): Promise<Auth
       if (signal.aborted) { aborted(); return; }
       queries.add(check); uploadWaiters.add(stop); signal.addEventListener("abort", aborted, { once: true }); check();
     }),
+    readImage: async (id,width,height,sha256,signal) => {
+      signal.throwIfAborted();
+      const token = crypto.randomUUID(), cancel = () => {if (!closed) port.postMessage({id:++sequence,op:"cancel_image_read",token});};
+      signal.addEventListener("abort",cancel,{once:true});
+      try {
+        const image = await call<import("@nexus/authored/types").CapturedImage|null>("read_image",{image_id:id,width,height,sha256,token});
+        signal.throwIfAborted();
+        if (closed) throw new Error("authored account retired");
+        return image ? new Blob([image.bytes],{type:image.mime}) : null;
+      } finally {signal.removeEventListener("abort",cancel);}
+    },
+    imageDebt: () => call("image_debt"),
+    retryRefusedImages: async () => {const {queued} = await call<{queued:boolean}>("retry_refused_images"); if (queued) replication?.wake(); return queued;},
+    imageRecoveryFrozen: () => call("image_recovery_state"),
+    resumeImageRecovery: async () => {await call("resume_image_recovery"); replication?.wake();},
+    exportImagesForRecovery: async () => {
+      const epoch = await call<string>("freeze_images_recovery");
+      await browserImageExport(accountId, after => call("image_recovery_next",{after,epoch}));
+    },
     deviceRows: (lane, filter) => call("device_rows", {lane, ...filter}),
     deviceChange: (lane, key, expected, row) => call("device_change", {lane, key, expected, row}),
     readSnapshot: selection => call("read_snapshot", { selection }),

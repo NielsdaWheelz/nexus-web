@@ -11,7 +11,7 @@ import { Features } from "lightningcss";
 import { compileQuery, compileOutlineWindows, INCIDENT_LINKS_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_READ_SQL, SEARCH_MATCH_SQL, LITERAL_SOURCE_SQL, LITERAL_MISSING_SQL, LITERAL_WRITE_SQL } from "../../node/authored/src/queries";
 import { SCOPE_SQL } from "../../node/authored/src/scope";
 import { nativeQueryPlans } from "./src/lib/authored/nativeQuery";
-import type { AuthoredQuery, CapturedIndexSource } from "../../node/authored/src/types";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, type AuthoredQuery, type CapturedIndexSource } from "../../node/authored/src/types";
 import { DEVICE_PRAGMAS, DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "../../node/authored/src/schema";
 import { PANE_PATHS, WORKSPACE_ENTRY_PATHS } from "./src/lib/panes/paths";
 import { appCsp } from "./src/lib/security/csp";
@@ -49,6 +49,7 @@ export default defineConfig({
           "Content-Security-Policy": appCsp({ workspace: true, nonce: "__NEXUS_NONCE__", dev: false, https: false, ws: [], connect }),
         }));
         writeFileSync(path.join(outDir, "authored-schema.json"), JSON.stringify({
+          image_limits: {bytes: MAX_IMAGE_BYTES, dimension: MAX_IMAGE_DIMENSION, pixels: MAX_IMAGE_PIXELS},
           pragmas: DEVICE_PRAGMAS, create: DEVICE_SCHEMA, rebuild: REBUILD_DEVICE_SQL,
         }));
         const cursor = JSON.stringify(["a0", ""]);
@@ -185,17 +186,35 @@ const CHECKSUMS=${JSON.stringify(checksums)};
 const ASSETS=Object.keys(CHECKSUMS);
 const staticRequest=asset=>new Request(asset,{cache:"reload",credentials:"omit",redirect:"error",integrity:"sha256-"+CHECKSUMS[asset]});
 const POLICY=${JSON.stringify(policy)};
-self.addEventListener("install",event=>event.waitUntil((async()=>{
-  const cache=await caches.open(CACHE);
-  // Bound the cold install's network fan-out. Activation still waits for the full closure.
-  const batchSize=32;
-  for(let start=0;start<ASSETS.length;start+=batchSize)
-    await cache.addAll(ASSETS.slice(start,start+batchSize).map(staticRequest));
-})()));
+async function fillAssets(cache,assets){
+  // Bound the number of responses the browser verifies and stores concurrently.
+  const batchSize=8;
+  for(let start=0;start<assets.length;start+=batchSize)
+    await cache.addAll(assets.slice(start,start+batchSize).map(staticRequest));
+}
+self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>fillAssets(cache,ASSETS))));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith("nexus-workspace-")&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
-self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{const cache=await caches.open(CACHE);const ready=event.data.revision===REVISION&&(await Promise.all(ASSETS.map(asset=>cache.match(asset)))).every(Boolean);event.ports[0]?.postMessage({ready,revision:REVISION});})());});
+async function readAsset(asset){
+  const cache=await caches.open(CACHE);
+  return await cache.match(asset)||fetch(staticRequest(asset));
+}
+async function ready(revision){
+  if(revision!==REVISION)return false;
+  const cache=await caches.open(CACHE);
+  const missing=async()=>(await Promise.all(ASSETS.map(async asset=>
+    await cache.match(asset)?null:asset))).filter(Boolean);
+  const lost=await missing();
+  if(!lost.length)return true;
+  await fillAssets(cache,lost);
+  return !(await missing()).length;
+}
+self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{
+  let complete=false;
+  try{complete=await ready(event.data.revision);}catch{}
+  event.ports[0]?.postMessage({ready:complete,revision:REVISION});
+})());});
 self.addEventListener("fetch",event=>{const request=event.request,url=new URL(request.url);if(request.method!=="GET"||url.origin!==self.location.origin)return;
-if(ASSETS.includes(url.pathname)){event.respondWith((async()=>{const cache=await caches.open(CACHE);return await cache.match(url.pathname)||fetch(staticRequest(url.pathname));})());return;}
+if(ASSETS.includes(url.pathname)){event.respondWith(readAsset(url.pathname));return;}
 if(request.mode!=="navigate"||!${navigation}.test(url.pathname))return;
-event.respondWith((async()=>{const cached=await(await caches.open(CACHE)).match("/_nexus/app/index.html");if(!cached)throw Error("offline workspace shell incomplete");const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));const html=(await cached.text()).replaceAll("__NEXUS_NONCE__",nonce);return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":POLICY.replaceAll("__NEXUS_NONCE__",nonce),"Cache-Control":"no-store"}});})());});`;
+event.respondWith((async()=>{const cached=await readAsset("/_nexus/app/index.html");if(!cached.ok)throw Error("offline workspace shell incomplete");const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));const html=(await cached.text()).replaceAll("__NEXUS_NONCE__",nonce);return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":POLICY.replaceAll("__NEXUS_NONCE__",nonce),"Cache-Control":"no-store"}});})());});`;
 }

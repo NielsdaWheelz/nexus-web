@@ -6,11 +6,12 @@
  * documents before their committed listeners run. Unsynchronized committed
  * work needs no loss warning. */
 import * as Y from "yjs";
+import { capturedImagesForCommit, forgetNoteImages, releaseImageCaptures } from "@/lib/authored/noteImageCapture";
 import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type CommandContext } from "@nexus/authored/commands";
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeRegister, mergeVector } from "@nexus/authored/merge";
-import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommandKey, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
+import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommandKey, type CommandSnapshot, type CommitFrame, type CommitPreparation, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
 import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
 import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
@@ -91,6 +92,7 @@ type PreparedCommit = {
   before: LocalCommit["before"];
   placement: LocalCommit["placement"];
   delivery: "ready" | "unknown";
+  merge?: CommitPreparation;
 };
 /** Only the transaction's own inserts and deletes belong to its command. */
 export function transactionUpdate(updates: Uint8Array[]): Uint8Array {
@@ -122,8 +124,8 @@ interface FailedCommit {
 const REMOTE = Symbol("incoming authored state");
 const runtimes = new Map<string, WritingRuntime>();
 export function hasUncommittedWriting(): boolean { return [...runtimes.values()].some(runtime => runtime.snapshot().saving || runtime.snapshot().error !== null); }
-export async function closeWritingRuntime(accountId: string): Promise<void> { await runtimes.get(accountId)?.close(); }
-export async function discardWritingRuntime(accountId: string): Promise<void> { await runtimes.get(accountId)?.discard(); }
+export async function closeWritingRuntime(accountId: string): Promise<void> { await runtimes.get(accountId)?.close(); forgetNoteImages(accountId); }
+export async function discardWritingRuntime(accountId: string): Promise<void> { forgetNoteImages(accountId); await runtimes.get(accountId)?.discard(); }
 export function getWritingRuntime(accountId: string): WritingRuntime {
   let runtime = runtimes.get(accountId);
   if (!runtime) { runtime = new WritingRuntime(accountId, () => openAuthoredStore(accountId)); runtimes.set(accountId, runtime); }
@@ -497,9 +499,11 @@ export class WritingRuntime {
     try {
       const store = await this.store;
       owner.store = store;
-      return await store.withCommand(async () => {
+      const selection = owner.intent && !owner.faulted && !owner.prepare_graph && !owner.placement && !owner.baseline && !owner.prepared
+        ? owner.selection : undefined;
+      return await store.withCommand(async initial => {
         owner.held = true;
-        try { receipt = await this.prepareAndPersist(owner, store); }
+        try { receipt = await this.prepareAndPersist(owner, store, initial); }
         catch (error) {
           if (refusedBeforePrepare(owner, error)) throw error;
           owner.attempting = false;
@@ -509,7 +513,7 @@ export class WritingRuntime {
           receipt = await owner.settled;
         } finally { owner.held = false; }
         return receipt;
-      });
+      }, selection);
     } catch (error) {
       // The command is already durable if only release of the lease failed.
       if (receipt) {
@@ -519,7 +523,7 @@ export class WritingRuntime {
       throw error;
     } finally { owner.attempting = false; }
   }
-  private async prepareAndPersist(owner: FailedCommit, store: AuthoredStore): Promise<LocalCommit> {
+  private async prepareAndPersist(owner: FailedCommit, store: AuthoredStore, initial?: CommandSnapshot): Promise<LocalCommit> {
     if (this.retired) throw new Error("Writing account is closed");
     await owner.ready;
     if (this.retired) throw new Error("Writing account is closed");
@@ -529,11 +533,13 @@ export class WritingRuntime {
     let prepared: PreparedCommit;
     let receipt: LocalCommit | null;
     do {
-      prepared = owner.prepared ??= await this.prepare(owner, store);
+      prepared = owner.prepared ??= await this.prepare(owner, store, initial);
+      initial = undefined;
       owner.assign(prepared.frame.change.command_seq);
       receipt = await this.persist(prepared, store);
       if (receipt === null) owner.prepared = null;
     } while (receipt === null);
+    releaseImageCaptures(this.accountId, prepared.frame.images);
     const written = new Set(receipt.change.resources.map(resource => resource.ref));
     for (const resource of prepared.states.resources) {
       if (!written.has(resource.ref)) continue;
@@ -557,10 +563,10 @@ export class WritingRuntime {
     }
     return receipt;
   }
-  private async prepare(owner: FailedCommit, store: AuthoredStore): Promise<PreparedCommit> {
+  private async prepare(owner: FailedCommit, store: AuthoredStore, initial?: CommandSnapshot): Promise<PreparedCommit> {
     if (owner.intent === null) throw new Error("Writing command is unsealed");
     if (owner.baseline) owner.selection = owner.baseline.selection;
-    const {replica, states} = owner.baseline ?? await store.readSnapshot(owner.selection);
+    const {replica, states} = owner.baseline ?? initial ?? await store.readSnapshot(owner.selection);
     owner.baseline = null;
     if (this.retired) throw new Error("Writing account is closed");
     if (states.resources.some(resource => owner.created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
@@ -578,8 +584,11 @@ export class WritingRuntime {
     const context = {replica_id: replica.replica_id, command_seq: (BigInt(replica.command_seq) + 1n).toString(), lamport: (BigInt(replica.lamport) + 1n).toString()};
     const change = foldPageCredit(prepareChange(context, intent, observed), states, owner.credit);
     const placement = !decision ? null : decision.kind === "applied" ? {kind: "applied" as const} : {kind: "skipped" as const, reason: decision.reason};
-    return {before: commitBefore(change, states, owner.selection), states: mergeChanges(states, [change]), placement, delivery: "ready",
-      frame: {expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change}};
+    const merged = mergeChanges(states, [change]);
+    const images = capturedImagesForCommit(this.accountId, change, merged.projections);
+    return {before: commitBefore(change, states, owner.selection), states: merged, placement, delivery: "ready",
+      frame: {expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change, ...(images.length ? {images} : {})},
+      ...(images.length ? {merge: {snapshot: {replica, states, selection: owner.selection}, change, merged}} : {})};
   }
   private async persist(prepared: PreparedCommit, store: AuthoredStore): Promise<LocalCommit | null> {
     const {frame, before, placement} = prepared;
@@ -597,7 +606,7 @@ export class WritingRuntime {
       if (committed !== null) return committed;
     }
     try {
-      const result = await store.commit(frame);
+      const result = await store.commit(frame, prepared.merge);
       return result.kind === "committed" ? receipt(result.store_revision) : null;
     } catch (error) {
       prepared.delivery = "unknown";
@@ -634,6 +643,7 @@ export class WritingRuntime {
   }
   /** Copy canonical text from failed creations and every open document with an
    * unresolved local save, including commands queued behind a failed owner. */
+  hasUncommittedImage(): boolean { return Boolean(this.failed?.prepared?.frame.images?.length); }
   hasUncommittedText(): boolean { return this.uncommittedTexts().some(text => text !== ""); }
   async uncommittedText(): Promise<string> { return this.uncommittedTexts().filter(text => text !== "").join("\n\n"); }
   private uncommittedTexts(): string[] {

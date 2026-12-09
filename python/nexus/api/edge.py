@@ -75,6 +75,9 @@ class EdgeMiddleware:
                     *message.get("headers", []),
                     (b"x-request-id", request_id.encode()),
                 ]
+                if status >= 400 and scope["path"].startswith("/authored/images/"):
+                    # Missing pixels can arrive later. A private miss must not be cached.
+                    message["headers"].append((b"cache-control", b"private, no-store"))
             await send(message)
 
         wire = headers.get("x-nexus-wire")

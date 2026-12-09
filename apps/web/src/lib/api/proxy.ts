@@ -25,7 +25,7 @@ import { isSuggestionJsonPath, SUGGESTIONS_REQUEST_TIMEOUT_MS } from "./suggesti
  * policy kept). Stream: event streams, ended cleanly at 280 s, before the
  * route's maxDuration. Copy: the offline reading copy's slow build.
  */
-export type SessionLane = "Json" | "Asset" | "Stream" | "Copy";
+export type SessionLane = "Json" | "Asset" | "AuthoredImage" | "Stream" | "Copy";
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const LONG_MS = 280_000;
@@ -97,6 +97,7 @@ async function forward(input: {
   deadlineMs: number;
   cutMs?: number;
   integration?: boolean;
+  streamUpload?: boolean;
 }): Promise<NextResponse> {
   const { request, path, id, headers } = input;
   const searchPhase = new URL(request.url).searchParams.get("phase");
@@ -146,12 +147,13 @@ async function forward(input: {
     const body =
       method === "GET" || method === "HEAD"
         ? undefined
-        : await request.arrayBuffer();
+        : input.streamUpload ? request.body : await request.arrayBuffer();
     mark("fetch_start");
     const upstream = await fetch(
       `${fastApiBaseUrl}${path}${new URL(request.url).search}`,
       {
         method, headers, body, signal: controller.signal,
+        ...(input.streamUpload ? { duplex: "half" } : {}),
         ...(input.integration ? { redirect: "manual" as const, cache: "no-store" as const } : {}),
       },
     );
@@ -290,7 +292,9 @@ export async function proxySession(
   mark("device_ready", { device_present: device !== null });
   if (device) headers.set("x-nexus-device", device);
   const streams = lane === "Stream" || path === "/resource-items/targets/ranked";
-  if (lane === "Asset" || streams) {
+  const asset = lane === "Asset" || lane === "AuthoredImage";
+  const imageUpload = lane === "AuthoredImage" && request.method === "PUT";
+  if (asset || streams) {
     headers.set("accept-encoding", "identity");
   }
   if (lane === "Asset" && !headers.has("x-nexus-wire")) headers.set("x-nexus-wire", String(WIRE_REVISION));
@@ -299,8 +303,10 @@ export async function proxySession(
     path,
     id,
     headers,
-    out: lane === "Asset" ? `${SESSION_OUT} content-length` : streams ? `${SESSION_OUT} x-accel-buffering` : SESSION_OUT,
-    deadlineMs: lane === "Copy" ? LONG_MS : 30_000,
+    streamUpload: imageUpload,
+    out: lane === "AuthoredImage" ? `${SESSION_OUT} content-length x-nexus-image-width x-nexus-image-height`
+      : asset ? `${SESSION_OUT} content-length` : streams ? `${SESSION_OUT} x-accel-buffering` : SESSION_OUT,
+    deadlineMs: imageUpload ? 240_000 : lane === "Copy" ? LONG_MS : 30_000,
     cutMs: lane === "Stream" ? LONG_MS : undefined,
   });
   mark("forward_returned", { status: response.status });
@@ -311,7 +317,7 @@ export async function proxySession(
   const cache = response.headers.get("cache-control");
   finish(response, { kind: "Write", writes: live.writes });
   // an answer that writes no cookie keeps FastAPI's own cache policy (D1)
-  if (lane === "Asset" && cache && live.writes.length === 0) {
+  if (asset && cache && live.writes.length === 0) {
     response.headers.set("cache-control", cache);
   }
   if (streams) {

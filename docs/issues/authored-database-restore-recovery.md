@@ -21,3 +21,9 @@ the backup, additional unsent local commands, an offline second client, and norm
 writing/catch-up afterward. document any unrecoverable data explicitly. no disaster
 restore was run in this assessment. a planned host migration must instead copy
 the final quiesced database without rewinding its accepted heads.
+
+for [inline note images](../inline-note-images.md), the owner chose nightly backup
+plus recovery of newer pictures from surviving devices. the proposed image
+export recovers pixels. keep profiles intact and the affected account frozen
+while newer text is unresolved. resuming with a known gap requires an explicit
+owner decision about those affected edits.

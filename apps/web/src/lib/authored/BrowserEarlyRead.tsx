@@ -54,7 +54,7 @@ function EarlyNote({ entry, placement, local, proceed, open }: {
   useUsablePaint(page !== null, proceed);
   useEffect(() => { if (failed && page === null) proceed(); }, [failed, page, proceed]);
   return <SelectedReadHome placement={placement} className={styles.firstRead}>
-    {page !== null ? <NoteReadPage page={page} open={(...args) => { if (!placement.open(...args)) open(...args); }} waiting={waiting ?? (local ? null : "device storage is unavailable in this tab.")}
+    {page !== null ? <NoteReadPage page={page} remoteImageAccount={entry.accountId} open={(...args) => { if (!placement.open(...args)) open(...args); }} waiting={waiting ?? (local ? null : "device storage is unavailable in this tab.")}
       reading={reading} navigate={setCursor} />
       : !failed ? <p role="status">opening note…</p> : null}
     {failed ? <p role="status">couldn’t open this note. <button type="button" onClick={() => setAttempt(n => n + 1)}>retry</button></p> : null}

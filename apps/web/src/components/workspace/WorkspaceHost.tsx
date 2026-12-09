@@ -64,7 +64,7 @@ const PaneContent = memo(function PaneContent(props: {
   useEffect(() => {
     if (active && needsStore) window.dispatchEvent(new Event("nexus:authored-needed"));
   }, [active, needsStore]);
-  const local = props.routeId === "unsupported" || ["downloads", "settingsAppearance", "settingsReader", "settingsKeybindings",
+  const local = props.routeId === "unsupported" || ["downloads", "settingsAccount", "settingsAppearance", "settingsReader", "settingsKeybindings",
     "notes", "pageNew", "page", "dailyDate", "habits", "cards", "note", "highlight", "search"].includes(props.routeId);
   // Covered bodies own saved-data and coverage states; mounting grants no remote
   // capability. Other cold server panes still require credential admission.

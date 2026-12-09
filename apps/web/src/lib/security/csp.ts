@@ -12,7 +12,7 @@ const APP: Directives = {
   "default-src": ["'self'"],
   "script-src": ["'strict-dynamic'"],
   "style-src": ["'self'", "'unsafe-inline'"],
-  "img-src": ["'self'", "data:"],
+  "img-src": ["'self'", "data:", "blob:"],
   "font-src": ["'self'"],
   "connect-src": ["'self'"],
   "media-src": ["'self'", "https:"],
@@ -28,7 +28,6 @@ const APP: Directives = {
 // the public reader (/s): no forms, no frames, blob media and workers.
 const PUBLIC_READER: Directives = {
   ...APP,
-  "img-src": ["'self'", "data:", "blob:"],
   "media-src": ["'self'", "blob:"],
   "worker-src": ["'self'", "blob:"],
   "frame-src": ["'none'"],

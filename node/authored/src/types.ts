@@ -1,9 +1,18 @@
 /** Shared authored state and replication vocabulary. Decimal counters are exact signed
  * 64-bit SQL values. Patches carry causal evidence, never replacement projections. */
 import type { FrozenExcerpt, ExcerptView } from "./excerpt.ts";
-export const FORMAT_REVISION = 9;
+export const FORMAT_REVISION = 10;
 export const MAX_PAGE_WORK_AT_MS = 253402300799999;
 export const MAX_COMMAND_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+export const MAX_IMAGE_DIMENSION = 4096;
+export const MAX_IMAGE_PIXELS = 12_000_000;
+export function authoredImageFits(width: unknown, height: unknown): boolean {
+  return typeof width === "number" && typeof height === "number" &&
+    Number.isInteger(width) && Number.isInteger(height) &&
+    width >= 1 && height >= 1 && width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION &&
+    width * height <= MAX_IMAGE_PIXELS;
+}
 export function encodedAuthoredBytes(value: Change | PassageCapture): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
@@ -272,7 +281,15 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
 export type CommandKey = Pick<ReplicaState, "account_id" | "replica_id" | "command_seq">;
 export interface SaveEvidence { protected: boolean; pending: boolean }
 export type SyncListener = (status: SyncStatus, detail: string | null, failure: SyncFailure, evidence: SaveEvidence) => void;
-export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change }
+export interface CapturedImage { id: string; sha256: string; mime: import("./body.ts").ImageMime; width: number; height: number; bytes: ArrayBuffer }
+export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change; images?: readonly CapturedImage[] }
+export type CommandSnapshot = {replica:ReplicaState; states:Corpus};
+/** In-process result of mergeChanges(snapshot.states, [change]). The selection names the actual snapshot request. */
+export interface CommitPreparation {
+  snapshot: CommandSnapshot & {selection:StateSelection};
+  change: Change;
+  merged: MergeResult;
+}
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[]; incident_refs?: string[] }
 export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback" | "fold";
@@ -286,8 +303,8 @@ export interface AuthoredStore {
   /** Device work lives in the account database, outside the authored replication stream. */
   deviceRows(lane: DeviceLane, filter: { key: string } | { prefix:string } | { status: DeviceRow["status"] }): Promise<DeviceRow[]>;
   deviceChange(lane: DeviceLane, key: string, expected: string | null, row: Omit<DeviceRow, "key"> | null): Promise<boolean>;
-  withCommand<T>(work: () => Promise<T>): Promise<T>;
-  readSnapshot(selection: StateSelection): Promise<{ replica: ReplicaState; states: Corpus }>;
+  withCommand<T>(work: (initial?: CommandSnapshot) => Promise<T>, selection?: StateSelection): Promise<T>;
+  readSnapshot(selection: StateSelection): Promise<CommandSnapshot>;
   readReplica(): Promise<ReplicaState>;
   readStates(selection: StateSelection): Promise<Corpus>;
   whenUploaded(key: CommandKey, signal: AbortSignal): Promise<void>;
@@ -297,7 +314,13 @@ export interface AuthoredStore {
   subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void, passiveOutline?: () => boolean): () => void;
   /** Causal state changed outside this document's own command receipts. The caller owns the initial read. */
   onResourceChange(ref: string, listener: () => void): () => void;
-  commit(frame: CommitFrame): Promise<CommitResult>;
+  commit(frame: CommitFrame, preparation?: CommitPreparation): Promise<CommitResult>;
+  readImage(id: string, width: number, height: number, sha256: string, signal: AbortSignal): Promise<Blob | null>;
+  imageDebt(): Promise<{owed:boolean;refused:boolean}>;
+  retryRefusedImages(): Promise<boolean>;
+  exportImagesForRecovery(): Promise<void>;
+  imageRecoveryFrozen(): Promise<boolean>;
+  resumeImageRecovery(): Promise<void>;
   /** Derived evidence changes independently of canonical authored content. */
   evidence_changed(listener: () => void): () => void;
   sync_status(listener: SyncListener): () => void;

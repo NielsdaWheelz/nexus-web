@@ -2805,6 +2805,7 @@ export class OutlineController {
     } catch (error) {if (this.active) {this.error = error; this.notify();} return false;}
   }
   commandState(command: OutlineCommand) {
+    if (command === "image") return {enabled: !this.blockRange && !!this.activeInput()?.imagePicker?.(), reason: null};
     if (command === "undo" || command === "redo") {
       const handle = this.activeInput();
       const local = handle?.localHistory(command); if (local) return {enabled: local.enabled, reason: null};
@@ -2818,6 +2819,7 @@ export class OutlineController {
   }
   publication() {return this.focused || this.selected.size ? {session: `outline:${this.pending.root_id}`, touchVisible: this.selected.size > 0 || !this.touchCommandsDismissed, commandState: (command: OutlineCommand) => this.commandState(command), executeCommand: (command: OutlineCommand) => {
     if (!this.commandState(command).enabled) return;
+    if (command === "image") {this.activeInput()?.imagePicker?.()?.(); return;}
     if (command === "undo" || command === "redo") {const handle = this.activeInput();
       if (!handle?.settleNativeInput()) return;
       const local = handle?.localHistory(command); if (local) local.execute(); else if (command === "undo") this.history.undo(); else this.history.redo();}
@@ -3200,6 +3202,12 @@ export class OutlineController {
       return true;
     },
     nodeViews: {note_row: this.nodeView, title_row: this.nodeView, reference_row: this.nodeView},
+    imageEditable: id => {
+      const row = this.rows.get(id);
+      return !!row && row.kind === "body" && !row.gap && !row.terminal && !this.blockRange && !this.filter.trim() &&
+        !this.blockedRows.has(id) && !this.reading?.rows.has(id) && this.editableReady(row) &&
+        (row.seed || this.pending.fields.get(id)?.pending === true || !!row.ref?.startsWith("note_block:"));
+    },
     paste: event => this.paste(event), keys: this.keys, itemText: this.itemText, onFocus: () => {if (this.waiting?.native) this.tryFocus();},
     onEdit: this.onEdit, onSelectionChange: this.onSelectionChange, onViewReady: view => this.setView(view),
     context: row_id => {
@@ -3261,7 +3269,7 @@ export class OutlineController {
       items.push(row.kind === "body" ? {kind: "note", ref: row.ref, body: this.pending.fields.get(row.row_id)?.pending ? this.body(row.row_id) : this.binding.body(row.row_id), parent: parent < 0 ? null : parent}
         : {kind: "resource", ref: row.ref!, label: row.resource ? this.label(row) : row.ref!, parent: parent < 0 ? null : parent});
     }
-    event.preventDefault(); writeOutlineClipboard(event.clipboardData, items); return items.filter(item => item.parent === null).length;
+    event.preventDefault(); writeOutlineClipboard(event.clipboardData, items, this.runtime.accountId); return items.filter(item => item.parent === null).length;
   }
   /** A keyboard paste can make siblings at the caret. Paste from a native menu stays
    * in the field. Copied resource identities still link at an empty or selected item. */
@@ -3288,7 +3296,7 @@ export class OutlineController {
         const text = data.getData("text/plain");
         if (!text) return false;
         items = [{kind: "note", ref: null, parent: null, body: plainClipboardBody(text)}];
-      } else items = readOutlineClipboard(data, block);
+      } else items = readOutlineClipboard(data, block, this.runtime.accountId);
     }
     catch {event.preventDefault(); this.refuse("this clipboard content cannot be inserted here"); return true;}
     const lines = items.flatMap(item => item.kind === "note" && item.ref === null ? [item] : []);

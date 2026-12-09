@@ -14,6 +14,7 @@ export const STATUS_COPY: Record<SyncStatus, string> = {
 export interface SyncFacts {
   /** A turn's own local storage failure, until a turn succeeds. A local commit's failure is never
    * sync's: its writing owner holds it, so no save sets or clears this. */
+  image_pending?: boolean; image_refused?: boolean;
   local_error: boolean;
   saving: boolean; ready: boolean; admission: "ready" | "auth" | "format";
   failure: SyncFailure; online: boolean; pending: boolean; scope_pending: boolean; cursor: string; head: string | null;
@@ -29,7 +30,7 @@ export function syncStatus(facts: SyncFacts): SyncStatus {
   if (!facts.ready) return "preparing";
   if (facts.failure?.kind === "Refused") return "sync_error";
   if (!facts.online) return "offline";
-  return facts.failure !== null || facts.pending || facts.scope_pending || facts.head === null || BigInt(facts.cursor) < BigInt(facts.head) ? "syncing" : "current";
+  return facts.failure !== null || facts.pending || facts.image_pending || facts.image_refused || facts.scope_pending || facts.head === null || BigInt(facts.cursor) < BigInt(facts.head) ? "syncing" : "current";
 }
 export function syncRefusal(message: string, sent: boolean): ApiError {
   return new ApiError(400, "E_SYNC_REFUSED", message, { sent });
@@ -65,6 +66,8 @@ export function uploadStall({ status, detail, failure }: { status: SyncStatus; d
 export function syncDetail(facts: SyncFacts, error: string | null): string | null {
   if (syncStatus(facts) !== "syncing") return error;
   if (facts.pending || facts.failure !== null || facts.head === null || BigInt(facts.cursor) < BigInt(facts.head)) return null;
+  if (facts.image_refused) return "an image was saved on this device but the server refused it.";
+  if (facts.image_pending) return "sending note images.";
   const progress = facts.scope_progress;
   if (progress === null) return "preparing reading search.";
   if (!progress.metadata_complete) return `preparing reading search: ${progress.metadata_records.toLocaleString()} records loaded.`;

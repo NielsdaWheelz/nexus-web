@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import warnings
 from contextlib import closing
@@ -18,6 +19,9 @@ logger = get_logger(__name__)
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 4096
+MAX_AUTHORED_IMAGE_BYTES = 3 * 1024 * 1024
+MAX_AUTHORED_IMAGE_DIMENSION = 4096
+MAX_AUTHORED_IMAGE_PIXELS = 12_000_000
 HTTP_TIMEOUT = 10.0
 
 _ALLOWED_PORTS = frozenset({80, 443})
@@ -42,7 +46,7 @@ _FORMAT_CONTENT_TYPES = {
     "ico": "image/x-icon",
 }
 
-Image.MAX_IMAGE_PIXELS = MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION
+Image.MAX_IMAGE_PIXELS = max(MAX_IMAGE_DIMENSION, MAX_AUTHORED_IMAGE_DIMENSION) ** 2
 warnings.filterwarnings("error", category=Image.DecompressionBombWarning)
 
 
@@ -52,6 +56,10 @@ class ValidatedImage:
     content_type: str
     width: int
     height: int
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.data).hexdigest()
 
 
 def fetch_validated_image(url: str) -> ValidatedImage:
@@ -139,3 +147,51 @@ def _image_error(exc: SafeFetchFailed) -> ApiError:
         f"Failed to fetch image: {exc.message}",
         retry_at=retry_at(exc.retry_after),
     )
+
+
+AUTHORED_IMAGE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
+
+
+def validate_authored_image(data: bytes, mime: str | None) -> ValidatedImage:
+    """Inspect a complete still raster; keep the original encoding and display orientation."""
+    if len(data) > MAX_AUTHORED_IMAGE_BYTES:
+        raise ApiError(ApiErrorCode.E_IMAGE_TOO_LARGE, "Image exceeds byte limit")
+    if mime is not None and mime not in AUTHORED_IMAGE_FORMATS.values():
+        raise ApiError(
+            ApiErrorCode.E_IMAGE_FORMAT_UNSUPPORTED, "Expected a still PNG, JPEG or WebP"
+        )
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            detected = AUTHORED_IMAGE_FORMATS.get(image.format or "")
+            if (
+                detected is None
+                or (mime is not None and detected != mime)
+                or getattr(image, "n_frames", 1) != 1
+            ):
+                raise ApiError(ApiErrorCode.E_IMAGE_FORMAT_UNSUPPORTED, "Unsupported image format")
+            width, height = image.size
+            if not (
+                1 <= width <= MAX_AUTHORED_IMAGE_DIMENSION
+                and 1 <= height <= MAX_AUTHORED_IMAGE_DIMENSION
+                and width * height <= MAX_AUTHORED_IMAGE_PIXELS
+            ):
+                raise ApiError(ApiErrorCode.E_IMAGE_TOO_LARGE, "Image exceeds dimension limit")
+            # Pillow stops its PNG checksum pass before IEND, and presents a single-frame
+            # animated WebP as still. Check those two container facts before accepting bytes.
+            if detected == "image/png" and not data.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82"):
+                raise ApiError(ApiErrorCode.E_IMAGE_INVALID, "Incomplete PNG end")
+            if image.get_format_mimetype() == "image/apng" or (
+                detected == "image/webp" and data[12:16] == b"VP8X" and data[20] & 2
+            ):
+                raise ApiError(ApiErrorCode.E_IMAGE_FORMAT_UNSUPPORTED, "Animated image")
+            image.verify()
+        # verify checks PNG framing and CRCs. A full decode also rejects truncated JPEGs.
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()
+            if image.getexif().get(274) in (5, 6, 7, 8):
+                width, height = height, width
+    except (Image.DecompressionBombWarning, Image.DecompressionBombError) as exc:
+        raise ApiError(ApiErrorCode.E_IMAGE_TOO_LARGE, "Image exceeds dimension limit") from exc
+    except (OSError, ValueError, SyntaxError, EOFError) as exc:
+        raise ApiError(ApiErrorCode.E_IMAGE_INVALID, "Malformed image") from exc
+    return ValidatedImage(data=data, content_type=detected, width=width, height=height)

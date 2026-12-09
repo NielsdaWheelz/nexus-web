@@ -200,3 +200,51 @@
 .shell[data-words-at-risk] {
   caret-color: var(--danger);
 }
+
+.imageMount {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.imageFrame {
+  position: absolute;
+  inset: 0;
+  overflow-wrap: anywhere;
+}
+.imageOpen, .imageMissing, .imageFrame > img, .imageOpen > img, .imageFitted, .imageFitted > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.imageOpen {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  cursor: zoom-in;
+}
+.imageMissing {
+  box-sizing: border-box;
+  background: var(--surface-2);
+  color: var(--ink-muted);
+  overflow: hidden;
+}
+.imageActions {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 0;
+  display: flex;
+  gap: var(--space-1);
+  width: max-content;
+  max-width: min(95vw, 24rem);
+  padding: var(--space-1);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-md);
+  background: var(--surface-canvas);
+  z-index: 1;
+}
+.imageDialog { max-width: min(95vw, 90rem); }
+.imageViewport { overflow: auto; margin-top: var(--space-2); }
+.imageViewport img { display: block; max-width: 100%; max-height: 75dvh; object-fit: contain; width: auto; height: auto; }
+.imageViewport img[data-actual="true"] { max-width: none; max-height: none; }

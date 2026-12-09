@@ -2,6 +2,11 @@
 
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import Button from "@/components/ui/Button";
+import NoteImage, {noteImageCanvas, noteImageMount} from "./NoteImage";
+import {useAuthoredAccountId} from "@/lib/authored/provider";
+import {NoteImageRefusal, prepareNoteImage} from "@/lib/authored/noteImages";
+import {pickNativeNoteImage} from "@/lib/authored/native";
+import {installedApp} from "@/lib/native/admission";
 
 // One editing engine for a standalone body or a flat outline projection. Rich
 // formatting, links, uploads, references and source inspection share its native
@@ -21,7 +26,7 @@ import {
 } from "react";
 import type { WritingDocument } from "@/lib/notes/runtime";
 import { InlineBinding, type EditorBinding } from "@/lib/notes/editorBinding";
-import { CommandTooLargeError } from "@nexus/authored/types";
+import { CommandTooLargeError, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from "@nexus/authored/types";
 import type { EditorHistory } from "@/lib/notes/structure";
 import { TEXT_LIMIT } from "@/lib/notes/textAdmission";
 import * as Y from "yjs";
@@ -89,6 +94,7 @@ import { createUploadAttempt, getFileUploadError, reviewUploadAttempt, uploadIng
 import { UploadSessionError } from "@/lib/imports/api";
 import { captureErrorLine } from "@/lib/imports/copy";
 import {
+  type ImageAttrs,
   bodyFromNode,
   bodyText,
   docFromBody,
@@ -103,7 +109,7 @@ import { getBrowserTouchCapable, useRenderEnvironment } from "@/lib/renderEnviro
 import { outlineFoldCommand, outlineHistoryCommand, outlineStructuralCommand, usesMeta } from "@/lib/shortcuts";
 import { inspectionDecorations } from "@/lib/notes/inspection";
 import { fieldAt, fieldById, inlinePaste, outlineEditedField, outlineTransactionSource } from "@/lib/notes/outlineEditorModel";
-import { clipboardPlainText, plainTextFragment } from "@/lib/notes/clipboard";
+import { clipboardPlainText, plainTextFragment, imageAltHtml, omittedImagesExplainPlain, INLINE_CLIPBOARD } from "@/lib/notes/clipboard";
 import { ACROSS_FIELDS } from "@/lib/notes/outlineSelection";
 import "prosemirror-view/style/prosemirror.css";
 import {cx} from "@/lib/ui/cx";
@@ -147,6 +153,7 @@ export interface TextEditorHandle {
   captureSelection(): (document: WritingDocument) => FocusSelection;
   focus(selection: FocusSelection | ((document: WritingDocument) => FocusSelection), preventScroll?: boolean): void;
   canArrange(): boolean;
+  imagePicker?(): (() => void) | null;
   settleNativeInput(): boolean;
   localHistory(command: "undo" | "redo"): {enabled: boolean; execute(): void} | null;
 }
@@ -191,6 +198,7 @@ export interface NoteEditorProjection {
   reference(row_id: string): ReferenceInputHost | null;
   context(row_id: string): {branch: OutlineBranch; occurrenceKey: string; containingNoteRef: string | null; beforeCollapse?(scope: string): Promise<boolean>};
   itemText(row_id: string): boolean;
+  imageEditable(row_id: string): boolean;
   keys(row_id: string): StructuralKeys | null;
   onEdit(row_id: string, edit: NoteEdit): void;
   onSelectionChange(row_id: string, selection: NoteEdit["selectionAfter"]): void;
@@ -301,6 +309,7 @@ function NoteEditorContent(props: NoteEditorProps) {
   const describedBy = props["aria-describedby"];
   const resendFeedback = useResendFeedback();
   const editorHost = useNoteEditorHost();
+  const account = useAuthoredAccountId();
   const schema = props.projection?.schema ?? canonicalSchema;
   const bindingRef = useRef<EditorBinding | null>(null);
   const inheritedBranch = useContext(ResourceBranch);
@@ -371,7 +380,9 @@ function NoteEditorContent(props: NoteEditorProps) {
   const linkErrorId = useId();
   const linkInput = useRef<HTMLInputElement | null>(null);
   const [embeds, setEmbeds] = useState<ReadonlyMap<HTMLElement, EmbedPortal>>(() => new Map());
-  const embedSerial = useRef(0);
+  const mountSerial = useRef(0);
+  const imageReturn = useRef<{view: EditorView; pos: number; attrs: ImageAttrs} | null>(null);
+  const [images, setImages] = useState<ReadonlyMap<HTMLElement, {key: string; attrs: ImageAttrs; preview?: Blob; fitted?: HTMLCanvasElement; selected: boolean; getPos(): number | undefined; editable(): boolean}>>(() => new Map());
   const [toolbar, setToolbar] = useState(false);
   const inputMode = useRef<"text" | "blocks" | "controls">("text");
   const [active, setActive] = useState<ReadonlySet<Format>>(new Set());
@@ -895,6 +906,8 @@ function NoteEditorContent(props: NoteEditorProps) {
       return new Slice(content, 0, 0);
     };
     const historyInput = (current: EditorView, redo: boolean): boolean => {
+      const decoding = !redo && pendingImageUndo();
+      if (decoding) {retireImage(decoding); return true;}
       if (!latest.current.editable || busy.current || current.composing) return true;
       commandSelection(current);
       if (activeReference(current.state) !== null)
@@ -1076,6 +1089,149 @@ function NoteEditorContent(props: NoteEditorProps) {
         }
       }
     };
+    // File decoding and the system picker run outside our input transaction. Keep
+    // field-local endpoints; reprojecting another row must never retarget a paste.
+    const refuseImage = say;
+    let imageOrder = 0;
+    type ImageTarget = {order: number; decoding: boolean; row: string | null; document: WritingDocument | null; from: number; to: number; original: Fragment; focusAtGesture: Element | null; drop: boolean; follow: boolean; controller: AbortController};
+    const imageTargets = new Set<ImageTarget>();
+    let insertingImage: Awaited<ReturnType<typeof prepareNoteImage>> = null;
+    const targetField = (doc: PMNode, row: string | null): EditingField | null => row !== null ? fieldById(doc, row)
+      : doc.firstChild?.isTextblock ? {row_id: null, kind: "body", from: 1, to: doc.firstChild.content.size + 1, node: doc.firstChild} : null;
+    const canInsertImage = (field: EditingField | null) => field !== null && field.kind === "body" && latest.current.editable && inputMode.current === "text" &&
+      referenceRef.current.getState() === null && (field.row_id !== null ? latest.current.projection?.imageEditable(field.row_id)
+        : latest.current.writing?.document.ref.startsWith("note_block:"));
+    const captureImageTarget = (current: EditorView, point?: number): ImageTarget | null => {
+      const field = point !== undefined && latest.current.projection ? fieldAt(current.state.doc, point) : editingField(current.state);
+      if (!field || !canInsertImage(field) || current.composing || compositionBase.current !== null) return null;
+      const from = point ?? current.state.selection.from, to = point ?? current.state.selection.to;
+      if (from < field.from || to > field.to) return null;
+      const target = {order: ++imageOrder, decoding: false, row: field.row_id, document: binding?.document(field.row_id ?? undefined) ?? null,
+        from: from - field.from, to: to - field.from, original: field.node.content.cut(from - field.from, to - field.from), focusAtGesture: current.dom.ownerDocument.activeElement, drop: point !== undefined, follow: true, controller: new AbortController()};
+      imageTargets.add(target);
+      return target;
+    };
+    const retireImage = (target: ImageTarget) => {imageTargets.delete(target); target.controller.abort();};
+    const pendingImageUndo = () => [...imageTargets].reverse().find(target => target.decoding && target.follow);
+    const pendingTypingPosition = (current: EditorView): number | null => {
+      const target = [...imageTargets].reverse().find(item => item.decoding && item.follow);
+      if (!target) return null;
+      const field = targetField(current.state.doc, target.row);
+      if (!field) return null;
+      const {from,to} = current.state.selection;
+      const end = field.from + target.to;
+      if (from === to && to === end) return null;
+      return target.drop || (field.from + target.from === from && end === to) ? end : null;
+    };
+    const updateImageTargets = (tr: Transaction, external: boolean, previous: EditorState["selection"]) => {
+      for (const target of imageTargets) {
+        if (!external && (tr.docChanged || tr.selectionSet && !tr.selection.eq(previous))) target.follow = false;
+        if (!tr.docChanged) continue;
+        const old = targetField(tr.before, target.row), next = targetField(tr.doc, target.row);
+        if (!old || !next) { retireImage(target); refuseImage({fact: "image not inserted"}); continue; }
+        if (old.node.content.eq(next.node.content)) continue;
+        const inserted: ImageTarget | undefined = tr.getMeta("noteImageGesture");
+        const afterEarlierImage = inserted !== undefined && target.order > inserted.order;
+        // Two pastes can capture the same still-selected words before either
+        // decoder answers. Replace those words once and preserve gesture order.
+        if (inserted?.row === target.row && inserted.from === target.from && inserted.to === target.to && target.from !== target.to) {
+          const edge = afterEarlierImage ? old.from + target.to : old.from + target.from;
+          target.from = target.to = tr.mapping.map(edge, afterEarlierImage ? 1 : -1) - next.from;
+          target.original = Fragment.empty;
+          continue;
+        }
+        const start = tr.mapping.mapResult(old.from + target.from, afterEarlierImage ? 1 : -1);
+        if (start.deletedAcross) {retireImage(target); refuseImage({fact: "image not inserted"}); continue;}
+        const mapped = start.pos - next.from;
+        const end = target.from === target.to ? mapped : tr.mapping.map(old.from + target.to, -1) - next.from;
+        if (mapped < 0 || end < mapped || end > next.node.content.size || !next.node.content.cut(mapped,end).eq(target.original)) {
+          retireImage(target); refuseImage({fact: "image not inserted"}); continue;
+        }
+        target.from = mapped; target.to = end;
+      }
+    };
+    const insertImage = async (current: EditorView, target: ImageTarget, input: File | "native-picker"): Promise<void> => {
+      const signal = target.controller.signal;
+      target.decoding = true;
+      let prepared: Awaited<ReturnType<typeof prepareNoteImage>> = null;
+      try {
+        const fitWidth = input === "native-picker"
+          ? Math.ceil(Math.max(current.dom.clientWidth * window.devicePixelRatio, window.screen.width, window.screen.height))
+          : undefined;
+        prepared = await prepareNoteImage(account, input === "native-picker" ? pickNativeNoteImage : input, signal, fitWidth);
+        if (!prepared) {retireImage(target); return;}
+        if (signal.aborted) {prepared.cancel(); return;}
+        if (current.composing || compositionBase.current !== null) await new Promise<void>(resolve => {
+          const finish = () => {current.dom.removeEventListener("compositionend", finish); signal.removeEventListener("abort", finish); setTimeout(resolve, 0);};
+          current.dom.addEventListener("compositionend", finish, {once:true});
+          signal.addEventListener("abort", finish, {once:true});
+          if (!current.composing) finish();
+        });
+        if (signal.aborted) {prepared.cancel(); return;}
+        reconcile(current);
+        if (signal.aborted) {prepared.cancel(); return;}
+        const field = targetField(current.state.doc, target.row);
+        if (!imageTargets.delete(target) || !field || !canInsertImage(field) || current.composing || current.isDestroyed ||
+          target.document && target.document !== binding?.document(target.row ?? undefined) ||
+          !field.node.content.cut(target.from, target.to).eq(target.original)) {
+          prepared.cancel(); refuseImage({fact: "image not inserted"}); return;
+        }
+        const from = field.from + target.from, to = field.from + target.to;
+        latest.current.history?.boundary();
+        const tr = current.state.tr.replaceWith(from, to, schema.nodes.image!.create(prepared.attrs)).setMeta("uiEvent", "paste").setMeta("noteImageGesture",target);
+        if (target.follow || current.state.selection.from === from && current.state.selection.to === to)
+          tr.setSelection(TextSelection.create(tr.doc, from + 1)).scrollIntoView();
+        insertingImage = prepared;
+        try {current.dispatch(tr);} finally {insertingImage = null;}
+        if (target.follow && current.dom.ownerDocument.activeElement === target.focusAtGesture && !current.hasFocus()) current.focus();
+        latest.current.history?.boundary();
+        const inserted = targetField(current.state.doc, target.row)?.node.nodeAt(target.from);
+        if (!isImageOriginal(inserted, prepared.attrs)) {prepared.cancel(); refuseImage({fact: "image not inserted"});}
+      } catch (error) {
+        if (signal.aborted) return;
+        if (!(error instanceof NoteImageRefusal)) {retireImage(target); fail(error, "image not inserted"); return;}
+        retireImage(target);
+        if (error.kind === "too_large") refuseImage({fact: "image too large", reason: `up to ${MAX_IMAGE_BYTES / 1024 / 1024} mib, ${MAX_IMAGE_DIMENSION} pixels on the longest side, and ${MAX_IMAGE_PIXELS / 1_000_000} million pixels in total.`});
+        else if (error.kind === "unsupported") refuseImage({fact: "choose a still png, jpeg or webp image."});
+        else refuseImage({fact: "couldn’t read this image."});
+      } finally {
+        if (prepared?.fitted) {prepared.fitted.close(); prepared.fitted = null;}
+      }
+    };
+    const imageFiles = (current: EditorView, files: File[], point?: number): boolean => {
+      if (!files.some(file => /^image\//iu.test(file.type) || /\.(?:png|jpe?g|webp|gif|heic|heif|svg|avif)$/iu.test(file.name))) return false;
+      if (files.length !== 1) {refuseImage({fact: "insert one image at a time."}); return true;}
+      const target = captureImageTarget(current, point);
+      if (target) void insertImage(current, target, files[0]!);
+      else refuseImage({fact: "image not inserted", reason: "choose an editable note bullet."});
+      return true;
+    };
+    const pickImage = () => {
+      commandSelection(view, true);
+      const target = captureImageTarget(view);
+      if (!target) return;
+      if (installedApp) {void insertImage(view, target, "native-picker"); return;}
+      const input = document.createElement("input");
+      input.type = "file"; input.accept = "image/png,image/jpeg,image/webp";
+      input.onchange = () => {const file = input.files?.[0]; if (file && !target.controller.signal.aborted) void insertImage(view, target, file); else retireImage(target);};
+      input.oncancel = () => retireImage(target);
+      input.click();
+    };
+    const copyImageSlice = (current: EditorView, event: ClipboardEvent): boolean => {
+      if (!current.composing) commandSelection(current, true);
+      const field = editingField(current.state), {from, to} = current.state.selection;
+      if (!event.clipboardData || field?.kind !== "body" || from < field.from || to > field.to) return false;
+      const content = field.node.content.cut(from - field.from, to - field.from);
+      let hasImage = false; content.forEach(node => {hasImage ||= node.type.name === "image";});
+      if (!hasImage) return false;
+      event.preventDefault();
+      event.clipboardData.setData(INLINE_CLIPBOARD, JSON.stringify({account, body: {type: "body", content: content.toJSON()}}));
+      const {dom, text} = current.serializeForClipboard(new Slice(content, 0, 0));
+      for (const img of dom.querySelectorAll("[data-nexus-image-id]")) img.replaceWith(img.getAttribute("aria-label") || "[image]");
+      event.clipboardData.setData("text/html", dom.innerHTML); event.clipboardData.setData("text/plain", text);
+      if (event.type === "cut" && current.editable) {latest.current.history?.boundary(); current.dispatch(current.state.tr.deleteSelection().setMeta("uiEvent", "cut"));}
+      return true;
+    };
     const restoredReference = referenceRef.current.getState();
     const view = new EditorView(element, {
       domParser: new NativeNoteParser(schema, PMDOMParser.fromSchema(schema).rules,
@@ -1147,6 +1303,41 @@ function NoteEditorContent(props: NoteEditorProps) {
         };
       },
       nodeViews: {
+        image(node, _current, getPos) {
+          // justify-type-assertion: image nodes are admitted by the canonical body grammar.
+          let attrs = node.attrs as ImageAttrs;
+          const dom = noteImageMount(attrs);
+          const key = `image:${++mountSerial.current}`;
+          const capture = insertingImage && isImageOriginal(node, insertingImage.attrs) ? insertingImage : null;
+          const preview = capture?.preview, bitmap = capture?.fitted;
+          if (capture) capture.fitted = null;
+          const fitted = bitmap ? noteImageCanvas(bitmap) : undefined;
+          const editable = () => {
+            const pos = getPos();
+            return pos !== undefined && !!canInsertImage(latest.current.projection ? fieldAt(_current.state.doc,pos) : editingField(_current.state));
+          };
+          let selected = false;
+          const display = (active: boolean) => {
+            selected = active;
+            dom.classList.toggle("ProseMirror-selectednode", active);
+            setImages(previous => new Map(previous).set(dom, {key, attrs, preview, fitted, getPos, selected: active, editable}));
+          };
+          display(false);
+          return {dom, selectNode: () => display(true), deselectNode: () => display(false),
+            update: next => {
+              if (!isImageOriginal(next, attrs) || next.attrs.width !== attrs.width || next.attrs.height !== attrs.height) return false;
+              // justify-type-assertion: this is the same canonical image node type.
+              attrs = next.attrs as ImageAttrs;
+              display(selected);
+              return true;
+            },
+            ignoreMutation: () => true,
+            stopEvent: event => event.target instanceof Element && !!event.target.closest("button,input,dialog,[role=dialog]"),
+            destroy: () => {
+              if (fitted) fitted.width = 0;
+              setImages(previous => {const next = new Map(previous); next.delete(dom); return next;});
+            }};
+        },
         resource_embed(node, current, getPos, decorations) {
           const position = getPos();
           const field = current.state.doc.type.name === "outline_doc" && position !== undefined ? fieldAt(current.state.doc, position) : editingField(current.state);
@@ -1170,7 +1361,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           if (workspace || embeddedField !== null) {
             const entry: EmbedPortal = {
               ref, field: embeddedField, label: typeof node.attrs.label === "string" ? node.attrs.label : null,
-              key: `embed:${++embedSerial.current}`,
+              key: `embed:${++mountSerial.current}`,
               ...(workspace && !standalone ? {kind: "mention"} : {kind: "preview", row_id: field?.row_id ?? null}),
             };
             setEmbeds(value => new Map(value).set(dom, entry));
@@ -1187,6 +1378,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       },
       editable: () =>
         latest.current.editable && !busy.current && inputMode.current === "text",
+      transformPastedHTML: html => imageAltHtml(html),
       clipboardTextSerializer: slice => clipboardPlainText(slice.content),
       clipboardTextParser: (text, at, _plain, current) => plainPaste(current, text, at),
       transformPasted: (slice, current) => latest.current.projection || current.state.selection.$from.parent.attrs.presentation === "code"
@@ -1227,7 +1419,8 @@ function NoteEditorContent(props: NoteEditorProps) {
         // Some sources offer an unsupported rich fragment, or only their first line as HTML.
         if (field?.kind === "body" && plain) {
           const literal = !pasted || plain.includes("\n") &&
-            (field.node.attrs.presentation === "code" || clipboardPlainText(pasted.content) !== plain);
+            (field.node.attrs.presentation === "code" || clipboardPlainText(pasted.content) !== plain &&
+              !omittedImagesExplainPlain(event.clipboardData?.getData("text/html") ?? "", plain.split("\n").filter(line => line.trim())));
           if (literal) pasted = plainPaste(current, plain, current.state.selection.$from);
         }
         if (!pasted) {
@@ -1247,6 +1440,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       },
       handleDOMEvents: {
         pointerdown(current, event) {
+          imageReturn.current = null;
           confirmingReturn = null;
           const field = event.target instanceof Element ? event.target.closest("[data-outline-field]") : null;
           if (field?.closest(".ProseMirror") === current.dom) {deletionKey = null; keylessDeletion = null;}
@@ -1273,6 +1467,13 @@ function NoteEditorContent(props: NoteEditorProps) {
           // Returning true leaves the browser event alone while stopping PM's
           // keymap/capture fallback from turning composition into a newline.
           if (composing || confirmingReturn) return true;
+          const selection = current.state.selection;
+          if (selection instanceof NodeSelection && selection.node.type.name === "image" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
+            (event.key === "Tab" || event.key === "Enter")) {
+            const dom = current.nodeDOM(selection.from);
+            const button = dom instanceof HTMLElement && dom.querySelector("button");
+            if (button) {event.preventDefault(); event.stopPropagation(); if (event.key === "Enter") button.click(); else button.focus(); return true;}
+          }
           commandSelection(current, event.key === "Backspace" || event.key === "Delete");
           const intent = activeReference(current.state);
           if (intent && referenceRef.current.bindings.handleKey(event, current.composing)) {
@@ -1332,6 +1533,15 @@ function NoteEditorContent(props: NoteEditorProps) {
           }
           if (!current.composing && !event.isComposing)
             commandSelection(current, event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward");
+          // Typing overtakes validation. Leave the selected original in place until
+          // admission and insert the new words after it so a refusal loses neither.
+          const end = event.inputType === "insertText" ? pendingTypingPosition(current) : null;
+          if (end !== null && event.cancelable && !event.isComposing && event.data) {
+            event.preventDefault();
+            const tr = current.state.tr;
+            current.dispatch(tr.setSelection(TextSelection.create(tr.doc,end)).insertText(event.data));
+            return true;
+          }
           // A keyboard can insert its clipboard as one text packet without a paste event.
           const text = event.inputType === "insertFromPaste" ? event.dataTransfer?.getData("text/plain") || event.data
             : event.inputType === "insertText" || event.inputType === "insertReplacementText" ? event.data : null;
@@ -1380,6 +1590,14 @@ function NoteEditorContent(props: NoteEditorProps) {
         focus(current) {
           suspended.current = false;
           latest.current.projection?.onFocus();
+          const returning = imageReturn.current;
+          imageReturn.current = null;
+          if (returning?.view === current && returning.pos < current.state.doc.content.size && isImageOriginal(current.state.doc.nodeAt(returning.pos), returning.attrs)) {
+            // Focusing a contenteditable can collapse its native range. Restore
+            // the atom when the shared dialog returns the focus it borrowed.
+            current.dispatch(current.state.tr.setSelection(NodeSelection.create(current.state.doc, returning.pos)));
+            current.focus();
+          }
           notifySelection(current.state);
           setReferenceFocused(true);
           setReferenceVisible(true);
@@ -1405,6 +1623,8 @@ function NoteEditorContent(props: NoteEditorProps) {
           confirmingReturn = null;
           nativeMark = event.isTrusted ? {start: event.timeStamp, end: null} : null;
           syncNativeSelection(current);
+          const end = pendingTypingPosition(current);
+          if (end !== null) current.dispatch(current.state.tr.setSelection(TextSelection.create(current.state.doc, end)));
           const field = editingField(current.state), block = field?.node;
           if (block && field && compositionBase.current === null)
             compositionBase.current = {
@@ -1440,6 +1660,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           const field = position && (current.state.doc.type.name === "outline_doc" ? fieldAt(current.state.doc, position.pos) : editingField(current.state));
           if (!position || !field) return true;
           const at = Math.max(field.from, Math.min(position.pos, field.to));
+          if (imageFiles(current, files, at)) return true;
           const selected = current.state.selection;
           if (editingField(current.state)?.row_id !== field.row_id || selected.from !== field.from || selected.to !== field.to)
             current.dispatch(current.state.tr.setSelection(TextSelection.create(current.state.doc, at)));
@@ -1466,6 +1687,24 @@ function NoteEditorContent(props: NoteEditorProps) {
             return true;
           }
           const files = [...(event.clipboardData?.files ?? [])];
+          const own = event.clipboardData?.getData(INLINE_CLIPBOARD);
+          if (own && field?.kind === "body") {
+            event.preventDefault();
+            let payload: unknown;
+            try {payload = JSON.parse(own);} catch {refuseImage({fact: "couldn’t read this copied image."}); return true;}
+            if (payload !== null && typeof payload === "object" && "account" in payload && payload.account === account && "body" in payload) {
+              if (!current.editable || current.composing || !canInsertImage(field) || current.state.selection.from < field.from || current.state.selection.to > field.to) return true;
+              try {
+                const body = parseBody(payload.body);
+                latest.current.history?.boundary();
+                current.dispatch(current.state.tr.replaceSelection(new Slice(schema.nodeFromJSON(body.body_pm_json).content, 0, 0)).setMeta("uiEvent", "paste"));
+                latest.current.history?.boundary();
+              } catch {refuseImage({fact: "couldn’t paste this image."});}
+              return true;
+            }
+            if (files.length && imageFiles(current, files)) return true;
+            refuseImage({fact: "image not inserted", reason: "copy the original image from the other account."}); return true;
+          }
           if (!files.length) {
             latest.current.history?.boundary();
             return field?.kind === "body" && field.node.attrs.presentation !== "code" && current.editable &&
@@ -1473,11 +1712,10 @@ function NoteEditorContent(props: NoteEditorProps) {
               latest.current.projection?.paste(event) === true;
           }
           event.preventDefault();
-          void attach(current, files);
+          if (!imageFiles(current, files)) void attach(current, files);
           return true;
         },
-        copy(current) {if (!current.composing) commandSelection(current, true); return false;},
-        cut(current) {if (!current.composing) commandSelection(current, true); return false;},
+        copy: copyImageSlice, cut: copyImageSlice,
       },
       handleKeyDown(current, event) {
         // ProseMirror also calls this hook directly when a DOM change resembles Enter.
@@ -1585,6 +1823,13 @@ function NoteEditorContent(props: NoteEditorProps) {
       dispatchTransaction(tr) {
         const projectionSource = tr.getMeta(outlineTransactionSource);
         const external = tr.getMeta(SOURCE) === "external" || projectionSource === "projection" || projectionSource === "semantic";
+        const selected = view.state.selection;
+        if (external && projectionSource !== "semantic" && tr.docChanged && selected instanceof NodeSelection && selected.node.type.name === "image" &&
+            tr.selection instanceof TextSelection && tr.selection.to === tr.selection.from + 1 && isImageOriginal(tr.doc.nodeAt(tr.selection.from), selected.node.attrs)) {
+          // Rebuilding an outline row restores its endpoints as a text range.
+          // Those same endpoints still select this private image as one atom.
+          tr.setSelection(NodeSelection.create(tr.doc, tr.selection.from));
+        }
         if (!external && latest.current.projection?.allowTransaction(tr) === false) {view.updateState(view.state); return;}
         if (inputMode.current !== "text" && !external && (tr.docChanged || tr.selectionSet && !(tr.selection instanceof NodeSelection && typeof tr.selection.node.attrs.row_id === "string"))) return;
         const first = tr.steps[0]?.toJSON();
@@ -1617,6 +1862,7 @@ function NoteEditorContent(props: NoteEditorProps) {
         if(binding && !editingQuery)tr.setMeta("addToHistory",false);
         const before = view.state;
         const after = before.apply(tr);
+        updateImageTargets(tr, external, before.selection);
         view.updateState(after);
         if (tr.docChanged && !external) {
           const meta = tr.getMeta(SOURCE) as NoteEdit["source"] | undefined;
@@ -1734,6 +1980,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     document.addEventListener("pointerdown", revokeReturn, true);
     binding?.attach(view, () => nativeInputOpen.current || compositionBase.current !== null || referenceRef.current.getState() !== null);
     const handle: NoteEditorHandle = {
+      imagePicker: () => canInsertImage(editingField(view.state)) && !view.composing ? pickImage : null,
       encodedBytes: () => binding?.baseline ? Y.encodeStateAsUpdate(binding.baseline).byteLength : 0,
       readText() {
         flushNativeDOM(view);
@@ -1806,6 +2053,8 @@ function NoteEditorContent(props: NoteEditorProps) {
         return true;
       },
       localHistory(command) {
+        const pending = command === "undo" && pendingImageUndo();
+        if (pending) return {enabled:true, execute: () => retireImage(pending)};
         const action = command === "undo" ? ownUndo : ownRedo;
         if (!latest.current.editable || busy.current || nativeInputOpen.current || view.composing || compositionBase.current !== null)
           return {enabled: false, execute() {}};
@@ -1821,6 +2070,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     latest.current.projection?.onViewReady(view);
     latest.current.onEditorReady?.(handle);
     return () => {
+      for (const target of imageTargets) retireImage(target);
       doors.abort();
       window.removeEventListener("blur", releaseDeletionKey);
       document.removeEventListener("pointerdown", revokeReturn, true);
@@ -1835,7 +2085,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     // Canonical refs and query branch owners may change within this body view.
     // All event handlers read the current authority through `latest`/`referenceRef`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visitId, bodyViewKey]);
+  }, [visitId, bodyViewKey, account]);
 
   useLayoutEffect(() => {
     const view = viewRef.current;
@@ -1957,6 +2207,21 @@ function NoteEditorContent(props: NoteEditorProps) {
           setAttachment(null);
         },
       }, discardVerb]} /> : null}
+      {[...images].map(([dom, image]) => createPortal(<NoteImage attrs={image.attrs} preview={image.preview} fitted={image.fitted}
+        edit={props.editable && image.editable() ? {selected: image.selected, returnFocus: () => viewRef.current?.dom ?? null,
+          restoreSelectionOnFocus() {
+            const view = viewRef.current, pos = image.getPos();
+            if (view && pos !== undefined) imageReturn.current = {view, pos, attrs: image.attrs};
+          },
+          describe(alt) {
+            const view = viewRef.current, pos = image.getPos();
+            if (!view || pos === undefined || !view.editable || !isImageOriginal(view.state.doc.nodeAt(pos), image.attrs)) return;
+            latest.current.history?.boundary();
+            const node = view.state.doc.nodeAt(pos)!;
+            const tr = view.state.tr.setNodeMarkup(pos, undefined, {...node.attrs, alt}, node.marks);
+            view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)).setMeta(SOURCE, "format"));
+            latest.current.history?.boundary();
+          }} : undefined}/>, dom, image.key))}
       {[...embeds].map(([dom, embed]) => {
         if (embed.kind === "mention") {
           return createPortal(<EmbeddedLabel kind="mention" resourceRef={embed.ref} field={embed.field} label={embed.label} />, dom, embed.key);
@@ -1983,7 +2248,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           />
         </div>
       ) : null}
-      {props.editable && inputMode.current === "text" && toolbar && presentation !== "title" && presentation !== "reference" && !(link && linkVisible) && (reference.state === null || reference.state.row_id !== activeRowId) ? (
+      {props.editable && inputMode.current === "text" && toolbar && !(viewRef.current?.state.selection instanceof NodeSelection && viewRef.current.state.selection.node.type.name === "image") && presentation !== "title" && presentation !== "reference" && !(link && linkVisible) && (reference.state === null || reference.state.row_id !== activeRowId) ? (
         <div
           ref={toolbarRef}
           className={styles.toolbar}
@@ -2080,6 +2345,10 @@ function NoteEditorContent(props: NoteEditorProps) {
 }
 
 interface EditingField { row_id: string | null; kind: "body" | "title" | "reference"; from: number; to: number; node: PMNode }
+function isImageOriginal(node: PMNode | null | undefined, attrs: PMNode["attrs"]): boolean {
+  return node?.type.name === "image" && node.attrs.id === attrs.id && node.attrs.sha256 === attrs.sha256;
+}
+
 function editingField(state: EditorState): EditingField | null {
   if (state.doc.type.name === "outline_doc") return fieldAt(state.doc, state.selection.anchor);
   const node = state.doc.firstChild;
@@ -2281,9 +2550,11 @@ function EmbeddedLabel(props: {resourceRef: string; label: string | null}
     return <a href={href} data-workspace-rich-target="true" onClick={activate} onKeyDown={activate}>{text}</a>;
   }
   return <>
+    {label === null && resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json?.content?.some(node => node.type === "image")
+      ? <><a href={`/highlights/${resourceRef.split(":")[1]}#annotation`}>annotation</a><NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/></> :
     <a href={`/highlights/${resourceRef.split(":")[1]}#annotation`}>{label !== null ? label : resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json !== null
       ? <NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/>
-      : held || read.data ? "annotation unavailable" : "annotation"}</a>
+      : held || read.data ? "annotation unavailable" : "annotation"}</a>}
   </>;
 }
 function EmbeddedWholeResource({resourceRef, scope, branch, atomic, inRow, onRevealRoot, beforeCollapse}: {

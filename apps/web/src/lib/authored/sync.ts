@@ -6,6 +6,7 @@
 import { changedResourceRefs } from "@nexus/authored/queries";
 import { mergeChanges } from "@nexus/authored/merge";
 import { emptyCorpus, FORMAT_REVISION, type CommandKey, type FeedChange } from "@nexus/authored/types";
+import type {ImageAttempt, ImageDebt} from "./imageTransfer";
 import { Persistence } from "./persistence";
 import { SIGN_IN_SYNC_DETAIL, UPDATE_SYNC_DETAIL, syncDetail, type SyncFacts } from "./status";
 import { ScopeTextNormalizer, type ScopeInputsPage, type ScopeTextPage, type ScopeNormalizationInterval, type NormalizedScopeChunk } from "@nexus/authored/scope";
@@ -16,6 +17,8 @@ import { ScopeTextNormalizer, type ScopeInputsPage, type ScopeTextPage, type Sco
 export interface Transport {
   json<T>(path: string, body: unknown | null, signal: AbortSignal): Promise<T>;
   snapshot(signal: AbortSignal): Promise<ReadableStream<Uint8Array>>;
+  imageUpload(after: string, signal: AbortSignal): Promise<ImageAttempt>;
+  imageDebt(): Promise<ImageDebt>;
 }
 /** A later attempt can answer these differently. 409 is here because the api answers a busy
  * row lock with it, and no wire field separates that from a permanent conflict. */
@@ -25,10 +28,14 @@ type Lane = "setup" | "upload" | "download" | "scope";
 type Failure = { error: unknown; attempts: number; since: number; retry_at: number | null };
 
 export class Sync {
-  private readonly abort = new AbortController();
+  private abort = new AbortController();
   private running: Promise<SyncStep> | null = null;
   private retired = false;
   private registered = false;
+  private imageFlight: Promise<void> | null = null;
+  private imageAfter = "";
+  private imageRetryAt = 0;
+  private imageFailures = 0;
   private refreshRequested = false;
   private pullNeeded = false;
   private pullTarget: string | null = null;
@@ -40,7 +47,7 @@ export class Sync {
   last_error: string | null = null;
   readonly facts: SyncFacts = { local_error: false, saving: false, ready: false, admission: "ready", failure: null, online: true, pending: false, scope_pending: true, scope_progress: null, cursor: "0", head: null };
   get detail(): string | null { return syncDetail(this.facts, this.last_error); }
-  constructor(readonly persistence: Pick<Persistence, "replica" | "pending" | "acknowledge" | "applyRemote" | "resetProvisioning" | "stage" | "finishProvisioning" | "scopeProgress" | "scopeRefs" | "scopeRepairRefs" | "scopeNeedsRepair" | "scopeReset" | "scopeRevoke" | "scopeMetadata" | "scopeText" | "scopeReuse" | "scopeNormalizationNext" | "scopeNormalizationRead" | "scopeNormalizationObservation" | "scopeNormalizationReset" | "scopeNormalized" | "scopeTextComplete" | "scopePublish">, readonly transport: Transport, readonly serialize: <T>(operation: () => Promise<T>) => Promise<T>, readonly changed: (corpusChanged?: boolean, resourceRefs?: readonly string[] | null) => void, readonly evidenceChanged: () => void) {}
+  constructor(readonly persistence: Pick<Persistence, "replica" | "hasPending" | "pending" | "acknowledge" | "applyRemote" | "resetProvisioning" | "stage" | "finishProvisioning" | "scopeProgress" | "scopeRefs" | "scopeRepairRefs" | "scopeNeedsRepair" | "scopeReset" | "scopeRevoke" | "scopeMetadata" | "scopeText" | "scopeReuse" | "scopeNormalizationNext" | "scopeNormalizationRead" | "scopeNormalizationObservation" | "scopeNormalizationReset" | "scopeNormalized" | "scopeTextComplete" | "scopePublish">, readonly transport: Transport, readonly serialize: <T>(operation: () => Promise<T>) => Promise<T>, readonly changed: (corpusChanged?: boolean, resourceRefs?: readonly string[] | null) => void, readonly evidenceChanged: () => void) {}
   step({ refresh }: { refresh: boolean }): Promise<SyncStep> {
     if (refresh) {
       this.refreshRequested = true;
@@ -66,9 +73,10 @@ export class Sync {
     }).finally(() => { this.running = null; });
     return this.running;
   }
-  stopped(): Promise<unknown> { return this.running ?? Promise.resolve(); }
+  stopped(): Promise<unknown> { return Promise.allSettled([this.running,this.imageFlight]); }
   private local<T>(operation: () => Promise<T>): Promise<T> { return this.serialize(() => { if (this.retired) throw new DOMException("authored synchronization stopped", "AbortError"); return operation(); }); }
   close() { this.retired = true; this.abort.abort(); }
+  resumeAfterRecovery() { this.abort = new AbortController(); this.retired = false; this.registered = false; this.refreshRequested = true; this.failures.clear(); }
   private status(error: unknown): number | null { return error !== null && typeof error === "object" && "status" in error ? Number(error.status) : null; }
   private due(lane: Lane): boolean {
     const failure = this.failures.get(lane);
@@ -108,9 +116,16 @@ export class Sync {
           this.refreshRequested = false; this.pullNeeded = true; this.pullTarget = null;
           if (this.sweep === null) this.scopeCheck = true;
         }
-        const pending = await this.local(() => this.persistence.pending());
+        const imageDebt = await this.transport.imageDebt();
+        this.facts.image_pending = imageDebt.owed;
+        this.facts.image_refused = imageDebt.refused;
+        if (imageDebt.owed && this.facts.online && !this.imageFlight && Date.now() >= this.imageRetryAt) {
+          // A slow binary request must not hold the next ordinary text turn.
+          this.imageFlight = this.imageStep().finally(() => {this.imageFlight = null;});
+        }
+        const pending = await this.local(() => this.persistence.hasPending());
         await Promise.all([
-          pending.length ? this.attempt("upload", () => this.upload()) : Promise.resolve(),
+          pending ? this.attempt("upload", () => this.upload()) : Promise.resolve(),
           this.pullNeeded ? this.attempt("download", () => this.download()) : Promise.resolve(),
           this.scopeCheck || this.sweep !== null || this.facts.scope_pending ? this.attempt("scope", () => this.scopeStep()) : Promise.resolve(),
         ]);
@@ -118,13 +133,30 @@ export class Sync {
       return await this.finishStep();
     } finally { this.changed(); }
   }
+  private async imageStep() {
+    try {
+      const attempt = await this.transport.imageUpload(this.imageAfter, this.abort.signal);
+      if (this.retired) return;
+      if (attempt.id) this.imageAfter = attempt.id;
+      if (attempt.state === "retry") throw new Error("image transfer pending");
+      const debt = await this.transport.imageDebt();
+      if (this.retired) return;
+      this.facts.image_pending = debt.owed;
+      this.facts.image_refused = debt.refused;
+      this.imageFailures = 0; this.imageRetryAt = 0;
+    } catch {
+      if (this.retired) return;
+      this.imageRetryAt = Date.now() + Math.min(30_000, 1000 * 2 ** Math.min(this.imageFailures++,5));
+    }
+    this.changed();
+  }
   /** Publish durable progress and lane failures after every admitted unit. */
   private async finishStep(): Promise<SyncStep> {
     if (this.retired) return { more: false, retry_after_ms: null };
     const progress = await this.local(() => this.persistence.scopeProgress());
     this.facts.scope_pending = progress.active_revision === null || progress.staging_revision !== null;
     this.facts.scope_progress = progress.staging_revision === null ? null : progress;
-    await this.local(async () => { this.facts.pending = (await this.persistence.pending()).length > 0; });
+    await this.local(async () => { this.facts.pending = await this.persistence.hasPending(); });
     const failure = [...this.failures.values()].sort((a, b) => a.since - b.since)[0];
     this.facts.local_error = failure !== undefined && failure.error !== null && typeof failure.error === "object" && "code" in failure.error && failure.error.code === "E_AUTHORED_LOCAL";
     this.facts.failure = failure === undefined || this.facts.admission !== "ready" || this.status(failure.error) === 0 && !this.facts.online ? null : { kind: failure.retry_at === null ? "Refused" : "Retrying", since: failure.since };
@@ -135,6 +167,7 @@ export class Sync {
       (this.scopeCheck || this.sweep !== null || this.facts.scope_pending) && this.due("scope") ||
       this.refreshRequested && !this.pullNeeded;
     const retries = [...this.failures.values()].flatMap(value => value.retry_at === null ? [] : [Math.max(1, value.retry_at - Date.now())]);
+    if (this.facts.online && (this.imageFlight || this.facts.image_pending || this.imageRetryAt > Date.now())) retries.push(Math.max(250, this.imageRetryAt - Date.now()));
     return { more, retry_after_ms: more || !retries.length ? null : Math.min(...retries) };
   }
   private acknowledge(source: CommandKey, sequence: string) {

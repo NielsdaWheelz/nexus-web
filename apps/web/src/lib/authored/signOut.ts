@@ -5,7 +5,7 @@
 import { mediaDatabaseName } from "@/lib/offline/browserDatabase";
 import { authoredBrowserDatabase } from "./workerProtocol";
 import { AuthoredSetupError, controlAuthoredAccount as control, openAuthoredStore } from "./client";
-import { announceRetirement, browserAccountTransition, markBrowserRetiring, readBrowserAdmission, clearBrowserRetiring } from "./binding";
+import { announceRetirement, browserAccountTransition, browserImageRecoveryFrozen, markBrowserRetiring, readBrowserAdmission, clearBrowserRetiring } from "./binding";
 import { closeWritingRuntime, discardWritingRuntime, hasUncommittedWriting, isAuthoredStorageFailure } from "@/lib/notes/runtime";
 export type BrowserRetirementPending = "blocked_database";
 async function purgeBrowser(accountId: string, onBlocked: () => void): Promise<void> {
@@ -47,6 +47,8 @@ export async function finishBrowserRetirement(onPending: (phase: BrowserRetireme
 export async function prepareAuthoredSignOut(accountId: string, confirm: (message: string | null) => boolean, lifetime?: string): Promise<boolean> {
   const browser = !("nexusAuthored" in window);
   if (browser && lifetime === undefined) {
+    if (await browserImageRecoveryFrozen(accountId).catch(() => false))
+      throw new Error("recovery is frozen. keep this profile until recovery finishes");
     if (!confirm("sign out of nexus?")) return false;
     const response = await fetch("/auth/signout", { method: "POST", credentials: "same-origin", redirect: "manual" });
     if (!response.ok && response.type !== "opaqueredirect") throw new Error("couldn’t sign out online");
@@ -62,6 +64,8 @@ export async function prepareAuthoredSignOut(accountId: string, confirm: (messag
     let paused = false;
     let fenced = false;
     try {
+      if (store !== null && await store.imageRecoveryFrozen())
+        throw new Error("recovery is frozen. keep this profile until recovery finishes");
       if (browser && store !== null) {
         paused = true;
         await control(accountId, "pause_commands", true);
@@ -77,7 +81,8 @@ export async function prepareAuthoredSignOut(accountId: string, confirm: (messag
         const lanes = ["profile", "cursor", "activity", "playback"] as const;
         const pending = await Promise.all(lanes.flatMap(lane => (["pending", "blocked"] as const).map(status => store.deviceRows(lane, { status }))));
         const nativePending = !browser && await (await import("@/lib/native/client")).pendingNativeDeviceWork();
-        unfinished = !accepted || hasUncommittedWriting() || nativePending || pending.some(rows => rows.length > 0);
+        const images = await store.imageDebt();
+        unfinished = images.owed || images.refused || !accepted || hasUncommittedWriting() || nativePending || pending.some(rows => rows.length > 0);
       }
       if (!confirm(unfinished
         ? "some changes haven’t been confirmed as synced. signing out removes them from this device.\n\ndiscard these changes and sign out?"
