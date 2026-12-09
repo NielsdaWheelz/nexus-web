@@ -54,6 +54,10 @@ import {
   type OutlineBranch,
 } from "@/lib/resources/outlineProjection";
 import { resolveResourceItem, type ResourceItem } from "@/lib/resources/items";
+import { usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
+import { suppressSelectionActivation, type TargetActivationEvent } from "@/lib/ui/targetActivation";
+import { normalizeWorkspaceHref } from "@/lib/workspace/workspaceHref";
 import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode, type ParseOptions, type ParseRule, type ResolvedPos, type Schema } from "prosemirror-model";
 import {
   AllSelection,
@@ -65,7 +69,7 @@ import {
   type Transaction,
   type Command,
 } from "prosemirror-state";
-import { EditorView, type DecorationSet, type DirectEditorProps } from "prosemirror-view";
+import { Decoration, DecorationSet, EditorView, type DirectEditorProps } from "prosemirror-view";
 import {
   history as ownHistory,
   redo as ownRedo,
@@ -270,6 +274,13 @@ interface CompositionInput {
   editBase: TextEditBase | null;
 }
 
+type EmbedPortal = {
+  ref: string;
+  field: "annotation" | null;
+  label: string | null;
+  key: string;
+} & ({kind: "mention"} | {kind: "preview"; row_id: string | null});
+
 /** The explicit upload risk an enclosing composer consults before abandonment. */
 export const noteEditorAttachmentOwnerId = (visitId: string, editorKey: string) =>
   resourceDraftOwnerId(visitId, `Notes.Attachment:${editorKey}`);
@@ -358,7 +369,7 @@ function NoteEditorContent(props: NoteEditorProps) {
   const linkInputId = useId();
   const linkErrorId = useId();
   const linkInput = useRef<HTMLInputElement | null>(null);
-  const [embeds, setEmbeds] = useState<ReadonlyMap<HTMLElement, {ref: string; field: "annotation" | null; label: string | null; row_id: string | null; key: string}>>(() => new Map());
+  const [embeds, setEmbeds] = useState<ReadonlyMap<HTMLElement, EmbedPortal>>(() => new Map());
   const embedSerial = useRef(0);
   const [toolbar, setToolbar] = useState(false);
   const inputMode = useRef<"text" | "blocks" | "controls">("text");
@@ -1078,6 +1089,7 @@ function NoteEditorContent(props: NoteEditorProps) {
         ),
         plugins: [
           inspectionPlugin(() => shell.current?.focus({ preventScroll: true })),
+          embedLayoutPlugin(),
           ownHistory(),
           keymap({
             Enter: enter,
@@ -1129,7 +1141,7 @@ function NoteEditorContent(props: NoteEditorProps) {
         };
       },
       nodeViews: {
-        resource_embed(node, current, getPos) {
+        resource_embed(node, current, getPos, decorations) {
           const position = getPos();
           const field = current.state.doc.type.name === "outline_doc" && position !== undefined ? fieldAt(current.state.doc, position) : editingField(current.state);
           if (field?.kind === "reference") {
@@ -1142,19 +1154,24 @@ function NoteEditorContent(props: NoteEditorProps) {
             dom.setAttribute("aria-label", `@${embedDisplayLabel(node.attrs.resource_ref, null, node.attrs.label)}`);
             return {dom, stopEvent: () => true, ignoreMutation: () => true};
           }
-          const standalone = field?.node.childCount === 1;
+          const standalone = standaloneEmbed(decorations);
           const dom = document.createElement(standalone ? "div" : "span");
           dom.contentEditable = "false";
           dom.className = "note-object-embed";
           const ref = node.attrs.resource_ref;
-          if (node.attrs.field === "annotation" || standalone && editorHost.embedded_preview === "workspace") {
-            const embeddedField: "annotation" | null = node.attrs.field === "annotation" ? "annotation" : null;
-            const entry = {ref, field: embeddedField, label: typeof node.attrs.label === "string" ? node.attrs.label : null, row_id: field?.row_id ?? null, key: `embed:${++embedSerial.current}`};
+          const embeddedField = node.attrs.field === "annotation" ? "annotation" : null;
+          const workspace = editorHost.embedded_preview === "workspace";
+          if (workspace || embeddedField !== null) {
+            const entry: EmbedPortal = {
+              ref, field: embeddedField, label: typeof node.attrs.label === "string" ? node.attrs.label : null,
+              key: `embed:${++embedSerial.current}`,
+              ...(workspace && !standalone ? {kind: "mention"} : {kind: "preview", row_id: field?.row_id ?? null}),
+            };
             setEmbeds(value => new Map(value).set(dom, entry));
-          }
-          else dom.textContent = embedDisplayLabel(ref, node.attrs.field, node.attrs.label);
+          } else dom.textContent = embedDisplayLabel(ref, embeddedField, node.attrs.label);
           return {
             dom,
+            update: (next, layout) => next.eq(node) && standaloneEmbed(layout) === standalone,
             stopEvent: () => true,
             ignoreMutation: () => true,
             destroy: () => setEmbeds(value => {const next = new Map(value); next.delete(dom); return next;}),
@@ -1624,6 +1641,25 @@ function NoteEditorContent(props: NoteEditorProps) {
       },
     });
     viewRef.current = view;
+    const door = (event: MouseEvent) => {
+      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      return anchor instanceof HTMLAnchorElement && view.dom.contains(anchor) ? anchor : null;
+    };
+    const followDoor = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.altKey) return;
+      const anchor = door(event);
+      if (!anchor || normalizeWorkspaceHref(anchor.href) || suppressSelectionActivation(event)) return;
+      const {href, protocol} = anchor;
+      if (protocol !== "mailto:" && protocol !== "http:" && protocol !== "https:") return;
+      event.preventDefault();
+      if (protocol === "mailto:") window.location.assign(href);
+      else window.open(href, "_blank", "noopener,noreferrer");
+    };
+    const keepCaret = (event: MouseEvent) => {
+      if (event.button === 0 && !event.altKey && door(event) && getBrowserTouchCapable()) event.preventDefault();
+    };
+    view.dom.addEventListener("click", followDoor);
+    view.dom.addEventListener("mousedown", keepCaret, true);
     const revokeReturn = () => {const returning = compositionBase.current?.returning; if (returning) returning.active = false;};
     const releaseDeletionKey = () => {deletionKey = null; revokeReturn();};
     window.addEventListener("blur", releaseDeletionKey);
@@ -1718,6 +1754,8 @@ function NoteEditorContent(props: NoteEditorProps) {
     latest.current.projection?.onViewReady(view);
     latest.current.onEditorReady?.(handle);
     return () => {
+      view.dom.removeEventListener("click", followDoor);
+      view.dom.removeEventListener("mousedown", keepCaret, true);
       window.removeEventListener("blur", releaseDeletionKey);
       document.removeEventListener("pointerdown", revokeReturn, true);
       latest.current.projection?.onViewReady(null);
@@ -1854,6 +1892,9 @@ function NoteEditorContent(props: NoteEditorProps) {
         },
       }, discardVerb]} /> : null}
       {[...embeds].map(([dom, embed]) => {
+        if (embed.kind === "mention") {
+          return createPortal(<InlineMention resourceRef={embed.ref} field={embed.field} label={embed.label} />, dom, embed.key);
+        }
         const owner = embed.row_id ?? props.embedding?.row_id ?? null;
         const context = embed.row_id !== null ? props.projection?.context(embed.row_id) : props.embedding?.context;
         // A portal has a mount identity; history names the stable field occurrence.
@@ -2103,6 +2144,51 @@ function inspectionPlugin(focus: () => void): Plugin<InspectionState | null> {
   });
 }
 
+const standaloneEmbed = (decorations: readonly Decoration[]) =>
+  decorations.some(decoration => decoration.spec.standaloneEmbed === true);
+
+/** The decoration makes ProseMirror reconcile an unchanged atom when its
+ * surrounding body changes between block and inline layout. */
+function embedLayoutPlugin(): Plugin<DecorationSet> {
+  const layout = (doc: PMNode) => {
+    const decorations: Decoration[] = [];
+    doc.descendants((body, position) => {
+      const atom = body.firstChild;
+      if (body.type.name === "body" && body.childCount === 1 && atom?.type.name === "resource_embed") {
+        const from = position + 1;
+        decorations.push(Decoration.node(from, from + atom.nodeSize, {}, {standaloneEmbed: true}));
+      }
+      return !body.isTextblock;
+    });
+    return DecorationSet.create(doc, decorations);
+  };
+  return new Plugin<DecorationSet>({
+    state: {
+      init: (_config, state) => layout(state.doc),
+      apply: (transaction, previous) => transaction.docChanged ? layout(transaction.doc) : previous,
+    },
+    props: {decorations(state) { return this.getState(state); }},
+  });
+}
+
+function useEmbeddedResource(resourceRef: string) {
+  const prepared = useContext(PreparedResourcesContext);
+  const held = prepared?.has(resourceRef) ?? false;
+  const read = useAuthoredQuery(held ? null : {kind: "resource", ref: resourceRef});
+  const resource = held ? prepared?.get(resourceRef)?.resource : read.data?.rows[0]?.resource;
+  return {held, read, resource};
+}
+
+function InlineMention({resourceRef, field, label}: {resourceRef: string; field: "annotation" | null; label: string | null}) {
+  const runtime = usePaneRuntime();
+  const {resource} = useEmbeddedResource(resourceRef);
+  const href = resource ? localResourceHref(resource, {activationField: field}) : null;
+  const text = embedDisplayLabel(resourceRef, field, label);
+  if (href === null) return text;
+  const activate = (event: TargetActivationEvent) => activateTargetLink({event, runtime, target: {href, labelHint: text}});
+  return <a href={href} data-workspace-rich-target="true" onClick={activate} onKeyDown={activate}>{text}</a>;
+}
+
 function EmbeddedResource({
   field, label,
   resourceRef,
@@ -2127,12 +2213,9 @@ function EmbeddedResource({
   return <EmbeddedWholeResource resourceRef={resourceRef} scope={scope} branch={branch} atomic={atomic} inRow={inRow} onRevealRoot={onRevealRoot} beforeCollapse={beforeCollapse}/>;
 }
 function EmbeddedAnnotation({resourceRef, label}: {resourceRef: string; label: string | null}) {
-  const prepared = useContext(PreparedResourcesContext);
-  const held = prepared?.has(resourceRef) ?? false;
-  const read = useAuthoredQuery(held ? null : {kind: "resource", ref: resourceRef});
-  const resource = held ? prepared!.get(resourceRef)?.resource : read.data?.rows[0]?.resource;
+  const {held, read, resource} = useEmbeddedResource(resourceRef);
   return <>
-    <a href={`/highlights/${resourceRef.split(":")[1]}#annotation`} data-workspace-rich-target="true">{label !== null ? label : resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json !== null
+    <a href={`/highlights/${resourceRef.split(":")[1]}#annotation`}>{label !== null ? label : resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json !== null
       ? <NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/>
       : held || read.data ? "annotation unavailable" : "annotation"}</a>
   </>;
@@ -2140,10 +2223,7 @@ function EmbeddedAnnotation({resourceRef, label}: {resourceRef: string; label: s
 function EmbeddedWholeResource({resourceRef, scope, branch, atomic, inRow, onRevealRoot, beforeCollapse}: {
   resourceRef: string; scope: string; branch: OutlineBranch; atomic: boolean; inRow: boolean; onRevealRoot(): void; beforeCollapse?(): Promise<boolean>;
 }) {
-  const prepared = useContext(PreparedResourcesContext);
-  const held = prepared?.has(resourceRef) ?? false;
-  const read = useAuthoredQuery(held ? null : {kind: "resource", ref: resourceRef});
-  const resource = held ? prepared!.get(resourceRef)?.resource : read.data?.rows[0]?.resource;
+  const {held, read, resource} = useEmbeddedResource(resourceRef);
   const serverOwned = resource ? !resource.authored_by_viewer : (held || read.data !== null) && !hasAuthoredContent(resourceRef);
   const [resolved, setResolved] = useState<ResourceItem | null>(null);
   const [failure, setFailure] = useState<unknown | null>(null);
