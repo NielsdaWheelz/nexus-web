@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import * as Icon from "@/lib/ui/icons";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { Announcement } from "@/components/feedback/Announcement";
 import { StageAnchor } from "@/components/feedback/Slips";
-import type { Line, Retract, Verb } from "@/components/feedback/stage";
+import type { Retract, Verb } from "@/components/feedback/stage";
 import NoteEditor, { type NoteEditorHandle } from "@/components/notes/NoteEditor";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
