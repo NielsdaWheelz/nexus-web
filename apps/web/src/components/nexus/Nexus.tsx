@@ -26,10 +26,7 @@ export default function Nexus() {
           buttonRef={buttonRef}
           paneCount={controller.panes.length}
           open={controller.open}
-          onOpen={() => {
-            buttonRef.current?.focus({ preventScroll: true });
-            controller.openRoot();
-          }}
+          onOpen={() => controller.openRoot(buttonRef.current)}
           onSwipe={input => {
             // Let the landing pane register its room before the stage speaks for it.
             const result = flushSync(() => controller.activateAdjacentPane(input));

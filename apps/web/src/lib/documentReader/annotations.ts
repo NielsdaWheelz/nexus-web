@@ -539,16 +539,27 @@ type NewHighlight = {
   readonly annotation: NoteBody | null;
 };
 
+async function prepareReaderCapture(store: AuthoredStore, accountId: string, capture: Capture, source: SourceLabel | null) {
+  const passage = await boundCapture(store, accountId, capture);
+  const sourceRef = capture.sourceRef;
+  // A known label refreshes the stub. An unknown source keeps its retained label.
+  if (source || !(await store.query({ kind: "resource", ref: sourceRef })).rows.length) {
+    passage.intents.push({ kind: "capture_source", source_ref: sourceRef,
+      capture: { kind: source?.kind ?? "media", label: source?.label ?? "source", publication: passage.selection.publication } });
+  }
+  return passage;
+}
+
+export async function citeReaderCapture(runtime: WritingRuntime, capture: Capture, source: SourceLabel | null): Promise<{ ref: string; intents: Intent[] }> {
+  const { selection, intents } = await prepareReaderCapture(await runtime.store, runtime.accountId, capture, source);
+  if (selection.passage_ref === null) throw new Error("a citation requires a bound reader capture");
+  return { ref: selection.passage_ref, intents };
+}
+
 export async function highlightIntents(store: AuthoredStore, accountId: string, input: NewHighlight): Promise<Intent[]> {
   const {id, capture, color, source, annotation} = input;
-  const {sourceRef} = capture;
-  const passage = await boundCapture(store, accountId, capture);
-  const intents: Intent[] = [...passage.intents];
-  // a known label refreshes the stub; an unknown source keeps its captured label or its type.
-  const known = source !== null || (await store.query({ kind: "resource", ref: sourceRef })).rows.length > 0;
-  if (source || !known) intents.push({ kind: "capture_source", source_ref: sourceRef,
-    capture: { kind: source?.kind ?? "media", label: source?.label ?? "source", publication: passage.selection.publication } });
-  intents.push(createHighlightIntent(highlightRef(id), sourceRef, passage.selection, color, annotation ?? emptyBody()));
+  const { selection, intents } = await prepareReaderCapture(store, accountId, capture, source);
+  intents.push(createHighlightIntent(highlightRef(id), capture.sourceRef, selection, color, annotation ?? emptyBody()));
   return intents;
 }
 

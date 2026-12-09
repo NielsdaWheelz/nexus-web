@@ -27,9 +27,9 @@ const RECENT_CAP = 8;
 const COMMAND_IDS = Object.keys(NEXUS_COMMANDS) as NexusCommandId[];
 /** The first three phone slots keep their places when the field acquires words. */
 export const TEXT_ACTIONS = [
-  { place: "today", command: "Nexus.Quick.Note", caption: "note", label: "note to today", icon: Icon.Today, add: true },
-  { place: "librarian", command: "Nexus.Quick.Chat", caption: "ask", label: "ask the librarian", icon: Icon.Chat, add: false },
-  { place: "notes", command: "Nexus.Quick.Page", caption: "page", label: "new page", icon: Icon.Page, add: true },
+  { place: "today", command: "Nexus.Quick.Note", caption: "note", label: "note to today", icon: Icon.Today, add: true, holds: true },
+  { place: "librarian", command: "Nexus.Quick.Chat", caption: "ask", label: "ask the librarian", icon: Icon.Chat, add: false, holds: true },
+  { place: "notes", command: "Nexus.Quick.Page", caption: "page", label: "new page", icon: Icon.Page, add: true, holds: false },
 ] as const;
 const PLACES: readonly DestinationId[] = [...TEXT_ACTIONS.map(action => action.place), "lectern", "libraries", "podcasts", "browse", "feeds", "atlas", "oracle"];
 const BROWSE_LABELS: Record<BrowseKind, string> = { WebArticle: "articles", Podcast: "podcasts", Video: "videos", Epub: "books" };
@@ -62,6 +62,8 @@ function paneRow(pane: NexusPane, tier: RankTier, usage: UsageMap, recency: numb
 /** The identity learned by a selection; the today place is date-free, quick note does not learn. */
 export function learnedHref(target: NexusTarget): string | null {
   if (target.kind === "InternalHref") return target.href;
+  if (target.kind === "Ask") return "/librarian";
+  if (target.kind === "CreateTitledPage" && !target.title.trim()) return "/pages/new";
   if (target.kind === "OpenDailyPage" && target.entry.kind === "View") return getDestination("today").href;
   return null;
 }
@@ -378,7 +380,6 @@ export function blankRows(input: {
   /** Pane ids, most recently active first: the rows' recency only. */
   readonly mru: readonly string[];
   readonly recent: readonly RecentItem[];
-  readonly useText: string | null;
   readonly tabs: boolean;
   readonly closed: readonly ClosedItem[];
   /** Closed rows not represented by recents: the desktop's three, the phone's every record. */
@@ -390,8 +391,6 @@ export function blankRows(input: {
   const recency = (pane: NexusPane) => panes.length - input.mru.indexOf(pane.id);
   const recents = input.recent.filter(item => input.tabs ? !panes.some(pane => holds(pane, item)) : !current || !holds(current, item)).slice(0, RECENT_CAP);
   return [
-    ...(input.useText ? [{ class: "Do" as const, key: "Continuation:UseText", localMatch: null, label: "use this text…", icon: Icon.Add, detail: input.useText,
-      action: { kind: "Available" as const, target: { kind: "UseText" as const, text: input.useText } }, ...UNSCORED, rank: rank("Navigation", "Substring") }] : []),
     ...(input.tabs ? panes.map(pane => paneRow(pane, "PrefixOrToken", NO_USAGE, recency(pane))) : []),
     ...recents.map(item => {
       const row = recentRow(item, panes, "PrefixOrToken", NO_USAGE, true);
@@ -427,7 +426,6 @@ export function nexusGroups(input: {
   if (!input.blank) return [...group("Results", "", input.rows), ...group("Continuations", "", input.continuations)];
   const where = (test: (row: NexusRow) => boolean) => input.rows.filter(test);
   return [
-    ...group("Continuations", "", where(row => row.key === "Continuation:UseText")),
     ...group("Open", "open", where(row => row.key.startsWith("Pane:"))),
     ...group("Recent", "recent picks", where(row => row.key.startsWith("Recent:"))),
     ...group("Closed", "closed", where(row => row.key.startsWith("Closed:"))),
@@ -443,12 +441,6 @@ export function choiceRows(page: NexusPage): NexusRow[] {
     const command = NEXUS_COMMANDS[id];
     return choice(command.label, command.icon, command.action(argument));
   };
-  if (page.kind === "UseText") return [
-    commandChoice("Nexus.Quick.Chat", page.text),
-    commandChoice("Nexus.Quick.Note", page.text),
-    choice("browse…", Icon.Browse, NEXUS_COMMANDS["Nexus.Quick.Browse"].action(page.text)),
-    choice("create…", Icon.Add, { kind: "Available", target: { kind: "ChooseCreate", initialDraft: page.text } }),
-  ];
   if (page.kind === "ChooseCreate") return [
     commandChoice("Nexus.Quick.Note", page.draft),
     commandChoice("Nexus.Quick.Page", page.draft),

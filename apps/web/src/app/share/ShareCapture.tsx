@@ -23,6 +23,7 @@ import { dailyId, linkId } from "@nexus/authored/identity";
 import { isVisible } from "@nexus/authored/merge";
 import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
 import AccountCalendarUnavailable from "@/components/notes/AccountCalendarUnavailable";
+import { bodyText } from "@nexus/authored/body";
 import { captureToday } from "@/lib/notes/api";
 import { getWritingRuntime, isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
 import type { CommandKey } from "@nexus/authored/types";
@@ -306,7 +307,7 @@ function PlainShare({ text, share, account }: { text: string; share: Share; acco
       const run = async () => {
         const existing = await inspect();
         if (existing !== null) return {available: existing, key: await (await runtime.store).readReplica()};
-        const key = await captureToday(runtime,localDate,noteId,trimmed);
+        const key = await captureToday(runtime,localDate,noteId,bodyText(trimmed),[]);
         return {available: true, key};
       };
       note.current = {accountId,localDate,noteId,capture:run(),failure:null,committed:false,check,run};

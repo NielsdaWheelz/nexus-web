@@ -385,7 +385,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     const fanGesture = press.hold(showFan, { mouse: true });
     const copyText: Verb = { label: "copy text", commandKey: "CopyDraftText", run: () => copy(draft.body.body_text) };
     const options: ActionDescriptor[] = [
-      { kind: "command", id: "CopyPassage", label: "copy passage", icon: <Icon.Copy />, disabledReason: composer.copyUnavailable ?? undefined,
+      { kind: "command", id: "CopyPassage", label: "copy passage", icon: <Icon.Copy />, disabled: composer.copyUnavailable !== null,
+        disabledReason: composer.copyUnavailable ?? undefined,
         onSelect: () => { if (composer.copyQuote !== null) copy(composer.copyQuote); } },
       { kind: "command", id: "SharePassage", label: "share", icon: <Icon.Share />, hasPopup: "dialog",
         onSelect: ({ triggerEl }) => sharePiece ? sharePiece(triggerEl) : verbs.share(triggerEl) },
@@ -485,7 +486,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       </div>
       {!isMobile && fieldOpen ? <div className={styles.legendKeys}>enter sends · shift+enter breaks · {usesMeta(platform) ? "cmd" : "ctrl"}+enter asks</div> : null}
       {failed ? <Hold id={`passage-write:${draft.id}`} attempt={failed.phase === "Preparation" ? failed.attempt : 0} risk={words}
-        line={words ? UNSAVED : { fact: "couldn’t save the highlight." }} verbs={[retrySave(failed.retry, operation !== undefined), ...(words ? [copyText] : [])]} />
+        line={words ? UNSAVED : { fact: "couldn’t save the highlight." }}
+        verbs={words ? [retrySave(failed.retry, operation !== undefined), copyText] : [retrySave(failed.retry, operation !== undefined)]} />
         : problem ? <Hold id={`passage-issue:${draft.id}`} risk={words} line={problem} verbs={words ? [copyText] : null} />
         : operation === "Save" || operation === "Card" ? <Hold id={`passage-pending:${draft.id}`} line={{ fact: "saving…" }} /> : null}
       {copying.notice}

@@ -28,7 +28,7 @@ import { createRandomId } from "@/lib/createRandomId";
 import { rejectedSelectionFact, useReaderState, type DraftAnchor, type Mark, type SelectionCapture, type SelectionEvent, type SelectionNotice } from "@/lib/documentReader/DocumentReader";
 import type { Reader } from "@/lib/documentReader/runtime";
 import { type HighlightColor } from "@/lib/documentReader/model";
-import { captureSelection, createHighlight, recolorHighlight, type SourceLabel, type Capture, type ReaderAnnotation } from "@/lib/documentReader/annotations";
+import { captureSelection, citeReaderCapture, createHighlight, recolorHighlight, type SourceLabel, type Capture, type ReaderAnnotation } from "@/lib/documentReader/annotations";
 import { keepColour, stickyColour } from "@/lib/documentReader/stickyColour";
 import { LocalCommitError, isAuthoredStorageFailure, type LocalCommit } from "@/lib/notes/runtime";
 import { useCardNotice, useLocalWorkHistory } from "@/lib/notes/work";
@@ -36,6 +36,7 @@ import { captureCard, createLink, LinkInputRefusal, prepareTarget, type CardAnsw
 import type { ReferenceInputHost } from "@/lib/resourceGraph/useReferenceInput";
 import { bodyHasContent, emptyBody } from "@nexus/authored/body";
 import { useAuthoredQuery, useWritingRuntime } from "@/lib/notes/hooks";
+import { useOfferHeld } from "@/lib/passage/held";
 import { definePaneVisitDataKey, usePaneVisitIdentity } from "@/lib/workspace/paneReturnMemento";
 import type { MediaAnnotations } from "./annotations";
 import { emptyDraftHistory, recordDraftEdit, samePassage, type ComposerDraft, type DraftIssue, type NoteEdit } from "./selectionDrafts";
@@ -523,6 +524,30 @@ export function useSelectionComposer(input: {
       return null;
     } finally { transferringChat.current = false; }
   };
+  useOfferHeld(pane.paneId, active && draft ? () => {
+    if (!prepareInteraction()) return null;
+    const opened = current.current;
+    const entry = opened && get(opened.draftId);
+    if (!opened || !entry || entry.issue?.kind === "Orphaned") return null;
+    const mark = entry.highlightId ? annotations.annotation(entry.highlightId) : null;
+    const capture = entry.capture;
+    const text = mark?.selection.quote_exact ?? capture?.selection.quote_exact;
+    const sourceRef = mark?.sourceRef ?? capture?.sourceRef;
+    if (!sourceRef || !text) return null;
+    const source = sourceLabel(sourceRef);
+    return {
+      kind: "Passage", text, source: source?.label ?? null,
+      cite: mark ? async () => ({ ref: mark.ref, intents: [] })
+        : capture?.passage ? runtime => citeReaderCapture(runtime, capture, source) : null,
+      ask(gloss) {
+        const live = read();
+        if (current.current?.id !== opened.id || !live || live.highlightId !== entry.highlightId || !samePassage(live.passage, entry.passage)) {
+          return { fact: "select the passage again.", reason: "your words are kept." };
+        }
+        return sendChat(gloss);
+      },
+    };
+  } : null);
   const restoreHistoryFocus = () => {
     if (current.current?.ownsFocus) show({ ...current.current, focus: true, serial: ++serial.current });
   };

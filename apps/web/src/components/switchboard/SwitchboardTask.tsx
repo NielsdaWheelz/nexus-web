@@ -7,6 +7,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperti
 import AccountMenu from "@/components/appnav/AccountMenu";
 import { isAccountDestinationId } from "@/components/appnav/navModel";
 import AsterismMark from "@/components/AsterismMark";
+import { HeldSlip } from "@/components/nexus/HeldSlip";
 import { NexusNotices, NexusRowBody, nexusRowAlias, nexusRowName, typedSideHead, windowed } from "@/components/nexus/NexusRow";
 import NexusPages from "@/components/nexus/NexusPages";
 import { NexusPaneDrag, NexusPaneSortable, paneCandidateName, paneRowName, paneDragStyle } from "@/components/nexus/NexusPaneList";
@@ -76,19 +77,20 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const taskPointerId = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   if (!controller.open && expanded) setExpanded(false);
+  const typed = controller.rootMode === "Typed";
+  const holding = typed || controller.held !== null;
   const { hold, tap } = usePress({
     active: controller.open,
     admits: () => isTopmostInteractionOwner("Nexus"),
-    resetOn: `${controller.page.kind}:${controller.query}`,
+    resetOn: `${controller.page.kind}:${controller.query}:${holding}`,
   });
-  const typed = controller.rootMode === "Typed";
   useLayoutEffect(() => {
     taskPointerId.current = null;
     if (!controller.open) blankStripOffset.current = 0;
   }, [controller.open]);
   useLayoutEffect(() => {
-    if (controller.open && stripRef.current) stripRef.current.scrollLeft = typed ? 0 : blankStripOffset.current;
-  }, [controller.open, controller.page.kind, typed]);
+    if (controller.open && stripRef.current) stripRef.current.scrollLeft = holding ? 0 : blankStripOffset.current;
+  }, [controller.open, controller.page.kind, holding]);
   // A mode's rows compose after the commit that enters it, so restore once they exist.
   // A restore can clamp without a scroll event; the position records where it landed.
   const composed = controller.groups.length > 0;
@@ -142,7 +144,6 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
     : `go · ${submitRow.key === catchword?.key && !lookup ? "all results" : rowPrimaryText(submitRow)}`;
   const earlier = controller.groups.filter(group => group.id === "Recent" || group.id === "Closed").flatMap(group => group.rows);
   const closedCount = earlier.filter(row => row.action.kind === "Available" && row.action.target.kind === "RestorePane").length;
-  const selection = controller.groups.find(group => group.id === "Continuations")?.rows ?? [];
   const openRows = controller.groups.find(group => group.id === "Open")?.rows ?? [];
   const activate = (row: NexusRow, event: TargetActivationEvent) => {
     const activation = targetActivation(event);
@@ -247,7 +248,6 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         <div id={GRID_ID} role="grid" aria-label={typed ? "find results" : "nexus options"} aria-colcount={1}
           aria-owns={typed && passagesShown && passages.length > 0 ? PASSAGES_ID : undefined} className={cx(nexus.grid, styles.grid)}>
           {typed ? bands.map(band => <div key={band.rows[0]!.key} role="rowgroup" aria-label={band.label} className={styles.group}>{band.rows.map((item, at) => row(item, at === 0 ? band.sideHead : ""))}</div>) : <>
-            {selection.length > 0 ? <div role="rowgroup" aria-label="selection" className={styles.group}>{head("selection")}{selection.map(item => row(item))}</div> : null}
             <div role="rowgroup" aria-label="open" id="mobile-nexus-open-panes" className={styles.group}>
               {head(`open · ${controller.panes.filter(pane => !controller.marked.includes(pane.id)).length}`)}{openRows.map(item => row(item))}
             </div>
@@ -268,26 +268,33 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         {typed ? <NexusNotices controller={controller} id={`${NOTICE_ID}-apparatus`} set="Apparatus" returnFocus={() => headingRef.current} /> : null}
       </div>
     </NexusPaneDrag>
-    <Legend label={typed ? "use this text" : "places"} onFocusCapture={trackFocus} end={legendEnd}
-      stripRef={stripRef} onStripScroll={event => { if (!typed) blankStripOffset.current = event.currentTarget.scrollLeft; }}>
-      {typed ? TEXT_ACTIONS.map(action => <LegendSign key={action.command} paired caption={action.caption}
-        data-nexus-control={`TextAction:${action.command}`} aria-label={action.label} glyph={<action.icon size="1.25rem" />}
-        badge={action.add ? <Icon.Add size="0.75rem" /> : null}
-        {...tap(element => {
-          const field = inputRef.current;
-          const text = controller.query;
-          if (!field || field.value !== text) return;
-          if (finishComposition.current) {
-            // Only this activation may settle and send the candidate the finger actually pressed.
-            element.focus({ preventScroll: true });
-            if (inputRef.current !== field) return;
-            const settled = !finishComposition.current && field.value === text;
-            field.focus({ preventScroll: true });
-            if (!settled) return;
-          }
-          controller.runTextAction(action.command, text);
-        })}
-      />) : <>{PLACES.map((place, index) => {
+    {controller.held !== null ? <HeldSlip held={controller.held} useAsWords={() => {
+      controller.useAsWords();
+      inputRef.current?.focus({ preventScroll: true });
+    }} /> : null}
+    <Legend label={holding ? "send to" : "places"} onFocusCapture={trackFocus} end={legendEnd}
+      stripRef={stripRef} onStripScroll={event => { if (!holding) blankStripOffset.current = event.currentTarget.scrollLeft; }}>
+      {holding ? TEXT_ACTIONS.map(action => {
+        const refusal = controller.heldRefusal(action.command);
+        return <LegendSign key={action.command} paired={refusal === null} refused={refusal} caption={action.caption}
+          data-nexus-control={`TextAction:${action.command}`} aria-label={action.label} glyph={<action.icon size="1.25rem" />}
+          badge={action.add ? <Icon.Add size="0.75rem" /> : null}
+          {...tap(element => {
+            const field = inputRef.current;
+            const text = controller.query;
+            if (!field || field.value !== text) return;
+            if (finishComposition.current) {
+              // Only this activation may settle and send the candidate the finger actually pressed.
+              element.focus({ preventScroll: true });
+              if (inputRef.current !== field) return;
+              const settled = !finishComposition.current && field.value === text;
+              field.focus({ preventScroll: true });
+              if (!settled) return;
+            }
+            controller.runTextAction(action.command, text);
+          })}
+        />;
+      }) : <>{PLACES.map((place, index) => {
         const gesture = hold(() => beside(place));
         return <LegendSign key={place.key} paired={index < TEXT_ACTIONS.length}
           data-nexus-control={place.key} aria-label={place.label} glyph={<place.icon size="1.25rem" aria-hidden="true" />}
@@ -328,7 +335,10 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         onKeyDown={event => {
           if (finishComposition.current || event.nativeEvent.isComposing || event.keyCode === 229 || event.key === "Process") { event.stopPropagation(); return; }
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); controller.escape(); }
-          else if (event.key === "Enter") {
+          else if (event.key === "Backspace" && event.currentTarget.value === "" && controller.held !== null) {
+            event.preventDefault();
+            controller.letGo();
+          } else if (event.key === "Enter") {
             const activation = workspaceTargetActivationIntent(event, "activate");
             if (activation.kind === "Unowned") return;
             event.preventDefault();
