@@ -38,13 +38,13 @@ per session, in the visit draft as now: `opened: Set<row_id>` and one new set `s
 | event | guard | effect |
 | --- | --- | --- |
 | **see** | a settled, link-keyed row is projected and not in `seen` | `seen` gains it; `opened` gains it if `memory.get(edge) ?? firstSight(row)` |
-| **press** | any of the eight writers of `opened` changes a settled, link-keyed row: toggle, fold chord, and the open an indent, drop, paste, split, undo or reveal needs | `opened` changes; `memory.set(edge, value)` |
-| **settle** | a pending row in `opened` gains its link | `memory.set(edge, true)` |
+| **press** | any of the eight writers of `opened` changes a settled, link-keyed row: toggle, fold chord, and the open an indent, drop, paste, split, undo or reveal needs | `opened` changes; `seen` gains it; `memory.set(edge, value)` |
+| **settle** | a pending row in `opened` gains its link | `seen` gains it; `memory.set(edge, true)` |
 | **end of visit** | the draft is dropped | memory stands |
 
 seeing only ever adds to `opened`. two occurrences of one edge, two panes and two tabs each keep their own `opened` and do not follow each other live; all agree from memory at their next first sight. two tabs hold separate copies of memory, loaded at account open; the last device write wins per edge. no filter-mode change: the filter reads `opened` and writes nothing.
 
-the [fold model](models/FoldMemory.tla) covers two tabs, two occurrences, link settlement, two queued writes per tab, failure and end of visit. seeing an occurrence preserves all device and tab memory. every kept value comes from a press or from an earlier press on a linkless row that settled open. tab writes remain ordered per edge and the last device write wins. tlc explored 219,370 states, and restoring a derived write on see violated the invariant. the [amended outline-links model](models/OutlineLinks.tla) checked 15,472 states over all 64 graphs on four vertices. the unconditional return violated soundness while a child read was loading.
+the [fold model](models/FoldMemory.tla) covers two tabs, two occurrences, link settlement, two queued writes per tab, failure and end of visit. seeing an occurrence preserves all device and tab memory. every kept value comes from a press or from an earlier press on a linkless row that settled open. tab writes remain ordered per edge and the last device write wins. tlc explored 97,756 distinct states. letting a read write memory or letting first sight adopt a second open occurrence each produced a counterexample. the [amended outline-links model](models/OutlineLinks.tla) checked 15,472 distinct states over all 64 graphs on four vertices. the unconditional return violated soundness while a child read was loading.
 
 ## contracts
 

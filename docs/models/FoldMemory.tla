@@ -29,16 +29,20 @@ Press(t, r) ==
     LET choice == IF r \in opened[t] THEN "shut" ELSE "open"
     IN /\ opened' = [opened EXCEPT ![t] =
              IF choice = "open" THEN @ \cup {r} ELSE @ \ {r}]
-       /\ IF r \in keyed[t] THEN Keep(t, choice)
-            ELSE UNCHANGED <<copies, issued, pending>>
-       /\ UNCHANGED <<seen, keyed, device>>
+       /\ IF r \in keyed[t]
+             THEN /\ seen' = [seen EXCEPT ![t] = @ \cup {r}]
+                  /\ Keep(t, choice)
+             ELSE UNCHANGED <<seen, copies, issued, pending>>
+       /\ UNCHANGED <<keyed, device>>
 
 Settle(t, r) ==
     /\ r \notin keyed[t]
     /\ keyed' = [keyed EXCEPT ![t] = @ \cup {r}]
-    /\ IF r \in opened[t] THEN Keep(t, "open")
-         ELSE UNCHANGED <<copies, issued, pending>>
-    /\ UNCHANGED <<seen, opened, device>>
+    /\ IF r \in opened[t]
+          THEN /\ seen' = [seen EXCEPT ![t] = @ \cup {r}]
+               /\ Keep(t, "open")
+          ELSE UNCHANGED <<seen, copies, issued, pending>>
+    /\ UNCHANGED <<opened, device>>
 
 Write(t, success) ==
     /\ pending[t] # <<>>
@@ -63,7 +67,9 @@ Sound ==
          /\ copies[t] \in issued[t] \cup {"unset"}
          /\ \A i \in 1..Len(pending[t]) : pending[t][i] \in issued[t]
          /\ Len(pending[t]) > 0 => pending[t][Len(pending[t])] = copies[t]
-    /\ device \in UNION {issued[t] : t \in Tabs} \cup {"unset"}
+    /\ device \in (UNION {issued[t] : t \in Tabs}) \cup {"unset"}
 Passive == [][\A t \in Tabs, r \in Rows, proven \in BOOLEAN :
     See(t, r, proven) => UNCHANGED <<keyed, copies, issued, pending, device>>]_vars
+OneFirstSight == [][\A t \in Tabs, r \in Rows, proven \in BOOLEAN :
+    (copies[t] = "unset" /\ opened[t] # {} /\ See(t, r, proven)) => opened' = opened]_vars
 =============================================================================
