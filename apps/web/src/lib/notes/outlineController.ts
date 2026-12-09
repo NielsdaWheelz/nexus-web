@@ -393,6 +393,7 @@ export class OutlineController {
       history: this.history, notify: this.pendingChanged, capture: () => this.capture(),
       canRetain: () => this.commandFits(0, 0),
       rangeSnapshot: () => this.rangeSnapshot(), installRange: (plan, mayFocus, action) => this.installRange(plan, mayFocus, action),
+      indented: count => this.announce(count === 1 ? "indented" : `indented ${count} items`),
       document: ref => this.writing(ref),
       occurrence: id => this.retained(id),
       prepared: (row, document) => {

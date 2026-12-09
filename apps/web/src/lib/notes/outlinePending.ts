@@ -33,6 +33,7 @@ interface InputOwner {
   rangeSnapshot(): RangeSnapshot;
   canRetain(): boolean;
   installRange(plan: RangePlan, mayFocus: () => boolean, action: "undo" | "redo" | null): void;
+  indented(count: number): void;
   document(ref: string): WritingDocument | null;
   occurrence(row_id: string): PendingOutlineField | null;
   prepared(row: PendingOutlineField, document: WritingDocument): void;
@@ -470,6 +471,7 @@ export class OutlinePendingInput {
               if (after) this.place(row.row_id, anchor(row.row_id, after), after.before_id);
             }
             if (repaired || JSON.stringify(final.plan.selection_after) !== JSON.stringify(accepted.selection_after)) this.owner?.installRange(final.plan, mayFocus, action);
+            if (action === null && final.plan.command === "indent" && this.owner === owner && mayFocus()) owner.indented(final.plan.changes.length);
             this.resume(); this.notify();
           }).catch(error => this.fail(error)).finally(finish);
           release(); this.owner?.installRange(accepted, mayFocus, action);
