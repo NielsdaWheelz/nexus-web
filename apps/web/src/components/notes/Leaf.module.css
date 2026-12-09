@@ -18,7 +18,7 @@
 }
 
 .leaf a[href] {
-  color: var(--ink);
+  color: inherit;
   text-decoration: underline 1px var(--accent);
   text-underline-offset: .2em;
 }
@@ -26,4 +26,32 @@
 .leaf a[href]:hover {
   background-color: var(--accent-muted);
   text-decoration-thickness: 2px;
+}
+
+@media (any-pointer: coarse) {
+  .leaf { --leaf-sign-floor: 44px; }
+}
+
+@container primaryPane (min-width: 52rem) {
+  .leaf {
+    --leaf-gap: var(--space-6);
+    --leaf-track: 11rem;
+    --leaf-end: calc(var(--space-4) + var(--leaf-gap) + var(--leaf-track));
+    --leaf-start: clamp(var(--space-2),
+      calc(100% - 34rem - var(--outline-text-start) - var(--leaf-end)), var(--space-6));
+    --leaf-tail-display: block;
+    --leaf-tail-leading: 0px;
+  }
+
+  /* The track's margin box takes no column space. Its height still belongs to the row. */
+  .leaf :global([data-leaf-tail]) {
+    --leaf-tail-gap: calc(var(--leaf-gap) + var(--leaf-tail-offset, 0px));
+    flex: none;
+    flex-wrap: wrap;
+    inline-size: var(--leaf-track);
+    max-inline-size: none;
+    white-space: normal;
+    text-wrap: pretty;
+    margin-inline: var(--leaf-tail-gap) calc(-1 * (var(--leaf-tail-gap) + var(--leaf-track)));
+  }
 }

@@ -22,7 +22,7 @@
 .day {
   position: absolute;
   inset-inline: 0;
-  overflow: clip;
+  overflow-y: clip;
 }
 
 .natural {

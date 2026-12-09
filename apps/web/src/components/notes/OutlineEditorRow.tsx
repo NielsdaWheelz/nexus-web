@@ -140,7 +140,7 @@ function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["retu
   return <button ref={button} type="button" contentEditable={false} data-outline-return=""
     className={`${styles.control} ${styles.returnLine}`} aria-label={`show earlier occurrence of ${back.label}`}
     onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); reveal(back.target);}}>
-    <Icon.Locate className={styles.glyph} aria-hidden="true"/><span className={styles.content}>{back.label}</span><span className={styles.tail}>see above</span>
+    <Icon.Locate className={styles.glyph} aria-hidden="true"/><span className={styles.content}>{back.label}</span><span className={styles.tail} data-leaf-tail="">see above</span>
   </button>;
 }
 

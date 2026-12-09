@@ -2449,6 +2449,7 @@ export class OutlineController {
   private nodeView = (node: PMNode): NodeView => {
     const id = String(node.attrs.row_id), dom = document.createElement("div"), guides = document.createElement("div"), head = document.createElement("div"), leading = document.createElement("div"), disclose = document.createElement("div"), body = document.createElement("div"), content = document.createElement("div"), presentation = document.createElement("div"), annotation = document.createElement("div"), trailing = document.createElement("div");
     dom.className = rowStyles.row; head.className = rowStyles.head; leading.className = rowStyles.leading; trailing.className = rowStyles.trailing; body.className = rowStyles.content;
+    trailing.dataset.leafTail = "";
     leading.contentEditable = "false"; disclose.contentEditable = "false"; trailing.contentEditable = "false"; guides.contentEditable = "false"; presentation.contentEditable = "false"; annotation.contentEditable = "false"; content.dataset.outlineField = id;
     annotation.dataset.outlineAnnotation = "true";
     disclose.dataset.outlineDisclose = "true"; guides.dataset.outlineGuides = "true";

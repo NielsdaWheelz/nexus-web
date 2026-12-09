@@ -45,7 +45,7 @@
   min-width: 0;
   align-content: center;
   min-height: 1lh;
-  padding-inline-start: var(--space-2);
+  padding-inline-start: var(--leaf-tail-leading, var(--space-2));
 }
 
 .tail:empty {display: none; }

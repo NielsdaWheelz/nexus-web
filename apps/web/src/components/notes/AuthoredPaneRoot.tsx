@@ -153,8 +153,8 @@ export function useAuthoredPaneRoot(controller: OutlineController | null, field:
         embedding={{row_id: controller.pending.root_id, context: controller.projection.context(controller.pending.root_id)}}
         reference={controller.projection.reference(controller.pending.root_id)} inspection={inspection}
         onEditorReady={ready} onSelectionChange={selectionChanged}/>
-      {work?.designation.kind === "todo" ? <div className={styles.tail}><WorkTail work={work} today={today}/></div>
-        : work?.designation.kind === "habit" ? <div className={styles.tail}>
+      {work?.designation.kind === "todo" ? <div className={styles.tail} data-leaf-tail=""><WorkTail work={work} today={today}/></div>
+        : work?.designation.kind === "habit" ? <div className={styles.tail} data-leaf-tail="">
           <HabitWeek day={today} dates={work.habit_dates} label={title} onOpen={day => openHabitHistory(controller.rootRef, day, controller.history)}/>
         </div> : null}
     </div></RootAttachment>

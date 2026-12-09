@@ -190,7 +190,7 @@
 [data-type-role="margin"] [data-type-role="reader"] { --outline-glyph: 14px; }
 @media (any-pointer: coarse) {
   [data-type-role="reader"] {
-    --outline-disclose: 14px; --outline-sign: max(28px, 1.5em); --outline-indent: max(16px, 1em);
+    --outline-disclose: 14px; --outline-sign: max(var(--leaf-sign-floor, 28px), 1.5em); --outline-indent: max(16px, 1em);
     /* a coarse one-line row is at least 32px, and never pads less than 4px. */
     --outline-pad: max(4px, calc((32px - 1lh) / 2));
   }

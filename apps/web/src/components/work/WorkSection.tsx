@@ -219,7 +219,7 @@ function WorkList({kind, work, today, history, board, ariaLabel, duplicates}: {
           const item = records.get(id);
           const row = visible.get(id);
           const style: CSSProperties | undefined = top === undefined ? undefined :
-            {position:"absolute", insetInline:0, top, blockSize:size, overflow:size === undefined ? undefined : "clip"};
+            {position:"absolute", insetInline:0, top, blockSize:size, overflowY:size === undefined ? undefined : "clip"};
           if (!row || excluded.has(id)) return <li key={id} aria-hidden="true" role="presentation" style={style}/>;
           return <WorkRow key={id} row={row} listed={work.rows.has(id)} kind={kind} today={today} history={history}
             item={item} board={board} recover={listFocus} afterKeyboardPress={() => nextSign(rank)?.focus({preventScroll:true})} slot={{ref:index.measure, rank, count:index.count, style}}/>;
@@ -362,9 +362,11 @@ function WorkRow({slot, row, listed, kind, today, history, item, board, recover,
         {document ? <BoundNoteEditor noteRef={ref} document={document} session={history}
           onAttachmentActiveChange={setAttachment} onLinkInputActiveChange={setReference}/> : null}
       </div>
-      {resource.work.designation.kind === "habit" ?
-        <HabitWeek day={today} dates={resource.work.habit_dates} label={label ?? "habit"} onOpen={day => openHabit(ref, day, history)}/> :
-        leaving !== null && !showingOpen ? null : <WorkTail work={resource.work} today={today}/>}
+      <div className={styles.tail} data-leaf-tail="">
+        {resource.work.designation.kind === "habit" ?
+          <HabitWeek day={today} dates={resource.work.habit_dates} label={label ?? "habit"} onOpen={day => openHabit(ref, day, history)}/> :
+          leaving !== null && !showingOpen ? null : <WorkTail work={resource.work} today={today}/>}
+      </div>
     </div>
   </li></IndexRowWindow>;
 }
