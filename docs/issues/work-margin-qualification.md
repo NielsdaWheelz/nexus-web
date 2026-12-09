@@ -277,14 +277,19 @@ the existing pane refresh anchor eligible for that first publication.
 the raw red geometry and reopened log are in
 `nexus-work-margin-first-agenda-firefox-bc519` (`c358ebfa322f`). the owned
 runtime was removed and macos virtualization held the detached checkout.
+the same fixture passed at `2a96b04ff`. scroll top moved from 140 to
+1,004 px as work grew by 864 px. the article stayed focused at 100 px, and
+the record stayed in its original position in the viewport. green evidence
+is in `nexus-work-margin-first-agenda-firefox-2a96`.
 
 `2a96b04ff` resolves a visible daily page with one existing typed point
 query. an empty or deleted day takes an extra read before its original
 resolution. a port probe counted the live-day cadence changing from
 `binding, states` to `daily`. it covered active and dormant canonical ids,
 an empty day, repeat-id share, and refusal propagation. the reopened probe
-log is `/tmp/nexus-daily-resolution.9fbgaWMl/evidence.txt` on the development
-workstation (`15a938682737`). both combined fixes await the exact live rerun.
+is `~/.local/state/nexus/work-margin-capture-capacity/daily-resolution.log`
+on the development workstation (`15a938682737`). the combined build still
+needs its exact timing reruns.
 
 ## acceptance still open
 
