@@ -430,22 +430,19 @@ export function useSelectionComposer(input: {
         if (!annotation) throw new Error("the passage command has no capture");
         if (command.kind === "Highlight") {
           if (annotation.color !== command.color) await recolorHighlight(writing, annotation, command.color);
-        } else if (command.kind === "Save") {
-          const colour = {kind: "update_highlight" as const, ref: annotation.ref, selection: null, color: submitted.color};
-          if (note) {
-            if (submitted.annotationBase === null) throw new Error("a materialized selection has no annotation baseline");
-            const clone = hydrateNote(submitted.annotationBase);
-            const vector = Y.encodeStateVector(clone);
-            let delta: Uint8Array;
-            try {
-              applyDraftBody(clone, readBody(clone), note);
-              delta = Y.encodeStateAsUpdate(clone, vector);
-              createdBody = encodeBytes(Y.encodeStateAsUpdate(clone));
-            } finally {clone.destroy();}
-            const document = await writing.openDocument(annotation.ref), origin = Symbol("selection annotation save");
-            await writing.admitWriting({credit: null, existing: [{document, origin}], notes: [], mutate: () => {Y.applyUpdate(document.doc, delta, origin);},
-              prepare: async () => annotation.color === submitted.color ? [] : [colour]}).result;
-          } else if (annotation.color !== submitted.color) await writing.run(colour);
+        } else if (command.kind === "Save" && note) {
+          if (submitted.annotationBase === null) throw new Error("a materialized selection has no annotation baseline");
+          const clone = hydrateNote(submitted.annotationBase);
+          const vector = Y.encodeStateVector(clone);
+          let delta: Uint8Array;
+          try {
+            applyDraftBody(clone, readBody(clone), note);
+            delta = Y.encodeStateAsUpdate(clone, vector);
+            createdBody = encodeBytes(Y.encodeStateAsUpdate(clone));
+          } finally {clone.destroy();}
+          const document = await writing.openDocument(annotation.ref), origin = Symbol("selection annotation save");
+          await writing.admitWriting({credit: null, existing: [{document, origin}], notes: [], mutate: () => {Y.applyUpdate(document.doc, delta, origin);},
+            prepare: async () => []}).result;
         }
 
         return finish();
