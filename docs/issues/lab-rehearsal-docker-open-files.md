@@ -48,6 +48,14 @@ on 2026-12-06 the docker desktop vm also held the root, `deploy/` and
 `deploy/postgres-init.sql` of clean detached rehearsal `rehearsal-xsy80eur`
 at `bf4783301` from [jarvis pr #412](https://github.com/NielsdaWheelz/jarvis/pull/412).
 
+on 2026-12-09 the work-margin firefox baseline and first candidate removed
+their owned application runtimes. the extended firefox and paired webview labs
+did too. the detached cleanup guard still found the virtualization process, pid
+`5791`, in `rehearsal-co1y0hxk`, `rehearsal-v4jkekfu`, `rehearsal-j7np6ajc`
+and `rehearsal-o0s5fi10`. the focused firefox replay retained
+`rehearsal-wdzfdkj6` with the same holder. the checkout outcomes are recorded
+in [work margin qualification](work-margin-qualification.md).
+
 the 2026-12-09 leaf rehearsals reproduced this on macbook after the owned
 browser and paired android labs tore down. the guard reported virtualization
 pid `5791` in `green-v3`, `green-focused`, `red-return-v2` and
@@ -60,3 +68,10 @@ android lab also verified its package absent. the wrapper retained clean
 `rehearsal-05zlcjke/checkout` and `rehearsal-mkija259/checkout` with pid `5791`.
 the `final-v4` and `device-v6` receipts were independently verified during the
 outline-links qualification.
+
+on 2026-12-09 player stow removed its owned lab runtime after two passing
+chromium runs at `41ce59d6f`. docker still held the clean
+`rehearsal-lu4fp0mu/checkout` through pid `5791` on recheck. baseline and probe
+checkouts hit the same guard. the player stow qualification records the
+browser verdict and timing independently of the temporary artifacts.
+[player stow](../player-stow.md#qualification)

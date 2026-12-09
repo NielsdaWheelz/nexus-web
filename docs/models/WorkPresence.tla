@@ -7,7 +7,7 @@ EXTENDS Naturals, Sequences
 CONSTANTS MaxPress, MaxRemote
 Top == 2 * MaxPress + MaxRemote
 Nil == Top + 1
-None == [phase |-> "none", press |-> 0, commit |-> Nil, undoing |-> FALSE, undo |-> Nil]
+None == [phase |-> "none", press |-> 0, commit |-> Nil, elapsed |-> FALSE, undoing |-> FALSE, undo |-> Nil]
 VARIABLES hist, rev, stamp, seen, rec, queue, presses, remotes, want, wrote
 vars == <<hist, rev, stamp, seen, rec, queue, presses, remotes, want, wrote>>
 
@@ -32,20 +32,25 @@ Init == /\ hist = [i \in 0..Top |-> "open"] /\ rev = 0 /\ stamp = 0 /\ seen = 0
 \* A press on an open sign: the row stands drawn done and the write is sent.
 Press == /\ DrawnOpen /\ ~rec.undoing /\ presses < MaxPress
          /\ presses' = presses + 1
-         /\ rec' = [phase |-> "leaving", press |-> presses + 1, commit |-> Nil, undoing |-> FALSE, undo |-> Nil]
+         /\ rec' = [phase |-> "leaving", press |-> presses + 1, commit |-> Nil, elapsed |-> FALSE, undoing |-> FALSE, undo |-> Nil]
          /\ queue' = Append(queue, [press |-> presses + 1, op |-> "complete"])
          /\ want' = "done" /\ wrote' = Nil
          /\ UNCHANGED <<hist, rev, stamp, seen, remotes>>
 
-\* A second press while the row still stands: the conditional undo, queued behind its write.
-Again == /\ rec.phase = "leaving" /\ ~rec.undoing
+\* A second press before D: the conditional undo, queued behind its write.
+Again == /\ rec.phase = "leaving" /\ ~rec.elapsed /\ ~rec.undoing
          /\ rec' = [rec EXCEPT !.undoing = TRUE]
          /\ queue' = Append(queue, [press |-> rec.press, op |-> "undo"])
          /\ want' = "open" /\ wrote' = Nil
          /\ UNCHANGED <<hist, rev, stamp, seen, presses, remotes>>
 
-\* After D, and once the reader is not using the row.
-Timer == /\ rec.phase = "leaving" /\ ~rec.undoing
+\* The sign's undo expires even when the reader still holds the row.
+HoldEnd == /\ rec.phase = "leaving" /\ ~rec.elapsed /\ ~rec.undoing
+           /\ rec' = [rec EXCEPT !.elapsed = TRUE]
+           /\ UNCHANGED <<hist, rev, stamp, seen, queue, presses, remotes, want, wrote>>
+
+\* The animation and release of the retained row may delay departure past D.
+Timer == /\ rec.phase = "leaving" /\ rec.elapsed /\ ~rec.undoing
          /\ rec' = Clean([rec EXCEPT !.phase = "gone"], hist, seen)
          /\ UNCHANGED <<hist, rev, stamp, seen, queue, presses, remotes, want, wrote>>
 
@@ -85,12 +90,14 @@ Read == /\ seen < rev
         /\ \E s \in (seen + 1)..rev : seen' = s /\ rec' = Clean(rec, hist, s)
         /\ UNCHANGED <<hist, rev, stamp, queue, presses, remotes, want, wrote>>
 
-Next == Press \/ Again \/ Timer \/ Commit \/ Other \/ Read
-Spec == Init /\ [][Next]_vars /\ WF_vars(Timer) /\ WF_vars(Commit) /\ WF_vars(Read)
+Next == Press \/ Again \/ HoldEnd \/ Timer \/ Commit \/ Other \/ Read
+Spec == Init /\ [][Next]_vars /\ WF_vars(HoldEnd) /\ WF_vars(Timer) /\ WF_vars(Commit) /\ WF_vars(Read)
 
 TypeOK == /\ rev \in 0..Top /\ seen \in 0..rev /\ presses \in 0..MaxPress /\ remotes \in 0..MaxRemote
           /\ rec.phase \in {"none", "leaving", "gone", "returning"}
+          /\ rec.elapsed \in BOOLEAN
           /\ want \in {"none", "done", "open"} /\ wrote \in 0..Nil
+NoLateUndo == rec.elapsed => ~rec.undoing
 \* The reader's last gesture is never contradicted by a read that has not caught up with it.
 NoStaleOpen == (want = "done" /\ (wrote = Nil \/ seen < wrote)) => ~DrawnOpen
 NoStaleDone == (want = "open" /\ (wrote = Nil \/ seen < wrote)) => DrawnOpen

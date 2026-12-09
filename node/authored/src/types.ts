@@ -190,7 +190,9 @@ export type WorkRegisterRequest = (WorkRegisterSource & (RankedIndexRequest | Ca
 };
 export type WorkWaiting = {backlog: number; blocked: number};
 export type WorkRegisterResult<K extends WorkKind = WorkKind> = RankedIndexResult<WorkIndexItem,
-  K extends "work_agenda" ? {waiting: WorkWaiting} : {waiting?: never}> | CapturedIndexResult<WorkIndexItem> |
+  K extends "work_agenda" ? {waiting: WorkWaiting; all_kept?: never}
+    : K extends "work_habits" ? {waiting?: never; all_kept: boolean}
+    : {waiting?: never; all_kept?: never}> | CapturedIndexResult<WorkIndexItem> |
   {kind: "placements"; items: {ref: ResourceRef; rank: number; present: boolean}[]} |
   {kind: "row"; item: WorkIndexItem | null};
 export interface OutlineIndexItem { link_id: string; other_ref: ResourceRef; matched: boolean }

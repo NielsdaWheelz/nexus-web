@@ -39,11 +39,20 @@ function useLiveClock(clock: BarClock) {
   return { live, positionMs, durationMs: durationMsKnown };
 }
 
-const fill = (fraction: number) => ({ "--played": Math.min(1, Math.max(0, fraction)) }) as CSSProperties;
+function playedFraction(clock: BarClock, positionMs: number, durationMs: number): number | null {
+  const fraction = clock.kind === "Still" ? clock.progress : durationMs > 0 ? positionMs / durationMs : 0;
+  return fraction === null ? null : Math.min(1, Math.max(0, fraction));
+}
+
+export function usePlayedFraction(clock: BarClock): number | null {
+  const { positionMs, durationMs } = useLiveClock(clock);
+  return playedFraction(clock, positionMs, durationMs);
+}
+
+const fill = (fraction: number) => ({ "--played": fraction }) as CSSProperties;
 
 function Edge({ clock }: { readonly clock: BarClock }) {
-  const { live, positionMs, durationMs } = useLiveClock(clock);
-  const fraction = live !== null ? durationMs > 0 ? positionMs / durationMs : 0 : clock.kind === "Still" ? clock.progress : null;
+  const fraction = usePlayedFraction(clock);
   return <span className={styles.edge} data-cold={clock.cold} aria-hidden="true">
     <span className={styles.line} />
     {fraction !== null ? <span className={styles.played} style={fill(fraction)} /> : null}
@@ -179,7 +188,7 @@ function Rail({ variant, clock, origin, draft, onDraft }: {
   const pointed = point === null ? null : chapterAt(chapters, point.positionMs);
   const valuetext = `${time(shown)} of ${time(durationMs)}`;
   const current = chapterAt(chapters, shown);
-  const played = live !== null ? durationMs > 0 ? shown / durationMs : 0 : clock.kind === "Still" ? clock.progress : null;
+  const played = playedFraction(clock, shown, durationMs);
   const band = <div ref={rail} className={variant === "Bar" ? styles.rail : styles.band}
     data-cold={clock.cold} data-inert={!seekable} data-approach={point !== null && !scrubbing} data-scrub={scrubbing}
     onPointerMove={event => {

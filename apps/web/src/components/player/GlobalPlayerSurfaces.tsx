@@ -1,24 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Announcement } from "@/components/feedback/Announcement";
 import PlayerOutcomes from "./PlayerOutcomes";
 import Button from "@/components/ui/Button";
 import PickerSurface from "@/components/ui/PickerSurface";
 import { activateTargetLink, type TargetLinkActivationRuntime } from "@/lib/panes/targetLinkActivation";
-import { useMediaSummaryIds } from "@/lib/media/MediaSummaryProvider";
 import { useMobileChromeSurface } from "@/lib/mobileShell/chrome";
 import { findActivePaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import type { WorkspaceTarget } from "@/lib/workspace/targetActivation";
 import type { TargetActivationEvent } from "@/lib/ui/targetActivation";
-import { useMobileViewport, useRootTextEntryFocused } from "@/lib/mobileShell/viewport";
-import { barClock, barMode, barSubjectId, liveKeys, miniKeys } from "@/lib/player/barModel";
+import { useMobileViewport, useTypingSuppressed } from "@/lib/mobileShell/viewport";
+import { barClock, liveKeys, miniKeys } from "@/lib/player/barModel";
 import { usePlayerPresentation } from "@/lib/player/presentation";
-import * as Player from "@/lib/player/playerRuntime";
 import * as Icon from "@/lib/ui/icons";
+import { useDismissDrag } from "@/lib/ui/dragGesture";
 import { focusableElements } from "@/lib/ui/overlay";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
-import { useNativeKeyboardVisibility } from "@/lib/ui/useKeyboardInset";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import QueuePanel from "./QueuePanel";
@@ -34,8 +32,10 @@ import PlayerSheet, { MobileDisclosure } from "./PlayerSheet";
 import PlayerKeys from "./PlayerKeys";
 import PlayerMore from "./PlayerMore";
 import { usePlayerAnnouncement } from "./usePlayerAnnouncement";
+import { useBarMode } from "./useBarMode";
 import { PlayerOriginObserver, usePlayerOrigin } from "./usePlayerOrigin";
 import styles from "./GlobalPlayerSurfaces.module.css";
+import "./stow.css";
 
 const PICKER_DIALOGS = '[role="dialog"][aria-label="playback"], [role="dialog"][aria-label="chapters"]';
 
@@ -55,7 +55,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   /** Place the visual slot below workspace containment without retiring the player root. */
   children: (surface: ReactNode) => ReactNode;
 }) {
-  const session = Player.usePlayerSession();
+  const { session, mode } = useBarMode();
   const { state, queue, preferences, playbackSubject, supportsSilenceSkipping } = session;
   const presentation = usePlayerPresentation();
   const latestWorkspace = useLatestWorkspace();
@@ -63,12 +63,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   const priorMode = useRef(isMobile);
   const modeChanged = priorMode.current !== isMobile;
   const mobileViewport = useMobileViewport();
-  const textEntryFocused = useRootTextEntryFocused();
-  const nativeKeyboard = useNativeKeyboardVisibility();
-  const subjectId = barSubjectId(session);
-  const summaries = useMediaSummaryIds(subjectId === null ? [] : [subjectId]);
-  const mode = barMode(session, subjectId !== null && summaries.pending(subjectId) ? { kind: "Pending" }
-    : { kind: "Ready", summary: subjectId === null ? null : summaries.resolve(subjectId) });
+  const typingSuppressed = useTypingSuppressed();
   const mini = miniKeys(mode);
   const keys = liveKeys(mode, session);
   const clock = barClock(mode);
@@ -103,27 +98,20 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   const sheetShown = sheet !== null;
   const currentSurface = useRef({ sheetShown, playbackSubject, desktopVisible: presentation.visible });
   currentSurface.current = { sheetShown, playbackSubject, desktopVisible: presentation.visible };
-  const keyboardSuppressed = textEntryFocused && nativeKeyboard !== false;
-  const keyboardSuppressedRef = useRef(keyboardSuppressed);
-  keyboardSuppressedRef.current = keyboardSuppressed;
-  const [keyboardPress, setKeyboardPress] = useState(false);
-  // Keep the mini hidden through the press that leaves typing, so its target does not move.
-  useEffect(() => {
-    if (!isMobile) return;
-    let release = 0;
-    const down = () => { if (keyboardSuppressedRef.current) setKeyboardPress(true); };
-    const up = () => { cancelAnimationFrame(release); release = requestAnimationFrame(() => setKeyboardPress(false)); };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("pointerup", up, true);
-    document.addEventListener("pointercancel", up, true);
-    return () => {
-      cancelAnimationFrame(release);
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("pointerup", up, true);
-      document.removeEventListener("pointercancel", up, true);
-    };
-  }, [isMobile]);
-  const suppressed = isMobile ? mini === null || sheetShown || keyboardSuppressed || keyboardPress : !presentation.visible;
+  const suppressed = !presentation.visible || (isMobile && (mini === null || sheetShown || typingSuppressed));
+  const dismiss = useDismissDrag({
+    dismissPx: 24,
+    admit: event => {
+      const control = event.target instanceof Element ? event.target.closest<HTMLElement>("button, a[href]") : null;
+      return control && event.currentTarget.contains(control) ? control : event.currentTarget;
+    },
+    travel: (surface, offset) => { surface.style.translate = offset === null ? "" : `0 ${offset}px`; },
+    onDismiss: release => {
+      const update = presentation.hide();
+      if (update) void update.then(release, release);
+      else release();
+    },
+  });
   const setFooter = useCallback((element: HTMLElement | null) => {
     footerRef.current = element;
     presentation.regionRef.current = isMobile ? null : element;
@@ -148,7 +136,10 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   useMobileChromeSurface(footerRef, isMobile && !suppressed);
   useLayoutEffect(() => {
     miniWasShown.current = isMobile && !suppressed;
-    if (!miniWasShown.current || slotRef.current === null) return;
+    if (!miniWasShown.current || slotRef.current === null) {
+      footerRef.current?.style.removeProperty("translate");
+      return;
+    }
     return mobileViewport.registerBottomSurface("Player", slotRef.current, footerRef.current);
   }, [isMobile, suppressed, mobileViewport, readerComposition]);
 
@@ -250,7 +241,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
       onBlurCapture={event => { if (event.relatedTarget !== null) focusedControl.current = null; }}>
       <footer ref={setFooter} id={isMobile ? undefined : presentation.regionId} tabIndex={isMobile ? undefined : -1}
         className={`${styles.surface} ${isMobile ? styles.mini : styles.bar}`} role="region" aria-label="media player"
-        data-player-bar={isMobile ? undefined : ""}>
+        data-player-bar={isMobile ? undefined : ""} {...(isMobile ? dismiss : undefined)}>
         {contents}
       </footer>
       <PickerSurface active={!isMobile && presentation.visible && shownPicker === "Playback"} onClose={() => { focusedControl.current = null; setPicker(null); }} title="playback" panelId={playbackId}
@@ -289,6 +280,9 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
         {mode.kind === "Active" ? <PlayerRule variant="Sheet" clock={clock} origin={origin} draft={draft} onDraft={setDraft} /> : null}
         <PlayerTransport variant="Sheet" mode={mode} keys={keys} />
         {mode.kind === "Active" ? <PlayerUtilities variant="Sheet" keys={keys} speed={speedKey("Sheet")} {...chaptersKey} /> : null}
+        {mini !== null ? <Button size="comfortable" onClick={() => presentation.visible ? presentation.hide() : presentation.show({ focus: false })}>
+          {presentation.visible ? "hide bar" : "show bar"}
+        </Button> : null}
         {shownPicker !== null ? <MobileDisclosure key={`${playbackSubject}:${shownPicker}`} kind={shownPicker}
           id={shownPicker === "Playback" ? playbackId : chaptersId} close={() => setPicker(null)}
           trigger={() => shownPicker === "Playback" ? rateRef.current : chaptersRef.current}

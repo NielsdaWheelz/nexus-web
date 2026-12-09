@@ -58,7 +58,7 @@ import {
   useReaderContext,
   type ReaderProfile,
 } from "@/lib/reader/ReaderContext";
-import { getBrowserViewportKind, RenderEnvironmentProvider } from "@/lib/renderEnvironment/provider";
+import { RenderEnvironmentProvider } from "@/lib/renderEnvironment/provider";
 import type { RenderEnvironment } from "@/lib/renderEnvironment/types";
 import { ShareControllerProvider } from "@/lib/sharing/controller";
 import type { WorkspaceState } from "@/lib/workspace/model";
@@ -227,9 +227,7 @@ const openImportPage = () => requestNexusOpen({ kind: "QuickAction", actionId: "
 
 function WorkspacePlayer({ accountId, children }: { accountId: string; children: ReactNode }) {
   const { show } = usePlayerPresentation();
-  const onExplicitPlay = useCallback(() => {
-    if (getBrowserViewportKind() === "desktop") show({ focus: false });
-  }, [show]);
+  const onExplicitPlay = useCallback(() => show({ focus: false }), [show]);
   return <GlobalPlayerProvider accountId={accountId} onExplicitPlay={onExplicitPlay}>{children}</GlobalPlayerProvider>;
 }
 

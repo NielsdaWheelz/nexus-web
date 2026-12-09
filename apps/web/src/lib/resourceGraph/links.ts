@@ -122,29 +122,38 @@ export async function preparePositions(runtime: WritingRuntime, ref: string,
   });
   return {kind: "ready", values, moves, previous: [...original.values()]};
 }
+/** Append the first edge of a note created in the same command. A tail has no
+ * right neighbor, so the append never re-keys a tie. */
+export async function prepareNewNoteAppend(runtime: WritingRuntime, parent: string, note: string): Promise<Extract<Intent, {kind: "add_link"}>> {
+  const link = runtime.firstNoteLink(parent, note);
+  const {value} = await preparePosition(runtime, parent, link.link_id, null, null);
+  return link.endpoint_a === parent ? {...link, position_a: value} : {...link, position_b: value};
+}
 export async function prepareLink(runtime: WritingRuntime, input: LinkRequest, sourcePlacement?: {value:string;moves:Intent[]}): Promise<{ link_id: string; intents: Intent[] }> {
   const store = await runtime.store;
-  const replica = await store.readReplica();
   const [a, b] = sortedEndpoints(input.source_ref, input.target_ref);
   const binding = await store.query({ kind: "binding", key: { kind: "link", endpoint_a: a, endpoint_b: b } });
-  const id = binding.binding_id ?? linkId(replica.account_id, a, b);
+  const id = binding.binding_id ?? linkId(runtime.accountId, a, b);
   const known = (await store.readStates(selectStates({ link_ids: [id] }))).links[0];
   const intents: Intent[] = [];
   if (!known || !isVisible(known.add_vv, known.remove_vv)) {
-    const sourcePosition = sourcePlacement ?? await preparePosition(runtime, input.source_ref, id, input.after, input.before ?? null);
-    const targetPosition = await preparePosition(runtime, input.target_ref, id, null, null);
+    const [sourcePosition, targetPosition] = await Promise.all([
+      sourcePlacement ?? preparePosition(runtime, input.source_ref, id, input.after, input.before ?? null),
+      preparePosition(runtime, input.target_ref, id, null, null),
+    ]);
     intents.push(...sourcePosition.moves, ...targetPosition.moves, {
       kind: "add_link", link_id: id, endpoint_a: a, endpoint_b: b,
       position_a: a === input.source_ref ? sourcePosition.value : targetPosition.value,
       position_b: b === input.source_ref ? sourcePosition.value : targetPosition.value,
     });
   }
-  const capturedSources=await store.readStates(selectStates({source_refs:[input.source_ref,input.target_ref]}));
+  let capturedSources: Awaited<ReturnType<typeof store.readStates>> | undefined;
   for (const [ref, label] of [[input.source_ref, input.source_label], [input.target_ref, input.target_label]] as const) {
     if (/^(note_block|page|highlight):/u.test(ref)) continue;
     const parsed = parseResourceRef(ref);
     if (!parsed) throw new TypeError("Invalid link endpoint");
     if(parsed.scheme==="passage_anchor")continue;
+    capturedSources ??= await store.readStates(selectStates({source_refs:[input.source_ref,input.target_ref]}));
     const existing=capturedSources.source_stubs.find(source=>source.source_ref===ref);
     if (existing && (label === null || existing.capture.value.label === label)) continue;
     intents.push({ kind: "capture_source", source_ref: ref, capture: { kind: parsed.scheme, label: label ?? resourceTypeLabel(parsed.scheme), publication: existing?.capture.value.publication??null } });

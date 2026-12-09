@@ -177,6 +177,7 @@
 
 .nexusButton {
   --mobile-chrome-offset: var(--space-2);
+  view-transition-name: nexus-player-disc;
   position: relative;
   display: block;
   box-sizing: border-box;

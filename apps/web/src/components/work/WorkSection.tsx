@@ -96,7 +96,8 @@ function useWorkBoard(history: OutlineHistory) {
         setSpeech(previous => [...previous, {text:`completed: ${row.label || "empty note"}`, occurrence:press}]);
     }, error => {step(ref, press, () => null); setFailure({error});});
   };
-  const undo = ({row:{ref}, press, write}: Extract<Presence, {phase:"leaving"}>) => {
+  const undo = ({row:{ref}, press, at, write}: Extract<Presence, {phase:"leaving"}>, pressedAt: number) => {
+    if (pressedAt >= at + HOLD_MS) return;
     step(ref, press, current => current.phase === "leaving" && current.exit === "hold" ? {...current, exit:"undo"} : current);
     void write.then(async commit => {
       const inverse = commit && inverseWork(commit).find(action => action.kind === "restore_todo_lifecycle" && action.ref === ref);
@@ -127,8 +128,10 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
   const waitingPresence = [...board.presence.values()].filter(item => item.list === "work_waiting");
   const waitingInUse = [...board.held.values()].some(item => item.list === "work_waiting") ||
     waitingPresence.some(item => item.phase !== "gone");
-  const waitingActive = open || waitingPresence.length > 0;
-  const waiting = useWorkRegister(useMemo(() => !waitingActive || today === null ? null : {kind:"work_waiting", local_date:today}, [waitingActive, today]));
+  const waitingActive = open || waitingInUse || waitingPresence.length > 0;
+  const tally = agenda.description?.waiting;
+  const readWaiting = waitingActive || !!(tally?.backlog || tally?.blocked);
+  const waiting = useWorkRegister(useMemo(() => !readWaiting || today === null ? null : {kind:"work_waiting", local_date:today}, [readWaiting, today]), waitingActive);
   // The two subscriptions can deliver different revisions. When both contain a
   // ref, the newer read owns it unless the reader still holds the other row.
   const waitingNewer = waiting.revision !== null && agenda.revision !== null && BigInt(waiting.revision) > BigInt(agenda.revision);
@@ -136,11 +139,9 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
     const other = waiting.rows.get(ref);
     return other === undefined ? [] : [[ref, waitingNewer ? {list:"work_waiting", row:other} : {list:"work_agenda", row}] as const];
   })), [agenda.rows, waiting.rows, waitingNewer]);
-  const tally = agenda.description?.waiting;
   const summary = [tally?.backlog ? `${tally.backlog} in backlog` : "", tally?.blocked ? `${tally.blocked} blocked` : ""].filter(Boolean).join(" · ");
   const week = today === null ? [] : Array.from({length:7}, (_, index) => shiftLocalDate(today, index - 6));
-  const kept = (habits.description?.total ?? 0) > 0 && habits.rows.size === habits.description?.total &&
-    today !== null && [...habits.rows.values()].every(row => row.work.habit_dates.includes(today));
+  const kept = habits.description?.all_kept ?? false;
   return <section className={styles.work} aria-label="work">
     {today === null ? <AccountCalendarUnavailable /> : null}
     <WorkList kind="work_agenda" work={agenda} today={today} history={history} board={board} ariaLabel="agenda" duplicates={duplicates}/>
@@ -158,7 +159,7 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
       {cardsDue > 0 ? <ButtonLink href="/cards">{cardsDueLabel(cardsDue)}</ButtonLink> : null}
     </div> : null}
     <div id={waitingId} hidden={!open || !summary && !waitingInUse}>
-      <WorkList kind="work_waiting" work={waiting} today={today} history={history} board={board} ariaLabel="waiting todos" duplicates={duplicates}/>
+      {waitingActive ? <WorkList kind="work_waiting" work={waiting} today={today} history={history} board={board} ariaLabel="waiting todos" duplicates={duplicates}/> : null}
     </div>
     <Announcement text={board.speech?.text ?? ""} occurrence={board.speech?.occurrence} onPublish={board.spoke} level="Polite"/>
   </section>;
@@ -221,7 +222,8 @@ function WorkList({kind, work, today, history, board, ariaLabel, duplicates}: {
       .filter(sign => Number(sign.closest<HTMLElement>("[data-index]")?.dataset.index) !== rank);
     return live.find(sign => Number(sign.closest<HTMLElement>("[data-index]")?.dataset.index) > rank) ?? live.at(-1) ?? listFocus();
   };
-  return <PaneRefreshAnchor identity={kind} value={layout} ready={today === null || work.read.data !== null}>
+  // The first publication can move the journal below the reading line.
+  return <PaneRefreshAnchor identity={kind} value={layout} ready>
     <div ref={root} tabIndex={-1} aria-label={ariaLabel}>
       <AuthoredReadFailure {...(work.read.error ? work.read : place.error ? place : {error:work.error, retry:work.retry})} noun={ariaLabel}/>
       <ResourceList ref={list} returnScope={kind} ariaLabel={ariaLabel} busy={work.read.pending && work.read.data === null}
@@ -260,9 +262,8 @@ function TodoCapture({today, history, empty}: {today:string | null; history:Outl
     const {text, due} = draft.read();
     if (today === null || !text.trim()) return;
     clear();
-    const id = crypto.randomUUID();
     queue.current = queue.current.then(async () => {
-      try {await captureTodoToday(history.runtime, today, id, text, due, history);}
+      try {await captureTodoToday(history, today, text, due);}
       catch (error) {if (error instanceof LocalCommitError) await error.completion; else throw error;}
     }).catch(error => {
       if (error instanceof WorkUnavailableError || error instanceof CommandTooLargeError) say({fact:`couldn't add "${text}".`});
@@ -330,13 +331,13 @@ function WorkRow({slot, row, listed, kind, today, history, item, board, recover,
   const leaving = item?.phase === "leaving" ? item : null;
   const press = leaving?.press, at = leaving?.at, exit = leaving?.exit;
   useLayoutEffect(() => {
-    if (press === undefined || at === undefined || exit === "undo" || retaining) return;
+    if (press === undefined || at === undefined || exit === "undo" || exit === "fold" && retaining) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const depart = () => step(ref, press, current => {
       if (current.phase !== "leaving" || current.exit !== exit) return current;
-      return exit === "fold" || reduced ? {...current, phase:"gone"} : {...current, exit:"fold"};
+      return exit === "fold" || reduced && !retaining ? {...current, phase:"gone"} : {...current, exit:"fold"};
     });
-    const end = exit === "fold" ? performance.now() + FOLD_MS : at + HOLD_MS;
+    const end = exit === "fold" ? performance.now() + (reduced ? 0 : FOLD_MS) : at + HOLD_MS;
     let timer: ReturnType<typeof setTimeout>;
     const wait = () => {
       const remaining = end - performance.now();
@@ -360,7 +361,7 @@ function WorkRow({slot, row, listed, kind, today, history, item, board, recover,
     <div className={styles.line}>
       <span className={styles.sign}>{deleted ? null : <WorkCheckbox resource={{...resource, label}} today={today} history={history}
         presentDone={leaving !== null && !showingOpen} pending={exit === "undo" || fold}
-        onUndo={leaving?.exit === "hold" ? () => board.undo(leaving) : undefined}
+        onUndo={leaving?.exit === "hold" ? at => board.undo(leaving, at) : undefined}
         menu
         onComplete={event => {
           board.complete(kind, {...resource, label}, event);

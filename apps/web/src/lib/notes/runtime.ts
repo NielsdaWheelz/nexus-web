@@ -116,6 +116,7 @@ interface FailedCommit {
   result: Promise<LocalCommit>; accept(receipt: LocalCommit): void; refuse(error: unknown): void; retry_failure: ((error: unknown) => void) | null;
   ready: Promise<void>; release(): void; faulted: boolean; fault: unknown;
   created_refs: readonly string[];
+  capture_note_ref: string | null;
   prepare_graph: (() => Promise<void>) | null;
 }
 const REMOTE = Symbol("incoming authored state");
@@ -178,8 +179,15 @@ export class WritingRuntime {
   run(intent: Intent, selection: Partial<StateSelection> = {}, credit: PageCredit = null, highlight_registers: ReadonlyMap<string, HighlightRegisters> = new Map()): Promise<LocalCommit> {
     return this.enqueue(intent, { selection, credit, highlight_registers, foldOrigin: null });
   }
-  private enqueue(intent: Intent, { selection, credit, highlight_registers, foldOrigin }: {
+  /** A capture has no live document mutation to recover if admission refuses its size. */
+  runCapture(ref: string, intents: readonly Intent[]): Promise<LocalCommit> {
+    return this.enqueue({kind: "batch", intents: [...intents]}, {
+      selection: {}, credit: null, highlight_registers: null, foldOrigin: null, captureNoteRef: ref,
+    });
+  }
+  private enqueue(intent: Intent, { selection, credit, highlight_registers, foldOrigin, captureNoteRef = null }: {
     selection: Partial<StateSelection>; credit: PageCredit; highlight_registers: ReadonlyMap<string, HighlightRegisters> | null; foldOrigin: unknown;
+    captureNoteRef?: string | null;
   }): Promise<LocalCommit> {
     if (this.retired) return Promise.reject(new Error("Writing account is closed"));
     if (this.capture_scope) {
@@ -196,7 +204,8 @@ export class WritingRuntime {
     const owner = this.reserve(credit);
     if (highlight_registers !== null) owner.highlight_registers = new Map(highlight_registers);
     const capturesExcerpt = (command: Intent): boolean => command.kind === "batch" ? command.intents.some(capturesExcerpt) : command.kind === "create_highlight" || command.kind === "update_highlight" && command.selection !== null || command.kind === "capture_passage";
-    owner.reject_oversize = frozen.kind === "create_page" || capturesExcerpt(frozen);
+    owner.reject_oversize = captureNoteRef !== null || frozen.kind === "create_page" || capturesExcerpt(frozen);
+    owner.capture_note_ref = captureNoteRef;
     owner.intent = frozen;
     owner.selection = inferred;
     if (waiting && foldOrigin !== null && foldOrigin !== undefined && frozen.kind === "edit_title") this.queuedTitle = {owner, origin: foldOrigin};
@@ -436,7 +445,7 @@ export class WritingRuntime {
       occurrence: {}, credit, highlight_registers: new Map(), reject_oversize: false, intent: null, selection: selectStates({}), baseline: null, task_prefix_ref: null,
       prepared: null, placement: null, assigned, assign, store: null, held: false, attempting: false, settled, committed: false,
       resolve(receipt) { owner.committed = true; resolve(receipt); },
-      reject, result, accept, refuse, retry_failure: null, ready, release, faulted: false, fault: null, created_refs: [], prepare_graph: null,
+      reject, result, accept, refuse, retry_failure: null, ready, release, faulted: false, fault: null, created_refs: [], capture_note_ref: null, prepare_graph: null,
     };
     return owner;
   }
@@ -529,7 +538,16 @@ export class WritingRuntime {
     for (const resource of prepared.states.resources) {
       if (!written.has(resource.ref)) continue;
       const entry = this.documents.get(resource.ref);
-      if (!entry || this.retired) continue;
+      if (this.retired) continue;
+      if (!entry) {
+        // A recovered acknowledgement can name a revision newer than these bytes.
+        if (resource.ref === owner.capture_note_ref && resource.kind === "note" &&
+            BigInt(receipt.store_revision) === BigInt(prepared.frame.expected_store_revision) + 1n)
+          void this.openDocumentFromState(resource, receipt.store_revision).catch(error => {
+            if (!this.retired && !isAuthoredStorageFailure(error)) reportError(error);
+          });
+        continue;
+      }
       if (entry.value) entry.value.receive(resource);
       else void entry.promise.then(document => {
         if (!this.retired && this.documents.get(resource.ref) === entry) document.receive(resource);
@@ -546,6 +564,7 @@ export class WritingRuntime {
     owner.baseline = null;
     if (this.retired) throw new Error("Writing account is closed");
     if (states.resources.some(resource => owner.created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
+    if (owner.capture_note_ref !== null && states.resources.some(resource => resource.ref === owner.capture_note_ref)) owner.capture_note_ref = null;
     if (owner.task_prefix_ref !== null && states.work_selections.some(row => row.ref === owner.task_prefix_ref && row.designation.value.kind === "card"))
       throw new WorkUnavailableError();
     const decision = owner.placement?.decide(states, owner.created_refs);
@@ -902,7 +921,7 @@ export class WritingRuntime {
   private async evict(): Promise<void> {
     const opened = await Promise.allSettled([...this.documents.values()].map(entry=>entry.promise));
     const entries=opened.flatMap(entry=>entry.status==="fulfilled"?[entry.value]:[]);
-    const unmounted = entries.filter(d => d.pins === 0).sort((a, b) => a.last_used - b.last_used);
+    const unmounted = entries.filter(d => d.pins === 0 && this.documents.get(d.ref)?.value === d).sort((a, b) => a.last_used - b.last_used);
     let count = unmounted.length;
     let bytes = unmounted.reduce((n, d) => n + d.encodedBytes(), 0);
     for (const entry of unmounted) {
