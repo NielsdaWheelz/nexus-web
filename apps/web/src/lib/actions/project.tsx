@@ -8,7 +8,7 @@ import FeedSubscriptionIcon from "@/components/feeds/FeedSubscriptionIcon";
 import type { MetadataSubject } from "./subjects";
 import type { CollectionSelection, CollectionTarget } from "@/lib/consumption/api";
 import type { EpisodeState } from "@/lib/podcasts/api";
-import type { ReturnFocusTarget } from "@/lib/ui/overlay";
+import { getModalForTarget, type ReturnFocusTarget } from "@/lib/ui/overlay";
 import type { FeedTarget } from "@/lib/feeds/api";
 
 import * as Icon from "@/lib/ui/icons";
@@ -634,7 +634,7 @@ export function projectResourceActions(
       if (ctx.feeds.pending(`episode-save:${id}`) !== null) return;
       const snapshot = await placements({ kind: "Media", id }, ctx.sessionSignal());
       if (!ctx.isActive() || snapshot.all_membership.included) return;
-      await ctx.feeds.submit({ subject: `episode-save:${id}`, title: facts.label, library: null, command: {
+      await ctx.feeds.submit({ subject: `episode-save:${id}`, title: facts.label, library: null, outcome: ctx.feedback, command: {
         kind: "EpisodeSave", mediaId: id, libraryId: snapshot.all_membership.library_id,
         body: { included: true, expected_order_revision: snapshot.all_membership.order_revision,
           expected_removal_revision: snapshot.removal_revision },
@@ -812,6 +812,7 @@ export function projectResourceActions(
             const result = await ctx.admissions.admit({ kind: "MetadataResearch", mediaId: id,
               title: facts.label, purpose: retry.purpose,
               originPaneId: triggerEl?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? originPaneId(),
+              originModal: getModalForTarget(triggerEl),
               request: { expected_job_id: retry.expected_job_id } });
             if (!ctx.isActive()) return;
             if (result.kind === "LocalFailure") throw new ResourceActionFailure(result.line);

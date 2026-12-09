@@ -12,7 +12,7 @@ import ButtonLink from "@/components/ui/ButtonLink";
 import { isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import { TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { topModal } from "@/lib/ui/overlay";
-import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
+import { workspaceTargetActivationIntent, type TargetActivationEvent, type TargetLinkMouseEvent } from "@/lib/ui/targetActivation";
 import { Announcement } from "./Announcement";
 import { useActiveRegion, useTransportVerbs } from "./stage";
 import { sentence, type CommandVerb, type Line, type Verb, type Verbs } from "./stage";
@@ -57,10 +57,9 @@ const sameVerb = (a: Verb, b: Verb) => "href" in a
 type Withdrawal = { target(): HTMLElement | null; give(next: HTMLElement): void };
 
 /** A held control never changes its command: what was under the pointer or focus stays, blocked.
- * `onActivated` runs before a command, and after a link that navigated. A verb withdrawn while it
- * holds focus returns it home, or to `withdrawal`'s target, unless it navigated, which took focus
- * with it. */
-export function VerbControl({ verb, contextId, onActivated, withdrawal }: { verb: Verb; contextId: string; onActivated?: () => void; withdrawal?: Withdrawal }) {
+ * `onActivated` reports whether workspace activation took focus. Browser-owned activation
+ * reports on the click, including the native click from Enter. */
+export function VerbControl({ verb, contextId, onActivated, withdrawal }: { verb: Verb; contextId: string; onActivated?: (focus: "Moved" | "Unchanged") => void; withdrawal?: Withdrawal }) {
   const [held, setHeld] = useState<Verb | null>(null);
   const interaction = useRef({ pointer: false, focus: false });
   const root = useRef<HTMLSpanElement>(null);
@@ -85,19 +84,25 @@ export function VerbControl({ verb, contextId, onActivated, withdrawal }: { verb
     },
     onBlur: () => hold("focus", false),
   };
+  const nativeLink = (event: TargetLinkMouseEvent) => {
+    if (event.defaultPrevented || (event.button !== 0 && event.button !== 1)) return;
+    navigated.current = false;
+    onActivated?.("Unchanged");
+  };
   // A blocked control stops activation before this runs; a blocked link has no href.
   const activate = (event: TargetActivationEvent) => {
     if ("href" in shown) {
       const result = shown.onActivate?.(event);
       navigated.current = result === "handled-default" || result === "handled-new-pane";
-      if (navigated.current) onActivated?.();
+      if (navigated.current) onActivated?.("Moved");
+      else if (result !== "consumed" && !("key" in event)) nativeLink(event);
       return;
     }
     const activation = workspaceTargetActivationIntent(event);
     if (activation.kind === "Unowned") return;
     event.preventDefault();
     if (activation.kind !== "Open") return;
-    onActivated?.();
+    onActivated?.("Unchanged");
     shown.run(activation.intent);
   };
   const describedBy = reason ? `${contextId} ${reasonId}` : contextId;
@@ -113,6 +118,7 @@ export function VerbControl({ verb, contextId, onActivated, withdrawal }: { verb
       aria-busy={shown.busy || undefined}
       aria-describedby={describedBy}
       onClick={activate}
+      onAuxClick={nativeLink}
       onKeyDown={activate}
     >{shown.label}</ButtonLink> : <Button
       {...events}

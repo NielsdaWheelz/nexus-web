@@ -1,0 +1,7 @@
+# a one-character edit pays for retained document history
+
+before publishing an ordinary saved-field edit, admission encodes and copies the displayed and live yjs documents, scans retained structs, and exercises edit, undo and redo. the check protects a 2 mib command limit, including grouped undo, redo, first creation and page credit. a short forward change can have a large inverse. [admission](../../apps/web/src/lib/notes/textAdmission.ts#L42) · [size check](../../apps/web/src/lib/notes/runtime.ts#L644)
+
+on desktop at `ecb19f703` on 2026-12-08, the real admission and size check appended one character to two synthetic titles with identical 4,096-character contents. one initial insertion produced one yjs item. prepending each character produced 4,096 items. over two runs of 40 measured appends per shape, compact p95 was 0.34–0.48 ms and fragmented p95 was 11.87–11.91 ms. grouped undo restored the original text in every run. node 26.14.0, yjs 13.6.33, no rendering or storage. corpus prevalence and device timings remain open. evidence on desktop is under `~/.local/state/nexus/editor-input-ecb19f703.N40IxY/`.
+
+close when a small edit in both shapes fits the agreed editor frame budget on the supported clients, while operations at the byte limit still have valid forward, undo and redo commands. check large selection deletion and grouped typing at the boundary. measure input to usable paint separately from admission and durable acknowledgement.

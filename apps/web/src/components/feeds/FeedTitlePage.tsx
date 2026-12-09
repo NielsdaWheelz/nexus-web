@@ -45,7 +45,7 @@ export default function FeedTitlePage({ feed, knownCount, destinations, playback
 }) {
   const paneId = usePaneRuntime()?.paneId;
   const page = useRef<HTMLElement>(null);
-  const name = useRef<HTMLDivElement>(null);
+  const [name, setName] = useState<HTMLDivElement | null>(null);
   const names = useRef<HTMLSpanElement>(null);
   const word = useRef<HTMLButtonElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -67,7 +67,7 @@ export default function FeedTitlePage({ feed, knownCount, destinations, playback
     {feed.image_url === null ? null : <Wash key={feed.image_url} url={feed.image_url} />}
     <Artwork title={feed.title} source={remoteArtwork(feed.image_url)} size="fill" className={styles.cover} />
     <div className={styles.head}>
-      <div ref={name} className={styles.name} aria-hidden="true" dir="auto">{feed.title}</div>
+      <div ref={setName} className={styles.name} aria-hidden="true" dir="auto">{feed.title}</div>
       <p className={styles.byline}>
         <ContributorCreditList credits={authors} />
         {authors.length > 0 ? " · " : null}

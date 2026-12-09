@@ -351,7 +351,7 @@ export default function ImportPage({ controller, page, mobile, scrollRef: import
       <PickerSurface active={choosing} onClose={() => setChoosing(false)} anchor={() => intoRef.current} title="libraries" align="end">
         <DestinationChooser context="import-into" chosen={intake.into} alwaysIncludesAll disabled={false}
           onSet={change => { intake.setInto(setDestination(intake.into, change)); return true; }}
-          create={{ available: true, pendingNames: creation.pendingNames, onCreate: name => creation.admit({ name, scope: "import-into" }) }} />
+          create={{ available: true, pendingNames: creation.pendingNames, onCreate: (name, outcome) => creation.admit({ name, scope: "import-into", outcome }) }} />
       </PickerSurface>
       <div ref={element => { scrollRef.current = element; if (importBody) importBody.current = element; }}
         className={`${collection.fillViewport} ${styles.scroll}`} data-collection-viewport="">

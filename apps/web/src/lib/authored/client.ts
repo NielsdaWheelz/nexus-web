@@ -6,41 +6,89 @@
  * never retires the account or discards committed pending changes. */
 import {browserImageExport} from "./browserImageExport";
 import {forgetNoteImages} from "./noteImageCapture";
-import { observeShellWaiting, observeWorkerUpdate, observeRemoteFailure } from "@/lib/native/admission";
+import { observeWorkerUpdate, observeRemoteFailure } from "@/lib/native/admission";
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
-import { observeShellUpdate, prepareShell } from "./shell";
+import { readBrowserAdmission } from "./binding";
+import { LOCAL_WORKER_REVISION } from "./workerProtocol";
 import { openNativeAuthoredStore } from "./native";
 import { uploadStall } from "./status";
-import { scheduleReplication } from "./schedule";
+import { schedulePassiveOutlineReads, scheduleReplication } from "./schedule";
 import type { SyncStep } from "./sync";
-import { FORMAT_REVISION, type AuthoredStore, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { FORMAT_REVISION, type AuthoredStore, type SyncFailure, type SyncStatus, type SyncListener } from "@nexus/authored/types";
 import { invalidatesQuery } from "@nexus/authored/queries";
 
 /** Existing host admission refusals are recoverable setup conditions. */
 export class AuthoredSetupError extends Error {
-  constructor(readonly reason: "Persistence" | "SharedWorker" | "PendingUpgrade") { super("authored setup unavailable"); }
+  constructor(readonly reason: "SharedWorker" | "WriterUnavailable" | "Unbound" | "PendingUpgrade") { super("authored setup unavailable"); }
 }
 export class AuthoredWorkerStoppedError extends Error {
   readonly code = "E_AUTHORED_WORKER_STOPPED";
 }
 const retiredAccounts = new Set<string>();
-export function admitAuthoredAccount(accountId: string): void { retiredAccounts.delete(accountId); }
 export function retireAuthoredAccount(accountId: string): void {
   retiredAccounts.add(accountId); accounts.delete(accountId); forgetNoteImages(accountId);
   window.dispatchEvent(new Event("nexus:authored-retired"));
 }
-const accounts = new Map<string, { promise: Promise<AuthoredStore>; users: number; closing: Promise<void> | null }>();
+const protocol = { local_revision: LOCAL_WORKER_REVISION, wire_revision: WIRE_REVISION, format_revision: FORMAT_REVISION };
+function matchesProtocol(value: Record<string, unknown> | null | undefined) {
+  return value?.local_revision === LOCAL_WORKER_REVISION && value.wire_revision === WIRE_REVISION && value.format_revision === FORMAT_REVISION;
+}
+function mismatch() {
+  return new ApiError(426, "E_WIRE_MISMATCH", "close all nexus tabs to update local writing");
+}
+function accountWorker(accountId: string) {
+  if (typeof SharedWorker === "undefined") throw new AuthoredSetupError("SharedWorker");
+  try {
+    return new SharedWorker("/_nexus/authored/worker.js", { type: "module", name: `nexus-authored-${accountId}-format-${FORMAT_REVISION}` });
+  } catch (error) {
+    if (error instanceof DOMException && (error.name === "SecurityError" || error.name === "NotSupportedError")) throw new AuthoredSetupError("WriterUnavailable");
+    throw error;
+  }
+}
+/** Check a non-mutating handshake before retiring an old worker. Retirement itself must
+ * remain possible when corruption prevents its database from opening. */
+export async function controlAuthoredAccount(accountId: string, op: "pause_commands" | "retire", paused = false): Promise<void> {
+  const worker = accountWorker(accountId);
+  const port = worker.port;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("couldn’t close local writing owners. close other nexus tabs and retry sign out.")), 30_000);
+      const finish = (error?: Error) => { clearTimeout(timeout); if (error) reject(error); else resolve(); };
+      worker.onerror = () => finish(new AuthoredSetupError("WriterUnavailable"));
+      port.onmessage = ({ data }) => {
+        if (data.kind === "retired") {
+          if (data.local_revision !== LOCAL_WORKER_REVISION || data.wire_revision !== WIRE_REVISION) { finish(mismatch()); return; }
+          retireAuthoredAccount(accountId); finish(); return;
+        }
+        if (data.id === 1 && (!data.ok || !matchesProtocol(data.result))) { finish(mismatch()); return; }
+        if (data.ok === false) { finish(data.status === 426 ? mismatch() : new Error(data.error)); return; }
+        if (data.id === 1) worker.onerror = () => finish(new Error("lost contact with local writing owners"));
+        if (data.id === 1 && op === "pause_commands") port.postMessage({id: 2, op: "hello", account_id: accountId, ...protocol});
+        else if (data.id === 1 || data.id === 2 && matchesProtocol(data.result)) port.postMessage({id: 3, op, paused, account_id: accountId, ...protocol});
+        else if (data.id === 2 || data.id === 3 && data.result?.local_revision !== LOCAL_WORKER_REVISION) finish(mismatch());
+        else if (data.id === 3) finish();
+      };
+      port.start(); port.postMessage({id: 1, op: "protocol"});
+    });
+  } catch (error) { if (error instanceof ApiError && error.status === 426) observeWorkerUpdate(); throw error; }
+  finally { port.postMessage({id: 4, op: "close"}); port.close(); }
+}
+const accounts = new Map<string, { promise: Promise<AuthoredStore>; startReplication(): void; users: number; closing: Promise<void> | null }>();
+/** First useful content releases bulk replication only for the currently opened store. */
+export function startBrowserReplication(accountId: string): void { accounts.get(accountId)?.startReplication(); }
 const stoppedAccounts = new Set<string>();
 /** Whether the account's store in this document has stopped: nothing it holds can commit until
  * nexus restarts. Read it beside the `sync_status` change that announces the stop. */
 export const authoredStoreStopped = (accountId: string) => stoppedAccounts.has(accountId);
 export async function openAuthoredStore(accountId: string): Promise<AuthoredStore> {
-  if (retiredAccounts.has(accountId)) throw new Error("authored account has been retired on this device");
+  if (retiredAccounts.has(accountId)) throw new AuthoredSetupError("Unbound");
   let owner = accounts.get(accountId);
   if (owner?.closing) { await owner.closing; return openAuthoredStore(accountId); }
   if (!owner) {
-    owner = { promise: openStore(accountId).then(store => { store.sync_status(observeSyncUpdate); return store; }), users: 0, closing: null };
+    let startReplication = () => {};
+    const usable = new Promise<void>(resolve => { startReplication = resolve; });
+    owner = { startReplication, promise: openStore(accountId, usable).then(store => { store.sync_status(observeSyncUpdate); return store; }), users: 0, closing: null };
     accounts.set(accountId, owner);
     const current = owner;
     void owner.promise.catch(() => { if (accounts.get(accountId) === current) accounts.delete(accountId); });
@@ -52,6 +100,10 @@ export async function openAuthoredStore(accountId: string): Promise<AuthoredStor
     owner.users--;
     if (error instanceof Error && "code" in error && error.code === "E_AUTHORED_UPGRADE_PENDING") throw new AuthoredSetupError("PendingUpgrade");
     throw error;
+  }
+  if (accounts.get(accountId) !== owner) {
+    if (--owner.users === 0) await store.close();
+    throw new AuthoredSetupError("Unbound");
   }
   const current = owner;
   let released = false;
@@ -67,16 +119,15 @@ export async function openAuthoredStore(accountId: string): Promise<AuthoredStor
 /** A 426 the sync transport met is this document's update state too. It never reloads:
  * a reload cannot replace a shared worker another tab holds. */
 function observeSyncUpdate(status: SyncStatus) { if (status === "update_required") observeWorkerUpdate(); else if (status === "sign_in_required") observeRemoteFailure(401); }
-let shellObserved = false;
-async function openStore(accountId: string): Promise<AuthoredStore> {
+async function openStore(accountId: string, usable: Promise<void>): Promise<AuthoredStore> {
   if ("nexusAuthored" in window) return openNativeAuthoredStore(accountId);
+  const admission = await readBrowserAdmission().catch(cause => {
+    throw Object.assign(new Error("couldn’t read the local account binding", {cause}), {code: "E_AUTHORED_LOCAL"});
+  });
+  if (admission.kind !== "bound" || admission.binding.account.account_id !== accountId || retiredAccounts.has(accountId)) throw new AuthoredSetupError("Unbound");
   stoppedAccounts.delete(accountId);
-  if (!navigator.storage?.persist || !await navigator.storage.persist()) throw new AuthoredSetupError("Persistence");
-  await prepareShell();
-  if (!shellObserved) { shellObserved = true; observeShellUpdate(observeShellWaiting); }
-  if (retiredAccounts.has(accountId)) throw new Error("authored account retired before opening storage");
-  if (typeof SharedWorker === "undefined") throw new AuthoredSetupError("SharedWorker");
-  const worker = new SharedWorker("/_nexus/authored/worker.js", { type: "module", name: `nexus-authored-${accountId}-format-${FORMAT_REVISION}` });
+  if (!navigator.locks?.request || !navigator.locks.query) throw new AuthoredSetupError("WriterUnavailable");
+  const worker = accountWorker(accountId);
   const port = worker.port;
   let sequence = 0;
   let closed = false;
@@ -87,16 +138,20 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
   let status: SyncStatus = "preparing";
   let failure: SyncFailure = null;
   let replication: ReturnType<typeof scheduleReplication> | null = null;
+  const readPassiveOutline = schedulePassiveOutlineReads();
   const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
+  let protectedStorage = false;
+  let pendingChanges = false;
+  const notifyStatus = () => { for (const listener of statuses) listener(status, detail, failure, {protected: protectedStorage, pending: pendingChanges}); };
   const evidence = new Set<() => void>();
   const uploadWaiters = new Set<(error?: Error) => void>();
-  const statuses = new Set<(status: SyncStatus, detail: string | null, failure: SyncFailure) => void>();
+  const statuses = new Set<SyncListener>();
   function failPort(message: string) {
     terminalFailure = new AuthoredWorkerStoppedError(message);
     stoppedAccounts.add(accountId);
     detail = terminalFailure.message; status = "local_error";
-    for (const listener of statuses) listener(status, detail, failure);
+    notifyStatus();
     for (const pending of waiting.values()) pending.reject(terminalFailure);
     waiting.clear();
     if (!closed) for (const stop of uploadWaiters) stop(terminalFailure);
@@ -122,16 +177,37 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
       port.postMessage({ id, op, ...input });
     });
   }
+  let retentionCheck = 0;
+  async function refreshRetention(request = false): Promise<void> {
+    const check = ++retentionCheck;
+    let granted = false;
+    try {
+      granted = await navigator.storage?.persisted?.() === true;
+      if (!granted && request) {
+        granted = await navigator.storage?.persist?.() === true;
+        // A browser prompt can refocus the tab before its decision. Read the final grant.
+        if (granted && !closed && check !== retentionCheck) return refreshRetention();
+      }
+    } catch { /* The SQL transaction still owns its own success or failure. */ }
+    if (!closed && check === retentionCheck && protectedStorage !== granted) {
+      protectedStorage = granted;
+      notifyStatus();
+    }
+  }
+  const resumed = () => { if (!document.hidden) void refreshRetention(); };
   port.onmessage = ({ data }) => {
     if (data.kind === "changed") {
       if (terminalFailure !== null) return;
-      status = data.status; detail = data.detail ?? null; failure = data.failure;
-      for (const listener of statuses) listener(status, detail, failure);
+      pendingChanges = data.pending; status = data.status; detail = data.detail ?? null; failure = data.failure;
+      notifyStatus();
       for (const query of queries) query(data.corpus_changed, data.resource_refs, data.owns_commit);
     } else if (data.kind === "evidence_changed") {
       if (terminalFailure === null) for (const listener of evidence) listener();
     } else if (data.kind === "retired") {
       window.removeEventListener("pagehide", close);
+      window.removeEventListener("pageshow", resumed);
+      window.removeEventListener("focus", resumed);
+      document.removeEventListener("visibilitychange", resumed);
       replication?.close();
       for (const cancel of uploadWaiters) cancel(); uploadWaiters.clear();
       queries.clear(); statuses.clear(); evidence.clear();
@@ -148,20 +224,33 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
   };
   worker.onerror = () => failPort("the local notes store stopped. keep this page open and copy unfinished writing before restarting nexus.");
   port.start();
-  let hello: { wire_revision: number; format_revision: number; status: SyncStatus; detail: string | null; failure: SyncFailure };
+  let hello: { local_revision: number; provisioned: boolean; pending: boolean; wire_revision: number; format_revision: number; status: SyncStatus; detail: string | null; failure: SyncFailure };
   try {
-    hello = await call<typeof hello>("hello", { account_id: accountId, format_revision: FORMAT_REVISION, wire_revision: WIRE_REVISION });
-    if (hello.wire_revision !== WIRE_REVISION || hello.format_revision !== FORMAT_REVISION) throw new ApiError(426, "E_WIRE_MISMATCH", "close all nexus tabs to update local writing");
+    hello = await call<typeof hello>("hello", { account_id: accountId, ...protocol });
+    if (!matchesProtocol(hello)) throw mismatch();
   } catch (error) {
     port.postMessage({ id: ++sequence, op: "close" }); port.close();
     if (error instanceof ApiError && error.status === 426) observeWorkerUpdate();
     throw error;
   }
+  pendingChanges = hello.pending;
+  window.addEventListener("pageshow", resumed);
+  window.addEventListener("focus", resumed);
+  document.addEventListener("visibilitychange", resumed);
+  void refreshRetention(true);
   status = hello.status; detail = hello.detail; failure = hello.failure;
-  replication = scheduleReplication(refresh => call<SyncStep>("sync_step", { refresh, online: navigator.onLine }), () => failPort("the local notes store stopped responding. keep this page open and copy unfinished writing before restarting nexus."));
+  const start = () => {
+    if (closed || terminalFailure !== null) return;
+    replication = scheduleReplication(refresh => call<SyncStep>("sync_step", { refresh, online: navigator.onLine }), () => failPort("the local notes store stopped responding. keep this page open and copy unfinished writing before restarting nexus."));
+  };
+  if (hello.provisioned || hello.pending) start();
+  else void usable.then(start);
   function close(event?: PageTransitionEvent) {
     if (closed || event?.persisted) return;
     window.removeEventListener("pagehide", close);
+    window.removeEventListener("pageshow", resumed);
+    window.removeEventListener("focus", resumed);
+    document.removeEventListener("visibilitychange", resumed);
     replication?.close();
     port.postMessage({id: ++sequence, op: "close"});
     port.close();
@@ -184,14 +273,14 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
       try { return await work(); }
       finally { const lease = commandLease; commandLease = null; await call("command_end", { lease }); }
     }),
-    whenUploaded: (commandSeq, signal) => new Promise<void>((resolve, reject) => {
+    whenUploaded: (key, signal) => new Promise<void>((resolve, reject) => {
       let done = false;
       const finish = (error: unknown | null) => { if (done) return; done = true; queries.delete(check); signal.removeEventListener("abort", aborted); uploadWaiters.delete(stop); if (error !== null) reject(error); else resolve(); };
       const stop = (error: unknown = signal.reason ?? new DOMException("authored store closed", "AbortError")) => finish(error);
       const aborted = () => stop();
-      const check = () => { void call<boolean>("uploaded", { command_seq: commandSeq }).then(uploaded => {
+      const check = () => { void call<boolean>("uploaded", { account_id: key.account_id, replica_id: key.replica_id, command_seq: key.command_seq }).then(uploaded => {
         if (uploaded) { finish(null); return; }
-        const stall = uploadStall({ status, detail, failure }, Date.now());
+        const stall = uploadStall({ status, detail, failure }, Date.now(), protectedStorage);
         if (stall !== null) finish(stall);
       }, finish); };
       if (signal.aborted) { aborted(); return; }
@@ -223,16 +312,20 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     readStates: selection => call("states", { selection }),
     query: query => call("query", { query }),
     commit: async frame => { const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame, lease: commandLease }); if (result.kind === "committed") replication?.wake(); return result; },
-    subscribe: (query, listener, failed) => {
+    subscribe: (query, listener, failed, invalidated, passiveOutline) => {
       let active = true;
       let generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
-        if (!invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (closed || !active || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (generation > 0) invalidated?.();
         const current = ++generation;
-        void call<Parameters<typeof listener>[0]>("query", { query }).then(value => {
-          if (!active || generation !== current) return;
+        const currentRead = () => active && generation === current;
+        const run = () => !closed && currentRead() ? call<Parameters<typeof listener>[0]>("query", { query }) : Promise.resolve(null);
+        const result = query.kind === "outline_windows" && passiveOutline?.() ? readPassiveOutline(run) : run();
+        void result.then(value => {
+          if (closed || !currentRead() || value === null) return;
           listener(value);
-        }, error => { if (active && generation === current) failed(error); });
+        }, error => { if (currentRead()) failed(error); });
       };
       queries.add(read); read(true, null);
       return () => { active = false; queries.delete(read); };
@@ -245,7 +338,7 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
       return () => { queries.delete(notify); };
     },
     evidence_changed: listener => { evidence.add(listener); return () => { evidence.delete(listener); }; },
-    sync_status: listener => { statuses.add(listener); listener(status, detail, failure); return () => { statuses.delete(listener); }; },
+    sync_status: listener => { statuses.add(listener); listener(status, detail, failure, {protected: protectedStorage, pending: pendingChanges}); return () => { statuses.delete(listener); }; },
     close: async () => close(),
   };
 }

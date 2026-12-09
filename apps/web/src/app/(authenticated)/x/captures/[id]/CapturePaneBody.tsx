@@ -1,6 +1,8 @@
 "use client";
 
+import type { CommandKey } from "@nexus/authored/types";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { StageAnchor } from "@/components/feedback/Slips";
 import { useOutcome } from "@/components/feedback/Feedback";
 import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -123,7 +125,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     if (!lease && active && reader.getState().document.status === "ready") reader.reload();
   }, [active, lease, reader]);
   const state = useReaderState(reader, value => value);
-  const retriedSequence = useRef("0");
+  const retried = useRef<CommandKey | null>(null);
   const missing = state.document.status === "failed" && !state.document.retrying && isApiError(state.document.error) && state.document.error.status === 404;
   useEffect(() => {
     if (!missing) return;
@@ -134,13 +136,15 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
       if (checking) { again = true; return; }
       checking = true;
       try {
-        const { command_seq } = await store.readReplica();
-        if (BigInt(command_seq) <= BigInt(retriedSequence.current)) return;
-        await store.whenUploaded(command_seq, controller.signal);
+        const replica = await store.readReplica();
+        const {command_seq} = replica;
+        const previous = retried.current;
+        if (command_seq === "0" || previous?.account_id === replica.account_id && previous.replica_id === replica.replica_id && BigInt(command_seq) <= BigInt(previous.command_seq)) return;
+        await store.whenUploaded(replica, controller.signal);
         if (controller.signal.aborted) return;
         const current = reader.getState().document;
         if (current.status === "failed" && !current.retrying) {
-          retriedSequence.current = command_seq;
+          retried.current = replica;
           reader.retryLoad();
         }
       } catch {
@@ -308,6 +312,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
   </>;
   return <>
     <DocumentReaderView reader={reader} profile={profile} isMobile={mobile} playback={null}
+      brow={<StageAnchor kind="Pane" paneId={runtime.paneId} />}
       decorations={annotations.decorations} inspection={inspection} onSelection={annotations.onSelection} onMarks={annotations.onMarks}
       renderCitation={citation => <ReaderCitation {...citation} />}
       renderPostActions={unit => unit.xPost ? <PostActions key={JSON.stringify([unit.id, unit.xPost.owner?.capture_id ?? null])} post={unit.xPost} hostMediaId={null} state={postSaves} /> : null}

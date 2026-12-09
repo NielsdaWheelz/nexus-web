@@ -1,7 +1,7 @@
 "use client";
 
 import {useLayoutEffect, useMemo, useRef} from "react";
-import type {WorkIndexItem, WorkRegisterResult, WorkRegisterSource} from "@nexus/authored/types";
+import type {WorkIndexItem, WorkPlacement, WorkRegisterResult, WorkRegisterSource} from "@nexus/authored/types";
 import {useAuthoredAccountId} from "@/lib/authored/provider";
 import type {RankedIndex} from "@/lib/collections/measuredIndexWindow";
 import {useCapturedOrder, type CapturedOrder} from "@/lib/notes/capturedIndex";
@@ -14,22 +14,23 @@ type WorkRanks = Omit<RankedIndex, "heads" | "returnOrder"> & {
   returnOrder?: ReturnOrder & Pick<CapturedOrder<WorkIndexItem>, "find">;
 };
 
-export function useWorkRegister(kind: WorkRegisterSource["kind"], date: string | null, includeActiveHabits = false) {
+const EMPTY_SOURCE = {kind:"work_habits", local_date:"0001-01-01"} as const;
+
+export function useWorkRegister(source: WorkRegisterSource | null, presented = true) {
   const account = useAuthoredAccountId();
-  const source = useMemo<WorkRegisterSource>(() => kind === "work_completed" && includeActiveHabits
-    ? {kind, local_date: date ?? "", include_active_habits: true}
-    : {kind, local_date: date ?? ""}, [kind, date, includeActiveHabits]);
-  const read = useAuthoredQuery(date === null ? null : {...source, at: {kind: "describe"}, expected_revision: null});
-  const answer = read.data?.work_index;
+  const read = useAuthoredQuery(source === null ? null : {...source, at: {kind: "describe"}, expected_revision: null});
+  const published = presented ? read.data : null;
+  const answer = published?.work_index;
   const description = answer?.kind === "description" ? answer : null;
-  const revision = read.data?.store_revision ?? null;
+  const revision = published?.store_revision ?? null;
   const count = description?.total ?? 0;
   const sparse = description !== null && count > description.items.length;
   const motion = usePaneScrollMotion();
-  const order = useCapturedOrder(source, sparse ? revision : null);
+  const demand = source ?? EMPTY_SOURCE;
+  const order = useCapturedOrder(demand, sparse ? revision : null);
   const returnOrder = useMemo(() => order.data === null ? undefined : {...order.data, prefix: [], scopedRevision: true as const},
     [order.data]);
-  const window = useRankedAuthoredWindow(source, revision, description);
+  const window = useRankedAuthoredWindow(demand, revision, description);
   const items = useMemo(() => sparse ? window.items : new Map(description?.items.map((item, rank) => [rank, item])),
     [description, sparse, window.items]);
   const rows = useMemo(() => new Map([...items.values()].map(row => [row.ref, row])), [items]);
@@ -43,9 +44,9 @@ export function useWorkRegister(kind: WorkRegisterSource["kind"], date: string |
   };
   const next = revision === null || sparse && order.data === null ? null : {account, source, revision, count, ranked};
   const prior = useRef<typeof next>(null);
-  const presentation = next ?? (prior.current?.account === account && prior.current.source === source ? prior.current : null);
-  useLayoutEffect(() => {if (next !== null) prior.current = next;});
-  return {read, revision, sparse, rows, presentation,
+  const presentation = next ?? (presented && prior.current?.account === account && prior.current.source === source ? prior.current : null);
+  useLayoutEffect(() => {if (!presented || next !== null) prior.current = next;});
+  return {read, description, revision, sparse, rows, presentation,
     error: order.error ?? window.error, retry: order.error === null ? window.retry : order.retry};
 }
 
@@ -133,9 +134,18 @@ export function useWorkOrder(base: WorkRanks | undefined, placements: readonly P
   };
 }
 
-export function compareWork(left: WorkIndexItem, right: WorkIndexItem) {
-  const a = left.work.captured, b = right.work.captured;
-  const x = BigInt(a.lamport), y = BigInt(b.lamport);
-  return x < y ? -1 : x > y ? 1 : a.replica_id < b.replica_id ? -1 : a.replica_id > b.replica_id ? 1
-    : left.ref < right.ref ? -1 : left.ref > right.ref ? 1 : 0;
+export function workPlacement({ref, work}: WorkIndexItem): WorkPlacement {
+  return {ref, doing: work.lifecycle?.state === "doing_now" ? 0 : 1, due: work.due_date ?? "9999-12-31", captured: work.captured};
 }
+
+export function compareWork(left: WorkIndexItem, right: WorkIndexItem) {
+  const a = workPlacement(left), b = workPlacement(right);
+  return a.doing - b.doing || compare(a.due, b.due) || compareCapturedWork(left, right);
+}
+
+export function compareCapturedWork(left: WorkIndexItem, right: WorkIndexItem) {
+  const a = left.work.captured, b = right.work.captured;
+  return compare(BigInt(a.lamport), BigInt(b.lamport)) || compare(a.replica_id, b.replica_id) || compare(left.ref, right.ref);
+}
+
+function compare<T extends bigint | string>(left: T, right: T) {return left < right ? -1 : left > right ? 1 : 0;}

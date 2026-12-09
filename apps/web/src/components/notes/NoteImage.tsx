@@ -1,8 +1,9 @@
 "use client";
 import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import type {ImageAttrs} from "@nexus/authored/body";
-import {readNoteImage} from "@/lib/authored/noteImages";
-import {useAuthoredAccountId} from "@/lib/authored/provider";
+import {captureApiAccount, isCurrentApiAccount} from "@/lib/api/client";
+import {useAuthoredAccountId} from "@/lib/authored/account";
+import {fetchVerifiedImage} from "@/lib/authored/imageTransfer";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import styles from "./NoteEditor.module.css";
@@ -48,11 +49,31 @@ interface EditImage {
 type ImageRead = {account:string; id:string; sha256:string} & (
   {kind:"available"; url:string} | {kind:"unavailable"}
 );
+type ImageProps = {attrs: ImageAttrs; preview?: Blob; fitted?: HTMLCanvasElement; edit?: EditImage};
+type ReadImage = (account: string, attrs: ImageAttrs, signal: AbortSignal) => Promise<Blob | null>;
+
+const readDeviceImage: ReadImage = async (account, attrs, signal) =>
+  (await import("@/lib/authored/noteImages")).readNoteImage(account, attrs, signal);
+
+const readRemoteImage: ReadImage = async (account, attrs, signal) => {
+  const binding = captureApiAccount();
+  if (binding?.accountId !== account) return null;
+  const image = await fetchVerifiedImage(account, attrs.id, attrs.width, attrs.height, attrs.sha256, signal);
+  return image && isCurrentApiAccount(binding) ? new Blob([image.bytes], {type: image.mime}) : null;
+};
+
+export default function NoteImage(props: ImageProps) {
+  const account = useAuthoredAccountId();
+  return <ImageOccurrence {...props} account={account} readImage={readDeviceImage}/>;
+}
+
+export function RemoteNoteImage({attrs, account}: {attrs: ImageAttrs; account: string}) {
+  return <ImageOccurrence attrs={attrs} account={account} readImage={readRemoteImage}/>;
+}
 
 /** The asset belongs to the account. A mounted, visible occurrence owns its
  * object URL and retry timer. Changing an occurrence's description is a note edit. */
-export default function NoteImage({attrs, preview, fitted, edit}: {attrs: ImageAttrs; preview?: Blob; fitted?: HTMLCanvasElement; edit?: EditImage}) {
-  const account = useAuthoredAccountId();
+function ImageOccurrence({attrs, preview, fitted, edit, account, readImage}: ImageProps & {account: string; readImage: ReadImage}) {
   const {id, sha256, width, height, alt} = attrs;
   const frame = useRef<HTMLSpanElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -82,7 +103,7 @@ export default function NoteImage({attrs, preview, fitted, edit}: {attrs: ImageA
       if (running || controller.signal.aborted || url) return;
       running = true;
       try {
-        const bytes = preview ?? await readNoteImage(account, {id, sha256, width, height, alt: null}, controller.signal);
+        const bytes = preview ?? await readImage(account, {id, sha256, width, height, alt: null}, controller.signal);
         if (controller.signal.aborted) return;
         if (bytes) {
           url = URL.createObjectURL(bytes);
@@ -110,7 +131,7 @@ export default function NoteImage({attrs, preview, fitted, edit}: {attrs: ImageA
       if (url) URL.revokeObjectURL(url);
       setAsset(null);
     };
-  }, [account, id, sha256, width, height, active, preview]);
+  }, [account, id, sha256, width, height, active, preview, readImage]);
 
   const show = () => {setActual(false); setDialog("view");};
   const close = () => {edit?.restoreSelectionOnFocus(); setDialog(null);};

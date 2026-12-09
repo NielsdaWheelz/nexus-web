@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { build, defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
-import { compileQuery, compileOutlineWindows, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_READ_SQL, SEARCH_MATCH_SQL, LITERAL_SOURCE_SQL, LITERAL_MISSING_SQL, LITERAL_WRITE_SQL } from "../../node/authored/src/queries";
+import { compileQuery, compileOutlineWindows, INCIDENT_LINKS_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_READ_SQL, SEARCH_MATCH_SQL, LITERAL_SOURCE_SQL, LITERAL_MISSING_SQL, LITERAL_WRITE_SQL } from "../../node/authored/src/queries";
 import { SCOPE_SQL } from "../../node/authored/src/scope";
 import { nativeQueryPlans } from "./src/lib/authored/nativeQuery";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, type AuthoredQuery, type CapturedIndexSource } from "../../node/authored/src/types";
@@ -75,9 +75,12 @@ export default defineConfig({
             {kind: "daily_index", arrival: "2026-11-11", retained: [], at: {kind: "range", start: 0, limit: 1}, expected_revision: "0"},
             {kind: "daily_index", arrival: "2026-11-11", retained: [], at: {kind: "locate", dates: []}, expected_revision: "0"},
           ],
-          work_pending: [...capturedSamples({kind:"work_pending", local_date:workDate}),
-            {kind: "work_pending", local_date: workDate, at: {kind: "place", rows: []}, expected_revision: "0"}],
-          work_completed: [false, true].flatMap(include_active_habits => capturedSamples({kind:"work_completed", local_date:workDate, include_active_habits})),
+          work_agenda: [...capturedSamples({kind: "work_agenda", local_date: workDate}),
+            {kind: "work_agenda", local_date: workDate, at: {kind: "place", rows: []}, expected_revision: "0"}],
+          work_waiting: [...capturedSamples({kind: "work_waiting", local_date: workDate}),
+            {kind: "work_waiting", local_date: workDate, at: {kind: "place", rows: []}, expected_revision: "0"}],
+          work_habits: capturedSamples({kind: "work_habits", local_date: workDate}),
+          work_record: capturedSamples({kind: "work_record", local_date: workDate, today: workDate}),
           work_row: [{kind: "work_row", ref: "", local_date: workDate}],
           cards_due: [{kind: "cards_due", local_date: workDate, new_per_day: 10}],
           habits: capturedSamples({kind: "habits"}),
@@ -103,7 +106,7 @@ export default defineConfig({
           positions: [{ kind: "positions", ref: "", exclude_link_id: null, at: { kind: "tail" } }, { kind: "positions", ref: "", exclude_link_id: null, at: { kind: "neighbors", link_id: "", side: "before" } }, { kind: "positions", ref: "", exclude_link_id: null, at: { kind: "neighbors", link_id: "", side: "after" } }, { kind: "positions", ref: "", exclude_link_id: null, at: { kind: "bounds", position: "a0" } }, { kind: "positions", ref: "", exclude_link_id: null, at: { kind: "tie", position: "a0", cursor: null, limit: 100 } }],
           resolve: [{ kind: "resolve", refs: [] }],
         };
-        const statements: Record<string, string> = { pending_changes: PENDING_CHANGES_SQL, search_index: SEARCH_INDEX_SQL, search_remove: SEARCH_REMOVE_SQL,
+        const statements: Record<string, string> = { incident_links: INCIDENT_LINKS_SQL, pending_changes: PENDING_CHANGES_SQL, search_index: SEARCH_INDEX_SQL, search_remove: SEARCH_REMOVE_SQL,
           literal_source: LITERAL_SOURCE_SQL, literal_missing: LITERAL_MISSING_SQL, literal_write: LITERAL_WRITE_SQL, ...SCOPE_SQL, ...SEARCH_MATCH_SQL };
         for (const sql of SEARCH_READ_SQL) statements[`search_read:${createHash("sha256").update(sql).digest("hex")}`] = sql;
         for (const query of Object.values(samples).flat()) {
@@ -119,10 +122,30 @@ export default defineConfig({
         rmSync(nativeOutDir, { recursive: true, force: true });
         mkdirSync(nativeOutDir, { recursive: true });
         cpSync(outDir, nativeOutDir, { recursive: true });
+        // Only the hosted shell advertises installation. Hash the exact bytes it serves.
+        cpSync(path.resolve(__dirname, "../android/ic_launcher-playstore.png"), path.join(outDir, "brand/launcher.png"));
+        const hostedHead = [
+          '<link rel="manifest" href="/manifest.webmanifest">',
+          '<link rel="apple-touch-icon" href="/_nexus/app/brand/launcher.png">',
+          '<meta name="nexus-offline-package" content="__NEXUS_PACKAGE__">',
+        ].join("\n");
+        // The hosted first read uses system faces.
+        const hostedDocument = readFileSync(entry, "utf8").replace(/<link rel="preload" as="font"[^>]*>/u, "");
+        const prelude = await build({configFile:false,publicDir:false,resolve:{alias:{"@":path.resolve(__dirname,"src")}},build:{
+          write:false,lib:{entry:path.resolve(__dirname,"src/android/hostedEntry.ts"),name:"NexusHostedEntry",formats:["iife"]},
+        }});
+        const preludeBundle = Array.isArray(prelude) ? prelude[0] : prelude;
+        if (!("output" in preludeBundle) || preludeBundle.output[0]?.type !== "chunk") throw Error("hosted workspace entry was not bundled");
+        const charset = /<meta\s+charset=[^>]+>/i;
+        if (!charset.test(hostedDocument)) throw new Error("hosted workspace document lacks a charset");
+        const code = preludeBundle.output[0].code;
+        if (/<!--|<\/?script/i.test(code)) throw new Error("hosted entry contains an HTML script delimiter");
+        const script = '<script nonce="__NEXUS_NONCE__">' + code + "</script>";
+        writeFileSync(entry, hostedDocument.replace(charset, tag => tag + script).replace("</head>", hostedHead+"\n</head>"));
         function closure(directory: string, prefix: string): string[] {
           return readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? closure(path.join(directory, entry.name), `${prefix}/${entry.name}`) : [`${prefix}/${entry.name}`]);
         }
-        const assets = [...closure(outDir, "/_nexus/app"), ...closure(path.resolve(__dirname, "public/_nexus/authored"), "/_nexus/authored")].filter(asset => !asset.endsWith("security-headers.json"));
+        const assets = ["/manifest.webmanifest", ...closure(outDir, "/_nexus/app"), ...closure(path.resolve(__dirname, "public/_nexus/authored"), "/_nexus/authored")].filter(asset => !asset.endsWith("security-headers.json"));
         const policy = appCsp({ workspace: true, nonce: "__NEXUS_NONCE__", dev: false, https: true, ws: [], connect });
         const routing = await build({ configFile: false, publicDir: false, build: {
           write: false,
@@ -131,7 +154,7 @@ export default defineConfig({
         const bundle = Array.isArray(routing) ? routing[0] : routing;
         if (!bundle || !("output" in bundle) || bundle.output[0]?.type !== "chunk")
           throw new Error("workspace member route was not bundled");
-        writeFileSync(path.resolve(__dirname, "public/workspace-sw.js"), bundle.output[0].code + "\n" + serviceWorker(assets, policy));
+        writeFileSync(path.resolve(__dirname, "public/workspace-sw.js"), bundle.output[0].code + "\n" + serviceWorker(assets, policy, entry, bundle.output[0].code));
       },
     },
   ],
@@ -139,11 +162,8 @@ export default defineConfig({
 });
 
 
-function serviceWorker(assets: string[], policy: string): string {
-  const manifest = JSON.stringify(Object.fromEntries([...assets].sort().map(asset => [
-    asset, createHash("sha256").update(readFileSync(path.join(__dirname, "public", asset))).digest("hex"),
-  ])));
-  const revision = createHash("sha256").update(manifest).digest("hex");
+function serviceWorker(assets: string[], policy: string, entry: string, routeCode: string): string {
+  const checksums = Object.fromEntries(assets.map(asset => [asset, createHash("sha256").update(readFileSync(path.join(__dirname, "public", asset))).digest("base64")]));
   // The cached document also admits the historical bare and unmatched settings paths.
   // Pane parameter validity remains with the pane model after the document opens.
   const paths = [
@@ -155,39 +175,31 @@ function serviceWorker(assets: string[], policy: string): string {
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     .replace(/\/:[^/]+/g, "/[^/]+")
   ).join("|")})$`);
-  // Earlier installers accepted unverified responses at stable asset URLs.
-  return String.raw`const CACHE=${JSON.stringify("nexus-workspace-v2-" + revision)};
-const DIGESTS=${manifest};
-const ASSETS=Object.keys(DIGESTS);
+  // Normalize the package's self-reference before hashing, then seal the final HTML.
+  const revision = createHash("sha256").update(JSON.stringify([checksums, policy, navigation.source, routeCode])).digest("hex");
+  const html = readFileSync(entry, "utf8").replace("__NEXUS_PACKAGE__", revision);
+  writeFileSync(entry, html);
+  checksums["/_nexus/app/index.html"] = createHash("sha256").update(html).digest("base64");
+  return String.raw`const REVISION=${JSON.stringify(revision)};
+const CACHE="nexus-workspace-"+REVISION;
+const CHECKSUMS=${JSON.stringify(checksums)};
+const ASSETS=Object.keys(CHECKSUMS);
+const staticRequest=asset=>new Request(asset,{cache:"reload",credentials:"omit",redirect:"error",integrity:"sha256-"+CHECKSUMS[asset]});
 const POLICY=${JSON.stringify(policy)};
+async function fillAssets(cache,assets){
+  // Bound the number of responses the browser verifies and stores concurrently.
+  const batchSize=8;
+  for(let start=0;start<assets.length;start+=batchSize)
+    await cache.addAll(assets.slice(start,start+batchSize).map(staticRequest));
+}
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>fillAssets(cache,ASSETS))));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith("nexus-workspace-")&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
-async function fetchAsset(asset){
-  // Fetch the same complete representation as a cached hit. A stable URL can
-  // serve a newer deployment while this worker still controls an older tab.
-  const response=await fetch(asset,{cache:"no-store"});
-  if(!response.ok)return response;
-  const digest=await crypto.subtle.digest("SHA-256",await response.clone().arrayBuffer());
-  const hex=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
-  if(hex!==DIGESTS[asset])throw Error("workspace asset differs from this build");
-  return response;
-}
-async function fillAssets(cache,assets){
-  // Bound the number of full responses being hashed and written concurrently.
-  const batchSize=8;
-  for(let start=0;start<assets.length;start+=batchSize){
-    await Promise.all(assets.slice(start,start+batchSize).map(async asset=>{
-      const response=await fetchAsset(asset);
-      if(!response.ok)throw Error("could not cache workspace asset");
-      await cache.put(asset,response);
-    }));
-  }
-}
 async function readAsset(asset){
   const cache=await caches.open(CACHE);
-  return await cache.match(asset)||fetchAsset(asset);
+  return await cache.match(asset)||fetch(staticRequest(asset));
 }
-async function ready(){
+async function ready(revision){
+  if(revision!==REVISION)return false;
   const cache=await caches.open(CACHE);
   const missing=async()=>(await Promise.all(ASSETS.map(async asset=>
     await cache.match(asset)?null:asset))).filter(Boolean);
@@ -198,8 +210,8 @@ async function ready(){
 }
 self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{
   let complete=false;
-  try{complete=await ready();}catch{}
-  event.ports[0]?.postMessage({ready:complete});
+  try{complete=await ready(event.data.revision);}catch{}
+  event.ports[0]?.postMessage({ready:complete,revision:REVISION});
 })());});
 self.addEventListener("fetch",event=>{const request=event.request,url=new URL(request.url);if(request.method!=="GET"||url.origin!==self.location.origin)return;
 if(ASSETS.includes(url.pathname)){event.respondWith(readAsset(url.pathname));return;}

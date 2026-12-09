@@ -4,13 +4,13 @@ import { excerptTextParts } from "@nexus/authored/excerpt";
 import type { QueriedResourceProjection, ResourceProjection, ResourceRef } from "@nexus/authored/types";
 import { pageTitle } from "@nexus/authored/queries";
 import { parseBody, type BodyJson } from "@nexus/authored/body";
-import { hasAuthoredContent, parseResourceRef, resourceTypeLabel } from "@/lib/resourceGraph/resourceRef";
+import { embedDisplayLabel, hasAuthoredContent, parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 
 const ROUTES: Partial<Record<string, string>> = {
   highlight: "/highlights", page: "/pages", note_block: "/notes", media: "/media",
   library: "/libraries", podcast: "/podcasts", feed: "/feeds", oracle_reading: "/oracle",
 };
-const routeFor = (ref: string): string | null => {
+export const routeFor = (ref: string): string | null => {
   const parsed = parseResourceRef(ref);
   if (parsed?.scheme === "message") return `/librarian?message=${parsed.id}`;
   const prefix = parsed ? ROUTES[parsed.scheme] : undefined;
@@ -46,15 +46,7 @@ export function highlightSourceHref(resource: ResourceProjection, activationRef:
   return source && own ? `${source}#highlight-${own.id}` : null;
 }
 
-/** An absent atom label names its type; literal labels remain literal. */
-export function embedDisplayLabel(ref: string, field: unknown, label: unknown): string {
-  if (typeof label === "string") return label;
-  if (field === "annotation") return "annotation";
-  const parsed = parseResourceRef(ref);
-  // justify-defect: typed authored bodies contain canonical resource references.
-  if (!parsed) throw new TypeError("invalid embedded resource ref");
-  return resourceTypeLabel(parsed.scheme);
-}
+export {embedDisplayLabel} from "@/lib/resourceGraph/resourceRef";
 
 /** Display text derives from typed atoms, never edits their canonical text. */
 export function bodyDisplayText(body: BodyJson): string {

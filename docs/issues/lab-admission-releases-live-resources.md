@@ -62,3 +62,17 @@ playback runs `20261102-202453-e6d5b609aa16` and
 before their drivers. read-only inspection named that same orphaned postgres
 container; neither observer touched the foreign runtime. this adds recurrence,
 not a second cause or recovery owner.
+
+macbook reproduced the port refusal twice during the foot on 2026-12-09.
+run `20261209-021232-211cd33b8a5e` took slot 3 and hit port 31020. an exact
+candidate rehearsal took slot 1 and hit port 31001 while another lab exposed
+storage there. both stopped before their drivers. neither establishes why
+the ports were occupied after admission. the retries left the other labs alone.
+
+the final foot replays then took slot 1 and found port 31000 held by
+`nexus-lab-20261209-040058-a58800a81838-postgres-1`, from detached checkout
+`rehearsal-a_tlajcl`. the recorded runner pid 12116 and its app processes
+were gone, while its compose containers were still running. this reproduced
+the release of admission while owned services remained alive. at 04:19 macbook
+time the port, running containers and checkout lock were all clear. the foot
+run had made no changes to them.

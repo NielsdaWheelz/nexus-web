@@ -1,44 +1,73 @@
-/** Readiness requires the service worker's complete explicit shell closure. */
-export async function prepareShell(): Promise<void> {
-  if (!("serviceWorker" in navigator)) throw new Error("offline workspace requires service worker support");
-  const saved = await navigator.serviceWorker.getRegistration("/");
-  const registration = saved?.active ? saved
-    : await navigator.serviceWorker.register("/workspace-sw.js", { scope: "/", updateViaCache: "none" });
-  const worker = registration.active ?? registration.installing ?? registration.waiting;
-  if (!worker) throw new Error("offline workspace shell is unavailable");
-  if (worker.state !== "activated") await new Promise<void>((resolve, reject) => {
-    const changed = () => { if (worker.state === "activated") { worker.removeEventListener("statechange", changed); resolve(); } else if (worker.state === "redundant") { worker.removeEventListener("statechange", changed); reject(new Error("offline workspace shell installation failed")); } };
-    worker.addEventListener("statechange", changed); changed();
-  });
-  await new Promise<void>((resolve, reject) => {
-    const channel = new MessageChannel();
-    const timer = setTimeout(() => { channel.port1.close(); reject(new Error("offline workspace shell did not confirm readiness")); }, 30_000);
-    channel.port1.onmessage = event => { clearTimeout(timer); channel.port1.close(); if (event.data?.ready === true) resolve(); else reject(new Error("offline workspace shell is incomplete")); };
-    worker.postMessage({ op: "ready" }, [channel.port2]);
-  });
+import { observeShellWaiting } from "@/lib/native/admission";
+
+const listeners = new Set<() => void>();
+let ready = false;
+let started = false;
+const repairEvent = "nexus:offline-shell-repair";
+
+export const shellReady = () => ready;
+export function subscribeShellReady(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function publish(value: boolean) {
+  if (value === ready) return;
+  ready = value;
+  for (const listener of listeners) listener();
 }
 
-/** Report a completely installed update. Natural activation waits for every old
- * tab to close, preserving its document and shared-worker asset closure. */
-export function observeShellUpdate(changed: (waiting: boolean) => void): () => void {
-  let live = true;
-  let registration: ServiceWorkerRegistration | null = null;
-  let workers: ServiceWorker[] = [];
-  const observe = () => {
-    for (const worker of workers) worker.removeEventListener("statechange", observe);
-    workers = registration ? [registration.installing, registration.waiting].filter(worker => worker !== null) : [];
-    for (const worker of workers) worker.addEventListener("statechange", observe);
-    changed(registration?.waiting?.state === "installed");
-  };
-  void navigator.serviceWorker.getRegistration("/").then(value => {
-    if (!live || !value) return;
-    registration = value;
-    registration.addEventListener("updatefound", observe);
-    observe();
-  }).catch(error => { if (live) reportError(error); });
-  return () => {
-    live = false;
-    registration?.removeEventListener("updatefound", observe);
-    for (const worker of workers) worker.removeEventListener("statechange", observe);
-  };
+export function repairOfflineShell(): void {
+  startOfflineShell();
+  window.dispatchEvent(new Event(repairEvent));
+}
+
+/** Start once the browser has presented useful content. Only a complete cache owned
+ * by the activated controller of this exact document can serve its next offline launch. */
+export function startOfflineShell(): void {
+  if (started || !("serviceWorker" in navigator) || "nexusAuthored" in window) return;
+  const revision = document.querySelector<HTMLMetaElement>('meta[name="nexus-offline-package"]')?.content;
+  if (!revision) return;
+  started = true;
+  const container = navigator.serviceWorker;
+  let activeCheck = 0;
+  function check() {
+    const ticket = ++activeCheck;
+    const worker = container.controller;
+    if (!worker || worker.state !== "activated") {
+      publish(false);
+      worker?.addEventListener("statechange", check, { once: true });
+      return;
+    }
+    const reply = new MessageChannel();
+    const finish = (complete: boolean) => {
+      clearTimeout(timeout);
+      reply.port1.close();
+      if (ticket === activeCheck && container.controller === worker) publish(complete);
+    };
+    const timeout = setTimeout(() => finish(false), 30_000);
+    reply.port1.onmessage = event => finish(event.data?.revision === revision && event.data.ready === true);
+    try { worker.postMessage({ op: "ready", revision }, [reply.port2]); }
+    catch { finish(false); }
+  }
+  let observed: ServiceWorkerRegistration | null = null;
+  function register() {
+    void container.register("/workspace-sw.js", { scope: "/", updateViaCache: "none" }).then(registration => {
+      if (observed === registration) return;
+      observed = registration;
+      const changed = () => observeShellWaiting(registration.waiting?.state === "installed");
+      const installing = () => {
+        registration.installing?.addEventListener("statechange", changed);
+        changed();
+      };
+      registration.addEventListener("updatefound", installing);
+      installing();
+    }).catch(() => { /* Offline and interrupted installs retry on reconnect. */ });
+  }
+  container.addEventListener("controllerchange", () => { publish(false); check(); });
+  window.addEventListener("pageshow", check);
+  window.addEventListener(repairEvent, check);
+  window.addEventListener("online", register);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+  check();
+  register();
 }

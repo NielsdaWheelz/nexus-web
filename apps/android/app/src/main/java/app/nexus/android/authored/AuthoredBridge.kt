@@ -62,6 +62,8 @@ private val replicationWrites = setOf(
     "scope_normalized", "scope_normalization_reset", "scope_text_complete", "scope_publish",
 )
 
+private const val LOCAL_PROTOCOL_REVISION = 1
+
 internal class AuthoredBridge(
     private val webView: WebView,
     private val session: DeviceSession,
@@ -286,7 +288,7 @@ internal class AuthoredBridge(
                         val operation = request.getString("op")
                         if (operation in imageOperations) requireImageOwner(request, message, account)
                         if (operation == "hello") {
-                            if (request.opt("wire_revision") != BuildConfig.NEXUS_WIRE || request.opt("format_revision") != AUTHORED_FORMAT_REVISION)
+                            if (request.opt("local_revision") != LOCAL_PROTOCOL_REVISION || request.opt("wire_revision") != BuildConfig.NEXUS_WIRE || request.opt("format_revision") != AUTHORED_FORMAT_REVISION)
                                 throw NexusOriginError(426, "E_WIRE_MISMATCH")
                             require(request.has("account_id"))
                             if (!request.isNull("account_id") && request.getString("account_id") != account.toString())
@@ -294,9 +296,8 @@ internal class AuthoredBridge(
                         }
                         val query = if (operation == "query") request.optJSONObject("query") else null
                         val indexKind = query?.optString("kind")
-                        val order = if (indexKind in listOf("page_register", "habits", "mentions", "work_pending", "work_completed"))
-                            query?.optJSONObject("at") else null
-                        val indexField = if (indexKind == "work_pending" || indexKind == "work_completed") "work_index" else indexKind
+                        val order = if (isCapturedIndexKind(indexKind)) query?.optJSONObject("at") else null
+                        val indexField = if (isWorkRegisterKind(indexKind)) "work_index" else indexKind
                         val token = order?.takeIf { it.has("token") }?.getString("token")
                         val orderOperation = order?.optString("kind")
                         if (token != null) when (orderOperation) {
@@ -360,7 +361,8 @@ internal class AuthoredBridge(
                         if (operation == "hello") {
                             if (boundAccount != account || accountLifetime != lifetime || documentOwner?.first?.replyProxy !== message.replyProxy) recentPick = null
                             boundAccount = account; accountLifetime = lifetime; documentOwner = message to account
-                            result.put("wire_revision", BuildConfig.NEXUS_WIRE).put("foreground", foreground).put("foreground_revision", foregroundRevision.toString())
+                            result.put("local_revision", LOCAL_PROTOCOL_REVISION).put("wire_revision", BuildConfig.NEXUS_WIRE)
+                                .put("foreground", foreground).put("foreground_revision", foregroundRevision.toString())
                         }
                         val bytes = result.toString().toByteArray(Charsets.UTF_8)
                         require(bytes.size <= AUTHORED_TRANSFER_BYTES && outputs.size < 8)
@@ -601,10 +603,10 @@ internal class AuthoredBridge(
             "image_debt" -> store!!.imageDebt()
             "image_recovery_state" -> JSONObject().put("frozen", store!!.imageRecoveryFrozen())
             "retry_refused_images" -> JSONObject().put("queued", store!!.retryRefusedImages())
-            "uploaded" -> JSONObject().put("uploaded", store!!.uploaded(request.getString("command_seq")))
+            "uploaded" -> JSONObject().put("uploaded", store!!.uploaded(request))
             "has_pending" -> JSONObject().put("pending", store!!.hasPending())
             "pending" -> JSONObject().put("changes", store!!.pending())
-            "acknowledge" -> { store!!.acknowledge(request.getString("sequence")); JSONObject() }
+            "acknowledge" -> JSONObject().put("pending", store!!.acknowledge(request))
             "apply_remote" -> store!!.applyRemote(request)
             "reset_provisioning" -> { store!!.resetProvisioning(); JSONObject() }
             "stage" -> { store!!.stage(request.getJSONObject("states"), request.optJSONArray("literal_fields")); JSONObject() }

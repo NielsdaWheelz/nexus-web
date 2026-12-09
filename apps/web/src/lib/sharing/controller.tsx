@@ -7,7 +7,7 @@
 import {createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode} from "react";
 import ShareOverlay from "@/components/sharing/ShareOverlay";
 import type {Retract} from "@/components/feedback/stage";
-import {useOutcome} from "@/components/feedback/Feedback";
+import type {Outcome} from "@/components/feedback/Feedback";
 import {apiFetch, isApiError, outcomeUnknown, type ApiPath} from "@/lib/api/client";
 import type {ApiJson, Schema} from "@/lib/api/wire";
 import {handleUnauthenticatedApiError} from "@/lib/auth/UnauthenticatedApiBoundary";
@@ -36,9 +36,9 @@ export interface ShareSession {
 }
 export interface ShareCommands {
   readonly pending: ShareCommand | null;
-  create(session: ShareSession, audience: Audience, key: string, fact: string): Promise<ShareChange | null>;
-  revoke(session: ShareSession, id: string, fact: string): Promise<ShareChange | null>;
-  retry(session: ShareSession, request: ShareCommand["request"]): Promise<ShareChange | null>;
+  create(session: ShareSession, audience: Audience, key: string, fact: string, outcome: Outcome): Promise<ShareChange | null>;
+  revoke(session: ShareSession, id: string, fact: string, outcome: Outcome): Promise<ShareChange | null>;
+  retry(session: ShareSession, request: ShareCommand["request"], outcome: Outcome): Promise<ShareChange | null>;
   observe(session: ShareSession, snapshot: Snapshot): void;
 }
 interface ShareController {
@@ -49,7 +49,6 @@ const ShareControllerContext = createContext<ShareController | null>(null);
 
 export function ShareControllerProvider({children}: {children: ReactNode}) {
   const guard = useWorkGuard();
-  const outcome = useOutcome();
   const ownerId = useId();
   const [session, setSession] = useState<ShareSession | null>(null);
   const currentSession = useRef<ShareSession | null>(null);
@@ -102,7 +101,7 @@ export function ShareControllerProvider({children}: {children: ReactNode}) {
     if (command.request.kind === "Create" ? present : !present) publish(null);
   }, [publish]);
 
-  async function send(command: ShareCommand): Promise<ShareChange | null> {
+  async function send(command: ShareCommand, outcome: Outcome): Promise<ShareChange | null> {
     if (!active.current || currentSession.current?.key !== command.sessionKey || command.running) return null;
     const signal = lifetime.current.signal;
     report.current?.(); report.current = null;
@@ -138,22 +137,22 @@ export function ShareControllerProvider({children}: {children: ReactNode}) {
       return null;
     }
   }
-  function start(session: ShareSession, key: string, request: () => Request, fact: string) {
+  function start(session: ShareSession, key: string, request: () => Request, fact: string, outcome: Outcome) {
     if (!active.current || currentSession.current !== session || session.target.kind !== "Resource") return Promise.resolve(null);
     if (currentCommand.current !== null) return Promise.resolve(null);
-    return send({sessionKey: session.key, subject: session.target.ref, key, request: request(), fact, running: false, unknown: 0});
+    return send({sessionKey: session.key, subject: session.target.ref, key, request: request(), fact, running: false, unknown: 0}, outcome);
   }
   const commands: ShareCommands = {
     pending,
-    create: (session, audience, key, fact) => start(session, key, () => {
+    create: (session, audience, key, fact, outcome) => start(session, key, () => {
       const id = crypto.randomUUID();
       return {kind: "Create", id, body: JSON.stringify({id, audience})};
-    }, fact),
-    revoke: (session, id, fact) => start(session, id, () => ({kind: "Revoke", id}), fact),
-    retry: (session, request) => {
+    }, fact, outcome),
+    revoke: (session, id, fact, outcome) => start(session, id, () => ({kind: "Revoke", id}), fact, outcome),
+    retry: (session, request, outcome) => {
       const command = currentCommand.current;
       return currentSession.current === session && command !== null && command.request === request
-        ? send(command) : Promise.resolve(null);
+        ? send(command, outcome) : Promise.resolve(null);
     },
     observe,
   };

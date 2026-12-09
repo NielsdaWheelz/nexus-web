@@ -16,6 +16,15 @@ internal const val AUTHORED_TRANSFER_BYTES = 16 * 1024 * 1024
 private val workTables = listOf("work_selections", "todos", "habits", "habit_checks", "cards", "card_reviews")
 private const val RECOVERY_ROW = "lane='image_recovery' AND key='frozen'"
 
+internal fun isWorkRegisterKind(kind: String?) = when (kind) {
+    "work_agenda", "work_waiting", "work_habits", "work_record" -> true
+    else -> false
+}
+internal fun isCapturedIndexKind(kind: String?) = when (kind) {
+    "page_register", "habits", "mentions" -> true
+    else -> isWorkRegisterKind(kind)
+}
+
 /** One serialized bundled-SQLite connection per bound account. Kotlin owns SQL
  * transactions, never CRDT merging. Every projection accompanies merged states
  * from the signed shared kernel. FULL commits precede all saved receipts.
@@ -210,7 +219,20 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         val replica = replica()
         val result = JSONObject().put("replica", replica)
         if (!request.isNull("revision") && request.getString("revision") != replica.getString("store_revision")) return result
-        val states = states(request.getJSONObject("selection"))
+        val selection = request.getJSONObject("selection")
+        val states = states(selection)
+        val incident = selection.optJSONArray("incident_refs")
+        if (incident != null) {
+            val links = states.getJSONArray("links")
+            val known = (0 until links.length()).mapTo(mutableSetOf()) { links.getJSONObject(it).getString("link_id") }
+            for (index in 0 until incident.length()) {
+                val rows = rows(sql("incident_links"), incident.getString(index))
+                for (row in 0 until rows.length()) {
+                    val edge = JSONObject(rows.getJSONObject(row).getString("state_json"))
+                    if (known.add(edge.getString("link_id"))) links.put(edge)
+                }
+            }
+        }
         val records = buildList {
             for (key in listOf("resources", "links", "passages", "source_stubs") + workTables) {
                 val rows = states.getJSONArray(key)
@@ -321,7 +343,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         val current = replica(); val change = frame.getJSONObject("change")
         val sequence = change.getString("command_seq").toLong()
         require(frame.getString("replica_id") == current.getString("replica_id"))
-        if (sequence <= current.getString("command_seq").toLong()) return@transaction JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", current.getString("store_revision"))
+        if (sequence <= current.getString("command_seq").toLong()) return@transaction JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", current.getString("store_revision")).put("pending", hasPending())
         require(sequence == current.getString("command_seq").toLong() + 1)
         if (frame.getString("expected_store_revision") != current.getString("store_revision")) return@transaction JSONObject().put("kind", "stale").put("store_revision", current.getString("store_revision"))
         val source = change.toString(); val byteCount = source.toByteArray().size
@@ -332,7 +354,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         for (image in images) insertImage(image, "owed")
         val revision = current.getString("store_revision").toLong() + 1
         run("UPDATE replica_state SET command_seq=?,store_revision=?,lamport=MAX(lamport,?) WHERE singleton=1", sequence, revision, change.getString("lamport").toLong())
-        JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", revision.toString())
+        JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", revision.toString()).put("pending", true)
     }
     private fun insertImage(image: AuthoredImage, transfer: String) {
         run("INSERT INTO authored_images(id,mime,width,height,sha256,bytes,transfer) VALUES(?,?,?,?,?,?,?)",
@@ -404,9 +426,15 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         }
         archive.finish()
     }
-    fun uploaded(sequence: String): Boolean {
-        require(sequence.toLong() <= replica().getString("command_seq").toLong())
-        return rows("SELECT command_seq FROM pending_changes WHERE command_seq=?", sequence.toLong()).length() == 0
+
+    private fun checkedSequence(key: JSONObject): Long {
+        val current = replica()
+        require(key.getString("account_id") == current.getString("account_id") && key.getString("replica_id") == current.getString("replica_id"))
+        return key.getString("command_seq").toLong().also { require(it in 0L..current.getString("command_seq").toLong()) }
+    }
+    fun uploaded(key: JSONObject): Boolean {
+        val sequence = checkedSequence(key)
+        return rows("SELECT command_seq FROM pending_changes WHERE command_seq=?", sequence).length() == 0
     }
     fun hasPending(): Boolean = connection.prepare("SELECT 1 FROM pending_changes LIMIT 1").use { it.step() }
     fun pending(): JSONArray {
@@ -415,9 +443,9 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         for (index in 0 until records.length()) { val row = records.getJSONObject(index); val size = row.getString("byte_length").toInt(); if (bytes + size > 3 * 1024 * 1024 - 1024) break; bytes += size + 1; changes.put(JSONObject(row.getString("change_json"))) }
         return changes
     }
-    fun acknowledge(sequence: String) = transaction {
-        require(sequence.toLong() <= replica().getString("command_seq").toLong())
-        run("DELETE FROM pending_changes WHERE command_seq<=?", sequence.toLong())
+    fun acknowledge(key: JSONObject): Boolean = transaction {
+        run("DELETE FROM pending_changes WHERE command_seq<=?", checkedSequence(key))
+        hasPending()
     }
     fun applyRemote(frame: JSONObject): JSONObject = transaction {
         val current = replica()
@@ -641,7 +669,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         val replica = replica()
         require(replica.getBoolean("provisioning_complete"))
         val revision = replica.getString("store_revision")
-        val result = JSONObject().put("revision", revision)
+        val result = JSONObject().put("revision", revision).put("command_seq", replica.getString("command_seq"))
         if (!request.isNull("revision") && request.getString("revision") != revision) return result
         val plan = request.getJSONObject("plan")
         val key = plan.getString("plan_key")
@@ -679,21 +707,22 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         }
         val result = JSONObject().put("store_revision", replica.getString("store_revision"))
         if (kind == "cards_due") return result.put("cards_due", JSONObject(read(0).getJSONObject(0).getString("register")))
-        if (kind in listOf("page_register", "outline_filter", "work_pending", "work_completed", "work_row", "habits", "mentions", "daily_index")) {
-            val field = if (kind in listOf("work_pending", "work_completed", "work_row")) "work_index" else kind
+        val captured = isCapturedIndexKind(kind)
+        if (captured || kind in listOf("outline_filter", "work_row", "daily_index")) {
+            val field = if (isWorkRegisterKind(kind) || kind == "work_row") "work_index" else kind
             if (!query.isNull("expected_revision") && replica.getString("store_revision") != query.getString("expected_revision")) return result.put(field, JSONObject().put("kind", "changed"))
             if (!literalsComplete && (kind == "page_register" || kind == "outline_filter") && query.getString("text").isNotBlank()) {
                 if (rows(sql("literal_missing")).length() > 0) return JSONObject().put("literal_repair", true)
                 literalsComplete = true
             }
-            if (kind in listOf("page_register", "habits", "mentions", "work_pending", "work_completed")) {
+            if (captured) {
                 when (query.getJSONObject("at").getString("kind")) {
                     "retain" -> { read(0); return result.put(field, JSONObject().put("kind", "retained")) }
                     "release" -> { read(0); return result.put(field, JSONObject.NULL) }
                 }
             }
             val record = read(0).getJSONObject(0)
-            if (kind in listOf("page_register", "habits", "work_pending", "work_completed", "work_row", "mentions", "daily_index")) return result.put(field, JSONObject(record.getString("register")))
+            if (kind != "outline_filter") return result.put(field, JSONObject(record.getString("register")))
             val raw = JSONArray(record.getString("items"))
             val items = JSONArray()
             for (index in 0 until raw.length()) {

@@ -7,6 +7,7 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, typ
 import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { useActiveRegion } from "@/components/feedback/stage";
 import { Fact } from "@/components/feedback/Fact";
+import { StageAnchor } from "@/components/feedback/Slips";
 import HtmlRenderer from "@/components/HtmlRenderer";
 import YouTubeEmbedFrame, { isAllowedYoutubeEmbedUrl } from "@/components/media/YouTubeEmbedFrame";
 import Button from "@/components/ui/Button";
@@ -20,6 +21,7 @@ import { transcriptUnitAtTime } from "@/lib/documentReader/model";
 import { activateReaderDestination } from "@/lib/documentReader/navigation";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import type { MediaDetail } from "@/lib/media/mediaDetail";
+import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { usePlayerSession, usePlayerTimeline } from "@/lib/player/playerRuntime";
 import styles from "./media.module.css";
 
@@ -99,12 +101,14 @@ function useTranscriptPlayback(mediaId: string, reader: Reader, expectedKey: str
 const ReaderView = memo(DocumentReaderView);
 
 /** Clock ticks stop here unless their covered cue changes. */
-export function HostedReaderView({ mediaId, transcriptReaderKey, ...props }: Omit<DocumentReaderViewProps, "playback"> & {
+export function HostedReaderView({ mediaId, transcriptReaderKey, ...props }: Omit<DocumentReaderViewProps, "playback" | "brow"> & {
   readonly mediaId: string;
   readonly transcriptReaderKey: string | null;
 }) {
   const { playback } = useTranscriptPlayback(mediaId, props.reader, transcriptReaderKey);
-  return <ReaderView {...props} playback={playback} />;
+  const paneId = usePaneRuntime()?.paneId;
+  const brow = useMemo(() => paneId ? <StageAnchor kind="Pane" paneId={paneId} /> : undefined, [paneId]);
+  return <ReaderView {...props} playback={playback} brow={brow} />;
 }
 
 function PlaybackPosition({ mediaId, reader, transcriptReaderKey }: {

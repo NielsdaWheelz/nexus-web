@@ -25,8 +25,9 @@ import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
 import AccountCalendarUnavailable from "@/components/notes/AccountCalendarUnavailable";
 import { captureToday } from "@/lib/notes/api";
 import { getWritingRuntime, isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
-import { AuthoredProvider } from "@/lib/authored/provider";
-import { readBrowserBinding } from "@/lib/authored/binding";
+import type { CommandKey } from "@nexus/authored/types";
+import { AuthoredProvider, useAuthoredStore, useAuthoredStatus, useAuthoredSaveEvidence } from "@/lib/authored/provider";
+import { readBrowserAdmission } from "@/lib/authored/binding";
 import { hello, readDeviceStartup } from "@/lib/native/client";
 import { installedApp, subscribeAdmission, subscribeRepair, updateRemedy } from "@/lib/native/admission";
 import { APP_AUTHENTICATED_HOME_HREF } from "@/lib/routes/defaults";
@@ -196,7 +197,8 @@ function PlainShareAdmission({ text, share }: { text: string; share: Share }) {
     const retired = () => { active = false; setAccount(null); setFailure(new CaptureAdmissionError("Retired")); };
     window.addEventListener("nexus:authored-retired", retired);
     void (async () => {
-      const binding = "nexusAuthored" in window ? (await readDeviceStartup())?.binding ?? null : await readBrowserBinding();
+      const admission = "nexusAuthored" in window ? null : await readBrowserAdmission();
+      const binding = admission === null ? (await readDeviceStartup())?.binding : admission.kind === "bound" ? admission.binding : null;
       if (!binding) throw new CaptureAdmissionError("Unbound");
       let capture: ShareAccount["capture"] = null;
       if (share.kind === "Activity") {
@@ -235,8 +237,12 @@ function PlainShareAdmission({ text, share }: { text: string; share: Share }) {
   </AuthoredProvider>;
 }
 
-type CaptureResult = { ok: true; status: string; path: string } | { ok: false; local_commit: boolean; fact: string };
+type CaptureReceipt = {available: boolean; key: CommandKey};
+type CaptureResult = { ok: true; status: string; path: string; key: CommandKey } | { ok: false; local_commit: boolean; fact: string };
 function PlainShare({ text, share, account }: { text: string; share: Share; account: ShareAccount }) {
+  const evidence = useAuthoredSaveEvidence();
+  const store = useAuthoredStore();
+  const syncStatus = useAuthoredStatus();
   const trimmed = text.trim();
   const accountId = account.user_id, timeZone = account.calendar_time_zone;
   const captureNoteId = account.capture?.noteId ?? null, captureDate = account.capture?.localDate ?? null;
@@ -244,9 +250,19 @@ function PlainShare({ text, share, account }: { text: string; share: Share; acco
   const [started, setStarted] = useState(share.kind === "Activity");
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<CaptureResult | null>(null);
+  const [synced, setSynced] = useState<CommandKey | null>(null);
+  const key = result?.ok ? result.key : null;
+  useEffect(() => {
+    if (key === null) return;
+    const controller = new AbortController();
+    void store.whenUploaded(key, controller.signal).then(() => {
+      if (!controller.signal.aborted) setSynced(key);
+    }, () => { /* The account reports an upload stall; the original capture stays unconfirmed. */ });
+    return () => controller.abort();
+  }, [store, key, syncStatus, evidence.pending]);
   const [attempt, setAttempt] = useState(0);
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
-  const note = useRef<{ accountId: string; localDate: string; noteId: string; capture: Promise<boolean>; failure: LocalCommitError | null; committed: boolean; check: () => Promise<boolean>; run: () => Promise<boolean> } | null>(null);
+  const note = useRef<{ accountId: string; localDate: string; noteId: string; capture: Promise<CaptureReceipt>; failure: LocalCommitError | null; committed: boolean; check: (key?: CommandKey) => Promise<CaptureReceipt>; run: () => Promise<CaptureReceipt> } | null>(null);
   const sentAttempt = useRef<number | null>(null);
   const guard = useWorkGuard();
   useLayoutEffect(() => guard.register({ id: "share-submitted-capture", scope: { kind: "surface", id: "share" },
@@ -281,17 +297,17 @@ function PlainShare({ text, share, account }: { text: string; share: Share; acco
         const link = states.links.find(resource => resource.link_id === relationId);
         return isVisible(existing.touch_vv,existing.delete_vv) && page !== undefined && isVisible(page.touch_vv,page.delete_vv) && link !== undefined && isVisible(link.add_vv,link.remove_vv);
       };
-      const check = async () => {
+      const check = async (key?: CommandKey) => {
         const available = await inspect();
         // justify-defect: even deletion retains a committed capture's authored tombstone.
         if (available === null) throw new Error("committed share capture is missing");
-        return available;
+        return {available, key: key ?? await (await runtime.store).readReplica()};
       };
       const run = async () => {
         const existing = await inspect();
-        if (existing !== null) return existing;
-        await captureToday(runtime,localDate,noteId,trimmed);
-        return true;
+        if (existing !== null) return {available: existing, key: await (await runtime.store).readReplica()};
+        const key = await captureToday(runtime,localDate,noteId,trimmed);
+        return {available: true, key};
       };
       note.current = {accountId,localDate,noteId,capture:run(),failure:null,committed:false,check,run};
     } else if (sentAttempt.current !== attempt) {
@@ -302,15 +318,16 @@ function PlainShare({ text, share, account }: { text: string; share: Share; acco
     sentAttempt.current = attempt;
     const current = note.current;
     setSaving(true);
-    const accepted = (available: boolean) => {
+    const accepted = ({available, key: {account_id, replica_id, command_seq}}: CaptureReceipt) => {
+      const key = {account_id, replica_id, command_seq};
       current.committed=true;
-      if(active && note.current===current)setResult({ok:true,status:available?`added to ${current.localDate}`:"removed since",path:`/daily/${current.localDate}`});
+      if(active && note.current===current)setResult({ok:true,key,status:available?`added to ${current.localDate}`:"removed since",path:`/daily/${current.localDate}`});
     };
     const failed = (error: unknown) => {
       if(error instanceof LocalCommitError) {
         current.failure=error;
-        void error.completion.then(() => {
-          current.failure=null; current.committed=true; current.capture=current.check();
+        void error.completion.then(key => {
+          current.failure=null; current.committed=true; current.capture=current.check(key);
           void current.capture.then(accepted, failed);
         }, () => {});
       } else if (!isAuthoredStorageFailure(error)) { if(active)setDefect({error}); return; }
@@ -336,6 +353,6 @@ function PlainShare({ text, share, account }: { text: string; share: Share; acco
         <a className={styles.action} href={donePath(share)}>done</a>
       </>}
     </div>
-    {!calendarAvailable ? <AccountCalendarUnavailable /> : result?.ok ? <Fact line={{ fact: result.status }} /> : result !== null && !result.local_commit ? <Fact line={{ fact: result.fact }} speak /> : null}
+    {!calendarAvailable ? <AccountCalendarUnavailable /> : result?.ok ? <Fact line={{ fact: result.status, reason: synced === key ? "synced." : evidence.protected ? "saved on this device." : "waiting for nexus to confirm your changes." }} /> : result !== null && !result.local_commit ? <Fact line={{ fact: result.fact }} speak /> : null}
   </>;
 }

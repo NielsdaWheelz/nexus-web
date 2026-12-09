@@ -1,15 +1,15 @@
 "use client";
 import * as Icon from "@/lib/ui/icons";
 
-import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useKeyboardReport } from "@/lib/mobileShell/viewport";
+import { useDismissDrag } from "@/lib/ui/dragGesture";
 import { MODAL_GEOMETRY_CHANGE } from "@/lib/ui/overlay";
 import { useCollectionLayout } from "@/lib/ui/collection";
-import { useKeyboardInset, useKeyboardReport } from "@/lib/ui/useKeyboardInset";
+import { useKeyboardInset } from "@/lib/ui/useKeyboardInset";
 import ModalFrame, { type ModalProps } from "./ModalFrame";
 import styles from "./MobileSheet.module.css";
 
-const DRAG_DISMISS_PX = 96;
-const TAP_SLOP_PX = 8;
 const HEADER_CONTROLS = "a, button, input, select, textarea, summary, [role=button], [role=link], [role=tab], [contenteditable], [tabindex]";
 
 /**
@@ -51,30 +51,9 @@ export default function MobileSheet({
   readonly children: ReactNode;
 }) {
   const content = useRef<HTMLDivElement>(null);
-  const handle = useRef<HTMLButtonElement>(null);
   const wholeBodyScrolls = useCollectionLayout(content, active);
-  const dragStart = useRef<{
-    readonly pointerId: number;
-    readonly x: number;
-    readonly y: number;
-    moved: boolean;
-  } | null>(null);
-  const suppressClick = useRef(false);
   const { keyboardBottomInsetPx, visualViewportTopPx } = useKeyboardInset();
   useKeyboardReport(active);
-  useEffect(() => {
-    if (!active) {
-      dragStart.current = null;
-      suppressClick.current = false;
-    }
-  }, [active]);
-  const drag = (event: PointerEvent<HTMLElement>, offset: number | null) => {
-    const panel = event.currentTarget.parentElement;
-    if (panel) {
-      panel.style.transform = offset === null ? "" : `translateY(${offset}px)`;
-      panel.dispatchEvent(new Event(MODAL_GEOMETRY_CHANGE));
-    }
-  };
 
   return (
     <ModalFrame
@@ -90,74 +69,50 @@ export default function MobileSheet({
     >
       {(requestDismiss) => (
         <>
-          <div
-
-            className={handleLabel === undefined ? styles.header : `${styles.header} ${styles.handleHeader}`}
-            onPointerDown={(event) => {
-              if (!event.isPrimary || event.button !== 0 || dragStart.current) return;
-              if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-              suppressClick.current = false;
-              let control = event.target instanceof Element ? event.target.closest(HEADER_CONTROLS) : null;
-              if (control && !event.currentTarget.contains(control)) control = null;
-              if (control && control !== handle.current) return;
-              (control ?? event.currentTarget).setPointerCapture(event.pointerId);
-              dragStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
-            }}
-            onPointerMove={(event) => {
-              const start = dragStart.current;
-              if (start?.pointerId !== event.pointerId) return;
-              start.moved ||= Math.hypot(event.clientX - start.x, event.clientY - start.y) > TAP_SLOP_PX;
-              if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-                drag(event, Math.max(0, event.clientY - start.y));
-            }}
-            onPointerUp={(event) => {
-              const start = dragStart.current;
-              if (start?.pointerId !== event.pointerId) return;
-              dragStart.current = null;
-              suppressClick.current = start.moved || Math.hypot(event.clientX - start.x, event.clientY - start.y) > TAP_SLOP_PX;
-              drag(event, null);
-              if (event.clientY - start.y >= DRAG_DISMISS_PX) requestDismiss();
-            }}
-            onPointerCancel={(event) => {
-              if (dragStart.current?.pointerId !== event.pointerId) return;
-              dragStart.current = null;
-              suppressClick.current = true;
-              drag(event, null);
-            }}
-            onLostPointerCapture={(event) => {
-              if (dragStart.current?.pointerId !== event.pointerId) return;
-              dragStart.current = null;
-              suppressClick.current = true;
-              drag(event, null);
-            }}
-            onClickCapture={(event) => {
-              if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-              const suppress = suppressClick.current && event.detail > 0;
-              suppressClick.current = false;
-              if (suppress) {
-                event.preventDefault();
-                event.stopPropagation();
-              }
-            }}
-          >
-            {handleLabel === undefined ? <div className={styles.grabber} aria-hidden="true" /> : null}
-            {handleLabel !== undefined ? (
-              <button ref={handle} type="button" className={styles.handle} aria-label={handleLabel} onClick={requestDismiss}>
-                <span className={styles.grabber} aria-hidden="true" />
-              </button>
-            ) : null}
-            {renderHeader ? renderHeader({ requestDismiss }) : handleLabel === undefined ? (
-              <div className={styles.titleRow}>
-                <h2 className={styles.title}>{ariaLabel}</h2>
-                <button type="button" className={styles.close} aria-label={`close ${ariaLabel}`} onClick={requestDismiss}>
-                  <Icon.Dismiss size={16} aria-hidden="true" />
-                </button>
-              </div>
-            ) : null}
-          </div>
+          <SheetHeader ariaLabel={ariaLabel} handleLabel={handleLabel} renderHeader={renderHeader} requestDismiss={requestDismiss} />
           <div ref={content} className={styles.content}>{children}</div>
         </>
       )}
     </ModalFrame>
   );
+}
+
+function SheetHeader({ ariaLabel, handleLabel, renderHeader, requestDismiss }: {
+  ariaLabel: string;
+  handleLabel?: string;
+  renderHeader?: (input: { readonly requestDismiss: () => void }) => ReactNode;
+  requestDismiss: () => void;
+}) {
+  const handle = useRef<HTMLButtonElement>(null);
+  const drag = useDismissDrag({
+    dismissPx: 96,
+    admit: event => {
+      const control = event.target instanceof Element ? event.target.closest(HEADER_CONTROLS) : null;
+      if (!control || !event.currentTarget.contains(control)) return event.currentTarget;
+      return control === handle.current ? handle.current : null;
+    },
+    travel: (header, offset) => {
+      const panel = header.parentElement;
+      if (panel) {
+        panel.style.transform = offset === null ? "" : `translateY(${offset}px)`;
+        panel.dispatchEvent(new Event(MODAL_GEOMETRY_CHANGE));
+      }
+    },
+    onDismiss: release => { release(); requestDismiss(); },
+  });
+  return <div className={handleLabel === undefined ? styles.header : `${styles.header} ${styles.handleHeader}`} {...drag}>
+    {handleLabel === undefined ? <div className={styles.grabber} aria-hidden="true" /> : (
+      <button ref={handle} type="button" className={styles.handle} aria-label={handleLabel} onClick={requestDismiss}>
+        <span className={styles.grabber} aria-hidden="true" />
+      </button>
+    )}
+    {renderHeader ? renderHeader({ requestDismiss }) : handleLabel === undefined ? (
+      <div className={styles.titleRow}>
+        <h2 className={styles.title}>{ariaLabel}</h2>
+        <button type="button" className={styles.close} aria-label={`close ${ariaLabel}`} onClick={requestDismiss}>
+          <Icon.Dismiss size={16} aria-hidden="true" />
+        </button>
+      </div>
+    ) : null}
+  </div>;
 }

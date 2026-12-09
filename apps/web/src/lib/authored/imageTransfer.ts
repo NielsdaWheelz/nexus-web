@@ -35,9 +35,8 @@ export async function uploadOwedImage(persistence:Persistence, account:string, a
   return {id:image.id,state};
 }
 
-export async function readOrFetchImage(persistence:Persistence, account:string, id:string,width:number,height:number,sha256:string, signal:AbortSignal, local:Serialize):Promise<CapturedImage|null> {
-  const image = await local(() => persistence.image(id));
-  if (image) return image;
+export async function fetchVerifiedImage(account:string,id:string,width:number,height:number,sha256:string,signal:AbortSignal):Promise<CapturedImage|null> {
+  signal.throwIfAborted();
   let response: Response;
   try {response = await fetch(url(id), {credentials:"same-origin",cache:"no-store",headers:headers(account),signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});}
   catch {signal.throwIfAborted(); return null;}
@@ -68,7 +67,14 @@ export async function readOrFetchImage(persistence:Persistence, account:string, 
   } finally {reader.releaseLock();}
   const bytes = original.buffer;
   if (offset !== size || await imageDigest(bytes) !== sha256) throw new Error("image bytes differ from the origin receipt");
-  const confirmed = {id,mime,width,height,sha256,bytes} satisfies CapturedImage;
-  await local(async () => {signal.throwIfAborted(); await persistence.saveImage(confirmed,"confirmed");});
+  signal.throwIfAborted();
+  return {id,mime,width,height,sha256,bytes};
+}
+
+export async function readOrFetchImage(persistence:Persistence, account:string, id:string,width:number,height:number,sha256:string, signal:AbortSignal, local:Serialize):Promise<CapturedImage|null> {
+  const image = await local(() => persistence.image(id));
+  if (image) return image;
+  const confirmed = await fetchVerifiedImage(account,id,width,height,sha256,signal);
+  if (confirmed) await local(async () => {signal.throwIfAborted(); await persistence.saveImage(confirmed,"confirmed");});
   return confirmed;
 }

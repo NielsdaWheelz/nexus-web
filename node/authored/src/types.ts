@@ -186,19 +186,29 @@ export type DailyIndexResult = RankedIndexResult<DailyIndexEntry, {
 export type HabitIndexRequest = Extract<CapturedIndexSource, {kind: "habits"}> & (RankedIndexRequest | CapturedIndexDemand);
 export type MentionIndexRequest = Extract<CapturedIndexSource, {kind: "mentions"}> & (RankedIndexRequest | CapturedIndexDemand);
 export type MentionIndexResult = RankedIndexResult<{ref: ResourceRef}> | CapturedIndexResult<{ref: ResourceRef}>;
-export type WorkRegisterSource = {local_date: LocalDate} & ({kind: "work_pending"} | {kind: "work_completed"; include_active_habits?: boolean});
+export type WorkRegisterSource = {local_date: LocalDate} & (
+  | {kind: "work_agenda"}
+  | {kind: "work_waiting"}
+  | {kind: "work_habits"}
+  | {kind: "work_record"; today: LocalDate}
+);
+export type WorkPlacement = {ref: ResourceRef; doing: 0 | 1; due: LocalDate; captured: Stamp};
 export type WorkRegisterRequest = (WorkRegisterSource & (RankedIndexRequest | CapturedIndexDemand)) | {
-  kind: "work_pending"; local_date: LocalDate; expected_revision: Counter;
-  at: {kind: "place"; rows: {ref: ResourceRef; captured: Stamp}[]};
+  kind: "work_agenda" | "work_waiting"; local_date: LocalDate; expected_revision: Counter;
+  at: {kind: "place"; rows: WorkPlacement[]};
 };
-export type WorkRegisterResult = RankedIndexResult<WorkIndexItem, {groups: number[]}> | CapturedIndexResult<WorkIndexItem> |
+export type WorkWaiting = {backlog: number; blocked: number};
+export type WorkRegisterResult<K extends WorkKind = WorkKind> = RankedIndexResult<WorkIndexItem,
+  K extends "work_agenda" ? {waiting: WorkWaiting; all_kept?: never}
+    : K extends "work_habits" ? {waiting?: never; all_kept: boolean}
+    : {waiting?: never; all_kept?: never}> | CapturedIndexResult<WorkIndexItem> |
   {kind: "placements"; items: {ref: ResourceRef; rank: number; present: boolean}[]} |
   {kind: "row"; item: WorkIndexItem | null};
 export interface OutlineIndexItem { link_id: string; other_ref: ResourceRef; matched: boolean }
 export type OutlineFilterResult = {kind: "changed"} | {kind: "range"; total: number; start: number; items: OutlineIndexItem[]};
 export type OutlineFilterRequest = {kind: "outline_filter"; parent_ref: ResourceRef; text: string; start: number; limit: number; expected_revision: Counter | null};
 export interface OutlineRange { start_rank: number | null; cursor: string | null; anchor_link_id: string | null; limit: number }
-export interface OutlineWindowSlice { total: number; start_rank: number | null; rows: QueryRow[]; children: (boolean | null)[]; next_cursor: string | null; previous_cursor: string | null; proof: OutlineWindowProof }
+export interface OutlineWindowSlice { total: number; start_rank: number | null; rows: QueryRow[]; children: (boolean | null)[]; sole_membership: boolean[]; next_cursor: string | null; previous_cursor: string | null; proof: OutlineWindowProof }
 export type AuthoredQuery =
   | PageRegisterRequest
   | {kind: "register_label"; ref: ResourceRef}
@@ -231,6 +241,12 @@ export type QueryKind = AuthoredQuery["kind"];
 type PageAnswer = {rows: QueryRow[]; next_cursor: string | null; scope_available: boolean};
 type PageKind = "resource" | "adjacency" | "daily" | "annotations" | "backlinks" | "resolve" | "search" | "search_preview" | "search_admission";
 type WorkKind = WorkRegisterSource["kind"] | "work_row";
+export function isWorkRegisterKind(kind: QueryKind): kind is WorkRegisterSource["kind"] {
+  return kind === "work_agenda" || kind === "work_waiting" || kind === "work_habits" || kind === "work_record";
+}
+export function isCapturedIndexQuery(query: AuthoredQuery): query is Extract<AuthoredQuery, {kind: CapturedIndexSource["kind"]}> {
+  return query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" || isWorkRegisterKind(query.kind);
+}
 type FieldAnswers = {
   daily_index: DailyIndexResult; page_register: PageRegisterResult | null; mentions: MentionIndexResult | null;
   habits: RankedIndexResult<HabitIndexItem> | CapturedIndexResult<HabitIndexItem> | null;
@@ -239,9 +255,9 @@ type FieldAnswers = {
   outline_filter: OutlineFilterResult; habit_days: LocalDate[]; latest_habit_date: LocalDate | null;
 };
 type Answers = {[K in keyof FieldAnswers]: Record<K, FieldAnswers[K]>} &
-  Record<PageKind, PageAnswer> & Record<WorkKind, {work_index: WorkRegisterResult | null}> & {
+  Record<PageKind, PageAnswer> & {[K in WorkKind]: {work_index: WorkRegisterResult<K> | null}} & {
     binding: {binding_id: string | null}; positions: {positions: LinkState[]; next_cursor: string | null};
-    outline_children: {children: (boolean | null)[]}; outline_windows: {outline_windows: OutlineWindowSlice[]; scope_available: boolean};
+    outline_children: {children: (boolean | null)[]}; outline_windows: {outline_windows: OutlineWindowSlice[]; scope_available: boolean; command_seq: Counter};
     excerpt: Pick<PageAnswer, "rows" | "scope_available">;
     /** Published source identity grants no permission to read the source. */
     source_alias: {canonical_source_ref: ResourceRef | null};
@@ -257,11 +273,14 @@ export type IndexRow<K extends IndexKind> = Extract<NonNullable<IndexFields[Inde
 export function indexValue<K extends IndexKind>(source: {kind: K}, result: QueryResult<IndexKind>):
   RankedIndexResult<IndexRow<K>> | CapturedIndexResult<IndexRow<K>> | null;
 export function indexValue(source: {kind: IndexKind}, result: Partial<IndexFields>) {
-  const key = source.kind === "work_pending" || source.kind === "work_completed" ? "work_index" : source.kind;
+  const key = isWorkRegisterKind(source.kind) ? "work_index" : source.kind;
   const value = result[key];
   return value?.kind === "placements" || value?.kind === "row" ? null : value ?? null;
 }
 
+export type CommandKey = Pick<ReplicaState, "account_id" | "replica_id" | "command_seq">;
+export interface SaveEvidence { protected: boolean; pending: boolean }
+export type SyncListener = (status: SyncStatus, detail: string | null, failure: SyncFailure, evidence: SaveEvidence) => void;
 export interface CapturedImage { id: string; sha256: string; mime: import("./body.ts").ImageMime; width: number; height: number; bytes: ArrayBuffer }
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change; images?: readonly CapturedImage[] }
 export type CommandSnapshot = {replica:ReplicaState; states:Corpus};
@@ -272,8 +291,8 @@ export interface CommitPreparation {
   merged: MergeResult;
 }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
-export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
-export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback";
+export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[]; incident_refs?: string[] }
+export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback" | "fold";
 export interface DeviceRow {
   key: string;
   revision: string;
@@ -288,10 +307,11 @@ export interface AuthoredStore {
   readSnapshot(selection: StateSelection): Promise<CommandSnapshot>;
   readReplica(): Promise<ReplicaState>;
   readStates(selection: StateSelection): Promise<Corpus>;
-  whenUploaded(commandSeq: Counter, signal: AbortSignal): Promise<void>;
+  whenUploaded(key: CommandKey, signal: AbortSignal): Promise<void>;
   query<K extends QueryKind>(query: AuthoredQuery & {kind: K}): Promise<QueryResult<K>>;
-  /** One initial read and later invalidations share the caller's success/failure owners. */
-  subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void): () => void;
+  /** The next delivery after invalidated includes the change that retired the prior read.
+   * Passive outline reads may wait before entering the store queue. Priority is sampled when scheduling each read. */
+  subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void, passiveOutline?: () => boolean): () => void;
   /** Causal state changed outside this document's own command receipts. The caller owns the initial read. */
   onResourceChange(ref: string, listener: () => void): () => void;
   commit(frame: CommitFrame, preparation?: CommitPreparation): Promise<CommitResult>;
@@ -303,6 +323,6 @@ export interface AuthoredStore {
   resumeImageRecovery(): Promise<void>;
   /** Derived evidence changes independently of canonical authored content. */
   evidence_changed(listener: () => void): () => void;
-  sync_status(listener: (status: SyncStatus, detail: string | null, failure: SyncFailure) => void): () => void;
+  sync_status(listener: SyncListener): () => void;
   close(): Promise<void>;
 }

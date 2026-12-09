@@ -5,7 +5,7 @@
  * staging and final fence never expand authored snapshot time or local readiness. */
 import { changedResourceRefs } from "@nexus/authored/queries";
 import { mergeChanges } from "@nexus/authored/merge";
-import { emptyCorpus, FORMAT_REVISION, type FeedChange } from "@nexus/authored/types";
+import { emptyCorpus, FORMAT_REVISION, type CommandKey, type FeedChange } from "@nexus/authored/types";
 import type {ImageAttempt, ImageDebt} from "./imageTransfer";
 import { Persistence } from "./persistence";
 import { SIGN_IN_SYNC_DETAIL, UPDATE_SYNC_DETAIL, syncDetail, type SyncFacts } from "./status";
@@ -105,7 +105,7 @@ export class Sync {
       if (!this.registered) {
         await this.attempt("setup", async () => {
           const { data } = await this.transport.json<{ data: { accepted_command_seq: string; head_cursor: string } }>("/api/authored/replicas", { replica_id: state.replica_id, format_revision: FORMAT_REVISION }, this.abort.signal);
-          await this.local(() => this.persistence.acknowledge(data.accepted_command_seq));
+          await this.acknowledge(state, data.accepted_command_seq);
           this.facts.head = data.head_cursor;
           this.registered = true;
         });
@@ -156,7 +156,7 @@ export class Sync {
     const progress = await this.local(() => this.persistence.scopeProgress());
     this.facts.scope_pending = progress.active_revision === null || progress.staging_revision !== null;
     this.facts.scope_progress = progress.staging_revision === null ? null : progress;
-    this.facts.pending = await this.local(() => this.persistence.hasPending());
+    await this.local(async () => { this.facts.pending = await this.persistence.hasPending(); });
     const failure = [...this.failures.values()].sort((a, b) => a.since - b.since)[0];
     this.facts.local_error = failure !== undefined && failure.error !== null && typeof failure.error === "object" && "code" in failure.error && failure.error.code === "E_AUTHORED_LOCAL";
     this.facts.failure = failure === undefined || this.facts.admission !== "ready" || this.status(failure.error) === 0 && !this.facts.online ? null : { kind: failure.retry_at === null ? "Refused" : "Retrying", since: failure.since };
@@ -170,6 +170,12 @@ export class Sync {
     if (this.facts.online && (this.imageFlight || this.facts.image_pending || this.imageRetryAt > Date.now())) retries.push(Math.max(250, this.imageRetryAt - Date.now()));
     return { more, retry_after_ms: more || !retries.length ? null : Math.min(...retries) };
   }
+  private acknowledge(source: CommandKey, sequence: string) {
+    return this.local(async () => {
+      this.facts.pending = await this.persistence.acknowledge({account_id: source.account_id, replica_id: source.replica_id, command_seq: sequence});
+      this.changed();
+    });
+  }
   private async upload() {
     const { changes, replica } = await this.local(async () => ({ changes: await this.persistence.pending(), replica: await this.persistence.replica() }));
     if (!changes.length) return;
@@ -177,7 +183,7 @@ export class Sync {
     if (this.retired) return;
     if (BigInt(data.accepted_command_seq) < BigInt(changes.at(-1)!.command_seq)) throw Object.assign(new Error("incomplete authored acknowledgement"), { status: 500 });
     this.facts.head = max(this.facts.head, data.head_cursor);
-    await this.local(() => this.persistence.acknowledge(data.accepted_command_seq));
+    await this.acknowledge(replica, data.accepted_command_seq);
   }
   private async download() {
     const replica = await this.local(() => this.persistence.replica());

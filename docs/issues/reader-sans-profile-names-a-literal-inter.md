@@ -26,7 +26,7 @@ reader sees depends on whether Inter happens to be installed.
   `MarkdownMessage.module.css:7`, `ReaderExcerpt.module.css:5`).
 - `apps/web/src/app/layout.tsx:44-50`: `localFont({src: "./fonts/inter-latin.woff2",
   variable: "--font-inter"})`; `globals.css:6` uses `var(--font-inter)` at the head
-  of the app stack. `packagedFonts.css:6` and `android/fonts.css:66` redefine
+  of the app stack. `packagedFonts.css` and `workspaceFonts.css` redefine
   `--font-inter` for the packaged reader and android, so a bare `Inter` also
   bypasses those overrides.
 - the settings preview paints the same literal stack

@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "name": "Nexus",
+  "short_name": "Nexus",
+  "description": "A private instrument for attention.",
+  "background_color": "#15140f",
+  "theme_color": "#15140f",
+  "icons": [
+    { "src": "/_nexus/app/brand/launcher.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

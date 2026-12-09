@@ -73,7 +73,6 @@ import {
 export type Overlay =
   | {readonly kind: "LinkItem"; readonly source: import("@/lib/resourceGraph/links").ItemLinkSource}
   | {readonly kind:"HabitHistory"; readonly ref:string; readonly local_date:string; readonly history:OutlineHistory}
-  | {readonly kind:"TaskCompletion"; readonly ref:string; readonly history:OutlineHistory}
   | {
       readonly kind: "Metadata";
       readonly subject: MetadataSubject;
@@ -277,7 +276,7 @@ export default function ResourceActionsProvider({
   const busyKeys = useSyncExternalStore(busy.subscribe, busy.keys, busy.keys);
   const [attempts] = useState(() => new Map<string, Execution>());
   // Native receipt uncertainty is durable device work, outside remote write admission/guards.
-  const [localUnknown, setLocalUnknown] = useState<ReadonlyMap<string, { readonly line: Line; readonly attempt: number }>>(new Map());
+  const [localUnknown, setLocalUnknown] = useState<ReadonlyMap<string, { readonly line: Line; readonly attempt: number; readonly modal: Outcome["modal"] }>>(new Map());
   useLayoutEffect(() => () => { for (const attempt of attempts.values()) attempt.release(); }, [attempts]);
   const [confirmation, setConfirmation] = useState<{ readonly command: ActionCommand; readonly outcome: Outcome } | null>(null);
   const podcastEpisodes = usePodcastEpisodeCommands(accountId, setDefect);
@@ -428,7 +427,7 @@ export default function ResourceActionsProvider({
           if (replay) attempt.attempt += 1;
           if (error instanceof ResourceActionFailure) return report(() => outcome.say(error.line));
           if (error instanceof ResourceActionUnknown) {
-            setLocalUnknown(current => new Map(current).set(key, { line: error.line, attempt: (current.get(key)?.attempt ?? -1) + 1 }));
+            setLocalUnknown(current => new Map(current).set(key, { line: error.line, attempt: (current.get(key)?.attempt ?? -1) + 1, modal: outcome.modal }));
             return;
           }
           if (error instanceof ProgressPreparationError) return report(() => outcome.say({ fact: PROGRESS_PREPARATION_FACT }));
@@ -469,8 +468,8 @@ export default function ResourceActionsProvider({
   const runtime = useMemo(() => ({
     ctx, run, busy, defect,
     overlayPresentation: <ResourceOverlays overlay={overlay} close={close} />,
-    retainedFeedback: <>{[...localUnknown].map(([key, held]) => <Hold key={key} id={key} attempt={held.attempt} line={held.line} />)}
-      {[...attempts].filter(([, attempt]) => attempt.line !== null).map(([key, attempt]) => <Hold key={key} id={key} attempt={attempt.attempt}
+    retainedFeedback: <>{[...localUnknown].map(([key, held]) => <Hold key={key} id={key} attempt={held.attempt} line={held.line} modal={held.modal} />)}
+      {[...attempts].filter(([, attempt]) => attempt.line !== null).map(([key, attempt]) => <Hold key={key} id={key} attempt={attempt.attempt} modal={attempt.outcome.modal}
         {...resendFeedback({ line: attempt.line!, resend: { label: "retry", commandKey: `retry ${key}`, busy: busyKeys.has(key),
           run: () => {
             if (attempts.get(key) === attempt && attempt.line !== null) run(attempt.command, attempt.outcome);
@@ -484,7 +483,7 @@ export default function ResourceActionsProvider({
   }), [ctx, run, busy, defect, overlay, close, localUnknown, attempts, busyKeys, podcastSettings.feedback, feeds.feedback, podcastEpisodes.feedback, consumption.collectionFailures, lectern.collectionFailure, consumptionReviewKey, lecternReview, feedLibraryCreation.holds, resendFeedback]);
 
   return (
-    <RuntimeContext.Provider value={runtime}><WorkOverlayContext value={overlay?.kind === "TaskCompletion" || overlay?.kind === "HabitHistory" ? overlay.ref : null}>
+    <RuntimeContext.Provider value={runtime}><WorkOverlayContext value={overlay?.kind === "HabitHistory" ? overlay.ref : null}>
       {children}
       <Dialog open={confirmation !== null} title={confirmation?.command.confirmation?.title ?? "confirm change"}
         returnFocusFallback={confirmation?.command.afterRemoval} onClose={() => setConfirmation(null)}>

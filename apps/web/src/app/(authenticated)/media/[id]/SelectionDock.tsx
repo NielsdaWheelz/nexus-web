@@ -5,6 +5,7 @@ import * as Icon from "@/lib/ui/icons";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { Announcement } from "@/components/feedback/Announcement";
 import { Field } from "@/components/feedback/Fact";
+import { StageAnchor } from "@/components/feedback/Slips";
 import type { Retract, Verb, Verbs } from "@/components/feedback/stage";
 import NoteEditor, { type NoteEditorHandle } from "@/components/notes/NoteEditor";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
@@ -26,9 +27,8 @@ import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
 import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { usesMeta } from "@/lib/shortcuts";
-import { usePaneIsActive } from "@/lib/panes/paneRuntime";
-import { useMobileViewport } from "@/lib/mobileShell/viewport";
-import { useKeyboardReport } from "@/lib/ui/useKeyboardInset";
+import { usePaneIsActive, usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { useKeyboardReport, useMobileViewport } from "@/lib/mobileShell/viewport";
 import { useOverlay } from "@/lib/ui/overlay";
 import { isTextEntryTarget } from "@/lib/ui/eventTarget";
 import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
@@ -118,6 +118,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   const { platform } = useRenderEnvironment();
   const visitScope = usePaneVisitWorkScope();
   const paneActive = usePaneIsActive();
+  const paneId = usePaneRuntime()?.paneId;
   const viewport = useMobileViewport();
   const { draft, opening, annotation } = composer;
   const {say} = useOutcome();
@@ -484,6 +485,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     {draft === null ? copying.notice : null}
     {isMobile ? (draft && opening) || verbs.bounds ? <div ref={mobileSurface} className={styles.mobileComposer} role="group" aria-label="passage composer"
       data-selection-composer={opening?.id} onPointerDownCapture={pointerDown} onClickCapture={click} onFocusCapture={focus}>
+      {paneId ? <StageAnchor kind="Pane" paneId={paneId} /> : null}
       {draft && opening ? renderComposer(true, false) : <div className={styles.selectionComposer} data-mobile="true"><div className={styles.selectionDetails}>{refinementControls}</div></div>}
     </div> : null : draft && opening ? <FloatingActionSurface anchor={anchor} subscribeAnchor={reader.subscribe}
       strategy="text-selection" label="passage annotation" className={styles.composerSurface}

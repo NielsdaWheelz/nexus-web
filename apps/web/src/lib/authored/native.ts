@@ -4,26 +4,28 @@ import { bindingQueries, changedResourceRefs, excerptQuery, invalidatesQuery, se
 import { decodeBytes } from "@nexus/authored/documents";
 import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
-import { emptyCorpus, FORMAT_REVISION, MAX_IMAGE_BYTES, type AuthoredQuery, type AuthoredStore, type CapturedImage, type CommitFrame, type CommitPreparation, type CommitResult, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { emptyCorpus, FORMAT_REVISION, MAX_IMAGE_BYTES, type AuthoredQuery, type AuthoredStore, type CapturedImage, type CommitFrame, type CommitPreparation, type CommitResult, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type CommandKey, type SyncListener } from "@nexus/authored/types";
 import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationInterval, ScopeRawChunk, ScopeNormalizationObservation, NormalizedScopeChunk } from "@nexus/authored/scope";
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
 import { Sync } from "./sync";
 import {imageReadUnavailable, type ImageAttempt, type ImageDebt} from "./imageTransfer";
-import { scheduleReplication } from "./schedule";
+import { schedulePassiveOutlineReads, scheduleReplication } from "./schedule";
 import { setNativeForeground } from "@/lib/native/foreground";
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { observeWorkerUpdate } from "@/lib/native/admission";
 import { syncStatus, uploadStall } from "./status";
+const NATIVE_AUTHORED_REVISION = 1;
 type Port = { postMessage(frame: string | ArrayBuffer): void; onmessage: ((event: { data: string | ArrayBuffer }) => void) | null };
 const DIRECT_REQUEST_BYTES = 3 * 1024 * 1024;
+type NativeCommitResult = (Extract<CommitResult, {kind: "committed"}> & {pending: boolean}) | Extract<CommitResult, {kind: "stale"}>;
 function preparedForCommit(account: string, frame: CommitFrame, preparation?: CommitPreparation): CommitPreparation | undefined {
   if (!preparation || preparation.change !== frame.change) return;
   const {replica, selection} = preparation.snapshot;
   if (replica.account_id !== account || replica.replica_id !== frame.replica_id || replica.store_revision !== frame.expected_store_revision) return;
   // Permanent semantic keys can name a different primary id. Resolve them through the native index.
-  if (bindingQueries(frame.change).length) return;
+  if (selection.incident_refs?.length || bindingQueries(frame.change).length) return;
   const touched = selectionFor(frame.change);
   for (const key of ["refs", "link_ids", "anchor_ids", "source_refs"] as const) {
     const observed = new Set(selection[key]), required = new Set(touched[key]);
@@ -253,13 +255,14 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   let lease: string | null = null;
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
+  const readPassiveOutline = schedulePassiveOutlineReads();
   const serialize = <T,>(work: () => Promise<T>): Promise<T> => { const next = queue.then(work); queue = next.catch(() => undefined); return next; };
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
   const evidence = new Set<() => void>();
   const closedWaiters = new Set<() => void>();
-  const statuses = new Set<(status: SyncStatus, detail: string | null, failure: SyncFailure) => void>();
+  const statuses = new Set<SyncListener>();
   const changed = (corpusChanged = false, resourceRefs: readonly string[] | null = null, ownsCommit = false) => {
-    for (const listener of statuses) listener(syncStatus(sync.facts), sync.detail, sync.facts.failure);
+    for (const listener of statuses) listener(syncStatus(sync.facts), sync.detail, sync.facts.failure, {protected:true, pending:sync.facts.pending});
     for (const listener of queries) listener(corpusChanged, resourceRefs, ownsCommit);
   };
   function queryLocal<Q extends AuthoredQuery>(query: Q): Promise<QueryResult<Q["kind"]>>;
@@ -268,22 +271,23 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       const plans = await nativeQueryPlans(query);
       for (;;) {
         const windows: OutlineWindowSlice[] = [];
-        let revision: string | null = null;
+        let basis: {revision: string; command_seq: string} | null = null;
         for (const plan of plans) {
           const records: Record<string, unknown>[] = [];
           let start: number | null = 0;
           while (start !== null) {
-            const part: {revision: string; records?: Record<string, unknown>[]; next: number | null} =
-              await call("outline_read", {plan, start, revision});
-            if (revision !== null && part.revision !== revision) break;
-            revision = part.revision;
+            const part: {revision: string; command_seq: string; records?: Record<string, unknown>[]; next: number | null} =
+              await call("outline_read", {plan, start, revision: basis?.revision ?? null});
+            if (basis !== null && part.revision !== basis.revision) break;
+            basis = {revision: part.revision, command_seq: part.command_seq};
             records.push(...part.records!);
             start = part.next;
           }
           if (start !== null) break;
           windows.push(decodeOutlineWindow(records, query.ref));
         }
-        if (windows.length === plans.length && revision !== null) return {store_revision: revision, outline_windows: windows, scope_available: true};
+        if (windows.length === plans.length && basis !== null)
+          return {store_revision: basis.revision, command_seq: basis.command_seq, outline_windows: windows, scope_available: true};
       }
     }
     if (query.kind !== "search" && query.kind !== "search_preview" && query.kind !== "search_admission" && query.kind !== "source_alias" && query.kind !== "excerpt") {
@@ -320,7 +324,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     replica: () => call<ReplicaState>("replica"),
     hasPending: async () => (await call<{ pending: boolean }>("has_pending")).pending,
     pending: async () => (await call<{ changes: Change[] }>("pending")).changes,
-    acknowledge: async (sequence: string) => { await call("acknowledge", { sequence }); },
+    acknowledge: async (key: CommandKey) => (await call<{pending: boolean}>("acknowledge", key)).pending,
     applyRemote: async (entries: FeedChange[], nextCursor: string): Promise<{replica: ReplicaState; applied: Change[]}> => {
       for (;;) {
         const current = await call<ReplicaState>("replica");
@@ -486,11 +490,12 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         await frame("command_end",{lease:token});
       }
     },
-    whenUploaded: (commandSeq, signal) => new Promise<void>((resolve, reject) => {
+    whenUploaded: (key, signal) => new Promise<void>((resolve, reject) => {
+      if (key.account_id !== replica.account_id || key.replica_id !== replica.replica_id) { reject(new Error("unknown authored source replica")); return; }
       let done = false;
       const finish = (error: unknown | null) => { if (done) return; done = true; queries.delete(check); signal.removeEventListener("abort", aborted); closedWaiters.delete(aborted); if (error !== null) reject(error); else resolve(); };
       const aborted = () => finish(signal.reason ?? new DOMException("authored store closed", "AbortError"));
-      const check = () => { void call<{ uploaded: boolean }>("uploaded", { command_seq: commandSeq }).then(result => {
+      const check = () => { void call<{ uploaded: boolean }>("uploaded", {account_id: key.account_id, replica_id: key.replica_id, command_seq: key.command_seq}).then(result => {
         if (result.uploaded) { finish(null); return; }
         const stall = uploadStall({ status: syncStatus(sync.facts), detail: sync.last_error, failure: sync.facts.failure }, Date.now());
         if (stall !== null) finish(stall);
@@ -543,8 +548,10 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
           await validateBindings(accountId, states, [frame.change]);
           const merged = prepared?.merged ?? mergeChanges(states, [frame.change]);
           const result = await commitNativeFrame(accountId, token, frame, merged);
-          sync.facts.pending = true;
-          if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), true);
+          if (result.kind === "committed") {
+            sync.facts.pending = result.pending;
+            changed(true, changedResourceRefs([frame.change]), true);
+          }
           replication.wake();
           return result;
         }
@@ -556,17 +563,22 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       queue = Promise.allSettled([queue, writing]);
       return writing;
     },
-    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void) {
+    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void, passiveOutline?: () => boolean) {
       let live = true, queued = false, generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
-        if (!live || queued || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (closed || !live || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (generation > 0) invalidated?.();
+        if (queued) return;
         const current = ++generation;
         queued = true;
-        void serialize(async () => {
+        const run = () => serialize(async () => {
           queued = false;
-          return live ? queryLocal(query) : null;
-        }).then(value => { if (live && current === generation && value !== null) listener(value); },
-          error => { if (live && current === generation) failed(error); });
+          return !closed && live ? queryLocal(query) : null;
+        });
+        const passive = query.kind === "outline_windows" && passiveOutline?.();
+        const result = passive ? readPassiveOutline(() => !closed && live ? run() : null) : run();
+        void result.then(value => { if (!closed && live && current === generation && value !== null) listener(value); },
+          error => { if (!closed && live && current === generation) failed(error); });
       };
       queries.add(read); read(true, null);
       return () => { live = false; queries.delete(read); };
@@ -579,7 +591,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       return () => { queries.delete(notify); };
     },
     evidence_changed: listener => { evidence.add(listener); return () => { evidence.delete(listener); }; },
-    sync_status: listener => { statuses.add(listener); listener(syncStatus(sync.facts), sync.detail, sync.facts.failure); return () => { statuses.delete(listener); }; },
+    sync_status: listener => { statuses.add(listener); listener(syncStatus(sync.facts), sync.detail, sync.facts.failure, {protected:true, pending:sync.facts.pending}); return () => { statuses.delete(listener); }; },
     close: async () => {
       closed = true; replication.close(); sync.close();
       for (const cancel of closedWaiters) cancel(); closedWaiters.clear();
@@ -591,14 +603,14 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
 /** Shelf derives the provider identity from native authority, never its URL. */
 export async function readNativeAuthoredAccount(): Promise<string> { return (await nativeHello(null)).account_id; }
 async function nativeHello(accountId: string | null): Promise<ReplicaState> {
-  let replica: ReplicaState & {wire_revision: number; foreground: boolean; foreground_revision: string};
-  try { replica = await call<typeof replica>("hello", {wire_revision:WIRE_REVISION,format_revision:FORMAT_REVISION,account_id:accountId}); }
+  let replica: ReplicaState & {local_revision: number; wire_revision: number; foreground: boolean; foreground_revision: string};
+  try { replica = await call<typeof replica>("hello", {local_revision:NATIVE_AUTHORED_REVISION,wire_revision:WIRE_REVISION,format_revision:FORMAT_REVISION,account_id:accountId}); }
   catch (error) {
     if (error !== null && typeof error === "object" && "status" in error && error.status === 426) throw refuseNativeProtocol();
     if (error !== null && typeof error === "object" && "status" in error && error.status === 403) throw new ApiError(403, "E_ACCOUNT_MISMATCH", "sign in with the account saved on this device");
     throw error;
   }
-  if (replica.wire_revision !== WIRE_REVISION || replica.format_revision !== FORMAT_REVISION) throw refuseNativeProtocol();
+  if (replica.local_revision !== NATIVE_AUTHORED_REVISION || replica.wire_revision !== WIRE_REVISION || replica.format_revision !== FORMAT_REVISION) throw refuseNativeProtocol();
   if (accountId !== null && replica.account_id !== accountId) throw new ApiError(403, "E_ACCOUNT_MISMATCH", "sign in with the account saved on this device");
   receiveForeground(replica.foreground, replica.foreground_revision);
   return replica;
@@ -610,7 +622,7 @@ async function stageNativeImage(account:string,lease:string|null,image:CapturedI
   await frame("stage_image",{account_id:account,image_id,lease,...attributes},undefined,30_000,new Uint8Array(bytes));
 }
 
-async function commitNativeFrame(account: string, lease: string | null, frame: CommitFrame, merged: MergeResult): Promise<CommitResult> {
+async function commitNativeFrame(account: string, lease: string | null, frame: CommitFrame, merged: MergeResult): Promise<NativeCommitResult> {
   const {images = [], ...record} = frame;
   const hint = recentPick;
   const picked = hint?.account === account ? images.find(image => image.sha256 === hint.sha256 && image.bytes.byteLength === hint.length) : undefined;
@@ -619,7 +631,7 @@ async function commitNativeFrame(account: string, lease: string | null, frame: C
   const payload = {...record, image_ids:images.map(image => image.id), states:merged};
   const claim = picked && {account_id:account, image_id:picked.id, mime:picked.mime, width:picked.width,
     height:picked.height, sha256:picked.sha256, length:picked.bytes.byteLength};
-  const submit = (picked_image?: typeof claim) => call<CommitResult | {kind:"picked_image_missing"}>("commit", {frame:payload, lease, picked_image}, undefined, merged.projections);
+  const submit = (picked_image?: typeof claim) => call<NativeCommitResult | {kind:"picked_image_missing"}>("commit", {frame:payload, lease, picked_image}, undefined, merged.projections);
   let result = await submit(claim);
   if (result?.kind === "picked_image_missing") {
     if (!picked || Object.keys(result).length !== 1) throw refuseNativeProtocol();
@@ -627,7 +639,7 @@ async function commitNativeFrame(account: string, lease: string | null, frame: C
     await stageNativeImage(account, lease, picked);
     result = await submit();
   }
-  if (result?.kind !== "committed" && result?.kind !== "stale") throw refuseNativeProtocol();
+  if (result?.kind === "committed" ? typeof result.pending !== "boolean" : result?.kind !== "stale") throw refuseNativeProtocol();
   if (picked && result.kind === "committed" && recentPick === hint) recentPick = null;
   return result;
 }

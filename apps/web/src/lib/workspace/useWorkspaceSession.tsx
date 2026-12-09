@@ -8,7 +8,7 @@ import { Hold } from "@/components/feedback/Feedback";
 import { apiFetch, isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import { isAbortError } from "@/lib/errors";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
-import { installedApp, remoteGeneration, remoteReady, subscribeAdmission } from "@/lib/native/admission";
+import { remoteGeneration, remoteReady, subscribeAdmission } from "@/lib/native/admission";
 import { useDeviceWorkspace } from "@/lib/native/workspaceContext";
 import { useDeviceWorkspaceSave } from "@/lib/native/workspaceSave";
 import { saveBrowserWorkspace } from "@/lib/authored/binding";
@@ -33,7 +33,7 @@ function latestWrite<T>(write: (request: T) => Promise<void>) {
   };
 }
 
-export function useWorkspaceSession(store: WorkspaceStore) {
+export function useWorkspaceSession(store: WorkspaceStore, browserLifetime: string | undefined) {
   const account = useAuthenticatedAccount();
   const local = useDeviceWorkspace();
   const nativeFailure = useDeviceWorkspaceSave(store, local);
@@ -59,9 +59,9 @@ export function useWorkspaceSession(store: WorkspaceStore) {
     const save = latestWrite(async (pressed: boolean) => {
       if (!live) return;
       const state = store.value().state;
-      if (!installedApp && admitted !== state) {
+      if (browserLifetime !== undefined && admitted !== state) {
         setFailure(previous => previous ? { ...previous, busy: true } : null);
-        try { await saveBrowserWorkspace(account.accountId, state); }
+        try { await saveBrowserWorkspace(account.accountId, browserLifetime, state); }
         catch {
           if (!live) return;
           setFailure(previous => ({ retry: () => events.flush(true), busy: false,
@@ -82,7 +82,7 @@ export function useWorkspaceSession(store: WorkspaceStore) {
       events.flush();
     });
     return () => { live = false; events.close(); unsubscribe(); };
-  }, [account.accountId, store]);
+  }, [account.accountId, browserLifetime, store]);
   return <>{nativeFailure}{failure ? <Hold id="workspace-session" attempt={failure.attempt}
     line={{ fact: "workspace changes aren’t saved on this device.", reason: "this tab still has them." }}
     verbs={[{ label: "retry", commandKey: "retry workspace save", run: failure.retry, busy: failure.busy }]} /> : null}</>;

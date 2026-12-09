@@ -5,7 +5,7 @@ import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { apiFetch, isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { updateDeviceWork } from "@/lib/authored/deviceWork";
-import { useAuthoredAccountId, useAuthoredStore } from "@/lib/authored/provider";
+import { useAuthoredAccountId, useOptionalAuthoredStore } from "@/lib/authored/provider";
 import { remoteReady, subscribeAdmission } from "@/lib/native/admission";
 import { usePins } from "@/lib/offline/PinProvider";
 import { drainCursors, observePinCursors } from "./deviceProgress";
@@ -37,13 +37,14 @@ function status(state: SavedProfile) {
   return !edits.length ? "clean" : edits.some(edit => edit.conflict === null) ? "pending" : "blocked";
 }
 export function ReaderProvider({initialProfile, children}: {initialProfile: ReaderProfile; children: ReactNode}) {
-  const store = useAuthoredStore();
+  const local = useOptionalAuthoredStore();
   const accountId = useAuthoredAccountId();
   const pins = usePins();
   const currentPins = useRef(pins);
   currentPins.current = pins;
   useEffect(() => {
-    if (!pins.rows?.length) return;
+    if (!local || !pins.rows?.length) return;
+    const store = local;
     const controller = new AbortController();
     let running = false;
     async function observe() {
@@ -56,7 +57,7 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
     void observe();
     const unsubscribe = subscribeAdmission(() => void observe());
     return () => {controller.abort(); unsubscribe();};
-  },[store,pins.rows]);
+  },[local,pins.rows]);
   const {fail} = useOutcome();
   const [state, setState] = useState<SavedProfile>({account: initialProfile, edits: {}});
   const [optimistic, setOptimistic] = useState<Partial<ReaderProfile>>({});
@@ -68,14 +69,17 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
   const wake = useRef<() => void>(() => {});
   const channel = useRef<BroadcastChannel | null>(null);
   const commit = useCallback(async (change: (state: SavedProfile) => SavedProfile | null) => {
-    const saved = await updateDeviceWork<SavedProfile>(store, "profile", "preferences", previous => {
+    if (!local) return null;
+    const saved = await updateDeviceWork<SavedProfile>(local, "profile", "preferences", previous => {
       const value = change(previous ?? { account: initial.current, edits: {} });
       return value === null ? null : {value, status: status(value)};
     });
     if (saved && !life.current?.signal.aborted) setState(saved);
     return saved;
-  }, [store]);
+  }, [local]);
   useEffect(() => {
+    if (!local) return;
+    const store = local;
     const abort = new AbortController();
     life.current = abort;
     const updates = new BroadcastChannel("nexus-reader-profile-" + accountId);
@@ -165,7 +169,7 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
       window.removeEventListener("nexus:reader-position-stored",broadcastPosition);
       release(); window.removeEventListener("focus", resume); wake.current = () => {};
     };
-  }, [accountId, commit, fail, store]);
+  }, [accountId, commit, fail, local]);
   const change = (field: Field, value: Value, choice?: "mine" | "account") => {
     const signal = life.current?.signal;
     if (!signal || signal.aborted) return;

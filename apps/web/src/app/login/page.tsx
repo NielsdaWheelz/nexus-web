@@ -29,7 +29,7 @@ export default async function LoginPage({
   return (
     <LoginPageClient
       feedback={
-        error === "oauth_start_failed" || error === "sign_in_failed"
+        error === "oauth_start_failed" || error === "sign_in_failed" || error === "different_account"
           ? error
           : ended
             ? "session_ended"

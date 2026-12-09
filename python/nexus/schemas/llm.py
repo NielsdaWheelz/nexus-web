@@ -23,6 +23,7 @@ def _aware(value: datetime) -> datetime:
 ModelKey = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[^\s]+$")]
 ReasoningKey = Annotated[str, Field(pattern=r"^[!-~]{1,64}$")]
 ReasoningMode = Annotated[str, Field(min_length=1, max_length=64)]
+GenerationMaker = Literal["OpenAI", "Anthropic", "Google", "DeepSeek", "xAI"]
 
 
 class CodexPersonalSelection(_Frozen):
@@ -171,9 +172,16 @@ class GenerationReasoningRow(_Frozen):
         return self
 
 
+class GenerationFamily(_Frozen):
+    key: ModelKey
+    label: str = Field(min_length=1, max_length=256)
+
+
 class GenerationModelRow(_Frozen):
     key: ModelKey
     label: str = Field(min_length=1, max_length=256)
+    maker: GenerationMaker
+    family: GenerationFamily
     description: str = Field(min_length=1, max_length=1_000)
     source_context_window: int | None
     source_max_output_tokens: int | None
@@ -202,11 +210,6 @@ class GenerationModelRow(_Frozen):
         return self
 
 
-class GenerationModelDefault(_Frozen):
-    model_key: ModelKey
-    mode: ReasoningMode | None
-
-
 class GenerationCatalogRoute(_Frozen):
     route: GenerationRoute
     label: str = Field(min_length=1, max_length=128)
@@ -214,8 +217,13 @@ class GenerationCatalogRoute(_Frozen):
     billing: Annotated[SubscriptionBilling | MeteredApiBilling, Field(discriminator="kind")]
     privacy: PrivacyDisclosure
     processor_chain: ProcessorChain
-    default_model: GenerationModelDefault
     models: tuple[GenerationModelRow, ...]
+
+    @model_validator(mode="after")
+    def _families_unique(self) -> Self:
+        if len({model.family.key for model in self.models}) != len(self.models):
+            raise ValueError("generation model families must be unique within a route")
+        return self
 
 
 class ChatSeed(_Frozen):
@@ -230,6 +238,16 @@ class GenerationCatalog(_Frozen):
     routes: tuple[GenerationCatalogRoute, ...] = Field(min_length=1)
 
     _aware = field_validator("observed_at")(_aware)
+
+    @model_validator(mode="after")
+    def _family_labels_consistent(self) -> Self:
+        labels: dict[str, str] = {}
+        for route in self.routes:
+            for model in route.models:
+                family = model.family
+                if labels.setdefault(family.key, family.label) != family.label:
+                    raise ValueError("generation family labels must be consistent across routes")
+        return self
 
 
 class RunSelectionOut(_Frozen):

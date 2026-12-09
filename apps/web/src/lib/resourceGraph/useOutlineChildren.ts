@@ -6,7 +6,7 @@
  * from a previous occurrence’s exclusions. A probe is auxiliary to rows already shown: one that fails in storage proves nothing and says
  * nothing; a defect throws to the boundary. */
 import {useCallback, useEffect, useRef, useState} from "react";
-import {useAuthoredStore, useAuthoredAccountId} from "@/lib/authored/provider";
+import {useOptionalAuthoredStore, useAuthoredAccountId} from "@/lib/authored/provider";
 import {apiFetch} from "@/lib/api/client";
 import type {ApiJson,Schema} from "@/lib/api/wire";
 import {useChangeStamp} from "@/lib/api/changes";
@@ -22,7 +22,7 @@ export interface OutlineChildrenDescriptor {
 type RemoteProof=Schema<"RemoteChildrenItem">;
 interface Proof {identity:string;value:boolean;local_ref:string|null}
 export function useOutlineChildren(scope:string,descriptors:ReadonlyMap<string,OutlineChildrenDescriptor>){
-  const store=useAuthoredStore();
+  const store=useOptionalAuthoredStore();
   const accountId=useAuthoredAccountId();
   const entries=[...descriptors].sort(([a],[b])=>a.localeCompare(b));
   const key=JSON.stringify(entries);
@@ -58,6 +58,7 @@ export function useOutlineChildren(scope:string,descriptors:ReadonlyMap<string,O
   const throwLater=useThrowLater();
   const [local,setLocal]=useState<{proofs:ReadonlyMap<string,{query:OutlineChildrenOccurrence&{key:string};value:boolean}>;accountId:string|null}>(()=>({proofs:new Map(),accountId}));
   useEffect(()=>{
+    if (!store) return;
     let active=true;const stops:(()=>void)[]=[];
     setLocal(current=>({accountId,proofs:current.accountId===accountId?current.proofs:new Map()}));
     for(let offset=0;offset<occurrences.length;offset+=100){

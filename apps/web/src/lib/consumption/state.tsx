@@ -88,7 +88,7 @@ interface UndoEntry {
  * The subject's menu offers the inverse while it is offered; an unknown undo holds at the
  * account; each refused undo speaks once. */
 function createConsumptionCommands(
-  outcome: Outcome,
+  outcome: Pick<Outcome, "say" | "fail">,
   accountId: string,
   guard: WorkGuard,
   fail: (input: { error: unknown }) => void,

@@ -48,6 +48,7 @@ import ResourceOutlineList, {
 } from "@/components/resources/ResourceOutlineList";
 import ResourceOutlineRow from "@/components/resources/ResourceOutlineRow";
 import NoteBodyPreview from "./NoteBodyPreview";
+import {isCompletedMarkEnter, type CompositionMark} from "./compositionMark";
 import {useAuthoredQuery} from "@/lib/notes/hooks";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import {authoredItem} from "@/lib/notes/presentation";
@@ -59,6 +60,11 @@ import {
   type OutlineBranch,
 } from "@/lib/resources/outlineProjection";
 import { resolveResourceItem, type ResourceItem } from "@/lib/resources/items";
+import { usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
+import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
+import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
+import { normalizeWorkspaceHref } from "@/lib/workspace/workspaceHref";
 import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode, type ParseOptions, type ParseRule, type ResolvedPos, type Schema } from "prosemirror-model";
 import {
   AllSelection,
@@ -70,7 +76,7 @@ import {
   type Transaction,
   type Command,
 } from "prosemirror-state";
-import { EditorView, type DecorationSet, type DirectEditorProps } from "prosemirror-view";
+import { Decoration, DecorationSet, EditorView, type DirectEditorProps } from "prosemirror-view";
 import {
   history as ownHistory,
   redo as ownRedo,
@@ -154,7 +160,6 @@ export interface TextEditorHandle {
 export interface NoteEditorHandle extends TextEditorHandle {
   canReplaceProjection(): boolean;
   setInputMode(mode: "text" | "blocks" | "controls"): void;
-  refuse(message: string): void;
 }
 
 /** prosemirror-view 1.41.8 exposes no public DOM reconciliation operation.
@@ -274,9 +279,16 @@ interface CompositionInput {
   body: NoteBody;
   selection: {anchor: number; head: number};
   reference: boolean;
-  returning: {packet: number; active: boolean} | null;
+  returning: {packet: number; active: boolean; action: "confirm" | "split"} | null;
   editBase: TextEditBase | null;
 }
+
+type EmbedPortal = {
+  ref: string;
+  field: "annotation" | null;
+  label: string | null;
+  key: string;
+} & ({kind: "mention"} | {kind: "preview"; row_id: string | null});
 
 /** The explicit upload risk an enclosing composer consults before abandonment. */
 export const noteEditorAttachmentOwnerId = (visitId: string, editorKey: string) =>
@@ -367,7 +379,7 @@ function NoteEditorContent(props: NoteEditorProps) {
   const linkInputId = useId();
   const linkErrorId = useId();
   const linkInput = useRef<HTMLInputElement | null>(null);
-  const [embeds, setEmbeds] = useState<ReadonlyMap<HTMLElement, {ref: string; field: "annotation" | null; label: string | null; row_id: string | null; key: string}>>(() => new Map());
+  const [embeds, setEmbeds] = useState<ReadonlyMap<HTMLElement, EmbedPortal>>(() => new Map());
   const mountSerial = useRef(0);
   const imageReturn = useRef<{view: EditorView; pos: number; attrs: ImageAttrs} | null>(null);
   const [images, setImages] = useState<ReadonlyMap<HTMLElement, {key: string; attrs: ImageAttrs; preview?: Blob; fitted?: HTMLCanvasElement; selected: boolean; getPos(): number | undefined; editable(): boolean}>>(() => new Map());
@@ -544,6 +556,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       referenceRef.current.close();
       literalSuppressed.current = {row_id: field.row_id};
       view.updateState(EditorState.create({doc: view.state.doc, selection: view.state.selection, plugins: view.state.plugins}));
+      bindingRef.current?.refresh();
     }
     return true;
   };
@@ -558,7 +571,6 @@ function NoteEditorContent(props: NoteEditorProps) {
       bindingRef.current?.handoff(edit.before, edit.after, target ?? undefined);
       if (target !== null && target !== undefined) latest.current.projection?.onEdit(target, edit);
       else latest.current.onEdit(edit);
-      queueMicrotask(() => bindingRef.current?.refresh());
       return true;
     } catch (error) { warn(error instanceof CommandTooLargeError ? WRITING_LIMIT : NOT_INSERTED); return false; }
   }, [warn]);
@@ -861,7 +873,10 @@ function NoteEditorContent(props: NoteEditorProps) {
     };
     nativeInputOpen.current = false;
     let nativePacket = 0;
+    let nativeMark: CompositionMark | null = null;
+    const compositionOpen = () => nativeMark?.end === null;
     let shiftedReturn = false;
+    let confirmingReturn: "down" | "released" | null = null;
     let deletionKey: string | null = null;
     let keylessDeletion: {row_id: string; backward: boolean} | null = null;
     let reconciling = false;
@@ -871,7 +886,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       try { flushNativeDOM(current); } finally { reconciling = false; }
     };
     const commandSelection = (current: EditorView, preserveAtom = false) => {
-      if (current.composing) return;
+      if (current.composing || compositionOpen()) return;
       if (compositionBase.current) finishComposition(current, compositionBase.current, null);
       reconcile(current);
       const selection = current.state.selection;
@@ -919,14 +934,17 @@ function NoteEditorContent(props: NoteEditorProps) {
       binding?.refresh();
     };
     const beginNativeInput = (current: EditorView, event: Event) => {
+      const previous = compositionBase.current;
+      if (previous?.returning?.action === "confirm" && !compositionOpen() && !current.composing)
+        finishComposition(current, previous, null);
       const packet = ++nativePacket;
       nativeInputOpen.current = true;
       // A consumed event has no browser edit to await. Otherwise input/keyup
       // ends the native packet, including default actions after keydown.
       queueMicrotask(() => { if (event.defaultPrevented && packet === nativePacket) releaseNativeInput(current); });
     };
-    const structuralInput = (current: EditorView, inputType: string): boolean => {
-      if (!latest.current.editable || busy.current || current.composing) return false;
+    const structuralInput = (current: EditorView, inputType: string): boolean | "native-range" => {
+      if (!latest.current.editable || busy.current || current.composing || compositionOpen()) return false;
       commandSelection(current, inputType === "deleteContentBackward" || inputType === "deleteContentForward");
       if (current.isDestroyed) return false;
       const referenceField = editingField(current.state);
@@ -960,10 +978,8 @@ function NoteEditorContent(props: NoteEditorProps) {
         warn(ACROSS_FIELDS);
         return true;
       }
-      if ((inputType === "deleteContentBackward" || inputType === "deleteContentForward") && !selection.empty) {
-        current.dispatch(current.state.tr.deleteSelection().scrollIntoView());
-        return true;
-      }
+      // The native editor owns deletion within a text field, including a range supplied by the IME.
+      if (!selection.empty && (inputType === "deleteContentBackward" || inputType === "deleteContentForward")) return "native-range";
       const body = field.node;
       const keys = structuralKeys(current.state);
       if (inputType === "insertLineBreak" && field.kind !== "title") return enter(current.state, current.dispatch);
@@ -1027,7 +1043,7 @@ function NoteEditorContent(props: NoteEditorProps) {
               .setMeta(SOURCE, "external").setMeta(outlineTransactionSource, "projection").setMeta("addToHistory", false));
             field = original.row_id === null ? editingField(current.state) : editingRow(current.state.doc, original.row_id);
             if (!field) throw new Error("a committed composition field was withdrawn");
-            returning = true;
+            returning = original.returning.action === "split";
           }
         }
         const block = field.node, committed = fieldBody(field);
@@ -1075,7 +1091,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     };
     // File decoding and the system picker run outside our input transaction. Keep
     // field-local endpoints; reprojecting another row must never retarget a paste.
-    const refuseImage = (line: Line) => say(line, undefined, "immediate");
+    const refuseImage = say;
     let imageOrder = 0;
     type ImageTarget = {order: number; decoding: boolean; row: string | null; document: WritingDocument | null; from: number; to: number; original: Fragment; focusAtGesture: Element | null; drop: boolean; follow: boolean; controller: AbortController};
     const imageTargets = new Set<ImageTarget>();
@@ -1234,6 +1250,7 @@ function NoteEditorContent(props: NoteEditorProps) {
         ),
         plugins: [
           inspectionPlugin(() => shell.current?.focus({ preventScroll: true })),
+          embedLayoutPlugin(),
           ownHistory(),
           keymap({
             Enter: enter,
@@ -1260,6 +1277,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           state.selection.from >= field.from && state.selection.to <= field.to && !latest.current.projection?.itemText(field.row_id);
         return {
           class: cx(styles.view, latest.current.projection && styles.outline),
+          "data-note-doors": "",
           role: activeReference(state) !== null ? "combobox" : "textbox",
           "aria-readonly": String(
             !latest.current.editable || busy.current || inputMode.current !== "text",
@@ -1320,7 +1338,7 @@ function NoteEditorContent(props: NoteEditorProps) {
               setImages(previous => {const next = new Map(previous); next.delete(dom); return next;});
             }};
         },
-        resource_embed(node, current, getPos) {
+        resource_embed(node, current, getPos, decorations) {
           const position = getPos();
           const field = current.state.doc.type.name === "outline_doc" && position !== undefined ? fieldAt(current.state.doc, position) : editingField(current.state);
           if (field?.kind === "reference") {
@@ -1333,19 +1351,24 @@ function NoteEditorContent(props: NoteEditorProps) {
             dom.setAttribute("aria-label", `@${embedDisplayLabel(node.attrs.resource_ref, null, node.attrs.label)}`);
             return {dom, stopEvent: () => true, ignoreMutation: () => true};
           }
-          const standalone = field?.node.childCount === 1;
+          const standalone = standaloneEmbed(decorations);
           const dom = document.createElement(standalone ? "div" : "span");
           dom.contentEditable = "false";
           dom.className = "note-object-embed";
           const ref = node.attrs.resource_ref;
-          if (node.attrs.field === "annotation" || standalone && editorHost.embedded_preview === "workspace") {
-            const embeddedField: "annotation" | null = node.attrs.field === "annotation" ? "annotation" : null;
-            const entry = {ref, field: embeddedField, label: typeof node.attrs.label === "string" ? node.attrs.label : null, row_id: field?.row_id ?? null, key: `embed:${++mountSerial.current}`};
+          const embeddedField = node.attrs.field === "annotation" ? "annotation" : null;
+          const workspace = editorHost.embedded_preview === "workspace";
+          if (workspace || embeddedField !== null) {
+            const entry: EmbedPortal = {
+              ref, field: embeddedField, label: typeof node.attrs.label === "string" ? node.attrs.label : null,
+              key: `embed:${++mountSerial.current}`,
+              ...(workspace && !standalone ? {kind: "mention"} : {kind: "preview", row_id: field?.row_id ?? null}),
+            };
             setEmbeds(value => new Map(value).set(dom, entry));
-          }
-          else dom.textContent = embedDisplayLabel(ref, node.attrs.field, node.attrs.label);
+          } else dom.textContent = embedDisplayLabel(ref, embeddedField, node.attrs.label);
           return {
             dom,
+            update: (next, layout) => next.eq(node) && standaloneEmbed(layout) === standalone,
             stopEvent: () => true,
             ignoreMutation: () => true,
             destroy: () => setEmbeds(value => {const next = new Map(value); next.delete(dom); return next;}),
@@ -1418,6 +1441,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       handleDOMEvents: {
         pointerdown(current, event) {
           imageReturn.current = null;
+          confirmingReturn = null;
           const field = event.target instanceof Element ? event.target.closest("[data-outline-field]") : null;
           if (field?.closest(".ProseMirror") === current.dom) {deletionKey = null; keylessDeletion = null;}
           return false;
@@ -1431,13 +1455,18 @@ function NoteEditorContent(props: NoteEditorProps) {
             return true;
           if (["Shift", "Control", "Meta", "Alt", "AltGraph"].includes(event.key)) return false;
           shiftedReturn = event.key === "Enter" && event.shiftKey;
+          // A hardware Enter can arrive unmarked while the IME still owns the text.
+          // Its paragraph default belongs to that press, even if compositionend comes between them.
+          const composing = compositionOpen() || current.composing || event.isComposing || event.keyCode === 229;
+          const markedEnter = isCompletedMarkEnter(nativeMark, event);
+          if (markedEnter) nativeMark = null;
+          confirmingReturn = markedEnter || event.key === "Enter" && composing ? "down" : null;
           if ((event.key === "Backspace" || event.key === "Delete") && !current.composing && !event.isComposing && event.keyCode !== 229) deletionKey = event.key;
           else if (!event.isComposing && event.keyCode !== 229 && event.key !== "Unidentified") {deletionKey = null; keylessDeletion = null;}
           beginNativeInput(current, event);
           // Returning true leaves the browser event alone while stopping PM's
           // keymap/capture fallback from turning composition into a newline.
-          if (current.composing || event.isComposing || event.keyCode === 229)
-            return true;
+          if (composing || confirmingReturn) return true;
           const selection = current.state.selection;
           if (selection instanceof NodeSelection && selection.node.type.name === "image" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
             (event.key === "Tab" || event.key === "Enter")) {
@@ -1476,7 +1505,10 @@ function NoteEditorContent(props: NoteEditorProps) {
           return false;
         },
         keyup(current, event) {
-          if (event.key === "Enter") shiftedReturn = false;
+          if (event.key === "Enter") {
+            shiftedReturn = false;
+            confirmingReturn = confirmingReturn && compositionOpen() ? "released" : null;
+          }
           if (event.key === deletionKey) {deletionKey = null; keylessDeletion = null;}
           releaseNativeInput(current); return false;
         },
@@ -1488,10 +1520,16 @@ function NoteEditorContent(props: NoteEditorProps) {
         beforeinput(current, event) {
           beginNativeInput(current, event);
           const composition = compositionBase.current;
+          if ((event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") &&
+              (confirmingReturn || compositionOpen() || current.composing || event.isComposing)) {
+            if (event.cancelable) event.preventDefault();
+            return true;
+          }
           if (composition && event.inputType === "insertCompositionText") {
             const field = editingField(current.state), keys = structuralKeys(current.state);
-            composition.returning = !shiftedReturn && !latest.current.onSave && event.data?.endsWith("\n") === true &&
-              !!field && !!(keys?.split || keys?.enter) && (field.kind !== "body" || field.node.attrs.presentation !== "code") ? {packet: nativePacket, active: true} : null;
+            const split = !latest.current.onSave && !!field && !!(keys?.split || keys?.enter) && (field.kind !== "body" || field.node.attrs.presentation !== "code");
+            composition.returning = !shiftedReturn && event.data?.endsWith("\n") === true && (confirmingReturn || split)
+              ? {packet: nativePacket, active: true, action: confirmingReturn ? "confirm" : "split"} : null;
           }
           if (!current.composing && !event.isComposing)
             commandSelection(current, event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward");
@@ -1540,9 +1578,10 @@ function NoteEditorContent(props: NoteEditorProps) {
           const redo = event.inputType === "historyRedo";
           if (!redo && event.inputType !== "historyUndo") {
             if (!event.cancelable || event.isComposing) return false;
-            if (!structuralInput(current, event.inputType)) return false;
-            event.preventDefault();
-            return true;
+            const structural = structuralInput(current, event.inputType);
+            if (structural === true) event.preventDefault();
+            // Native ranges still take their default action. Skip ProseMirror's Android Backspace fallback.
+            return Boolean(structural);
           }
           if (!event.cancelable) return false;
           event.preventDefault();
@@ -1568,6 +1607,8 @@ function NoteEditorContent(props: NoteEditorProps) {
           return false;
         },
         blur(current) {
+          confirmingReturn = null;
+          nativeMark = null;
           deletionKey = null;
           releaseNativeInput(current);
           if (current.isDestroyed) return false;
@@ -1575,9 +1616,12 @@ function NoteEditorContent(props: NoteEditorProps) {
           latest.current.history?.boundary();
           return false;
         },
-        compositionstart(current) {
+        compositionstart(current, event) {
+          if (compositionOpen() && !event.isTrusted) return true;
           const previous = compositionBase.current;
           if (previous) finishComposition(current, previous, null);
+          confirmingReturn = null;
+          nativeMark = event.isTrusted ? {start: event.timeStamp, end: null} : null;
           syncNativeSelection(current);
           const end = pendingTypingPosition(current);
           if (end !== null) current.dispatch(current.state.tr.setSelection(TextSelection.create(current.state.doc, end)));
@@ -1597,6 +1641,8 @@ function NoteEditorContent(props: NoteEditorProps) {
           return false;
         },
         compositionend(current, event) {
+          if (nativeMark?.end === null) nativeMark.end = event.timeStamp;
+          if (confirmingReturn === "released") confirmingReturn = null;
           latest.current.history?.boundary();
           const packet = nativePacket;
           const original = compositionBase.current;
@@ -1672,6 +1718,8 @@ function NoteEditorContent(props: NoteEditorProps) {
         copy: copyImageSlice, cut: copyImageSlice,
       },
       handleKeyDown(current, event) {
+        // ProseMirror also calls this hook directly when a DOM change resembles Enter.
+        if (event.key === "Enter" && (confirmingReturn || compositionOpen())) return true;
         if (current.composing || event.isComposing || event.keyCode === 229)
           return false;
         if (
@@ -1866,10 +1914,66 @@ function NoteEditorContent(props: NoteEditorProps) {
           notifySelection(view.state);
         refreshMarks(view.state);
         if (view.hasFocus()) {setToolbar(!view.state.selection.empty); placeToolbar();}
-        if (binding && !external) queueMicrotask(() => binding.refresh());
+        if (binding && tr.docChanged && !external) binding.refresh();
       },
     });
     viewRef.current = view;
+    const door = (event: MouseEvent) => {
+      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      return anchor instanceof HTMLAnchorElement && anchor.closest("[data-note-doors]") === view.dom ? anchor : null;
+    };
+    const doors = new AbortController();
+    const capture = { capture: true, signal: doors.signal };
+    let press: { id: number; x: number; y: number; before: Range | null; moved: boolean } | null = null;
+    let touchDoor: HTMLAnchorElement | null = null;
+    view.dom.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || !(event.target instanceof Element) || event.target.closest("[data-note-doors]") !== view.dom) return;
+      press = null;
+      touchDoor = event.pointerType === "touch" && event.button === 0 && !event.altKey ? door(event) : null;
+      if (workspaceTargetActivationIntent(event).kind !== "Open") return;
+      const selection = window.getSelection();
+      press = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false,
+        before: selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null };
+    }, capture);
+    view.dom.addEventListener("pointermove", event => {
+      if (press?.id === event.pointerId && (press.x !== event.clientX || press.y !== event.clientY)) press.moved = true;
+    }, capture);
+    view.dom.addEventListener("pointercancel", event => {
+      if (press?.id !== event.pointerId) return;
+      press = null;
+      touchDoor = null;
+    }, capture);
+    view.dom.addEventListener("pointerup", event => {
+      const started = press;
+      if (started?.id !== event.pointerId) return;
+      press = null;
+      if (workspaceTargetActivationIntent(event).kind !== "Open" || !door(event)) return;
+      // A stationary mouse press can incidentally change the browser's range.
+      if (event.pointerType !== "touch" && !started.moved && started.x === event.clientX && started.y === event.clientY) return;
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) return;
+      const range = selection.getRangeAt(0);
+      if (started.before && range.compareBoundaryPoints(Range.START_TO_START, started.before) === 0 &&
+          range.compareBoundaryPoints(Range.END_TO_END, started.before) === 0) return;
+      suppressPointerReleaseClick(event.pointerId);
+    }, capture);
+    const followDoor = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.altKey) return;
+      const anchor = door(event);
+      if (!anchor || normalizeWorkspaceHref(anchor.href)) return;
+      const {href, protocol} = anchor;
+      if (protocol !== "mailto:" && protocol !== "http:" && protocol !== "https:") return;
+      event.preventDefault();
+      if (protocol === "mailto:") window.location.assign(href);
+      else window.open(href, "_blank", "noopener,noreferrer");
+    };
+    const keepCaret = (event: MouseEvent) => {
+      const tapped = touchDoor;
+      touchDoor = null;
+      if (tapped && event.button === 0 && !event.altKey && door(event) === tapped) event.preventDefault();
+    };
+    view.dom.addEventListener("click", followDoor, { signal: doors.signal });
+    view.dom.addEventListener("mousedown", keepCaret, capture);
     const revokeReturn = () => {const returning = compositionBase.current?.returning; if (returning) returning.active = false;};
     const releaseDeletionKey = () => {deletionKey = null; revokeReturn();};
     window.addEventListener("blur", releaseDeletionKey);
@@ -1927,7 +2031,6 @@ function NoteEditorContent(props: NoteEditorProps) {
         view.setProps({editable: () => latest.current.editable && !busy.current && inputMode.current === "text"});
         if (mode !== "text") {setToolbar(false); setLinkVisible(false);}
       },
-      refuse(message) {warn({ fact: "couldn’t change this outline.", reason: message });},
       canArrange() {
         return latest.current.editable && this.canReplaceProjection();
       },
@@ -1936,7 +2039,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           compositionBase.current === null && referenceRef.current.getState() === null;
       },
       settleNativeInput() {
-        if (nativeInputOpen.current || view.composing) return false;
+        if (nativeInputOpen.current || view.composing || compositionOpen()) return false;
         if (compositionBase.current) {
           const hadReference = referenceRef.current.getState() !== null;
           // an ended composition may still need transfer before this command;
@@ -1968,6 +2071,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     latest.current.onEditorReady?.(handle);
     return () => {
       for (const target of imageTargets) retireImage(target);
+      doors.abort();
       window.removeEventListener("blur", releaseDeletionKey);
       document.removeEventListener("pointerdown", revokeReturn, true);
       latest.current.projection?.onViewReady(null);
@@ -2014,7 +2118,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     if (!view) return;
     if (inspection && view.composing) return;
     const clear = () => {
-      if (!view.isDestroyed)
+      if (!view.isDestroyed && inspectionKey.getState(view.state))
         view.dispatch(view.state.tr.setMeta(inspectionKey, null));
     };
     if (!inspection || inspection.signal.aborted) {
@@ -2119,6 +2223,9 @@ function NoteEditorContent(props: NoteEditorProps) {
             latest.current.history?.boundary();
           }} : undefined}/>, dom, image.key))}
       {[...embeds].map(([dom, embed]) => {
+        if (embed.kind === "mention") {
+          return createPortal(<EmbeddedLabel kind="mention" resourceRef={embed.ref} field={embed.field} label={embed.label} />, dom, embed.key);
+        }
         const owner = embed.row_id ?? props.embedding?.row_id ?? null;
         const context = embed.row_id !== null ? props.projection?.context(embed.row_id) : props.embedding?.context;
         // A portal has a mount identity; history names the stable field occurrence.
@@ -2372,6 +2479,41 @@ function inspectionPlugin(focus: () => void): Plugin<InspectionState | null> {
   });
 }
 
+const standaloneEmbed = (decorations: readonly Decoration[]) =>
+  decorations.some(decoration => decoration.spec.standaloneEmbed === true);
+
+/** The decoration makes ProseMirror reconcile an unchanged atom when its
+ * surrounding body changes between block and inline layout. */
+function embedLayoutPlugin(): Plugin<DecorationSet> {
+  const layout = (doc: PMNode) => {
+    const decorations: Decoration[] = [];
+    doc.descendants((body, position) => {
+      const atom = body.firstChild;
+      if (body.type.name === "body" && body.childCount === 1 && atom?.type.name === "resource_embed") {
+        const from = position + 1;
+        decorations.push(Decoration.node(from, from + atom.nodeSize, {}, {standaloneEmbed: true}));
+      }
+      return !body.isTextblock;
+    });
+    return DecorationSet.create(doc, decorations);
+  };
+  return new Plugin<DecorationSet>({
+    state: {
+      init: (_config, state) => layout(state.doc),
+      apply: (transaction, previous) => transaction.docChanged ? layout(transaction.doc) : previous,
+    },
+    props: {decorations(state) { return this.getState(state); }},
+  });
+}
+
+function useEmbeddedResource(resourceRef: string) {
+  const prepared = useContext(PreparedResourcesContext);
+  const held = prepared?.has(resourceRef) ?? false;
+  const read = useAuthoredQuery(held ? null : {kind: "resource", ref: resourceRef});
+  const resource = held ? prepared?.get(resourceRef)?.resource : read.data?.rows[0]?.resource;
+  return {held, read, resource};
+}
+
 function EmbeddedResource({
   field, label,
   resourceRef,
@@ -2392,18 +2534,25 @@ function EmbeddedResource({
   onRevealRoot(): void;
   beforeCollapse?(): Promise<boolean>;
 }) {
-  if (field === "annotation") return <EmbeddedAnnotation resourceRef={resourceRef} label={label}/>;
+  if (field === "annotation") return <EmbeddedLabel kind="annotation" resourceRef={resourceRef} label={label}/>;
   return <EmbeddedWholeResource resourceRef={resourceRef} scope={scope} branch={branch} atomic={atomic} inRow={inRow} onRevealRoot={onRevealRoot} beforeCollapse={beforeCollapse}/>;
 }
-function EmbeddedAnnotation({resourceRef, label}: {resourceRef: string; label: string | null}) {
-  const prepared = useContext(PreparedResourcesContext);
-  const held = prepared?.has(resourceRef) ?? false;
-  const read = useAuthoredQuery(held ? null : {kind: "resource", ref: resourceRef});
-  const resource = held ? prepared!.get(resourceRef)?.resource : read.data?.rows[0]?.resource;
+function EmbeddedLabel(props: {resourceRef: string; label: string | null}
+  & ({kind: "mention"; field: "annotation" | null} | {kind: "annotation"})) {
+  const {resourceRef, label} = props;
+  const runtime = usePaneRuntime();
+  const {held, read, resource} = useEmbeddedResource(resourceRef);
+  if (props.kind === "mention") {
+    const href = resource ? localResourceHref(resource, {activationField: props.field}) : null;
+    const text = embedDisplayLabel(resourceRef, props.field, label);
+    if (href === null) return text;
+    const activate = (event: TargetActivationEvent) => activateTargetLink({event, runtime, target: {href, labelHint: text}});
+    return <a href={href} data-workspace-rich-target="true" onClick={activate} onKeyDown={activate}>{text}</a>;
+  }
   return <>
     {label === null && resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json?.content?.some(node => node.type === "image")
-      ? <><a href={`/highlights/${resourceRef.split(":")[1]}#annotation`} data-workspace-rich-target="true">annotation</a><NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/></> :
-    <a href={`/highlights/${resourceRef.split(":")[1]}#annotation`} data-workspace-rich-target="true">{label !== null ? label : resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json !== null
+      ? <><a href={`/highlights/${resourceRef.split(":")[1]}#annotation`}>annotation</a><NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/></> :
+    <a href={`/highlights/${resourceRef.split(":")[1]}#annotation`}>{label !== null ? label : resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json !== null
       ? <NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/>
       : held || read.data ? "annotation unavailable" : "annotation"}</a>}
   </>;
@@ -2411,10 +2560,7 @@ function EmbeddedAnnotation({resourceRef, label}: {resourceRef: string; label: s
 function EmbeddedWholeResource({resourceRef, scope, branch, atomic, inRow, onRevealRoot, beforeCollapse}: {
   resourceRef: string; scope: string; branch: OutlineBranch; atomic: boolean; inRow: boolean; onRevealRoot(): void; beforeCollapse?(): Promise<boolean>;
 }) {
-  const prepared = useContext(PreparedResourcesContext);
-  const held = prepared?.has(resourceRef) ?? false;
-  const read = useAuthoredQuery(held ? null : {kind: "resource", ref: resourceRef});
-  const resource = held ? prepared!.get(resourceRef)?.resource : read.data?.rows[0]?.resource;
+  const {held, read, resource} = useEmbeddedResource(resourceRef);
   const serverOwned = resource ? !resource.authored_by_viewer : (held || read.data !== null) && !hasAuthoredContent(resourceRef);
   const [resolved, setResolved] = useState<ResourceItem | null>(null);
   const [failure, setFailure] = useState<unknown | null>(null);

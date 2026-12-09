@@ -1,23 +1,18 @@
 "use client";
-/** Account lifetime owns the store. Until it is ready, setup stands where the workspace would:
- * a ruling while it opens, a `Fact` once a failure is a fact. One dropped response is not one:
- * a `Retrying` failure says nothing until it lags, and being offline is no reason until the store
- * has said it is not ready, since a provisioned store opens offline. Every setup failure but a
- * stale build keeps the way out of setup. Once open, the account holds words at risk
- * until they commit and speaks a condition that asks for a person once per onset; its mark and
- * row stay. Mounting another account cannot reuse a retired promise or its subscriptions. */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { AuthoredStore, SyncFailure, SyncStatus } from "@nexus/authored/types";
+import type { AuthoredStore, SaveEvidence, SyncFailure, SyncStatus } from "@nexus/authored/types";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import { bindApiAccount, isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import { staleBuild, TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { conditionLine, useCondition, useLagging } from "@/lib/account/condition";
-import { bindBrowserAdmission, installedApp, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
+import { installedApp, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure } from "@/lib/notes/runtime";
+import { openFoldMemory, type FoldMemory } from "@/lib/notes/foldMemory";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
-import { discardFailedAuthoredSetup } from "./signOut";
-import { prepareShell } from "./shell";
-import { AuthoredSetupError, openAuthoredStore } from "./client";
+import { AccountContext, useAuthoredAccountId } from "./account";
+import { browserReplicaAbsent } from "./binding";
+import { repairOfflineShell, startOfflineShell } from "./shell";
+import { AuthoredSetupError, openAuthoredStore, startBrowserReplication } from "./client";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
 import { Fact } from "@/components/feedback/Fact";
@@ -29,16 +24,32 @@ import { sessionSignIn } from "@/lib/native/client";
 import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
 import Dialog from "@/components/ui/Dialog";
 import styles from "./provider.module.css";
+export {useAuthoredAccountId} from "./account";
 const SignInContext = createContext<{ signIn: () => void; busy: boolean } | null>(null);
 export function useAuthoredSignIn() { const value = useContext(SignInContext); if (!value) throw new Error("authored sign-in owner is missing"); return value; }
-const AccountContext = createContext<string | null>(null);
-export function useAuthoredAccountId(): string { const accountId = useContext(AccountContext); if (accountId === null) throw new Error("authored account is not open"); return accountId; }
-const StoreContext = createContext<AuthoredStore | null>(null);
+export type AuthoredAvailability =
+  | { kind: "opening" }
+  | { kind: "preparing" }
+  | { kind: "unavailable"; reason: string }
+  | { kind: "ready"; store: AuthoredStore };
+const OPENING: AuthoredAvailability = { kind: "opening" };
+const Availability = createContext<AuthoredAvailability>(OPENING);
+const NO_EVIDENCE: SaveEvidence = { protected: false, pending: false };
+const Evidence = createContext<SaveEvidence>(NO_EVIDENCE);
+const FoldMemoryContext = createContext<FoldMemory | null>(null);
+export function useFoldMemory(): FoldMemory | null { return useContext(FoldMemoryContext); }
 const DetailContext = createContext<string | null>(null);
-export function useAuthoredSyncDetail(): string | null { return useContext(DetailContext); }
 const StatusContext = createContext<SyncStatus>("preparing");
+
+export function useAuthoredAvailability() { return useContext(Availability); }
+export function useAuthoredSaveEvidence() { return useContext(Evidence); }
+export function useAuthoredSyncDetail() { return useContext(DetailContext); }
+export function useOptionalAuthoredStore(): AuthoredStore | null {
+  const availability = useAuthoredAvailability();
+  return availability.kind === "ready" ? availability.store : null;
+}
 export function useAuthoredStore(): AuthoredStore {
-  const store = useContext(StoreContext);
+  const store = useOptionalAuthoredStore();
   if (!store) throw new Error("authored store is not open");
   return store;
 }
@@ -61,19 +72,20 @@ const DIFFERENT_ACCOUNT: Line = { fact: "wrong account for this device.", reason
 const SIGN_IN_FAILED: Line = { fact: "couldn’t sign in." };
 const NOT_OPENED = "couldn’t open your notes on this device.";
 const PREPARING: { status: SyncStatus; detail: string | null; failure: SyncFailure } = { status: "preparing", detail: null, failure: null };
-export function AuthoredProvider(props: { accountId: string; children: ReactNode } & (
+export function AuthoredProvider(props: { accountId: string; children: ReactNode; browserDocumentOnly?: boolean } & (
   | { host: "share"; openWorkspace: () => void }
   | { host?: "workspace"; openWorkspace?: never }
 )) {
   const { accountId, children, host = "workspace" } = props;
-  const [store, setStore] = useState<AuthoredStore | null>(null);
+  const [availability, setAvailability] = useState<AuthoredAvailability>(OPENING);
+  const [evidence, setEvidence] = useState(NO_EVIDENCE);
+  const [foldMemory, setFoldMemory] = useState<FoldMemory | null>(null);
   const [sync, setSync] = useState(PREPARING);
-  const [ready, setReady] = useState(false);
+  const ready = availability.kind === "ready";
   const [failure, setFailure] = useState<unknown | null>(null);
-  const [opening, setOpening] = useState(true);
+  const opening = availability.kind === "opening";
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
   const fail = useCallback((error: unknown) => {
-    setOpening(false);
     if (error instanceof AuthoredSetupError || isAuthoredStorageFailure(error) || isApiError(error) && !isSameSystemApiDefect(error)) setFailure(error); else setDefect({ error });
   }, []);
   const [attempt, retry] = useState(0);
@@ -90,13 +102,13 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
     if (!["sign_in_required", "saving", "local_error", "preparing"].includes(sync.status)) setSignInResult(null);
   }, [sync.status]);
   const signIn = () => {
-    if (signInRunning.current || !ready && opening) return;
+    if (signInRunning.current) return;
     if (props.host === "share") { props.openWorkspace(); return; }
     if (!installedApp) { window.location.assign(ready ? loginPath(parseReturnTarget(`${window.location.pathname}${window.location.search}`)) : "/login?switch_account=1"); return; }
     signInRunning.current = true; setSigningIn(true); setSignInResult(null);
     const refused = (line: Line) => { if (ready) say(line, [signInVerb]); else setSignInResult(line); };
     void sessionSignIn().then(result => {
-      if (!ready && result === "Restored") { setOpening(true); retry(value => value + 1); }
+      if (!ready && result === "Restored") retry(value => value + 1);
       if (result === "DifferentAccount") refused(DIFFERENT_ACCOUNT);
       else if (result === "Failed") refused(SIGN_IN_FAILED);
     }, error => { reportError(error); refused(SIGN_IN_FAILED); })
@@ -107,60 +119,114 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
   // One value per host, so a slip's verb outlives the renders that raised it.
   const signInVerb = useMemo<CommandVerb>(() => ({ label: host === "workspace" ? "sign in" : "open workspace", commandKey: "AuthoredSignIn", run: () => latestSignIn.current() }), [host]);
   useLayoutEffect(() => {
-    if (!ready) return;
+    if (!ready && !evidence.pending) return;
     const runtime = getWritingRuntime(accountId);
     return guard.register({
       id: `authored-writing:${accountId}`, scope: { kind: "account" }, subscribe: runtime.subscribe,
-      read: () => { const writing = runtime.snapshot(); return { changed: writing.saving || writing.error !== null, unconfirmed: false, stopsBrowserWork: false }; },
+      read: () => { const writing = runtime.snapshot(); return { changed: writing.saving || writing.error !== null || evidence.pending && !evidence.protected, unconfirmed: false, stopsBrowserWork: false }; },
     });
-  }, [accountId, guard, ready]);
+  }, [accountId, evidence, guard, ready]);
+  useLayoutEffect(() => {
+    if (installedApp || host === "share") return bindApiAccount(accountId);
+  }, [accountId, host]);
+
+  const preparation = useRef<{ requested: boolean; resume?: () => void }>({ requested: false });
+  useLayoutEffect(() => {
+    if (installedApp || host !== "workspace") return;
+    const needed = () => {
+      preparation.current.requested = true;
+      preparation.current.resume?.();
+      startBrowserReplication(accountId);
+    };
+    const usable = () => { startOfflineShell(); needed(); };
+    window.addEventListener("nexus:workspace-usable", usable);
+    window.addEventListener("nexus:authored-needed", needed);
+    return () => { window.removeEventListener("nexus:workspace-usable", usable); window.removeEventListener("nexus:authored-needed", needed); };
+  }, [accountId, host]);
+
   useEffect(() => {
-    const releaseAccount = bindApiAccount(accountId);
-    const releaseAdmission = installedApp || host !== "workspace" ? () => {} : bindBrowserAdmission();
-    let explicitlyRetired = false;
-    const retired = () => { explicitlyRetired = true; releaseAccount(); releaseAdmission(); };
-    window.addEventListener("nexus:authored-retired", retired);
+    setFoldMemory(null);
+    if (props.browserDocumentOnly) {
+      setAvailability({ kind: "unavailable", reason: "device storage is unavailable in this tab." });
+      return;
+    }
+    const release = preparation.current;
     let live = true;
-    let publishedReady = false;
     let opened: AuthoredStore | null = null;
-    let unsubscribe: (() => void) | null = null;
-    setStore(null); setReady(false); setOpening(true); setSync(PREPARING);
-    void openAuthoredStore(accountId).then(value => {
-      opened = value;
+    let unsubscribe: (() => void) | undefined;
+    let published = false;
+    let checking = false;
+    let checkAgain = false;
+    let explicitlyRetired = false;
+    const retired = () => { explicitlyRetired = true; };
+    window.addEventListener("nexus:authored-retired", retired);
+    setAvailability(OPENING); setEvidence(NO_EVIDENCE); setSync(PREPARING); setFailure(null);
+    void (async () => {
+      if (!installedApp && host === "workspace" && !release.requested && await browserReplicaAbsent(accountId)) {
+        if (!live) return;
+        setAvailability({ kind: "preparing" });
+        if (!release.requested) await new Promise<void>(resolve => { release.resume = resolve; });
+      }
+      if (!live) return;
+      release.resume = undefined;
+      const openingStore = openAuthoredStore(accountId);
+      if (!installedApp && (host === "share" || release.requested)) startBrowserReplication(accountId);
+      const value = await openingStore;
       if (!live) { void value.close(); return; }
-      unsubscribe = value.sync_status((status, detail, failure) => {
+      opened = value;
+      void openFoldMemory(value, line => { if (live && !explicitlyRetired) say(line); }).then(memory => {
+        if (live && !explicitlyRetired) setFoldMemory(memory);
+      }, error => { if (live && !explicitlyRetired) fail(error); });
+      const check = async () => {
+        if (!live || published) return;
+        if (checking) { checkAgain = true; return; }
+        checking = true;
+        do {
+          checkAgain = false;
+          const replica = await value.readReplica();
+          if (!live) return;
+          published = replica.provisioning_complete;
+          setAvailability(published ? { kind: "ready", store: value } : { kind: "preparing" });
+        } while (checkAgain && !published);
+        checking = false;
+      };
+      unsubscribe = value.sync_status((status, detail, failure, nextEvidence) => {
         if (!live) return;
         setSync({ status, detail, failure });
-        if (publishedReady || status === "preparing" && detail === null) return;
-        void value.readReplica().then(replica => {
-          if (!live || publishedReady) return;
-          publishedReady = replica.provisioning_complete; setReady(publishedReady);
-          if (publishedReady || detail !== null) { setFailure(null); setOpening(false); }
-        }, error => { if (live && !publishedReady) fail(error); });
+        setEvidence(previous => previous.protected === nextEvidence.protected && previous.pending === nextEvidence.pending ? previous : nextEvidence);
+        void check().catch(fail);
       });
-      setStore(value);
-    }, error => { if (live) fail(error); });
-    return () => { window.removeEventListener("nexus:authored-retired", retired); releaseAccount(); releaseAdmission(); live = false; unsubscribe?.(); if (opened) void (explicitlyRetired ? discardWritingRuntime(accountId) : closeWritingRuntime(accountId)).then(() => opened?.close()).catch(reportError); };
-  }, [accountId, attempt, host, fail]);
-  if (defect) throw defect.error;
-  if (failure === null && store && ready) return <SignInContext value={{ signIn, busy: signingIn }}><AccountContext value={accountId}><StoreContext value={store}><StatusContext value={sync.status}><DetailContext value={sync.detail}>
-    <AccountSlips accountId={accountId} signIn={signInVerb} />{children}
-  </DetailContext></StatusContext></StoreContext></AccountContext></SignInContext>;
-  const retrySetup = () => { if (opening) return; setOpening(true); retry(value => value + 1); };
-  const retryVerb: CommandVerb = { label: "retry", commandKey: "RetrySetup", run: retrySetup, busy: opening };
-  const leaveVerb: CommandVerb = { label: host === "workspace" ? "sign out on this device" : "open workspace", commandKey: "LeaveSetup", run: () => {
-    if (props.host === "share") props.openWorkspace();
-    else void discardFailedAuthoredSetup(accountId).catch(fail);
-  } };
+    })().catch(error => { if (live) fail(error); });
+    return () => {
+      live = false;
+      release.resume?.();
+      window.removeEventListener("nexus:authored-retired", retired);
+      unsubscribe?.();
+      if (opened) void (explicitlyRetired ? discardWritingRuntime(accountId) : closeWritingRuntime(accountId)).then(() => opened?.close()).catch(reportError);
+    };
+  }, [accountId, attempt, fail, host, props.browserDocumentOnly, say]);
+  if (defect && host === "share") throw defect.error;
+  const state: AuthoredAvailability = failure === null && defect === null ? availability : {
+    kind: "unavailable",
+    reason: isApiError(failure) && failure.status === 426 ? staleBuild()
+      : failure instanceof AuthoredSetupError && failure.reason === "SharedWorker" ? "this browser doesn’t support the notes writer."
+      : "this device couldn’t open its notes storage.",
+  };
+  if (host === "workspace" || state.kind === "ready") return <SignInContext value={{ signIn, busy: signingIn }}><AccountContext value={accountId}><Availability value={state}><StatusContext value={sync.status}><DetailContext value={sync.detail}><Evidence value={evidence}>
+    {state.kind === "ready" ? <AccountSlips accountId={accountId} signIn={signInVerb} /> : null}
+    <FoldMemoryContext value={state.kind === "ready" ? foldMemory : null}>{children}</FoldMemoryContext>
+  </Evidence></DetailContext></StatusContext></Availability></AccountContext></SignInContext>;
+  const retryVerb: CommandVerb = { label: "retry", commandKey: "RetrySetup", run: () => retry(value => value + 1), busy: opening && failure === null };
+  const leaveVerb: CommandVerb = { label: "open workspace", commandKey: "LeaveSetup", run: () => props.host === "share" && props.openWorkspace() };
   const recover: Verbs = [retryVerb, leaveVerb];
-  const signInVerbs: Verbs = host === "workspace" ? [{ ...signInVerb, busy: signingIn || opening }, leaveVerb] : [signInVerb];
+  const signInVerbs: Verbs = [signInVerb];
   const updateVerbs = transportVerbs("Update") ?? undefined;
   const transport = failure !== null && isApiError(failure) ? transportOf(failure) : null;
   const fact = (line: Line, verbs?: Verbs) => <Fact line={line} verbs={verbs} speak />;
   return <section className={styles.setup}>{
     failure instanceof AuthoredSetupError && failure.reason === "PendingUpgrade" ? fact({ fact: NOT_OPENED, reason: "sync all writing with the previous version on this device, then retry." }, [retryVerb])
     : transport !== null ? fact(TRANSPORT_LINES[transport].read("your notes"), transport === "Update" ? updateVerbs : transport === "SignIn" ? signInVerbs : recover)
-    : failure !== null ? fact(failure instanceof AuthoredSetupError ? { fact: NOT_OPENED, reason: failure.reason === "Persistence" ? "this browser hasn’t allowed persistent storage." : "this browser has no shared workers." } : { fact: NOT_OPENED }, recover)
+    : failure !== null ? fact(failure instanceof AuthoredSetupError ? { fact: NOT_OPENED, reason: failure.reason === "SharedWorker" ? "this browser has no shared workers." : "this device couldn’t open its notes storage." } : { fact: NOT_OPENED }, recover)
     : signInResult !== null ? fact(signInResult, signInVerbs)
     : sync.status === "sign_in_required" ? fact({ fact: "sign in to see your notes." }, signInVerbs)
     : sync.status === "update_required" ? fact({ fact: staleBuild() }, updateVerbs)
@@ -206,7 +272,12 @@ function AccountSlips({ accountId, signIn }: { accountId: string; signIn: Comman
     return () => { retract(); if (conditionSlip.current === retract) conditionSlip.current = null; };
   }, [say, restart, signIn, condition, updateRemedyKey, updateVerb]);
   if (defect) throw defect.error;
-  if (writing.error === null) return null;
+  const evidence = useAuthoredSaveEvidence();
+  const online = useConnectivity() === "Online";
+  const unconfirmed = evidence.pending && !evidence.protected
+    ? <Hold id="authored-unconfirmed" attempt={0} risk line={{ fact: "waiting for nexus to confirm your changes",
+      reason: online ? undefined : "keep this tab open and reconnect." }} /> : null;
+  if (writing.error === null) return unconfirmed;
   const stopped = condition === "Stopped";
   const copyText: CommandVerb = { label: "copy text", commandKey: "CopyUncommittedText", copied: copied.occurrence ?? undefined, run: () => {
     void runtime.uncommittedText().then(async text => {
@@ -220,11 +291,11 @@ function AccountSlips({ accountId, signIn }: { accountId: string; signIn: Comman
     void runtime.retry().then(() => {
       // Disk pressure can evict shell assets. Give the local write first use of freed space.
       if (!installedApp && navigator.onLine !== false) {
-        void prepareShell().catch(error => console.warn("could not restore the offline workspace after a local save retry", error));
+        repairOfflineShell();
       }
     }, () => setIncident(current => ({ ...current, attempt: current.attempt + 1 }))).finally(() => setRetrying(false));
   } };
-  return <>
+  return <>{unconfirmed}
     <Hold id={`authored-writing:${incident.serial}:${stopped ? "stopped" : "failed"}`} attempt={incident.attempt} risk
       line={stopped ? conditionLine("Stopped", true) : { fact: runtime.hasUncommittedImage() ? "couldn’t save on this device." : "your changes aren’t saved yet." }} verbs={runtime.hasUncommittedText() ? [first, copyText] : [first]} />
     {manualCopy !== null ? <Dialog open title="copy text" onClose={() => setManualCopy(null)}>

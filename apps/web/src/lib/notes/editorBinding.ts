@@ -8,6 +8,7 @@ import type { EditorView } from "prosemirror-view";
 import { docFromBody, noteBodySchema, sameBody, type InlineNode, type NoteBody } from "@nexus/authored/body";
 import { applyBodyEdits, bodyInline, readBody, encodeBytes, type BodyEdit } from "@nexus/authored/documents";
 import type { WritingDocument } from "./runtime";
+import type { DisplayedTextEdit } from "./textAdmission";
 /** One editing engine can bind a standalone body or an outline's selected field.
  * Selection positions in the view are global; authored edits stay field-local. */
 export interface EditorBinding {
@@ -28,7 +29,7 @@ export class InlineBinding implements EditorBinding {
   private deferred: () => boolean = () => false;
   private updating = false;
   private readonly receive = () => this.refresh();
-  constructor(private readonly writing: WritingDocument, private readonly admitText: (baseline: Y.Doc, write: (doc: Y.Doc) => void) => void) { Y.applyUpdate(this.baseline, Y.encodeStateAsUpdate(writing.doc)); }
+  constructor(private readonly writing: WritingDocument, private readonly admitText: (baseline: Y.Doc, edit: DisplayedTextEdit) => void) { Y.applyUpdate(this.baseline, Y.encodeStateAsUpdate(writing.doc)); }
   document(): WritingDocument { return this.writing; }
   bodyState():string {return encodeBytes(Y.encodeStateAsUpdate(this.baseline));}
   body(): NoteBody { return readBody(this.baseline); }
@@ -41,8 +42,7 @@ export class InlineBinding implements EditorBinding {
   apply(transaction: Transaction): void {
     this.updating = true;
     try {
-      const edits = transactionEdits(transaction);
-      this.admitText(this.baseline, doc => applyBodyEdits(doc, edits));
+      this.admitText(this.baseline, {kind: "body", edits: transactionEdits(transaction)});
     } finally { this.updating = false; }
   }
   /** Explicit attachment/literal handoff must match its displayed baseline. */
@@ -50,10 +50,9 @@ export class InlineBinding implements EditorBinding {
     const current = this.body();
     if (sameBody(current, after)) return;
     if (!sameBody(current, before)) throw new Error("the note changed. review this insertion before applying it.");
-    const edits = bodyEdits(before, after);
     this.updating = true;
     try {
-      this.admitText(this.baseline, doc => applyBodyEdits(doc, edits));
+      this.admitText(this.baseline, {kind: "body", edits: bodyEdits(before, after)});
     } finally { this.updating = false; }
     this.refresh();
   }
@@ -107,7 +106,7 @@ function transactionEdits(transaction: Transaction): BodyEdit[] {
 export function applyDraftBody(doc: Y.Doc, before: NoteBody, after: NoteBody): void {
   applyBodyEdits(doc, bodyEdits(before, after));
 }
-function bodyEdits(before: NoteBody, after: NoteBody): BodyEdit[] {
+export function bodyEdits(before: NoteBody, after: NoteBody): BodyEdit[] {
   const old = docFromBody(before).firstChild!, next = docFromBody(after).firstChild!;
   const start = old.content.findDiffStart(next.content);
   const edits: BodyEdit[] = [];

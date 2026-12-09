@@ -13,7 +13,7 @@ export function parseHandoffContext(flow: string | null | undefined, hc: string 
   return flow === "handoff" && typeof hc === "string" && /^[a-f0-9]{64}$/.test(hc) ? { challenge: hc } : null;
 }
 
-export type LoginError = "oauth_start_failed" | "sign_in_failed";
+export type LoginError = "oauth_start_failed" | "sign_in_failed" | "different_account";
 
 export const DEFAULT_RETURN_TARGET =
   APP_AUTHENTICATED_HOME_HREF as ReturnTarget;
@@ -94,8 +94,15 @@ export function expectedAccountPath(path: string, expectedAccountId: string | nu
   return `${url.pathname}${url.search}`;
 }
 
-export const switchBrowserAccountPath = (target: ReturnTarget) =>
-  withNext("/login", target, { switch_account: "1" });
+export const WORKSPACE_ENTRY_PARAMETER = "workspace_entry";
+export function browserEntryPath(target: ReturnTarget, challenge: string): ReturnTarget {
+  const url = new URL(target, "http://localhost");
+  url.searchParams.set(WORKSPACE_ENTRY_PARAMETER, challenge);
+  return parseReturnTarget(url.pathname + url.search + url.hash);
+}
+
+export const switchBrowserAccountPath = (target: ReturnTarget, error?: LoginError) =>
+  withNext("/login", target, { switch_account: "1", ...(error ? { error } : {}) });
 
 export const unavailablePath = (target: ReturnTarget) =>
   withNext("/auth/session/unavailable", target);

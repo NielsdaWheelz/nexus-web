@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { mintHandoffCode } from "@/lib/auth/internal";
 import { abandoned, finish, redirectTo } from "@/lib/auth/session";
-import { handoffDeepLink, loginPath, parseHandoffContext, parseReturnTarget } from "@/lib/auth/urls";
+import { browserEntryPath, handoffDeepLink, loginPath, parseHandoffContext, parseReturnTarget, switchBrowserAccountPath, WORKSPACE_ENTRY_PARAMETER } from "@/lib/auth/urls";
 import { AuthUnavailable, exchangeCode, verify } from "@/lib/supabase/auth";
 
 export const runtime = "nodejs";
@@ -53,17 +53,21 @@ export async function GET(request: Request): Promise<NextResponse> {
     return finish(outcome, { kind: "Write", writes });
   }
   const expected = params.get("expected_account_id");
-  if (tokens && expected) {
+  if (expected) {
+    const matchingFailure = (mismatch: boolean) => params.get("mode") === "link" ? redirectTo(target)
+      : handoff ? deepLink({ error: "handoff_exchange_failed" })
+      : redirectTo(switchBrowserAccountPath(target, mismatch ? "different_account" : "sign_in_failed"));
     try {
       const viewer = await verify(tokens.accessToken);
-      if (viewer === "Rejected" || viewer.userId !== expected) return finish(redirectTo(target));
+      if (viewer === "Rejected" || viewer.userId !== expected) return finish(matchingFailure(viewer !== "Rejected"));
     } catch (error) {
       if (!(error instanceof AuthUnavailable)) throw error;
-      return finish(redirectTo(target));
+      return finish(matchingFailure(false));
     }
   }
   if (flow !== "handoff") {
-    return finish(redirectTo(target), { kind: "Write", writes });
+    const entry = params.get(WORKSPACE_ENTRY_PARAMETER);
+    return finish(redirectTo(flow === null && entry ? browserEntryPath(target, entry) : target), { kind: "Write", writes });
   }
   // the custom tab keeps no session: the webview installs it from the code.
   try {

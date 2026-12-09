@@ -7,12 +7,12 @@ import {bodyText, emptyBody, type NoteBody} from "@nexus/authored/body";
 import {isVisible} from "@nexus/authored/merge";
 import type {LinkState, PageCredit, ResourceProjection} from "@nexus/authored/types";
 import type {DisplayedSplit, NoteEdit, FocusSelection} from "./editorTypes";
-import type {AdmittedLink, AdmittedNote, AdmittedStructure, DisplayedWriting, OccurrenceBookmark, OutlineBirthChange, OutlineHistory, OutlinePlacement, RangePublication} from "./structure";
-import {advanceRelationship} from "./structure";
+import type {AdmittedNote, AdmittedStructure, DisplayedWriting, OccurrenceBookmark, OutlineHistory, OutlinePlacement, PreparedBirth, StagedNote, StagedNotes} from "./structure";
+import {advanceRelationship, splitDisplayed} from "./structure";
 import type {LocalCommit, WritingDocument} from "./runtime";
 import {clipboardPlainText} from "./clipboard";
 import {noteBodySchema} from "@nexus/authored/body";
-import {planRange, type InputBookmark, type Placement, type RangePlan, type RangeReason, type RangeSnapshot} from "./outlineSelection";
+import {positionedEdge, rangeEdges, type EdgeView, type InputBookmark, type PositionedEdge, type Placement, type PreparedRange, type RangePlan, type RangeReason, type RangeSnapshot} from "./outlineSelection";
 
 export interface PendingOutlineField {
   row_id: string; parent_id: string | null; parent_ref: string; after_id: string | null; before_id?: string;
@@ -20,11 +20,13 @@ export interface PendingOutlineField {
   resource?: ResourceProjection | null; body: NoteBody; hidden: boolean; pending: boolean; origin: unknown;
   relocating?: string; previousParent?: string | null; previousParentRef?: string; settledRevision?: string;
   receiptOwner?: object; revision?: number;
+  edge?: PositionedEdge;
+  placementSequence?: string | null;
+  visibilityOwner?: object;
 }
-interface RangeState {placement: Placement | null; link: LinkState | null}
 interface BoundField {
-  document: WritingDocument | null; link: LinkState | Promise<LinkState> | null;
-  release(): void; settled: boolean; captureBytes: number; reservations?: number; next?: {state: Promise<RangeState>; link: Promise<LinkState>};
+  document: WritingDocument | null; link: LinkState | Promise<LinkState | null> | null;
+  release(): void; settled: boolean; captureBytes: number;
   /** A newborn whose birth has written no link yet: whether that birth's first attempt failed. */
   birth?: {failed: boolean};
 }
@@ -33,19 +35,29 @@ interface InputOwner {
   rangeSnapshot(): RangeSnapshot;
   canRetain(): boolean;
   installRange(plan: RangePlan, mayFocus: () => boolean, action: "undo" | "redo" | null): void;
+  indented(count: number): void;
   document(ref: string): WritingDocument | null;
   occurrence(row_id: string): PendingOutlineField | null;
   prepared(row: PendingOutlineField, document: WritingDocument): void;
   publish(documents: readonly WritingDocument[], committed: Promise<LocalCommit>): void;
   confirmed(row: PendingOutlineField, document: WritingDocument): boolean;
   identity(row: PendingOutlineField): void;
+  displaced(row_id: string, ref: string, reason: string): void;
+  focusedRow(): string | null;
+  observeOrigins(ids: readonly string[], committed: Promise<LocalCommit | void>, when?: "applied" | "skipped"): void;
 }
 export class OutlinePendingInput {
   readonly root_id = crypto.randomUUID();
   readonly fields = new Map<string, PendingOutlineField>();
   order: readonly string[] = [];
   private readonly bound = new Map<string, BoundField>();
+  private readonly bornRefs = new Map<string, Promise<LocalCommit>>();
+  private readonly placements = new Map<string, Promise<LocalCommit>>();
+  private readonly filed = new Map<string, Promise<{placement: Placement; edge: PositionedEdge} | null>>();
+  private readonly effects = new Set<{edges: readonly EdgeView[]; assigned: string | null; committed: Promise<LocalCommit>; settled: boolean; skipped: boolean}>();
   private owner: InputOwner | null = null;
+  private displacedCaret: string | null = null;
+  private covered = "0";
   private notify = () => {};
   private inflight = 0;
   private finishing: Promise<void> | null = null;
@@ -94,7 +106,9 @@ export class OutlinePendingInput {
    * the record itself, so it reads the outcome after its wait whatever became of the row meanwhile. */
   birthAttempt(row_id: string): {readonly failed: boolean} | null {return this.bound.get(row_id)?.birth ?? null;}
   /** Binds a newborn's canonical document and its birth's relationship. */
-  private bindBirth(row_id: string, admitted: AdmittedNote): void {
+  private bindBirth(row_id: string, admitted: Pick<StagedNote, "document" | "link" | "result">): void {
+    const placement = this.currentPlacement(row_id);
+    if (placement) this.bornRefs.set(admitted.document.ref, placement);
     const birth = {failed: false};
     const bound: BoundField = {document: admitted.document, link: admitted.link, release: admitted.document.retain(), settled: false, captureBytes: 0, birth};
     this.bound.set(row_id, bound);
@@ -103,11 +117,11 @@ export class OutlinePendingInput {
     const written = () => {bound.birth = undefined;};
     void admitted.link.then(written, written);
   }
-  observedLink(row_id: string): LinkState | Promise<LinkState> | null {
+  observedLink(row_id: string): OccurrenceBookmark["link"] {
     const bound = this.bound.get(row_id);
-    return bound?.next?.link ?? bound?.link ?? this.fields.get(row_id)?.link ?? null;
+    return bound?.link ?? this.fields.get(row_id)?.link ?? null;
   }
-  restoreRelationship(row_id: string, link: LinkState | Promise<LinkState>): void {
+  restoreRelationship(row_id: string, link: NonNullable<OccurrenceBookmark["link"]>): void {
     const row = this.fields.get(row_id); if (!row) return;
     let bound = this.bound.get(row_id);
     if (!bound) {
@@ -119,7 +133,7 @@ export class OutlinePendingInput {
     bound.link = link;
     void Promise.resolve(link).then(value => {
       const field = this.fields.get(row_id);
-      if (this.bound.get(row_id) !== retained || retained.link !== link || !field ||
+      if (!value || this.bound.get(row_id) !== retained || retained.link !== link || !field ||
         field.ref !== row.ref || !(value.endpoint_a === field.ref && value.endpoint_b === field.parent_ref ||
           value.endpoint_b === field.ref && value.endpoint_a === field.parent_ref)) return;
       retained.link = value;
@@ -151,7 +165,7 @@ export class OutlinePendingInput {
     order.splice(before >= 0 ? before : after >= 0 ? after + 1 : order.length, 0, row_id);
     this.order = order;
   }
-  private watch(ids: readonly string[], admission: AdmittedStructure, links: ReadonlyMap<string, AdmittedLink["link"]> = new Map(), graph_revisions: ReadonlyMap<string, number | undefined> | null = null): object {
+  private watch(ids: readonly string[], admission: AdmittedStructure, links: ReadonlyMap<string, Promise<LinkState | null>> = new Map(), graph_revisions: ReadonlyMap<string, number | undefined> | null = null): object {
     const token = {};
     for (const id of ids) {
       const row = this.fields.get(id); if (row) this.fields.set(id, {...row, pending: true, receiptOwner: token, settledRevision: undefined});
@@ -160,8 +174,9 @@ export class OutlinePendingInput {
     for (const [id, link] of links) this.restoreRelationship(id, link);
     this.inflight++; this.notify();
     void admission.result.catch(error => this.fail(error));
+    const relationships = Promise.all(links.values()); void relationships.catch(() => {});
     void admission.committed.then(async receipt => {
-      await Promise.all(links.values());
+      await relationships;
       for (const id of ids) {
         const row = this.fields.get(id);
         if (row?.receiptOwner !== token) continue;
@@ -170,7 +185,7 @@ export class OutlinePendingInput {
         this.fields.set(id, {...row, settledRevision: receipt.store_revision, pending: !graphOnly && bound ? row.pending : false});
         if (bound) {
           bound.settled = true;
-          if (graphOnly && !bound.captureBytes && !bound.reservations && !bound.next) {bound.release(); this.bound.delete(id);}
+          if (graphOnly && !bound.captureBytes) {bound.release(); this.bound.delete(id);}
         } else this.owner?.identity(this.fields.get(id)!);
       }
     }).catch(error => this.fail(error)).finally(() => {
@@ -185,96 +200,110 @@ export class OutlinePendingInput {
     owner.history.editor(document, row.origin).record(edit, undefined, this.bookmark(row, edit.selectionAfter) ?? undefined);
     owner.notify(); this.resume();
   }
-  /** Pin the neighbour's preceding gesture now, never a later command on that occurrence. */
-  private birthLocation(row: PendingOutlineField, beside?: string): Promise<Omit<Placement, "row_id" | "ref">> | null {
-    const predecessor = beside ? this.bound.get(beside)?.next?.state : null;
-    if (!predecessor) return null;
-    return predecessor.then(source => {
-      if (!source.placement) throw new Error("the new item's neighbour was removed");
-      return {parent_id: source.placement.parent_id, parent_ref: source.placement.parent_ref, after_id: row.after_id, before_id: row.before_id ?? null};
+  edge(row_id: string): PositionedEdge | null {
+    if (row_id === this.displacedCaret) return null;
+    const row = this.row(row_id);
+    return row.edge ?? (row.link ? positionedEdge(row.link) : null);
+  }
+  get heldCaret(): string | null {return this.displacedCaret;}
+  holdCaret(id: string | null): void {this.displacedCaret = id;}
+  keepsCaret(id: string): boolean {
+    return this.displacedCaret === id || this.bound.get(id)?.birth !== undefined && this.owner?.focusedRow() === id;
+  }
+  leaveDisplacedCaret(next: string | null): void {
+    const id = this.displacedCaret;
+    if (id === null || id === next) return;
+    this.displacedCaret = null;
+    const field = this.fields.get(id);
+    if (field) this.fields.set(id, {...field, hidden: true});
+    this.notify();
+  }
+  isNewborn(ref: string): boolean {return this.bornRefs.has(ref);}
+  stagePlacements(rows: readonly string[], edges: readonly EdgeView[], admission: {assigned: Promise<string>; committed: Promise<LocalCommit>}, recoverSkipped = false): () => void {
+    const effect = {edges, assigned: null as string | null, committed: admission.committed, settled: false, skipped: false};
+    this.effects.add(effect);
+    for (const id of rows) this.placements.set(id, admission.committed);
+    void admission.assigned.then(seq => {
+      effect.assigned = seq;
+      for (const id of rows) {
+        const field = this.fields.get(id);
+        if (field && this.currentPlacement(id) === admission.committed) this.fields.set(id, {...field, placementSequence: seq});
+      }
     });
+    const settled = () => {effect.settled = true; this.observedThrough(this.covered);};
+    void admission.committed.then(receipt => {
+      effect.skipped = receipt.placement?.kind === "skipped";
+      if (!recoverSkipped || !effect.skipped) settled();
+    }).catch(error => {settled(); this.fail(error);});
+    return settled;
   }
-  private resolveBirth(row: PendingOutlineField, beside: PendingOutlineField, location: Promise<Omit<Placement, "row_id" | "ref">>): NonNullable<OutlineBirthChange["resolvePlacement"]> {
-    return async document => {
-      const placement = await location;
-      const after: OccurrenceBookmark = {row_id: row.row_id, ref: document.ref, placement: {...placement, row_id: row.row_id, ref: document.ref}, link: null};
-      // Early undo may already have hidden the newborn. Only the location follows the preceding gesture.
-      const current = this.fields.get(after.row_id);
-      if (current) this.fields.set(after.row_id, {...current, parent_id: placement.parent_id, parent_ref: placement.parent_ref,
-        after_id: placement.after_id, before_id: placement.before_id ?? undefined});
-      this.owner?.notify();
-      return {placement: {parent_ref: placement.parent_ref, parent: null,
-        after_ref: row.after_id === beside.row_id ? beside.ref : null,
-        before_ref: row.before_id === beside.row_id ? beside.ref : null},
-        placements_after: [after]};
-    };
+  currentPlacement(id: string): Promise<LocalCommit> | undefined {return this.placements.get(id);}
+  lastEdge(id: string): PositionedEdge | null | undefined {
+    let edge: PositionedEdge | null | undefined;
+    for (const effect of this.effects) if (!effect.skipped) for (const item of effect.edges) if (item.link_id === id) edge = item.edge;
+    return edge;
   }
-  private followBirth(row: PendingOutlineField, admitted: AdmittedLink, location: Promise<Omit<Placement, "row_id" | "ref">> | null): void {
-    if (!location) return;
-    const bound = this.bound.get(row.row_id)!;
-    const state = Promise.all([location, admitted.link]).then(([settled, link]) => ({placement: {...settled, row_id: row.row_id, ref: row.ref!}, link}));
-    const next = {state, link: admitted.link}; bound.next = next;
-    void state.then(() => {
-      if (bound.next === next) bound.next = undefined;
-      this.resume(); this.notify();
-    }).catch(error => this.fail(error));
+  projectEdges(edges: Map<string, PositionedEdge>, endpoint: string, sequence: string): void {
+    for (const effect of this.effects) {
+      if (effect.skipped || effect.assigned !== null && BigInt(effect.assigned) <= BigInt(sequence)) continue;
+      for (const {link_id, edge, endpoint: side} of effect.edges) {
+        if (side !== undefined && side !== endpoint) continue;
+        if (edge === null) edges.delete(link_id);
+        else if (edge.endpoint_a === endpoint || edge.endpoint_b === endpoint) edges.set(link_id, edge);
+      }
+    }
   }
-  /** A birth binds its canonical document immediately; only the graph placement may await a preceding arrangement. */
-  create(row: PendingOutlineField, options: {before?: InputBookmark; stays?: boolean; beside?: string; first?: true} = {}, credit?: PageCredit): void {
-    const owner = this.current();
-    const before = options.before ?? null, location = this.birthLocation(row, options.beside);
-    const placement = this.placement(row.parent_id, row.parent_ref, row.after_id, row.before_id);
-    const admitted = owner.history.create({placement, body: row.body, first: options.first, change: {before, after: document => options.stays ? before : this.bookmark({...row, ref: document.ref}, "end"),
-      placements_after: document => [this.placementBookmark({...row, ref: document.ref})!],
-      resolvePlacement: location ? this.resolveBirth(row, {...this.row(options.beside!)}, location) : undefined}}, credit);
-    const field = {...row, ref: admitted.document.ref, pending: true};
-    this.fields.set(row.row_id, field);
-    this.place(row.row_id, row.after_id, row.before_id ?? null);
-    this.bindBirth(row.row_id, admitted);
-    this.followBirth(field, admitted, location);
-    owner.prepared(field, admitted.document); owner.publish([], admitted.committed);
-    this.watch([row.row_id], admitted, new Map([[row.row_id, admitted.link]]));
+  observedThrough(sequence: string): void {
+    this.covered = sequence;
+    for (const effect of this.effects) if (effect.settled && effect.assigned !== null && BigInt(effect.assigned) <= BigInt(sequence)) {
+      this.effects.delete(effect);
+      for (const [ref, receipt] of this.bornRefs) if (receipt === effect.committed) this.bornRefs.delete(ref);
+      for (const [id, receipt] of this.placements) if (receipt === effect.committed) {this.placements.delete(id); this.filed.delete(id);}
+    }
   }
-  async split(row_id: string, source: WritingDocument, displayed: DisplayedSplit, current: () => boolean, refused: (reason: string) => void,
-    credit: PageCredit): Promise<string | null> {
-    const owner = this.current(), row = this.row(row_id), successor = crypto.randomUUID();
-    let target: PendingOutlineField = {...row, row_id: successor, after_id: row_id, before_id: undefined,
-      ref: null, link: null, resource: null, kind: "body", body: emptyBody(), hidden: false, pending: true, origin: owner.history.typingOrigin(),
-      relocating: undefined, previousParent: undefined, previousParentRef: undefined, settledRevision: undefined, receiptOwner: undefined};
-    const predecessor = this.bound.get(row_id)?.next?.state;
-    const placements = [this.placementBookmark(row)!];
-    const bookmark = (ref: string): OccurrenceBookmark => ({row_id: successor, ref, link: null,
-      placement: {row_id: successor, ref, parent_id: target.parent_id!, parent_ref: target.parent_ref, after_id: row_id, before_id: null}});
-    const admitted = await owner.history.splitOccurrence({source, displayed,
-      placement: async () => {
-        // The preceding arrangement may put the same occurrence under a new parent.
-        if (predecessor) {
-          const moved = await predecessor;
-          if (!moved.placement) {refused("the outline changed; split again"); return null;}
-          placements[0] = {...placements[0]!, ...moved};
-          target = {...target, parent_id: moved.placement.parent_id, parent_ref: moved.placement.parent_ref};
+  placementDependencies(ids: readonly (string | null | undefined)[]): Promise<LocalCommit>[] {
+    return [...new Set(ids.flatMap(id => id && this.placements.has(id) ? [this.placements.get(id)!] : []))];
+  }
+  split(row_id: string, source: WritingDocument, displayed: DisplayedSplit, site: PreparedBirth, admitBytes: (bytes: number) => boolean, credit: PageCredit): string | null {
+    const owner = this.current(), original = this.row(row_id), {suffix, update} = splitDisplayed(displayed);
+    const row: PendingOutlineField = {row_id: crypto.randomUUID(), parent_id: original.parent_id, parent_ref: original.parent_ref, after_id: row_id,
+      ref: site.ref, link: null, edge: site.edge, kind: "body", body: suffix, hidden: false, pending: true, origin: owner.history.typingOrigin()};
+    const admitted = owner.history.stageBirth(site, suffix, {document: source, update}, {
+      before: this.bookmark(original, {anchor: displayed.from + 1, head: displayed.to + 1}), placements_before: [this.placementBookmark(original)!],
+      after: () => this.bookmark(row, {anchor: 1, head: 1}), placements_after: () => [this.placementBookmark(row, true)!]}, credit, admitBytes);
+    if (!admitted) return null;
+    this.installStaged([row], {documents: [admitted.document], links: [admitted.link],
+      assigned: admitted.assigned, committed: admitted.committed, result: admitted.result, edges: admitted.edges}, [source]);
+    return row.row_id;
+  }
+  installStaged(rows: readonly PendingOutlineField[], admitted: StagedNotes, sources: readonly WritingDocument[]): void {
+    const owner = this.current(), links = new Map<string, Promise<LinkState | null>>();
+    const byId = new Map(admitted.edges.map(edge => [edge.link_id, edge]));
+    this.stagePlacements(rows.map(row => row.row_id), admitted.edges.map(edge => ({link_id: edge.link_id, edge})), admitted);
+    rows.forEach((row, index) => {
+      const document = admitted.documents[index]!, link = admitted.links[index]!;
+      const field = {...row, edge: byId.get(row.edge!.link_id)!, placementSequence: null};
+      this.fields.set(row.row_id, field); this.place(row.row_id, row.after_id, row.before_id ?? null);
+      this.bindBirth(row.row_id, {document, link, result: admitted.result});
+      owner.prepared(field, document);
+      links.set(row.row_id, link);
+    });
+    owner.publish(sources, admitted.committed);
+    this.watch(rows.map(row => row.row_id), admitted, links);
+    owner.observeOrigins(rows.map(row => row.row_id), admitted.committed, "applied");
+    void admitted.committed.then(receipt => {
+      if (receipt.placement?.kind !== "skipped") return;
+      for (const row of rows) {
+        const current = this.fields.get(row.row_id);
+        const latest = this.currentPlacement(row.row_id);
+        if (current && (latest === admitted.committed || latest === undefined && current.edge?.link_id === row.edge?.link_id)) {
+          if (!current.hidden && this.owner === owner && owner.focusedRow() === row.row_id) this.displacedCaret = row.row_id;
+          else this.fields.set(row.row_id, {...current, hidden: true});
         }
-        return {parent_ref: target.parent_ref, parent: null, after_ref: row.ref, before_ref: null};
-      },
-      change: {before: this.bookmark(row, {anchor: displayed.from + 1, head: displayed.to + 1}), placements_before: placements,
-        after: documents => this.bookmark({...target, ref: documents[0]!.ref}, {anchor: 1, head: 1}),
-        placements_after: (documents, links) => [{...bookmark(documents[0]!.ref), link: links[0]!}]},
-      current, refused}, credit);
-    if (!admitted || this.owner !== owner) return null;
-    this.installNewborn({row: target, admitted: {document: admitted.documents[0]!, link: admitted.links[0]!, result: admitted.result, committed: admitted.committed},
-      sources: [source], retired: []});
-    return successor;
-  }
-  splitChild(args: {source: WritingDocument; displayed: DisplayedSplit; row: PendingOutlineField; placement: OutlinePlacement; before: InputBookmark}, credit: PageCredit): {row_id: string; committed: Promise<LocalCommit>} {
-    const owner = this.current(), row = args.row;
-    const original = args.before?.kind === "text" ? owner.occurrence(args.before.row_id) : null;
-    const placement = original ? this.placementBookmark(original) : null;
-    const admitted = owner.history.split({source: args.source, displayed: args.displayed, placement: args.placement,
-      change: {before: args.before, after: document => this.bookmark({...row, ref: document.ref}, {anchor: 1, head: 1}),
-        placements_before: placement ? [placement] : [],
-        placements_after: document => [this.placementBookmark({...row, ref: document.ref}, true)!]}}, credit);
-    this.installNewborn({row, admitted, sources: [args.source], retired: []});
-    return {row_id: row.row_id, committed: admitted.committed};
+        owner.displaced(row.row_id, row.ref!, receipt.placement.reason);
+      }
+      this.owner?.notify();
+    }).catch(error => this.fail(error));
   }
   replaceWithNote(row_id: string, before: InputBookmark, credit: PageCredit): {row_id: string; committed: Promise<LocalCommit>} {
     const owner = this.current(), original = this.row(row_id);
@@ -289,7 +318,7 @@ export class OutlinePendingInput {
     this.installNewborn({row, admitted, sources: [], retired: [row_id]});
     return {row_id: row.row_id, committed: admitted.committed};
   }
-  private installNewborn(args: {row: PendingOutlineField; admitted: AdmittedNote; sources: readonly WritingDocument[]; retired: readonly string[]}): void {
+  private installNewborn(args: {row: PendingOutlineField; admitted: AdmittedNote | StagedNote; sources: readonly WritingDocument[]; retired: readonly string[]}): void {
     const {row, admitted, sources, retired} = args;
     const owner = this.current(), field = {...row, ref: admitted.document.ref, body: readBody(admitted.document.doc)};
     this.fields.set(row.row_id, field); this.place(row.row_id, row.after_id, row.before_id ?? null);
@@ -307,224 +336,105 @@ export class OutlinePendingInput {
     }
     this.watch([original.row_id, replacement.row_id], admission, new Map([[replacement.row_id, link]]));
   }
-  async join(destination: string, source: string, before: InputBookmark, displayed: {source: DisplayedWriting; destination: DisplayedWriting},
-    current: (revision: string) => boolean, refused: (reason: string) => void): Promise<((document: WritingDocument) => FocusSelection) | null> {
-    const owner = this.current(), to = this.row(destination), from = this.row(source);
+  join(destination: string, source: string, before: InputBookmark, displayed: {source: DisplayedWriting; destination: DisplayedWriting},
+    refused: (reason: string) => void, credit: PageCredit): ((document: WritingDocument) => FocusSelection) | null {
+    const owner = this.current(), to = this.row(destination), from = this.row(source), sourceEdge = this.edge(source), destinationEdge = this.edge(destination);
     const a = to.ref ? owner.document(to.ref) : null, b = from.ref ? owner.document(from.ref) : null;
-    if (!a || !b) throw new Error("join requires both displayed canonical fields");
-    const admitted = await owner.history.join({source: b, destination: a, displayed, current: revision => this.owner === owner && current(revision), refused,
-      sourceOccurrence: this.placementBookmark(from)!, change: {before, after: this.bookmark(to, "end"), placements_before: [this.placementBookmark(to)!], placements_after: [this.placementBookmark(to, false, source)!]}});
+    if (!a || !b || !sourceEdge || !destinationEdge) {refused("load the adjacent notes and join again"); return null;}
+    const visibilityOwner = {};
+    const admitted = owner.history.join({source: b, destination: a, displayed, refused,
+      sourceOccurrence: {...this.placementBookmark(from)!, visibilityOwner}, sourceLink: sourceEdge.link_id, destinationLink: destinationEdge.link_id,
+      dependencies: this.placementDependencies([source, destination, from.parent_id, to.parent_id]),
+      change: {before, after: this.bookmark(to, "end")},
+      withdrawn: sourcePresent => {
+        const field = this.fields.get(source);
+        if (field?.visibilityOwner === visibilityOwner) this.fields.set(source, {...field, hidden: !sourcePresent});
+        if (this.owner === owner) {owner.publish([a], admitted!.committed); refused("the note changed. the join was withdrawn."); owner.notify();}
+      }}, credit);
     if (!admitted) return null;
     this.freeze(this.fields.get(destination) ?? to, a);
-    this.freeze({...this.fields.get(source) ?? from, hidden: true}, b);
-    if (this.owner === owner) owner.publish([a], admitted.committed);
-    this.watch([destination, source], admitted); return admitted.selection;
+    this.freeze({...this.fields.get(source) ?? from, hidden: true, visibilityOwner}, b);
+    owner.publish([a], admitted.committed); this.watch([destination, source], admitted);
+    owner.observeOrigins([destination], admitted.committed);
+    owner.observeOrigins([source], admitted.committed, "skipped");
+    return admitted.selection;
   }
-  unlink(row_id: string, refused: (reason: RangeReason) => void): void {
-    const selection: InputBookmark = {kind: "blocks", anchor_id: row_id, head_id: row_id, row_ids: [row_id]};
-    const result = planRange("remove", this.current().rangeSnapshot(), selection);
-    if (result.kind === "refusal") refused(result.reason); else this.range(result.plan, {refused});
+  rangeHeld(row_id: string): boolean {
+    const receipt = this.currentPlacement(row_id);
+    return receipt !== undefined && [...this.effects].some(effect => effect.committed === receipt && !effect.settled);
   }
-  rangeHeld(row_id: string): boolean {return (this.bound.get(row_id)?.reservations ?? 0) > 0;}
-  /** A range gesture is still held or unsettled: the shown order may trail it. */
-  busy(): boolean {return [...this.bound.values()].some(bound => (bound.reservations ?? 0) > 0 || bound.next !== undefined);}
-  range(plan: RangePlan, callbacks: {refused(reason: RangeReason): void}, credit = this.current().history.origin.credit()): void {
-    const owner = this.current(), snapshot = owner.rangeSnapshot();
-    // The selection charges the gesture; every row the plan changes (an adopted sibling too) is captured and bound.
-    const selected = [...new Set([...(plan.selection_before?.kind === "blocks" ? plan.selection_before.row_ids : plan.selection_before ? [plan.selection_before.row_id] : []),
-      ...plan.changes.map(change => change.before.row_id)])];
-    const selectedIds = new Set(selected), captured = new Map<string, PendingOutlineField>();
-    for (const id of selected) {
-      const row = this.fields.get(id) ?? owner.occurrence(id);
-      if (row) captured.set(id, {...row, body: emptyBody()});
-    }
-    const originalPlacement = (id: string): Placement | null => {
-      const row = snapshot.rows.find(row => row.row_id === id);
-      if (!row?.ref || !row.parent_id) return null;
-      const siblings = snapshot.rows.filter(peer => peer.parent_id === row.parent_id && peer.selectable), at = siblings.indexOf(row);
-      return {row_id: id, ref: row.ref, parent_id: row.parent_id, parent_ref: row.parent_ref,
-        after_id: siblings[at - 1]?.row_id ?? null, before_id: siblings[at + 1]?.row_id ?? null};
-    };
-    const pin = (all: boolean): {states: Map<string, Promise<RangeState>>; bytes: number} => {
-      let bytes = 0;
-      const pinned = new Map<string, Promise<RangeState>>(), displayed = this.owner?.rangeSnapshot() ?? snapshot;
-      for (const item of snapshot.rows) {
-        const id = item.row_id;
-        if (item.ref === null || item.parent_id === null || !all && !selectedIds.has(id)) continue;
-        const row = this.fields.get(id) ?? this.owner?.occurrence(id) ?? captured.get(id);
-        if (!row) continue;
-        let bound = this.bound.get(id);
-        if (!bound && selectedIds.has(id)) {
-          const document = row.kind === "reference" ? null : this.owner?.document(row.ref!) ?? owner.document(row.ref!);
-          bound = {document, link: row.link, release: document?.retain() ?? (() => {}), settled: true, captureBytes: 0};
-          this.bound.set(id, bound);
-        }
-        const visible = displayed.rows.find(item => item.row_id === id);
-        const siblings = visible ? displayed.rows.filter(peer => peer.parent_id === visible.parent_id && peer.selectable) : [];
-        const at = visible ? siblings.indexOf(visible) : -1;
-        const placement = row.hidden ? null : visible?.ref && visible.parent_id ? {row_id: id, ref: visible.ref, parent_id: visible.parent_id, parent_ref: visible.parent_ref,
-          after_id: siblings[at - 1]?.row_id ?? null, before_id: siblings[at + 1]?.row_id ?? null} : originalPlacement(id);
-        if (!bound?.next) bytes += new TextEncoder().encode(JSON.stringify(placement)).byteLength;
-        const predecessor = bound?.next?.state ?? Promise.resolve(bound?.link ?? row.link).then(link => ({placement, link}));
-        pinned.set(id, predecessor);
-        if (bound && selectedIds.has(id)) bound.reservations = (bound.reservations ?? 0) + 1;
-      }
-      return {states: pinned, bytes};
-    };
-    const initial = pin(true);
-    // A plan's null anchors mean last among the siblings it saw; rows born beside them since stay after, so the last
-    // sibling the gesture's snapshot knew (else the parent) anchors the row in the displayed order.
-    const anchor = (row_id: string, after: Placement): string | null => after.after_id ?? (after.before_id !== null ? null
-      : snapshot.rows.filter(peer => peer.parent_id === after.parent_id && peer.selectable && peer.row_id !== row_id).at(-1)?.row_id ?? (after.parent_id === this.root_id ? null : after.parent_id));
-    const reserve = (pinned: {states: ReadonlyMap<string, Promise<RangeState>>; bytes: number}, displayed: RangeSnapshot, action: "undo" | "redo" | null): RangePublication => {
-      const charged = this.bound.get(selected[0]!);
-      const bytes = pinned.bytes + (displayed === snapshot ? 0 : new TextEncoder().encode(JSON.stringify(displayed)).byteLength);
-      if (charged) charged.captureBytes += bytes;
-      let finished = false;
-      const finish = () => {
-        if (finished) return; finished = true;
-        if (charged) {
-          charged.captureBytes -= bytes;
-          if (this.bound.get(selected[0]!) === charged && !charged.captureBytes && !charged.reservations && !charged.next && !this.fields.get(selected[0]!)?.pending) {charged.release(); this.bound.delete(selected[0]!);}
-        }
-      };
-      const successors = new Map<string, {resolve(state: RangeState): void; previous: Promise<RangeState>; next: NonNullable<BoundField["next"]>}>();
-      for (const id of selected) {
-        const previous = pinned.states.get(id), bound = this.bound.get(id); if (!previous || !bound) continue;
-        let resolve: (state: RangeState) => void = () => {};
-        const state = new Promise<RangeState>(done => {resolve = done;});
-        const link = state.then(async current => {const value = current.link ?? (await previous).link; if (!value) throw new Error("range occurrence has no relationship"); return value;});
-        void link.catch(() => {});
-        const next = {state, link}; bound.next = next; successors.set(id, {resolve, previous, next});
-      }
-      let released = false;
-      const release = () => {
-        if (released) return; released = true;
-        for (const id of selected) {
-          const bound = this.bound.get(id); if (!bound) continue;
-          bound.reservations = (bound.reservations ?? 0) - 1;
-          if (!bound.captureBytes && !bound.reservations && !bound.next && !this.fields.get(id)?.pending) {bound.release(); this.bound.delete(id);}
-        }
-        this.resume(); this.notify();
-      };
-      const settle = (id: string, state: Promise<RangeState>) => {
-        const successor = successors.get(id); if (!successor) return;
-        void state.then(value => {
-          successor.resolve(value);
-          const bound = this.bound.get(id);
-          if (bound?.next === successor.next) {
-            bound.next = undefined; bound.link = value.link;
-            if (!bound.captureBytes && !bound.reservations && !this.fields.get(id)?.pending) {bound.release(); this.bound.delete(id);}
-          }
-        }).catch(error => this.fail(error));
-      };
-      return {
-        snapshot: displayed,
-        refused: () => {for (const [id, successor] of successors) settle(id, successor.previous); release(); finish();},
-        accepted: (accepted, links, committed, mayFocus, members, confirmed) => {
-          const changed = new Set(accepted.changes.map(change => change.before.row_id));
-          const presentation = [...accepted.changes, ...selected.filter(id => !changed.has(id)).flatMap(id => {
-            const before = originalPlacement(id); return before ? [{before, after: members.find(member => member.row_id === id) ?? null}] : [];
-          })];
-          for (const change of presentation) {
-            const row = this.fields.get(change.before.row_id) ?? captured.get(change.before.row_id);
-            if (!row) continue;
-            const after = change.after;
-            // A reparented row's relationship is unknown until the receipt; a stale link would seed its branch request with the wrong edge.
-            const field: PendingOutlineField = after ? {...row, parent_id: after.parent_id, parent_ref: after.parent_ref, after_id: after.after_id,
-              link: after.parent_id === row.parent_id && after.parent_ref === row.parent_ref ? row.link : null,
-              before_id: after.before_id ?? undefined, hidden: false, pending: changed.has(row.row_id) || row.pending, relocating: crypto.randomUUID(),
-              previousParent: row.relocating ? row.previousParent : row.parent_id, previousParentRef: row.relocating ? row.previousParentRef : row.parent_ref, settledRevision: undefined}
-              : {...row, hidden: true, pending: changed.has(row.row_id) || row.pending, settledRevision: undefined};
-            this.fields.set(row.row_id, field);
-            const document = this.bound.get(row.row_id)?.document ?? (row.ref ? this.owner?.document(row.ref) : null);
-            if (document) {
-              const prepared = {...field, body: field.kind === "title" ? bodyText(document.doc.getText("title").toString()) : readBody(document.doc)};
-              if (changed.has(row.row_id)) this.freeze(prepared, document); else this.fields.set(row.row_id, prepared);
-            }
-            if (after) this.place(row.row_id, anchor(row.row_id, after), after.before_id);
-          }
-          for (const [id, successor] of successors) {
-            const link = links.get(id);
-            settle(id, Promise.all([confirmed, successor.previous, link]).then(([final, previous, relationship]) => {
-              const change = final.plan.changes.find(change => change.before.row_id === id), member = final.members.find(member => member.row_id === id);
-              return {placement: change ? change.after : member ?? previous.placement, link: relationship ?? previous.link};
-            }));
-          }
-          const ids = accepted.changes.map(change => change.before.row_id), revisions = new Map(presentation.map(change => [change.before.row_id, this.fields.get(change.before.row_id)?.revision]));
-          const receiptOwner = this.watch(ids, {result: committed, committed}, new Map([...links].filter(([id]) => changed.has(id))), revisions);
-          for (const change of presentation) if (!changed.has(change.before.row_id)) {
-            const row = this.fields.get(change.before.row_id)!; this.fields.set(row.row_id, {...row, receiptOwner});
-            const link = links.get(row.row_id); if (link) this.restoreRelationship(row.row_id, link);
-          }
-          void Promise.all([confirmed, committed]).then(([final, receipt]) => {
-            let repaired = false;
-            for (const change of presentation) {
-              const row = this.fields.get(change.before.row_id);
-              if (!row || row.receiptOwner !== receiptOwner || row.revision !== revisions.get(row.row_id)) continue;
-              const physical = final.plan.changes.find(change => change.before.row_id === row.row_id);
-              const after = physical ? physical.after : final.members.find(member => member.row_id === row.row_id) ?? null;
-              const hidden = after === null;
-              if (row.hidden !== hidden || after && (row.parent_id !== after.parent_id || row.parent_ref !== after.parent_ref || row.after_id !== after.after_id || (row.before_id ?? null) !== after.before_id)) repaired = true;
-              this.fields.set(row.row_id, {...row, ...(after ? {parent_id: after.parent_id, parent_ref: after.parent_ref, after_id: after.after_id, before_id: after.before_id ?? undefined} : {}), hidden, settledRevision: receipt.store_revision});
-              if (after) this.place(row.row_id, anchor(row.row_id, after), after.before_id);
-            }
-            if (repaired || JSON.stringify(final.plan.selection_after) !== JSON.stringify(accepted.selection_after)) this.owner?.installRange(final.plan, mayFocus, action);
-            this.resume(); this.notify();
-          }).catch(error => this.fail(error)).finally(finish);
-          release(); this.owner?.installRange(accepted, mayFocus, action);
-        },
-      };
-    };
-    const publication = reserve(initial, snapshot, null);
-    const prepare = async (readLinks: (link_ids: readonly string[]) => Promise<readonly LinkState[]>) => {
-      const predecessors = new Map<string, RangeState>();
-      try {for (const [id, future] of initial.states) predecessors.set(id, await future);}
-      finally {initial.states.clear();}
-      const rows = snapshot.rows.map(item => {
-        const placement = predecessors.get(item.row_id)?.placement;
-        return placement ? {...item, parent_id: placement.parent_id, parent_ref: placement.parent_ref, link_id: predecessors.get(item.row_id)!.link?.link_id ?? item.link_id} : {...item};
+  stageRange(prepared: PreparedRange, refused: (reason: RangeReason) => void, credit: PageCredit): void {
+    const owner = this.current(), {plan, rows, edits} = prepared;
+    const original = new Map(rows.map(row => [row.before.row_id, {...this.row(row.before.row_id)}]));
+    const documents = [...new Set(rows.flatMap(row => {const doc = owner.document(row.before.ref); return doc ? [doc] : [];}))];
+    const mirrors = new Map(rows.filter(row => row.mirror).map(row => [row.before.row_id, crypto.randomUUID()]));
+    if (!owner.canRetain()) {refused("capacity"); return;}
+    owner.history.stageRange(prepared, documents, credit, (forward, action, admission, mayFocus) => {
+      const ids = rows.map(row => mirrors.get(row.before.row_id) ?? row.before.row_id);
+      const locations = rows.map((row, at) => {
+        const id = ids[at]!, before = this.filed.get(id) ?? Promise.resolve(row.mirror ? null : {placement: row.before, edge: row.original.edge});
+        const placement = forward ? row.after : row.mirror ? null : row.before, edge = forward ? row.placed : row.original.edge;
+        const location = admission.committed.then(receipt => receipt.placement?.kind === "skipped" ? before : placement && edge ? {placement, edge} : null, () => before);
+        this.filed.set(id, location); return location;
       });
-      const byId = new Map(rows.map(row => [row.row_id, row])), children = new Map<string | null, typeof rows>();
-      for (const row of rows) {const siblings = children.get(row.parent_id) ?? []; siblings.push(row); children.set(row.parent_id, siblings);}
-      const reparented = new Set(rows.flatMap((row, index) => row.parent_id === snapshot.rows[index]!.parent_id && row.parent_ref === snapshot.rows[index]!.parent_ref
-        ? [] : [row.parent_id, snapshot.rows[index]!.parent_id]));
-      if ([...children].some(([parent, siblings]) => reparented.has(parent) && siblings.some(row => row.gap)))
-        return {kind: "refusal" as const, reason: "gap" as const};
-      const items = rows.filter(row => row.selectable && (!predecessors.has(row.row_id) || predecessors.get(row.row_id)!.placement !== null));
-      const links = new Map((await readLinks([...new Set(items.flatMap(row => row.link_id ? [row.link_id] : []))])).map(link => [link.link_id, link]));
-      const positions = new Map<string, string>();
-      for (const row of items) {
-        const link = row.link_id ? links.get(row.link_id) : null;
-        const position = link?.endpoint_a === row.parent_ref && link.endpoint_b === row.ref ? link.position_a
-          : link?.endpoint_b === row.parent_ref && link.endpoint_a === row.ref ? link.position_b : null;
-        if (!link || !isVisible(link.add_vv, link.remove_vv) || !position) return {kind: "refusal" as const, reason: "changed" as const};
-        positions.set(row.row_id, position.value);
-      }
-      // One leased graph head owns order. Captured links below still own observed membership; a fresh position read does not extend it.
-      for (const [parent, siblings] of children) {
-        const sorted = siblings.filter(row => positions.has(row.row_id)).sort((a, b) => {
-          const x = positions.get(a.row_id)!, y = positions.get(b.row_id)!;
-          return x < y ? -1 : x > y ? 1 : a.link_id! < b.link_id! ? -1 : a.link_id! > b.link_id! ? 1 : 0;
-        });
-        let at = 0;
-        children.set(parent, siblings.map(row => positions.has(row.row_id) ? sorted[at++]! : row));
-      }
-      const ordered: typeof rows = [], visited = new Set<string>();
-      const append = (row: typeof rows[number]) => {
-        if (visited.has(row.row_id) || predecessors.has(row.row_id) && predecessors.get(row.row_id)!.placement === null) return;
-        visited.add(row.row_id); ordered.push(row); for (const child of children.get(row.row_id) ?? []) append(child);
-      };
-      for (const row of rows) if (row.parent_id === null || !byId.has(row.parent_id)) append(row);
-      const occurrences: OccurrenceBookmark[] = ordered.flatMap(row => row.ref === null ? [] : [{row_id: row.row_id, ref: row.ref,
-        placement: predecessors.get(row.row_id)?.placement ?? null, link: predecessors.get(row.row_id)?.link ?? null}]);
-      const result = planRange(plan.command, {rows: ordered}, plan.selection_before, plan.destination);
-      return result.kind === "refusal" ? result : {...result, snapshot: {rows: ordered}, occurrences, plan: plan.command === "remove" && plan.selection_before?.kind === "text"
-        ? {...result.plan, selection_after: plan.selection_after} : result.plan};
-    };
-    const documents = selected.flatMap(id => {const row = captured.get(id); const document = row?.ref ? owner.document(row.ref) : null; return document ? [document] : [];});
-    owner.history.range({plan, documents, snapshot, metadata: () => [...captured.values()], canRetain: () => this.owner?.canRetain() ?? false, prepare, publication, reserve: action => reserve(pin(false), this.owner?.rangeSnapshot() ?? snapshot, action), active: () => this.owner === owner,
-      refused: callbacks.refused}, credit);
+      const reconciled = this.stagePlacements(ids, edits.map(edit => rangeEdges(edit, forward)), admission, true);
+      const links = new Map<string, Promise<LinkState | null>>();
+      const changes = rows.map(row => {
+        const id = mirrors.get(row.before.row_id) ?? row.before.row_id;
+        const placement = forward ? row.after : row.mirror ? null : row.before;
+        const field = this.fields.get(id) ?? original.get(row.before.row_id)!;
+        const edge = forward ? row.placed : row.original.edge;
+        const next: PendingOutlineField = {...field, row_id: id, hidden: placement === null, visibilityOwner: undefined, pending: true, placementSequence: null, settledRevision: undefined,
+          relocating: crypto.randomUUID(), previousParent: field.relocating ? field.previousParent : row.mirror ? null : field.parent_id,
+          previousParentRef: field.relocating ? field.previousParentRef : field.parent_ref, edge: edge ?? undefined};
+        if (placement) {
+          next.parent_id = placement.parent_id; next.parent_ref = placement.parent_ref; next.after_id = placement.after_id; next.before_id = placement.before_id ?? undefined;
+          if (next.link?.link_id !== edge?.link_id) next.link = null;
+          this.place(id, placement.after_id, placement.before_id);
+        }
+        this.fields.set(id, next);
+        const document = next.ref ? owner.document(next.ref) : null;
+        if (document) {
+          this.freeze({...next, body: next.kind === "title" ? bodyText(document.doc.getText("title").toString()) : readBody(document.doc)}, document);
+          owner.prepared(next, document);
+        }
+        const link = admission.links.get(row.before.row_id); if (link) links.set(id, link);
+        return {before: forward ? row.before : row.after ?? row.before, after: placement && {...placement, row_id: id}};
+      });
+      this.watch(ids, admission, links, new Map(ids.map(id => [id, this.fields.get(id)?.revision])));
+      owner.observeOrigins(ids.filter(id => !this.fields.get(id)?.hidden), admission.committed);
+      owner.installRange({...plan, changes, selection_before: forward ? plan.selection_before : plan.selection_after,
+        selection_after: forward ? plan.selection_after : plan.selection_before}, mayFocus, action);
+      void admission.committed.then(async receipt => {
+        if (receipt.placement?.kind !== "skipped") {
+          if (receipt.placement?.kind === "applied" && action === null && plan.command === "indent" && this.owner === owner && mayFocus()) {
+            owner.indented(plan.changes.length); owner.notify();
+          }
+          return;
+        }
+        const desired = await Promise.all(locations);
+        const candidates = desired.flatMap((value, index) => value && this.currentPlacement(ids[index]!) === admission.committed ? [value] : []);
+        const live = await admission.observed;
+        const sealed = new Set([...prepared.required.map(item => item.edge.link_id), ...edits.map(edit => edit.kind === "unfile" ? edit.source.edge.link_id : edit.edge.link_id)]);
+        const missing = candidates.filter(value => !sealed.has(value.edge.link_id));
+        const prior = missing.length ? (await (await owner.history.runtime.store).readStates({refs: [], link_ids: missing.map(row => row.edge.link_id), anchor_ids: [], source_refs: []})).links : [];
+        const recovered = new Map([...live, ...prior.filter(link => isVisible(link.add_vv, link.remove_vv)).map(link => [link.link_id, link] as const)]);
+        for (const [index, id] of ids.entries()) {
+          if (this.currentPlacement(id) !== admission.committed) continue;
+          const current = this.fields.get(id), value = desired[index], source = value && recovered.get(value.edge.link_id);
+          if (!current) continue;
+          if (!value || !source) {this.fields.set(id, {...current, hidden: true, relocating: undefined}); continue;}
+          const {placement} = value;
+          this.fields.set(id, {...current, parent_id: placement.parent_id, parent_ref: placement.parent_ref, after_id: placement.after_id, before_id: placement.before_id ?? undefined,
+            link: source, edge: positionedEdge(source), hidden: false, relocating: undefined});
+          this.place(id, placement.after_id, placement.before_id); this.restoreRelationship(id, source);
+          this.owner?.identity(this.fields.get(id)!);
+        }
+        if (this.owner === owner && ids.some(id => this.currentPlacement(id) === admission.committed))
+          owner.installRange({...plan, changes: [], selection_after: forward ? plan.selection_before : plan.selection_after}, mayFocus, null);
+        refused("changed"); this.owner?.notify();
+      }).catch(error => this.fail(error)).finally(reconciled);
+    }, refused);
   }
   resume(): void {
     if (this.finishing) {this.resumeAgain = true; return;}
@@ -547,7 +457,7 @@ export class OutlinePendingInput {
         if (!field.hidden && bound.document && this.owner && !this.owner.confirmed(field, bound.document)) continue;
         const body = bound.document ? field.kind === "title" ? bodyText(bound.document.doc.getText("title").toString()) : readBody(bound.document.doc) : field.body;
         this.fields.set(id, {...field, body, pending: false}); changed = true;
-        if (!bound.captureBytes && !bound.reservations && !bound.next) {bound.release(); this.bound.delete(id);}
+        if (!bound.captureBytes) {bound.release(); this.bound.delete(id);}
         this.owner?.identity(this.fields.get(id)!);
       }
     })().catch(error => {this.resumeAgain = false; this.fail(error);}).finally(() => {
@@ -561,7 +471,7 @@ export class OutlinePendingInput {
     // Capture before replacement: a later command may already need this
     // future, even when a superseding owner suppresses its publication.
     const previous = this.observedLink(row_id);
-    const link = previous ? Promise.all([previous, committed]).then(([observed, receipt]) => advanceRelationship(observed, receipt)) : null;
+    const link = previous ? Promise.all([previous, committed]).then(([observed, receipt]) => observed ? advanceRelationship(observed, receipt) : null) : null;
     if (link) this.restoreRelationship(row_id, link);
     const retained = this.bound.get(row_id); if (retained) retained.settled = false;
     void committed.then(async receipt => {

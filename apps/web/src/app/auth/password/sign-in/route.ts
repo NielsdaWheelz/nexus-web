@@ -10,16 +10,18 @@ import { AuthUnavailable, signInWithPassword } from '@/lib/supabase/auth';
 
 export const runtime = 'nodejs';
 export async function POST(request: Request): Promise<NextResponse> {
-  const form = await readAuthForm(request, ['email', 'password'], ['next', 'flow', 'hc']);
+  const form = await readAuthForm(request, ['email', 'password'], ['next', 'flow', 'hc', 'expected_account_id']);
   if (form instanceof NextResponse) return form;
   const handoff = parseHandoffContext(form.flow, form.hc);
   if ((form.flow !== undefined || form.hc !== undefined) && handoff === null) return formFailure('InvalidRequest');
-  const { outcome, writes, tokens } = await signInWithPassword(handoff ? [] : (await cookies()).getAll(), form.email, form.password);
-  if (outcome !== 'SignedIn') return formFailure(outcome);
+  const result = await signInWithPassword(handoff ? [] : (await cookies()).getAll(), form.email, form.password);
+  if (result.outcome !== 'SignedIn') return formFailure(result.outcome);
+  const { writes, tokens, userId } = result;
+  if (!handoff && form.expected_account_id !== undefined && userId !== form.expected_account_id) return formFailure('DifferentAccount');
   const target = parseReturnTarget(form.next);
   if (handoff) {
     try {
-      const code = tokens && await mintHandoffCode(tokens, handoff.challenge);
+      const code = await mintHandoffCode(tokens, handoff.challenge);
       if (!code) return formFailure('ServiceUnavailable');
       return finish(NextResponse.json({ kind: 'Handoff', handoff_url: handoffDeepLink({ code }, target, handoff) }));
     } catch (error) {

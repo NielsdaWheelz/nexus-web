@@ -174,6 +174,8 @@ export interface DocumentReaderViewProps {
   /** The host's durable facts about this reading, in the reader's status lane beside its own.
    * The reader re-anchors when the lane changes height, so the text under the eye stays put. */
   readonly lane?: ReactNode;
+  /** The host's notice anchor, mounted at the top of a populated overlay lane. */
+  readonly brow?: ReactElement;
   readonly end?: ReactNode;
 }
 
@@ -267,6 +269,23 @@ export default function DocumentReaderView(
   const frame = useRef<HTMLDivElement>(null);
   const scrollIndicator = useRef<HTMLDivElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
+  const hasBrow = props.brow !== undefined;
+  const [docked, setDocked] = useState(false);
+  useEffect(() => {
+    const stack = feedback.current;
+    const readerFrame = frame.current;
+    if (!hasBrow || !stack || !readerFrame) return;
+    let hasContent = false;
+    const update = () => setDocked(hasContent && readerFrame.hasAttribute("data-reader-overlay"));
+    const size = new ResizeObserver(([entry]) => {
+      hasContent = entry.contentRect.height > 0;
+      update();
+    });
+    const composition = new MutationObserver(update);
+    size.observe(stack);
+    composition.observe(readerFrame, { attributes: true, attributeFilter: ["data-reader-overlay"] });
+    return () => { size.disconnect(); composition.disconnect(); };
+  }, [hasBrow]);
   const returnFocus = useCallback(
     () => frame.current?.querySelector<HTMLElement>("[data-pane-content]") ?? frame.current,
     [],
@@ -333,6 +352,7 @@ export default function DocumentReaderView(
           <div ref={feedback} className={`${styles.statusStack} ${styles.feedback}`}>
             {tracked ? <StatusStrip reader={runtime} speak={speak} saveFailure={props.saveFailure} loadFailure={props.loadFailure} returnFocus={returnFocus} /> : null}
             {props.lane}
+            {docked ? props.brow : null}
           </div>
         </div>
       </div>

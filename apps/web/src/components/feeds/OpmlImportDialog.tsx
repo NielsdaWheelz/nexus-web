@@ -8,12 +8,14 @@ import Button from "@/components/ui/Button";
 import Select from "@/components/ui/Select";
 import LibraryChooser from "@/components/libraries/LibraryChooser";
 import { Fact, Failed } from "@/components/feedback/Fact";
+import { useOutcome } from "@/components/feedback/Feedback";
 import { Ruling } from "@/components/feedback/Ruling";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import { getDefaultFeedLibrary, previewOpml } from "@/lib/feeds/api";
 import { libraryDestinations } from "@/lib/libraries/api";
 import type { Schema } from "@/lib/api/wire";
+import { getModalForTarget } from "@/lib/ui/overlay";
 import CommandRefusal from "./CommandRefusal";
 import styles from "./FeedCommands.module.css";
 
@@ -23,6 +25,7 @@ export type OpmlReviewInput =
 
 export default function OpmlImportDialog({ input, onClose }: { readonly input: OpmlReviewInput; readonly onClose: () => void }) {
   const { ctx } = useActionRuntime();
+  const { at } = useOutcome();
   const live = useRef(false);
   const [batchId] = useState(() => crypto.randomUUID());
   const subject = `opml:${batchId}`;
@@ -78,7 +81,7 @@ export default function OpmlImportDialog({ input, onClose }: { readonly input: O
     setDestinations(previous => new Map(previous).set(choosing, { id, name }));
     setChoosing(null);
   };
-  const submit = async () => {
+  const submit = async (trigger: HTMLButtonElement) => {
     if (disabled || current === null || invalid || selected.length === 0) return;
     const items: Schema<"OpmlImportItemRequest">[] = selected.map(row => {
       const destination = destinationFor(JSON.stringify(row.folder_path), row.ordinal);
@@ -87,7 +90,7 @@ export default function OpmlImportDialog({ input, onClose }: { readonly input: O
         subscription_id: crypto.randomUUID(), initial_import_id: crypto.randomUUID() };
     });
     setChoosing(null);
-    await ctx.feeds.submit({ subject, title, shown: () => live.current,
+    await ctx.feeds.submit({ subject, title, outcome: at(getModalForTarget(trigger)), shown: () => live.current,
       command: { kind: "OpmlCreate", body: { id: batchId, expected_removal_revision: current.catalog.removal_revision, items } },
       onAccepted: () => { if (live.current) onClose(); },
     });
@@ -119,7 +122,7 @@ export default function OpmlImportDialog({ input, onClose }: { readonly input: O
             onToggle={({ id }) => { choose(id, destinationChoices.find(destination => destination.id === id)?.name ?? "all"); return true; }}
             loading={false} summary={null} failure={null} empty="no writable libraries."
             create={{ available: !creation.creating, pendingNames: creation.pendingNames,
-              onCreate: name => ctx.feedLibraryCreation.admit({ name, scope: subject, onCreated: destination => { if (live.current) { choose(destination.id, destination.name); void read.refetch().catch(() => {}); } } }) }} /> : null}
+              onCreate: (name, outcome) => ctx.feedLibraryCreation.admit({ name, scope: subject, outcome, onCreated: destination => { if (live.current) { choose(destination.id, destination.name); void read.refetch().catch(() => {}); } } }) }} /> : null}
           <ul className={styles.destinations}>{rows.map(row => <li key={row.ordinal}>
             <label><input type="checkbox" checked={!duplicates.has(row.ordinal) && !excluded.has(row.ordinal)} disabled={disabled || duplicates.has(row.ordinal)}
               onChange={event => setExcluded(previous => { const next = new Set(previous); if (event.target.checked) next.delete(row.ordinal); else next.add(row.ordinal); return next; })} /> {row.title || row.url || "invalid source"}</label>
@@ -131,7 +134,7 @@ export default function OpmlImportDialog({ input, onClose }: { readonly input: O
           <CommandRefusal subject={subject} reread={read.refetch} />
         </>}
       <div className={styles.actions}>
-        <Button emphasis="strong" disabled={tooLarge || disabled || invalid || selected.length === 0} aria-busy={pending?.phase === "Sending" || undefined} onClick={() => void submit()}>import subscriptions</Button>
+        <Button emphasis="strong" disabled={tooLarge || disabled || invalid || selected.length === 0} aria-busy={pending?.phase === "Sending" || undefined} onClick={event => void submit(event.currentTarget)}>import subscriptions</Button>
         <Button onClick={onClose}>cancel</Button>
       </div>
     </div>

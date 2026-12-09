@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useOutcome } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -19,6 +20,7 @@ import { getFeedDetail, type FeedDetail } from "@/lib/feeds/api";
 import { type PodcastSettings } from "@/lib/podcasts/api";
 import { usePodcastSettingsSave } from "@/lib/podcasts/usePodcastSettingsSave";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
+import type { Layer } from "@/lib/ui/overlay";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import styles from "./PodcastSettingsOverlay.module.css";
 
@@ -65,6 +67,8 @@ function SettingsForm({ podcastId, onClose, source, readError }: Props & {
   // A refresh failure heals unseen, except a stale build, which gates the form until reload.
   const reloadRequired = readError !== null && !missing && transportOf(readError) === "Update";
   const live = useRef(false);
+  const interactionLayer = useRef<Layer | null>(null);
+  const feedback = useOutcome();
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const gateId = useId();
   const transportVerbs = useTransportVerbs();
@@ -104,7 +108,7 @@ function SettingsForm({ podcastId, onClose, source, readError }: Props & {
       expected_settings_version: baseline.settings_version,
       default_playback_speed,
       pause_shortening_mode,
-    });
+    }, feedback.at(interactionLayer.current));
     if (accepted) onClose();
   };
   const defaults = (speed: number | null, mode: PodcastSettings["pause_shortening_mode"]) =>
@@ -118,7 +122,7 @@ function SettingsForm({ podcastId, onClose, source, readError }: Props & {
     : needsCheck ? { fact: "check the saved defaults before saving again." }
     : null;
   const check = { label: "check", commandKey: `check podcast defaults ${podcastId}`, run: save.check };
-  return <Dialog open onClose={onClose} title="playback defaults"
+  return <Dialog open interactionLayer={interactionLayer} onClose={onClose} title="playback defaults"
     onDismissRequest={() => requestDismiss() ? "accepted" : "blocked"}
     initialFocus={card => card.querySelector<HTMLElement>('input[type="range"]')}>
     <div className={styles.form}>

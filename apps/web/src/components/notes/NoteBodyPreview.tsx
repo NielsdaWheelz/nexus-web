@@ -3,13 +3,13 @@
 /** Canonical rich reading has no editing host or history owner. */
 import {useLayoutEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
-import NoteImage, {noteImageMount} from "./NoteImage";
+import NoteImage, {noteImageMount, RemoteNoteImage} from "./NoteImage";
 import {DOMSerializer} from "prosemirror-model";
 import {docFromBody, noteBodySchema, sameBody, type ImageAttrs, type NoteBody} from "@nexus/authored/body";
-import {embedDisplayLabel} from "@/lib/resources/localResource";
+import {embedDisplayLabel} from "@/lib/resourceGraph/resourceRef";
 import styles from "./NoteEditor.module.css";
 
-export default function NoteBodyPreview({body}: {body: NoteBody}) {
+export default function NoteBodyPreview({body, remoteImageAccount}: {body: NoteBody; remoteImageAccount?: string}) {
   const element = useRef<HTMLDivElement>(null);
   const displayed = useRef<NoteBody | null>(null);
   const [images, setImages] = useState<{attrs: ImageAttrs; mount: HTMLElement}[]>([]);
@@ -30,7 +30,9 @@ export default function NoteBodyPreview({body}: {body: NoteBody}) {
     displayed.current = body;
     setImages(mounted);
   }, [body]);
-  return <><div ref={element} className={styles.view}/>
-    {images.map(({attrs, mount}, i) => createPortal(<NoteImage attrs={attrs}/>, mount, `${attrs.id}:${attrs.sha256}:${i}`))}
+  return <><div ref={element} className={styles.view} data-note-body-preview/>
+    {images.map(({attrs, mount}, i) => createPortal(remoteImageAccount === undefined
+      ? <NoteImage attrs={attrs}/>
+      : <RemoteNoteImage attrs={attrs} account={remoteImageAccount}/>, mount, `${attrs.id}:${attrs.sha256}:${i}`))}
   </>;
 }

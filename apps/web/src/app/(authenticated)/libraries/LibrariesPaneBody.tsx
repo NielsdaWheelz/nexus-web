@@ -4,7 +4,9 @@
 
 import { isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import { isAbortError } from "@/lib/errors";
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import {useLibraryEntry} from "@/lib/libraries/entry";
+import {useUsablePaint} from "@/lib/workspace/useUsablePaint";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import CollectionView from "@/components/collections/CollectionView";
 import { Fact, Failed } from "@/components/feedback/Fact";
@@ -43,6 +45,9 @@ export default function LibrariesPaneBody() {
 
 function Libraries() {
   const speak = useActiveRegion();
+  const active = usePaneIsActive();
+  const {entry, visit} = useLibraryEntry() ?? {};
+  const marker = useRef<HTMLSpanElement>(null);
   const creation = useLibraryCreation();
   const invitations = useLibraryInvitations();
   const catalog = useCatalogRead(catalogLibraries);
@@ -58,10 +63,26 @@ function Libraries() {
   // The invitation prefix must land before any library row can become the first eye line.
   usePaneReturnReady(!invitations.opening && (list.status !== "loading" || invalid));
 
+  useUsablePaint(active && !invitations.opening && list.status === "ready");
   const retainedFilter = usePaneVisitData(FILTER, (): string => filter);
   const [filter, setFilter] = useState(retainedFilter ?? "");
   const text = filter.trim();
   const visible = indexItems.filter((library) => matchesPaneFilterQuery(text, [libraryDisplayName(library)]));
+  const directoryReady = !invitations.opening && list.status === "ready";
+  const invitationStatus = invitations.list.status === "loading" ? null : invitations.list.error?.status;
+  const revoked = failure?.status === 401 || failure?.status === 403 || invitationStatus === 401 || invitationStatus === 403;
+  useLayoutEffect(() => {
+    const pane = marker.current?.parentElement;
+    if (!entry || !visit || !pane || !directoryReady && list.status !== "failed" && !revoked) return;
+    const replace = () => entry.handoff(visit, pane, directoryReady, revoked);
+    if (!directoryReady || !visible.length || pane.querySelector("[data-collection-row-id] a[href]")) { replace(); return; }
+    // The virtual index can measure its first rows in its own layout pass.
+    const observer = new MutationObserver(() => {
+      if (pane.querySelector("[data-collection-row-id] a[href]")) { observer.disconnect(); replace(); }
+    });
+    observer.observe(pane, {childList:true, subtree:true});
+    return () => observer.disconnect();
+  }, [directoryReady, entry, visit, revoked, list.status, visible.length]);
   const rowStatus = indexRowStatus(
     list,
     indexItems.length,
@@ -70,7 +91,7 @@ function Libraries() {
   );
   // Every account has its default library, so only a filter empties the index.
   const emptyTitle = text ? "no libraries match this filter." : null;
-  const readFeedback = useIndexReadFeedback({ value: list, requestedKey: descriptor.key, active: usePaneIsActive(), waiting: list.status === "loading" && !invalid, outcome: visible.length > 0 ? null : emptyTitle });
+  const readFeedback = useIndexReadFeedback({ value: list, requestedKey: descriptor.key, active, waiting: list.status === "loading" && !invalid, outcome: visible.length > 0 ? null : emptyTitle });
   const headerMeta: PaneHeaderMeta = invalid
     ? { kind: "None" }
     : (list.status === "ready")
@@ -101,6 +122,7 @@ function Libraries() {
 
   return (
     <>
+      <span hidden ref={marker}/>
       {readFeedback.announcement}
       {creation.content}
       {invitations.held}

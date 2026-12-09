@@ -14,8 +14,8 @@ import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
-import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
-import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, type CapturedImage, type AuthoredQuery, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
+import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, INCIDENT_LINKS_SQL, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_STAGE_INDEX_SQL, SEARCH_STAGE_REMOVE_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
+import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, isCapturedIndexQuery, isWorkRegisterKind, type AuthoredQuery, type CapturedImage, type CommandKey, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
 import type { Database } from "./sqlite";
 import { SCOPE_SQL, type ScopeInputsPage, type ScopeProgress, type ScopeTextPage, type ScopeNormalizationInterval, type ScopeRawChunk, type ScopeNormalizationObservation, type NormalizedScopeChunk } from "@nexus/authored/scope";
 
@@ -31,6 +31,7 @@ export function decodeOutlineWindow(raw: Record<string, unknown>[], rootRef: str
   const meta = raw.find(record => record.part === "meta");
   if (!meta) throw new Error("outline window metadata is missing");
   const rows: QueryResult["rows"] = [], children: QueryResult<"outline_children">["children"] = [];
+  const sole_membership: boolean[] = [];
   const proof: OutlineWindowProof = {root: resources.get(rootRef) ?? null, oversized_refs, before: null, after: null, tail: null};
   for (const record of raw) {
     if (record.part === "resource" || record.part === "meta") continue;
@@ -40,6 +41,7 @@ export function decodeOutlineWindow(raw: Record<string, unknown>[], rootRef: str
       if (!resource) throw new Error("outline row resource is missing from its proven revision");
       rows.push({resource, link, match_text: null, activation_ref: null, matched_field: null, activation_field: null});
       children.push(record.child_available === null ? null : Number(record.child_available) === 1);
+      sole_membership.push(Number(record.sole_membership) === 1);
     } else if (record.part === "before" || record.part === "after" || record.part === "tail") proof[record.part] = link;
     else throw new Error("unknown outline window record");
   }
@@ -47,7 +49,7 @@ export function decodeOutlineWindow(raw: Record<string, unknown>[], rootRef: str
   if (!Number.isSafeInteger(total) || total < 0 ||
       start_rank !== null && (!Number.isSafeInteger(start_rank) || start_rank < 0 || start_rank >= total))
     throw new Error("outline window has invalid ranks");
-  return {rows, children, proof, total, start_rank, next_cursor: meta.next_cursor === null ? null : String(meta.next_cursor),
+  return {rows, children, sole_membership, proof, total, start_rank, next_cursor: meta.next_cursor === null ? null : String(meta.next_cursor),
     previous_cursor: meta.previous_cursor === null ? null : String(meta.previous_cursor)};
 }
 
@@ -72,11 +74,6 @@ export class Persistence {
       for (const sql of DEVICE_SCHEMA) await this.db.run(sql);
       await this.db.run("INSERT OR IGNORE INTO replica_state VALUES (1,?,?,0,0,0,0,?,0)", [accountId, crypto.randomUUID(), FORMAT_REVISION]);
       if (rebuild) for (const sql of REBUILD_DEVICE_SQL) await this.db.run(sql);
-      for (;;) {
-        const missing = await this.db.all(LITERAL_MISSING_SQL);
-        if (!missing.length) break;
-        for (const row of missing) await this.indexLiteral(String(row.ref));
-      }
     });
   }
   private async indexLiteral(ref: string) {
@@ -106,7 +103,12 @@ export class Persistence {
         return state as T;
       });
     };
-    return { resources: await read("resources", "ref", selection.refs), links: await read("links", "link_id", selection.link_ids),
+    const links = new Map((await read<LinkState>("links", "link_id", selection.link_ids)).map(link => [link.link_id, link]));
+    for (const ref of selection.incident_refs ?? []) for (const {state_json} of await this.db.all(INCIDENT_LINKS_SQL, [ref])) {
+      const edge: LinkState = JSON.parse(String(state_json));
+      links.set(edge.link_id, edge);
+    }
+    return { resources: await read("resources", "ref", selection.refs), links: [...links.values()],
       passages: await read("passages", "anchor_id", selection.anchor_ids), source_stubs: await read("source_stubs", "source_ref", selection.source_refs),
       work_selections: await read("work_selections", "ref", selection.refs), todos: await read("todos", "ref", selection.refs),
       habits: await read("habits", "ref", selection.refs), habit_checks: await read("habit_checks", "ref", selection.refs),
@@ -123,20 +125,18 @@ export class Persistence {
   async query<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}): Promise<QueryResult<K>>;
   async query(query: AuthoredQuery): Promise<QueryResult<AuthoredQuery["kind"]>> {
     // The worker keeps this revision fixed across every statement of the query.
-    const { provisioning_complete, store_revision } = await this.replica();
+    const { provisioning_complete, store_revision, command_seq } = await this.replica();
     if (!provisioning_complete) throw new Error("authored corpus is still preparing");
     if ("expected_revision" in query || query.kind === "cards_due" || query.kind === "work_row" || query.kind === "register_label" || query.kind === "habit_days" || query.kind === "latest_habit_date") {
       const plan = compileQuery(query);
+      const field = isWorkRegisterKind(query.kind) || query.kind === "work_row" ? "work_index" : query.kind;
       if ("expected_revision" in query && query.expected_revision !== null && store_revision !== query.expected_revision) {
-        const field = query.kind === "work_pending" || query.kind === "work_completed" ? "work_index" : query.kind;
         return {[field]: {kind: "changed"}, store_revision} as QueryResult<typeof query.kind>;
       }
       const rows = await this.db.all(plan.sql, plan.params);
       const [record] = rows;
-      if ((query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" ||
-        query.kind === "work_pending" || query.kind === "work_completed") &&
+      if (isCapturedIndexQuery(query) &&
         (query.at.kind === "retain" || query.at.kind === "release")) {
-        const field = query.kind === "work_pending" || query.kind === "work_completed" ? "work_index" : query.kind;
         return {[field]: query.at.kind === "retain" ? {kind: "retained"} : null, store_revision} as QueryResult<typeof query.kind>;
       }
       if (query.kind === "habit_days") {
@@ -145,15 +145,13 @@ export class Persistence {
         return {store_revision, latest_habit_date: typeof record?.local_date === "string" ? record.local_date : null};
       } else if (query.kind === "register_label") {
         return {store_revision, register_label: record ? {label: typeof record.label === "string" ? record.label : null, oversized: Number(record.oversized) === 1} : null};
-      } else if (query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" || query.kind === "daily_index" || query.kind === "cards_due") {
-        return {[query.kind]: JSON.parse(String(record!.register)), store_revision} as QueryResult<typeof query.kind>;
-      } else if (query.kind === "work_pending" || query.kind === "work_completed" || query.kind === "work_row") {
-        return {store_revision, work_index: JSON.parse(String(record!.register))};
-      } else {
-        const total = Number(record!.total), start = query.start;
-        const raw: [string,string,number][] = JSON.parse(String(record!.items));
-        return {store_revision, outline_filter: {kind: "range", start, total, items: raw.map(([link_id,other_ref,matched]) => ({link_id,other_ref,matched: matched === 1}))}};
       }
+      if (query.kind !== "outline_filter") {
+        return {[field]: JSON.parse(String(record!.register)), store_revision} as QueryResult<typeof query.kind>;
+      }
+      const total = Number(record!.total), start = query.start;
+      const raw: [string,string,number][] = JSON.parse(String(record!.items));
+      return {store_revision, outline_filter: {kind: "range", start, total, items: raw.map(([link_id,other_ref,matched]) => ({link_id,other_ref,matched: matched === 1}))}};
     }
     if (query.kind === "excerpt") {
       const result = await excerptQuery(plan => this.db.all(plan.sql,plan.params),query);
@@ -178,7 +176,7 @@ export class Persistence {
     if (query.kind === "outline_windows") {
       const windows: OutlineWindowSlice[] = [];
       for (const compiled of compileOutlineWindows(query)) windows.push(decodeOutlineWindow(await this.db.all(compiled.sql, compiled.params), query.ref));
-      return {store_revision, outline_windows: windows, scope_available: true};
+      return {store_revision, command_seq, outline_windows: windows, scope_available: true};
     }
     const compiled = compileQuery(query);
     const raw = await this.db.all(compiled.sql, compiled.params);
@@ -198,7 +196,7 @@ export class Persistence {
     }
     return {store_revision, rows, next_cursor: next, scope_available: true};
   }
-  async write(states: MergeResult) {
+  private async write(states: MergeResult, mode: "change" | "snapshot" = "change") {
     for (const state of states.resources) {
       const projection = states.projections.find(value => value.ref === state.ref);
       if (!projection) throw new Error("missing authored projection");
@@ -231,8 +229,15 @@ export class Persistence {
     }
     for (const state of states.source_stubs) await this.db.run("INSERT INTO source_stubs VALUES(?,?) ON CONFLICT(source_ref) DO UPDATE SET state_json=excluded.state_json", [state.source_ref, JSON.stringify(state)]);
     const indexed = new Set([...states.resources.map(state => state.ref), ...states.passages.map(state => `passage_anchor:${state.anchor_id}`), ...states.source_stubs.map(state => state.source_ref)]);
+    for (const ref of indexed) await this.indexLiteral(ref);
+    if (!indexed.size) return;
+    if (mode === "snapshot") {
+      const refs = JSON.stringify([...indexed]);
+      await this.db.run(SEARCH_STAGE_REMOVE_SQL, [refs]);
+      await this.db.run(SEARCH_STAGE_INDEX_SQL, [refs]);
+      return;
+    }
     for (const ref of indexed) {
-      await this.indexLiteral(ref);
       await this.db.run(SEARCH_REMOVE_SQL, [ref]);
       await this.db.run(SEARCH_INDEX_SQL, [ref]);
     }
@@ -261,14 +266,14 @@ export class Persistence {
       if (!same) throw new Error("image id already holds a different original");
     }
   }
-  async commit(frame: CommitFrame): Promise<CommitResult> {
+  async commit(frame: CommitFrame): Promise<(Extract<CommitResult, {kind: "committed"}> & {pending: boolean}) | Extract<CommitResult, {kind: "stale"}>> {
     const bytes = JSON.stringify(frame.change);
     if (new TextEncoder().encode(bytes).byteLength > MAX_COMMAND_BYTES) throw new Error("authored command exceeds 2 mib");
     return this.db.transaction(async () => {
       const current = await this.replica();
       if (!current.provisioning_complete) throw new Error("authored corpus is still preparing");
       if (frame.replica_id !== current.replica_id) throw new Error("wrong authored replica");
-      if (BigInt(frame.change.command_seq) <= BigInt(current.command_seq)) return { kind: "committed", command_seq: frame.change.command_seq, store_revision: current.store_revision };
+      if (BigInt(frame.change.command_seq) <= BigInt(current.command_seq)) return { kind: "committed", command_seq: frame.change.command_seq, store_revision: current.store_revision, pending: await this.hasPending() };
       if (BigInt(frame.change.command_seq) !== BigInt(current.command_seq) + BigInt(1)) throw new Error("authored command sequence gap");
       if (frame.expected_store_revision !== current.store_revision) return { kind: "stale", store_revision: current.store_revision };
       const states = await this.changeStates(frame.change);
@@ -279,7 +284,7 @@ export class Persistence {
       await this.db.run("INSERT INTO pending_changes VALUES(?,?,?)", [BigInt(frame.change.command_seq), bytes, new TextEncoder().encode(bytes).byteLength]);
       const revision = (BigInt(current.store_revision) + BigInt(1)).toString();
       await this.db.run("UPDATE replica_state SET command_seq=?,store_revision=?,lamport=MAX(lamport,?) WHERE singleton=1", [BigInt(frame.change.command_seq), BigInt(revision), BigInt(frame.change.lamport)]);
-      return { kind: "committed", command_seq: frame.change.command_seq, store_revision: revision };
+      return { kind: "committed", command_seq: frame.change.command_seq, store_revision: revision, pending: true };
     });
   }
   async applyRemote(entries: FeedChange[], nextCursor: string): Promise<{ replica: ReplicaState; applied: Change[] }> {
@@ -314,7 +319,7 @@ export class Persistence {
       for (const table of ["resources", "links", "passages", "source_stubs", "reference_index", "search_documents", "literal_fields"]) await this.db.run(`DELETE FROM ${table}`);
     });
   }
-  async stage(states: MergeResult) { await this.db.transaction(() => this.write(states)); }
+  async stage(states: MergeResult) { await this.db.transaction(() => this.write(states, "snapshot")); }
   async finishProvisioning(cursor: string, counts: Record<string, number>, lamport: string) {
     await this.db.transaction(async () => {
       for (const table of ["resources", "links", "passages", "source_stubs", ...WORK_TABLES]) {
@@ -334,11 +339,12 @@ export class Persistence {
     for (const row of rows) { if (bytes + Number(row.byte_length) > 3 * 1024 * 1024 - 1024) break; bytes += Number(row.byte_length) + 1; changes.push(JSON.parse(String(row.change_json))); }
     return changes;
   }
-  async acknowledge(sequence: string) {
-    await this.db.transaction(async () => {
+  async acknowledge(key: CommandKey) {
+    return this.db.transaction(async () => {
       const state = await this.replica();
-      if (BigInt(sequence) > BigInt(state.command_seq)) throw new Error("server acknowledged unknown authored command");
-      await this.db.run("DELETE FROM pending_changes WHERE command_seq<=?", [BigInt(sequence)]);
+      if (key.account_id !== state.account_id || key.replica_id !== state.replica_id || BigInt(key.command_seq) < 0n || BigInt(key.command_seq) > BigInt(state.command_seq)) throw new Error("server acknowledged unknown authored command");
+      await this.db.run("DELETE FROM pending_changes WHERE command_seq<=?", [BigInt(key.command_seq)]);
+      return this.hasPending();
     });
   }
   async scopeProgress(): Promise<ScopeProgress> {

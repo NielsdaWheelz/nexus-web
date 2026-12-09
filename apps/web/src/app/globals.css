@@ -5,6 +5,7 @@
 @property --outline-disclose { syntax: "<length>"; inherits: true; initial-value: 16px; }
 @property --outline-sign { syntax: "<length>"; inherits: true; initial-value: 20px; }
 @property --outline-indent { syntax: "<length>"; inherits: true; initial-value: 20px; }
+@property --outline-pad { syntax: "<length>"; inherits: true; initial-value: 0px; }
 /* one one-line row: its line and both pads. registered, so it is pixels wherever it is read, whatever
    the reading element's own line height. */
 @property --outline-row-pitch { syntax: "<length>"; inherits: true; initial-value: 24px; }
@@ -175,9 +176,11 @@
   font-variant-numeric: oldstyle-nums proportional-nums;
   --outline-disclose: 16px;
   --outline-sign: max(20px, 1.25em);
+  --outline-text-start: calc(var(--outline-disclose) + var(--outline-sign));
+  --reader-measure: calc(var(--reader-column-width-ch, 65ch) + var(--outline-text-start));
   --outline-indent: var(--outline-sign);
   --outline-glyph: 14px;
-  --outline-pad: 0px;
+  --outline-pad: max(2px, .125em);
   --outline-row-pitch: calc(1lh + 2 * var(--outline-pad));
   --ruling-pitch: var(--outline-row-pitch);
   --control-font-family: var(--font-sans);
@@ -187,18 +190,17 @@
 [data-type-role="margin"] [data-type-role="reader"] { --outline-glyph: 14px; }
 @media (any-pointer: coarse) {
   [data-type-role="reader"] {
-    --outline-disclose: 14px; --outline-sign: max(28px, 1.5em); --outline-indent: max(16px, 1em);
+    --outline-disclose: var(--leaf-disclose-width, 14px); --outline-sign: max(var(--leaf-sign-floor, 28px), 1.5em); --outline-indent: max(16px, 1em);
     /* a coarse one-line row is at least 32px, and never pads less than 4px. */
     --outline-pad: max(4px, calc((32px - 1lh) / 2));
   }
 }
 
-/* The band date, the paper title and the habit year share a display line. Its leading
-   is measured against the surrounding paper so all three stand on the same pitch. */
+/* Opening lines measure their leading against the surrounding paper. */
 .reader-display {
   margin: 0;
-  font-size: 1.875em;
-  line-height: 1.5lh;
+  font-size: 1.5em;
+  line-height: 1.25lh;
   font-weight: var(--weight-regular);
   letter-spacing: var(--tracking-tight);
   text-wrap: balance;
@@ -206,8 +208,21 @@
 [data-theme="elvish"] .reader-display {
   font-family: var(--font-display);
   font-size: 2.5em;
+  line-height: 1.5lh;
   font-weight: 300;
   letter-spacing: 0;
+}
+
+.reader-heading {
+  display: block;
+  font-size: 1.25em;
+  line-height: 1lh;
+}
+
+[data-theme="elvish"] .reader-heading {
+  font-family: var(--font-display);
+  font-size: 1.5625em;
+  font-weight: 300;
 }
 
 /* Native controls follow the room; the document rule outranks vendor :root defaults. */

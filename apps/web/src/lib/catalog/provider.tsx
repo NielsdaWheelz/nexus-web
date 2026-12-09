@@ -10,7 +10,7 @@ import { ApiError, apiFetch, isApiError, WIRE_HEADER } from "@/lib/api/client";
 import { useChangeStamp } from "@/lib/api/changes";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { isAbortError } from "@/lib/errors";
-import { remoteReady } from "@/lib/native/admission";
+import { installedApp, remoteReady } from "@/lib/native/admission";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
 import { readCatalogStatus, refreshCatalog, subscribeCatalogStatus } from "@/lib/native/client";
 import type { CatalogStatus } from "@/lib/native/contracts";
@@ -26,7 +26,8 @@ import { indexReading } from "@/lib/panes/indexRows";
 
 interface State { readonly data: CatalogIndex | null; readonly loading: boolean; readonly status: CatalogStatus | null; readonly error: ApiError | null; readonly completed: number; readonly accepting: boolean }
 function createOwner(accountId: string, browserLifetime: string | undefined) {
-  let state: State = { data: null, loading: true, status: null, error: null, completed: 0, accepting: false };
+  const local = installedApp || browserLifetime !== undefined;
+  let state: State = { data: null, loading: local, status: null, error: null, completed: 0, accepting: false };
   const listeners = new Set<() => void>();
   let epoch = 0;
   let file: { controller: AbortController; promise: Promise<void> } | null = null;
@@ -39,7 +40,7 @@ function createOwner(accountId: string, browserLifetime: string | undefined) {
   const publish = (next: State) => { state = next; for (const listener of listeners) listener(); };
   async function desktop<T>(work: (db: IDBDatabase) => Promise<T>) {
     const admission = await readBrowserAdmission();
-    if (admission.lifetime !== browserLifetime || admission.binding?.account.account_id !== accountId)
+    if (admission.kind !== "bound" || admission.lifetime !== browserLifetime || admission.binding.account.account_id !== accountId)
       throw new DOMException("catalog account retired", "AbortError");
     const db = await openMediaDatabase(accountId);
     try { return await work(db); } finally { db.close(); }
@@ -82,7 +83,7 @@ function createOwner(accountId: string, browserLifetime: string | undefined) {
     if ((status.snapshot?.snapshot_id ?? null) !== previous) void readFile();
   }
   function start() {
-    if (unsubscribe !== null) return;
+    if (!local || unsubscribe !== null) return;
     stopped = false;
     const started = ++lifetime;
     unsubscribe = browserLifetime !== undefined ? () => {} : subscribeCatalogStatus(status => { pushes += 1; adoptStatus(status); });
@@ -110,7 +111,7 @@ function createOwner(accountId: string, browserLifetime: string | undefined) {
       return state.data;
     },
     refresh(): Promise<void> {
-      if (stopped || !remoteReady() || document.visibilityState === "hidden") return Promise.resolve();
+      if (!local || stopped || !remoteReady() || document.visibilityState === "hidden") return Promise.resolve();
       if (acceptance !== null) return acceptance;
       const before = pushes;
       const started = lifetime;
