@@ -9,6 +9,7 @@ import {Announcement} from "@/components/feedback/Announcement";
 import {Hold, useOutcome} from "@/components/feedback/Feedback";
 import {Fact} from "@/components/feedback/Fact";
 import {Ruling} from "@/components/feedback/Ruling";
+import {keepsNoticeTouchFocus} from "@/components/feedback/Slips";
 import type {CommandVerb} from "@/components/feedback/stage";
 import {OutlineEmbeddingOccurrence, useEditorDraft} from "@/lib/notes/editorHost";
 import {useWordsAtRisk, useWritingRuntime} from "@/lib/notes/hooks";
@@ -226,7 +227,8 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
       controller.revealTouchCommands(event);
       if (event instanceof KeyboardEvent && event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing)
         controller.armNativeEntry();
-      if (event.type === "pointerdown" && !controller.ownsInteraction(event.target)) controller.withdraw();
+      if (event instanceof PointerEvent && !keepsNoticeTouchFocus(event) && !controller.ownsInteraction(event.target))
+        controller.withdraw();
     };
     document.addEventListener("pointerdown", intent, true); document.addEventListener("keydown", intent, true); document.addEventListener("beforeinput", intent, true);
     return () => {document.removeEventListener("pointerdown", intent, true); document.removeEventListener("keydown", intent, true); document.removeEventListener("beforeinput", intent, true);};

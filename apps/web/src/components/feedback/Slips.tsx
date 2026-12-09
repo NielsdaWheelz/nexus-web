@@ -37,6 +37,13 @@ function follow(element: HTMLElement | null, offset: { x: number; y: number } | 
 type TouchPoint = { x: number; y: number; at: number };
 const touchPoint = (event: PointerEvent): TouchPoint => ({ x: event.clientX, y: event.clientY, at: event.timeStamp });
 
+/** The notice owns this contact without taking the editor's focus or accessory. */
+export function keepsNoticeTouchFocus(event: Pick<globalThis.PointerEvent, "pointerType" | "isPrimary" | "button" | "target">): boolean {
+  return event.pointerType === "touch" && event.isPrimary && event.button === 0
+    && event.target instanceof Element
+    && event.target.closest("[data-stage-frame], button, a")?.hasAttribute("data-stage-frame") === true;
+}
+
 /** Implicit touch capture keeps moves on their original target, including a verb. */
 function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep: () => void) {
   const drag = useRef<{ pointer: number; start: TouchPoint; end: 1 | -1; tap: boolean; trail: TouchPoint[] } | null>(null);
@@ -50,13 +57,16 @@ function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep:
   return {
     cancel,
     onPointerDown(event: PointerEvent) {
-      if (event.pointerType !== "touch" || !event.isPrimary || leaving) return;
+      if (event.pointerType !== "touch" || !event.isPrimary) return;
+      const tap = keepsNoticeTouchFocus(event);
+      if (tap) event.preventDefault();
+      if (leaving) return;
       const start = touchPoint(event);
       drag.current = {
         pointer: event.pointerId,
         start,
         end: getComputedStyle(event.currentTarget).direction === "rtl" ? -1 : 1,
-        tap: !(event.target instanceof Element && event.target.closest("button, a")),
+        tap,
         trail: [start],
       };
     },
@@ -441,6 +451,7 @@ function Frame({ room, focus }: { room: RoomView; focus: FocusHome }) {
     ref={frame}
     className={styles.frame}
     aria-label="notices"
+    data-stage-frame
     data-onset={onset || undefined}
     data-leaving={leaving ?? undefined}
     onAnimationEnd={event => {
