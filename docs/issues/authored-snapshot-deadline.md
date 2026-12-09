@@ -1,7 +1,0 @@
-# the 100k-note browser fixture could not finish provisioning
-
-the `ecd25e66e` macbook lab admitted a 100,000-note account and rendered its selected note. editing never became available. the declared 40 ms, 20 mbit/s down and 5 mbit/s up profile used an independently calibrated ordered proxy. the test waited 25 minutes and collected zero retained opens.
-
-two distinct snapshot responses sent headers, then the proxy recorded incomplete bodies and cancellation. api completion times were 280,006.61 and 279,998.14 ms. the worker and bff both cut snapshot transfers at 280 seconds. the hosted route declares a 300-second maximum. sqlite staging grew, then reset on retry. final publication requires the snapshot footer and verified counts. the timings do not isolate the first cutoff or apportion time among database reads, frame emission, flow control and local staging. [worker](../../apps/web/src/lib/authored/worker.ts) · [bff](../../apps/web/src/lib/api/proxy.ts) · [snapshot route](../../apps/web/src/app/api/authored/snapshot/route.ts)
-
-close this issue when a fresh browser publishes the declared fixture, verifies the matching watermark and enables editing, then reopens the selected note from a fresh process. interrupt an in-progress provision and prove recovery without publishing staging state or losing pending commands. the release matrix also requires its measured retained opens. [release gate](browser-workspace-release-qualification.md)
