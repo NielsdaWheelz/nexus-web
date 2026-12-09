@@ -10,7 +10,7 @@ import { Leaf } from "@/components/notes/Leaf";
 import { useLocalOutlineRoot, type LocalOutlineHandle } from "@/components/notes/LocalOutline";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import Button from "@/components/ui/Button";
-import CompletedWork from "@/components/work/CompletedWork";
+import DayRecord from "@/components/work/DayRecord";
 import WorkSection from "@/components/work/WorkSection";
 import { useWorkRegister } from "@/components/work/workRegister";
 import { useAuthoredAccountId } from "@/lib/authored/provider";
@@ -294,9 +294,10 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
     begin(date);
     return () => release(date);
   }, [date, ownsOpening, begin, release]);
-  const completed = useWorkRegister("work_completed", started && day !== null ? date : null, date !== today);
+  const completed = useWorkRegister(useMemo(() => started && day !== null && today !== null
+    ? {kind:"work_record", local_date:date, today} : null, [started, day, date, today]));
   const completedError = completed.read.error ?? completed.error;
-  const completedFirst = completed.presentation !== null || completedError !== null;
+  const completedFirst = today === null || completed.presentation !== null || completedError !== null;
   const bindingFailed = value === null && bound.error !== null;
   const outlineFirst = bindingFailed || outlineStarted && opening !== "pending";
   const descendantState = !outlineFirst || !completedFirst ? "pending"
@@ -364,7 +365,7 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
           allowance={allowance} presentationAllowance={presentationAllowance} mayArrive={mayArrive}
           onOpening={onOpening} retryRef={outlineRetry} onRetain={setProtectedSession} onController={setController}
           editTitle={editTitle} onEditTitle={() => setEditTitle(false)} revealHostRoot={revealHostRoot} /> : null}
-        <CompletedWork date={date} work={completed} />
+        <DayRecord date={date} work={completed} />
         <nav className={`${styles.continuation} sr-only`} aria-label="journal reading">
           {newer === null ? null : <Button onClick={() => reading(newer)}>newer day</Button>}
           {older === null ? null : <Button onClick={() => reading(older)}>older day</Button>}

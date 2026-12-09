@@ -2461,8 +2461,6 @@ export class OutlineController {
       // Hand focus back to the bullet before React removes its focused chevron.
       if (disclose.contains(document.activeElement) && !this.canDisclose(row))
         leading.querySelector<HTMLElement>("[data-outline-bullet]")?.focus({preventScroll: true});
-      const work = row.resource?.work?.designation.enabled ? row.resource.work : null;
-      if (work?.designation.kind === "todo" && work.lifecycle?.state === "done") dom.dataset.done = "true"; else delete dom.dataset.done;
       if (row.resource?.kind === "highlight" && row.resource.color !== null) dom.dataset.highlightColor = row.resource.color; else delete dom.dataset.highlightColor;
       if (row.ref) dom.dataset.resourceRef = row.ref; else delete dom.dataset.resourceRef;
       if (row.parent_id) dom.dataset.parentRow = row.parent_id;

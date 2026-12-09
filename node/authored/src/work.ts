@@ -11,7 +11,6 @@ export type WorkIntent =
   | { kind: "set_work_designation"; ref: string; designation: WorkDesignation; answer?: ResourceRef; imported_created_at?: string; imported_updated_at?: string }
   | { kind: "set_todo"; ref: string; lifecycle: TodoLifecycle | null; due_date?: LocalDate | null; today: LocalDate }
   | { kind: "set_habit_completion"; ref: string; local_date: LocalDate; completed: boolean; today: LocalDate }
-  | { kind: "clear_work_day"; ref: string; local_date: LocalDate }
   | { kind: "set_card_answer"; ref: ResourceRef; answer: ResourceRef }
   | { kind: "review_card"; ref: ResourceRef; review_id: string; local_date: LocalDate; at_ms: number; grade: Grade; today: LocalDate }
   | { kind: "restore_card_answer"; ref: ResourceRef; expected: Stamp; answer: ResourceRef }
@@ -108,15 +107,6 @@ export function lowerWork(rows: WorkRows, action: WorkIntent, stamp: Stamp, chan
       const before = checks.find(check => check.local_date === action.local_date)?.checked.value;
       if (before === action.completed) return null;
       change.habit_checks.push({ref, local_date: action.local_date, checked: register(action.completed)});
-      return false;
-    }
-    case "clear_work_day": {
-      validateLocalDate(action.local_date);
-      const completed = current.completed_on === action.local_date;
-      const checked = checks.some(check => check.local_date === action.local_date && check.checked.value);
-      if (!completed && !checked) return null;
-      if (completed) change.todos.push({ref, lifecycle: register(BACKLOG), due_date: null});
-      if (checked) change.habit_checks.push({ref, local_date: action.local_date, checked: register(false)});
       return false;
     }
     case "set_card_answer":

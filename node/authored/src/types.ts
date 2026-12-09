@@ -177,12 +177,20 @@ export type DailyIndexResult = RankedIndexResult<DailyIndexEntry, {
 export type HabitIndexRequest = Extract<CapturedIndexSource, {kind: "habits"}> & (RankedIndexRequest | CapturedIndexDemand);
 export type MentionIndexRequest = Extract<CapturedIndexSource, {kind: "mentions"}> & (RankedIndexRequest | CapturedIndexDemand);
 export type MentionIndexResult = RankedIndexResult<{ref: ResourceRef}> | CapturedIndexResult<{ref: ResourceRef}>;
-export type WorkRegisterSource = {local_date: LocalDate} & ({kind: "work_pending"} | {kind: "work_completed"; include_active_habits?: boolean});
+export type WorkRegisterSource = {local_date: LocalDate} & (
+  | {kind: "work_agenda"}
+  | {kind: "work_waiting"}
+  | {kind: "work_habits"}
+  | {kind: "work_record"; today: LocalDate}
+);
+export type WorkPlacement = {ref: ResourceRef; doing: 0 | 1; due: LocalDate; captured: Stamp};
 export type WorkRegisterRequest = (WorkRegisterSource & (RankedIndexRequest | CapturedIndexDemand)) | {
-  kind: "work_pending"; local_date: LocalDate; expected_revision: Counter;
-  at: {kind: "place"; rows: {ref: ResourceRef; captured: Stamp}[]};
+  kind: "work_agenda" | "work_waiting"; local_date: LocalDate; expected_revision: Counter;
+  at: {kind: "place"; rows: WorkPlacement[]};
 };
-export type WorkRegisterResult = RankedIndexResult<WorkIndexItem, {groups: number[]}> | CapturedIndexResult<WorkIndexItem> |
+export type WorkWaiting = {backlog: number; blocked: number};
+export type WorkRegisterResult<K extends WorkKind = WorkKind> = RankedIndexResult<WorkIndexItem,
+  K extends "work_agenda" ? {waiting: WorkWaiting} : {waiting?: never}> | CapturedIndexResult<WorkIndexItem> |
   {kind: "placements"; items: {ref: ResourceRef; rank: number; present: boolean}[]} |
   {kind: "row"; item: WorkIndexItem | null};
 export interface OutlineIndexItem { link_id: string; other_ref: ResourceRef; matched: boolean }
@@ -222,6 +230,12 @@ export type QueryKind = AuthoredQuery["kind"];
 type PageAnswer = {rows: QueryRow[]; next_cursor: string | null; scope_available: boolean};
 type PageKind = "resource" | "adjacency" | "daily" | "annotations" | "backlinks" | "resolve" | "search" | "search_preview" | "search_admission";
 type WorkKind = WorkRegisterSource["kind"] | "work_row";
+export function isWorkRegisterKind(kind: QueryKind): kind is WorkRegisterSource["kind"] {
+  return kind === "work_agenda" || kind === "work_waiting" || kind === "work_habits" || kind === "work_record";
+}
+export function isCapturedIndexQuery(query: AuthoredQuery): query is Extract<AuthoredQuery, {kind: CapturedIndexSource["kind"]}> {
+  return query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" || isWorkRegisterKind(query.kind);
+}
 type FieldAnswers = {
   daily_index: DailyIndexResult; page_register: PageRegisterResult | null; mentions: MentionIndexResult | null;
   habits: RankedIndexResult<HabitIndexItem> | CapturedIndexResult<HabitIndexItem> | null;
@@ -230,7 +244,7 @@ type FieldAnswers = {
   outline_filter: OutlineFilterResult; habit_days: LocalDate[]; latest_habit_date: LocalDate | null;
 };
 type Answers = {[K in keyof FieldAnswers]: Record<K, FieldAnswers[K]>} &
-  Record<PageKind, PageAnswer> & Record<WorkKind, {work_index: WorkRegisterResult | null}> & {
+  Record<PageKind, PageAnswer> & {[K in WorkKind]: {work_index: WorkRegisterResult<K> | null}} & {
     binding: {binding_id: string | null}; positions: {positions: LinkState[]; next_cursor: string | null};
     outline_children: {children: (boolean | null)[]}; outline_windows: {outline_windows: OutlineWindowSlice[]; scope_available: boolean};
     excerpt: Pick<PageAnswer, "rows" | "scope_available">;
@@ -248,7 +262,7 @@ export type IndexRow<K extends IndexKind> = Extract<NonNullable<IndexFields[Inde
 export function indexValue<K extends IndexKind>(source: {kind: K}, result: QueryResult<IndexKind>):
   RankedIndexResult<IndexRow<K>> | CapturedIndexResult<IndexRow<K>> | null;
 export function indexValue(source: {kind: IndexKind}, result: Partial<IndexFields>) {
-  const key = source.kind === "work_pending" || source.kind === "work_completed" ? "work_index" : source.kind;
+  const key = isWorkRegisterKind(source.kind) ? "work_index" : source.kind;
   const value = result[key];
   return value?.kind === "placements" || value?.kind === "row" ? null : value ?? null;
 }
