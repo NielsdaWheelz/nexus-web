@@ -50,7 +50,7 @@ export class OutlinePendingInput {
   readonly fields = new Map<string, PendingOutlineField>();
   order: readonly string[] = [];
   private readonly bound = new Map<string, BoundField>();
-  private readonly bornRefs = new Set<string>();
+  private readonly bornRefs = new Map<string, Promise<LocalCommit>>();
   private readonly placements = new Map<string, Promise<LocalCommit>>();
   private readonly filed = new Map<string, Promise<{placement: Placement; edge: PositionedEdge} | null>>();
   private readonly effects = new Set<{edges: readonly EdgeView[]; assigned: string | null; committed: Promise<LocalCommit>; settled: boolean; skipped: boolean}>();
@@ -106,7 +106,8 @@ export class OutlinePendingInput {
   birthAttempt(row_id: string): {readonly failed: boolean} | null {return this.bound.get(row_id)?.birth ?? null;}
   /** Binds a newborn's canonical document and its birth's relationship. */
   private bindBirth(row_id: string, admitted: Pick<StagedNote, "document" | "link" | "result">): void {
-    this.bornRefs.add(admitted.document.ref);
+    const placement = this.currentPlacement(row_id);
+    if (placement) this.bornRefs.set(admitted.document.ref, placement);
     const birth = {failed: false};
     const bound: BoundField = {document: admitted.document, link: admitted.link, release: admitted.document.retain(), settled: false, captureBytes: 0, birth};
     this.bound.set(row_id, bound);
@@ -203,6 +204,7 @@ export class OutlinePendingInput {
     const row = this.row(row_id);
     return row.edge ?? (row.link ? positionedEdge(row.link) : null);
   }
+  holdCaret(id: string): void {this.displacedCaret = id;}
   keepsCaret(id: string): boolean {
     return this.displacedCaret === id || this.bound.get(id)?.birth !== undefined && this.owner?.focusedRow() === id;
   }
@@ -253,6 +255,7 @@ export class OutlinePendingInput {
     this.covered = sequence;
     for (const effect of this.effects) if (effect.settled && effect.assigned !== null && BigInt(effect.assigned) <= BigInt(sequence)) {
       this.effects.delete(effect);
+      for (const [ref, receipt] of this.bornRefs) if (receipt === effect.committed) this.bornRefs.delete(ref);
       for (const [id, receipt] of this.placements) if (receipt === effect.committed) {this.placements.delete(id); this.filed.delete(id);}
     }
   }

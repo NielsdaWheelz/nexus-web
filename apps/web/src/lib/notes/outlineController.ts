@@ -1576,6 +1576,15 @@ export class OutlineController {
     };
     collect(root, this.rootRef, this.rootBranch, 0);
     for (const [id, embedded] of this.embedded) if (embedded.projection !== null && embedded.owner === root) collect(id, embedded.projection.ref, embedded.projection.branch, 1);
+    const held = this.selectionRow && previousRows.get(this.selectionRow);
+    if (held && !this.rows.has(held.row_id) && !held.root && !held.seed && held.kind !== "reference" && !this.pending.fields.get(held.row_id)?.hidden &&
+      (this.pending.keepsCaret(held.row_id) || reason === "projection" && this.focused && !this.blockRange)) {
+      this.pending.holdCaret(held.row_id);
+      const previous = [...previousRows.keys()], ordered = [...this.rows.values()];
+      const next = previous.slice(previous.indexOf(held.row_id) + 1).find(id => this.rows.has(id));
+      ordered.splice(next ? ordered.findIndex(row => row.row_id === next) : ordered.length, 0, held);
+      this.rows.clear(); for (const row of ordered) this.rows.set(row.row_id, row);
+    }
     if (this.reading) {
       const ordered = [...this.rows.values()], previous = [...previousRows.values()];
       for (const [id, row] of this.reading.rows) {
@@ -1778,7 +1787,8 @@ export class OutlineController {
   };
   private physicalOrder(parent_id: string, ref: string, anchor: string | null): PlacementOrder | null {
     const merged = this.windows.get(parent_id), parts = this.slices.get(parent_id) ?? (merged ? [merged] : []);
-    const slice = parts.find(part => anchor && part.rows.some(row => row.link?.link_id === anchor)) ?? (parts.length === 1 ? parts[0] : undefined);
+    const slice = parts.find(part => anchor ? part.rows.some(row => row.link?.link_id === anchor) :
+      part.afterEdge === null && (part.data.start_rank ?? 0) + part.rows.length >= part.data.total) ?? (parts.length === 1 ? parts[0] : undefined);
     const visible = new Map<string, PositionedEdge>();
     let sequence: string, first: boolean, last: boolean;
     if (slice) {
@@ -1792,10 +1802,13 @@ export class OutlineController {
     } else {
       let baseline: {edge: LinkState; window: OutlineWindow} | undefined;
       for (const window of this.windows.values()) {
-        const row = window.rows.find(row => row.resource.ref === ref && row.link && window.soleMembership.get(row.link.link_id));
+        const row = window.rows.find(row => row.resource.ref === ref && row.link);
         if (row?.link && (!baseline || BigInt(window.data.store_revision) > BigInt(baseline.window.data.store_revision))) baseline = {edge: row.link, window};
       }
-      if (baseline) {visible.set(baseline.edge.link_id, positionedEdge(baseline.edge)); sequence = baseline.window.data.command_seq;}
+      if (baseline) {
+        if (!baseline.window.soleMembership.get(baseline.edge.link_id)) return null;
+        visible.set(baseline.edge.link_id, positionedEdge(baseline.edge)); sequence = baseline.window.data.command_seq;
+      }
       else if (this.pending.isNewborn(ref)) sequence = "0";
       else return null;
       first = true; last = true;
@@ -2080,7 +2093,7 @@ export class OutlineController {
     };
     const insert = (id: string, ref: string, target: string, after: string | null, before: string | null): string | null => {
       const anchor = before ?? after;
-      const order = (anchor && orders.get(ref + "/" + anchor)) || this.insertionOrder(id, ref, target, after, before, this.pending.isNewborn(ref) || !this.rows.get(id)?.link);
+      const order = (anchor && orders.get(ref + "/" + anchor)) || this.insertionOrder(id, ref, target, after, before, false);
       if (!order) return null;
       orders.set(ref + "/" + target, order);
       const visible = new Map(order.edges.map(edge => [edge.link_id, edge]));
