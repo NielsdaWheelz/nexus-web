@@ -41,8 +41,8 @@ teardown. the same process held the clean qualification checkouts after
 their owned runtimes were removed. when inspection stops checkout cleanup,
 the launcher leaves the receipt's evidence array empty. the receipts and
 independent evidence hashes are under
-`~/.local/state/nexus/new-page-authoring/`. resolve when the launcher can
-remove its clean checkout after an owned lab tears down.
+`~/.local/state/nexus/new-page-authoring/`. resolve when the docker desktop vm releases the lab’s files after teardown
+and its otherwise unused checkout can be removed.
 
 on 2026-12-06 the docker desktop vm also held the root, `deploy/` and
 `deploy/postgres-init.sql` of clean detached rehearsal `rehearsal-xsy80eur`
@@ -53,5 +53,18 @@ their owned application runtimes. the extended firefox and paired webview labs
 did too. the detached cleanup guard still found the virtualization process, pid
 `5791`, in `rehearsal-co1y0hxk`, `rehearsal-v4jkekfu`, `rehearsal-j7np6ajc`
 and `rehearsal-o0s5fi10`. the focused firefox replay retained
-`rehearsal-wdzfdkj6` with the same holder. the receipts and separately reopened
-logs are in the work-margin evidence directories on macbook.
+`rehearsal-wdzfdkj6` with the same holder. the checkout outcomes are recorded
+in [work margin qualification](work-margin-qualification.md).
+
+the 2026-12-09 leaf rehearsals reproduced this on macbook after the owned
+browser and paired android labs tore down. the guard reported virtualization
+pid `5791` in `green-v3`, `green-focused`, `red-return-v2` and
+`android-replay-567b520a5`. the separate repository check removed its checkout.
+the receipts and reopened evidence are under
+`~/.local/state/dev-server/evidence/nexus-leaf-20261208/` on macbook.
+
+on 2026-12-09 both outline-links labs removed their owned runtimes. the installed
+android lab also verified its package absent. the wrapper retained clean
+`rehearsal-05zlcjke/checkout` and `rehearsal-mkija259/checkout` with pid `5791`.
+the `final-v4` and `device-v6` receipts were independently verified during the
+outline-links qualification.

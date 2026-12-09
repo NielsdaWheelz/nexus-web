@@ -10,7 +10,7 @@ import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { observeShellUpdate, prepareShell } from "./shell";
 import { openNativeAuthoredStore } from "./native";
 import { uploadStall } from "./status";
-import { scheduleReplication } from "./schedule";
+import { schedulePassiveOutlineReads, scheduleReplication } from "./schedule";
 import type { SyncStep } from "./sync";
 import { FORMAT_REVISION, type AuthoredStore, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
 import { invalidatesQuery } from "@nexus/authored/queries";
@@ -85,6 +85,7 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
   let status: SyncStatus = "preparing";
   let failure: SyncFailure = null;
   let replication: ReturnType<typeof scheduleReplication> | null = null;
+  const readPassiveOutline = schedulePassiveOutlineReads();
   const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
   const evidence = new Set<() => void>();
@@ -195,16 +196,20 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
     readStates: selection => call("states", { selection }),
     query: query => call("query", { query }),
     commit: async frame => { const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame, lease: commandLease }); if (result.kind === "committed") replication?.wake(); return result; },
-    subscribe: (query, listener, failed) => {
+    subscribe: (query, listener, failed, invalidated, passiveOutline) => {
       let active = true;
       let generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
-        if (!invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (closed || !active || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (generation > 0) invalidated?.();
         const current = ++generation;
-        void call<Parameters<typeof listener>[0]>("query", { query }).then(value => {
-          if (!active || generation !== current) return;
+        const currentRead = () => active && generation === current;
+        const run = () => !closed && currentRead() ? call<Parameters<typeof listener>[0]>("query", { query }) : Promise.resolve(null);
+        const result = query.kind === "outline_windows" && passiveOutline?.() ? readPassiveOutline(run) : run();
+        void result.then(value => {
+          if (closed || !currentRead() || value === null) return;
           listener(value);
-        }, error => { if (active && generation === current) failed(error); });
+        }, error => { if (currentRead()) failed(error); });
       };
       queries.add(read); read(true, null);
       return () => { active = false; queries.delete(read); };

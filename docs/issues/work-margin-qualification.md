@@ -1,7 +1,7 @@
 # work margin qualification
 
-**hold release sign-off.** nexus executable source is `eeff071b8`; jarvis is
-`b1fa2609`. both are on `feat/work-margin` in their own worktrees.
+**hold release sign-off.** the qualification runs pinned nexus `eeff071b8`
+and jarvis `b1fa2609`.
 [acceptance contract](../work-margin.md#proof-and-delivery)
 
 ## open
@@ -27,8 +27,8 @@
   sparse records give each habit a ranked row. a whole record uses the
   requested run-in. the sparse case needs a wrapping run-in that still
   preserves seek and the window.
-- **finish.** delete the temporary journeys once the full candidate passes.
-  deployment is a separate decision. the branch contains no temporary tests.
+- **finish.** qualify a fresh disposable fixture. deployment is a separate
+  decision. the branch contains no temporary tests.
 
 ## exact timing
 
@@ -111,7 +111,7 @@ the model checkout and scratch were removed.
   owner. the captured note uses the existing cache and background revision
   check. `nexus-work-margin-first-agenda-firefox-{bc519,2a96}`,
   `nexus-work-margin-firefox-capture-snapshot-red-2a96`,
-  `nexus-work-margin-firefox-eeff-exact`. workstation port evidence is in
+  `nexus-work-margin-firefox-eeff-exact`. the workstation port checks used
   `~/.local/state/nexus/work-margin-capture-{capacity,cache}/`.
 - **presence and membership.** tlc checked 1,744 and 18,090 distinct presence
   states and 6,270 membership states. removing the deadline guard exposed a
@@ -136,6 +136,6 @@ the model checkout and scratch were removed.
   extension typechecks, touched lint, css tokens, icons and android bundle
   checks passed in the recorded rehearsals.
 
-named macbook artifacts are in `~/.local/state/dev-server/evidence/`.
-earlier timing matrices, fixture failures and cleanup receipts are preserved
-in this issue's history through `1874e354e`.
+the artifact names and checksums identify the temporary macbook evidence used
+for this report. earlier timing matrices and cleanup outcomes are recorded in
+this issue's history through `1874e354e`.

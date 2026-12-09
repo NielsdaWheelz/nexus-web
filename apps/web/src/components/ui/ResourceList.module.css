@@ -15,6 +15,7 @@
   align-items: baseline;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-2) var(--space-2);
+  padding-inline-start: var(--resource-list-head-start, var(--space-2));
 }
 
 .head h3 {

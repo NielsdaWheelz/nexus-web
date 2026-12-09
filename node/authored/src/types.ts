@@ -272,7 +272,7 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
-export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback";
+export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback" | "fold";
 export interface DeviceRow {
   key: string;
   revision: string;
@@ -289,8 +289,9 @@ export interface AuthoredStore {
   readStates(selection: StateSelection): Promise<Corpus>;
   whenUploaded(commandSeq: Counter, signal: AbortSignal): Promise<void>;
   query<K extends QueryKind>(query: AuthoredQuery & {kind: K}): Promise<QueryResult<K>>;
-  /** One initial read and later invalidations share the caller's success/failure owners. */
-  subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void): () => void;
+  /** The next delivery after invalidated includes the change that retired the prior read.
+   * Passive outline reads may wait before entering the store queue. Priority is sampled when scheduling each read. */
+  subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void, passiveOutline?: () => boolean): () => void;
   /** Causal state changed outside this document's own command receipts. The caller owns the initial read. */
   onResourceChange(ref: string, listener: () => void): () => void;
   commit(frame: CommitFrame): Promise<CommitResult>;

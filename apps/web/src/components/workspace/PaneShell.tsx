@@ -488,7 +488,7 @@ function PaneView({
 
   // The whole control stack retreats with the mobile bar; visible Find holds it.
   const hasVisibleControls = Boolean(
-    (hasLine && (!isMobile || unfolded || route.sections.length > 0)) || body?.navigation || findVisible || fieldVisible,
+    (hasLine && (!isMobile || unfolded || route.sections.length > 0)) || findVisible || fieldVisible,
   );
   useMobileChromeSurface(chromeRef, isActive && isMobile && hasVisibleControls);
   useMobileChromeHold(isActive && isMobile && findVisible);
@@ -570,15 +570,6 @@ function PaneView({
                     current={route.id} items={route.sections.map(section => ({ ...section, value: section.id }))}
                     aria-label="settings sections" /> : null}
                   {collation ? <CollationLine collation={collation} /> : null}
-                </div>
-              ) : null}
-              {body?.navigation ? (
-                <div
-                  className={`${styles.controlRow} ${compact.compact}`}
-                  role="group"
-                  aria-label={body.navigation.label}
-                >
-                  {body.navigation.content}
                 </div>
               ) : null}
               {query?.kind === "Collation" && words && fieldVisible ? <FieldRow key={source} className={`${styles.controlRow} ${compact.compact}`}

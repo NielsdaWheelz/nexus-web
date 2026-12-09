@@ -107,7 +107,7 @@
 
 .view {
   position: relative;
-  max-width: 76ch;
+  max-inline-size: var(--reader-measure, 76ch);
   color: var(--note-ink, var(--ink));
   font-size: var(--content-font-size, calc((var(--text-sm) + var(--text-base)) / 2));
   line-height: var(--content-line-height, var(--leading-normal));
@@ -164,7 +164,6 @@
 /* the outline's one editing host. its type and its geometry tokens come from the reader role
    (globals.css); the rows and the drag read them. */
 .outline {
-  --outline-text-start: calc(var(--outline-disclose) + var(--outline-sign));
   font-family: inherit;
   font-size: inherit;
   line-height: inherit;

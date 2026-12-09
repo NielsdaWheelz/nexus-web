@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import * as Icon from "@/lib/ui/icons";
 import AsterismMark from "@/components/AsterismMark";
+import { PlayerGlyph } from "@/components/player/PlayerGlyph";
 import Button from "@/components/ui/Button";
 import { buttonClassName } from "@/components/ui/control";
 import Tooltip from "@/components/ui/Tooltip";
@@ -15,6 +16,7 @@ import {
 } from "@/lib/panes/targetLinkActivation";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { NAV_COLLAPSED_COOKIE } from "@/lib/renderEnvironment/types";
+import { playerStatus } from "@/lib/player/barModel";
 import { usePlayerSession } from "@/lib/player/playerRuntime";
 import { usePlayerPresentation } from "@/lib/player/presentation";
 import { formatShortcut, shortcutAriaKeys, SHORTCUTS } from "@/lib/shortcuts";
@@ -231,14 +233,8 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
 
 function PlayerDisclosure({ collapsed }: { collapsed: boolean }) {
   const { visible, show, hide, regionId, railRef } = usePlayerPresentation();
-  const { state, queue, preferences } = usePlayerSession();
+  const { failed, sounding, description } = playerStatus(usePlayerSession(), "Rail");
   const statusId = useId();
-  const failed = state.kind === "Unavailable"
-    || (state.kind === "Loaded" && (state.error !== null || state.playbackFailed))
-    || queue.error !== null || preferences?.application.kind === "Failed";
-  const active = state.kind === "Loaded" && (state.phase === "Playing" || state.phase === "Buffering");
-  const description = failed ? "playback needs attention" : active
-    ? `${state.phase === "Buffering" ? "buffering" : "playing"}: ${state.source.descriptor.title}` : null;
   return <>
     <Tooltip text="player" placement="right" openDelayMs={0} disabled={!collapsed} triggerRef={railRef}
       renderTrigger={help => <button {...help} type="button"
@@ -246,10 +242,7 @@ function PlayerDisclosure({ collapsed }: { collapsed: boolean }) {
         aria-label="player" aria-expanded={visible} aria-controls={regionId}
         aria-describedby={cx(help["aria-describedby"], description !== null && statusId) || undefined}
         onClick={() => visible ? hide() : show({ focus: true })}>
-        <span className={styles.playerIcon}>
-          <Icon.Player className={styles.icon} size={20} aria-hidden="true" />
-          {failed || active ? <span className={cx(styles.playerMarker, failed && styles.playerFailure)} aria-hidden="true">{failed ? "!" : null}</span> : null}
-        </span>
+        <PlayerGlyph failed={failed} sounding={sounding} />
         <span className={styles.label}>player</span>
       </button>} />
     {description !== null ? <span id={statusId} className="sr-only">{description}</span> : null}

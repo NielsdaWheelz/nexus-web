@@ -42,7 +42,7 @@ export function sourceTargetFromHref(href: string, wholeSource = false): SourceA
       const start = query.get("start_offset");
       const end = query.get("end_offset");
       if (!message || !isCanonicalUuid(message) || query.getAll("message").length !== 1 ||
-          [...query.keys()].some(key => !["message", "start_offset", "end_offset", "via"].includes(key)))
+          [...query.keys()].some(key => !["message", "start_offset", "end_offset"].includes(key)))
         return { kind: "invalid_destination", reason: "invalid_reader_destination" };
       if (url.hash) {
         const edge = /^#citation-source-(.+)$/.exec(url.hash)?.[1];

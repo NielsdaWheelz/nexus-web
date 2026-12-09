@@ -1,11 +1,8 @@
 /* One pitch and one sign column, shared by words, capture and the week. */
-.work {
-  --work-sign-width: var(--outline-sign);
-  padding-inline: var(--outline-disclose) var(--space-6);
-}
+.work { padding-inline-start: var(--outline-disclose); }
 .capture, .line {
   display: grid;
-  grid-template-columns: var(--work-sign-width) minmax(0, 1fr) auto;
+  grid-template-columns: var(--outline-sign) minmax(0, 1fr) auto;
   align-items: baseline;
 }
 .sign {
@@ -16,6 +13,8 @@
   block-size: 1lh;
 }
 .writing { min-inline-size: 0; overflow-wrap: anywhere; }
+.tail { display: var(--leaf-tail-display, contents); }
+.tail:empty { display: none; }
 .capture input {
   min-inline-size: 0;
   grid-column: 2;
@@ -34,7 +33,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-inline-start: var(--work-sign-width);
+  margin-inline-start: var(--outline-sign);
 }
 .weekLabels {
   display: grid;
@@ -71,7 +70,6 @@
   100% { grid-template-rows: 0fr; opacity: 0; }
 }
 @media (any-pointer: coarse) {
-  .work { --work-sign-width: max(44px, var(--outline-sign)); }
   .sign, .chip { min-block-size: 44px; }
   .chip { min-inline-size: 44px; }
 }
