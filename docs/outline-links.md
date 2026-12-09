@@ -1,6 +1,6 @@
 # all direct links in the writing outline
 
-baseline `ecb19f703`. [diagnosis and reproducer](issues/outline-hides-arrival-link.md)
+baseline `ecb19f703`. expanding a bullet excluded its incoming edge to bound traversal. opening a pane also excluded that edge through the retired `via` query. the canonical pane now opens with the complete adjacency window.
 
 ## capability and content
 
@@ -32,5 +32,11 @@ the [tla+ spec](models/OutlineLinks.tla) models a collapsed branch as its parent
 2. **green.** land the navigation slice first. then verify fixed-first return, focus, keyboard and touch, journal root, filtering and 54 neighbors across windows. delay a read through collapse/reopen and move/unlink. insert a neighbor after a parent proves a leaf, then disclose. verify convergence, and press enter during loading and failure. exercise leaf → multi-link → leaf, enter, join/delete, drop, select-all/copy and undo. check persisted endpoints after edits and reload. an inspector-only mention stays in its section.
 3. **refactor.** remove every runtime use of the retired arrival key. report before/after runtime lines and branch sites for that path (target zero), plus the net scoped diff. keep each pr small. per platform, time five cold and five warm samples of open, direct disclosure and reveal, input to first correct usable result or focus. **maximum 400 ms for every sample**. measure the first action from a usable source on a provisioned account with a restarted client. report dataset, host, build and worst sample. exercise the touch hold menu separately.
 4. **finish.** hash and reopen named red/green/post-refactor, timing and cleanup evidence outside scratch. delete temporary journey tests only after final candidate passes. run existing checks on the resulting tree. retain the model and acceptance cases. report checks and teardown separately. close the issue on evidence. deployment requires a separate decision.
+
+## live qualification
+
+on macbook, `red-v5` failed both baseline acceptance cases. candidate `dccc6f007` passed all 22 chromium cases in `final-v4` and the installed android case in `device-v6`. on a synthetic page and two notes with two authored edges, 30 action samples per platform stayed below 400 ms. the maxima were 65.7 ms on chromium and 187.5 ms on a samsung sm-s906w running android 16 and webview 158.0.8127.92. full stop, launch and harness attachment took up to 1,220.7 ms on chromium and 2,598.5 ms on android. these figures describe process startup. the action clock starts with a usable source pane.
+
+the arrival cut retired 13 runtime lines and six conditional sites. it changed six files, +12/−23. the complete runtime diff is +347/−208 across 16 files. after deleting the temporary journeys, `./scripts/test` passed and its detached checkout was removed. reopened evidence and hashes are under `~/.local/state/dev-server/evidence/outline-links-532a20f2c/` on macbook. both owned lab runtimes and the temporary android package were removed. docker desktop still held the two clean lab checkouts. [cleanup issue](issues/lab-rehearsal-docker-open-files.md)
 
 **trade-offs.** every ordinary linked bullet can gain a chevron, including a leaf. on touch, primary writing gives the chevron a 24 px slot and keeps it visible when open. the wider gutter gives the chevron and bullet separate tap targets. the bullet, chevron and return give up double-tap zoom so the webview delivers taps promptly. pan and pinch remain available. a return takes one line and precedes saved order. the pane gains the source as an ordinary linked item. the existing corpus-wide refresh can briefly retract a return, direct enter to a sibling or refuse a join or empty delete until proofs settle. limiting the cut to arrival handling keeps the editor rewrite out of these prs. deleting the temporary tests gives up continuous coverage of those journeys.
