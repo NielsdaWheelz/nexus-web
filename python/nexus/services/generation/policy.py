@@ -5,7 +5,7 @@ Codex selection, except that the operator may put metadata research on the
 Antigravity subscriber's qualified tuple for that subscriber's own jobs; chat runs
 the user's selection and keeps its exact initial seed. The route is fixed before
 dispatch, and a failure on it never retries elsewhere.
-Route and effort defaults affect editor choices, never eligibility.
+Effort defaults affect editor choices, never eligibility.
 Budgets that no route enforces are not recorded.
 """
 
@@ -19,7 +19,6 @@ from nexus.config import GenerationApiProvider, get_settings
 from nexus.schemas.llm import (
     AntigravityPersonalSelection,
     CodexPersonalSelection,
-    GenerationModelDefault,
     GenerationSelection,
 )
 from nexus.services.generation.contract import BackgroundOperation, Operation, OwnerKind
@@ -44,20 +43,12 @@ CHAT_OUTPUT_BUDGET_TOKENS: Final = 32_000
 PROVIDER_MAX_TURNS: Final = 24
 MEMORY_PLANS: Final = frozenset({"ChatMemoryRead", "ChatMemoryReadSave"})
 
-_CHAT_SEED_MODEL = GenerationModelDefault(model_key="gpt-6.2-sol", mode=None)
+_CHAT_SEED_MODEL = "gpt-6.2-sol"
 _CHAT_SEED_EFFORT = "xhigh"
 
-_CHAT_MODEL_DEFAULTS: dict[GenerationApiProvider | None, GenerationModelDefault] = {
-    None: _CHAT_SEED_MODEL,
-    "openai": GenerationModelDefault(model_key="openai:gpt-6.2-sol", mode="standard"),
-    "anthropic": GenerationModelDefault(model_key="anthropic:claude-sonnet-5-5", mode="adaptive"),
-    "gemini": GenerationModelDefault(model_key="gemini:gemini-4-hydrogen", mode=None),
-    "deepseek": GenerationModelDefault(model_key="deepseek:deepseek-flash", mode=None),
-    "xai": GenerationModelDefault(model_key="xai:grok-4.7", mode=None),
-}
 _CHAT_EFFORT_DEFAULTS: dict[tuple[GenerationApiProvider | None, str, str | None], str] = {
     (None, "gpt-6.2-astra", None): "xhigh",
-    (None, _CHAT_SEED_MODEL.model_key, _CHAT_SEED_MODEL.mode): _CHAT_SEED_EFFORT,
+    (None, _CHAT_SEED_MODEL, None): _CHAT_SEED_EFFORT,
     (None, "gpt-6.1-terra", None): "low",
     (None, "gpt-6-luna", None): "xhigh",
     ("openai", "openai:gpt-6.2-astra", "standard"): "xhigh",
@@ -100,7 +91,7 @@ def _codex(model: str, reasoning: str) -> CodexPersonalSelection:
 _TABLE: dict[Operation, OperationPolicy] = {
     "chat": OperationPolicy(
         owner_kind="chat_run",
-        selection=_codex(_CHAT_SEED_MODEL.model_key, _CHAT_SEED_EFFORT),
+        selection=_codex(_CHAT_SEED_MODEL, _CHAT_SEED_EFFORT),
         output="Text",
         timeout_seconds=900,
         input_max_bytes=512 * 1024,
@@ -146,10 +137,6 @@ def policy_selection(operation: Operation, requester: UUID) -> GenerationSelecti
     return _TABLE[operation].selection
 
 
-def chat_model_default(provider: GenerationApiProvider | None) -> GenerationModelDefault:
-    return _CHAT_MODEL_DEFAULTS[provider]
-
-
 def chat_effort_default(
     provider: GenerationApiProvider | None, model_key: str, mode: str | None
 ) -> str | None:
@@ -174,8 +161,6 @@ def validate_policy() -> None:
 
     if set(_TABLE) != {"chat", *get_args(BackgroundOperation.__value__)}:
         raise AssertionError("the generation operation table is not total")
-    if set(_CHAT_MODEL_DEFAULTS) != {None, *get_args(GenerationApiProvider.__value__)}:
-        raise AssertionError("the chat route preference table is not total")
     for operation, entry in _TABLE.items():
         if not entry.tool_plans <= PLANS.keys():
             raise AssertionError(f"{operation} names a tool plan that does not exist")
