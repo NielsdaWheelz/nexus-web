@@ -96,6 +96,15 @@ the paired host started at one-minute load 36.35 on 18 logical cpus.
 `final-aac-v3-2-web/firefox-timing.sha256` and
 `android-merged-aac8879b-retry/timing-phase.sha256` verify those runs.
 
+the paired transport replay of that same build put the cold fold's first
+child-window request 307.9 ms after click, 240.6 ms after the fold expanded.
+earlier replica, snapshot, pending sync, outline and device work occupy
+218.1 ms of measured bridge activity in that interval. the actual window
+returned in 12.2 ms. the target snapshot took 5.7 ms once sent. both profiled
+doors needed no destination point read and became usable within 186 ms after
+click. the bridge spans combine service and delivery time and do not establish
+which operations held a queue. see `android-merged-aac-transport/transport-critical-path.log`.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if

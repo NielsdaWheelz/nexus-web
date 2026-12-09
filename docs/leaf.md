@@ -84,6 +84,8 @@ the [door gesture model](models/DoorGesture.tla) checks press, motion, range cha
 
 the [title yield model](models/TitleYield.tla) follows mounting, changing or withdrawing the observed heading, attention, measurement and unmount. attention arms the current visit, and only the current observer can change its yield. tlc checked 127 distinct states with three observer identities. resets on heading changes and measurements from retired observers each produced a counterexample.
 
+the [canonical root model](models/CanonicalRoot.tla) checks observation, admission, deletion and restoration inside one visit. tlc checked 522 distinct states over three frontend-known revisions. withdrawing the observer when a previously admitted root went missing prevented recovery. removing the current-answer check allowed a stale publication. recovery assumes fair completion of current reads and admissions.
+
 **fold memory** (`lib/notes/foldMemory.ts`), constructed once per store in `lib/authored/provider.tsx`, read through `useFoldMemory(): FoldMemory | null` (null until loaded; an outline waits for it as it waits for its first window).
 
 ```ts
