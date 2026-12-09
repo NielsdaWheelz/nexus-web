@@ -2,8 +2,10 @@
 .composer {
   max-width: var(--librarian-column);
   margin: 0 auto;
-  padding: 0 var(--librarian-gutter) var(--space-2);
+  padding-inline: var(--librarian-gutter);
 }
+
+.foot { padding-block-end: var(--space-2); }
 
 .rule {
   position: relative;
@@ -56,7 +58,17 @@
 .hint { margin-inline-start: var(--space-2); color: var(--ink-faint); font-family: var(--font-mono); font-size: var(--text-xs); }
 
 @media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
-  .composer { --control-min-size: var(--size-xl); }
+  .composer { inline-size: 100%; --control-min-size: var(--size-xl); }
+  .draft, .draft > .composer { display: flex; flex-direction: column; min-block-size: 0; }
+  .draft { overflow-y: auto; }
+  .draft > :not(.composer), .composer > :not(.input) { flex-shrink: 0; }
+  .foot { flex: none; padding-block-end: var(--nexus-gap); }
+  .row { flex-wrap: wrap; row-gap: 0; min-block-size: var(--nexus-size); padding-right: var(--nexus-seat); }
+  .send { align-self: end; block-size: var(--nexus-size); margin-inline-end: 0; }
+}
+
+@media (768px < width <= 900px) and (orientation: landscape) and (pointer: coarse) {
+  .composer { max-width: min(var(--librarian-column), var(--content-max-width)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -195,11 +195,12 @@ export default function Librarian() {
         <div className={styles.dockAction} ref={setActionSlot} />
         <StageAnchor kind="Pane" paneId={runtime.paneId} below={actionSlot} />
         <div className={styles.composerSlot}>
-          {commandFeedback}
-          {!searching && history.status === "ready" && history.error ? <Fact line={{ fact: "messages stopped updating." }} verbs={[{ label: "retry", commandKey: "refresh librarian", run: history.refetch }]} /> : null}
           <ChatComposer choice={choice} refused={refused} currentSelection={currentSelection}
             autoSend={composer?.send ? { id: composer.id, draft: composer.send } : null} catalog={catalog}
-            command={command} owner={commandOwner} focusKey={composer?.id ?? null} recall={recall} />
+            command={command} owner={commandOwner} focusKey={composer?.id ?? null} recall={recall} feedback={<>
+              {commandFeedback}
+              {!searching && history.status === "ready" && history.error ? <Fact line={{ fact: "messages stopped updating." }} verbs={[{ label: "retry", commandKey: "refresh librarian", run: history.refetch }]} /> : null}
+            </>} />
         </div>
       </div>
     </div>

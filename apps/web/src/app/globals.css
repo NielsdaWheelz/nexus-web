@@ -145,8 +145,12 @@
   --reader-occlusion-top: 0px;
   --reader-occlusion-bottom: 0px;
   --mobile-content-bottom-clearance: var(--viewport-safe-bottom);
+  --mobile-floor: var(--viewport-safe-bottom);
   --mobile-nexus-bottom-offset: var(--viewport-safe-bottom);
   --mobile-overlay-keyboard-inset: 0px;
+  --nexus-size: 48px;
+  --nexus-gap: 12px;
+  --nexus-seat: 0px;
   --resize-handle-width: 8px;
   --content-max-width: 700px;
 

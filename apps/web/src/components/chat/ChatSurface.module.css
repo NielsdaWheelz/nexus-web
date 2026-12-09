@@ -165,7 +165,10 @@
 @media (any-pointer: coarse), (max-width: 768px) {
   .receipts, .foot, .attachmentReveal, .openLatest, .latest { --control-min-size: var(--size-xl); }
 }
-@media (max-width: 768px) { .surface { padding-bottom: var(--mobile-content-bottom-clearance); } }
+@media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
+  .surface { padding-bottom: var(--mobile-floor); }
+  .composerSlot { display: flex; flex-direction: column; }
+}
 @media (prefers-reduced-motion: reduce) { .dot[data-running] { animation: none; } }
 @media (forced-colors: active) {
   .quiet { opacity: 1; }

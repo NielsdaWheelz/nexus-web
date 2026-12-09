@@ -79,3 +79,12 @@ browser verdict and timing independently of the temporary artifacts.
 on 2026-12-09 the foot's browser and android labs removed their owned runtimes.
 docker virtualization pid 5791 held detached source checkouts, including the
 baseline and candidate for the modal-origin fix. [foot qualification](../foot.md#qualification)
+
+the 2026-12-09 seat rehearsals removed their owned browser runtimes.
+docker virtualization pid 5791 held the red checkouts `rehearsal-xa_sokjn`
+and `rehearsal-jiiypbv2` and the final chromium checkouts
+`rehearsal-7bkyn385`, `rehearsal-bk8yni66` and `rehearsal-onuzrnm1`.
+the clean android checkout `rehearsal-dztd8925` had the same holder after the
+package, private adb and emulator teardown. the separate static rehearsal
+removed its checkout. the reopened reports and cleanup receipts are named
+in the [seat qualification](../seat.md#qualification-notes).

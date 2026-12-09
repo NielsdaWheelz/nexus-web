@@ -349,7 +349,7 @@ export default function DocumentReaderView(
       </div> : null}
       <div className={styles.lane}>
         <div className={styles.measure}>
-          <div ref={feedback} className={`${styles.statusStack} ${styles.feedback}`}>
+          <div ref={feedback} className={`${styles.statusStack} ${styles.feedback}`} data-docked={docked || undefined}>
             {tracked ? <StatusStrip reader={runtime} speak={speak} saveFailure={props.saveFailure} loadFailure={props.loadFailure} returnFocus={returnFocus} /> : null}
             {props.lane}
             {docked ? props.brow : null}

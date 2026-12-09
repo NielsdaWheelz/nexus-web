@@ -127,7 +127,6 @@
   scrollbar-gutter: stable;
   overscroll-behavior-y: contain;
   padding-top: var(--reader-content-inset-top, 0px);
-  padding-bottom: calc(var(--reader-content-inset-bottom, 0px) + var(--reader-feedback-height, 0px));
   scroll-padding-top: calc(var(--reader-content-inset-top, 0px) + var(--space-12));
 }
 
@@ -447,8 +446,14 @@
   inset: 0;
   overflow: auto;
   padding-top: var(--reader-content-inset-top, 0px);
-  padding-bottom: calc(var(--reader-content-inset-bottom, 0px) + var(--reader-feedback-height, 0px));
   scroll-padding-top: calc(var(--reader-content-inset-top, 0px) + var(--space-4));
+}
+
+/* The trailing space must not enlarge the box that measures its own inset. */
+:is(.scrollport, .pdfScrollport)::after {
+  content: "";
+  display: block;
+  block-size: calc(var(--reader-content-inset-bottom, 0px) + var(--reader-feedback-height, 0px));
 }
 
 /* Opening/failure content owns its scroll and clears the shown pane envelope. */
@@ -495,6 +500,16 @@
 
 @media (max-width: 768px),
   (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
+  .frame[data-reader-overlay] .statusStack:is(:not([data-docked]):not(:empty), [data-docked]:has(> :not(:last-child))) {
+    --control-min-size: var(--size-xl);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-block-size: calc(var(--nexus-size) + var(--nexus-gap));
+    padding-right: max(var(--space-4), var(--nexus-seat));
+    padding-block-end: var(--nexus-gap);
+  }
+
   .scrollport {
     scroll-padding-top: calc(var(--reader-content-inset-top, 0px) + var(--space-4));
   }

@@ -29,12 +29,6 @@
   display: none;
 }
 
-@media (max-width: 768px) {
-  .host {
-    grid-template-rows: minmax(0, 1fr);
-  }
-}
-
 /* ── Pane route boundary ── */
 
 .paneErrorBoundaryShell {
@@ -83,6 +77,7 @@
 /* The grid row-2 wrapper. min-width: 0 clamps the implicit grid column so the
    pane canvas scrolls instead of the row expanding to fit every pane. */
 .canvasViewport {
+  grid-row: 2;
   position: relative;
   min-width: 0;
   min-height: 0;

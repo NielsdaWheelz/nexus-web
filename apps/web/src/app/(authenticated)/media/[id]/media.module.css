@@ -86,7 +86,7 @@
   min-width: 0;
   min-height: 0;
   max-block-size: calc(100% - var(--mobile-pane-content-offset));
-  padding-block-end: var(--mobile-content-bottom-clearance);
+  padding-block-end: calc(var(--mobile-floor) + var(--nexus-gap));
   border-block-start: var(--stroke-hairline) solid var(--edge);
   background: var(--surface-2);
 }
@@ -135,6 +135,8 @@
   display: none;
 }
 
+.selectionDetails:has(> [data-dock-foot]) { padding-block-end: 0; }
+
 /* A provisional range's feedback changes without moving its actions. Keep the
  * same slot after focus freezes the capture, through the eventual native click. */
 .selectionDetails[data-fresh="true"] {
@@ -167,9 +169,28 @@
 .selectionSecondary {
   display: flex;
   flex: none;
-  padding-block: var(--space-1);
-  padding-inline-end: var(--space-1);
+  align-self: end;
 }
+
+.selectionSecondary > div { display: flex; }
+
+.mobileComposer [data-dock-foot] {
+  --control-min-size: var(--nexus-size);
+  min-block-size: var(--nexus-size);
+  padding-right: var(--nexus-seat);
+}
+
+.selectionRefinement[data-dock-foot] {
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: flex-end;
+}
+
+.selectionRefinement[data-dock-foot] > button,
+.selectionSecondary button { block-size: var(--nexus-size); }
+
+.selectionRefinement[data-dock-foot] > button { padding-inline: var(--space-1); }
+.selectionRefinement[data-dock-foot] > span { flex-basis: 12ch; max-block-size: none; }
 
 .selectionRefinement {
   display: flex;

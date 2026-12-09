@@ -60,7 +60,7 @@ const PaneContent = memo(function PaneContent(props: {
   const runtime = requirePaneRuntime(usePaneRuntime(), "PaneContent");
   const availability = useAuthoredAvailability();
   const active = usePaneIsActive();
-  const needsStore = ["notes", "pageNew", "page", "dailyDate", "habits", "cards", "highlight", "xCapture", "media"].includes(props.routeId);
+  const needsStore = ["notes", "pageNew", "page", "dailyDate", "habits", "cards", "highlight", "xCapture", "media", "librarian"].includes(props.routeId);
   useEffect(() => {
     if (active && needsStore) window.dispatchEvent(new Event("nexus:authored-needed"));
   }, [active, needsStore]);

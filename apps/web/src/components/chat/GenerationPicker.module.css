@@ -138,6 +138,10 @@
   font-variant-caps: normal;
 }
 
+@media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
+  .inline { max-inline-size: 100%; }
+}
+
 @media (max-width: 500px) {
   .row { grid-template-columns: minmax(0, 1fr) minmax(96px, 39%); }
   .row[role="row"] .dial { --ramp-pitch: 11px; }
