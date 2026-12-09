@@ -49,8 +49,8 @@ Commit == /\ view = "open" /\ armed # None /\ cursor # None
           /\ \/ view' = "closed" /\ armed' = None /\ cursor' = None
              \/ UNCHANGED <<view, armed, cursor>>
 \* The composer's ramp: another stop on the road the draft already runs.
-Nudge(s) == /\ sel \in Selectable(cat) /\ s \in cat[sel[1]].ladder
-            /\ sel' = <<sel[1], s>> /\ last' = "commit" /\ UNCHANGED <<cat, view, armed, cursor>>
+Nudge(s) == /\ sel \in Selectable(cat) /\ s \in cat[sel[1]].ladder /\ s # sel[2]
+            /\ sel' = <<sel[1], s>> /\ last' = "nudge" /\ UNCHANGED <<cat, view, armed, cursor>>
 
 Next == \/ Refresh \/ Recall \/ Reset \/ Open \/ Close \/ Commit
         \/ \E r \in Roads : Arm(r) \/ \E s \in Stops : Point(r, s)
@@ -60,11 +60,16 @@ Spec == Init /\ [][Next]_vars
 \* The roster never rests on a road or stop the catalog cannot run.
 Sound == IF view = "closed" THEN armed = None /\ cursor = None
          ELSE /\ (armed = None) <=> (Runnable(cat) = {})
-              /\ armed # None => /\ armed \in Runnable(cat)
-                                 /\ cursor \in cat[armed].ladder \cup {None}
-\* Navigation and the catalog never change the draft. A commit writes only a choice the catalog runs then.
-Exact == [][\/ sel' = sel
-            \/ last' = "recall" /\ sel = None
-            \/ last' = "reset" /\ sel' = None
-            \/ last' = "commit" /\ cat' = cat /\ sel' \in Selectable(cat)]_vars
+              /\ IF armed = None THEN cursor = None
+                 ELSE /\ armed \in Runnable(cat)
+                      /\ cursor \in cat[armed].ladder \cup {None}
+\* Only a draft-writing act may change the draft, and each act has its own exact source and result.
+Exact == [][CASE last' = "recall" -> sel = None /\ sel' \in Roads \X Stops
+              [] last' = "reset" -> sel # None /\ sel' = None
+              [] last' = "commit" -> /\ view = "open" /\ cat' = cat
+                                    /\ sel' = <<armed, cursor>> /\ sel' \in Selectable(cat)
+              [] last' = "nudge" -> /\ cat' = cat
+                                   /\ sel \in Selectable(cat) /\ sel' \in Selectable(cat)
+                                   /\ sel'[1] = sel[1] /\ sel' # sel
+              [] OTHER -> sel' = sel]_vars
 =============================================================================
