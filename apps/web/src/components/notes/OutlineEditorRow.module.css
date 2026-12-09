@@ -189,7 +189,6 @@
   transition: opacity var(--duration-fast) var(--ease-snap);
 }
 
-.row:hover .leading > [data-outline-disclose] > .control,
 .row[data-selected="true"] .leading > [data-outline-disclose] > .control,
 .leading > [data-outline-disclose]:focus-within > .control,
 .leading[data-fold="shut"]:not(:has([data-marker="note"])) > [data-outline-disclose] > .control {
@@ -273,6 +272,7 @@
 }
 
 @media (hover: hover) {
+  .row:hover .leading > [data-outline-disclose] > .control {opacity: 1;}
   .row:hover .bullet {color: var(--ink);}
 }
 
@@ -317,11 +317,18 @@
 }
 
 @media (any-pointer: coarse) {
-  /* the slot shows a shut branch and takes no press: folding is in the row's menu. */
-  .row .leading > [data-outline-disclose] > .control {pointer-events: none;}
-  .row .leading > [data-outline-disclose] > .control[aria-expanded="true"] {opacity: 0;}
-  /* the bullet spans its row: the line and both pads, the pads given back so adjacent targets abut. */
-  .bullet {height: calc(1lh + 2 * var(--outline-pad)); margin-block: calc(-1 * var(--outline-pad));}
+  .row .leading > [data-outline-disclose] > .control:not([data-outline-touch-disclose]) {pointer-events: none;}
+  .row .leading > [data-outline-disclose] > .control:not([data-outline-touch-disclose])[aria-expanded="true"] {opacity: 0;}
+  .leading[data-fold="open"] > [data-outline-disclose] > .control[data-outline-touch-disclose] {opacity: 1;}
+  .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {
+    margin-inline-start: min(0px, calc(var(--outline-disclose) - 24px));
+  }
+  /* The controls span the first line and both pads, so adjacent targets abut. */
+  .bullet,
+  .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {
+    height: calc(1lh + 2 * var(--outline-pad));
+    margin-block: calc(-1 * var(--outline-pad));
+  }
   .row:has(> .head > .leading :is([data-marker="todo"], [data-marker="habit"])) {
     --outline-pad: max(4px, calc((44px - 1lh) / 2));
   }

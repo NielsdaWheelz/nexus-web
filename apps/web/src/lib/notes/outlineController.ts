@@ -183,7 +183,13 @@ export class OutlineController {
   private unbindFocus: (() => void) | null = null;
   private waiting: {row_id: string | null; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease: () => boolean; resolve(result?: Promise<void>): void; annotation?: true; native?: {ref: string | null; kind: "body" | "title" | "reference"}} | null = null;
   private deferred = false;
-  filter = "";
+  private filter = "";
+  setFilter(text: string): void {
+    const filter = text.trim();
+    if (filter === this.filter) return;
+    this.filter = filter;
+    this.notify();
+  }
   private motion: ScrollMotion = "still";
   private publishStructure: (() => void) | null = null;
   private structureRevision: string | null = null;
@@ -1961,14 +1967,15 @@ export class OutlineController {
       if (this.active && selection) {this.changed("semantic"); void this.focus(destination.row_id, selection, lease);}
     }).catch(error => {if (this.active) {this.error = error; this.notify();}});
   }
+  private structuralScope(row: OutlineRow): string {
+    for (let parent = row.parent_id; parent !== null; parent = this.parent(parent)) {
+      if (this.embedded.has(parent)) return parent;
+    }
+    return this.pending.root_id;
+  }
   rangeSnapshot(): RangeSnapshot {
-    const scope = (row: OutlineRow): string => {
-      let parent = row.parent_id;
-      while (parent !== null) {if (this.embedded.has(parent)) return parent; parent = this.parent(parent);}
-      return this.pending.root_id;
-    };
     const rows = [...this.rows.values()].map(row => ({row_id: row.row_id, ref: row.ref, link_id: row.link?.link_id ?? null,
-      parent_id: row.parent_id, parent_ref: row.parent_ref, scope_id: scope(row), kind: row.kind, root: row.root, seed: row.seed,
+      parent_id: row.parent_id, parent_ref: row.parent_ref, scope_id: this.structuralScope(row), kind: row.kind, root: row.root, seed: row.seed,
       selectable: !row.root && !row.seed && !row.gap, eligible_parent: row.kind === "body" && !row.terminal && !row.gap,
       ready: !this.filter.trim() && !this.blockedRows.has(row.row_id) && (row.kind === "reference" || this.editableReady(row)), gap: row.gap === "before" || row.gap === "after"}));
     if (!this.rows.has(this.pending.root_id)) rows.push({row_id: this.pending.root_id, ref: this.rootRef, link_id: null, parent_id: null,
@@ -2482,6 +2489,7 @@ export class OutlineController {
       depth: row.depth, parent_id: row.parent_id, label: this.label(row), href: this.href(row), mirrors: this.mirrors(row),
       parentRef: row.parent_ref, parentLabel: this.labelOf(row.parent_id), day: this.day(row), oversized: row.oversized === true,
       childrenAvailable: this.canDisclose(row), returnLine: this.returnLine(row), read: this.branchRead(row.row_id), open: row.open, terminal: row.terminal, selected: this.selected.has(row.row_id),
+      touchDisclose: this.primaryWriting && this.structuralScope(row) === this.pending.root_id,
       workOwners: owners => this.workOwners.set(row.row_id, owners),
       annotation: row.resource?.kind === "highlight" && !row.oversized && !row.terminal && !this.filter.trim() ? this.annotation(row.row_id) : null,
       toggle: () => {this.toggle(row.row_id); this.focused = false; this.notify();}, select: () => this.select(row.row_id),
@@ -2596,7 +2604,7 @@ export class OutlineController {
       dom.dataset.outlineRow = id; dom.dataset.outlineOccurrence = id; dom.dataset.outlineKind = row.kind === "body" ? "note" : row.kind;
       dom.dataset.depth = String(row.depth); dom.style.setProperty("--outline-depth", String(row.depth));
       leading.hidden = !!row.gap;
-      if (!row.open && this.childProof(row) === true) leading.dataset.fold = "shut"; else delete leading.dataset.fold;
+      if (this.childProof(row) === true) leading.dataset.fold = row.open ? "open" : "shut"; else delete leading.dataset.fold;
       leading.tabIndex = -1;
       if (!leading.hidden && !row.seed) {
         leading.dataset.outlineTarget = "true"; leading.dataset.rowFocusable = "true"; leading.setAttribute("role", "group"); leading.setAttribute("aria-label", `outline item: ${this.label(row)}`);

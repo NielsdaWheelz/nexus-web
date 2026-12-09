@@ -191,7 +191,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
     return () => {frame.scrollport.removeEventListener("scroll", update); resize.disconnect();};
   }, [controller]);
   const editorReady = useCallback((handle: NoteEditorHandle | null) => {controller.setHandle(handle); onReady(handle ? controller : null);}, [controller, onReady]);
-  useLayoutEffect(() => {controller.filter = filter; controller.revealExternal = resources?.reveal ?? null; controller.rootField = rootField; controller.refresh();}, [controller, filter, pending.value.revision, rootField, resources?.reveal]);
+  useLayoutEffect(() => {controller.setFilter(filter); controller.revealExternal = resources?.reveal ?? null; controller.rootField = rootField; controller.refresh();}, [controller, filter, pending.value.revision, rootField, resources?.reveal]);
   const filterText = filter.trim(), disclosure = controller.disclosureKey();
   const setPending = pending.set;
   const remember = useCallback((id: string, scope: OpenOutlineScope) => setPending(value => {

@@ -49,6 +49,16 @@ their existing transport. tlc checked 190,493 distinct states in the extended
 admission model. mixed-revision groups and stale publication each produced a
 counterexample.
 
+the paired replay of `d94a8a065` completed all 40 eligible samples, with 14
+over 400 ms. maxima were 612.6 ms for a leaf, 2,359.4 ms for a fold,
+2,071.8 ms for a door and 158.6 ms for dates. the slowest fold spent 2,283.7 ms
+after the trusted click. `android-root-reveal-d94a8a065/timing-phase.sha256`
+verifies the source, fixture cleanup and raw samples.
+
+firefox's `3f87615e3` profile posted four or five snapshot reads before each
+cold fold became usable. the three folds took 220, 181 and 437 ms. that profile
+exercised leaf and fold paths. the complete timing gate uses separate samples.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if

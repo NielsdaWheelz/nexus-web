@@ -111,6 +111,7 @@ export interface OutlineRowChrome {
   parentRef: string;
   parentLabel: string;
   childrenAvailable: boolean;
+  touchDisclose: boolean;
   read: BranchRead;
   open: boolean;
   returnLine: {kind: "absent"} | {kind: "return"; label: string; target: OutlineTarget};
@@ -144,7 +145,7 @@ function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["retu
   </button>;
 }
 
-export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history:OutlineHistory}) {
+export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history: OutlineHistory}) {
   const runtime = usePaneRuntime();
   const today = useAccountToday();
   const coarse = useTouchCapable();
@@ -182,7 +183,7 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       ? {kind: "command", id: "Outline.CollapseBlock", label: "collapse", icon: null, restoreFocusOnClose: false, onSelect: row.toggle}
       : {kind: "command", id: "Outline.ExpandBlock", label: "expand", icon: null, restoreFocusOnClose: false, onSelect: row.toggle});
     if (row.ref !== null) actions.push({kind: "command", id: "Resource.Relation.unlink", label: row.parentRef.startsWith("page:") ? "remove from this page" : `unlink from ${row.parentLabel}`, icon: <Icon.Remove aria-hidden="true" />, restoreFocusOnClose: false, onSelect: row.unlink});
-    const control = `${styles.control} ${styles.bullet}`;
+    const bullet = `${styles.control} ${styles.bullet}`;
     // a touch tap on a bullet extends a standing selection to its row; a fine pointer keeps click to open and shift-click to range.
     const extended = (event: ReactMouseEvent) => {
       if (!row.extend || !(event.nativeEvent instanceof PointerEvent) || event.nativeEvent.pointerType !== "touch") return false;
@@ -197,19 +198,21 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
         omitResourceActions={check && row.href ? ["Open"] : undefined} linkSource={resource?.visible && !sourceMissing ? directLinkSource(resource.ref, row.label) : null} title={row.label} subjectKey={`outline:${row.row_id}`} label={`actions for ${row.label}`} hold="external"
         sections={[{id: "Occurrence", actions}]} renderContextAnchor={(context, menu) => {
           const ref = (node: HTMLElement | null) => {context.ref(node); mount.openMenu = node ? menu.open : null;};
-          return row.terminal ? <button {...context} ref={ref} type="button" className={control} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
+          return row.terminal ? <button {...context} ref={ref} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
             aria-label={`show earlier occurrence of ${row.label}`} onClick={event => {event.stopPropagation(); if (!extended(event)) row.reveal();}}>{glyph}</button>
-          : check ? <WorkSign resource={resource!} today={today} date={day} history={history} context={context} anchorRef={ref} className={control} marker={marker}
+          : check ? <WorkSign resource={resource!} today={today} date={day} history={history} context={context} anchorRef={ref} className={bullet} marker={marker}
             href={row.href} label={row.label} extended={extended}/>
-          : row.href ? <a {...context} ref={ref} className={control} href={row.href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
+          : row.href ? <a {...context} ref={ref} className={bullet} href={row.href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
             aria-label={`open ${identity}: ${row.label}`} data-workspace-rich-target="true"
             onClick={event => {if (!extended(event)) activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}});}}
             onKeyDown={event => {context.onKeyDown(event); if (!event.defaultPrevented) activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}});}}>{glyph}</a>
-          : <button {...context} ref={ref} type="button" className={control} tabIndex={0} data-outline-bullet="true" data-marker={marker}
+          : <button {...context} ref={ref} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-marker={marker}
             data-row-focusable="true" aria-label={`actions for ${identity}: ${row.label}`} onClick={extended}>{glyph}</button>;
         }}/>
     </span>;
-    const disclose = row.childrenAvailable ? <button type="button" className={styles.control} inert={coarse} data-row-focusable={coarse ? undefined : "true"}
+    const discloseInert = coarse && !row.touchDisclose;
+    const disclose = row.childrenAvailable ? <button type="button" className={styles.control} inert={discloseInert} data-row-focusable={discloseInert ? undefined : "true"}
+      data-outline-touch-disclose={row.touchDisclose ? "" : undefined}
       aria-label={`${row.open ? "collapse" : "expand"} ${row.label}`} aria-expanded={row.open} aria-busy={row.read.pending}
       onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); row.toggle();}}><Icon.Disclose open={row.open} size={12}/></button> : null;
     const back = row.returnLine;

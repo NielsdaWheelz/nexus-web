@@ -30,8 +30,14 @@
 
 @media (any-pointer: coarse) {
   .leaf {
+    --leaf-disclose-width: 24px;
     --leaf-sign-floor: 44px;
     touch-action: manipulation;
+  }
+
+  /* The disclosure button borrows 4px of the paper's left padding where the track first appears. */
+  @container primaryPane (52rem <= width < calc(52rem + 4px)) {
+    .leaf { --leaf-disclose-width: 20px; }
   }
 }
 

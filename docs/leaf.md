@@ -139,6 +139,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 
 - **always follow.** a click meant to place the caret inside a link follows it. the specimen's caret-line mode is cut. following a door from the keyboard inside editable text is not added.
 - **touch presses keep pan and pinch.** the leaf and the fold menu commands give up double-tap zoom so the webview can deliver a tap promptly.
+- **a touch fold has its own target.** the chevron taps in primary writing panes. the halo still stands alone on a shut note, and the adjacent bullet keeps its own action. beside the 52rem track, the chevron borrows 4px of left padding until a full 24px slot fits. its hit area keeps 24px, separate from the work sign's 44px target.
 - **the journal's `today` is two presses** from the header, one from the rail. the band date is not a second dates trigger. the day name yields on its top edge, as a page title does, not on any intersection.
 - **folds are per device.** what you open on the desk is shut on the phone until first sight opens it. syncing a fold is a replicated field on the link; not bought.
 - **a moved bullet starts at first sight** under its new parent. if the store revives an existing destination link, that exact edge can have a kept choice.
@@ -147,6 +148,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 - **first sight costs one live query per open branch, level by level.** no batched tree read is added; the viewport already sleeps branches out of view. if a rule-10 sample fails, batching `outline_windows` is the remedy and needs its own decision.
 - **ready explicit folds take precedence.** passive window admissions wait behind a ready explicit fold. viewport refreshes keep their loading feedback. work already in admission finishes first, and closing a branch or retiring an embed keeps its place on the same chain.
 - **two passive siblings can share admission.** they need proofs from one revision and at most two new documents between them. a failed shared snapshot sends the two proofs through individual admission so the right branch owns any error.
+- **native passive window reads enter one at a time.** a new direct read keeps its order with writes and with the passive read already in the store queue. other passive reads can fill later. the [dispatch model](models/OutlineReadDispatch.tla) checks this ordering, cancellation and eventual settlement with finite arrivals and fair execution.
 - **the first window holds one row.** page and note use the journal's small opening read. the viewport requests the remaining rows as needed, so the first row can appear while the rest of the paper fills.
 - **which occurrence of a shared note opens** depends on load order. the gate bounds a clique; it is not a canonical choice.
 - **the clique journey enters through one edge.** an open note contributes at most its degree minus its arrival edge. a six-note clique with one page link can show at most 26 rows. giving the page a link to every note adds five arrival rows and five to the sum of note degrees. when its six siblings all open, that graph shows 36 rows. the outline keeps those links.
@@ -162,7 +164,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 
 ## non-goals
 
-a notes size separate from the reader profile; hover previews; a link popover; pressing blank paper to append; a touch fold gesture; register copy; the elvish display sizes; naming other homes in the margin; moving children or citations into the margin; synced or pruned folds; a batched tree read; any change to links, storage or the wire.
+a notes size separate from the reader profile; hover previews; a link popover; pressing blank paper to append; a new fold gesture beyond taps, the hold menu and the keyboard; register copy; the elvish display sizes; naming other homes in the margin; moving children or citations into the margin; synced or pruned folds; a batched tree read; any change to links, storage or the wire.
 
 ## amendments
 
