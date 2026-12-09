@@ -501,7 +501,7 @@ export class WritingRuntime {
     } catch (error) {
       // The command is already durable if only release of the lease failed.
       if (receipt) {
-        reportError(error);
+        console.error("authored command saved but its lease release was not acknowledged", error);
         return receipt;
       }
       throw error;
