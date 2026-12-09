@@ -40,6 +40,15 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   neither intermediate value reached the sign. enter committed the final date
   and escape discarded a further edit. proof is in
   `nexus-work-margin-keyboard-facts`.
+- firefox at `bc519c7ef` passed all five behavior cases, including standing
+  capture, native date segments, facts and retained editing, dated habit
+  history, and the 320 px paper and reduced-motion record. its sparse day
+  showed 110 done todos followed by 110 checked habits. 13, 28 and 24 rows
+  were mounted at the head, role boundary and tail. canonical refs and
+  accessible ranks matched at each position through rank 219. the active
+  and stopped habit signs were checked. the live capacity case showed the
+  exact refusal and committed the next queued todo. the lab removed its
+  runtime. these checks ran in `nexus-work-margin-firefox-bc519c7ef-exact`.
 - the paired galaxy s22+ lab built and ran a disposable nexus apk. its
   presentation journey passed. the mixed register, facts and habit cases
   stopped before their assertions when a touch hold did not open the setup
@@ -172,7 +181,10 @@ the same probe, with the react history hook and an in-memory store port,
 reported one refusal, no pane defect, a released lease and a committed
 next-up row for the following entry. ordinary exact-frame retry still
 passed. the reopened logs are in `~/.local/state/nexus/work-margin-capture-capacity/`
-on the development workstation. the firefox replay for this case is pending.
+on the development workstation. the exact firefox replay confirmed the
+refusal and next commit. its separate timing case hit two matching setup
+outlines at a past date before collecting samples. the timing retry scopes
+that write to the exact historical article.
 
 ## acceptance still open
 
@@ -225,9 +237,9 @@ on the development workstation. the firefox replay for this case is pending.
 - finish the installed nexus phone checks in [daily work](release-daily-work.md)
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
-- qualify actual speech and the designer reviews of the three paper themes.
-  review the record's layout past the windowing bound. the candidate preserves
-  stable seek ranks there by drawing each habit on its own row, with a run-in
-  when the record reads whole.
+- qualify actual speech and the designer reviews of the three paper themes,
+  including the layout past the record's windowing bound. the candidate
+  preserves stable seek ranks by drawing each habit on its own row in a
+  sparse record. a whole record renders a run-in.
   delete the temporary journeys after the final accepted replay and reopen
   the named evidence before closing this issue.
