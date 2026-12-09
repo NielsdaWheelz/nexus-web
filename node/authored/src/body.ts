@@ -12,7 +12,7 @@ import {
 } from "./codepoints.ts";
 
 export interface BodyMark { type: "strong" | "em" | "code" | "underline" | "strikethrough" | "link"; attrs?: Record<string, unknown> }
-export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const MAX_IMAGE_DIMENSION = 4096;
 export type ImageMime = "image/png" | "image/jpeg" | "image/webp";
 export type ImageAttrs = {id: string; sha256: string; width: number; height: number; alt: string | null};

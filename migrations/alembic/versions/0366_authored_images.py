@@ -48,7 +48,7 @@ def upgrade() -> None:
             mime text NOT NULL CHECK (mime IN ('image/png','image/jpeg','image/webp')),
             width integer NOT NULL CHECK (width BETWEEN 1 AND 4096),
             height integer NOT NULL CHECK (height BETWEEN 1 AND 4096),
-            bytes bytea NOT NULL CHECK (octet_length(bytes) BETWEEN 1 AND 4194304),
+            bytes bytea NOT NULL CHECK (octet_length(bytes) BETWEEN 1 AND 3145728),
             PRIMARY KEY (account_id,id)
         )
     """)
