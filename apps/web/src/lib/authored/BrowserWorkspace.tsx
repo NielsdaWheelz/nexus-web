@@ -214,16 +214,12 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       releaseAccount = bindApiAccount(identity.user_id);
       const selected = started === null ? null : select(identity.user_id, started);
       const headers = { "X-Nexus-Account": identity.user_id };
-      const readSettings = () => Promise.all([
-        apiFetch<ApiJson<"/me/reader-profile", "get">>("/api/me/reader-profile", { headers, signal }),
-        apiFetch<ApiJson<"/me/workspace-session", "get">>("/api/me/workspace-session", { headers, signal }),
-      ]);
-      let settings: ReturnType<typeof readSettings> | null = readSettings();
-      void settings.catch(() => {});
       const finish = async (early: EarlyRead | null) => {
-        const activeSettings = settings ?? readSettings();
-        settings = null;
-        const [[profile, workspace], { enterWorkspace }] = await Promise.all([activeSettings, loadShell()]);
+        const [profile, workspace, { enterWorkspace }] = await Promise.all([
+          apiFetch<ApiJson<"/me/reader-profile", "get">>("/api/me/reader-profile", { headers, signal }),
+          apiFetch<ApiJson<"/me/workspace-session", "get">>("/api/me/workspace-session", { headers, signal }),
+          loadShell(),
+        ]);
         launch.checkRoute();
         const binding: BrowserBinding = {
           account: { account_id: identity.user_id, calendar_time_zone: identity.calendar_time_zone, cards_new_per_day: identity.cards_new_per_day },
