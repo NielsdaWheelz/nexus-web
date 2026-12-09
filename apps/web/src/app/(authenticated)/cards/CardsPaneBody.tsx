@@ -126,14 +126,14 @@ export default function CardsPaneBody() {
       const commit = await tryWorkCommand(history, {
         kind: "review_card", ref, review_id: reviewId, local_date: day,
         at_ms: Math.min(MAX_PAGE_WORK_AT_MS, Math.max(1, at)), grade: value, today: day,
-      }, say, receipt => {
+      }, say, {settled: receipt => {
         const review = receipt.change.card_reviews.find(row => row.id === reviewId);
         if (!review) return;
         setRestoredRef(review.grade.value === null ? ref : null);
         if (review.grade.value !== null) setLastReviewDay(review.local_date);
         focusNext.current = true;
         advance(receipt.store_revision);
-      });
+      }});
       focusNext.current = true;
       if (commit !== null) {
         setLastReviewDay(day);

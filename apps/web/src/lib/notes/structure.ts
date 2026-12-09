@@ -172,7 +172,10 @@ interface FocusOwner {
   publish(documents: readonly WritingDocument[], target: InputBookmark, source: InputBookmark, mayFocus: () => boolean, committed: Promise<LocalCommit>, action: "undo" | "redo"): void;
 }
 
-export type WorkReplay = (redo: boolean, committed: Promise<LocalCommit>) => void;
+export type WorkReplay = {
+  admitted?(redo: boolean, committed: Promise<LocalCommit>): void;
+  settled?(receipt: LocalCommit): void;
+};
 
 export class OutlineHistory {
   private readonly past: Group[] = [];
@@ -407,8 +410,9 @@ export class OutlineHistory {
         }});
       const committed = this.track(group, applied.result, eligible, receipt => {
         inverse = inverseWork(receipt);
+        if (!this.closed) onReplay?.settled?.(receipt);
       });
-      onReplay?.(redo, committed);
+      if (!this.closed) onReplay?.admitted?.(redo, committed);
       return {result:applied.result, committed};
     };
     const committed = this.track(group, admitted.result, eligible, receipt => {inverse = inverseWork(receipt); if (!inverse.length && !manager?.undoStack.length && !manager?.redoStack.length) this.release(group);});

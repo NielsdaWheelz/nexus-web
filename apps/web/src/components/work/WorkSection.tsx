@@ -80,11 +80,11 @@ function useWorkBoard(history: OutlineHistory) {
   };
   const complete = (list: ListKind, row: WorkIndexItem, {intent, at}: WorkCompletion) => {
     const ref = row.ref, press = {};
-    const write = tryWorkCommand(history, intent, say, (redo, committed) => {
+    const write = tryWorkCommand(history, intent, say, {admitted: (redo, committed) => {
       if (redo) return;
       step(ref, press, current => current.phase === "leaving" ? {...current, exit:"undo"} : current);
       void committed.then(commit => returnRow(ref, press, commit), () => step(ref, press, () => null));
-    });
+    }});
     setPresence(previous => new Map(previous).set(ref, {phase:"leaving", exit:"hold", list, row, press, at, revision:null, write}));
     void write.then(commit => {
       if (commit === null) {
