@@ -149,7 +149,7 @@ function createMobileViewport() {
     const platformBand = new DOMRect(0, viewport.height - Math.max(safe, keyboardPx), viewport.width, Math.max(safe, keyboardPx));
     shownBottom.push(platformBand);
     visibleBottom.push(platformBand);
-    const floor = visibleBottom.filter(box => box !== disc);
+    const floor = visibleBottom.filter(box => box !== disc && box.height > 0);
     const gap = disc ? Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nexus-gap")) : 0;
     const seatOf = (box: DOMRect) => disc ? Math.max(0, Math.ceil(box.right - disc.left + gap)) : 0;
     root.setProperty("--mobile-content-bottom-clearance", `${envelope(visibleBottom, viewport, "Bottom")}px`);
