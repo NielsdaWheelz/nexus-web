@@ -92,9 +92,9 @@ pub fn passage_id(account: Uuid, source_ref: &str, exact: &str, prefix: &str, su
 
 a stored-data migration, run once by `python/scripts/recanonicalize.py`, deleted when verified. it moves every fragment to rule 3. **nothing is skipped:** an unmigrated article would fail the outline's own assertion on every open.
 
-**the count** (pr 1; read-only; a restored backup). it needs only the crate:
+**the count** (pr 1; read-only; a restored backup). it needs the crate and today's python rule, which pr 4 deletes:
 
-- fragments whose html or text changes, by owner (a media, a capture, a transcript), by kind (html alone, text) and by the first difference: table, carriage return, long node, comment, serializer, other. `other` holds the other repairs of the first paragraph, and is explained fragment by fragment.
+- fragments whose html or text changes, by owner (a media, a capture, a transcript) and by kind (html alone, text). a text change has one of two causes. `tree`: today's python rule, walking the new tree's events, gives the new text, so the two parsers alone account for it: a repair, a carriage return, a long node. `rule`: it does not. **`rule` is empty,** or the crate is wrong. each text change carries its first differing code point and the text around it.
 - fragments with no fixed point: over the cap, each with its depth and its last two strings; deeper than 511. none is expected over the cap. one is an html `plaintext`, a cycle or a deep misnesting, and is read before the rule is blamed.
 - fragments whose first write reads back as another tree, the ones `fixpoint` takes a third pass for: each with the first event at which the two reads differ, by its path in the first write, and whether its text differs. `reparse` is a column beside the first difference, not one of its values. and the most passes any storable fragment took.
 - every row of the table below that touches a changed fragment, each store counted alone; changed media by pinned and unpinned; server manifests of changed media.
@@ -160,7 +160,7 @@ uv run --locked --project python python python/scripts/recanonicalize.py \
   --database-url "$NEXUS_RESTORED_DATABASE_URL"
 ```
 
-the script emits json lines in one repeatable-read, read-only transaction. a text change is labelled by the event under its first differing code point: inside a table, a text node with a carriage return, a long node, beside a comment, and otherwise `other`. each text change includes its first differing code-point offset and the surrounding text for review. the server's saved workspace visits are counted from their current and history hrefs.
+the script emits json lines in one repeatable-read, read-only transaction. a text change is `tree` when today's python rule, driven by the new tree's events, gives the new text, and `rule` otherwise. each text change includes its first differing code-point offset and the surrounding text for review. the server's saved workspace visits are counted from their current and history hrefs.
 
 ## boundaries
 
