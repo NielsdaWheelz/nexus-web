@@ -12,7 +12,7 @@ import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { OverlayContext } from "@/lib/ui/overlay";
 import Slips from "./Slips";
-import { createStage, ShellContext, StageContext, useShell, useTransportVerbs, verbsForTransport, useStage, type Address, type CommandVerb, type Line, type Owner, type Retract, type Shell, type Verb, type Verbs } from "./stage";
+import { createStage, ShellContext, StageContext, useShell, useTransportVerbs, verbsForTransport, useStage, type Address, type CommandVerb, type Line, type OutcomeDelivery, type Owner, type Retract, type Shell, type Verb, type Verbs } from "./stage";
 
 /** One account's presentation, below geometry and above every owner that speaks.
  * The host owns sign-in. Its busy state updates in-flow verbs without replacing the command. */
@@ -40,12 +40,12 @@ export interface Outcome {
 }
 
 /** Any owner, above or below panes: the address follows the pane the owner renders in. */
-export function useOutcome(): Outcome {
+export function useOutcome(delivery: OutcomeDelivery = "after-typing"): Outcome {
   const stage = useStage();
   const address = useAddress();
   const { signIn } = useShell();
   const throwLater = useThrowLater();
-  const say = useCallback<Outcome["say"]>((line, verbs) => stage.say({ address, line, verbs: verbs ?? null }), [stage, address]);
+  const say = useCallback<Outcome["say"]>((line, verbs) => stage.say({ address, line, verbs: verbs ?? null, delivery }), [stage, address, delivery]);
   // Admission is read as `fail` is called, so no owner renders again as it moves.
   const fail = useCallback<Outcome["fail"]>((error, title, verb) => {
     if (isAbortError(error)) return () => {};
@@ -54,8 +54,8 @@ export function useOutcome(): Outcome {
       return () => {};
     }
     const transport = transportOf(error);
-    return stage.say({ address, line: TRANSPORT_LINES[transport].command(title), verbs: verbsForTransport(transport, { retry: verb, signIn }) });
-  }, [stage, address, signIn, throwLater]);
+    return stage.say({ address, line: TRANSPORT_LINES[transport].command(title), verbs: verbsForTransport(transport, { retry: verb, signIn }), delivery });
+  }, [stage, address, signIn, throwLater, delivery]);
   return useMemo(() => ({ say, fail }), [say, fail]);
 }
 

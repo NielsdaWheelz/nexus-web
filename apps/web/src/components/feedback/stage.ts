@@ -27,6 +27,7 @@ export type LinkVerb = { label: string; href: string; target?: "_blank"; onActiv
 export type Verb = CommandVerb | LinkVerb;
 export type Verbs = readonly [Verb] | readonly [Verb, Verb];
 export type Weight = "Plain" | "Held" | "Risk";
+export type OutcomeDelivery = "immediate" | "after-typing";
 export type Row = {
   /** A held row's is its owner's `id`, so a new owner of that id takes the row over; a said
    * row's is its own. */
@@ -91,6 +92,7 @@ type Room = { id: number; anchor: Anchor; element: HTMLElement; holds: Set<HoldK
 type Slip = {
   id: number;
   row: Row;
+  delivery: OutcomeDelivery;
   raised: number;
   room: Room | null;
   /** Once true, typing no longer holds it back. */
@@ -105,7 +107,7 @@ type Slip = {
 type Said = { text: string; occurrence: object };
 export type Speech = { Polite: Said | null; Assertive: Said | null };
 export type SlipView = { id: number; row: Row; leaving: Leaving | null; replaced: Line | null };
-export type RoomView = { id: number; anchor: Anchor; element: HTMLElement; slips: readonly SlipView[]; tucked: readonly Row[]; held: boolean; speaks: boolean };
+export type RoomView = { id: number; anchor: Anchor; element: HTMLElement; slips: readonly SlipView[]; tucked: readonly Row[]; held: boolean; speaks: boolean; direct: boolean };
 export type StageView = { rooms: readonly RoomView[]; typing: boolean; speech: Speech };
 
 function lifetime({ weight, verbs }: Row): number | null {
@@ -191,7 +193,7 @@ export function createStage() {
     for (const slip of slips) {
       const anchor = anchorOf(slip.row, world);
       const room = anchor === null ? null : roomOf(anchor);
-      const yields = !slip.shown && typing !== null && slip.row.weight !== "Risk" && performance.now() - slip.raised < TYPING_WAIT_MS;
+      const yields = !slip.shown && typing !== null && slip.delivery === "after-typing" && slip.row.weight !== "Risk" && performance.now() - slip.raised < TYPING_WAIT_MS;
       const next = yields ? null : room;
       if (next !== null && !slip.shown) arrived.add(slip);
       if (next !== null && next === slip.room) stood.add(slip); else slip.replaced = null;
@@ -243,6 +245,7 @@ export function createStage() {
         if (room.anchor.kind === "Pane" && here.length === 0) return [];
         return [{
           id: room.id, anchor: room.anchor, element: room.element, held: room.holds.size > 0, speaks: room === speaker,
+          direct: shown.some(slip => slip.delivery === "immediate" && slip.leaving === null),
           slips: shown.map(({ id, row, leaving, replaced }) => ({ id, row, leaving, replaced })),
           tucked: tucked.map(slip => slip.row),
         }];
@@ -279,7 +282,7 @@ export function createStage() {
   };
   const raise = (fields: Omit<Row, "tucked">) => {
     const row: Row = { ...fields, tucked: false };
-    const slip: Slip = { id: ++nextSlip, row, raised: performance.now(), room: null, shown: false, leaving: null, clock: null, replaced: null, spoken: null };
+    const slip: Slip = { id: ++nextSlip, row, delivery: "after-typing", raised: performance.now(), room: null, shown: false, leaving: null, clock: null, replaced: null, spoken: null };
     renewClock(slip);
     slips = [...slips, slip];
     return slip;
@@ -292,11 +295,12 @@ export function createStage() {
     },
     snapshot: () => view,
     /** A plain row. The same fact from the same place restarts and speaks again. */
-    say({ address, line, verbs }: { address: Address; line: Line; verbs: Verbs | null }): Retract {
+    say({ address, line, verbs, delivery = "after-typing" }: { address: Address; line: Line; verbs: Verbs | null; delivery?: OutcomeDelivery }): Retract {
       const raisedIn = topModal();
       const repeat = slips.find(({ row }) => row.weight === "Plain" && row.modal === raisedIn && sameAddress(row.address, address)
         && row.line.fact === line.fact && row.line.reason === line.reason);
       const slip = repeat ?? raise({ key: {}, address, modal: raisedIn, weight: "Plain", line, verbs, attempt: 0 });
+      slip.delivery = delivery;
       if (repeat) {
         repeat.row = { ...repeat.row, verbs, attempt: repeat.row.attempt + 1 };
         revive(repeat);
@@ -312,13 +316,14 @@ export function createStage() {
      * that mounts with no other mounted places the row as a raise does, so a holder that moves
      * into a dialog takes its row there. Turning to risk presents and speaks whatever the row had
      * settled into. */
-    hold({ key, owner, frame, risk, line, verbs, attempt }: Pick<Row, "line" | "verbs" | "attempt"> & { key: string; owner: Owner; frame: Layer | null; risk: boolean }): void {
+    hold({ key, owner, frame, risk, line, verbs, attempt, delivery = "after-typing" }: Pick<Row, "line" | "verbs" | "attempt"> & { key: string; owner: Owner; frame: Layer | null; risk: boolean; delivery?: OutcomeDelivery }): void {
       const earliest = owners.get(key)?.mounted[0];
       const existing = slipOf(key);
       const { address } = earliest ?? owner;
       const modal = earliest && existing ? existing.row.modal : frame === null || onOverlayStack(frame) ? topModal() : frame;
       const weight = risk ? "Risk" : "Held";
       const slip = existing ?? raise({ key, address, modal, weight, line, verbs, attempt });
+      slip.delivery = delivery;
       const renewed = slip.row.attempt !== attempt || slip.row.weight !== weight;
       const atRisk = risk && slip.row.weight !== "Risk";
       if (atRisk && slip.row.tucked) land(slip);

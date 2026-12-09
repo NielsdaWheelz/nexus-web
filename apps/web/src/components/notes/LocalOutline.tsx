@@ -100,7 +100,7 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
     const href = routeFor(ref);
     if (href === null) throw new Error("Displaced writing needs a permanent address");
     const key = `displaced-note:${ref}`;
-    stage.hold({key, owner: {address: {kind: "Workspace"}}, frame: null, risk: false, attempt: 0,
+    stage.hold({key, owner: {address: {kind: "Workspace"}}, frame: null, risk: false, attempt: 0, delivery: "immediate",
       line: {fact: "the note is saved on this device.", reason}, verbs: [
         {label: "open note", href, onActivate: event => {
           const current = workspace();
@@ -195,7 +195,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   useLayoutEffect(() => controller.setMotion(motion), [controller, motion]);
   useLayoutEffect(() => controller.readLayout().geometry.refreshRange?.());
   controller.platform = useRenderEnvironment().platform;
-  const {say} = useOutcome();
+  const {say} = useOutcome("immediate");
   const [manualCopy, setManualCopy] = useState<string | null>(null);
   const copied = useCopyFeedback(pending.owner);
   const copy = (text: string) => copied.copy(text).then(() => setManualCopy(null), (error: unknown) => {

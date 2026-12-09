@@ -103,6 +103,7 @@
 }
 
 .frame[data-typing][data-risk] { opacity: 0.4; }
+.frame[data-typing][data-direct] { opacity: 1; }
 
 .row {
   display: flex;

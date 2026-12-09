@@ -396,6 +396,7 @@ function Frame({ room, typing, focus }: { room: RoomView; typing: boolean; focus
     data-onset={onset ?? undefined}
     data-leaving={leaving ?? undefined}
     data-typing={typing || undefined}
+    data-direct={room.direct || undefined}
     data-risk={room.slips.some(({ row }) => row.weight === "Risk") || undefined}
     data-many={room.slips.length > 3 || undefined}
     onAnimationEnd={event => {

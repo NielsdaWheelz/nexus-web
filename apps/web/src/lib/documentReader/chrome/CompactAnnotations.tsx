@@ -96,7 +96,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   const [issue, setIssue] = useState<Issue | null>(null);
   const issueId = useId();
   const changedId = useId();
-  const { say } = useOutcome();
+  const { say } = useOutcome("immediate");
   // A failed frame retries through the account writing owner, never a new save.
   const blocked = useSyncExternalStore(writing?.subscribe ?? NO_SUBSCRIPTION, () => writing?.snapshot().error != null, () => false);
   const currentInput = useRef({open, mounted: true});

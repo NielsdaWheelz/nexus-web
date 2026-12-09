@@ -365,7 +365,7 @@ function NoteEditorContent(props: NoteEditorProps) {
   const [active, setActive] = useState<ReadonlySet<Format>>(new Set());
   const [presentation, setPresentation] = useState<"title" | "reference" | "prose" | "code">("prose");
   const [activeRowId, setActiveRowId] = useState<string | null>(null);
-  const { say, fail } = useOutcome();
+  const { say, fail } = useOutcome("immediate");
   const [referenceFocused, setReferenceFocused] = useState(false);
   const [referenceVisible, setReferenceVisible] = useState(true);
   const referenceHost = activeRowId !== null && props.projection ? props.projection.reference(activeRowId) : props.reference ?? null;

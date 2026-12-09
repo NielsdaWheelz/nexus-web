@@ -32,7 +32,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
   onEnter?: () => void; inputRef?: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const { platform } = useRenderEnvironment();
-  const { say } = useOutcome();
+  const { say } = useOutcome("immediate");
   const { document: opened, error, pending, retry } = useWritingDocument(suppliedDocument ? null : pageRef);
   const failureId = useId();
   // a failed commit of this title turns its caret, echoing the risk slip.

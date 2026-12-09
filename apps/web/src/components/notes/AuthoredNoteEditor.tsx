@@ -43,7 +43,7 @@ export default function AuthoredNoteEditor({ document, label, editable = true, a
   },[document,history]);
   useEffect(() => history?.retain(), [history]);
   const wordsAtRisk = useWordsAtRisk([document.ref]);
-  const {say} = useOutcome();
+  const {say} = useOutcome("immediate");
   if(!history && own?.document!==document)return null;
   const step = (redo: boolean) => replayLocalText(document, own!.manager, redo, () => say({fact: TEXT_LIMIT}));
   return <NoteEditor wordsAtRisk={wordsAtRisk} embedding={embedding} focus={focus} onAttachmentActiveChange={onAttachmentActiveChange} onLinkInputActiveChange={onLinkInputActiveChange} onSelectionChange={onSelectionChange} onEditorReady={onEditorReady} reference={reference} writing={{document, admitText: history?.admitText ?? ((baseline, edit) => admitDisplayedText(document, baseline, own!.origin, edit, own!.manager))}} body={body} revision={0} editorKey={document.ref}
