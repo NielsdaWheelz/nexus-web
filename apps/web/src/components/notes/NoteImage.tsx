@@ -26,6 +26,10 @@ interface EditImage {
   restoreSelectionOnFocus(): void;
 }
 
+type ImageRead = {account:string; id:string; sha256:string} & (
+  {kind:"available"; url:string} | {kind:"unavailable"}
+);
+
 /** The asset belongs to the account. A mounted, visible occurrence owns its
  * object URL and retry timer. Changing an occurrence's description is a note edit. */
 export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; preview?: Blob; edit?: EditImage}) {
@@ -33,8 +37,10 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
   const {id, sha256, width, height, alt} = attrs;
   const frame = useRef<HTMLSpanElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const [asset, setAsset] = useState<{account: string; id: string; sha256: string; url: string} | null>(null);
-  const source = asset?.account === account && asset.id === id && asset.sha256 === sha256 ? asset.url : null;
+  const [asset, setAsset] = useState<ImageRead | null>(null);
+  const result = asset?.account === account && asset.id === id && asset.sha256 === sha256 ? asset : null;
+  const status = result?.kind ?? "pending";
+  const source = result?.kind === "available" ? result.url : null;
   const [dialog, setDialog] = useState<"view" | "description" | null>(null);
   const [actual, setActual] = useState(false);
   const [description, setDescription] = useState("");
@@ -50,6 +56,7 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
   useLayoutEffect(() => {
     if (!active) return;
     const controller = new AbortController();
+    const unavailable = {account, id, sha256, kind:"unavailable"} as const;
     let timer = 0, delay = 500, running = false, url: string | null = null;
     const read = async () => {
       window.clearTimeout(timer);
@@ -60,11 +67,13 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
         if (controller.signal.aborted) return;
         if (bytes) {
           url = URL.createObjectURL(bytes);
-          setAsset({account, id, sha256, url});
+          setAsset({account, id, sha256, kind:"available", url});
           return;
         }
+        setAsset(unavailable);
       } catch (error) {
         if (controller.signal.aborted) return;
+        setAsset(unavailable);
         // A damaged or refused asset must not take the surrounding words down.
         // The transfer owner distinguishes a temporary miss from a contract defect.
         window.reportError(error);
@@ -86,13 +95,15 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
 
   const show = () => {setActual(false); setDialog("view");};
   const close = () => {edit?.restoreSelectionOnFocus(); setDialog(null);};
+  const missing = status === "unavailable" ? "image unavailable on this device" : null;
   const picture = source
     // eslint-disable-next-line @next/next/no-img-element -- justify-eslint-override: only this document can resolve the private original blob url.
     ? <img src={source} alt={alt || "image"} width={width} height={height} draggable={false}/>
-    : <span className={styles.imageMissing} role="img" aria-label={[alt, "image unavailable on this device"].filter(Boolean).join(", ")}>image unavailable on this device</span>;
+    : <span className={styles.imageMissing} role="img" aria-busy={status === "pending" || undefined}
+        aria-label={[alt, missing].filter(Boolean).join(", ") || "image"}>{missing}</span>;
   return <>
     <span ref={frame} className={styles.imageFrame}>
-      {edit ? picture : <button ref={opener} type="button" className={styles.imageOpen} aria-label={`open full size: ${alt || "image"}${source ? "" : ", image unavailable on this device"}`}
+      {edit ? picture : <button ref={opener} type="button" className={styles.imageOpen} aria-label={`open full size: ${alt || "image"}${missing ? ", "+missing : ""}`}
         onClick={event => {event.preventDefault(); event.stopPropagation(); show();}}>{picture}</button>}
       {edit?.selected && <span className={styles.imageActions} role="group" aria-label="image actions">
         <Button onMouseDown={event => event.preventDefault()} onClick={show}>open full size</Button>
@@ -106,7 +117,7 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
           {/* eslint-disable-next-line @next/next/no-img-element -- justify-eslint-override: actual size displays the untouched private original. */}
           <img data-actual={actual} src={source} alt={alt || "image"} width={width} height={height}/>
         </div>
-      </> : <p>image unavailable on this device</p>}
+      </> : picture}
     </Dialog>}
     {dialog === "description" && edit && <Dialog open title="edit description" returnFocusTo={edit.returnFocus} onClose={close}>
       <form onSubmit={event => {event.preventDefault(); close(); edit.describe(description.trim() || null);}}>
