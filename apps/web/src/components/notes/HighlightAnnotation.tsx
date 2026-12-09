@@ -7,7 +7,7 @@ import * as Y from "yjs";
 import {bodyHasContent, emptyBody, noteBodySchema, rawBodyText, type NoteBody} from "@nexus/authored/body";
 import type {EditorHistory} from "@/lib/notes/structure";
 import {admitDisplayedText, replayLocalText, TEXT_LIMIT} from "@/lib/notes/textAdmission";
-import type {WritingDocument} from "@/lib/notes/runtime";
+import type {LocalCommit, WritingDocument} from "@/lib/notes/runtime";
 import type {OutlineAnnotationCapability} from "@/lib/notes/outlineController";
 import type {FocusSelection} from "@/lib/notes/editorTypes";
 import {bodyInline, readBody} from "@nexus/authored/documents";
@@ -15,6 +15,7 @@ import {assertNever} from "@/lib/assertNever";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import {useCopyFeedback} from "@/components/ui/useCopyFeedback";
+import {Announcement} from "@/components/feedback/Announcement";
 import {useOutcome} from "@/components/feedback/Feedback";
 import type {Line} from "@/components/feedback/stage";
 import {Fact} from "@/components/feedback/Fact";
@@ -33,9 +34,14 @@ import BoundNoteEditor from "./BoundNoteEditor";
 import NoteEditor, {type NoteEditorHandle, type NoteInspection} from "./NoteEditor";
 import styles from "./HighlightAnnotation.module.css";
 
-type Draft = {committing: boolean; doc: Y.Doc; vector: Uint8Array; body: NoteBody; revision: number; reference: boolean; hyperlink: boolean; attachment: boolean; links: {target: LinkTarget; label: string}[]};
-export type FirstNote = { state: "Draft" | "Saving" | "Retained"; changed: boolean; save(): Line | null; abandon(): void; copy(): void };
-const risk = (value: Draft | null) => ({changed: value !== null && (value.committing || bodyHasContent(value.body) || value.reference || value.hyperlink || value.links.length > 0), unconfirmed: false, stopsBrowserWork: value?.attachment === true});
+type NoteFailure = {occurrence: object; retry(): Promise<LocalCommit> | null};
+type NoteCommit =
+  | {state: "Saving"}
+  | {state: "Retained"; failure: NoteFailure; busy: boolean};
+type Draft = {commit: NoteCommit | null; doc: Y.Doc; vector: Uint8Array; body: NoteBody; revision: number; reference: boolean; hyperlink: boolean; attachment: boolean; links: {target: LinkTarget; label: string}[]};
+export type FirstNote = {changed: boolean; abandon(): void; copy: (() => void) | null}
+  & ({state: "Draft"; save(): Line | null} | NoteCommit);
+const risk = (value: Draft | null) => ({changed: value !== null && (value.commit !== null || bodyHasContent(value.body) || value.reference || value.hyperlink || value.links.length > 0), unconfirmed: false, stopsBrowserWork: value?.attachment === true});
 type Props = {
   onWorkOwners?: (owners: readonly string[]) => void;
   /** The host's read of the highlight; null is read and absent, so hosts mount this only once their read has data. */
@@ -87,7 +93,6 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     onWorkOwners?.([draft.owner, input.owner]);
     return () => onWorkOwners?.([]);
   }, [onWorkOwners, draft.owner, input.owner]);
-  const [busy, setBusy] = useState(false);
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
   const [manualCopy, setManualCopy] = useState<string | null>(null);
   const copied = useCopyFeedback(occurrenceKey);
@@ -122,7 +127,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     pendingFocus.current ??= {kind: "Internal", generation: getInteractionGeneration()};
     const doc = new Y.Doc();
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(opened.document.doc));
-    setDraft({committing: false, doc, vector: Y.encodeStateVector(doc), body: readBody(doc), revision: 0, reference: false, hyperlink: false, attachment: false, links: []});
+    setDraft({commit: null, doc, vector: Y.encodeStateVector(doc), body: readBody(doc), revision: 0, reference: false, hyperlink: false, attachment: false, links: []});
   }, [opened.document, readDraft, setDraft]);
   // `begin` has no body guard, so this check keeps a stand-in click from becoming a composer.
   useEffect(() => {if (asked && opened.document) {setAsked(false); if (!hasBody && !editing) begin();}}, [asked, opened.document, hasBody, editing, begin]);
@@ -184,19 +189,22 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     attempt();
   };
   const abandon = () => {
-    if (draft.read()?.committing) return;
-    draft.read()?.doc.destroy(); draft.set(null);
+    const current = readDraft();
+    if (!current || current.commit !== null) return;
+    current.doc.destroy();
+    setDraft(null);
   };
   const cancel = () => {
-    if (!draft.read()?.committing && guard.confirmLoss({scopes: [], ownerIds: [draft.owner]})) abandon();
+    if (readDraft()?.commit === null && guard.confirmLoss({scopes: [], ownerIds: [draft.owner]})) abandon();
   };
   const save = (): Line | null => {
     const document = opened.document;
     if (!resource) return {fact: "this highlight is unavailable.", reason: "your writing is still here."};
-    if (busy || draft.read()?.committing) return {fact: "the last action is still running."};
+    const commit = readDraft()?.commit;
+    if (commit) return {fact: commit.state === "Retained" && !commit.busy ? "retry saving first." : "the last action is still running."};
     if (!document || !writing || !ownHistory || !editor.current) return {fact: "opening local writing."};
     if (!editor.current.settleNativeInput()) return {fact: "finish typing, then try again."};
-    const submitted = draft.read();
+    const submitted = readDraft();
     if (!submitted) return {fact: "open its note first."};
     if (submitted.attachment) return {fact: "finish the attachment first."};
     if (submitted.hyperlink) return {fact: "finish the link first."};
@@ -205,50 +213,68 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     const delta = Y.encodeStateAsUpdate(submitted.doc, submitted.vector), revision = submitted.revision;
     const origin = ownHistory.origin;
     ownHistory.boundary();
-    draft.set({...submitted, committing: true});
-    setBusy(true);
+    setDraft({...submitted, commit: {state: "Saving"}});
+    const fail = (error: unknown) => {
+      setDraft(current => current?.doc === submitted.doc ? {...current, commit: null} : current);
+      setDefect({error});
+    };
     let admitted;
     try {admitted = writing.admitWriting({credit: null, existing: [{document, origin}], notes: [], mutate: () => {Y.applyUpdate(document.doc, delta, origin);}, prepare: async () => {
       const intents = [];
       for (const link of submitted.links) {const target = await prepareTarget(writing, link.target); const prepared = await prepareLink(writing, {source_ref: highlightRef, target_ref: target.ref, source_label: null, target_label: link.label, after: null}); intents.push(...target.intents, ...prepared.intents);}
       return intents;
     }});
-    } catch (error) {draft.set(current => current?.doc === submitted.doc ? {...current, committing: false} : current); setBusy(false); setDefect({error}); return null;}
+    } catch (error) {fail(error); return null;}
     ownHistory.boundary();
     const finish = () => {
-      setBusy(false); setEditing(bodyHasContent(readBody(document.doc)));
-      const latest = draft.read();
+      setEditing(bodyHasContent(readBody(document.doc)));
+      const latest = readDraft();
       if (latest?.doc !== submitted.doc) return;
       if (latest.revision === revision) {
         latest.doc.destroy();
-        draft.set(null);
+        setDraft(null);
         hostCommits?.saved();
       }
-      else draft.set({...latest, committing: false});
+      else setDraft({...latest, commit: null});
     };
     void admitted.result.then(finish, (error: unknown) => {
-      setBusy(false);
-      if (error instanceof LocalCommitError) {
-        void error.completion.then(finish, () => {});
-      } else setDefect({error});
+      if (!(error instanceof LocalCommitError)) {fail(error); return;}
+      const failure: NoteFailure = {occurrence: error.occurrence, retry() {
+        const current = readDraft();
+        const held = current?.commit;
+        if (!current || held?.state !== "Retained" || held.failure !== failure || held.busy) return null;
+        const retrying = {...held, busy: true};
+        setDraft({...current, commit: retrying});
+        return error.retry().catch(error => {
+          setDraft(current => current?.commit === retrying ? {...current, commit: held} : current);
+          throw error;
+        });
+      }};
+      setDraft(current => current?.doc === submitted.doc ? {...current, commit: {state: "Retained", failure, busy: false}} : current);
+      void error.completion.then(finish, () => {});
     });
     return null;
   };
   const controls = useRef({save, abandon, copy: copyWriting});
   controls.current = {save, abandon, copy: copyWriting};
   const reportDraft = hostCommits?.draft, hasDraft = value !== null;
-  const state = busy ? "Saving" : value?.committing ? "Retained" : "Draft";
-  const changed = risk(value).changed || risk(value).stopsBrowserWork;
+  const commit = value?.commit ?? null;
+  const busy = commit?.state === "Saving" || commit?.busy === true;
+  const {changed, stopsBrowserWork} = risk(value);
+  const words = value !== null && bodyHasContent(value.body);
   useLayoutEffect(() => {
     if (!reportDraft || !hasDraft) return;
-    reportDraft({state, changed, save: () => controls.current.save(), abandon: () => controls.current.abandon(), copy: () => controls.current.copy()});
+    const actions = {changed: changed || stopsBrowserWork, abandon: () => controls.current.abandon(),
+      copy: words ? () => controls.current.copy() : null};
+    reportDraft(commit === null ? {...actions, state: "Draft", save: () => controls.current.save()} : {...actions, ...commit});
     return () => reportDraft(null);
-  }, [reportDraft, hasDraft, state, changed]);
+  }, [reportDraft, hasDraft, commit, changed, stopsBrowserWork, words]);
   if (defect) throw defect.error;
   // The host owns the projection read; a failed document open stays beside its annotation.
   const coldFailure = opened.error !== null ? opened : null;
   const feedback = <>
     {coldFailure ? <AuthoredReadFailure error={coldFailure.error} pending={coldFailure.pending} retry={coldFailure.retry} noun="this annotation"/> : null}
+    {hostCommits && copied.occurrence ? <Announcement text="copied" level="Polite" occurrence={copied.occurrence}/> : null}
     <Dialog open={manualCopy !== null} title="copy text" onClose={() => setManualCopy(null)}>
       <p>select the text and copy it.</p><textarea readOnly value={manualCopy ?? ""} aria-label="annotation text"/>
     </Dialog>
@@ -261,14 +287,14 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     {!resource && (value || editing) ? <Fact line={{fact: "this highlight is unavailable.", reason: "your writing is still here."}}
       verbs={[{label: "copy text", commandKey: "CopyAnnotation", copied: copied.occurrence ?? undefined, run: copyWriting}]}/> : null}
     {value ? <>
-      <NoteEditor editorKey={`annotation-draft:${occurrenceKey}`} containingNoteRef={highlightRef} body={value.body} revision={value.revision} label={hostCommits ? "note" : "annotation"} placeholder={hostCommits ? "note…" : "write an annotation…"} editable={!value.committing} history={null}
+      <NoteEditor editorKey={`annotation-draft:${occurrenceKey}`} containingNoteRef={highlightRef} body={value.body} revision={value.revision} label={hostCommits ? "note" : "annotation"} placeholder={hostCommits ? "note…" : "write an annotation…"} editable={value.commit === null} history={null}
         reference={{source_ref: highlightRef, replacement: null, label: "annotation", onActiveChange: reference => draft.set(current => current && {...current, reference}), onSelected: (target, item) => draft.set(current => current && {...current, reference: false, links: [...current.links, {target, label: item.label}], revision: current.revision + 1})}}
-        onEditorReady={ready} onSave={() => queueMicrotask(() => {const refused = save(); if (hostCommits && refused) say(refused);})} onEdit={edit => {const current = draft.read(); if (!current || current.committing) return; applyDraftBody(current.doc, edit.before, edit.after); draft.set({...current, body: edit.after, revision: current.revision + 1});}}
+        onEditorReady={ready} onSave={() => queueMicrotask(() => {const refused = save(); if (hostCommits && refused) say(refused);})} onEdit={edit => {const current = draft.read(); if (!current || current.commit !== null) return; applyDraftBody(current.doc, edit.before, edit.after); draft.set({...current, body: edit.after, revision: current.revision + 1});}}
         onLinkInputActiveChange={hyperlink => draft.set(current => current && {...current, hyperlink})}
         onAttachmentActiveChange={attachment => draft.set(current => current && {...current, attachment})}/>
       {!hostCommits ? <>
-        <Button emphasis="strong" aria-busy={busy} disabled={!resource || busy || value.committing || value.reference || value.hyperlink || value.attachment} onClick={save}>save annotation</Button>
-        <Button disabled={busy || value.committing} onClick={cancel}>cancel</Button>
+        <Button emphasis="strong" aria-busy={busy} disabled={!resource || value.commit !== null || value.reference || value.hyperlink || value.attachment} onClick={save}>save annotation</Button>
+        <Button disabled={value.commit !== null} onClick={cancel}>cancel</Button>
       </> : null}
     </> : (hasBody || editing) && ownHistory ? <BoundNoteEditor noteRef={highlightRef} history={ownHistory} label={hostCommits ? "edit note" : "edit annotation"} editable={resource !== null} onAttachmentActiveChange={attachment => input.set(value => ({...value, attachment}))} onLinkInputActiveChange={hyperlink => input.set(value => ({...value, hyperlink}))} document={opened.document ?? undefined} onEditorReady={ready} inspection={inspection} reference={writing ? {source_ref: highlightRef, replacement: null, label: "annotation", onActiveChange: reference => input.set(value => ({...value, reference})), onSelected: (target, item) => link(target, item.label)} : null}/>
     : resource?.body_pm_json ? (

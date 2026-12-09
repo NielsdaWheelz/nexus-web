@@ -86,14 +86,18 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   const [spoken, setSpoken] = useState<{ text: string } | null>(null);
   const copying = usePassageCopy(draft?.id);
   const copy = copying.copy;
-  const commitFailure = draft?.issue?.kind === "Failed" && draft.issue.phase === "Commit" ? draft.issue : null;
-  usePassageCommitNotice(paneId ?? null, commitFailure, commitFailure && draft && bodyHasContent(draft.body) ? () => copy(draft.body.body_text) : null);
   const refinementId = useId();
   const questionEditor = useRef<NoteEditorHandle | null>(null);
   const editorReady = useCallback((handle: NoteEditorHandle | null) => { questionEditor.current = handle; }, []);
   const annotationEditor = useRef<NoteEditorHandle | null>(null);
   const annotationEditorReady = useCallback((handle: NoteEditorHandle | null) => { annotationEditor.current = handle; }, []);
   const [firstNote, setFirstNote] = useState<FirstNote | null>(null);
+  const retainedNote = draft && firstNote?.state === "Retained" ? firstNote : null;
+  const commitFailure = draft?.issue?.kind === "Failed" && draft.issue.phase === "Commit" ? draft.issue : null;
+  const failureCopy = commitFailure
+    ? draft && bodyHasContent(draft.body) ? () => copy(draft.body.body_text) : null
+    : retainedNote?.copy ?? null;
+  usePassageCommitNotice(paneId ?? null, commitFailure ?? retainedNote?.failure ?? null, failureCopy);
   const protectFirstNote = composer.protectFirstNote;
   const reportFirstNote = useCallback((note: FirstNote | null) => {
     setFirstNote(note);
@@ -315,13 +319,14 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     const operation = draft.operation?.kind;
     const failed = draft.issue?.kind === "Failed" ? draft.issue : null;
     const problem = draft.issue && "line" in draft.issue ? draft.issue.line : sourceChanged ? SOURCE_CHANGED : null;
-    const blocked = failed || firstNote?.state === "Retained" ? "retry saving first."
+    const blocked = failed || retainedNote ? "retry saving first."
       : draft.attachmentActive ? "finish the attachment first."
       : draft.linkInputActive ? "finish the link first."
       : draft.referenceActive ? "finish the reference first."
       : operation === "Ensure" ? "the last action is still running."
       : composer.selectionBlocked ?? problem?.fact ?? (unavailable && !draft.highlightId ? "this passage is no longer available." : null);
-    const firstSave = firstNote?.state === "Saving";
+    const pendingFirstNote = firstNote?.state === "Saving";
+    const firstSave = pendingFirstNote || retainedNote?.busy === true;
     const signs = legend({ subject, words, field, sticky: draft.color, blocked, canAsk: composer.canAsk, history: composer.cardAvailable,
       commit: operation === "Highlight" ? "Mark" : operation === "Save" || firstSave ? "Note" : operation === "Card" ? "Card" : null });
     const labels = [draft.highlightId ? `highlighted ${selectedColour}, change colour` : `highlight ${draft.color}`,
@@ -365,7 +370,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
           flushSync(() => setAnnotationRequest({ openingId: opening.id, highlightId: annotationId, serial: ++annotationSerial.current, trigger }));
           break;
         case "SaveFirstNote": {
-          const refusal = firstNote?.save();
+          const refusal = firstNote?.state === "Draft" ? firstNote.save() : {fact: "open its note first."};
           if (refusal) say(refusal);
           break;
         }
@@ -394,7 +399,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     const fanGesture = press.hold(gesture => openFan.current(gesture), { mouse: true });
     const hasWork = words || firstNote?.changed === true;
     const copyText: Verb = { label: "copy text", commandKey: "CopyDraftText",
-      run: () => { if (words) copy(draft.body.body_text); else firstNote?.copy(); } };
+      run: () => { if (words) copy(draft.body.body_text); else firstNote?.copy?.(); } };
     const options: ActionDescriptor[] = [
       { kind: "command", id: "CopyPassage", label: "copy passage", icon: <Icon.Copy />, disabled: composer.copyUnavailable !== null,
         disabledReason: composer.copyUnavailable ?? undefined,
@@ -503,7 +508,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         line={words ? UNSAVED : { fact: "couldn’t save the highlight." }}
         verbs={words ? [retrySave(failed.retry, operation !== undefined), copyText] : [retrySave(failed.retry, operation !== undefined)]} />
         : problem ? <Hold id={`passage-issue:${draft.id}`} risk={hasWork} line={problem} verbs={hasWork ? [copyText] : null} />
-        : operation === "Save" || operation === "Card" || firstSave ? <Hold id={`passage-pending:${draft.id}`} line={{ fact: "saving…" }} /> : null}
+        : operation === "Save" || operation === "Card" || pendingFirstNote ? <Hold id={`passage-pending:${draft.id}`} line={{ fact: "saving…" }} /> : null}
       {copying.notice}
     </div>;
   };
