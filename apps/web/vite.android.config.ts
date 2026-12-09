@@ -125,9 +125,19 @@ export default defineConfig({
           '<link rel="apple-touch-icon" href="/_nexus/app/brand/launcher.png">',
           '<meta name="nexus-offline-package" content="__NEXUS_PACKAGE__">',
         ].join("\n");
-        // On the network, let first text paint with the system face while Inter loads.
+        // The hosted first read uses system faces.
         const hostedDocument = readFileSync(entry, "utf8").replace(/<link rel="preload" as="font"[^>]*>/u, "");
-        writeFileSync(entry, hostedDocument.replace("</head>", hostedHead + "\n</head>"));
+        const prelude = await build({configFile:false,publicDir:false,resolve:{alias:{"@":path.resolve(__dirname,"src")}},build:{
+          write:false,lib:{entry:path.resolve(__dirname,"src/android/hostedEntry.ts"),name:"NexusHostedEntry",formats:["iife"]},
+        }});
+        const preludeBundle = Array.isArray(prelude) ? prelude[0] : prelude;
+        if (!("output" in preludeBundle) || preludeBundle.output[0]?.type !== "chunk") throw Error("hosted workspace entry was not bundled");
+        const charset = /<meta\s+charset=[^>]+>/i;
+        if (!charset.test(hostedDocument)) throw new Error("hosted workspace document lacks a charset");
+        const code = preludeBundle.output[0].code;
+        if (/<!--|<\/?script/i.test(code)) throw new Error("hosted entry contains an HTML script delimiter");
+        const script = '<script nonce="__NEXUS_NONCE__">' + code + "</script>";
+        writeFileSync(entry, hostedDocument.replace(charset, tag => tag + script).replace("</head>", hostedHead+"\n</head>"));
         function closure(directory: string, prefix: string): string[] {
           return readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? closure(path.join(directory, entry.name), `${prefix}/${entry.name}`) : [`${prefix}/${entry.name}`]);
         }

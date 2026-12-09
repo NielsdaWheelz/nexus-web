@@ -1,23 +1,28 @@
+:global(.nexus-browser-entry),
 .entry,
 .firstRead {
   font-family: system-ui, sans-serif;
 }
 
+:global(.nexus-browser-entry),
 .entry {
   margin: min(16vh, 6rem) auto 0;
   padding: 0 1rem;
   max-width: 32rem;
 }
 
+:global(.nexus-browser-entry) p,
 .entry p {
   margin: 0 0 1rem;
 }
 
+:global(.nexus-browser-entry) span,
 .entry span {
   display: block;
   margin-top: 0.25rem;
 }
 
+:global(.nexus-browser-entry) button,
 .entry button {
   margin-inline-end: 0.75rem;
   min-height: 2.75rem;
@@ -34,5 +39,9 @@
 }
 
 .firstRead:empty {
+  display: none;
+}
+
+:global(.nexus-browser-entry) ~ :global(#root) [data-workspace-checking] {
   display: none;
 }

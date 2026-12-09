@@ -1,13 +1,14 @@
+import type {StartedGet} from "@/lib/api/startedGet";
 import { changeStamp } from "@/lib/api/changes";
 import { librariesIndex, viewerInvitationsIndex } from "./indexReads";
 
 /** Explicit entry can overlap these two ordinary GETs with the workspace binding
  * request. Only the first active visit may adopt them. Each result is spent once:
  * later visits, invalidations and user retries always use their normal loader. */
-export function startLibraryView(accountId: string, signal: AbortSignal) {
+export function startLibraryView(accountId: string, signal: AbortSignal, started?: {libraries:StartedGet; invitations:StartedGet}) {
   const stale = changeStamp("Libraries");
-  const libraries = librariesIndex(new URLSearchParams(), signal, accountId);
-  const invitations = viewerInvitationsIndex(signal, accountId);
+  const libraries = librariesIndex(new URLSearchParams(), signal, accountId, started?.libraries);
+  const invitations = viewerInvitationsIndex(signal, accountId, started?.invitations);
   void libraries.catch(() => {}); void invitations.catch(() => {});
   let visit: string | null = null;
   const spent = new Set<"libraries" | "invitations">();

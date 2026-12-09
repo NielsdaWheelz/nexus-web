@@ -1,17 +1,17 @@
 "use client";
 
 import type { OpenReadLink } from "@/components/resources/ResourceReference";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { apiFetch, bindApiAccount, isApiError } from "@/lib/api/client";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { apiFetch, bindApiAccount, entryGet, isApiError } from "@/lib/api/client";
 import { staleBuild, TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import type { ApiJson } from "@/lib/api/wire";
-import { consumeBrowserEntry } from "@/lib/auth/browserEntry";
+import type { consumeBrowserEntry } from "@/lib/auth/browserEntry";
 import { parseReturnTarget, switchBrowserAccountPath } from "@/lib/auth/urls";
 import { bindBrowserAdmission, subscribeAdmission, subscribeRepair, updateRemedy } from "@/lib/native/admission";
 import type { RenderEnvironment } from "@/lib/renderEnvironment/types";
 import { normalizeWorkspaceHref, resolveTodayHref, MAX_WORKSPACE_HREF_LENGTH } from "@/lib/workspace/workspaceHref";
-import { PANE_PATHS } from "@/lib/panes/paths";
-import { isCanonicalUuid } from "@/lib/validation";
+import {selectedRoute, type StartedSelection} from "./selectedEntryRead";
+import {beginBrowserEntry} from "./browserEntryLaunch";
 import { startLibraryView } from "@/lib/libraries/entryRead";
 import { startNoteView } from "./noteView";
 import { SelectedReadPlacementContext, createSelectedReadPlacement } from "@/lib/workspace/selectedReadPlacement";
@@ -31,7 +31,6 @@ type SelectedEntry =
   | { note: null; libraries: ReturnType<typeof startLibraryView> };
 type EntryState =
   | { kind: "checking" }
-  | { kind: "entry"; identity: Identity; busy: boolean }
   | { kind: "signed_out" }
   | { kind: "different_account" }
   | { kind: "retiring"; pending: BrowserRetirementPending | null; error?: unknown }
@@ -39,22 +38,33 @@ type EntryState =
   | { kind: "first_read"; early: EarlyRead; failed?: boolean }
   | { kind: "open"; early: EarlyRead | null; binding: BrowserBinding; lifetime: string | null; locationFailure: LocationFailure; cardsPacingPending: boolean; selected: SelectedEntry | null };
 
-function storageUnavailable(error: unknown, reading = false) {
+function storageUnavailable(error: unknown) {
   if (!("indexedDB" in globalThis)) return true;
-  return error instanceof DOMException && (reading ? error.name === "SecurityError" : [
+  return error instanceof DOMException && [
     "SecurityError", "InvalidStateError", "NotAllowedError", "UnknownError", "QuotaExceededError",
-  ].includes(error.name));
+  ].includes(error.name);
 }
 
 export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironment: RenderEnvironment }) {
   const [state, setState] = useState<EntryState>({ kind: "checking" });
   const [attempt, retry] = useState(0);
-  const entry = useRef<((identity: Identity) => void) | null>(null);
   const completedSignIn = useRef<ReturnType<typeof consumeBrowserEntry> | undefined>(undefined);
 
+  const activeEntry = useRef<ReturnType<typeof beginBrowserEntry> | null>(null);
+  useLayoutEffect(() => {
+    if (state.kind !== "checking") { activeEntry.current?.release(); activeEntry.current = null; }
+  }, [state.kind]);
+
   useEffect(() => {
-    if (completedSignIn.current === undefined) completedSignIn.current = consumeBrowserEntry();
-    const controller = new AbortController();
+    if (attempt === 0 && !window.nexusBrowserEntry && document.querySelector('meta[name="nexus-offline-package"]')) {
+      setState({kind: "unavailable", error: new Error("workspace entry did not start")});
+      return;
+    }
+    const launch = window.nexusBrowserEntry ?? beginBrowserEntry(completedSignIn.current);
+    delete window.nexusBrowserEntry;
+    activeEntry.current = launch;
+    completedSignIn.current = launch.signIn;
+    const controller = launch.controller;
     const signal = controller.signal;
     const releaseAdmission = bindBrowserAdmission();
     let releaseAccount = () => {};
@@ -82,6 +92,12 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
         if (mounted) setState({ kind: "signed_out" });
       }, error => { if (mounted) setState({ kind: "retiring", pending: null, error }); });
     };
+    const abortedEntry = () => {
+      const retired = launch.retired();
+      if (retired) { if (retired.lifetime !== null) finishRetirement(); else signOutView(); }
+    };
+    signal.addEventListener("abort", abortedEntry, {once: true});
+    if (signal.aborted) abortedEntry();
     const stopWatching = watchBrowserRetirement(notice => {
       lastRetired = notice;
       if (opened?.accountId !== notice.accountId || opened.lifetime !== null && opened.lifetime !== notice.lifetime) return;
@@ -127,7 +143,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
     document.addEventListener("visibilitychange", visibility);
     const open = async (binding: BrowserBinding, lifetime: string | null, selected: SelectedEntry | null = null, early: EarlyRead | null = null, restored = true) => {
       const { enterWorkspace, parseNexusOpenUrl } = await loadShell();
-      signal.throwIfAborted();
+      launch.checkRoute();
       const url = new URL(location.href);
       const raw = url.pathname + url.search + url.hash;
       const tooLong = raw.length > MAX_WORKSPACE_HREF_LENGTH;
@@ -160,21 +176,12 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       }
     };
 
-    const route = (raw: string) => {
-      const href = normalizeWorkspaceHref(raw);
-      const url = href === null ? null : new URL(href, location.origin);
-      if (url === null || url.searchParams.has("nexus")) return null;
-      const block = url.pathname.split("/")[2];
-      if (block && isCanonicalUuid(block) && url.pathname === "/" + PANE_PATHS.note.replace(":blockId", block))
-        return { kind: "note" as const, block, via: url.searchParams.get("via") };
-      return url.pathname === "/" + PANE_PATHS.libraries && url.search === "" ? { kind: "libraries" as const } : null;
-    };
-    const select = (accountId: string, match: NonNullable<ReturnType<typeof route>>): SelectedEntry => match.kind === "note"
-      ? { note: startNoteView(accountId, match.block, match.via, signal), libraries: null }
-      : { note: null, libraries: startLibraryView(accountId, signal) };
+    const select = (accountId: string, match: NonNullable<ReturnType<typeof selectedRoute> | StartedSelection>): SelectedEntry => match.kind === "note"
+      ? { note: startNoteView(accountId, match.block, match.via, signal, "note" in match ? match.note : undefined), libraries: null }
+      : { note: null, libraries: startLibraryView(accountId, signal, "libraries" in match ? match : undefined) };
 
     const present = (selected: SelectedEntry, accountId: string, lifetime: string | null, local: boolean, finish: (early: EarlyRead) => Promise<void>) => {
-      signal.throwIfAborted();
+      launch.checkRoute();
       if (lastRetired?.accountId === accountId && (lifetime === null || lastRetired.lifetime === lifetime)) {
         if (lastRetired.lifetime !== null) { finishRetirement(); return; }
         signOutView();
@@ -203,10 +210,9 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       setState({ kind: "first_read", early });
     };
 
-    const enter = async (identity: Identity, signIn: ReturnType<typeof consumeBrowserEntry>, local: boolean) => {
+    const enter = async (identity: Identity, signIn: ReturnType<typeof consumeBrowserEntry>, local: boolean, started: StartedSelection) => {
       releaseAccount = bindApiAccount(identity.user_id);
-      const match = route(location.href);
-      const selected = match === null ? null : select(identity.user_id, match);
+      const selected = started === null ? null : select(identity.user_id, started);
       const headers = { "X-Nexus-Account": identity.user_id };
       const readSettings = () => Promise.all([
         apiFetch<ApiJson<"/me/reader-profile", "get">>("/api/me/reader-profile", { headers, signal }),
@@ -218,7 +224,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
         const activeSettings = settings ?? readSettings();
         settings = null;
         const [[profile, workspace], { enterWorkspace }] = await Promise.all([activeSettings, loadShell()]);
-        signal.throwIfAborted();
+        launch.checkRoute();
         const binding: BrowserBinding = {
           account: { account_id: identity.user_id, calendar_time_zone: identity.calendar_time_zone, cards_new_per_day: identity.cards_new_per_day },
           reader_profile: profile.data,
@@ -236,26 +242,21 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
     };
 
     void (async () => {
-      const admission = await readBrowserAdmission().catch(error => {
-        if (storageUnavailable(error, true)) return null;
-        throw error;
-      });
-      signal.throwIfAborted();
-      if (admission?.kind === "retiring") return finishRetirement();
-      const signIn = completedSignIn.current ?? null;
-      if (admission?.kind === "bound") {
-        if (signIn !== null) {
-          const { data } = await me();
-          signal.throwIfAborted();
-          if (data.user_id !== admission.binding.account.account_id) {
-            setState({ kind: "different_account" });
-            return;
-          }
-        }
-        completedSignIn.current = null;
+      const admission = await launch.decision;
+      launch.checkRoute();
+      completedSignIn.current = null;
+      if (admission.kind === "identity_error") {
+        await entryGet("/api/me", null, signal, admission.request);
+        throw Error("invalid workspace identity");
+      }
+      if (admission.kind === "retiring") return finishRetirement();
+      if (admission.kind === "signed_out" || admission.kind === "different_account") {
+        setState({kind:admission.kind}); return;
+      }
+      if (admission.kind === "bound") {
         const { account, workspace } = admission.binding;
         const held = workspace.panes.find(pane => pane.id === workspace.active_primary_pane_id);
-        const match = route(location.pathname === "/" ? held?.current_visit.href ?? "/" : location.href);
+        const match = selectedRoute(location.pathname === "/" ? held?.current_visit.href ?? "/" : location.href);
         if (match !== null && navigator.onLine && await browserReplicaAbsent(account.account_id)) {
           signal.throwIfAborted();
           releaseAccount = bindApiAccount(account.account_id);
@@ -264,32 +265,17 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
         }
         return open(admission.binding, admission.lifetime);
       }
-      completedSignIn.current = null;
-      if (admission?.kind === "signed_out" && (signIn === null || signIn.fence !== admission.fence)) {
-        setState({ kind: "signed_out" });
-        return;
-      }
-      const { data } = await me();
-      signal.throwIfAborted();
-      if (signIn !== null) await enter(data, signIn, admission !== null);
-      else {
-        entry.current = identity => {
-          entry.current = null;
-          setState({ kind: "entry", identity, busy: true });
-          void enter(identity, null, admission !== null).catch(fail);
-        };
-        setState({ kind: "entry", identity: data, busy: false });
-      }
+      if (admission.kind === "enter") await enter(admission.identity, admission.signIn, admission.local, admission.selected);
     })().catch(fail);
     return () => {
-      mounted = false; controller.abort(); releaseAdmission(); releaseAccount(); stopWatching(); entry.current = null; reveal();
+      mounted = false; signal.removeEventListener("abort", abortedEntry); controller.abort(); releaseAdmission(); releaseAccount(); stopWatching(); launch.release(); reveal();
       window.removeEventListener("pagehide", cover); window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [attempt]);
 
   const failure = state.kind === "unavailable" ? state.error : null;
-  useEffect(() => isApiError(failure) ? subscribeRepair(() => retry(value => value + 1)) : undefined, [failure]);
+  useEffect(() => isApiError(failure) ? subscribeRepair(() => { setState({kind: "checking"}); retry(value => value + 1); }) : undefined, [failure]);
   useSyncExternalStore(subscribeAdmission, updateRemedy, updateRemedy);
   const signIn = { label: "sign in", run: () => location.assign(switchBrowserAccountPath(parseReturnTarget(location.pathname + location.search + location.hash))) };
   const retryEntry = { label: "retry", run: () => { setState({ kind: "checking" }); retry(value => value + 1); } };
@@ -307,13 +293,9 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
     </SelectedReadPlacementContext>;
   }
   switch (state.kind) {
-    case "checking": return <EntryNotice fact="opening workspace…" />;
+    case "checking": return <div data-workspace-checking><EntryNotice fact="opening workspace…" /></div>;
     case "signed_out": return <EntryNotice fact="signed out on this device." actions={[signIn]} />;
     case "different_account": return <EntryNotice fact="another account is open on this device." reason="sign in to that account to keep its pending work." actions={[signIn]} />;
-    case "entry": return <EntryNotice fact="open your workspace" reason={state.identity.email ?? undefined} actions={[
-      { label: "open workspace", run: () => entry.current?.(state.identity), busy: state.busy },
-      signIn,
-    ]} />;
     case "retiring":
       if (state.error !== undefined) return <EntryNotice fact="couldn’t finish signing out."
         reason={isApiError(state.error) && state.error.status === 426 ? staleBuild() : undefined} actions={[retryEntry]} />;
@@ -331,10 +313,10 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
 function EntryNotice({ fact, reason, actions = [] }: {
   fact: string;
   reason?: string;
-  actions?: readonly { label: string; run(): void; busy?: boolean }[];
+  actions?: readonly { label: string; run(): void }[];
 }) {
   return <main className={styles.entry}>
     <p role="status">{fact}{reason ? <span>{reason}</span> : null}</p>
-    {actions.map(({ label, run, busy }) => <button key={label} type="button" onClick={run} disabled={busy} aria-busy={busy}>{label}</button>)}
+    {actions.map(({ label, run }) => <button key={label} type="button" onClick={run}>{label}</button>)}
   </main>;
 }
