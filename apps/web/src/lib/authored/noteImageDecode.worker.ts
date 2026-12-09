@@ -15,15 +15,29 @@ function pngCrc(data:Uint8Array, start:number, end:number) {
   for (let at=start; at<end; at++) crc = crcTable[(crc ^ data[at]!) & 255]! ^ (crc >>> 8);
   return (crc ^ -1) >>> 0;
 }
+// Chunk lengths through stop have already been checked.
+function checkPngCrcs(data:Uint8Array, view:DataView, stop:number) {
+  for (let at=8; at<stop;) {
+    const start=at+4, end=at+8+view.getUint32(at);
+    if (pngCrc(data,start,end)!==view.getUint32(end)) fail("malformed");
+    at=end+4;
+  }
+}
 function dimensions(width:number,height:number) {
   if (!width || !height) fail("malformed");
   if (!authoredImageFits(width,height)) fail("too_large");
 }
-async function decodedDimensions(bytes:ArrayBuffer, preview:Blob, nativePicker:boolean) {
+async function decodedDimensions(bytes:ArrayBuffer, preview:Blob, nativePicker:boolean, checkPng?:()=>void) {
   if (nativePicker && typeof ImageDecoder !== "undefined" && await ImageDecoder.isTypeSupported(preview.type)) {
     const decoder = new ImageDecoder({data:bytes,type:preview.type,colorSpaceConversion:"none"});
     try {
-      const {image,complete} = await decoder.decode({frameIndex:0,completeFramesOnly:true});
+      const decoding = decoder.decode({frameIndex:0,completeFramesOnly:true});
+      // The codec can inflate pixels while this worker verifies the exact chunk bytes.
+      try {checkPng?.();} catch (error) {
+        void decoding.then(({image})=>image.close(),()=>{});
+        throw error;
+      }
+      const {image,complete} = await decoding;
       try {
         if (!complete) fail("malformed");
         const track = decoder.tracks.selectedTrack;
@@ -33,6 +47,7 @@ async function decodedDimensions(bytes:ArrayBuffer, preview:Blob, nativePicker:b
       } finally {image.close();}
     } finally {decoder.close();}
   }
+  checkPng?.();
   const bitmap = await createImageBitmap(preview,{imageOrientation:"from-image"});
   try {return {width:bitmap.width,height:bitmap.height};}
   finally {bitmap.close();}
@@ -74,6 +89,7 @@ scope.onmessage = async ({data:{bytes,declaredMime,nativePicker}}) => {
     const data = new Uint8Array(bytes), view = new DataView(bytes);
     const tag = (at:number) => String.fromCharCode(...data.subarray(at, at+4));
     let mime: "image/png" | "image/jpeg" | "image/webp";
+    let checkPng: (()=>void) | undefined;
     if (tag(0) === "\x89PNG" && view.getUint32(4) === 0x0d0a1a0a) {
       mime = "image/png";
       if (data.length < 33 || tag(12) !== "IHDR") fail("malformed");
@@ -81,11 +97,15 @@ scope.onmessage = async ({data:{bytes,declaredMime,nativePicker}}) => {
       let end = false;
       for (let at = 8; at + 12 <= data.length;) {
         const start=at+4, name = tag(start), size = view.getUint32(at); at += size + 12;
-        if (at > data.length || view.getUint32(at-4)!==pngCrc(data,start,at-4)) fail("malformed");
-        if (name === "acTL") fail("unsupported");
+        if (at > data.length || !nativePicker && view.getUint32(at-4)!==pngCrc(data,start,at-4)) fail("malformed");
+        if (name === "acTL") {
+          if (nativePicker) checkPngCrcs(data,view,at);
+          fail("unsupported");
+        }
         if (name === "IEND") {if (size !== 0 || at !== data.length) fail("malformed"); end = true; break;}
       }
       if (!end) fail("malformed");
+      if (nativePicker) checkPng = () => checkPngCrcs(data,view,data.length);
     } else if (tag(0) === "RIFF" && tag(8) === "WEBP") {
       mime = "image/webp";
       const end = view.getUint32(4,true) + 8;
@@ -105,10 +125,13 @@ scope.onmessage = async ({data:{bytes,declaredMime,nativePicker}}) => {
       if (!jpegComplete(data,view)) fail("malformed");
     }
     else return fail(declaredMime === "image/jpeg" || declaredMime === "image/png" || declaredMime === "image/webp" ? "malformed" : "unsupported");
-    if (declaredMime && declaredMime !== "application/octet-stream" && declaredMime !== mime) fail("unsupported");
+    if (declaredMime && declaredMime !== "application/octet-stream" && declaredMime !== mime) {
+      checkPng?.();
+      fail("unsupported");
+    }
     // Decode and display the same captured original.
     const preview = new Blob([bytes],{type:mime});
-    const [{width,height}, sha256] = await Promise.all([decodedDimensions(bytes,preview,nativePicker),imageDigest(bytes)]);
+    const [{width,height}, sha256] = await Promise.all([decodedDimensions(bytes,preview,nativePicker,checkPng),imageDigest(bytes)]);
     dimensions(width,height);
     scope.postMessage({mime,width,height,sha256,bytes,preview}, [bytes]);
   } catch (error) {
