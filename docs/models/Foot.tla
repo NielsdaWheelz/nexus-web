@@ -92,14 +92,18 @@ Gone(r) ==
   /\ how' = [how EXCEPT ![r] = "-"]
   /\ UNCHANGED <<owned, risk, held, modal, acts>> /\ Mount
 
-\* Tap, swipe, escape, the put-away control: the whole frame, each row by its weight.
-PutAway ==
+\* A tap settles the whole frame at once. The other hands play the exits.
+PutAway(tap) ==
   /\ Act /\ Frame(phase, modal)
-  /\ phase' = [r \in Rows |-> IF r \in InFrame(phase) THEN "leaving" ELSE phase[r]]
-  /\ how' = [r \in Rows |->
-       IF r \notin InFrame(phase) THEN how[r]
-       ELSE IF r \in Plain \/ (Guard /\ how[r] = "Dismissed") THEN "Dismissed"
-       ELSE "Tucking"]
+  /\ LET exit(r) == IF r \in Plain \/ (Guard /\ how[r] = "Dismissed")
+                    THEN "Dismissed" ELSE "Tucking"
+     IN /\ phase' = [r \in Rows |->
+          IF r \notin InFrame(phase) THEN phase[r]
+          ELSE IF ~tap THEN "leaving"
+          ELSE IF exit(r) = "Tucking" THEN "tucked" ELSE "none"]
+        /\ how' = [r \in Rows |->
+          IF r \notin InFrame(phase) THEN how[r]
+          ELSE IF tap THEN "-" ELSE exit(r)]
   /\ UNCHANGED <<owned, risk, held, modal>> /\ Mount
 
 \* A plain row's verb, or its owner's retraction.
@@ -159,7 +163,8 @@ Close == modal /\ modal' = FALSE /\ UNCHANGED <<phase, how, owned, risk, held, a
 Next ==
   \/ \E r \in Rows : Raise(r) \/ Again(r) \/ Expire(r) \/ Gone(r) \/ Dismiss(r)
                      \/ Resolve(r) \/ Return(r) \/ Alarm(r) \/ Calm(r)
-  \/ PutAway \/ Hold \/ Release \/ Restore \/ Open \/ Close
+  \/ PutAway(TRUE) \/ PutAway(FALSE)
+  \/ Hold \/ Release \/ Restore \/ Open \/ Close
 
 Spec ==
   /\ Init /\ [][Next]_vars
