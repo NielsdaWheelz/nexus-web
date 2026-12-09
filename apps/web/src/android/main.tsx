@@ -3,7 +3,7 @@
 import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "@/app/globals.css";
-import "./fonts.css";
+import "@/app/packagedFonts.css";
 import { SolarEffects } from "@/components/theme/SolarEffects";
 import BrowserWorkspace from "@/lib/authored/BrowserWorkspace";
 import { installedApp } from "@/lib/native/admission";

@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/workspaceFonts.css";
 // Installed entry: committed local state mounts independently of credential
 // admission. Later bootstrap may refresh identity/profile, never live navigation.
 import { useCallback, useEffect, useRef, useState } from "react";

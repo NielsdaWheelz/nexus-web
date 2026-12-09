@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/workspaceFonts.css";
 import AuthenticatedShell from "@/app/(authenticated)/AuthenticatedShell";
 import { AuthenticatedWorkspaceErrorBoundary } from "@/app/(authenticated)/AuthenticatedWorkspaceErrorBoundary";
 import { CatalogProvider } from "@/lib/catalog/provider";

@@ -1,3 +1,4 @@
+import "@/app/workspaceFonts.css";
 import ShareCapture from "@/app/share/ShareCapture";
 import { MobileViewportProvider } from "@/lib/mobileShell/viewport";
 import { RenderEnvironmentProvider } from "@/lib/renderEnvironment/provider";
