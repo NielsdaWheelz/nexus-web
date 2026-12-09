@@ -1,6 +1,5 @@
 import {imageDigest} from "./imageDigest";
-import type {CapturedImage} from "@nexus/authored/types";
-import {MAX_IMAGE_BYTES} from "@nexus/authored/body";
+import {MAX_IMAGE_BYTES, type CapturedImage} from "@nexus/authored/types";
 import {ApiError, readResponse} from "@/lib/api/client";
 import {WIRE_REVISION} from "@/lib/api/wire.gen";
 import type {Persistence} from "./persistence";

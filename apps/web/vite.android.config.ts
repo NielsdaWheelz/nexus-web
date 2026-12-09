@@ -2,7 +2,6 @@
 // shared CSP generation remains the owner of executable-content policy.
 // Authored reads and scope hydration use a fixed packaged SQL allowlist; renderer
 // requests carry statement identities and values, never executable SQL.
-import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION } from "../../node/authored/src/body";
 import path from "node:path";
 import { cpSync, readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -12,7 +11,7 @@ import { Features } from "lightningcss";
 import { compileQuery, compileOutlineWindows, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_READ_SQL, SEARCH_MATCH_SQL, LITERAL_SOURCE_SQL, LITERAL_MISSING_SQL, LITERAL_WRITE_SQL } from "../../node/authored/src/queries";
 import { SCOPE_SQL } from "../../node/authored/src/scope";
 import { nativeQueryPlans } from "./src/lib/authored/nativeQuery";
-import type { AuthoredQuery, CapturedIndexSource } from "../../node/authored/src/types";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, type AuthoredQuery, type CapturedIndexSource } from "../../node/authored/src/types";
 import { DEVICE_PRAGMAS, DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "../../node/authored/src/schema";
 import { PANE_PATHS, WORKSPACE_ENTRY_PATHS } from "./src/lib/panes/paths";
 import { appCsp } from "./src/lib/security/csp";

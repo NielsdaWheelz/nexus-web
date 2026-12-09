@@ -1,6 +1,6 @@
-import type { CapturedImage, Change, ResourceProjection } from "@nexus/authored/types";
+import { MAX_IMAGE_BYTES, type CapturedImage, type Change, type ResourceProjection } from "@nexus/authored/types";
 import type { ImageAttrs } from "@nexus/authored/body";
-import type {DecodedImage, DecodeReply, Failure} from "./noteImageDecode.worker";
+import type {DecodedImage, DecodeReply, DecodeRequest, Failure} from "./noteImageDecode.worker";
 
 export class NoteImageRefusal extends Error {
   constructor(readonly kind: Failure) { super(kind); }
@@ -16,30 +16,41 @@ export function forgetNoteImages(account: string) { staged.delete(account); life
 
 export async function decodeNoteImage(account: string, file: File, signal: AbortSignal) {
   signal.throwIfAborted();
+  if (file.size > MAX_IMAGE_BYTES) throw new NoteImageRefusal("too_large");
   const lifetime = lifetimes.get(account);
+  const checkAccount = () => {
+    signal.throwIfAborted();
+    if (lifetimes.get(account) !== lifetime) throw new DOMException("image capture account retired","AbortError");
+  };
   const worker = new Worker(new URL("./noteImageDecode.worker.ts", import.meta.url), {type:"module"});
   try {
     const {preview,...parsed} = await new Promise<DecodedImage>((resolve, reject) => {
-      const abort = () => reject(signal.reason);
+      let active = true;
+      const abort = () => {stop(); reject(signal.reason);};
       signal.addEventListener("abort", abort, {once:true});
-      const stop = () => signal.removeEventListener("abort", abort);
+      const stop = () => {active = false; signal.removeEventListener("abort", abort);};
       worker.onerror = () => {stop(); reject(new NoteImageRefusal("malformed"));};
       worker.onmessage = (event: MessageEvent<DecodeReply>) => {
         stop();
         if ("failure" in event.data) reject(new NoteImageRefusal(event.data.failure));
         else resolve(event.data);
       };
-      worker.postMessage(file);
+      // The picker can read its bytes while the browser starts the decoder.
+      void file.arrayBuffer().then(bytes => {
+        if (!active) return;
+        checkAccount();
+        worker.postMessage({bytes,declaredMime:file.type} satisfies DecodeRequest,[bytes]);
+      }, () => {throw new NoteImageRefusal("malformed");}).catch(error => {stop(); reject(error);});
     });
-    signal.throwIfAborted();
-    if (lifetimes.get(account) !== lifetime) throw new DOMException("image capture account retired","AbortError");
+    checkAccount();
     const id = crypto.randomUUID();
     let images = staged.get(account);
     if (!images) staged.set(account, images = new Map());
     images.set(id, {capture:{id,...parsed}, preview});
     const attrs: ImageAttrs = {id,width:parsed.width,height:parsed.height,sha256:parsed.sha256,alt:null};
     return {attrs, preview, cancel: () => releaseImageCaptures(account,[{id}])};
-  } finally {worker.terminate();}
+  } catch (error) {checkAccount(); throw error;}
+  finally {worker.terminate();}
 }
 
 /** The first numbered change carrying the new atom owns its original. This also

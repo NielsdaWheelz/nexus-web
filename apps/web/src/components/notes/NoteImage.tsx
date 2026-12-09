@@ -1,5 +1,5 @@
 "use client";
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import type {ImageAttrs} from "@nexus/authored/body";
 import {readNoteImage} from "@/lib/authored/noteImages";
 import {useAuthoredAccountId} from "@/lib/authored/provider";
@@ -47,7 +47,7 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
     return () => observer.disconnect();
   }, []);
   const active = visible || dialog !== null;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     let timer = 0, delay = 500, running = false, url: string | null = null;

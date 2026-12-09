@@ -4,6 +4,8 @@ import type { FrozenExcerpt, ExcerptView } from "./excerpt.ts";
 export const FORMAT_REVISION = 10;
 export const MAX_PAGE_WORK_AT_MS = 253402300799999;
 export const MAX_COMMAND_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+export const MAX_IMAGE_DIMENSION = 4096;
 export function encodedAuthoredBytes(value: Change | PassageCapture): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }

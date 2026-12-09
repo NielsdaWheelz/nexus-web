@@ -1,8 +1,8 @@
 import {imageDigest} from "./imageDigest";
-import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION } from "@nexus/authored/body";
-import type {CapturedImage} from "@nexus/authored/types";
+import {MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, type CapturedImage} from "@nexus/authored/types";
 
 export type Failure = "too_large" | "unsupported" | "malformed";
+export type DecodeRequest = {bytes:ArrayBuffer; declaredMime:string};
 export type DecodedImage = Omit<CapturedImage,"id"> & {preview: Blob};
 export type DecodeReply = DecodedImage | {failure: Failure};
 const fail = (reason: Failure): never => {throw new Error(reason);};
@@ -46,10 +46,10 @@ function jpegComplete(data:Uint8Array, view:DataView) {
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 // Browser decoders often silently decode the first frame of an animated image.
 // Read container lengths so compressed pixels cannot be mistaken for chunk tags.
-scope.onmessage = async ({data:file}: MessageEvent<File>) => {
+scope.onmessage = async ({data:{bytes,declaredMime}}: MessageEvent<DecodeRequest>) => {
   try {
-    if (file.size > MAX_IMAGE_BYTES) fail("too_large");
-    const bytes = await file.arrayBuffer(), data = new Uint8Array(bytes), view = new DataView(bytes);
+    if (bytes.byteLength > MAX_IMAGE_BYTES) fail("too_large");
+    const data = new Uint8Array(bytes), view = new DataView(bytes);
     const tag = (at:number) => String.fromCharCode(...data.subarray(at, at+4));
     let mime: "image/png" | "image/jpeg" | "image/webp";
     if (tag(0) === "\x89PNG" && view.getUint32(4) === 0x0d0a1a0a) {
@@ -82,10 +82,9 @@ scope.onmessage = async ({data:file}: MessageEvent<File>) => {
       mime = "image/jpeg";
       if (!jpegComplete(data,view)) fail("malformed");
     }
-    else return fail(file.type === "image/jpeg" || file.type === "image/png" || file.type === "image/webp" ? "malformed" : "unsupported");
-    if (file.type && file.type !== "application/octet-stream" && file.type !== mime) fail("unsupported");
-    // Read the picked file once. Decode and display the captured original so
-    // Android does not have to reopen the picker's content provider.
+    else return fail(declaredMime === "image/jpeg" || declaredMime === "image/png" || declaredMime === "image/webp" ? "malformed" : "unsupported");
+    if (declaredMime && declaredMime !== "application/octet-stream" && declaredMime !== mime) fail("unsupported");
+    // Decode and display the same captured original.
     const preview = new Blob([bytes],{type:mime});
     const [bitmap, sha256] = await Promise.all([createImageBitmap(preview, {imageOrientation:"from-image"}),imageDigest(bytes)]);
     const {width,height} = bitmap;

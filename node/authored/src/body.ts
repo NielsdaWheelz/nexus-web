@@ -1,6 +1,7 @@
 /** Permanent single-block grammar and canonical text/codepoint projection. Code is
  * presentation only: marks and atoms survive every format change. */
 import { isResourceRef } from "./identity.ts";
+import { MAX_IMAGE_DIMENSION } from "./types.ts";
 import {
   Schema,
   type MarkSpec,
@@ -12,8 +13,6 @@ import {
 } from "./codepoints.ts";
 
 export interface BodyMark { type: "strong" | "em" | "code" | "underline" | "strikethrough" | "link"; attrs?: Record<string, unknown> }
-export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
-export const MAX_IMAGE_DIMENSION = 4096;
 export type ImageMime = "image/png" | "image/jpeg" | "image/webp";
 export type ImageAttrs = {id: string; sha256: string; width: number; height: number; alt: string | null};
 export type InlineNode =

@@ -24,7 +24,7 @@ import {
 } from "react";
 import type { WritingDocument } from "@/lib/notes/runtime";
 import { InlineBinding, type EditorBinding } from "@/lib/notes/editorBinding";
-import { CommandTooLargeError } from "@nexus/authored/types";
+import { CommandTooLargeError, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION } from "@nexus/authored/types";
 import type { EditorHistory } from "@/lib/notes/structure";
 import { TEXT_LIMIT } from "@/lib/notes/textAdmission";
 import * as Y from "yjs";
@@ -86,7 +86,7 @@ import { createUploadAttempt, getFileUploadError, reviewUploadAttempt, uploadIng
 import { UploadSessionError } from "@/lib/imports/api";
 import { captureErrorLine } from "@/lib/imports/copy";
 import {
-  MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, type ImageAttrs,
+  type ImageAttrs,
   bodyFromNode,
   bodyText,
   docFromBody,
