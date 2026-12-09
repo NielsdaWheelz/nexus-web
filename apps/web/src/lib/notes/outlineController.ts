@@ -767,7 +767,8 @@ export class OutlineController {
       if (!ranges.length && parent === this.pending.root_id && this.rowOverscan === 0)
         ranges.push({start_rank: null, cursor: null, anchor_link_id: null, limit: 1});
       if (!ranges.length) {
-        if (parent !== this.pending.root_id && this.branchHeights.has(parent) && !this.protectedDescendants(parent)) {
+        // An empty branch has no rows to virtualize. Its subscription observes the next filing.
+        if (parent !== this.pending.root_id && parts[0]!.data.total > 0 && this.branchHeights.has(parent) && !this.protectedDescendants(parent)) {
           this.dormantBranches.add(parent); this.requests.delete(parent); this.windows.delete(parent); this.slices.delete(parent); this.admittedRequests.delete(parent);
           this.proposals.delete(parent); this.versions.set(parent, (this.versions.get(parent) ?? 0) + 1); topology = true;
         }
