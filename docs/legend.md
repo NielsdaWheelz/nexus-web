@@ -277,6 +277,14 @@ ranks: a ∥ b ∥ c, then d, then e ∥ f, then g. prs of one rank share no fil
 | 16. desktop | the same five as bare glyphs in order; the field open, lit note on a selection and ask on a mark; right-click and hold open the fan; copy and share are in `more`; a click on the page with words leaves the popover standing; a press on the pane strip acts at once, and the popover neither blocked it nor closed; in another pane and back, the popover stands; with focus in a chrome field, `escape` does not close it and the player's keys still work. |
 | 17. presentation | press, study, solar; 320, 360, 384, 412 portrait; text at 200% (the row keeps its height, a caption that cannot fit is absent, every sign is reachable and named); forced colours; a screen-reader pass of 1–6: each sign's name, its lit state, a refusal's reason. |
 
+### desktop rehearsal evidence
+
+baseline `782f24b76` passed the freeze control on desktop. the red replays show the old rest row, mark, fan, note, ask, card, cross-sign send, release, responses, adjustment, todo, vocabulary, nexus and desktop behaviour diverging from the new journeys. cases interrupted during workspace entry were inconclusive. evidence is under `nexus-legend-red-782f24b76-desktop-03` and `nexus-legend-red-782f24b76-desktop-04`.
+
+on desktop at runtime `83685df6b`, chromium 156 at 390 × 844 passed 58 of 62 case executions. 28 cases passed twice. a seat case and a cleared-card retry each passed once and stopped once during workspace entry. the pdf import stayed in preparation on both attempts. the follow-up uses a published pdf as the starting fixture, and replays those three cases. first-note retry, busy enter, deletion from a second pane, and the ink handoff each passed twice. the two ink handoffs took 166.6 and 200.0 ms.
+
+all eight timed inputs passed five warm samples each. the worst was hold at 332.3 ms. the other maxima were selection 37.9, highlight 172.8, note focus 44.5, card focus 48.5, note send 29.7, more 241.2 and disc 151.0 ms. the browser measures actual editor focus. installed keyboard visibility belongs to android qualification. the receipt in `nexus-legend-green-83685df6b-desktop-02` records the check and cleanup separately. the named evidence was reopened and hash-checked. the checkout was removed.
+
 ### source size after review
 
 physical lines and typescript syntax sites at runtime revision `83685df6b`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
@@ -331,7 +339,7 @@ todos in the outline and the work surfaces; the compact reader's grammar; undo f
 
 ## records
 
-- delete at g: [reader-passage-field-note-or-question-ambiguous](issues/reader-passage-field-note-or-question-ambiguous.md) (rules 3, 4 and 7), [thumb-index-quotation-slip](issues/thumb-index-quotation-slip.md) (rule 12), [highlight-colours-disable-current-colour](issues/highlight-colours-disable-current-colour.md) (the fan), [release-selection-annotation-icon](issues/release-selection-annotation-icon.md) (superseded by the note sign).
+- the cut closes `reader-passage-field-note-or-question-ambiguous`, `thumb-index-quotation-slip` and `highlight-colours-disable-current-colour`. the note sign supersedes `release-selection-annotation-icon`. installed-phone evidence is tracked in [handset qualification](issues/legend-handset-qualification.md).
 - add: `issues/compact-reader-second-passage-grammar.md`; `issues/deleted-highlight-has-no-undo.md`; `issues/passage-whole-sentence.md`; `issues/pdf-passage-cannot-be-quoted.md`; `issues/share-page-says-add-to-today.md`; `issues/legend-handset-qualification.md` for journeys 1–8 on the installed phone after an apk ships.
 - amend cards.md, capture by hand: the reader's `card` sign replaces `add linked card`; the question is typed in the field; a highlight of the reader's own may be the answer.
 - amend unified-work.md, nexus capture and linking: the reader no longer captures a linked todo (owner, 2026-12-09).
