@@ -1027,7 +1027,7 @@ export class OutlineController {
     while (parent) {if (this.embedded.get(parent)?.projection === null) return true; parent = this.parent(parent);}
     return false;
   }
-  private protectedRows(includePlacements = true): Set<string> {
+  private protectedRows(includePlacements = true, unfiled?: string): Set<string> {
     const protectedRows = new Set([...this.pending.fields.values()].filter(row => row.pending || includePlacements && row.relocating && !this.detached(row.parent_id ?? row.row_id)).map(row => row.row_id));
     for (const id of this.reading?.rows.keys() ?? []) protectedRows.add(id);
     for (const id of this.nativeSelection?.rows ?? []) protectedRows.add(id);
@@ -1044,7 +1044,7 @@ export class OutlineController {
     if (this.view?.hasFocus() && this.selectionRow && !(this.seedMembership && this.rows.get(this.selectionRow)?.seed)) protectedRows.add(this.selectionRow);
     if (this.preparing) protectedRows.add(this.preparing.row_id);
     if (this.annotationRow && this.annotations.get(this.annotationRow)?.attachment?.ownsFocus()) protectedRows.add(this.annotationRow);
-    for (const id of [...protectedRows]) {let parent = this.parent(id); while (parent) {protectedRows.add(parent); parent = this.parent(parent);}}
+    for (const id of [...protectedRows]) {if (id === unfiled) continue; let parent = this.parent(id); while (parent) {protectedRows.add(parent); parent = this.parent(parent);}}
     return protectedRows;
   }
   /** Why these rows cannot leave view now, or null: writing not yet saved, else a block selection
@@ -1576,10 +1576,12 @@ export class OutlineController {
     };
     collect(root, this.rootRef, this.rootBranch, 0);
     for (const [id, embedded] of this.embedded) if (embedded.projection !== null && embedded.owner === root) collect(id, embedded.projection.ref, embedded.projection.branch, 1);
+    let requiredRows = protectedRows;
     const held = this.selectionRow && previousRows.get(this.selectionRow);
     if (held && !this.rows.has(held.row_id) && !held.root && !held.seed && held.kind !== "reference" && !this.pending.fields.get(held.row_id)?.hidden &&
       (this.pending.keepsCaret(held.row_id) || reason === "projection" && this.focused && !this.blockRange)) {
       this.pending.holdCaret(held.row_id);
+      requiredRows = this.protectedRows(true, held.row_id);
       const previous = [...previousRows.keys()], ordered = [...this.rows.values()];
       const next = previous.slice(previous.indexOf(held.row_id) + 1).find(id => this.rows.has(id));
       ordered.splice(next ? ordered.findIndex(row => row.row_id === next) : ordered.length, 0, held);
@@ -1614,7 +1616,7 @@ export class OutlineController {
       }
       this.rows.clear(); for (const row of ordered) this.rows.set(row.row_id, row);
     }
-    if (reason === "projection" && [...protectedRows].some(id => previousRows.has(id) && !this.rows.has(id))) {
+    if (reason === "projection" && [...requiredRows].some(id => previousRows.has(id) && !this.rows.has(id))) {
       this.rows.clear(); for (const [id, row] of previousRows) this.rows.set(id, row);
       this.deferred = true; return;
     }
