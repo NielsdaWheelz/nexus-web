@@ -160,6 +160,7 @@ export class OutlineController {
   private admission: Promise<void> = Promise.resolve();
   private versions = new Map<string, number>();
   private readonly proposals = new Map<string, OutlineWindow>();
+  // A null edge leaves the pair id usable. The write snapshot decides if the filing can proceed.
   private readonly pairFacts = new Map<string, {id: string; link: LinkState | null; revision: string}>();
   private readonly orderFacts = new Map<string, PlacementOrder & {ref: string; sequence: string; revision: string}>();
   private readonly loadingOrders = new Set<string>();
@@ -1866,8 +1867,10 @@ export class OutlineController {
         if (BigInt(next.data.store_revision) < BigInt(fact.revision)) continue;
         const edge = shown.get(fact.id);
         if (edge) this.pairFacts.set(key, {id: fact.id, link: edge, revision: next.data.store_revision});
+        // A covering window can retire the live edge without changing its stored pair binding.
         else if (complete && fact.link && (fact.link.endpoint_a === next.ref || fact.link.endpoint_b === next.ref) &&
-          !next.branch.traversedEdgeIds.has(fact.id) && isVisible(fact.link.add_vv, fact.link.remove_vv)) this.pairFacts.delete(key);
+          !next.branch.traversedEdgeIds.has(fact.id) && isVisible(fact.link.add_vv, fact.link.remove_vv))
+          this.pairFacts.set(key, {id: fact.id, link: null, revision: next.data.store_revision});
       }
     }
     // A hidden third edge can move between unchanged neighbors while the visible slice stays identical.
