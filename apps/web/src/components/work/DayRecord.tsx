@@ -33,11 +33,7 @@ function RecordRows({date, work, history, scope}: {date:string; work:Register; h
   const article = useRef<HTMLElement | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const pins = useMemo(() => new Set(focused === null ? [] : [focused]), [focused]);
-  const ids = useMemo(() => {
-    const rows = [...work.rows.values()];
-    return [...rows.filter(row => row.work.designation.kind === "todo"),
-      ...rows.filter(row => row.work.designation.kind === "habit")].map(row => row.ref);
-  }, [work.rows]);
+  const ids = useMemo(() => [...work.rows.keys()], [work.rows]);
   const ranked = work.presentation?.ranked;
   const index = useVariableIndex({scope, list, ids, ranked, windowed:ranked !== undefined, estimate:32, pinned:pins});
   useActionFocusRecovery(list, () => article.current);

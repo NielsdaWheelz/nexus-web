@@ -59,9 +59,9 @@
   .sign {block-size: 44px;}
 }
 
-.note[data-work-state="done"] {color: var(--ink-muted);}
+.note[data-work-state="done"] {--note-ink: var(--ink-muted);}
 .note[data-work-state="cancelled"] > :not(.sign, .tail) {
-  color: var(--ink-faint);
+  --note-ink: var(--ink-faint);
   text-decoration: line-through;
 }
 

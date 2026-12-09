@@ -12,9 +12,9 @@ import {pluralize} from "@/lib/text/pluralize";
 import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 import {ACCOUNT_DAY_UNAVAILABLE} from "./accountDay";
 import {calendarDateAtUtcNoon, daysBetween, formatDay} from "@/lib/localDate";
-import {useWritingRuntime} from "./hooks";
+import {useAuthoredQuery, useWritingRuntime} from "./hooks";
 import {LocalCommitError, type LocalCommit} from "./runtime";
-import {OutlineHistory} from "./structure";
+import {OutlineHistory, type WorkReplay} from "./structure";
 import {OutlineHistoryAllowance} from "./outlineHistoryAllowance";
 import {useWorkHistoryKeys, workHistoryKey} from "./useWorkHistoryKeys";
 
@@ -100,14 +100,14 @@ export function useWorkHistory(suppliedAllowance?: OutlineHistoryAllowance) {
 }
 
 /** Runs one work command; resolves with its local commit once it is durable on this device. */
-export async function workCommand(history: OutlineHistory, intent: WorkIntent | readonly WorkIntent[], onReplay?: (receipt: LocalCommit) => void): Promise<LocalCommit> {
+export async function workCommand(history: OutlineHistory, intent: WorkIntent | readonly WorkIntent[], onReplay?: WorkReplay): Promise<LocalCommit> {
   try {return await history.work(intent, null, onReplay).result;}
   catch (error) {if (error instanceof LocalCommitError) return await error.completion; throw error;}
 }
 
 /** Runs one work command for its owner: resolves with the durable commit, or null once a refusal has been said.
  * Anything else is a defect and rejects; the owner throws it from its own render. */
-export async function tryWorkCommand(history: OutlineHistory, intent: WorkIntent, say: ReturnType<typeof useOutcome>["say"], onReplay?: (receipt: LocalCommit) => void): Promise<LocalCommit | null> {
+export async function tryWorkCommand(history: OutlineHistory, intent: WorkIntent, say: ReturnType<typeof useOutcome>["say"], onReplay?: WorkReplay): Promise<LocalCommit | null> {
   try {return await workCommand(history, intent, onReplay);}
   catch (error) {
     if (!(error instanceof WorkConversionError || error instanceof WorkUnavailableError)) throw error;
@@ -133,31 +133,46 @@ export interface WorkCheck {
 
 /** The one owner of what a press on a todo or habit sign does. */
 export function useWorkCheck({ref, work, label}: {ref: string; work: ResourceProjection["work"]; label: string}, today: string | null, history: OutlineHistory, date: string | null = today): WorkCheck | null {
-  const [pending, setPending] = useState<WorkSign | null>(null);
+  type Press = {key: string; sign: WorkSign; expected: string | null};
+  const key = JSON.stringify([ref, today, date]);
+  const [last, setLast] = useState<Press | null>(null);
+  const press = last?.key === key ? last : null;
+  const point = useAuthoredQuery(press === null ? null : {kind:"work_row", ref, local_date:date});
+  const answer = point.data?.work_index;
+  const pending = press !== null && (press.expected === null || point.data === null ||
+    BigInt(point.data.store_revision) < BigInt(press.expected));
+  if (!pending && answer?.kind === "row") work = answer.item?.work ?? null;
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
   const {say} = useOutcome();
   const {platform} = useRenderEnvironment();
   if (defect) throw defect.error;
+  if (point.error) throw point.error;
   const saved = workSign(work, date);
   if (work === null || saved === null) return null;
-  const sign = pending ?? saved;
+  const sign = pending ? press.sign : saved;
   const enabled = work.designation.enabled;
   const disabled = !enabled || today === null || saved.kind === "habit" && (date === null || date > today);
   const next: WorkSign = saved.kind === "todo"
     ? {kind: "todo", state: saved.state === "done" || saved.state === "cancelled" ? "next_up" : "done"}
     : {kind: "habit", kept: !saved.kept};
-  const intent: WorkIntent | null = pending !== null || disabled || today === null ? null
+  const intent: WorkIntent | null = pending || disabled || today === null ? null
     : next.kind === "todo" ? {kind: "set_todo", ref, lifecycle: {state: next.state, completed_on: next.state === "done" ? today : null}, today}
     : date !== null ? {kind: "set_habit_completion", ref, local_date: date, completed: next.kept === true, today} : null;
   return {
-    sign, disabled, busy: pending !== null, intent,
+    sign, disabled, busy: pending, intent,
     label: workSignLabel(sign, label, work.due_date, date, today, enabled),
     toggle: async () => {
       if (intent === null) return null;
-      setPending(next);
-      try {return await tryWorkCommand(history, intent, say);}
-      catch (error) {setDefect({error}); return null;}
-      finally {setPending(null);}
+      const started = {key, sign:next, expected:null};
+      setLast(started);
+      try {
+        const commit = await tryWorkCommand(history, intent, say);
+        setLast(previous => previous !== started ? previous : commit === null ? press : {...started, expected:commit.store_revision});
+        return commit;
+      } catch (error) {
+        setDefect({error});
+        return null;
+      }
     },
     onKeyDown: event => {
       if (event.key === "Enter") event.preventDefault();

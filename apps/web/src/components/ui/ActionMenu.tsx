@@ -240,7 +240,11 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
   const surface = () => current.current?.mobile ? sheetBody.current : menu.ref.current;
   const blurMenuField = () => {
     const active = document.activeElement;
-    if (active instanceof HTMLElement && active.matches("[data-menu-field]") && surface()?.contains(active)) active.blur();
+    if (!(active instanceof HTMLInputElement) || !active.matches("[data-menu-field]") || !surface()?.contains(active)) return true;
+    active.blur();
+    if (active.validity.valid) return true;
+    active.focus({preventScroll:true});
+    return false;
   };
   const closeRef = useRef<(returnFocus?: boolean) => void>(() => undefined);
   const { layer } = useOverlay(invocation !== null && !sheet, {
@@ -248,7 +252,7 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
     dismissOnNavigation: true,
     onDismiss: (reason) => {
       // The outside press dismisses in capture, before the focused field can blur on its own.
-      if (reason === "outside") blurMenuField();
+      if (reason === "outside" && !blurMenuField()) return;
       closeRef.current(reason !== "outside" && reason !== "tab" && reason !== "navigation");
     },
     inside: () => [menu.ref.current, root.current],
@@ -811,7 +815,7 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
       tabIndex={-1} onKeyDownCapture={onSurfaceKeyDownCapture} onKeyDown={onSurfaceKeyDown}>{composed}</div>, container) : null}
     {sheet ? <MobileSheet active={sheet} ariaLabel={source.title} panelId={menuId} heightLimit="available" onDismiss={() => close(true)}
       onDismissRequest={reason => {
-        if (reason === "outside" || reason === "control") blurMenuField();
+        if ((reason === "outside" || reason === "control") && !blurMenuField()) return "blocked";
         return "accepted";
       }}
       interactionLayer={modalLayer} returnFocusTo={() => returnFocusTo?.() ?? trigger.current}

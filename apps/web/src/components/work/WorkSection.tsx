@@ -54,7 +54,7 @@ function useWorkBoard(history: OutlineHistory) {
   const {say} = useOutcome();
   const [held, setHeld] = useState<ReadonlyMap<string, Held>>(() => new Map());
   const [presence, setPresence] = useState<ReadonlyMap<string, Presence>>(() => new Map());
-  const [speech, setSpeech] = useState<{text:string; occurrence:object} | null>(null);
+  const [speech, setSpeech] = useState<readonly {text:string; occurrence:object}[]>([]);
   const [failure, setFailure] = useState<{error:unknown} | null>(null);
   const hold = useCallback((list: ListKind, row: WorkIndexItem, keep: boolean) => setHeld(previous => {
     const current = previous.get(row.ref);
@@ -72,35 +72,46 @@ function useWorkBoard(history: OutlineHistory) {
     if (value === null) next.delete(ref); else next.set(ref, value);
     return next;
   }), []);
+  const returnRow = (ref: string, press: object, commit: LocalCommit | null) => {
+    const lifecycle = commit?.change.todos.find(todo => todo.ref === ref)?.lifecycle?.value;
+    step(ref, press, current => commit === null || !lifecycle ? null : {
+      ...current, phase:"returning", row:{...current.row, work:{...current.row.work, lifecycle}}, revision:commit.store_revision,
+    });
+  };
   const complete = (list: ListKind, row: WorkIndexItem, {intent, at}: WorkCompletion) => {
     const ref = row.ref, press = {};
-    const write = tryWorkCommand(history, intent, say);
+    const write = tryWorkCommand(history, intent, say, (redo, committed) => {
+      if (redo) return;
+      step(ref, press, current => current.phase === "leaving" ? {...current, exit:"undo"} : current);
+      void committed.then(commit => returnRow(ref, press, commit), () => step(ref, press, () => null));
+    });
     setPresence(previous => new Map(previous).set(ref, {phase:"leaving", exit:"hold", list, row, press, at, revision:null, write}));
     void write.then(commit => {
-      if (!commit?.change.todos.some(todo => todo.ref === ref && todo.lifecycle !== null)) {
+      if (commit === null) {
         step(ref, press, () => null);
         return;
       }
       step(ref, press, current => current.phase === "returning" ? current : {...current, revision:commit.store_revision});
-      setSpeech({text:`completed: ${row.label || "empty note"}`, occurrence:press});
+      if (commit.change.todos.some(todo => todo.ref === ref && todo.lifecycle !== null))
+        setSpeech(previous => [...previous, {text:`completed: ${row.label || "empty note"}`, occurrence:press}]);
     }, error => {step(ref, press, () => null); setFailure({error});});
   };
-  const undo = ({row:{ref}, press, list, write}: Extract<Presence, {phase:"leaving"}>) => {
+  const undo = ({row:{ref}, press, write}: Extract<Presence, {phase:"leaving"}>) => {
     step(ref, press, current => current.phase === "leaving" && current.exit === "hold" ? {...current, exit:"undo"} : current);
     void write.then(async commit => {
       const inverse = commit && inverseWork(commit).find(action => action.kind === "restore_todo_lifecycle" && action.ref === ref);
-      if (inverse?.kind !== "restore_todo_lifecycle") return null;
-      const undo = await tryWorkCommand(history, inverse, say);
-      const lifecycle = undo?.change.todos.find(todo => todo.ref === ref)?.lifecycle?.value;
-      if (undo && lifecycle) return {revision:undo.store_revision, lifecycle};
+      if (commit === null) return null;
+      const undo = inverse?.kind === "restore_todo_lifecycle" ? await tryWorkCommand(history, inverse, say) : null;
+      if (undo?.change.todos.some(todo => todo.ref === ref && todo.lifecycle !== null)) return undo;
       say({fact:"this todo changed after completion."});
       return null;
-    }, () => null).then(result => step(ref, press, current => result === null ? null
-      : {phase:"returning", row:{...current.row, work:{...current.row.work, lifecycle:result.lifecycle}}, list, press, revision:result.revision}),
+    }, () => null).then(result => returnRow(ref, press, result),
     error => {step(ref, press, () => null); setFailure({error});});
   };
   if (failure) throw failure.error;
-  return {held, presence, speech, hold, step, complete, undo};
+  return {held, presence, speech:speech[0], hold, step, complete, undo, spoke: (occurrence: object) => requestAnimationFrame(() => {
+    setSpeech(previous => previous[0]?.occurrence === occurrence ? previous.slice(1) : previous);
+  })};
 }
 
 export default function WorkSection({history}:{history:OutlineHistory}) {
@@ -149,7 +160,7 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
     <div id={waitingId} hidden={!open || !summary && !waitingInUse}>
       <WorkList kind="work_waiting" work={waiting} today={today} history={history} board={board} ariaLabel="waiting todos" duplicates={duplicates}/>
     </div>
-    <Announcement text={board.speech?.text ?? ""} occurrence={board.speech?.occurrence} level="Polite"/>
+    <Announcement text={board.speech?.text ?? ""} occurrence={board.speech?.occurrence} onPublish={board.spoke} level="Polite"/>
   </section>;
 }
 
@@ -272,10 +283,10 @@ function TodoCapture({today, history, empty}: {today:string | null; history:Outl
         }
       }}/>
     {candidate === null ? null : <Button className={styles.chip} onClick={accept}>
-      {`${candidate.word} → ${SHORT_DATE.format(calendarDateAtUtcNoon(candidate.date)).toLowerCase()}`}
+      {`${candidate.word} → ${SHORT_DATE.format(calendarDateAtUtcNoon(candidate.date)).replace(",", "").toLowerCase()}`}
     </Button>}
     {draft.value.due === null || candidate !== null ? null : <span className={styles.accepted}>
-      {SHORT_DATE.format(calendarDateAtUtcNoon(draft.value.due)).toLowerCase()}
+      {SHORT_DATE.format(calendarDateAtUtcNoon(draft.value.due)).replace(",", "").toLowerCase()}
     </span>}
   </form>;
 }

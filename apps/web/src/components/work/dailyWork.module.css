@@ -47,8 +47,8 @@
 .weekLabels [data-today] { color: var(--ink); }
 .weekLabels[data-kept] [data-today] { color: var(--accent); }
 .row { display: grid; grid-template-rows: 1fr; }
-.row[data-done] .writing { color: var(--ink-muted); }
-.row[data-cancelled] .writing { color: var(--ink-faint); text-decoration: line-through; }
+.row[data-done] .writing { --note-ink: var(--ink-muted); }
+.row[data-cancelled] .writing { --note-ink: var(--ink-faint); text-decoration: line-through; }
 .row[data-fold] { animation: work-fold 240ms both; }
 .row[data-fold] .line { overflow: hidden; min-block-size: 0; }
 .row[data-fold] .writing { position: relative; }
