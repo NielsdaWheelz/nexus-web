@@ -139,8 +139,7 @@ export default function WorkSection({history}:{history:OutlineHistory}) {
   const tally = agenda.description?.waiting;
   const summary = [tally?.backlog ? `${tally.backlog} in backlog` : "", tally?.blocked ? `${tally.blocked} blocked` : ""].filter(Boolean).join(" · ");
   const week = today === null ? [] : Array.from({length:7}, (_, index) => shiftLocalDate(today, index - 6));
-  const kept = (habits.description?.total ?? 0) > 0 && habits.rows.size === habits.description?.total &&
-    today !== null && [...habits.rows.values()].every(row => row.work.habit_dates.includes(today));
+  const kept = habits.description?.all_kept ?? false;
   return <section className={styles.work} aria-label="work">
     {today === null ? <AccountCalendarUnavailable /> : null}
     <WorkList kind="work_agenda" work={agenda} today={today} history={history} board={board} ariaLabel="agenda" duplicates={duplicates}/>
