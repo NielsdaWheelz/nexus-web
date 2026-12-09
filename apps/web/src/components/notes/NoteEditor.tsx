@@ -911,7 +911,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       // ends the native packet, including default actions after keydown.
       queueMicrotask(() => { if (event.defaultPrevented && packet === nativePacket) releaseNativeInput(current); });
     };
-    const structuralInput = (current: EditorView, inputType: string): boolean => {
+    const structuralInput = (current: EditorView, inputType: string): boolean | "native-range" => {
       if (!latest.current.editable || busy.current || current.composing) return false;
       commandSelection(current, inputType === "deleteContentBackward" || inputType === "deleteContentForward");
       if (current.isDestroyed) return false;
@@ -947,7 +947,7 @@ function NoteEditorContent(props: NoteEditorProps) {
         return true;
       }
       // The native editor owns deletion within a text field, including a range supplied by the IME.
-      // Applying that range here can leave the platform's following mutation at a new, collapsed caret.
+      if (!selection.empty && (inputType === "deleteContentBackward" || inputType === "deleteContentForward")) return "native-range";
       const body = field.node;
       const keys = structuralKeys(current.state);
       if (inputType === "insertLineBreak" && field.kind !== "title") return enter(current.state, current.dispatch);
@@ -1327,9 +1327,10 @@ function NoteEditorContent(props: NoteEditorProps) {
           const redo = event.inputType === "historyRedo";
           if (!redo && event.inputType !== "historyUndo") {
             if (!event.cancelable || event.isComposing) return false;
-            if (!structuralInput(current, event.inputType)) return false;
-            event.preventDefault();
-            return true;
+            const structural = structuralInput(current, event.inputType);
+            if (structural === true) event.preventDefault();
+            // Native ranges still take their default action. Skip ProseMirror's Android Backspace fallback.
+            return Boolean(structural);
           }
           if (!event.cancelable) return false;
           event.preventDefault();
