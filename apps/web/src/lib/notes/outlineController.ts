@@ -348,7 +348,7 @@ export class OutlineController {
     readonly prelude: readonly Intent[], private readonly notify: () => void, private readonly pendingChanged: () => void,
     private readonly workGuard: Pick<WorkGuard, "confirmLoss" | "hasWork">, session: OutlineSession, private readonly presentationAllowance: OutlinePresentationAllowance,
     private readonly revealAnchor: (anchor: string, focus: boolean) => void, private readonly paneInputLease: (() => () => boolean) | null, initialRows: 1 | 32, private readonly primaryWriting: boolean,
-    private readonly foldMemory: FoldMemory) {
+    private readonly foldMemory: FoldMemory, private readonly canonicalPage: boolean) {
     // fold state and occurrence ids belong to the session (decision 4): a remount, as a pane's return, reopens what was
     // open under the same row ids. a typing origin is the history's own, so each retained id takes a fresh one.
     this.opened = session.opened; this.seen = session.seen; this.identities = session.identities;
@@ -532,7 +532,10 @@ export class OutlineController {
     } catch (error) {this.error = error; this.notify(); return false;}
     finally {if (this.preparing === preparation) this.preparing = null;}
   }
-  get rootDocument(): WritingDocument | null {return this.documents.get(this.rootRef)?.document ?? null;}
+  get rootDocument(): WritingDocument | null {
+    if (this.canonicalPage && !this.livePage(this.windows.get(this.pending.root_id))) return null;
+    return this.documents.get(this.rootRef)?.document ?? null;
+  }
   rootHistory(): EditorHistory | null {
     const document = this.rootDocument; if (!document) return null;
     if (this.rootHistoryEntry?.document === document) return this.rootHistoryEntry.history;
@@ -1055,12 +1058,19 @@ export class OutlineController {
     return false;
   }
   private hasPendingWriting(): boolean {return [...this.pending.fields.values()].some(row => row.pending);}
+  private livePage(window: OutlineWindow | undefined): ResourceProjection | null {
+    const resource = window?.rootResource;
+    return resource?.kind === "page" && resource.visible && resource.ref === this.rootRef ? resource : null;
+  }
   private refs(windows?: ReadonlyMap<string, OutlineWindow>): Set<string> {
     const current = windows ?? this.reservedWindows ?? this.windows;
-    return new Set([...this.binding.capturedDocuments().map(document => document.ref), ...[...this.documents].filter(([, held]) => held.captureBytes > 0).map(([ref]) => ref), ...(this.rootField ? [this.rootRef] : []), ...[...current.values()].flatMap(window => [...window.editableRefs]),
+    const missingPage = this.canonicalPage && !this.livePage(current.get(this.pending.root_id));
+    const refs = new Set([...this.binding.capturedDocuments().map(document => document.ref), ...[...this.documents].filter(([, held]) => held.captureBytes > 0).map(([ref]) => ref), ...(this.rootField && !missingPage ? [this.rootRef] : []), ...[...current.values()].flatMap(window => [...window.editableRefs]),
       ...[...this.pending.retainedRefs()].filter(ref => /^(note_block|page):/u.test(ref)), ...[...this.protectedRows()].flatMap(id => {const row = this.rows.get(id); return row?.ref && !row.oversized && /^(note_block|page):/u.test(row.ref) ? [row.ref] : [];}),
       ...[...this.annotations.values()].flatMap(value => value.attachment && value.document ? [value.document.ref] : []), ...(this.preparing ? [this.preparing.ref] : []),
       ...this.history.retainedHistoryDocuments().map(document => document.ref), ...(windows === undefined ? [...this.documents.keys(), ...this.settlingRefs] : [])]);
+    if (missingPage && !this.documents.has(this.rootRef)) refs.delete(this.rootRef);
+    return refs;
   }
   private baselineRefs(windows: ReadonlyMap<string, OutlineWindow>): Map<string, string> {
     const fields = new Map<string, string>();
@@ -1204,6 +1214,8 @@ export class OutlineController {
     if (!this.active || this.requests.get(id) !== request) return false;
     const window = mergeOutlineWindows(windows);
     this.observed.set(request, window);
+    // A missing page has metadata but no initial writing to admit.
+    if (this.canonicalPage && id === this.pending.root_id && !this.windows.has(id) && !this.livePage(window)) return true;
     this.proposedSlices.set(window, windows);
     this.accept(id, window);
     return true;
@@ -1360,6 +1372,10 @@ export class OutlineController {
           acquired.push([ref, {document, captureBytes: 0, release: document.retain()}]);
         }
         if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return false;
+        if (this.canonicalPage && selected.has(this.pending.root_id)) {
+          const page = this.livePage(next.get(this.pending.root_id));
+          if (page) this.history.bindPageCredit(page.ref, page.local_date);
+        }
         for (const [ref, held] of acquired.splice(0)) this.documents.set(ref, held);
         const initial = this.windows.size === 0;
         this.windows.clear(); for (const [id, part] of next) this.windows.set(id, part);
@@ -1610,8 +1626,9 @@ export class OutlineController {
     }
     this.rows.clear();
     const root = this.pending.root_id;
+    const writableRoot = this.rootField && (!this.canonicalPage || this.livePage(this.windows.get(root)) !== null);
     if (this.seedMembership?.revision && BigInt(this.windows.get(root)?.data.store_revision ?? "0") >= BigInt(this.seedMembership.revision)) this.seedMembership = null;
-    if (this.rootField && (this.documents.has(this.rootRef) || this.pending.fields.get(root)?.pending)) this.rows.set(root, {row_id: root, ref: this.rootRef, link: null, parent_id: null, parent_ref: this.rootRef,
+    if (writableRoot && (this.documents.has(this.rootRef) || this.pending.fields.get(root)?.pending)) this.rows.set(root, {row_id: root, ref: this.rootRef, link: null, parent_id: null, parent_ref: this.rootRef,
       depth: 0, branch: this.rootBranch, resource: this.windows.get(root)?.rootResource ?? null, kind: this.rootRef.startsWith("page:") ? "title" : "body", open: true, terminal: false, root: true, seed: false, origin: this.origin(root)});
     const collect = (parent_id: string, ref: string, branch: OutlineBranch, depth: number) => {
       const window = this.windows.get(parent_id), parent = this.rows.get(parent_id);
@@ -1681,7 +1698,7 @@ export class OutlineController {
         for (const [id, embedded] of this.embedded) if (embedded.projection !== null && embedded.owner === row.row_id) collect(id, embedded.projection.ref, embedded.projection.branch, depth + 1);
         if (row.open && !row.terminal) collect(row.row_id, row.ref ?? row.parent_ref, this.disclosedBranch(row), depth + 1);
       }
-      if (parent_id === root && this.rootField && window && provesEmptyOutline(window) && siblings.length === 0 &&
+      if (parent_id === root && writableRoot && window && provesEmptyOutline(window) && siblings.length === 0 &&
         !this.filter.trim() && !this.branchRead(root).pending && this.branchRead(root).error === null && this.seedMembership === null && !this.pending.fields.has(this.seedId) &&
         ![...this.pending.fields.values()].some(field => field.parent_id === root && (field.pending || field.relocating)))
         this.rows.set(this.seedId, {row_id: this.seedId, ref: null, link: null, parent_id, parent_ref: ref, depth, branch, resource: null,

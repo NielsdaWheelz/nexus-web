@@ -16,9 +16,10 @@ import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
 /** A shared document receives the originating occurrence on each local Yjs transaction. */
 export class PageWritingOrigin {
-  constructor(readonly pageRef: string | null) {}
+  constructor(private readonly pageRef: string | null | (() => string | null)) {}
   credit(at_ms = Date.now()): PageCredit {
-    return this.pageRef === null ? null : {ref: this.pageRef, at_ms};
+    const ref = typeof this.pageRef === "function" ? this.pageRef() : this.pageRef;
+    return ref === null ? null : {ref, at_ms};
   }
 }
 export interface WritingSnapshot { body_state: string; observed_touch: Vector }

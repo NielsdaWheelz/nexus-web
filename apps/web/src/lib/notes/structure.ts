@@ -177,6 +177,8 @@ export type WorkReplay = {
   settled?(receipt: LocalCommit): void;
 };
 
+type PageWork = {kind: "bound"; ref: string | null} | {kind: "await-root"; ref: string};
+
 export class OutlineHistory {
   private readonly past: Group[] = [];
   private readonly future: Group[] = [];
@@ -187,9 +189,13 @@ export class OutlineHistory {
   private closed = false;
   private occurrenceRetention: (() => {documents: readonly WritingDocument[]; bytes: number}) | null = null;
   private readonly leaveAllowance: () => void;
+  private readonly creditRef = () => {
+    if (this.pageWork.kind === "await-root") throw new Error("page writing requires an admitted root");
+    return this.pageWork.ref;
+  };
   constructor(readonly runtime: WritingRuntime, private readonly failure: (error: unknown) => void,
-    private readonly allowance: OutlineHistoryAllowance, changed: () => void, pageRef: string | null = null) {
-    this.origin = new this.TypingOrigin(pageRef);
+    private readonly allowance: OutlineHistoryAllowance, changed: () => void, private pageWork: PageWork = {kind: "bound", ref: null}) {
+    this.origin = this.typingOrigin();
     this.leaveAllowance = allowance.join({
       documents: () => [...new Set([...this.retainedHistoryDocuments(), ...(this.occurrenceRetention?.().documents ?? [])])],
       bytes: () => this.retainedBytes() + (this.occurrenceRetention?.().bytes ?? 0),
@@ -200,7 +206,12 @@ export class OutlineHistory {
   }
   trackOccurrences(read: () => {documents: readonly WritingDocument[]; bytes: number}): void {this.occurrenceRetention = read;}
   hasRetained(): boolean {return this.groups().length > 0;}
-  typingOrigin(): PageWritingOrigin {return new this.TypingOrigin(this.origin.pageRef);}
+  bindPageCredit(ref: string, localDate: string | null): void {
+    if (this.pageWork.kind === "bound") return;
+    if (this.pageWork.ref !== ref) throw new Error("page work credit requires its own root proof");
+    this.pageWork = {kind: "bound", ref: localDate === null ? ref : null};
+  }
+  typingOrigin(): PageWritingOrigin {return new this.TypingOrigin(this.creditRef);}
   boundary(): void {for (const history of this.texts.values()) history.manager.stopCapturing();}
   retainedHistoryDocuments(): readonly WritingDocument[] {return [...new Set(this.groups().flatMap(group => group.documents))];}
   retainedDocuments(): readonly WritingDocument[] {return [...new Set([...this.retainedHistoryDocuments(), ...[...this.texts.values()].filter(history => history.active).map(history => history.document)])];}

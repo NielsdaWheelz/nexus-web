@@ -50,7 +50,7 @@ export interface LocalOutlineHandle {
   focusFirst(mayFocus?: () => boolean): Promise<void>;
   rootText(): string;
 }
-type Props = {rootRef: string; workPageRef?: string | null; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
+type Props = {rootRef: string; pageRoot?: "canonical" | "authoring"; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
   filter?: string; occurrencePrefix?: string; attached?: boolean; historyAllowance?: OutlineHistoryAllowance | null; presentationAllowance?: OutlinePresentationAllowance | null; rootPresentation?: RootPresentation; initialRows?: 1 | 32;
   onControllerReady?(controller: OutlineController | null): void; childrenVisible?: boolean; quietOpening?: boolean; revealHostRoot?(): void};
 const EMPTY_INTENTS: readonly Intent[] = [];
@@ -74,6 +74,7 @@ export interface LocalOutlineRoot {
   rootRead: OutlineRootMetadata;
   opening: "pending" | "ready" | "failed";
   error: unknown | null;
+  pending: boolean;
   retry(): void;
   /** The session's first content is on screen: every window it first requested, the root's and each open branch's, painted or
    * failed. A pane's return position waits for it; it stays true for the controller afterwards. */
@@ -87,7 +88,7 @@ function OutlineRoot(props: Props) {return useLocalOutlineRoot({...props, primar
 
 /** The route and editing host consume one root read; descendants retain their
  * own collectors. Canonical root metadata survives paging and refresh failure. */
-export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, onControllerReady, childrenVisible = true,
+export function useLocalOutlineRoot({rootRef, pageRoot, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, onControllerReady, childrenVisible = true,
   attached = true, historyAllowance = null, presentationAllowance = null, rootPresentation = "paper", initialRows = 32, quietOpening = false, revealHostRoot, primaryWriting}: Props & {primaryWriting: boolean}): LocalOutlineRoot {
   const runtime = useWritingRuntime();
   const guard = useWorkGuard();
@@ -125,16 +126,17 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   const configuredField = useMemo(() => rootField?.inspection && rootField.inspection.text !== rootRead.resource?.body_text ? {...rootField, inspection: null} : rootField, [rootField, rootRead.resource?.body_text]);
   useLayoutEffect(() => {
     if (foldMemory === null) return;
-    const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify, workPageRef);
+    const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify,
+      pageRoot === "canonical" ? {kind: "await-root", ref: rootRef} : {kind: "bound", ref: pageRoot === "authoring" ? rootRef : null});
     const controller = new OutlineController(runtime, history, input, rootRef, branch, configuredField, prelude, notify, changed, guard, pending.value, presentationAllowance ?? new OutlinePresentationAllowance(notify),
-      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, primaryWriting, foldMemory);
+      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, primaryWriting, foldMemory, pageRoot === "canonical");
     controller.beforeLayout = () => pane.current.beforeLayout();
     setMounted({id: crypto.randomUUID(), controller});
     if (apiRef) apiRef.current = controller;
     return () => {if (apiRef?.current === controller) apiRef.current = null; controller.close(); history.close();};
     // Presentation and latent-page props update the mounted session below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting, foldMemory]);
+  }, [runtime, input, rootRef, pageRoot, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting, foldMemory]);
   const controller = current?.controller ?? null;
   useLayoutEffect(() => {if (controller) controller.revealHostRoot = revealHostRoot ?? null;}, [controller, revealHostRoot]);
   useLayoutEffect(() => {
@@ -145,19 +147,21 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   const type = readerType(useReaderProfile());
   usePaneAnchorGeometry({scope: `outline:${occurrencePrefix}`, geometry: controller?.readLayout().geometry ?? null, ready: true});
   useLayoutEffect(() => {onControllerReady?.(controller); return () => onControllerReady?.(null);}, [controller, onControllerReady]);
-  useLayoutEffect(() => {controller?.refresh();}, [controller, childrenVisible]);
+  const rootAvailable = pageRoot !== "canonical" || rootRead.resource?.kind === "page" && rootRead.resource.visible && controller?.rootDocument != null;
+  const showChildren = childrenVisible && rootAvailable;
+  useLayoutEffect(() => {controller?.refresh();}, [controller, showChildren]);
   const wrap = (node: ReactNode) => <SharedOutline value={controller}><ResourceBranch value={branch}>{node}</ResourceBranch></SharedOutline>;
-  const rootEditor = presented && presentation.rootEditor !== null ? wrap(presentation.rootEditor) : null;
-  const view = current && presented ? <div hidden={!childrenVisible}><MountedOutline key={current.id} controller={current.controller} pending={pending}
+  const rootEditor = presented && rootAvailable && presentation.rootEditor !== null ? wrap(presentation.rootEditor) : null;
+  const view = current && presented ? <div hidden={!showChildren}><MountedOutline key={current.id} controller={current.controller} pending={pending}
     rootRef={rootRef} rootField={configuredField} filter={filter} occurrencePrefix={occurrencePrefix} failure={failure} setFailure={setFailure}
     received={received} onReady={setEditor} quietOpening={quietOpening}/></div>
     // Before the session mounts, its ruling stands in the session's own type, whatever hosts the outline.
-    : presented && !quietOpening ? <div {...type}><Ruling/></div> : null;
-  if (current && painted !== current.controller && editor === current.controller && current.controller.structureReady &&
+    : presented && !quietOpening && pageRoot !== "canonical" ? <div {...type}><Ruling/></div> : null;
+  if (current && rootAvailable && painted !== current.controller && editor === current.controller && current.controller.structureReady &&
     [...current.controller.requests.keys()].every(id => current.controller.windows.has(id) || current.controller.branchRead(id).error !== null)) setPainted(current.controller);
   const read = controller?.branchRead(input.root_id);
-  const opening = !presented ? "pending" : controller?.windows.has(input.root_id) ? "ready" : read?.error != null ? "failed" : "pending";
-  return {opening, rootEditor, rootTitle: presentation.rootTitle, rootReady: presentation.rootReady, rootRead, error: read?.error ?? null,
+  const opening = !presented ? "pending" : rootAvailable && controller?.windows.has(input.root_id) ? "ready" : read?.error != null ? "failed" : "pending";
+  return {opening, rootEditor, rootTitle: presentation.rootTitle, rootReady: presentation.rootReady, rootRead, error: read?.error ?? null, pending: read?.pending ?? false,
     retry: () => read?.retry(), ready: current !== null && painted === current.controller, controller,
     retainSession: controller?.retainsSession() ?? false, showTitle: presentation.showTitle, view};
 }

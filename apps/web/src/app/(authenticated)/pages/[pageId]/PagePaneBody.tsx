@@ -33,20 +33,15 @@ function PageAccount({pageId}: {pageId: string | null}) {
   const accountId = useAuthoredAccountId();
   const retained: NewPageIdentity | null = usePaneVisitData(NEW_PAGE_IDENTITY, (): NewPageIdentity => ({accountId, id: createdId}));
   const [createdId] = useState<string>(() => retained?.accountId === accountId ? retained.id : crypto.randomUUID());
-  const identity = pageId === "new" || pageId === null ? createdId : pageId;
-  return <PageContent key={identity} createdId={createdId} pageId={pageId === "new" ? null : pageId} />;
+  const canonicalId = pageId === "new" ? null : pageId;
+  const id = canonicalId ?? createdId;
+  return <PageContent key={id} id={id} newPage={canonicalId === null} />;
 }
 
-function PageContent({createdId, pageId}: {createdId: string; pageId: string | null}) {
-  const {delivery, claim} = usePaneEntryDelivery();
-  const newPage = pageId === null;
-  const ref = `page:${pageId ?? createdId}`;
-  const read = useAuthoredQuery({kind: "resource", ref});
-  const page = read.data?.rows.find(row => row.resource.kind === "page")?.resource ?? null;
-  const prelude = useMemo<Intent[]>(() => newPage && page === null
-    ? [{kind: "create_page", ref, title: "", local_date: null}] : [], [newPage, page, ref]);
-  const ready = read.data !== null;
-  const gone = ready && page === null && !newPage;
+function PageContent({id, newPage}: {id: string; newPage: boolean}) {
+  const {delivery} = usePaneEntryDelivery();
+  // The first save changes the address while this authoring visit keeps its editor and receipt.
+  const [authoring] = useState(newPage);
   const inputLease = usePaneInputLease();
   const interaction = useInteractionOwner();
   const [arrival, setArrival] = useState<{ activation: string; valid(): boolean } | null>(null);
@@ -54,28 +49,48 @@ function PageContent({createdId, pageId}: {createdId: string; pageId: string | n
     if (delivery?.entry.kind !== "FocusPageField") return;
     setArrival({activation: delivery.activationId, valid: inputLease()});
   }, [delivery, inputLease]);
+  const mayFocus = interaction === null && arrival !== null && arrival.activation === delivery?.activationId ? arrival.valid : null;
+  // The paper's type stands under the editor, ruling and refusal.
+  return <Leaf>{authoring
+    ? <PageAuthoring id={id} newPage={newPage} mayFocus={mayFocus} />
+    : <PageEditing id={id} source={{kind: "canonical"}} mayFocus={mayFocus} />}
+  </Leaf>;
+}
+
+function PageAuthoring({id, newPage, mayFocus}: {id: string; newPage: boolean; mayFocus: (() => boolean) | null}) {
+  const {visitId, materializePage} = requirePaneRuntime(usePaneRuntime(), "PageAuthoring");
+  const accountId = useAuthoredAccountId();
+  const {delivery, claim} = usePaneEntryDelivery();
+  const ref = `page:${id}`;
+  const read = useAuthoredQuery({kind: "resource", ref});
+  const page = read.data?.rows.find(row => row.resource.kind === "page")?.resource ?? null;
+  const prelude = useMemo<Intent[]>(() => newPage && page === null
+    ? [{kind: "create_page", ref, title: "", local_date: null}] : [], [newPage, page, ref]);
+  const ready = read.data !== null;
+  const visible = page !== null;
+  const gone = ready && !visible && !newPage;
+  usePaneReturnReady(ready || read.error !== null);
+  useEffect(() => {
+    if (newPage && visible) materializePage({visitId, page: {accountId, id}});
+  }, [newPage, visible, materializePage, visitId, accountId, id]);
   useEffect(() => {
     if (!delivery) return;
     const kind = delivery.entry.kind;
     if (kind === "FocusPageField" && (gone || read.error !== null) ||
       gone && (kind === "EditPageTitle" || kind === "AppendNote" || kind === "FocusNote")) claim(delivery);
   }, [claim, delivery, gone, read.error]);
-  const mayFocus = interaction === null && read.error === null && arrival !== null && arrival.activation === delivery?.activationId ? arrival.valid : null;
-  usePaneReturnReady(ready || read.error !== null);
-  // The paper's type stands under every read state, so the ruling, a refusal and the page share one pitch.
-  return <Leaf>{ready && !gone
-    ? <PageEditing rootRef={ref} id={ref.slice("page:".length)} page={page} date={page?.local_date ?? null} newPage={newPage} prelude={prelude} mayFocus={mayFocus} />
+  return ready && !gone
+    ? <PageEditing id={id} source={{kind: "authoring", page, prelude}} mayFocus={read.error === null ? mayFocus : null} />
     : <div data-leaf-prose="">{gone ? <Fact line={{fact: "this page is no longer available."}} speak />
-      : read.error === null ? <Ruling /> : <AuthoredReadFailure error={read.error} pending={read.pending} retry={read.retry} noun="this page" />}</div>}
-  </Leaf>;
+      : read.error === null ? <Ruling /> : <AuthoredReadFailure error={read.error} pending={read.pending} retry={read.retry} noun="this page" />}</div>;
 }
 
-function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
-  rootRef: string; id: string; page: ResourceProjection | null;
-  date: string | null; newPage: boolean; prelude: readonly Intent[]; mayFocus: (() => boolean) | null;
+const TITLE = {label: "page title"};
+function PageEditing({id, source, mayFocus}: {
+  id: string; source: {kind: "canonical"} | {kind: "authoring"; page: ResourceProjection | null; prelude: readonly Intent[]};
+  mayFocus: (() => boolean) | null;
 }) {
-  const { visitId, materializePage } = requirePaneRuntime(usePaneRuntime(), "PagePaneBody");
-  const accountId = useAuthoredAccountId();
+  const rootRef = `page:${id}`;
   const { delivery, claim } = usePaneEntryDelivery();
   const { say } = useOutcome();
   const {query: filter, onQueryChange: setFilter, clearQuery: clearFilter} = usePaneFilterQuery(`open-outline:${rootRef}`);
@@ -86,26 +101,29 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
     else if (!(error instanceof LocalCommitError)) setEntryDefect({ error });
   }, [say]);
   const outline = useRef<LocalOutlineHandle | null>(null);
-  const rootField = useMemo(() => ({label: "page title", placeholder: pageTitle("", date)}), [date]);
-  const root = useLocalOutlineRoot({rootRef, workPageRef: date === null ? rootRef : null, prelude, apiRef: outline, filter, rootField, primaryWriting: true, initialRows: 1});
-  usePaneReturnReady(root.ready || root.error !== null);
-  const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? "", date);
-  usePaneChrome({workHistory: root.controller?.history,
+  const root = useLocalOutlineRoot({rootRef, pageRoot: source.kind,
+    prelude: source.kind === "authoring" ? source.prelude : undefined, apiRef: outline, filter, rootField: TITLE, primaryWriting: true, initialRows: 1});
+  const resource = root.rootRead.resource;
+  const page = source.kind === "authoring" ? source.page : resource?.kind === "page" && resource.visible ? resource : null;
+  const gone = source.kind === "canonical" && root.rootRead.known && page === null;
+  usePaneReturnReady(gone || root.ready || root.error !== null);
+  const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? "", page?.local_date ?? null);
+  usePaneChrome(source.kind === "canonical" && page === null ? null : {workHistory: root.controller?.history,
     displayTitle,
-    resourceRef: page !== null && id !== null ? canonicalResourceRef({ scheme: "page", id }) : undefined,
+    resourceRef: page !== null ? canonicalResourceRef({ scheme: "page", id }) : undefined,
     query: { kind: "Collation", collation: {
       words: { label: "filter open outline", value: filter, applied: filter, onChange: setFilter,
         onClear: clearFilter, standing: false, onSubmit: null, rows: null, notice: null, verbs: [] },
       dimensions: [], order: null, reset: null,
     } },
   });
-  const visible = page !== null;
-  useEffect(() => {
-    if (newPage && visible) materializePage({ visitId, page: { accountId, id } });
-  }, [newPage, visible, materializePage, visitId, accountId, id]);
   useEffect(() => {
     if (!delivery) return;
     const entry = delivery.entry;
+    if (gone) {
+      if (entry.kind === "FocusPageField" || entry.kind === "EditPageTitle" || entry.kind === "AppendNote" || entry.kind === "FocusNote") claim(delivery);
+      return;
+    }
     if (entry.kind === "FocusPageField") {
       if (root.error !== null || (mayFocus !== null && !mayFocus())) { claim(delivery); return; }
       const handle = outline.current;
@@ -135,10 +153,13 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
       }).catch(error => { if (!controller.signal.aborted) entryFailed("couldn’t open that note in this page.")(error); });
       return () => controller.abort();
     }
-  }, [claim, delivery, id, mayFocus, root.rootReady, root.ready, root.error, entryFailed, say, clearFilter]);
+  }, [claim, delivery, gone, id, mayFocus, root.rootReady, root.ready, root.error, entryFailed, say, clearFilter]);
   if (entryDefect !== null) throw entryDefect.error;
   return <>
-    {page !== null && id !== null ? <Inspector pageId={id} label={displayTitle} /> : null}
+    {page !== null ? <Inspector pageId={id} label={displayTitle} /> : null}
+    {gone ? <div data-leaf-prose=""><Fact line={{fact: "this page is no longer available."}} speak /></div>
+      : source.kind === "canonical" && root.opening !== "ready" ? <div data-leaf-prose="">{root.error === null ? <Ruling />
+        : <AuthoredReadFailure error={root.error} pending={root.pending} retry={root.retry} noun="this page" />}</div> : null}
     {root.rootEditor}
     {root.view}
   </>;
