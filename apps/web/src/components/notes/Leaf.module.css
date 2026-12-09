@@ -19,7 +19,6 @@
 
 .leaf a[href]:hover {
   background-color: var(--accent-muted);
-  text-decoration-thickness: 2px;
 }
 
 @media (any-pointer: coarse) {
