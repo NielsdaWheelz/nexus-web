@@ -1,7 +1,10 @@
 import {imageDigest} from "./imageDigest";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION } from "@nexus/authored/body";
+import type {CapturedImage} from "@nexus/authored/types";
 
-type Failure = "too_large" | "unsupported" | "malformed";
+export type Failure = "too_large" | "unsupported" | "malformed";
+export type DecodedImage = Omit<CapturedImage,"id"> & {preview: Blob};
+export type DecodeReply = DecodedImage | {failure: Failure};
 const fail = (reason: Failure): never => {throw new Error(reason);};
 const crcTable = Uint32Array.from({length:256}, (_, value) => {
   for (let bit=0; bit<8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
@@ -81,13 +84,16 @@ scope.onmessage = async ({data:file}: MessageEvent<File>) => {
     }
     else return fail(file.type === "image/jpeg" || file.type === "image/png" || file.type === "image/webp" ? "malformed" : "unsupported");
     if (file.type && file.type !== "application/octet-stream" && file.type !== mime) fail("unsupported");
-    const [bitmap, sha256] = await Promise.all([createImageBitmap(file.type === mime ? file : file.slice(0,file.size,mime), {imageOrientation:"from-image"}),imageDigest(bytes)]);
+    // Read the picked file once. Decode and display the captured original so
+    // Android does not have to reopen the picker's content provider.
+    const preview = new Blob([bytes],{type:mime});
+    const [bitmap, sha256] = await Promise.all([createImageBitmap(preview, {imageOrientation:"from-image"}),imageDigest(bytes)]);
     const {width,height} = bitmap;
     bitmap.close();
     if (Math.max(width,height) > MAX_IMAGE_DIMENSION) fail("too_large");
-    scope.postMessage({mime,width,height,sha256,bytes}, [bytes]);
+    scope.postMessage({mime,width,height,sha256,bytes,preview} satisfies DecodeReply, [bytes]);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
-    scope.postMessage({failure:reason === "unsupported" || reason === "too_large" ? reason : "malformed"});
+    scope.postMessage({failure:reason === "unsupported" || reason === "too_large" ? reason : "malformed"} satisfies DecodeReply);
   }
 };

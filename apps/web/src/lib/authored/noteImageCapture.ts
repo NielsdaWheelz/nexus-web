@@ -1,9 +1,9 @@
 import type { CapturedImage, Change, ResourceProjection } from "@nexus/authored/types";
 import type { ImageAttrs } from "@nexus/authored/body";
+import type {DecodedImage, DecodeReply, Failure} from "./noteImageDecode.worker";
 
-type Refusal = "too_large" | "unsupported" | "malformed";
 export class NoteImageRefusal extends Error {
-  constructor(readonly kind: Refusal) { super(kind); }
+  constructor(readonly kind: Failure) { super(kind); }
 }
 const staged = new Map<string, Map<string, {capture: CapturedImage; preview: Blob}>>();
 export function stagedNoteImage(account: string, attrs: ImageAttrs) {
@@ -19,14 +19,14 @@ export async function decodeNoteImage(account: string, file: File, signal: Abort
   const lifetime = lifetimes.get(account);
   const worker = new Worker(new URL("./noteImageDecode.worker.ts", import.meta.url), {type:"module"});
   try {
-    const parsed = await new Promise<Omit<CapturedImage,"id">>((resolve, reject) => {
+    const {preview,...parsed} = await new Promise<DecodedImage>((resolve, reject) => {
       const abort = () => reject(signal.reason);
       signal.addEventListener("abort", abort, {once:true});
       const stop = () => signal.removeEventListener("abort", abort);
       worker.onerror = () => {stop(); reject(new NoteImageRefusal("malformed"));};
-      worker.onmessage = event => {
+      worker.onmessage = (event: MessageEvent<DecodeReply>) => {
         stop();
-        if (event.data.failure) reject(new NoteImageRefusal(event.data.failure));
+        if ("failure" in event.data) reject(new NoteImageRefusal(event.data.failure));
         else resolve(event.data);
       };
       worker.postMessage(file);
@@ -36,7 +36,6 @@ export async function decodeNoteImage(account: string, file: File, signal: Abort
     const id = crypto.randomUUID();
     let images = staged.get(account);
     if (!images) staged.set(account, images = new Map());
-    const preview = file.type === parsed.mime ? file : file.slice(0,file.size,parsed.mime);
     images.set(id, {capture:{id,...parsed}, preview});
     const attrs: ImageAttrs = {id,width:parsed.width,height:parsed.height,sha256:parsed.sha256,alt:null};
     return {attrs, preview, cancel: () => releaseImageCaptures(account,[{id}])};
