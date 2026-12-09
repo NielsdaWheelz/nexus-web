@@ -17,6 +17,11 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   verified the weekday accent after its check changed. the presence and
   membership models passed bounded checks on macbook. removing read precedence
   from the membership model reproduced a duplicate. model scratch was removed.
+- at `eeff071b8`, tlc checked the explicit hold expiry in 1,744 and 18,090
+  presence states and rechecked all 6,270 membership states. removing the
+  expiry guard violated `NoLateUndo`. the rehearsal and its model scratch were
+  removed. `nexus-work-margin-undo-deadline-eeff` contains the reopened receipt
+  (`65de09184d68`), counterexample (`d785cc861143`) and custody (`03d088c11353`).
 - the 5,000-row firefox replay at `da9cd7541` drew the whole 100-item
   agenda, windowed 4,900 waiting items and reached rank 4,899 in the
   viewport. all 100 agenda ranks, 14 mounted waiting head ranks and 25
@@ -331,6 +336,29 @@ owned runtime was removed and macos virtualization held the clean checkout.
 | facts | 75 | 212 |
 | waiting | 50 | 24 |
 | day | 183 | 464 |
+
+the controlled firefox red at `2a96b04ff` intercepted the acknowledged
+capture's new note only. the editor was unavailable while its two exact-ref
+point snapshots were held and mounted after release. the fixture held no
+pre-acknowledgement read. the runtime was removed and the clean checkout is
+held by macos virtualization. the reopened red evidence is in
+`nexus-work-margin-firefox-capture-snapshot-red-2a96` (`891c076e3eda`).
+
+`2985bb5f8` takes the committed note state into the existing writing cache.
+the authored port witness held the post-commit editor snapshot. before the
+change the editor could open only after release. after the change it opened
+while the snapshot was held. the same probe covered capacity, exact retry,
+later acknowledgement, existing ids and remote deletion. `70d370940` guards
+the existing eviction sweep against an older scan deleting a replacement
+owner. the held-port witness showed three reads and different owners before
+the guard, and two reads with one owner after it. all four logs were reopened
+under `~/.local/state/nexus/work-margin-capture-cache/` on the workstation.
+
+`eeff071b8` lets the undo interval expire while a caret holds a completed
+row. the existing fold waits for retention to end. under reduced motion the
+row then leaves immediately. its controlled-clock witness reproduced three
+failures before the change and passed all six cases after it. paired webview
+qualification includes the same retained-caret boundary.
 
 ## acceptance still open
 
