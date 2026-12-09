@@ -907,6 +907,9 @@ function NoteEditorContent(props: NoteEditorProps) {
       binding?.refresh();
     };
     const beginNativeInput = (current: EditorView, event: Event) => {
+      const previous = compositionBase.current;
+      if (previous?.returning?.action === "confirm" && !nativeCompositionOpen && !current.composing)
+        finishComposition(current, previous, null);
       const packet = ++nativePacket;
       nativeInputOpen.current = true;
       // A consumed event has no browser edit to await. Otherwise input/keyup
