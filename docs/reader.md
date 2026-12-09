@@ -1,6 +1,6 @@
 # the reader: three hard cuts
 
-baseline `c48802be1`. [the science](reading-science.md) · [nine audits](reader-research/) · [specimen](https://claude.ai/artifact/Dr6Q9f4PwASyVxkWMWJYMT). the owner approved the verdict on 2026-12-09 and ruled the fourteen answers at the end the same day. two rounds of adversarial review followed, the second by another model, and each contract was revised against its own; what they cut and corrected is in each contract's costs. the owner ruled answers 15 to 18 on what the first round reopened, and 19 to 33 on what the second opened. no code has changed.
+baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-research/) · [specimen](https://claude.ai/artifact/Dr6Q9f4PwASyVxkWMWJYMT). the owner approved the verdict on 2026-12-09 and ruled the fourteen answers at the end the same day. two rounds of adversarial review followed, the second by another model, and each contract was revised against its own; what they cut and corrected is in each contract's costs. the owner ruled answers 15 to 18 on what the first round reopened, and 19 to 33 on what the second opened. no code has changed.
 
 **the verdict.** the reader core (`lib/documentReader`) is nine weeks old and stays. three debts are rewritten: a column of generic web prose inside private-press chrome; five things that move the reader and no one that owns it; two programs that must compute the same text and do not. the address space, `(fragment, code-point offset)` into canonical text plus a quote, stays.
 
@@ -18,7 +18,7 @@ baseline `c48802be1`. [the science](reading-science.md) · [nine audits](reader-
 1. **hard cut.** each pr deletes what it replaces in the same diff. no flag, no fallback, no reader of an old shape.
 2. **one owner per file at a time.** a file named by two prs is edited in the order below, never at once. against an in-flight branch, the second to land resolves.
 3. **400 ms.** every interaction a contract names gives its first correct usable result within 400 ms, every sample, cold and warm, desk and handset. a spinner does not count.
-4. **proof is temporary.** red, green, refactor, delete: journeys live in `apps/web/.nexus-lab/cases`, run through `./scripts/lab`, on `macbook` by a detached rehearsal. evidence is hashed outside scratch. the journeys are deleted before merge and `./scripts/test` is rerun on the cleaned head. models stay.
+4. **proof is temporary.** red, green, refactor, delete: journeys live in `apps/web/.nexus-lab/cases` and run through `./scripts/lab` in a dedicated checkout; a handset journey runs where the handset is attached. evidence is hashed outside scratch. the journeys are deleted before merge and `./scripts/test` is rerun on the cleaned head. models stay.
 5. **each pr passes alone** and reports net handwritten lines and branches against its base. the three contracts together must be net negative.
 6. **each feature has a designer** named in its contract, who fixes the content inside the schema and signs the journeys that show it.
 
@@ -33,34 +33,35 @@ the page's first six prs land first: they are visible and delete the most. the p
 | `lib/documentReader/text/TextSurface.tsx` | 2, 4, 6, 7, 8 | 2 | 5 | — |
 | `lib/documentReader/text/paint.ts` | 2 | — | 5 | — |
 | `lib/documentReader/text/geometry.ts` | 7 | 2 | 5 | — |
-| `lib/documentReader/scrollport.ts` | 7, 8 | 2 | — | — |
+| `lib/documentReader/scrollport.ts` | 7, 8 | 2 | — | feat/seat |
 | `lib/documentReader/runtime.ts` | 7 | 2 | — | — |
-| `lib/documentReader/DocumentReader.tsx` | 3, 4, 6 | 2 | — | — |
-| `lib/documentReader/pdf/PdfSurface.tsx` | 3 | 2 | — | feat/browser-workspace |
-| `lib/documentReader/documentReader.module.css` | 2, 3, 4, 6, 8 | — | — | — |
+| `lib/documentReader/DocumentReader.tsx` | 3, 4, 6 | 2 | — | feat/seat |
+| `lib/documentReader/pdf/PdfSurface.tsx` | 3 | 2 | — | — |
+| `lib/documentReader/documentReader.module.css` | 2, 3, 4, 6, 8 | — | — | feat/seat |
 | `media/[id]/MediaPaneBody.tsx` | 2, 4, 6 | 1, 3, 6 | — | — |
-| `x/captures/[id]/CapturePaneBody.tsx` | 4 | 1 to 6 | — | feat/browser-workspace |
+| `x/captures/[id]/CapturePaneBody.tsx` | 4 | 1 to 6 | — | — |
 | `lib/reader/host/useReaderPane.ts` | 7 | 1, 2, 3 | — | — |
 | `media/[id]/chrome.tsx` | 2, 3, 4 | 4 | — | — |
 | `settings/reader/SettingsReaderPaneBody.tsx` | 2, 3, 4 | — | — | — |
-| `media/[id]/Transcript.tsx`, `media.module.css` | 6; 4 | — | — | — |
+| `media/[id]/Transcript.tsx`, `media.module.css` | 6; 4 | — | — | feat/seat |
 | `app/s/PublicShareReader.tsx` | 3, 4 | 2, 3 | 5 | — |
-| `lib/reader/ReaderContext.tsx` | 2, 3, 4 | — | — | feat/browser-workspace |
-| `media/[id]/SelectionDock.tsx` | — | 2, 5, 6 | — | — |
+| `lib/reader/ReaderContext.tsx` | 2, 3, 4 | — | — | — |
+| `media/[id]/SelectionDock.tsx` | — | 2, 5, 6 | — | feat/seat |
 | `lib/documentReader/chrome/CompactAnnotations.tsx` | — | 5, 6 | — | — |
 | `lib/documentReader/annotations.ts` | — | 3, 6 | 2, 3 | — |
 | `media/[id]/useAnnotationVerbs.ts` | — | 5, 6 | 3 | — |
 | `apps/web/eslint.config.mjs` | — | 6 | 2 | — |
-| `android/main.tsx` | — | — | 2 | feat/browser-workspace |
-| `lib/authored/BrowserWorkspace.tsx` | 4 | 3 | 2 | feat/browser-workspace |
-| `lib/workspace/store.tsx` | — | 3 | — | feat/browser-workspace |
+| `lib/authored/BrowserWorkspace.tsx` | 4 | 3 | — | — |
+| `lib/workspace/store.tsx` | — | 3 | — | — |
 | `apps/android/.../MainActivity.kt` | — | 3, if journey 6 needs it | — | inline-note-images |
-| `AuthenticatedShell.tsx`, `lib/native/DeviceWorkspace.tsx` | 4 | — | — | feat/browser-workspace |
-| `lib/authored/binding.ts` | 5 | — | — | feat/browser-workspace; inline-note-images |
-| `app/globals.css`, `app/layout.tsx`, `lib/reader/typography.ts` | 3, 4; 1, 4; 1, 4 | — | — | — |
-| `lib/api/wire.gen.ts`, `rust/server/src/wire_gen.rs`, `python/nexus/api/edge.py`, `DeviceSession.kt` | 5 | — | — | inline-note-images; feat/browser-workspace |
-| `node/authored/src/types.ts`, `schema.ts`, `lib/authored/signOut.ts` | 4 | — | — | feat/browser-workspace; inline-note-images |
-| `node/authored/src/identity.ts`, `queries.ts` | — | — | 2 | feat/browser-workspace |
+| `AuthenticatedShell.tsx`, `lib/authored/BrowserAdmittedWorkspace.tsx`, `lib/native/DeviceWorkspace.tsx` | 4 | — | — | — |
+| `lib/authored/binding.ts` | 5 | — | — | inline-note-images |
+| `lib/authored/BrowserEarlyRead.tsx` | 4 | — | — | inline-note-images |
+| `lib/authored/client.ts`, `sync.ts` | — | — | 2 | inline-note-images |
+| `app/globals.css`, `app/layout.tsx`, `lib/reader/typography.ts` | 3, 4; 1, 4; 1, 4 | — | — | feat/seat |
+| `lib/api/wire.gen.ts`, `rust/server/src/wire_gen.rs`, `python/nexus/api/edge.py`, `DeviceSession.kt` | 5 | — | — | inline-note-images |
+| `node/authored/src/types.ts`, `schema.ts`, `lib/authored/signOut.ts` | 4 | — | — | inline-note-images |
+| `node/authored/src/identity.ts`, `queries.ts` | — | — | 2 | — |
 | `node/authored/helper.mjs` (generated) | — | — | 2, 5 | whatever touches `node/authored/src` |
 | `python/nexus/services/text_quote.py`, `authored/__init__.py` | — | — | 2, 3 | — |
 | `python/nexus/services/html_apparatus.py`, `reader_publication.py` | — | — | 2, 4 | — |
@@ -90,7 +91,7 @@ the page's first six prs land first: they are visible and delete the most. the p
 
 ## not yet verified
 
-- no count, rehearsal or journey has run: `macbook` is unreachable from this host. every number in the contracts about the corpus is a prediction, and the coordinates' cut rests on two of them: that no capture or transcript fragment changes, and that the serializer's round trip holds for every stored fragment.
+- no count, rehearsal or journey has run yet. every number in the contracts about the corpus is a prediction, and the coordinates' cut rests on two of them: that no capture or transcript fragment changes, and that the serializer's round trip holds for every stored fragment.
 - the specimen's dark and solar rooms have not been looked at on a handset.
 - the reviews read the code; nobody has run the present reader against the journeys to confirm each is red.
 - the second round's code citations were checked against this checkout by a separate pass: none in the coordinates' review was wrong, one in the page's was stale, and of the position's none was wrong and seven were partly right; the pass found a writer that review missed, the pane canvas. the design advice was weighed, not proved.
