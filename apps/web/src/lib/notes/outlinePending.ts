@@ -41,7 +41,7 @@ interface InputOwner {
   publish(documents: readonly WritingDocument[], committed: Promise<LocalCommit>): void;
   confirmed(row: PendingOutlineField, document: WritingDocument): boolean;
   identity(row: PendingOutlineField): void;
-  displaced(ref: string, reason: string): void;
+  displaced(row_id: string, ref: string, reason: string): void;
   focusedRow(): string | null;
   observeOrigins(ids: readonly string[], committed: Promise<LocalCommit | void>, when?: "applied" | "skipped"): void;
 }
@@ -204,7 +204,8 @@ export class OutlinePendingInput {
     const row = this.row(row_id);
     return row.edge ?? (row.link ? positionedEdge(row.link) : null);
   }
-  holdCaret(id: string): void {this.displacedCaret = id;}
+  get heldCaret(): string | null {return this.displacedCaret;}
+  holdCaret(id: string | null): void {this.displacedCaret = id;}
   keepsCaret(id: string): boolean {
     return this.displacedCaret === id || this.bound.get(id)?.birth !== undefined && this.owner?.focusedRow() === id;
   }
@@ -298,7 +299,7 @@ export class OutlinePendingInput {
           if (!current.hidden && this.owner === owner && owner.focusedRow() === row.row_id) this.displacedCaret = row.row_id;
           else this.fields.set(row.row_id, {...current, hidden: true});
         }
-        owner.displaced(row.ref!, receipt.placement.reason);
+        owner.displaced(row.row_id, row.ref!, receipt.placement.reason);
       }
       this.owner?.notify();
     }).catch(error => this.fail(error));

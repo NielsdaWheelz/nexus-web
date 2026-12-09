@@ -183,6 +183,7 @@ export class OutlineController {
   private unbindFocus: (() => void) | null = null;
   private waiting: {row_id: string | null; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease: () => boolean; resolve(result?: Promise<void>): void; annotation?: true; native?: {ref: string | null; kind: "body" | "title" | "reference"}} | null = null;
   private deferred = false;
+  private readonly originNotices = new Map<string, "watching" | "reported">();
   filter = "";
   private motion: ScrollMotion = "still";
   private publishStructure: (() => void) | null = null;
@@ -396,7 +397,7 @@ export class OutlineController {
       rangeSnapshot: () => this.rangeSnapshot(), installRange: (plan, mayFocus, action) => this.installRange(plan, mayFocus, action),
       document: ref => this.writing(ref),
       occurrence: id => this.retained(id),
-      displaced: this.onDisplacedNote,
+      displaced: (id, ref, reason) => this.reportDisplaced(id, ref, reason),
       focusedRow: () => this.focused ? this.selectionRow : null,
       observeOrigins: (ids, committed, when) => this.observeOrigins(ids, committed, when),
       prepared: (row, document) => {
@@ -969,6 +970,11 @@ export class OutlineController {
     this.changed("semantic");
     if (target !== undefined && mayFocus()) void this.restoreInput(target, mayFocus);
   }
+  private reportDisplaced(id: string, ref: string, reason: string): void {
+    if (this.originNotices.get(id) === "reported") return;
+    this.originNotices.set(id, "reported");
+    this.onDisplacedNote(ref, reason);
+  }
   /** Capture the originating view for feedback. A vanished ancestor never constrains the write. */
   private observeOrigins(ids: readonly string[], committed: Promise<LocalCommit | void>, when?: "applied" | "skipped"): void {
     const paths = ids.flatMap(id => {
@@ -981,8 +987,12 @@ export class OutlineController {
         if (edge) links.add(edge.link_id);
         row = this.retained(row.parent_id);
       }
-      for (const edge of this.rows.get(id)?.branch.traversedEdgeIds ?? []) links.add(edge);
-      return links.size ? [{ref: field.ref, refs, links, owners}] : [];
+      const branch = this.rows.get(id)?.branch;
+      for (const edge of branch?.traversedEdgeIds ?? []) links.add(edge);
+      for (const ref of branch?.ancestors.keys() ?? []) refs.add(ref);
+      if (!links.size) return [];
+      if (!this.originNotices.has(id)) this.originNotices.set(id, "watching");
+      return [{id, ref: field.ref, refs, links, owners}];
     });
     if (!paths.length) return;
     void committed.then(async receipt => {
@@ -997,7 +1007,7 @@ export class OutlineController {
       const linked = new Set(states.links.filter(link => isVisible(link.add_vv, link.remove_vv)).map(link => link.link_id));
       for (const path of latest()) if (live.has(path.ref) && ([...path.links].some(id => !linked.has(id)) ||
         [...path.refs].some(ref => /^(note_block|highlight|page):/u.test(ref) && !live.has(ref))))
-        this.onDisplacedNote(path.ref, "this note was saved. its outline placement is no longer visible.");
+        this.reportDisplaced(path.id, path.ref, "this note was saved. its outline placement is no longer visible.");
     }).catch(error => {if (this.active) {this.error = error; this.notify();}});
   }
   private body(row_id: string): NoteBody {
@@ -1358,6 +1368,17 @@ export class OutlineController {
     const pending = this.pending.fields.get(id); if (pending) return pending.parent_id;
     return this.rows.get(id)?.parent_id ?? this.occurrences.get(id)?.parent_id ?? this.embedded.get(id)?.owner ?? null;
   }
+  /** A pending row can appear without a filing. Only admitted relationships restore its structural commands. */
+  private filedInView(id: string): boolean {
+    while (id !== this.pending.root_id) {
+      const embedded = this.embedded.get(id);
+      if (embedded?.projection) {id = embedded.owner; continue;}
+      const row = this.rows.get(id), link = row?.link?.link_id;
+      if (!row?.parent_id || !link || !this.windows.get(row.parent_id)?.rows.some(item => item.link?.link_id === link && item.resource.ref === row.ref)) return false;
+      id = row.parent_id;
+    }
+    return true;
+  }
   private syncReadOnly(): void {
     for (const element of this.view?.dom.querySelectorAll<HTMLElement>("[data-outline-field]") ?? []) {
       const row = this.rows.get(element.dataset.outlineField!);
@@ -1577,6 +1598,11 @@ export class OutlineController {
     collect(root, this.rootRef, this.rootBranch, 0);
     for (const [id, embedded] of this.embedded) if (embedded.projection !== null && embedded.owner === root) collect(id, embedded.projection.ref, embedded.projection.branch, 1);
     let requiredRows = protectedRows;
+    const heldId = this.pending.heldCaret;
+    if (heldId && this.filedInView(heldId)) {
+      this.pending.holdCaret(null);
+      if (this.originNotices.has(heldId)) this.originNotices.set(heldId, "watching");
+    }
     const held = this.selectionRow && previousRows.get(this.selectionRow);
     if (held && !this.rows.has(held.row_id) && !held.root && !held.seed && held.kind !== "reference" && !this.pending.fields.get(held.row_id)?.hidden &&
       (this.pending.keepsCaret(held.row_id) || reason === "projection" && this.focused && !this.blockRange)) {
@@ -1586,6 +1612,10 @@ export class OutlineController {
       const next = previous.slice(previous.indexOf(held.row_id) + 1).find(id => this.rows.has(id));
       ordered.splice(next ? ordered.findIndex(row => row.row_id === next) : ordered.length, 0, held);
       this.rows.clear(); for (const row of ordered) this.rows.set(row.row_id, row);
+      if (heldId !== held.row_id && this.originNotices.get(held.row_id) === "watching" && held.ref) {
+        const committed = this.pending.currentPlacement(held.row_id) ?? this.writing(held.ref)?.editsSettled();
+        if (committed) this.observeOrigins([held.row_id], committed);
+      }
     }
     if (this.reading) {
       const ordered = [...this.rows.values()], previous = [...previousRows.values()];
@@ -1657,6 +1687,7 @@ export class OutlineController {
     for (const id of [...keepRows]) {let parent = this.parent(id); while (parent) {keepRows.add(parent); parent = this.parent(parent);}}
     for (const [id, embedded] of this.embedded) if (embedded.projection === null && !keepRows.has(id)) this.embedded.delete(id);
     for (const id of this.occurrences.keys()) if (!keepRows.has(id)) this.occurrences.delete(id);
+    for (const id of this.originNotices.keys()) if (!keepRows.has(id)) this.originNotices.delete(id);
     for (const row of this.rows.values()) if (row.ref && this.documents.has(row.ref) && !this.historyLeases.has(row.ref))
       this.historyLeases.set(row.ref, this.history.editor(this.documents.get(row.ref)!.document).retain());
     this.incidence = new Map();
