@@ -2221,7 +2221,7 @@ export class OutlineController {
       if (this.active) {
         if (binding.store_revision !== replica.store_revision) {this.refuse("the relationship changed. repeat the command when ready."); return;}
         this.notePair(edge.link_id, id, states.links.find(link => link.link_id === id) ?? null, replica.store_revision);
-        this.announce("relationship ready");
+        this.announce("relationship ready"); this.notify();
       }
     } catch (error) {if (this.active) {this.error = error; this.notify();}}
   }
