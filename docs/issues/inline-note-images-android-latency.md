@@ -11,7 +11,10 @@ after freeing disk space and restarting docker, `final-exact-38c` passed the bro
 
 four exact-limit png trials waited up to 441.5 ms for the durable receipt. one jpeg saved in 345.1 ms and took 461.8 ms to show decoded pixels and a usable caret. four rotated jpeg saves crossed the 24 kib bridge threshold after earlier edits enlarged the note command. the interval between lease and commit post rose to 105–115 ms on the chunked path. trial overlapping the png checksum with the decoder, tracing viewport changes and using one binary message for medium-sized commands. retain the 400 ms gate for each outcome.
 
-
 `combined-40b` included the replacement handset screenshot. all 220 desktop trials passed, with a worst result of 363.4 ms. ten handset screenshot trials passed within 287.8 ms. the next fixture did not open the system picker through the keyboard action, before any result callback. the next diagnostic uses the normal pointer action and records the large-note command transport, native reply post and frame geometry. the reopened evidence manifest has sha256 `ad8a928f4788b1971d4905924632c00ea08f808e2b925d1d348ebcfb20c2514d`.
+
+`device-40d` completed 128 unprofiled handset trials. two exact-limit png trials missed the gate, at 407.7 ms for durability and 473.7 ms for visible pixels and caret. both used the short command path. the harness stopped during setup of trial 129, before asking the picker for a result. the reopened handset timings have sha256 `4416e954fddb935772cd06179acc3ab90ec906f3e6a7912b6b203a6f66bcc237`.
+
+`lease-40f` confirmed ten rotated jpeg commits in one binary message on the installed app, with requests around 30 kib. one acknowledged at 473.3 ms. its receipt trace shows validation at 265.9 ms, commit dispatch at 339 ms, sqlite storage at 411 ms and native reply post at 472 ms. both write locks were free when requested. the focused png process stopped before its first gesture because its runner supplied the jpeg case name as a transport option. the reopened rotated jpeg timings have sha256 `efa0e019a4ee9982695bf127319bf3d0a639c31ba25e02ab6b20fef34add1a`.
 
 resolved when the final desktop and handset builds pass every cold and warm row in the [qualification matrix](../inline-note-images.md) at 400 ms or less, including original pixels, editable caret and durable save. keep the release fenced until that result.
