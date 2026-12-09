@@ -103,5 +103,8 @@ check from application-runtime teardown.
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
 - qualify actual speech and the designer reviews of the three paper themes.
+  review the record's layout past the windowing bound. the candidate preserves
+  stable seek ranks there by drawing each habit on its own row, with a run-in
+  when the record reads whole.
   delete the temporary journeys after the final accepted replay and reopen
   the named evidence before closing this issue.

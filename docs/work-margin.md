@@ -171,6 +171,9 @@ jarvis draws the same items from the same nexus wire fields (`kind`, `state`, `d
 - **a completion made from the rail gets no leaving ceremony.**
 - **a leaving row also stands in today's record for the length of D.** hiding it would need the record to read the agenda's presence.
 - **records do not dedupe against the outline.** a todo done on its own day page shows in both. the prototype hid it; that needs a tree-membership read.
+- **a windowed record gives each habit its own ranked row.** a whole record
+  wraps the habit run-in between items. the existing window measures each
+  rank alone, and cannot infer wrap positions from the unloaded names.
 - **a cancelled sign is still a checkbox.** its name says `reopen`. the glyph designer and the screen-reader pass decide whether that suffices.
 - **date words stay,** against review advice to cut them. they are owner-approved in the prototype and isolated in d′.
 - **deleting the journeys** gives up continuous coverage of them.
