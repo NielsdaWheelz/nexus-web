@@ -70,6 +70,15 @@ the macbook's one-minute load average at start was 49.2 across 18 logical
 cpus. `android-merged-84ada9343/timing-phase.sha256` verifies the raw samples,
 host observation and successful phase teardown.
 
+in the same build's warm fold trace, cached documents issued individual state
+reads from 63.2 to 590.7 ms after click. the explicit child read started at
+663.0 ms and took 12.2 ms. the writing runtime now combines synchronous refreshes
+into exact selections of up to 32 refs. a single ref still needs one state
+read. each document checks its current subscription and read attempt before
+applying its state. a failed group reads each still-current ref separately so
+one failed document cannot suppress the others. direct work already queued can
+run between selections.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if
