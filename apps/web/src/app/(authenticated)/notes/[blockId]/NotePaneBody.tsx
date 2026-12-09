@@ -13,7 +13,7 @@ import { Leaf } from "@/components/notes/Leaf";
 import type { NoteInspection } from "@/components/notes/NoteEditor";
 import { useResourceInspector } from "@/components/resource-inspector/useResourceInspector";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
-import { usePaneEntryDelivery, usePaneParam, usePaneSearchParams } from "@/lib/panes/paneRuntime";
+import { usePaneEntryDelivery, usePaneParam } from "@/lib/panes/paneRuntime";
 import { useSourceArrival } from "@/lib/reader/sourceArrival";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
@@ -24,8 +24,7 @@ export default function NotePaneBody() {
   const outline = useRef<LocalOutlineHandle | null>(null);
   const [inspection, setInspection] = useState<{ text: string; view: NoteInspection } | null>(null);
   const rootField = useMemo(() => ({label: "note body", inspection: inspection?.view ?? null}), [inspection]);
-  const entering = usePaneSearchParams().get("via") ?? undefined;
-  const read = useLocalOutlineRoot({rootRef: ref, apiRef: outline, rootField, entering});
+  const read = useLocalOutlineRoot({rootRef: ref, apiRef: outline, rootField, primaryWriting: true});
   const resource = read.rootRead.resource;
   const {say} = useOutcome();
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
