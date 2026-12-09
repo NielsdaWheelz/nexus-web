@@ -28,6 +28,7 @@ import { WORK_OBSERVATION_MS } from "@/lib/api/observationPolicy";
 import { useObservationDemand } from "@/lib/api/useObservationDemand";
 import { sourceContents, partDefinition, prepareParts, discoverParts, decidePart } from "@/lib/media/parts";
 import { useMediaObservation } from "@/lib/media/mediaMetadataOperations";
+import { getModalForTarget, type Layer } from "@/lib/ui/overlay";
 import PartEditor, { partBlockMessage, partFailure, unsure, UNSURE } from "./PartEditor";
 import CandidateReview from "./CandidateReview";
 import styles from "./parts.module.css";
@@ -36,9 +37,9 @@ type Work = Schema<"SourceContentsOut">["works"][number];
 type Intent = { kind: "manual"; section: string | null; title: string; selection: Schema<"SectionSelection"> | null; node: string | null }
   | { kind: "review"; candidate: string; node: string | null }
   | { kind: "unavailable"; message: string; media: string | null; node: string | null };
-type Command = { kind: "prepare"; body: Schema<"PartPrepare"> }
+type Command = { readonly modal: Layer | null } & ({ kind: "prepare"; body: Schema<"PartPrepare"> }
   | { kind: "discover"; body: Schema<"PartDiscovery"> }
-  | { kind: "restore"; candidate: string; body: Schema<"PartCandidateDecision"> };
+  | { kind: "restore"; candidate: string; body: Schema<"PartCandidateDecision"> });
 
 export function SourcePieces({ source, reader, observation, onNavigate }: {
   readonly source: string; readonly reader: Reader; readonly observation: Schema<"MediaProcessingSnapshotOut"> | null;
@@ -149,7 +150,7 @@ export function SourcePieces({ source, reader, observation, onNavigate }: {
     } catch (error) {
       const fact = request.kind === "prepare" ? "couldn’t prepare sections."
         : request.kind === "discover" ? "couldn’t start extraction." : "couldn’t change this suggestion.";
-      const said = partFailure(outcome, error, fact) === "Said";
+      const said = partFailure(outcome.at(request.modal), error, fact) === "Said";
       commands.set(value => ({ request: said && !retry ? null : request, busy: false, attempt: value.attempt + 1 }));
       contents.revalidate();
       return;
@@ -169,8 +170,8 @@ export function SourcePieces({ source, reader, observation, onNavigate }: {
   const works = page?.works ?? [];
   const workAction = (work: Work): ReactNode => work.kind === "part" ? work.activation.href !== null
     ? <ButtonLink href={work.activation.href} data-contents-work={work.media_id} data-contents-action="true" aria-label={`open ${work.title}`}>open</ButtonLink> : null
-    : <Button data-contents-work={work.media_id} data-contents-action="true" aria-label={`restore ${work.title}`} disabled={blocking || !matched} onClick={() => {
-      if (matched && !blocking) void run({ kind: "restore", candidate: work.candidate_id, body: { expected_version: work.candidate_version, expected_navigation_key: null, decision: "accepted", part_id: work.media_id } });
+    : <Button data-contents-work={work.media_id} data-contents-action="true" aria-label={`restore ${work.title}`} disabled={blocking || !matched} onClick={event => {
+      if (matched && !blocking) void run({ kind: "restore", modal: getModalForTarget(event.currentTarget), candidate: work.candidate_id, body: { expected_version: work.candidate_version, expected_navigation_key: null, decision: "accepted", part_id: work.media_id } });
     }}>restore</Button>;
   const exactWork = (section: string) => works.find(work => work.placement.section_ids?.length === 1 && work.placement.section_ids[0] === section) ?? null;
   const exactCandidate = (section: string) => page?.candidates.find(candidate => candidate.placement.section_ids?.length === 1 && candidate.placement.section_ids[0] === section) ?? null;
@@ -240,11 +241,11 @@ export function SourcePieces({ source, reader, observation, onNavigate }: {
     {page !== null ? <SourceIssuesNotice issues={navigation?.source_issues ?? shown?.sourceIssues ?? []} /> : null}
     {page ? <>
       {creator && preparationRequired && navigation && !preparationActive ? <Button data-contents-top="true" disabled={blocking || !matched}
-        aria-busy={commands.value.busy || undefined} onClick={() => void run({ kind: "prepare", body: { id: crypto.randomUUID(), expected_source_generation: navigation.generation } })}>
+        aria-busy={commands.value.busy || undefined} onClick={() => void run({ kind: "prepare", modal: outcome.modal, body: { id: crypto.randomUUID(), expected_source_generation: navigation.generation } })}>
         {preparationFailed ? "retry" : "prepare sections"}
       </Button> : null}
       {creator && !preparationRequired && (page.capabilities.discover.allowed || operationActive || operation?.status === "dead") && navigation ? <Button data-contents-top="true" disabled={blocking || operationActive || !matched} aria-busy={commands.value.busy || undefined} onClick={() => {
-        if (matched && !blocking && page.capabilities.discover.allowed) void run({ kind: "discover", body: { id: crypto.randomUUID(), expected_source_generation: navigation.generation, expected_latest_job_id: operation?.job_id ?? null } });
+        if (matched && !blocking && page.capabilities.discover.allowed) void run({ kind: "discover", modal: outcome.modal, body: { id: crypto.randomUUID(), expected_source_generation: navigation.generation, expected_latest_job_id: operation?.job_id ?? null } });
       }}>{operation?.status === "dead" || operation?.outcome === "superseded" ? "retry" : "extract independent works"}</Button> : null}
       {/* a job's progress stays quiet; its death speaks, once per line. */}
       {operationText ? <Fact line={{ fact: operationText }} speak={speak && (preparationFailed || operation?.status === "dead")} /> : null}
@@ -264,7 +265,7 @@ export function SourcePieces({ source, reader, observation, onNavigate }: {
         && contents.status === "ready" && !contents.refreshing)
       ? <Fact line={{ fact: "couldn’t load the current contents." }}
         verbs={[{ label: "retry", commandKey: "ReloadSourceText", run: () => { reader.reload(); contents.revalidate(); } }]} /> : null}
-    {commands.value.request !== null && commands.value.attempt > 0 ? <Hold id={`contents-command:${source}`} attempt={commands.value.attempt}
+    {commands.value.request !== null && commands.value.attempt > 0 ? <Hold id={`contents-command:${source}`} attempt={commands.value.attempt} modal={commands.value.request.modal}
       {...resendFeedback({ line: commands.value.request.kind === "prepare" ? unsure("not sure preparation started.")
         : commands.value.request.kind === "discover" ? unsure("not sure extraction started.") : UNSURE,
         resend: { label: "retry", commandKey: "RetryContentsCommand", busy: commands.value.busy, run: () => void run(commands.value.request!, true) } })} /> : null}

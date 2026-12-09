@@ -8,7 +8,7 @@ import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
  * dispatch and unknown outcomes hold the loss guard; fresh opposite lists prove nothing.
  * Only acknowledgement, an observed desired state or an exact terminal fence settles it. */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Failed, Fact } from "@/components/feedback/Fact";
 import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -39,6 +39,7 @@ import { remoteAdmission, remoteAttemptAllowed } from "@/lib/native/admission";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
+import { OverlayContext, type Layer } from "@/lib/ui/overlay";
 import { definePaneVisitDataKey } from "@/lib/workspace/paneReturnMemento";
 import PeopleIndex from "./PeopleIndex";
 import styles from "./LibraryMembers.module.css";
@@ -58,7 +59,7 @@ interface Question {
   readonly yes: string;
   readonly yesLabel: string;
   readonly cancelLabel: string;
-  readonly run: () => Promise<boolean>;
+  readonly command: Command;
 }
 
 type Command = { readonly libraryId: string; readonly fact: string } & (
@@ -67,14 +68,14 @@ type Command = { readonly libraryId: string; readonly fact: string } & (
   | { readonly kind: "Remove" | "Transfer"; readonly userId: string }
   | { readonly kind: "Revoke"; readonly invitationId: string }
 );
-type Pending = { readonly key: string; readonly command: Command; readonly running: boolean; readonly unknown: number };
+type Pending = { readonly key: string; readonly command: Command; readonly modal: Layer | null; readonly running: boolean; readonly unknown: number };
 
 /** The pane mounts this owner even while its management body is unavailable. */
 export function useLibraryMembers(library: Library | null, open: boolean, reread: () => void) {
   const pane = requirePaneRuntime(usePaneRuntime(), "library members");
   const { ctx } = useActionRuntime();
   const account = ctx.sessionSignal();
-  const outcome = useOutcome();
+  const feedback = useOutcome();
   const resendFeedback = useResendFeedback();
   const admission = useRemoteAdmission();
   const connectivity = useConnectivity();
@@ -123,11 +124,11 @@ export function useLibraryMembers(library: Library | null, open: boolean, reread
     }
   }
   useEffect(() => { if (observed) set(value => value === pending ? null : value); }, [observed, pending, set]);
-  async function send(command: Command, previous: Pending | null): Promise<boolean> {
+  async function send(command: Command, modal: Layer | null, previous: Pending | null): Promise<boolean> {
     if (denied || !mounted.current || !owns() || read() !== previous || previous?.running ||
       remoteAdmission() === "Checking" || !remoteAttemptAllowed() || !navigator.onLine) return false;
     const key = previous?.key ?? crypto.randomUUID();
-    set({ key, command, running: true, unknown: previous?.unknown ?? 0 });
+    set({ key, command, modal, running: true, unknown: previous?.unknown ?? 0 });
     const current = () => owns() && read()?.command === command;
     try {
       switch (command.kind) {
@@ -146,9 +147,9 @@ export function useLibraryMembers(library: Library | null, open: boolean, reread
       handleUnauthenticatedApiError(error);
       const fenced = command.kind === "Revoke" && isApiError(error) && error.code === "E_INVITE_NOT_PENDING";
       if (!fenced && (outcomeUnknown(error) || (previous?.unknown ?? 0) > 0))
-        set({ key, command, running: true, unknown: (previous?.unknown ?? 0) + 1 });
+        set({ key, command, modal, running: true, unknown: (previous?.unknown ?? 0) + 1 });
       else set(null);
-      if (!outcomeUnknown(error)) refuseLibrary(outcome, error, previous?.unknown ? "couldn’t retry that change." : command.fact);
+      if (!outcomeUnknown(error)) refuseLibrary(feedback.at(modal), error, previous?.unknown ? "couldn’t retry that change." : command.fact);
       return false;
     } finally {
       set(value => value?.command !== command ? value : owns() ? { ...value, running: false } : null);
@@ -156,19 +157,20 @@ export function useLibraryMembers(library: Library | null, open: boolean, reread
     }
   }
   const held: ReactNode = pending === null || pending.unknown === 0 ? null : <Hold
-    id={`${owner.owner}:${pending.key}`} attempt={pending.unknown}
+    id={`${owner.owner}:${pending.key}`} attempt={pending.unknown} modal={pending.modal}
     {...resendFeedback({ line: { fact: "not sure that saved.", reason: UNKNOWN_OUTCOME_REASON },
       resend: { label: "retry", commandKey: `${owner.owner}:${pending.key}:retry`, busy: pending.running,
-        run: () => { void send(pending.command, pending); } } })} />;
+        run: () => { void send(pending.command, pending.modal, pending); } } })} />;
   const blocked = opening || denied || pending !== null || admission === "Checking" || !remoteAttemptAllowed() || connectivity === "Offline";
   return { held, shown: library?.can_manage ? { library, members, invitations, memberRows, invitationRows, opening, denied, blocked, running: pending?.running === true,
-    run: (command: Command) => send(command, null) } : null };
+    run: (command: Command, modal: Layer | null) => send(command, modal, null) } : null };
 }
 
 export type LibraryMembersState = NonNullable<ReturnType<typeof useLibraryMembers>["shown"]>;
 
 export default function LibraryMembers({ state }: { readonly state: LibraryMembersState }) {
   const { library, members, invitations, memberRows, invitationRows, opening, denied, blocked, running, run } = state;
+  const modal = useContext(OverlayContext);
   const [person, setPerson] = useState<Person | null>(null);
   const [role, setRole] = useState<LibraryRole>("member");
   const [question, setQuestion] = useState<Question | null>(null);
@@ -190,7 +192,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
     const sent = await run({ kind: "Invite", libraryId: library.id,
       fact: `couldn’t invite ${personLabel(person)}.`, body: {
         id: crypto.randomUUID(), invitee_user_id: person.user_id, invitee_email: person.email, role,
-      } });
+      } }, modal);
     if (sent) setPerson(null);
   };
 
@@ -221,7 +223,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
           emphasis="strong" tone="danger"
           aria-label={q.yesLabel}
           onClick={async () => {
-            if (await q.run()) close(q.key);
+            if (await run(q.command, modal)) close(q.key);
           }}
           disabled={blocked}
           aria-busy={running}
@@ -305,7 +307,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
                     onChange={(event) => {
                       const next = event.target.value as LibraryRole;
                       void run({ kind: "Role", libraryId: library.id, userId: member.user_id,
-                        role: next, expectedRole: member.role, fact: `couldn’t change ${name}’s role.` });
+                        role: next, expectedRole: member.role, fact: `couldn’t change ${name}’s role.` }, modal);
                     }}
                   >
                     <option value="member">Role: Member</option>
@@ -328,8 +330,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
                           yes: "Remove",
                           yesLabel: `Remove ${name}`,
                           cancelLabel: `Cancel removing ${name}`,
-                          run: () =>
-                            run({ kind: "Remove", libraryId: library.id, userId: member.user_id, fact: `couldn’t remove ${name}.` }),
+                          command: { kind: "Remove", libraryId: library.id, userId: member.user_id, fact: `couldn’t remove ${name}.` },
                         }),
                       },
                       ...(library.can_transfer_ownership
@@ -346,8 +347,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
                                 yes: "Transfer",
                                 yesLabel: `Transfer Library ownership to ${name}`,
                                 cancelLabel: `Cancel transferring Library ownership to ${name}`,
-                                run: () =>
-                                  run({ kind: "Transfer", libraryId: library.id, userId: member.user_id, fact: `couldn’t make ${name} the owner.` }),
+                                command: { kind: "Transfer", libraryId: library.id, userId: member.user_id, fact: `couldn’t make ${name} the owner.` },
                               }),
                             },
                           ]
@@ -392,8 +392,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
                       yes: "Revoke",
                       yesLabel: `Revoke invitation for ${name}`,
                       cancelLabel: `Cancel revoking invitation for ${name}`,
-                      run: () =>
-                        run({ kind: "Revoke", libraryId: library.id, invitationId: invitation.id, fact: `couldn’t revoke ${name}’s invitation.` }),
+                      command: { kind: "Revoke", libraryId: library.id, invitationId: invitation.id, fact: `couldn’t revoke ${name}’s invitation.` },
                     })
                   }
                 >
