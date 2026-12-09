@@ -7,6 +7,9 @@ use crate::unicode::{Nfc, Scalar, whitespace};
 #[cfg_attr(feature = "native", derive(uniffi::Record))]
 pub struct Norm {
     pub text: String,
+    /// Lowest raw source of each code point, then one past the last source.
+    /// Bounds can step back inside an NFC-reordered or composed cluster.
+    /// Normalize a proposed raw range to verify that it reads the quote.
     pub bounds: Vec<u32>,
 }
 
@@ -22,6 +25,9 @@ pub struct Normalizer {
 
 impl Normalizer {
     /// The chunk, its normalized offset, and changes to the raw-boundary delta.
+    /// Each bound gives the lowest raw source of its code point and can step
+    /// back inside an NFC-reordered or composed cluster. Normalize a raw range
+    /// taken from the bounds to verify that it reads the quote.
     pub fn push(&mut self, text: &str, last: bool) -> (String, u32, Vec<(u32, i64)>) {
         let start = self.normalized;
         let mut chunk = String::new();
@@ -55,8 +61,9 @@ impl Normalizer {
             ..
         } = self;
         let mut output = |s: Scalar| {
-            let lo = s.sources[0];
-            let hi = s.sources[s.len - 1] + 1;
+            let sources = s.sources();
+            let lo = sources[0];
+            let hi = sources[sources.len() - 1] + 1;
             if whitespace(s.ch) {
                 if *normalized != 0 {
                     *space = Some((space.map_or(lo, |s| s.0), hi));
@@ -159,11 +166,14 @@ pub fn place(
     }
     if let Some(hint) = hint
         && sources.iter().any(|s| {
-            s.fragment == hint.fragment
-                && hint.start >= s.base
-                && hint.start < hint.end
-                && raw_slice(s.text, hint.start - s.base, hint.end - s.base)
-                    .is_some_and(|part| normalize(part).text == exact)
+            if s.fragment != hint.fragment || hint.start < s.base || hint.start >= hint.end {
+                return false;
+            }
+            let bytes = raw_bytes(s.text);
+            bytes.get((hint.end - s.base) as usize).is_some_and(|&end| {
+                let start = bytes[(hint.start - s.base) as usize];
+                normalize(&s.text[start..end]).text == exact
+            })
         })
     {
         return Placed::One(hint);
@@ -173,12 +183,9 @@ pub fn place(
     let mut all = Placed::None;
     let mut contextual = Placed::None;
     for s in sources {
-        let raw_bytes: Vec<_> = s
-            .text
-            .char_indices()
-            .map(|(byte, _)| byte)
-            .chain(std::iter::once(s.text.len()))
-            .collect();
+        let raw_bytes = raw_bytes(s.text);
+        let leading_space = s.text.starts_with(whitespace);
+        let trailing_space = s.text.ends_with(whitespace);
         let mut text = String::new();
         let mut chars = Vec::new();
         Normalizer::default().visit(s.text, true, |ch, lo, hi| {
@@ -198,7 +205,7 @@ pub fn place(
             // A match can cover only part of a decomposed scalar, or skip a mark
             // that NFC moved. The projected raw interval must read the quote.
             let raw = &s.text[raw_bytes[lo as usize]..raw_bytes[hi as usize]];
-            if raw != exact && normalize(raw).text != exact {
+            if normalize(raw).text != exact {
                 continue;
             }
             let span = Span {
@@ -209,8 +216,16 @@ pub fn place(
             add_match(&mut all, span);
             let before = text[..start].trim_end_matches(' ');
             let after = text[end..].trim_start_matches(' ');
-            if (before.ends_with(&prefix) || s.start_cut && prefix.ends_with(before))
-                && (after.starts_with(&suffix) || s.end_cut && suffix.starts_with(after))
+            if (before.ends_with(&prefix)
+                || s.start_cut
+                    && prefix.strip_suffix(before).is_some_and(|rest| {
+                        before.is_empty() || !leading_space || rest.ends_with(' ')
+                    }))
+                && (after.starts_with(&suffix)
+                    || s.end_cut
+                        && suffix.strip_prefix(after).is_some_and(|rest| {
+                            after.is_empty() || !trailing_space || rest.starts_with(' ')
+                        }))
             {
                 add_match(&mut contextual, span);
                 if contextual == Placed::Many {
@@ -226,21 +241,11 @@ pub fn place(
     }
 }
 
-fn raw_slice(text: &str, start: u32, end: u32) -> Option<&str> {
-    let first = if start == 0 {
-        0
-    } else {
-        let (at, ch) = text.char_indices().nth(start as usize - 1)?;
-        at + ch.len_utf8()
-    };
-    let count = end.checked_sub(start)?;
-    let last = if count == 0 {
-        first
-    } else {
-        let (at, ch) = text[first..].char_indices().nth(count as usize - 1)?;
-        first + at + ch.len_utf8()
-    };
-    Some(&text[first..last])
+fn raw_bytes(text: &str) -> Vec<usize> {
+    text.char_indices()
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(text.len()))
+        .collect()
 }
 
 fn add_match(matches: &mut Placed, span: Span) {

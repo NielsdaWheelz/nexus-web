@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from collections import Counter
 from itertools import zip_longest
 from typing import LiteralString, cast
@@ -18,8 +17,6 @@ from psycopg.rows import DictRow, dict_row
 from nexus.services.media_text_scope import text_scope_rows_sql
 
 TABLE_TAGS = {"table", "caption", "col", "colgroup", "tbody", "thead", "tfoot", "tr", "td", "th"}
-TABLE_MARKUP = re.compile(r"</?(?:" + "|".join(sorted(TABLE_TAGS)) + r")(?=[\s/>])", re.I)
-CARRIAGE_RETURN = re.compile(r"\r|&#(?:0*13(?![0-9])|x0*d(?![0-9a-f]));?", re.I)
 MAX_PASSES = 128
 MAX_DEPTH = 511
 
@@ -56,6 +53,39 @@ def event_path(tree: list[rule.Ev], index: int) -> list[int]:
     if index < len(tree) and isinstance(tree[index], rule.Ev.CLOSE):
         return path
     return [*path, next_child[-1]]
+
+
+def first_difference(tree: list[rule.Ev], canonical: rule.Canon, offset: int) -> str:
+    runs = canonical.runs
+    if not runs:
+        return "other"
+    run = (
+        runs[-1]
+        if offset == len(canonical.text)
+        else next(r for r in runs if r.at <= offset < r.at + r.len)
+    )
+    index = run.event
+    open_tags: list[str] = []
+    for event in tree[:index]:
+        if isinstance(event, rule.Ev.OPEN):
+            open_tags.append(event.tag)
+        elif isinstance(event, rule.Ev.CLOSE):
+            open_tags.pop()
+    event = tree[index]
+    if isinstance(event, rule.Ev.OPEN):
+        open_tags.append(event.tag)
+    if not TABLE_TAGS.isdisjoint(open_tags):
+        return "table"
+    if isinstance(event, rule.Ev.TEXT):
+        if "\r" in event[0]:
+            return "carriage_return"
+        if len(event[0]) >= 524288:
+            return "long_node"
+    if any(
+        isinstance(tree[i], rule.Ev.COMMENT) for i in (index - 1, index + 1) if 0 <= i < len(tree)
+    ):
+        return "comment"
+    return "other"
 
 
 def count_fragments(db: psycopg.Connection[DictRow]) -> list[UUID]:
@@ -104,9 +134,9 @@ def count_fragments(db: psycopg.Connection[DictRow]) -> list[UUID]:
                         )
                         break
                     following = rule.serialize(tree)
-                    most_passes = max(most_passes, passes)
                     if following == current:
                         assert fixed is not None and fixed.html == current and fixed.events == tree
+                        most_passes = max(most_passes, passes)
                         break
                     if passes == MAX_PASSES:
                         failures["passes"] += 1
@@ -140,7 +170,8 @@ def count_fragments(db: psycopg.Connection[DictRow]) -> list[UUID]:
                 if fixed is None:
                     continue
             assert fixed is not None
-            new_text = rule.canonicalize(fixed.events).text
+            canonical = rule.canonicalize(fixed.events)
+            new_text = canonical.text
             if old_text == new_text and fixed.html == html:
                 continue
             changed.append(fragment)
@@ -153,18 +184,7 @@ def count_fragments(db: psycopg.Connection[DictRow]) -> list[UUID]:
                 first = next(
                     i for i, (a, b) in enumerate(zip_longest(old_text, new_text)) if a != b
                 )
-                # Attribute from observable markup. Leave mixed or unsupported
-                # explanations visible through the boundary sample below.
-                features = [
-                    ("table", bool(TABLE_MARKUP.search(html))),
-                    ("carriage_return", bool(CARRIAGE_RETURN.search(html))),
-                    (
-                        "long_node",
-                        any(isinstance(e, rule.Ev.TEXT) and len(e.text) >= 524288 for e in initial),
-                    ),
-                    ("comment", any(isinstance(e, rule.Ev.COMMENT) for e in initial)),
-                ]
-                difference = next((label for label, present in features if present), "other")
+                difference = first_difference(fixed.events, canonical, first)
             classes[owner, change, difference, reparse] += 1
             report(
                 "fragment",

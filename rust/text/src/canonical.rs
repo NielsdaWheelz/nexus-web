@@ -12,11 +12,19 @@ pub enum Ns {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "native", derive(uniffi::Record))]
+pub struct Attr {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "native", derive(uniffi::Enum))]
 pub enum Ev {
     Open {
         ns: Ns,
         tag: String,
-        attrs: Vec<(String, String)>,
+        attrs: Vec<Attr>,
     },
     Close,
     Text(String),
@@ -65,17 +73,18 @@ pub fn canonicalize(events: &[Ev]) -> Canon {
             Ev::Open { tag, attrs, .. } => {
                 let visible = stack.last().is_none_or(|&(_, visible, _)| visible)
                     && !matches!(tag.as_str(), "script" | "style" | "noscript" | "template")
-                    && !attrs.iter().any(|(k, v)| {
-                        k == "hidden" || k == "aria-hidden" && v.eq_ignore_ascii_case("true")
+                    && !attrs.iter().any(|attr| {
+                        attr.name == "hidden"
+                            || attr.name == "aria-hidden" && attr.value.eq_ignore_ascii_case("true")
                     });
                 let slot = visible
                     && tag == "figure"
+                    && attrs.iter().any(|attr| {
+                        attr.name == "data-nexus-document-embed-kind" && attr.value == "x_post"
+                    })
                     && attrs
                         .iter()
-                        .any(|(k, v)| k == "data-nexus-document-embed-kind" && v == "x_post")
-                    && attrs
-                        .iter()
-                        .any(|(k, _)| k == "data-nexus-document-embed-id");
+                        .any(|attr| attr.name == "data-nexus-document-embed-id");
                 let block = visible
                     && matches!(
                         tag.as_str(),
@@ -139,6 +148,7 @@ pub fn canonicalize(events: &[Ev]) -> Canon {
         }
     }
 
+    assert!(stack.is_empty(), "balanced events");
     let mut normalized = Vec::with_capacity(raw.len());
     let mut nfc = Nfc::default();
     for (i, r) in raw.iter().enumerate() {
@@ -162,8 +172,8 @@ pub fn canonicalize(events: &[Ev]) -> Canon {
     let mut emit = |s: Scalar, origin: usize| {
         counts[origin + 1] += 1;
         canon.text.push(s.ch);
-        let single = s.len == 1;
-        let source = raw[s.sources[0] as usize];
+        let single = s.sources().len() == 1;
+        let source = raw[s.sources()[0] as usize];
         let direct =
             single && s.ch == source.ch && source.hi - source.lo == s.ch.len_utf16() as u32;
         if direct
@@ -202,14 +212,14 @@ pub fn canonicalize(events: &[Ev]) -> Canon {
         if let Some(start) = start {
             let end = line.iter().rposition(|s| s.ch != ' ').unwrap() + 1;
             if seen && let Some(first) = pending[0] {
-                emit(first, first.sources[0] as usize);
+                emit(first, first.sources()[0] as usize);
                 if let Some(second) = pending[1] {
                     // Python assigned both surviving blank-line breaks to the first origin.
-                    emit(second, first.sources[0] as usize);
+                    emit(second, first.sources()[0] as usize);
                 }
             }
             for s in &line[start..end] {
-                emit(*s, s.sources[0] as usize);
+                emit(*s, s.sources()[0] as usize);
             }
             pending = [None, None];
             seen = true;

@@ -1,14 +1,21 @@
 use html5ever::serialize::{HtmlSerializer, SerializeOpts, Serializer};
 use html5ever::tendril::TendrilSink;
-use html5ever::{QualName, local_name, ns, parse_fragment};
+use html5ever::tokenizer::TokenizerOpts;
+use html5ever::{ParseOpts, QualName, local_name, ns, parse_fragment};
 use markup5ever_rcdom::{NodeData, RcDom};
 
-use crate::canonical::{Ev, Ns};
+use crate::canonical::{Attr, Ev, Ns};
 
 pub fn events(html: &str) -> Vec<Ev> {
     let dom = parse_fragment(
         RcDom::default(),
-        Default::default(),
+        ParseOpts {
+            tokenizer: TokenizerOpts {
+                discard_bom: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         QualName::new(None, ns!(html), local_name!("div")),
         vec![],
         true,
@@ -49,10 +56,15 @@ pub fn events(html: &str) -> Vec<Ev> {
                     .map(|attr| {
                         let name = &attr.name;
                         let key = match &name.prefix {
-                            Some(prefix) => format!("{prefix}:{}", name.local),
-                            None => name.local.to_string(),
+                            Some(prefix) if !prefix.is_empty() => {
+                                format!("{prefix}:{}", name.local)
+                            }
+                            _ => name.local.to_string(),
                         };
-                        (key, attr.value.to_string())
+                        Attr {
+                            name: key,
+                            value: attr.value.to_string(),
+                        }
                     })
                     .collect();
                 output.push(Ev::Open {
@@ -88,10 +100,10 @@ pub fn serialize(events: &[Ev]) -> String {
                 let name = QualName::new(None, space, tag.as_str().into());
                 let attrs: Vec<_> = attrs
                     .iter()
-                    .map(|(key, value)| {
+                    .map(|attr| {
                         (
-                            QualName::new(None, ns!(), key.as_str().into()),
-                            value.as_str(),
+                            QualName::new(None, ns!(), attr.name.as_str().into()),
+                            attr.value.as_str(),
                         )
                     })
                     .collect();
@@ -104,6 +116,24 @@ pub fn serialize(events: &[Ev]) -> String {
                 .end_elem(open.pop().expect("balanced events"))
                 .unwrap(),
             Ev::Text(text) => {
+                assert!(
+                    !text.contains('\r')
+                        || !open.last().is_some_and(|name| {
+                            name.ns == ns!(html)
+                                && matches!(
+                                    &*name.local,
+                                    "style"
+                                        | "script"
+                                        | "xmp"
+                                        | "iframe"
+                                        | "noembed"
+                                        | "noframes"
+                                        | "plaintext"
+                                        | "noscript"
+                                )
+                        }),
+                    "carriage return in raw text"
+                );
                 if after_open
                     && text.starts_with('\n')
                     && let Some(name) = open.last()
@@ -112,18 +142,25 @@ pub fn serialize(events: &[Ev]) -> String {
                 {
                     writer.write_text("\n").unwrap();
                 }
-                writer.write_text(text).unwrap();
+                // Bound the suffix the escaper rescans at each escaped byte.
+                let mut remaining = text.as_str();
+                while !remaining.is_empty() {
+                    let (chunk, rest) = remaining.split_at(remaining.floor_char_boundary(256));
+                    writer.write_text(chunk).unwrap();
+                    remaining = rest;
+                }
             }
-            Ev::Comment(text) => writer.write_comment(text).unwrap(),
+            Ev::Comment(text) => {
+                assert!(!text.contains('\r'), "carriage return in comment");
+                writer.write_comment(text).unwrap();
+            }
         }
         after_open = matches!(event, Ev::Open { .. });
     }
-    let html = String::from_utf8(writer.writer).expect("html serializer writes utf-8");
-    if html.contains('\r') {
-        html.replace('\r', "&#13;")
-    } else {
-        html
-    }
+    assert!(open.is_empty(), "balanced events");
+    String::from_utf8(writer.writer)
+        .expect("html serializer writes utf-8")
+        .replace('\r', "&#13;")
 }
 
 pub fn fixpoint(html: &str) -> Option<(String, Vec<Ev>)> {

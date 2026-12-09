@@ -10,8 +10,8 @@ const _: () = assert!(matches!(unicode_normalization::UNICODE_VERSION, (15, 0, 0
 #[derive(Clone, Copy)]
 pub(crate) struct Scalar {
     pub ch: char,
-    pub sources: [u32; 4],
-    pub len: usize,
+    sources: [u32; 4],
+    len: usize,
 }
 
 impl Scalar {
