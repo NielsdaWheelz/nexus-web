@@ -43,6 +43,7 @@ import ResourceOutlineList, {
 } from "@/components/resources/ResourceOutlineList";
 import ResourceOutlineRow from "@/components/resources/ResourceOutlineRow";
 import NoteBodyPreview from "./NoteBodyPreview";
+import {isCompletedMarkEnter, type CompositionMark} from "./compositionMark";
 import {useAuthoredQuery} from "@/lib/notes/hooks";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import {authoredItem} from "@/lib/notes/presentation";
@@ -849,7 +850,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     };
     nativeInputOpen.current = false;
     let nativePacket = 0;
-    let nativeMark: {start: number; end: number | null} | null = null;
+    let nativeMark: CompositionMark | null = null;
     const compositionOpen = () => nativeMark?.end === null;
     let shiftedReturn = false;
     let confirmingReturn: "down" | "released" | null = null;
@@ -1244,8 +1245,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           // A hardware Enter can arrive unmarked while the IME still owns the text.
           // Its paragraph default belongs to that press, even if compositionend comes between them.
           const composing = compositionOpen() || current.composing || event.isComposing || event.keyCode === 229;
-          const markedEnter = event.key === "Enter" && nativeMark?.end != null && event.isTrusted &&
-            nativeMark.start <= event.timeStamp && event.timeStamp <= nativeMark.end;
+          const markedEnter = isCompletedMarkEnter(nativeMark, event);
           if (markedEnter) nativeMark = null;
           confirmingReturn = markedEnter || event.key === "Enter" && composing ? "down" : null;
           if ((event.key === "Backspace" || event.key === "Delete") && !current.composing && !event.isComposing && event.keyCode !== 229) deletionKey = event.key;
@@ -1402,7 +1402,6 @@ function NoteEditorContent(props: NoteEditorProps) {
           return false;
         },
         compositionend(current, event) {
-          // Chromium can deliver the native word's completion before its earlier-stamped Enter.
           if (nativeMark?.end === null) nativeMark.end = event.timeStamp;
           if (confirmingReturn === "released") confirmingReturn = null;
           latest.current.history?.boundary();

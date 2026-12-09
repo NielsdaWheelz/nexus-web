@@ -14,6 +14,7 @@ import {CommandTooLargeError} from "@nexus/authored/types";
 import {admitDisplayedText, replayLocalText, TEXT_LIMIT} from "@/lib/notes/textAdmission";
 import {isAuthoredStorageFailure} from "@/lib/notes/runtime";
 import Textarea from "@/components/ui/Textarea";
+import {isCompletedMarkEnter, type CompositionMark} from "./compositionMark";
 import styles from "./BoundPageTitleEditor.module.css";
 import type { TextEditorHandle, NoteEditorProps, StructuralKeys } from "./NoteEditor";
 import { outlineHistoryCommand, outlineStructuralCommand } from "@/lib/shortcuts";
@@ -42,6 +43,8 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
   const ref = inputRef ?? ownRef;
   const baseline = useRef<Y.Doc | null>(null);
   const composing = useRef(false);
+  const nativeMark = useRef<CompositionMark | null>(null);
+  const confirmingReturn = useRef(false);
   const nativeFlight = useRef(false);
   const nativeRelease = useRef<() => void>(() => undefined);
   const applying = useRef(false);
@@ -99,11 +102,21 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
     };
     const update = () => {if (latest.current.readingFrame === null) receive();};
     refresh.current = receive;
-    const finish = () => queueMicrotask(() => {composing.current = false; update(); shared?.boundary(); manager.current?.stopCapturing(); latest.current.onSelectionChange?.(selection());});
+    const finish = (event: CompositionEvent) => {
+      if (nativeMark.current?.end === null) nativeMark.current.end = event.timeStamp;
+      queueMicrotask(() => {
+        if (baseline.current !== doc || nativeMark.current?.end === null) return;
+        composing.current = false; update(); shared?.boundary(); manager.current?.stopCapturing(); latest.current.onSelectionChange?.(selection());
+      });
+    };
     document.doc.on("update", update);
     const input = ref.current;
     input?.addEventListener("compositionend", finish);
-    return () => { input?.removeEventListener("compositionend", finish); document.doc.off("update", update); refresh.current = null; history.current = null; release(); baseline.current = null; manager.current?.clear(); manager.current?.destroy(); manager.current = null; doc.destroy(); };
+    return () => {
+      input?.removeEventListener("compositionend", finish); document.doc.off("update", update);
+      composing.current = false; nativeMark.current = null; confirmingReturn.current = false;
+      refresh.current = null; history.current = null; release(); baseline.current = null; manager.current?.clear(); manager.current?.destroy(); manager.current = null; doc.destroy();
+    };
   }, [document, ref, suppliedHistory, selection]);
   useLayoutEffect(() => {
     const previous = previousFrame.current; previousFrame.current = readingFrame;
@@ -124,29 +137,41 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
     const release = () => {if (!retired) {nativeFlight.current = false; latest.current.onSelectionChange?.(selection());}};
     nativeRelease.current = release;
     const begin = (event: Event) => {
-      if (event instanceof KeyboardEvent && ["Shift", "Control", "Meta", "Alt", "AltGraph"].includes(event.key)) return;
+      if (event instanceof KeyboardEvent) {
+        if (["Shift", "Control", "Meta", "Alt", "AltGraph"].includes(event.key)) return;
+        const markedEnter = isCompletedMarkEnter(nativeMark.current, event);
+        confirmingReturn.current = markedEnter || event.key === "Enter" && (composing.current || event.isComposing || event.keyCode === 229);
+        if (markedEnter) nativeMark.current = null;
+      }
       nativeFlight.current = true;
       queueMicrotask(() => {if (event.defaultPrevented) release();});
     };
     const beforeInput = (event: Event) => {
-      if (!(event instanceof InputEvent) || !latest.current.editable || latest.current.readingFrame !== null || event.isComposing || composing.current) return;
+      if (!(event instanceof InputEvent) || !latest.current.editable || latest.current.readingFrame !== null) return;
+      const line = event.inputType === "insertParagraph" || event.inputType === "insertLineBreak";
+      if (event.isComposing || composing.current || line && confirmingReturn.current) {
+        if (line && event.cancelable) event.preventDefault();
+        return;
+      }
       inputIntent.current++;
       beforeSelection.current = selection();
       if (!event.cancelable) return;
-      if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {event.preventDefault(); enter();}
+      if (line) {event.preventDefault(); enter();}
       else if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {event.preventDefault(); step(event.inputType === "historyRedo");}
       else if (input.value.length === 0 && latest.current.structuralKeys?.emptyDelete && (event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward")) {
         event.preventDefault(); latest.current.structuralKeys.emptyDelete(event.inputType === "deleteContentBackward" ? "backward" : "forward");
       }
     };
+    const endKey = (event: KeyboardEvent) => {if (event.key === "Enter") confirmingReturn.current = false; release();};
+    const blur = () => {nativeMark.current = null; confirmingReturn.current = false; release();};
     input.addEventListener("keydown", begin, true); input.addEventListener("beforeinput", begin, true);
-    input.addEventListener("keyup", release); input.addEventListener("blur", release);
+    input.addEventListener("keyup", endKey); input.addEventListener("blur", blur);
     input.addEventListener("beforeinput", beforeInput);
     return () => {
       retired = true;
       nativeRelease.current = () => undefined;
       input.removeEventListener("keydown", begin, true); input.removeEventListener("beforeinput", begin, true);
-      input.removeEventListener("keyup", release); input.removeEventListener("blur", release);
+      input.removeEventListener("keyup", endKey); input.removeEventListener("blur", blur);
       input.removeEventListener("beforeinput", beforeInput); nativeFlight.current = false;
     };
   }, [document, ref, selection, step, enter]);
@@ -208,15 +233,20 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
   return <>
     <Textarea bare className={styles.title} autoGrow={{minRows: 1, maxRows: 6}} ref={ref} value={value} readOnly={readingFrame !== null} aria-label={label} aria-describedby={error === null ? undefined : failureId} placeholder={placeholder} disabled={!editable || !document}
     style={atRisk ? {caretColor: "var(--danger)"} : undefined}
-    onPointerDown={() => {inputIntent.current++;}}
+    onPointerDown={() => {confirmingReturn.current = false; inputIntent.current++;}}
     onInput={() => {const release = nativeRelease.current; queueMicrotask(release);}}
     onSelect={() => {inputIntent.current++; const at = selection(); beforeSelection.current = at; onSelectionChange?.(at);}}
     onFocus={() => onSelectionChange?.(selection())}
     onBlur={() => {history.current?.boundary(); manager.current?.stopCapturing();}}
-    onCompositionStart={() => {composing.current = true; beforeSelection.current = selection(); history.current?.boundary(); manager.current?.stopCapturing(); onSelectionChange?.(selection());}}
+    onCompositionStart={({nativeEvent}) => {
+      if (nativeMark.current?.end === null && !nativeEvent.isTrusted) return;
+      nativeMark.current = nativeEvent.isTrusted ? {start: nativeEvent.timeStamp, end: null} : null;
+      confirmingReturn.current = false; composing.current = true; beforeSelection.current = selection();
+      history.current?.boundary(); manager.current?.stopCapturing(); onSelectionChange?.(selection());
+    }}
     onChange={event => change(event.target.value)} onKeyDown={event => {
       inputIntent.current++;
-      if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+      if (confirmingReturn.current || event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
       if (readingFrame !== null && event.key !== "Escape") return;
       const command = outlineStructuralCommand(event, platform);
       if (command && structuralKeys) {event.preventDefault(); if (command === "indent") structuralKeys.indent?.(); else if (command === "outdent") structuralKeys.outdent?.(); else structuralKeys.move?.(command === "move_up" ? "up" : "down"); return;}
