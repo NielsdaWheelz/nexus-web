@@ -270,7 +270,7 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
-export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback";
+export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback" | "fold";
 export interface DeviceRow {
   key: string;
   revision: string;

@@ -11,7 +11,7 @@ import {Ruling} from "@/components/feedback/Ruling";
 import type {CommandVerb} from "@/components/feedback/stage";
 import {OutlineEmbeddingOccurrence, useEditorDraft} from "@/lib/notes/editorHost";
 import {useWordsAtRisk, useWritingRuntime} from "@/lib/notes/hooks";
-import {useAuthoredAccountId, useAuthoredStore} from "@/lib/authored/provider";
+import {useAuthoredAccountId, useAuthoredStore, useFoldMemory} from "@/lib/authored/provider";
 import {OutlineController, OutlineActionRefusal, type BranchRequest, type OutlineSession, type RootField} from "@/lib/notes/outlineController";
 import {OutlinePendingInput} from "@/lib/notes/outlinePending";
 import {OutlineHistory} from "@/lib/notes/structure";
@@ -92,6 +92,7 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   const runtime = useWritingRuntime();
   const guard = useWorkGuard();
   const accountId = useAuthoredAccountId();
+  const foldMemory = useFoldMemory();
   const beforeLayout = usePaneBeforeLayout();
   const revealAnchor = usePaneRevealAnchor();
   const paneInputLease = usePaneInputLease();
@@ -104,7 +105,7 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
     : {...inherited, ancestors: new Map(inherited.ancestors).set(rootRef, {kind: "root"} as const)}, [inherited, rootRef]);
   const [revision, setRevision] = useState(0);
   const notify = useCallback(() => setRevision(value => value + 1), []);
-  const pending = useEditorDraft<Session>(`Outline.Session:${occurrencePrefix}`, () => ({input: new OutlinePendingInput(), revision: 0, opened: new Set(), identities: new Map(), remoteScopes: new Map()}), pendingRisk);
+  const pending = useEditorDraft<Session>(`Outline.Session:${occurrencePrefix}`, () => ({input: new OutlinePendingInput(), revision: 0, opened: new Set(), seen: new Set(), identities: new Map(), remoteScopes: new Map()}), pendingRisk);
   const setPending = pending.set;
   const changed = useCallback(() => setPending(value => ({...value, revision: value.revision + 1})), [setPending]);
   const [failure, setFailure] = useState<unknown | null>(null);
@@ -123,16 +124,17 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   }, [accountId, rootRef]);
   const configuredField = useMemo(() => rootField?.inspection && rootField.inspection.text !== rootRead.resource?.body_text ? {...rootField, inspection: null} : rootField, [rootField, rootRead.resource?.body_text]);
   useLayoutEffect(() => {
+    if (foldMemory === null) return;
     const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify, workPageRef);
     const controller = new OutlineController(runtime, history, input, rootRef, branch, configuredField, prelude, notify, changed, guard, pending.value, presentationAllowance ?? new OutlinePresentationAllowance(notify),
-      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, primaryWriting);
+      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, primaryWriting, foldMemory);
     controller.beforeLayout = () => pane.current.beforeLayout();
     setMounted({id: crypto.randomUUID(), controller});
     if (apiRef) apiRef.current = controller;
     return () => {if (apiRef?.current === controller) apiRef.current = null; controller.close(); history.close();};
     // Presentation and latent-page props update the mounted session below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting]);
+  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting, foldMemory]);
   const controller = current?.controller ?? null;
   useLayoutEffect(() => {if (controller) controller.revealHostRoot = revealHostRoot ?? null;}, [controller, revealHostRoot]);
   useLayoutEffect(() => {

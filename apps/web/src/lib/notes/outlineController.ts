@@ -32,6 +32,7 @@ import type {LocalCommit, WritingDocument, WritingRuntime} from "./runtime";
 import {projectOutlineWindow, type OutlineWindow} from "./outlineWindow";
 import type {DisplayedSplit, FocusSelection, NoteEdit, OutlineCommand} from "./editorTypes";
 import type {OutlinePresentationAllowance} from "./outlinePresentationAllowance";
+import type {FoldMemory} from "./foldMemory";
 import {continuationLink, mergeOutlineWindows, provesEmptyOutline, OutlineViewport, type BranchPart} from "./outlineViewport";
 import type {AnchorGeometry, AnchorGeometryFrame, AnchorPosition} from "@/lib/workspace/paneReturnMemento";
 import type {ScrollMotion} from "@/lib/collections/scrollMotion";
@@ -51,7 +52,7 @@ export class OutlineActionRefusal extends Error {
 }
 const AT_LIMIT = "this outline has reached its editing limit.";
 /** What a session retains across its controllers: open occurrences by row id, and the ids by parent row and link. */
-export interface OutlineSession {opened: Set<string>; identities: Map<string, {id: string; origin: unknown}>}
+export interface OutlineSession {opened: Set<string>; seen: Set<string>; identities: Map<string, {id: string; origin: unknown}>}
 export interface BranchRequest {parent_id: string; ref: string; branch: OutlineBranch; cursor: string | null; anchor: string | null; limit: number; parentBranch?: OutlineBranch; foreground?: boolean;
   ranges?: OutlineRange[];
   navigation?: {lease(): boolean; previous: BranchRequest; append?: {credit: PageCredit}}}
@@ -155,6 +156,7 @@ export class OutlineController {
   private readonly annotations = new Map<string, {capability: OutlineAnnotationCapability; document: WritingDocument | null; attachment: OutlineRootAttachment | null; before: ((document: WritingDocument) => FocusSelection) | null}>();
   private preparing: {row_id: string; ref: string} | null = null;
   private readonly opened: Set<string>;
+  private readonly seen: Set<string>;
   private readonly embedded = new Map<string, EmbeddedBranch>();
   private readonly historyLeases = new Map<string, () => void>();
   private admission: Promise<void> = Promise.resolve();
@@ -338,10 +340,11 @@ export class OutlineController {
     readonly rootRef: string, readonly rootBranch: OutlineBranch, public rootField: RootField | undefined,
     readonly prelude: readonly Intent[], private readonly notify: () => void, private readonly pendingChanged: () => void,
     private readonly workGuard: Pick<WorkGuard, "confirmLoss" | "hasWork">, session: OutlineSession, private readonly presentationAllowance: OutlinePresentationAllowance,
-    private readonly revealAnchor: (anchor: string, focus: boolean) => void, private readonly paneInputLease: (() => () => boolean) | null, initialRows: 1 | 32, private readonly primaryWriting: boolean) {
+    private readonly revealAnchor: (anchor: string, focus: boolean) => void, private readonly paneInputLease: (() => () => boolean) | null, initialRows: 1 | 32, private readonly primaryWriting: boolean,
+    private readonly foldMemory: FoldMemory) {
     // fold state and occurrence ids belong to the session (decision 4): a remount, as a pane's return, reopens what was
     // open under the same row ids. a typing origin is the history's own, so each retained id takes a fresh one.
-    this.opened = session.opened; this.identities = session.identities;
+    this.opened = session.opened; this.seen = session.seen; this.identities = session.identities;
     for (const [key, row] of this.identities) this.identities.set(key, {id: row.id, origin: history.typingOrigin()});
     this.requests.set(pending.root_id, {parent_id: pending.root_id, ref: rootRef, branch: rootBranch, cursor: null, anchor: null, limit: initialRows});
     this.attempted.add(pending.root_id);
@@ -390,6 +393,11 @@ export class OutlineController {
       }};
   }
   private connect(): void {
+    const identity = (row: PendingOutlineField) => {
+      if (!row.link || !row.parent_id || (row.link.endpoint_a === row.ref ? row.link.endpoint_b : row.link.endpoint_a) !== row.parent_ref) return;
+      this.transfer(row.row_id, row.parent_id, row.link.link_id, row.origin);
+      if (!row.pending && !row.hidden && row.settledRevision !== undefined) this.settleFold(row.row_id, row.parent_ref, row.link.link_id);
+    };
     this.disconnect = this.pending.connect({
       history: this.history, notify: this.pendingChanged, capture: () => this.capture(),
       canRetain: () => this.commandFits(0, 0),
@@ -407,14 +415,12 @@ export class OutlineController {
         return this.binding.document(row.row_id) === document;
       },
       identity: row => {
-        if (!this.active || this.view === null) return;
-        if (row.link && (row.link.endpoint_a === row.ref ? row.link.endpoint_b : row.link.endpoint_a) === row.parent_ref)
-          this.transfer(row.row_id, row.parent_id!, row.link.link_id, row.origin);
-        this.changed();
+        if (!this.active) return;
+        identity(row);
+        if (this.view !== null) this.changed();
       },
     });
-    for (const row of this.pending.fields.values()) if (row.link && (row.link.endpoint_a === row.ref ? row.link.endpoint_b : row.link.endpoint_a) === row.parent_ref)
-      this.transfer(row.row_id, row.parent_id!, row.link.link_id, row.origin);
+    for (const row of this.pending.fields.values()) identity(row);
     this.unbindFocus = this.history.bindFocus({publish: (documents, target, source, mayFocus, committed, action) => {
       this.publishWriting(documents, committed, target, source, mayFocus);
       if (mayFocus()) void committed.then(() => {if (this.active && !this.blockRange) {this.announce(action === "undo" ? "outline change undone" : "outline change redone"); this.notify();}}, () => {});
@@ -508,7 +514,7 @@ export class OutlineController {
           placement, before}, credit);
       });
       if (!admitted) return false;
-      if (row_id !== this.pending.root_id) this.opened.add(row_id);
+      if (row_id !== this.pending.root_id) this.pressFold(row_id, true);
       this.changed("semantic");
       await admitted.committed;
       if (lease()) void this.focus(admitted.row_id, {anchor: 1, head: 1}, lease);
@@ -807,7 +813,7 @@ export class OutlineController {
         }
         if (!row) break;
         if (this.dormantBranches.delete(id)) this.changed();
-        if (index < path.length - 1 && row.ref && !row.terminal && !this.opened.has(id)) {this.opened.add(id); this.changed();}
+        if (index < path.length - 1 && row.ref && !row.terminal && !this.opened.has(id)) {this.pressFold(id, true); this.changed();}
         parent = id;
       }
     }
@@ -893,7 +899,7 @@ export class OutlineController {
         this.pending.place(row.row_id, placement.after_id, placement.before_id);
         if (target.link) this.pending.restoreRelationship(row.row_id, target.link);
         if (observed) this.transfer(row.row_id, placement.parent_id, observed.link_id, row.origin);
-        if (placement.parent_id !== this.pending.root_id) this.opened.add(placement.parent_id);
+        if (placement.parent_id !== this.pending.root_id) this.pressFold(placement.parent_id, true);
       }
       acknowledgements.push(committed => this.pending.acknowledge(row.row_id, receiptOwner, committed));
     }
@@ -903,8 +909,15 @@ export class OutlineController {
   private installRange(plan: RangePlan, mayFocus: () => boolean, action: "undo" | "redo" | null): void {
     if (!this.active) return;
     // The destination opens whatever the lease says: a later key moves the caret on, never hides the row just placed.
-    for (const change of plan.changes) if (change.after && change.after.parent_id !== this.pending.root_id) this.opened.add(change.after.parent_id);
-    for (const change of plan.changes) if (change.merged?.former && this.opened.delete(change.merged.former)) this.opened.add(change.before.row_id);
+    for (const {after, before, merged} of plan.changes) {
+      const old = this.rows.get(before.row_id) ?? this.occurrences.get(before.row_id);
+      if (after && (old?.parent_ref ?? before.parent_ref) !== after.parent_ref) {
+        this.opened.delete(before.row_id);
+        this.seen.delete(before.row_id);
+      }
+      if (after && after.parent_id !== this.pending.root_id) this.pressFold(after.parent_id, true);
+      if (merged?.former && this.opened.delete(merged.former)) this.pressFold(before.row_id, true);
+    }
     this.changed("semantic");
     if (mayFocus()) {
       void this.restoreInput(plan.selection_after, mayFocus);
@@ -1486,6 +1499,7 @@ export class OutlineController {
     this.gaps.clear();
     const protectedRows = this.protectedRows(), previousRows = new Map(this.rows), historyOccurrences = this.history.retainedOccurrences();
     for (const [id, field] of this.pending.fields) if (!field.pending && !field.relocating && field.link) {
+      if (!field.hidden && field.settledRevision !== undefined) this.settleFold(id, field.parent_ref, field.link.link_id);
       const window = this.windows.get(field.parent_id!);
       const acknowledged = !!field.settledRevision && !!window && BigInt(window.data.store_revision) >= BigInt(field.settledRevision);
       const present = window?.rows.some(row => row.link?.link_id === field.link!.link_id) === true;
@@ -1556,6 +1570,13 @@ export class OutlineController {
         const members = this.structure.get(parent_id);
         if (row.link && members && !members.has(row.link.link_id) && !this.pending.fields.has(row.row_id) &&
           !protectedRows.has(row.row_id)) continue;
+        if (row.link && !row.terminal && !this.filter.trim() && !this.seen.has(row.row_id) && !this.pending.fields.get(row.row_id)?.pending) {
+          this.seen.add(row.row_id);
+          if (!row.open && this.foldMemory.get(row.parent_ref, row.link.link_id)) {
+            this.opened.add(row.row_id);
+            row.open = true;
+          }
+        }
         this.rows.set(row.row_id, row);
         for (const [id, embedded] of this.embedded) if (embedded.projection !== null && embedded.owner === row.row_id) collect(id, embedded.projection.ref, embedded.projection.branch, depth + 1);
         if (row.open && !row.terminal) collect(row.row_id, row.ref ?? row.parent_ref, this.disclosedBranch(row), depth + 1);
@@ -2012,6 +2033,21 @@ export class OutlineController {
     const plan = this.plan("place", {kind: "blocks", anchor_id: rows[0]!, head_id: rows[rows.length - 1]!, row_ids: rows}, destination);
     if (plan) this.submitRange(plan, credit);
   }
+  private pressFold(row_id: string, open: boolean): void {
+    if (this.opened.has(row_id) === open) return;
+    if (open) this.opened.add(row_id); else this.opened.delete(row_id);
+    const row = this.rows.get(row_id);
+    if (row?.link && !this.filter.trim() && (this.seen.has(row_id) || !this.pending.fields.get(row_id)?.pending)) {
+      this.seen.add(row_id);
+      this.foldMemory.set(row.parent_ref, row.link.link_id, open);
+    }
+  }
+  /** A press on pending writing belongs to no device edge until its link settles. */
+  private settleFold(row_id: string, parent_ref: string, link_id: string): void {
+    if (!this.opened.has(row_id) || this.seen.has(row_id)) return;
+    this.seen.add(row_id);
+    this.foldMemory.set(parent_ref, link_id, true);
+  }
   toggle(row_id: string, force?: boolean): void {
     const row = this.rows.get(row_id); if (!row?.ref || row.terminal) return;
     const open = force ?? !this.opened.has(row_id);
@@ -2027,8 +2063,8 @@ export class OutlineController {
         try {
           const refs = new Set([...descendants].flatMap(id => {const ref = this.rows.get(id)?.ref; return ref ? [ref] : [];}));
           await Promise.all([...refs].map(ref => this.captureDocument(ref)));
-          if (!this.active || !lease() || this.keepReason(descendants) !== null || !this.handle?.canArrange()) return;
-          this.opened.delete(row_id);
+          if (!this.active || !lease() || !this.sameOccurrence(row) || this.keepReason(descendants) !== null || !this.handle?.canArrange()) return;
+          this.pressFold(row_id, false);
           for (const id of [row_id, ...descendants]) this.retireBranch(id);
           for (const [id, embed] of this.embedded) if (embed.projection !== null && descendants.has(embed.owner)) this.retireBranch(id);
           this.changed();
@@ -2039,7 +2075,7 @@ export class OutlineController {
       }).catch(error => {if (this.active) {this.error = error; this.notify();}});
       return;
     }
-    this.opened.add(row_id);
+    this.pressFold(row_id, true);
     this.disclosedBranch(row);
     this.changed();
   }
@@ -2881,9 +2917,14 @@ export class OutlineController {
     if (!admitted) return;
     if (at.seed) this.consumeSeed(admitted.committed);
     if (source) this.publishWriting([source], admitted.committed);
-    for (const index of lines.keys()) if (lines.some(line => line.parent === index)) this.opened.add(rows[index]!);
+    for (const index of lines.keys()) if (lines.some(line => line.parent === index)) this.pressFold(rows[index]!, true);
     // the occurrences paint from their windows; their rows take the ids the history group retains.
     void Promise.all(admitted.links).then(links => {
+      for (const index of born) {
+        const {endpoint_a, endpoint_b, link_id} = links[birth(index)]!;
+        const parent_ref = endpoint_a === admitted.documents[birth(index)]!.ref ? endpoint_b : endpoint_a;
+        this.settleFold(rows[index]!, parent_ref, link_id);
+      }
       if (!this.active) return;
       for (const index of born) this.transfer(rows[index]!, parentRow(index), links[birth(index)]!.link_id, this.history.typingOrigin());
       this.announce(births.length === 1 ? "added" : `added ${births.length} items`);
