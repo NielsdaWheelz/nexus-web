@@ -343,6 +343,9 @@ point snapshots were held and mounted after release. the fixture held no
 pre-acknowledgement read. the runtime was removed and the clean checkout is
 held by macos virtualization. the reopened red evidence is in
 `nexus-work-margin-firefox-capture-snapshot-red-2a96` (`891c076e3eda`).
+the same fixture at `eeff071b8` saw an acknowledged commit and an editable
+row before any exact-ref point read was held. it intercepted no read before
+the acknowledgement. the controlled case passed.
 
 `2985bb5f8` takes the committed note state into the existing writing cache.
 the authored port witness held the post-commit editor snapshot. before the
@@ -359,6 +362,25 @@ row. the existing fold waits for retention to end. under reduced motion the
 row then leaves immediately. its controlled-clock witness reproduced three
 failures before the change and passed all six cases after it. paired webview
 qualification includes the same retained-caret boundary.
+
+firefox at `eeff071b8` completed 50 samples on the same 14-todo, four-habit
+seed and macbook, with no page errors. only the first cold capture missed,
+at 629 ms. its visible-day and append-tail reads returned at 77 and 144 ms,
+command begin at 257 ms, the commit at 400 ms and the agenda at 493 ms.
+the editor was usable at 629 ms. the passive trace showed no post-commit
+document snapshot for that sample. one-minute host load was 18.89–28.38.
+the timing case exited 1 and the controlled case exited 0. the owned runtime
+was removed and macos virtualization held the clean checkout. the evidence
+was reopened in `nexus-work-margin-firefox-eeff-exact` (receipt `9e24b696995b`,
+timing `1c98493cfd1a`, control `6a43f0a4263e`, custody `67a1b7d11a5b`).
+
+| input | worst warm ms | worst cold ms |
+| --- | ---: | ---: |
+| press | 31 | 19 |
+| capture | 153 | 629 |
+| facts | 71 | 202 |
+| waiting | 46 | 26 |
+| day | 145 | 307 |
 
 ## acceptance still open
 
