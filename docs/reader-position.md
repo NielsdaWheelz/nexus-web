@@ -1,0 +1,233 @@
+# the position: who moves the reader
+
+baseline `c48802be1`. part two of [the reader](reader.md). basis: [frontend audit](reader-research/frontend-architecture.md), [issues audit](reader-research/issues.md). owner answers 12, 14, 16, 19 to 22, 32 and 33 in the index. revised twice after adversarial review on 2026-12-09; what the reviews cut and corrected is in the costs. web and the installed webview; the public reader in one line. no wire, no server, no format revision, no new store.
+
+**the grammar.** one owner moves the reader. a link moves it once. a press activates a link; a reload does not. an interrupted restore is an excursion from the place it sought.
+
+## what is wrong
+
+five things move the reader and none knows of the others: the runtime's restore, an arrival's `inspect`, `restoreView` on a visit change, the progress port's reconcile after a player command or a downloaded-position sync, and the handoff's `go there`. three more write its scroll from outside: the phone's selection dock, a capture's footer marker, and the pane canvas after a reorder. a link reaches the reader after the saved place has been restored, so the reader moves twice. every boot offers every pane's address target again (`store.tsx:218-225`), so every reload follows the link again. input stops only a claim that is pending; a reflow or a reconcile that comes later still moves a reader the user has moved. a phone pane that returns after another device has read on restores its own older place and, at the next scroll, [saves it over the newer one](issues/pane-return-overwrites-a-newer-place.md). the two pane bodies repeat about 110 lines of ports and arrival and have drifted: a capture has no find, no ribbon and its own dialogs for a selection.
+
+## capability and content
+
+| feature | designer | contract |
+| --- | --- | --- |
+| **arrival** | interaction | pressing a link moves the reader once, to the passage, with the saved place kept as the way back. when the link resolves before the document is ready, no other place is painted first. a link still resolving when the user moves the reader is dropped: its passage is painted where it lies. |
+| **reload** | interaction | reloading, or reopening the app, opens the reader at the saved place. a link in the address is painted where it lies and is not followed. |
+| **pane switch** | interaction | on a phone, leaving a pane and coming back returns the reader to the same place, to the pixel, in the same mode, with the same way back and the same painted passage. if another device has read on meanwhile, a reading pane opens at the newer place, and a pane on an excursion returns to it with the newer place held. |
+| **first scroll** | interaction | a scroll before the restore lands is kept. the place the restore sought becomes the way back, under the existing return control. |
+| **elsewhere** | interaction | unchanged: a newer place from another device is followed while this reader is hidden and reading with nothing unsaved; otherwise it is held, with `go there` and `stay here`, in reading and on an excursion alike. |
+| **captures** | interaction | a captured thread gains find and the progress ribbon, and the selection dock in place of its two dialogs. its list of highlights stays. |
+
+no new copy.
+
+## rules
+
+1. **one commander.** only the owner commands the reader port, and only the surface's positioner carries a command out; one command may take several writes. the user is the other mover. everything else that moved the port becomes a command: the dock lifting a selection into view, a capture's footer marker, a page turn, a cursor step. the pane canvas leaves a reader port alone after a reorder; the owner re-applies its place.
+2. **claims are offered.** the workspace offers links, the entry's memento offers the visit, the progress port offers the saved place and a place from elsewhere. `inspect` is the user's jump: contents, a typed find or a step through its hits, a map tick, a footnote, home and end, a link inside the text. nothing automatic calls it. a find that reveals again because the source changed paints and does not move.
+3. **precedence,** highest first. acts: input; a jump, return, adopt or a ruling on a held place; a fresh link. automatic: the entry's visit; the saved place; the start.
+4. **automatic claims stop at the first movement.** after input, nothing automatic moves the reader while it is shown. input is intent: a wheel against a clamped end counts.
+5. **an activation is a value.** it is minted at an ingress, names one pane entry, and is consumed once. the ingresses are three: a press or an open inside the app; the shell's `nexus:navigate`, one per intent; and boot, for the one pane the incoming address was merged into, unless this history entry has already followed that address. the owner leaves that mark in the entry's `history.state` when the link is spent. a fork and a step through pane history deliver a visit, never an activation. every other restored pane gets none.
+6. **a link is spent** when it lands, when it cannot be resolved or found, when a later activation replaces it, or when the user moves the reader before it lands. a spent link is painted where it lies.
+7. **a link still resolving does not hold the reader.** if it has not resolved when the document is ready to place, the reader opens at the next claim.
+8. **an excursion's movement writes no saved place** and reports no reading position. the saved place is written only while reading (on movement, on adopt, on hide) and by a ruling.
+9. **a held place blocks saving** until the reader rules on it. the progress port owns revisions and rulings and decides follow or hold when a place arrives, as now.
+10. **a visit is as old as the saved place it saw.** it records that revision. at bind, a newer one is a place from elsewhere: a reading visit yields to it; an exploring visit is restored and the place is held.
+11. **layout preserves, it does not claim.** a resize, a zoom, a late image, an occlusion change or a pane reorder re-applies the current logical place: the claim's target until the first input, the placement after.
+12. **hidden means hidden.** `visibilitychange` and `pagehide` are away; `blur` is not. hidden lasts until the read that showing starts has answered, as now.
+13. **the positioner answers every command:** landed, with the placement it measured; refused, the target is not in this text; or superseded.
+14. **400 ms** from open, reload, pane switch or a resolved link press to the settled place, usable. bind needs the document and the first read of the saved place, asked for together. a slow read is a slow open, never an open somewhere else first.
+
+## the owner
+
+states: `unbound`, `settling(claim, from)`, `reading`, `exploring(origin)`. `from` is where a bound reader stood when the claim arrived, or nothing. a page turn, a cursor step that leaves the port and a reveal are input the owner carries out: one command, then every consequence of input.
+
+| state | event | next | writes |
+| --- | --- | --- | --- |
+| unbound | bind | settling(a fresh resolved link, else the visit, else the saved place, else start) | — |
+| settling(link) | landed | exploring. origin: the excursion's own if it stood in one, else the saved place, else none | place, visit; the link is spent |
+| settling(visit) | landed | the visit's mode and origin | place, visit |
+| settling(saved or start) | landed | reading | place, visit |
+| settling(c) | input | exploring, or reading when there is no origin. origin by claim: a link, as if it had landed; a reading visit, its place; an exploring visit, its origin; the saved place, itself; start, none | place, visit; the saved place only if reading; a link is spent |
+| settling(link) | refused, or replaced by a press not yet resolved | where it stood, in place; if it stood nowhere, settling(the next claim) | the link is spent; on refusal the existing notice |
+| settling(visit or saved) | refused | settling(the next claim) | the visit is dropped; the existing notice |
+| reading | input | reading | place, saved place, visit; a link still resolving is spent |
+| exploring | input | exploring | place, visit; a link still resolving is spent |
+| reading, exploring | jump | exploring(origin kept, else the current placement) | place, visit; a link still resolving is spent |
+| exploring(o) | return | reading at o | place, visit; a link still resolving is spent |
+| exploring | adopt (`continue`, `read from here`, a talk's `read from` a point) | reading | saved place := the place or the point; visit |
+| any | an activation | unchanged; it replaces any link before it and begins to resolve | — |
+| bound | a fresh link resolves | settling(link) from where it stood | — |
+| any | a fresh link fails | unchanged | the link is spent; the existing notice |
+| reading, hidden | elsewhere(p) | reading at p | place, saved place, visit |
+| otherwise | elsewhere(p) | unchanged; p is held, in place of any held before | — |
+| reading or exploring, p held | `go there` | reading at p | place, visit; the port adopts p's revision; a link still resolving is spent |
+| reading, p held | `stay here` | reading | saved place := place |
+| exploring(o), p held | `stay here` | exploring(o) | saved place := o, or the place when there is no o |
+| bound | hide | unchanged | saved place, if reading, moved and nothing held |
+| hidden | show | unchanged | — |
+| bound | the entry's visit changes under the mounted reader | the old entry keeps its visit; then as bind for the new one | — |
+| bound | unmount | unbound; the visit is kept | — |
+| bound | reload | unbound; the visit is gone; the saved place is read again | — |
+
+the rows for elsewhere, the two rulings, hide and show are the progress port's, as it behaves today; they reach the owner only as a place to follow. a bind whose visit names another publication identity drops the visit. a return whose origin cannot be found keeps the existing "your held place isn't in this version" notice. a fork copies the visit and no link.
+
+the [model](models/ReaderPosition.tla) covers three places, two activations that resolve at once, late or never, a target that cannot be found, one other device, hide and show, unmount and reload. tlc 2026.12.06 explored 215,995 distinct states to depth 17.
+
+- `LinkOnce`: no activation moves the reader twice.
+- `ClaimIsLive`: the positioner only ever places a link that is activated, resolved and unused.
+- `InputWins`: after the reader moves, nothing automatic moves it while it is shown, and no link pressed before the move.
+- `SavedPlaceSurvives`: on an excursion nothing but a ruling changes the saved place.
+- `Returns`: after an unmount and nothing but the restore, the reader has the same place, mode and way back; after a reload it is reading at the saved place.
+- `HandoffHolds`: a held place is not overwritten before the reader rules on it.
+- `Lands`: under fair placement no claim hangs. `OriginOnlyExploring` holds by construction and exists to fail under mutation.
+
+eight mutations each produce a counterexample: a restored session offering its address as a fresh link (`LinkOnce`; today's behaviour), movement in an excursion writing the saved place, input that does not stop a claim, a return that keeps its origin, saving over a held place, a restored excursion that loses its way back (`Returns`), a new unresolved press that leaves the old link's claim standing (`ClaimIsLive`), and a link that lands after the user has moved (`InputWins`). the second review found the last two as traces the first model allowed, and showed the first model's `Returns` blind to a lost origin.
+
+the model has no layout, no paint, one pane, jumps that always land and no visit change inside a mount. it treats a place that arrived while unmounted as known; rule 10 is how the code comes to know it.
+
+## contracts
+
+```ts
+// lib/documentReader/position.ts: the owner. absorbs runtime.ts's restore and navigator.ts's mode.
+export type Claim =
+  | { readonly kind: "link"; readonly activation: string; readonly target: ReaderTarget }
+  | { readonly kind: "visit"; readonly visit: ReaderVisit }
+  | { readonly kind: "saved"; readonly place: Locator }
+  | { readonly kind: "start" };
+export interface ReaderVisit {                    // what a pane entry keeps across an unmount, in memory
+  readonly identity: string;
+  readonly revision: string | null;               // of the saved place it last saw
+  readonly place: Placement;                      // exact: the reading line's pixel offset survives
+  readonly mode: "reading" | "exploring";
+  readonly origin: Origin | null;
+  readonly paint: Inspection | null;              // the passage a link painted
+}
+export type Origin =
+  | { readonly kind: "placement"; readonly placement: Placement }  // a jump inside this visit: exact
+  | { readonly kind: "saved"; readonly place: Locator };           // a link or an interrupted restore
+export type Standing =
+  | { readonly state: "reading"; readonly place: Placement }
+  | { readonly state: "exploring"; readonly place: Placement; readonly origin: Origin | null };
+export type Position =
+  | { readonly state: "unbound" }
+  | { readonly state: "settling"; readonly request: number; readonly claim: Claim; readonly from: Standing | null }
+  | Standing;
+export type PositionEvent =
+  | { readonly kind: "bind"; readonly saved: Locator | null; readonly revision: string | null; readonly visit: ReaderVisit | null }
+  | { readonly kind: "activation"; readonly id: string }                                    // replaces any link before it
+  | { readonly kind: "link"; readonly activation: string; readonly target: ReaderTarget | null }   // resolved, or null: failed
+  | { readonly kind: "landed"; readonly request: number; readonly placement: Placement }
+  | { readonly kind: "refused"; readonly request: number }
+  | { readonly kind: "input"; readonly placement: Placement }        // intent, and where the port now is
+  | { readonly kind: "shift"; readonly by: number }                  // a turn, a cursor step, a reveal
+  | { readonly kind: "jump"; readonly target: ReaderTarget }
+  | { readonly kind: "return" }
+  | { readonly kind: "adopt"; readonly at: Locator | null }
+  | { readonly kind: "follow"; readonly place: Locator }             // from the progress port: followed, or `go there`
+  | { readonly kind: "layout" }
+  | { readonly kind: "visit"; readonly visit: ReaderVisit | null }   // the entry changed under a mounted reader
+  | { readonly kind: "unmount" };
+export type Effect =
+  | { readonly kind: "place"; readonly request: number; readonly to: ReaderTarget | Locator | Placement | "start"; readonly paint: Inspection | null }
+  | { readonly kind: "shift"; readonly request: number; readonly by: number }
+  | { readonly kind: "paint"; readonly inspection: Inspection | null }
+  | { readonly kind: "save"; readonly place: Locator }               // to the progress port, which refuses while it holds a place
+  | { readonly kind: "remember"; readonly visit: ReaderVisit }       // to the entry's memento
+  | { readonly kind: "spend"; readonly activation: string }          // to the workspace: mark the history entry
+  | { readonly kind: "notice"; readonly reason: "unavailable" | "origin-gone" };
+export function decide(position: Position, event: PositionEvent): readonly [Position, readonly Effect[]]; // pure, total
+```
+
+```ts
+// lib/reader/host/useReaderPane.ts: the one pane wiring. both pane bodies call it and keep only what differs.
+export type ReaderSubject =
+  | { readonly kind: "media"; readonly mediaId: string; readonly lease: EditionLease | null }
+  | { readonly kind: "capture"; readonly captureId: string; readonly lease: EditionLease | null };
+export interface ReaderPaneWiring {
+  readonly source: ReaderSource;                                // lib/documentReader/ports.ts
+  readonly progress: ReaderProgressPort;
+  readonly port: (element: HTMLElement | null) => void;         // registers the reader port with chrome and viewport
+  readonly arrival: ReturnType<typeof useSourceArrival>;        // the entry's link, offered to the owner
+}
+export function useReaderPane(subject: ReaderSubject): ReaderPaneWiring;
+```
+
+- `decide` is the functional core: total over the table, with no clock, dom or store. the shell runs the positioner and writes the effects. a `landed` or `refused` whose request is not the one settling is dropped.
+- **the progress port** keeps its reconcile, compare-and-set and handoff. it stops calling the navigator: a followed place and `go there` are `follow` events. it reads the owner's state to decide follow or hold, and tells `bind` the revision it loaded.
+- **the workspace** mints activations at the three ingresses of rule 5 and nowhere else. boot knows which pane the incoming address was merged into and reads the history entry's mark for it.
+- **paint** belongs to the visit. a link's passage stays painted until the reader returns, adopts or follows another link, as now. find's own state is find's and is not kept across a pane switch.
+- **the two bodies.** `MediaPaneBody` keeps playback, contents, the evidence map and recorded reading. `CapturePaneBody` keeps the wait for an upload, its title reconcile, its quote and chat launch, its evidence footer and its list of highlights. a lease chooses adapters inside the wiring.
+- **the dock in a capture** takes the local annotation operations it already uses (`annotation`, the local state), a chat scope of `x_capture`, and the port the wiring registers.
+- **the share reader** keeps its own host. its one mark is an activation minted at its boot, under the same history mark.
+- **the core's edge.** `lib/documentReader` is the page: its model, surfaces, navigation and chrome. it may import ui and feedback primitives, find, the html renderer and the type constant. it does not import `@/lib/notes`, `@/lib/resources`, `@/components/notes`, `@/components/resources` or `@/lib/reader/sourceArrival`. three modules cross that line today and move to `lib/reader/annotations/`, beside the wiring: the annotation model, its row and the capture's list. one `no-restricted-imports` entry holds the line after.
+
+## boundaries
+
+| pr | owns | output | after |
+| --- | --- | --- | --- |
+| **1 one wiring** | new `lib/reader/host/useReaderPane.ts`; `media/[id]/MediaPaneBody.tsx`, `x/captures/[id]/CapturePaneBody.tsx` | the bodies share their source, progress port, port registration and arrival. nothing behaves differently | page 6; feat/browser-workspace |
+| **2 the owner** | new `lib/documentReader/position.ts`; `runtime.ts`, `navigator.ts`, `scrollport.ts`, `progress.ts`, `ports.ts`, `DocumentReader.tsx`, `text/TextSurface.tsx`, `text/geometry.ts`, `pdf/PdfSurface.tsx`; its callers: `media/[id]/hostedReader.ts` (the visit and its revision), `useReaderPane.ts`, `lib/workspace/paneReturnMemento.tsx`, `app/s/PublicShareReader.tsx` (its entry); the other writers: `media/[id]/SelectionDock.tsx`, `CapturePaneBody.tsx` (the footer marker), `components/workspace/WorkspacePaneCanvas.tsx`; `lib/find/useFind.ts` (a source change paints) | `decide` and its shell; one commander; rules 1, 4 and 8 to 13 | 1; feat/browser-workspace |
+| **3 activations** | `lib/workspace/store.tsx` (boot, `nexus:navigate`), `lib/workspace/model.ts`, `lib/authored/BrowserWorkspace.tsx` (the incoming pane), `lib/host/policy.tsx` (the mark), `lib/reader/sourceArrival.ts` (the reader's branches), `useReaderPane.ts`, `hostedReader.ts`, `PublicShareReader.tsx`; the deliveries that call `inspect` today: `MediaPaneBody.tsx`, `CapturePaneBody.tsx`, `lib/documentReader/annotations.ts` | rules 2 and 5 to 7 | 2; page 7; coordinates 3; feat/browser-workspace |
+| **4 a capture's find and ribbon** | `CapturePaneBody.tsx`, `media/[id]/chrome.tsx` (the query's owner) | find and the ribbon in a capture | 1 |
+| **5 a capture's dock** | `CapturePaneBody.tsx`, `media/[id]/SelectionDock.tsx`, `useSelectionComposer.ts` (the scope), `useAnnotationVerbs.ts`, `lib/documentReader/chrome/CompactAnnotations.tsx` (its two dialogs) | the dock in a capture; the list stays | 2; 4; coordinates 3 |
+| **6 the core's edge** | moved to new `lib/reader/annotations/`: `lib/documentReader/annotations.ts`, `chrome/ReaderAnnotation.tsx`, `chrome/CompactAnnotations.tsx`, with the rules they use from `chrome/chrome.module.css`; `lib/reader/locationJson.ts` inlined into `lib/documentReader/location.ts`, its one importer; every importer of the three: `media/[id]/annotations.ts`, `useAnnotationVerbs.ts`, `useSelectionComposer.ts`, `selectionDrafts.ts`, `SelectionDock.tsx`, `MediaPaneBody.tsx`, `evidence/EvidenceRow.tsx`, `x/captures/[id]/CapturePaneBody.tsx`, `lib/chat/readerIntent.ts`; `eslint.config.mjs` (the line) | nothing under `lib/documentReader` imports the notes, the resources or the arrival; nothing a reader sees changes | 3; 5; coordinates 3 |
+
+each pr passes `./scripts/test` alone, android build included. pr 3 adds `MainActivity.kt` only if journey 6 shows the launch intent read twice.
+
+## hard cuts
+
+- `runtime.ts`: `restore`, `freshUsed`, `entryView`, `restoreOnce`, the single veto, `install` (no caller). `ReaderEntry.fresh` and `.cold`.
+- `hostedReader.ts`: `useReaderVisit`. `sourceArrival.ts`: the reader's wait on `restored` and its `RestoreVisit` branches. the purpose itself stays: the note pane and the librarian read it.
+- `store.tsx`: boot seeding every pane's target as an open.
+- `progress.ts`: `hooks.remote` applying a snapshot through the navigator.
+- the three outside writers: the dock's `scrollTop`, the footer marker's `scrollIntoView`, the canvas's restore of a reader port.
+- `CapturePaneBody.tsx`'s own ports and arrival; `CompactAnnotations.tsx`'s selection and mark dialogs.
+- `lib/reader/locationJson.ts`.
+- records: restored-arrivals-reapply-on-reload is resolved by rule 5 and pane-return-overwrites-a-newer-place by rule 10. these are re-run and closed or kept on what they show: reader-phone-first-scroll-undone (journey 4), mobile-reader-return-loses-inspection-target (journey 3), workspace-deep-link-reverts-during-reader-jump, source-target-resolution-can-reorder-arrivals. hosted-passage-return-misses-saved-cursor has no known cause (a return to a saved locator lands at the top); pr 2 reproduces and fixes it before crediting it. the three shelf records cite code deleted in `cd6cece4b`; pr 1 verifies and deletes them.
+
+## proof and delivery
+
+**before pr 2 is written,** instrument every mover of the port on the baseline and run journey 4 on the handset under cpu throttle. the first-scroll defect has no confirmed cause; the trace names it. if the cause is layout, rule 11 carries the fix.
+
+each journey counts the owner's commands by reason through a temporary probe, and fails if the port moves without a command or an input.
+
+| # | journey | red today because |
+| --- | --- | --- |
+| 1 | press a link whose target resolves locally, into a work with a saved place: one command; return lands on the saved place. the same into a work never opened: one command and no return control, whether the link resolves at once or late | two moves; the return can miss |
+| 2 | the same with resolution delayed two seconds: the reader is usable at the saved place within 400 ms, then moves once; return lands on the saved place. scroll during the two seconds: no move follows and the passage is painted | the arrival waits on the restore, then moves |
+| 3 | on the handset, follow a link, switch pane, switch back: the same line at the same pixel, the same way back, the passage still painted | the inspection target is lost |
+| 4 | on a throttled handset, scroll during the restore, twenty runs: the scroll stands for two seconds each time; the return control leads to the saved place | the scroll is undone |
+| 5 | follow a link, scroll on, reload: the reader opens at the saved place; no command to the link | the link is followed again |
+| 6 | paste the linked address into a new tab: one command to the passage. then each of these gives none: reload; the browser's session restored; a step back to it through history; a return from the page cache; a second restored pane on the same address. on the handset an app link gives one, cold and warm; relaunching from the launcher after it gives none | boot cannot tell them apart |
+| 7 | read on the desk, hide the tab, read further on the handset, show the tab: the desk is at the handset's place. repeat with the desk shown: the desk holds the place, saves nothing until ruled, and both verbs work, in reading and on an excursion | passes today; the regression case for rules 9 and 12 |
+| 8 | on the handset read to one paragraph, switch pane, read further on the desk, switch back: the handset opens at the desk's place and its next scroll does not undo it. the same from an excursion: it returns to the excursion with the desk's place held | the older place is restored and saved over the newer |
+| 9 | open the pane menu and resize the pane mid-read; reorder two panes; seek the player beside an open book; select on the phone so the dock lifts the port; open a capture's marker: the reading paragraph holds, or moves by one command, and the mode and saved place do not change | a reflow or a reconcile can move it; three writers are outside any owner |
+| 10 | in a captured thread: find a phrase, see the ribbon, mark a passage from the dock; an unplaced mark is still in the list | no find, ribbon or dock |
+
+each within 400 ms, five cold and five warm, desk and handset. the refactor reports lines and branches of `runtime.ts`, `navigator.ts`, `sourceArrival.ts` and the two pane bodies against the base.
+
+## decisions and their costs
+
+| decision | cost |
+| --- | --- |
+| the visit stays in memory | an excursion does not survive a reload or the app being killed: the reader reopens at the saved place and the link is painted, not followed. a durable visit was drafted and cut on review: it outranked a newer place from another device and merged tabs and history entries |
+| an interrupted restore becomes an excursion | a reader who scrolls early sees a return control they did not ask for. until they return or adopt, nothing they read is saved or counted as reading, and a reload reopens at the old place. the alternative, saving the early scroll, overwrites the place they came for |
+| reading reached by a link is not saved until adopted | as today. a work first opened from a link has no way back, only `read from here` |
+| a slow link does not hold the reader | on a slow network the reader opens at the saved place and then moves: two paints |
+| a link still resolving is dropped by the first movement | a reader who scrolls while a slow link resolves is not taken to the passage. it is painted, and the link must be pressed again |
+| a fresh link preempts a reader the user has moved | a link pressed by mistake costs one return, and none at all from a work with no saved place |
+| a reading pane yields to a newer place when it returns | its own older place is gone without a prompt. only an excursion is kept and asked about |
+| freshness is a mark in the history entry | a duplicated tab does not follow its link. whether a restored webview keeps the mark is unknown until journey 6 runs |
+| the open waits for the saved place | on a slow network the open is as slow as that read |
+| identity stays a string | five grammars and six parsers remain. typing it inside the client would have stranded nothing stored; it was cut as scope |
+| two bodies and one wiring, not one host | the bodies still differ in what they add, and their adapters are kept in step by hand |
+| captures gain no contents and no recorded reading | a capture has no sections, and reading activity is keyed by media id on the server |
+| `blur` is no longer away | a shown but unfocused window holds a newer place instead of following it |
+| a capture keeps its list of highlights | the compact surface survives as a list; only its dialogs go |
+| the core's edge is cut, by the owner's ruling | a pr of sixteen files that changes nothing a reader sees, last in the order so each file moves after its other editors are done. the html renderer stays an import of the core: four other callers share it |
+| two panes on one work are left as they are | on one device the last pane to save wins, silently. [recorded](issues/two-panes-one-work-last-save-wins.md) |
+
+## non-goals
+
+a typed identity. a durable visit. two panes on one work. the progress port's reconcile rule and its copy. how connections follow the reader. the pdf surface's zoom drift. section labels at clamped ends. moving the html renderer. a find kept across a pane switch. opening before the saved place is read.
