@@ -6,4 +6,8 @@ reproduce from the loaded body, title and reorder cases in `~/.local/state/dev-s
 
 `green-16` on `89ba54ccb` measured 642.3 ms after opening and closing a reader tab and 503.7 ms after an inert tab. the foreground controls returned in 44.5 and 41.5 ms. worker timestamps put the slow reader commit at 612.6 ms and its sqlite completion at 632.5 ms. the slow inert-tab commit reached the worker at 427.0 ms and completed at 491.5 ms. the artifact leaves most of both delays before the commit. playwright's focus emulation suppressed visibility events in these runs, leaving real tab lifecycle effects unqualified.
 
+`warm-03` and `warm-04` reconnected to an ordinary headed chromium profile with real visibility enabled. both reached the authenticated editor and saved their primer. `warm-03` stalled on the locator's pre-input stability check. `warm-04` confirmed the next body was focused and editable while the document reported `hidden`, so it withheld the warm key. these are setup failures. the earlier over-budget receipts remain unexplained.
+
+`warm-05` verified the owned chromium process and its normal window. macos declined activation. chromium gained document focus and then reported the page hidden. the fixture withheld the primer. the real lifecycle check needs an actually foreground browser session.
+
 close after an explained cause and qualified cold and warm replays on both supported clients, each within 400 ms from input to durable receipt and usable presentation. [editor acceptance](../editor-input.md#acceptance)
