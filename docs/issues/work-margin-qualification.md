@@ -74,7 +74,7 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   the model's choice of proposal remains open. api, container and checkout
   cleanup passed. evidence is in `work-margin-jarvis-59f266ef/tool-reopen`.
 - within the specified nexus runtime scope, executable source lines grew from
-  804 to 904 and explicit branch sites from 383 to 452 at `5c0b3c712`.
+  804 to 904 and explicit branch sites from 383 to 453 at `bc519c7ef`.
   the count skips type declarations, type-only imports and comments. branch
   sites include conditionals, case clauses, loops, catches and short-circuit
   expressions. the added flows outweighed the deleted receipt and dialog.
@@ -145,6 +145,16 @@ undo and redo, an empty day, and capture with a reusable share id. the web
 and extension typechecks and touched lint passed. the live timing replays
 are pending for this candidate.
 
+an additional command probe at `5c0b3c712` used a 1,572,544-character line.
+its note initializer fit within 2 mib, and the complete batch exceeded it.
+the runtime classified this as retryable, kept the write lease and stalled
+the next capture. `bc519c7ef` refuses the unexposed batch during admission.
+the same probe, with the react history hook and an in-memory store port,
+reported one refusal, no pane defect, a released lease and a committed
+next-up row for the following entry. ordinary exact-frame retry still
+passed. the reopened logs are in `~/.local/state/nexus/work-margin-capture-capacity/`
+on the development workstation. the firefox replay for this case is pending.
+
 ## acceptance still open
 
 - run the complete firefox and paired webview journeys against the final
@@ -186,6 +196,10 @@ are pending for this candidate.
   mappings. the trace and receipt were reopened in
   `nexus-work-margin-webview-da9cd754-retry`. the full matrix above used an
   in-hold undo to reset and preserved separate logs for predriver admission.
+- the first `5c0b3c712` paired run stopped at preflight because its launcher
+  omitted the staged caddy path. the independent custody check removed the
+  clean checkout and reopened the log and receipt. the corrected launcher
+  uses `nexus-work-margin-webview-5c0b3c712-caddy`.
 - finish the installed nexus phone checks in [daily work](release-daily-work.md)
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
