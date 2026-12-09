@@ -10,24 +10,25 @@ import hashlib
 import json
 import os
 import tarfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import UUID
 
-from pydantic import UUID4, Field
+from pydantic import UUID4, Field, StrictBool
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from nexus.errors import NotFoundError
 from nexus.schemas.closed import Closed
 from nexus.services.authored import images
-from nexus.services.image_validation import MAX_IMAGE_BYTES, validate_authored_image
+from nexus.services.image_validation import MAX_AUTHORED_IMAGE_BYTES, validate_authored_image
 
 
 class ImageRecord(Closed):
     id: UUID4
-    length: int = Field(strict=True, gt=0, le=MAX_IMAGE_BYTES)
+    length: int = Field(strict=True, gt=0, le=MAX_AUTHORED_IMAGE_BYTES)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    conflict: StrictBool
 
 
 class Manifest(Closed):
@@ -42,6 +43,7 @@ class Original:
     offset: int
     length: int
     sha256: str
+    conflict: bool = False
 
     def read(self) -> bytes:
         with self.path.open("rb") as source:
@@ -71,7 +73,7 @@ def read_archive(account: UUID, path: Path, expected_sha: str) -> dict[UUID, Ori
                     image_id = UUID(member.name.removeprefix("images/"))
                     if member.name != f"images/{image_id}" or image_id in originals:
                         raise ValueError(f"invalid image member: {member.name}")
-                    if not 0 < member.size <= MAX_IMAGE_BYTES:
+                    if not 0 < member.size <= MAX_AUTHORED_IMAGE_BYTES:
                         raise ValueError(f"invalid image size: {image_id}")
                     data = source.read()
                     validate_authored_image(data, None)
@@ -92,7 +94,7 @@ def read_archive(account: UUID, path: Path, expected_sha: str) -> dict[UUID, Ori
     declared = {row.id: (row.length, row.sha256) for row in manifest.images}
     if declared != {id: (row.length, row.sha256) for id, row in originals.items()}:
         raise ValueError("manifest differs from archive members")
-    return originals
+    return {row.id: replace(originals[row.id], conflict=row.conflict) for row in manifest.images}
 
 
 def reconcile(db: Session, account: UUID, inventory: dict[UUID, Original], repair: bool) -> int:
@@ -103,6 +105,10 @@ def reconcile(db: Session, account: UUID, inventory: dict[UUID, Original], repai
         try:
             image = images.get(db, account, image_id)
         except NotFoundError:
+            if original.conflict:
+                raise ValueError(
+                    f"known image conflict absent from restored database: {image_id}"
+                ) from None
             missing.append(image_id)
             continue
         if len(image.data) != original.length or image.sha256 != original.sha256:
@@ -133,6 +139,8 @@ def main() -> None:
             prior = inventory.setdefault(image_id, row)
             if (prior.length, prior.sha256) != (row.length, row.sha256):
                 raise ValueError(f"original differs between frozen devices: {image_id}")
+            if row.conflict:
+                inventory[image_id] = row
     if args.verify_archives:
         print(
             json.dumps(
@@ -140,6 +148,7 @@ def main() -> None:
                     "account": str(args.account),
                     "archives": len(args.archive),
                     "verified_images": len(inventory),
+                    "known_conflicts": sum(row.conflict for row in inventory.values()),
                 }
             )
         )

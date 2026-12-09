@@ -32,6 +32,8 @@ export type Row = {
    * row's is its own. */
   key: object | string; address: Address; modal: Layer | null;
   weight: Weight; line: Line; verbs: Verbs | null;
+  /** A direct command refusal must reach the user even during a typing burst. */
+  delivery?: "immediate";
   /** Keys speech. */
   attempt: number;
   /** Held and Risk only. */
@@ -191,7 +193,7 @@ export function createStage() {
     for (const slip of slips) {
       const anchor = anchorOf(slip.row, world);
       const room = anchor === null ? null : roomOf(anchor);
-      const yields = !slip.shown && typing !== null && slip.row.weight !== "Risk" && performance.now() - slip.raised < TYPING_WAIT_MS;
+      const yields = !slip.shown && typing !== null && slip.row.delivery !== "immediate" && slip.row.weight !== "Risk" && performance.now() - slip.raised < TYPING_WAIT_MS;
       const next = yields ? null : room;
       if (next !== null && !slip.shown) arrived.add(slip);
       if (next !== null && next === slip.room) stood.add(slip); else slip.replaced = null;
@@ -216,7 +218,7 @@ export function createStage() {
       const clock = slip.clock;
       if (clock === null) continue;
       const runs = connected && slip.room !== null && slip.leaving === null && !slip.row.tucked
-        && slip.room.holds.size === 0 && typing === null && !document.hidden;
+        && slip.room.holds.size === 0 && (typing === null || slip.row.delivery === "immediate") && !document.hidden;
       if (!runs) stopClock(clock);
       else if (clock.running === null)
         clock.running = { since: performance.now(), timer: setTimeout(() => expire(slip), clock.remaining) };
@@ -292,13 +294,13 @@ export function createStage() {
     },
     snapshot: () => view,
     /** A plain row. The same fact from the same place restarts and speaks again. */
-    say({ address, line, verbs }: { address: Address; line: Line; verbs: Verbs | null }): Retract {
+    say({ address, line, verbs, delivery }: { address: Address; line: Line; verbs: Verbs | null; delivery?: "immediate" }): Retract {
       const raisedIn = topModal();
       const repeat = slips.find(({ row }) => row.weight === "Plain" && row.modal === raisedIn && sameAddress(row.address, address)
         && row.line.fact === line.fact && row.line.reason === line.reason);
-      const slip = repeat ?? raise({ key: {}, address, modal: raisedIn, weight: "Plain", line, verbs, attempt: 0 });
+      const slip = repeat ?? raise({ key: {}, address, modal: raisedIn, weight: "Plain", line, verbs, delivery, attempt: 0 });
       if (repeat) {
-        repeat.row = { ...repeat.row, verbs, attempt: repeat.row.attempt + 1 };
+        repeat.row = { ...repeat.row, verbs, delivery, attempt: repeat.row.attempt + 1 };
         revive(repeat);
       }
       const { attempt } = slip.row;

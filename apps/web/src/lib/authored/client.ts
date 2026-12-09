@@ -197,19 +197,19 @@ async function openStore(accountId: string): Promise<AuthoredStore> {
       if (signal.aborted) { aborted(); return; }
       queries.add(check); uploadWaiters.add(stop); signal.addEventListener("abort", aborted, { once: true }); check();
     }),
-    readImage: async (id,width,height,signal) => {
+    readImage: async (id,width,height,sha256,signal) => {
       signal.throwIfAborted();
       const token = crypto.randomUUID(), cancel = () => {if (!closed) port.postMessage({id:++sequence,op:"cancel_image_read",token});};
       signal.addEventListener("abort",cancel,{once:true});
       try {
-        const image = await call<import("@nexus/authored/types").CapturedImage|null>("read_image",{image_id:id,width,height,token});
+        const image = await call<import("@nexus/authored/types").CapturedImage|null>("read_image",{image_id:id,width,height,sha256,token});
         signal.throwIfAborted();
         if (closed) throw new Error("authored account retired");
         return image ? new Blob([image.bytes],{type:image.mime}) : null;
       } finally {signal.removeEventListener("abort",cancel);}
     },
     imageDebt: () => call("image_debt"),
-    retryRefusedImages: async () => {await call("retry_refused_images"); replication?.wake();},
+    retryRefusedImages: async () => {const {queued} = await call<{queued:boolean}>("retry_refused_images"); if (queued) replication?.wake(); return queued;},
     imageRecoveryFrozen: () => call("image_recovery_state"),
     resumeImageRecovery: async () => {await call("resume_image_recovery"); replication?.wake();},
     exportImagesForRecovery: async () => {

@@ -19,6 +19,8 @@ logger = get_logger(__name__)
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 4096
+MAX_AUTHORED_IMAGE_BYTES = 4 * 1024 * 1024
+MAX_AUTHORED_IMAGE_DIMENSION = 4096
 HTTP_TIMEOUT = 10.0
 
 _ALLOWED_PORTS = frozenset({80, 443})
@@ -43,7 +45,7 @@ _FORMAT_CONTENT_TYPES = {
     "ico": "image/x-icon",
 }
 
-Image.MAX_IMAGE_PIXELS = MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION
+Image.MAX_IMAGE_PIXELS = max(MAX_IMAGE_DIMENSION, MAX_AUTHORED_IMAGE_DIMENSION) ** 2
 warnings.filterwarnings("error", category=Image.DecompressionBombWarning)
 
 
@@ -151,7 +153,7 @@ AUTHORED_IMAGE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "ima
 
 def validate_authored_image(data: bytes, mime: str | None) -> ValidatedImage:
     """Inspect a complete still raster; keep the original encoding and display orientation."""
-    if len(data) > MAX_IMAGE_BYTES:
+    if len(data) > MAX_AUTHORED_IMAGE_BYTES:
         raise ApiError(ApiErrorCode.E_IMAGE_TOO_LARGE, "Image exceeds byte limit")
     if mime is not None and mime not in AUTHORED_IMAGE_FORMATS.values():
         raise ApiError(
@@ -167,7 +169,7 @@ def validate_authored_image(data: bytes, mime: str | None) -> ValidatedImage:
             ):
                 raise ApiError(ApiErrorCode.E_IMAGE_FORMAT_UNSUPPORTED, "Unsupported image format")
             width, height = image.size
-            if max(width, height) > MAX_IMAGE_DIMENSION:
+            if max(width, height) > MAX_AUTHORED_IMAGE_DIMENSION:
                 raise ApiError(ApiErrorCode.E_IMAGE_TOO_LARGE, "Image exceeds dimension limit")
             # Pillow stops its PNG checksum pass before IEND, and presents a single-frame
             # animated WebP as still. Check those two container facts before accepting bytes.

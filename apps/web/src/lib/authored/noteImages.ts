@@ -10,7 +10,7 @@ export async function readNoteImage(account: string, attrs: ImageAttrs, signal: 
   if (pending) return pending;
   const store = await getWritingRuntime(account).store;
   signal.throwIfAborted();
-  return store.readImage(attrs.id, attrs.width, attrs.height, signal);
+  return store.readImage(attrs.id, attrs.width, attrs.height, attrs.sha256, signal);
 }
 export async function exportImagesForRecovery(account: string) {
   const writing = getWritingRuntime(account);
@@ -28,5 +28,5 @@ export async function hasRefusedNoteImages(account: string) {
   return (await (await getWritingRuntime(account).store).imageDebt()).refused;
 }
 export async function retryRefusedNoteImages(account: string) {
-  await (await getWritingRuntime(account).store).retryRefusedImages();
+  return (await getWritingRuntime(account).store).retryRefusedImages();
 }

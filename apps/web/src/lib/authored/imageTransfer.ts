@@ -1,3 +1,4 @@
+import {imageDigest} from "./imageDigest";
 import type {CapturedImage} from "@nexus/authored/types";
 import {MAX_IMAGE_BYTES} from "@nexus/authored/body";
 import {ApiError, readResponse} from "@/lib/api/client";
@@ -8,10 +9,6 @@ export type ImageAttempt = {id:null;state:"idle"} | {id:string;state:"confirmed"
 export type ImageDebt = {owed:boolean;refused:boolean};
 export type Serialize = <T>(operation: () => Promise<T>) => Promise<T>;
 
-export async function imageDigest(bytes: ArrayBuffer) {
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
-  return Array.from(hash,b=>b.toString(16).padStart(2,"0")).join("");
-}
 const headers = (account:string) => ({"X-Nexus-Wire":String(WIRE_REVISION),"X-Nexus-Account":account});
 const url = (id:string) => "/api/authored/images/" + encodeURIComponent(id);
 export async function uploadOwedImage(persistence:Persistence, account:string, after:string, signal:AbortSignal, local:Serialize): Promise<ImageAttempt> {
@@ -19,7 +16,7 @@ export async function uploadOwedImage(persistence:Persistence, account:string, a
   if (!image) return {id:null,state:"idle"};
   let response:Response;
   try {
-    response = await fetch(url(image.id), {method:"PUT", body:image.bytes, credentials:"same-origin", cache:"no-store", signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]), headers:{...headers(account),"Content-Type":image.mime}});
+    response = await fetch(url(image.id), {method:"PUT", body:image.bytes, credentials:"same-origin", cache:"no-store", signal:AbortSignal.any([signal,AbortSignal.timeout(240_000)]), headers:{...headers(account),"Content-Type":image.mime}});
   } catch {return {id:image.id,state:"retry"};}
   if (response.status !== 204 && ![409,413,415,422].includes(response.status)) return {id:image.id,state:"retry"};
   const state = response.status === 204 ? "confirmed" : "refused";
@@ -36,7 +33,7 @@ export async function uploadOwedImage(persistence:Persistence, account:string, a
   return {id:image.id,state};
 }
 
-export async function readOrFetchImage(persistence:Persistence, account:string, id:string,width:number,height:number, signal:AbortSignal, local:Serialize):Promise<CapturedImage|null> {
+export async function readOrFetchImage(persistence:Persistence, account:string, id:string,width:number,height:number,sha256:string, signal:AbortSignal, local:Serialize):Promise<CapturedImage|null> {
   const image = await local(() => persistence.image(id));
   if (image) return image;
   let response: Response;
@@ -49,6 +46,8 @@ export async function readOrFetchImage(persistence:Persistence, account:string, 
     await response.body?.cancel();
     throw new Error("image dimensions differ from the note reference");
   }
+  const etag = response.headers.get("ETag");
+  if (etag !== '"'+sha256+'"') {await response.body?.cancel(); throw new Error("image digest differs from the note reference");}
   const mime = response.headers.get("Content-Type")?.split(";")[0];
   const size = Number(response.headers.get("Content-Length"));
   if ((mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp") || !Number.isSafeInteger(size) || size <= 0 || size > MAX_IMAGE_BYTES) throw new Error("invalid image response");
@@ -66,8 +65,8 @@ export async function readOrFetchImage(persistence:Persistence, account:string, 
     }
   } finally {reader.releaseLock();}
   const bytes = original.buffer;
-  if (offset !== size || response.headers.get("ETag") !== '"'+await imageDigest(bytes)+'"') throw new Error("image bytes differ from the origin receipt");
-  const confirmed = {id,mime,width,height,bytes} satisfies CapturedImage;
+  if (offset !== size || await imageDigest(bytes) !== sha256) throw new Error("image bytes differ from the origin receipt");
+  const confirmed = {id,mime,width,height,sha256,bytes} satisfies CapturedImage;
   await local(async () => {signal.throwIfAborted(); await persistence.saveImage(confirmed,"confirmed");});
   return confirmed;
 }

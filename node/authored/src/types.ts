@@ -253,7 +253,7 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
   return value?.kind === "placements" || value?.kind === "row" ? null : value ?? null;
 }
 
-export interface CapturedImage { id: string; mime: import("./body.ts").ImageMime; width: number; height: number; bytes: ArrayBuffer }
+export interface CapturedImage { id: string; sha256: string; mime: import("./body.ts").ImageMime; width: number; height: number; bytes: ArrayBuffer }
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change; images?: readonly CapturedImage[] }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
@@ -279,9 +279,9 @@ export interface AuthoredStore {
   /** Causal state changed outside this document's own command receipts. The caller owns the initial read. */
   onResourceChange(ref: string, listener: () => void): () => void;
   commit(frame: CommitFrame): Promise<CommitResult>;
-  readImage(id: string, width: number, height: number, signal: AbortSignal): Promise<Blob | null>;
+  readImage(id: string, width: number, height: number, sha256: string, signal: AbortSignal): Promise<Blob | null>;
   imageDebt(): Promise<{owed:boolean;refused:boolean}>;
-  retryRefusedImages(): Promise<void>;
+  retryRefusedImages(): Promise<boolean>;
   exportImagesForRecovery(): Promise<void>;
   imageRecoveryFrozen(): Promise<boolean>;
   resumeImageRecovery(): Promise<void>;

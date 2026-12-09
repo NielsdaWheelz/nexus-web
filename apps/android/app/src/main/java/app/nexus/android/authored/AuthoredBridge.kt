@@ -44,6 +44,7 @@ private val imageOperations = setOf(
     "image_upload", "image_debt", "image_recovery_state", "retry_refused_images",
     "export_images", "resume_image_recovery",
 )
+private val sha256Pattern = Regex("[0-9a-f]{64}")
 private val replicationWrites = setOf(
     "acknowledge", "apply_remote", "reset_provisioning", "stage", "finish_provisioning",
     "scope_reset", "scope_revoke", "scope_metadata", "scope_text", "scope_reuse",
@@ -174,7 +175,9 @@ internal class AuthoredBridge(
                         val maximum = imageLimits.getInt("dimension")
                         require(width in 1..maximum && height in 1..maximum)
                         val key = imageId(frame.getString("image_id"))
-                        stagedImages[key] = AuthoredImage(key, ImageMime.parse(frame.getString("mime")), width, height, bytes)
+                        val sha256 = frame.getString("sha256")
+                        require(sha256Pattern.matches(sha256))
+                        stagedImages[key] = AuthoredImage(key, ImageMime.parse(frame.getString("mime")), width, height, sha256, bytes)
                         JSONObject()
                     }
                     "read_image" -> {
@@ -369,15 +372,22 @@ internal class AuthoredBridge(
         val id = imageId(frame.getString("image_id"))
         val width = frame.getInt("width")
         val height = frame.getInt("height")
+        val sha256 = frame.getString("sha256")
         val max = imageLimits.getInt("dimension")
-        require(width in 1..max && height in 1..max)
+        require(width in 1..max && height in 1..max && sha256Pattern.matches(sha256))
         val (existing, frozen, epoch) = local(message, account) { Triple(image(id), imageRecoveryFrozen(), imageRecoveryEpoch) }
-        if (existing != null || frozen || !foreground) return existing
+        if (existing != null || frozen || !foreground)
+            return existing?.takeIf { it.sha256 == sha256 && it.width == width && it.height == height }
         if (session.remoteAdmission == "Unavailable") session.checkSession()
         require(current(message, account))
-        val image = withContext(Dispatchers.IO) { origin.getAuthoredImage(account, id, width, height, imageLimits.getInt("bytes")) }
+        val image = withContext(Dispatchers.IO) {
+            origin.getAuthoredImage(account, id, width, height, sha256, imageLimits.getInt("bytes"))
+        }
             ?: return null
-        return local(message, account) { if (epoch != imageRecoveryEpoch) null else cacheImage(image) }
+        return local(message, account) {
+            if (epoch != imageRecoveryEpoch) null
+            else cacheImage(image).takeIf { it.sha256 == sha256 && it.width == width && it.height == height }
+        }
     }
 
     private suspend fun uploadImage(after: String, message: OwnedWebMessage, account: UUID): JSONObject {
@@ -455,7 +465,7 @@ internal class AuthoredBridge(
             "scope_publish" -> JSONObject().put("accepted", store!!.scopePublish(request.getString("revision"), request.getString("expected_store_revision")))
             "image_debt" -> store!!.imageDebt()
             "image_recovery_state" -> JSONObject().put("frozen", store!!.imageRecoveryFrozen())
-            "retry_refused_images" -> { store!!.retryRefusedImages(); JSONObject() }
+            "retry_refused_images" -> JSONObject().put("queued", store!!.retryRefusedImages())
             "uploaded" -> JSONObject().put("uploaded", store!!.uploaded(request.getString("command_seq")))
             "pending" -> JSONObject().put("changes", store!!.pending())
             "acknowledge" -> { store!!.acknowledge(request.getString("sequence")); JSONObject() }

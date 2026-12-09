@@ -41,8 +41,8 @@ from nexus.services.authored import images
 from nexus.services.authored import scope as search_scope
 from nexus.services.image_validation import (
     AUTHORED_IMAGE_FORMATS,
-    MAX_IMAGE_BYTES,
-    MAX_IMAGE_DIMENSION,
+    MAX_AUTHORED_IMAGE_BYTES,
+    MAX_AUTHORED_IMAGE_DIMENSION,
 )
 
 
@@ -106,12 +106,16 @@ _IMAGE_CACHE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": 
 async def put_authored_image(
     id: UUID4, viewer: AuthoredViewer, request: Request, db: DbSession
 ) -> Response:
+    mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if mime not in AUTHORED_IMAGE_FORMATS.values():
+        raise ApiError(
+            ApiErrorCode.E_IMAGE_FORMAT_UNSUPPORTED, "Expected a still PNG, JPEG or WebP"
+        )
     original = bytearray()
     async for chunk in request.stream():
-        if len(original) + len(chunk) > MAX_IMAGE_BYTES:
+        if len(original) + len(chunk) > MAX_AUTHORED_IMAGE_BYTES:
             raise ApiError(ApiErrorCode.E_IMAGE_TOO_LARGE, "Image exceeds byte limit")
         original.extend(chunk)
-    mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     await to_thread.run_sync(images.put, db, viewer.user_id, id, bytes(original), mime)
     return Response(status_code=204, headers=_IMAGE_CACHE)
 
@@ -125,7 +129,11 @@ async def put_authored_image(
             "headers": {
                 header: {
                     "required": True,
-                    "schema": {"type": "integer", "minimum": 1, "maximum": MAX_IMAGE_DIMENSION},
+                    "schema": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": MAX_AUTHORED_IMAGE_DIMENSION,
+                    },
                 }
                 for header in ("X-Nexus-Image-Width", "X-Nexus-Image-Height")
             },

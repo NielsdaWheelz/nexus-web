@@ -16,8 +16,9 @@ Init == s = [principal |-> A, lifetime |-> 1, display |-> None,
 Request ==
     LET owners == IF Mode = "unscoped" THEN Accounts ELSE {s.principal}
     IN  \E owner \in owners, action \in {"get","put"} :
+        \E bytes \in (IF action = "get" THEN {Pixels(A), Pixels(B)} ELSE {Pixels(owner)}) :
           s' = [s EXCEPT !.replies = @ \cup
-                {[action |-> action, epoch |-> s.lifetime, bytes |-> Pixels(owner)]}]
+                {[action |-> action, epoch |-> s.lifetime, bytes |-> bytes, expected |-> Pixels(owner)]}]
 
 \* Represents a completed retirement, followed by re-entry to the same or
 \* another account. The byte custody precondition is checked in NoteImages.
@@ -29,9 +30,10 @@ Deliver ==
     \E r \in s.replies :
        LET consume == [s EXCEPT !.replies = @ \ {r}]
        IN s' = IF r.epoch = s.lifetime \/ Mode = "stale"
-               THEN IF r.action = "get"
-                    THEN [consume EXCEPT !.display = r.bytes, !.applied = r.epoch]
-                    ELSE [consume EXCEPT !.ackEpoch = r.epoch]
+               THEN CASE r.action = "put" -> [consume EXCEPT !.ackEpoch = r.epoch]
+                      [] r.bytes = r.expected \/ Mode = "wrong_content" ->
+                            [consume EXCEPT !.display = r.bytes, !.applied = r.epoch]
+                      [] OTHER -> consume
                ELSE consume
 Next == Request \/ Rebind \/ Deliver
 Spec == Init /\ [][Next]_vars

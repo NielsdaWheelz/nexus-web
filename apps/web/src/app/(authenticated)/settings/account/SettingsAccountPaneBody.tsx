@@ -512,7 +512,10 @@ function ImageRecovery({ accountId }: { accountId: string }) {
     try {
       if (operation === "export") await exportImagesForRecovery(accountId);
       else if (operation === "resume") await resumeAfterImageRecovery(accountId);
-      else await retryRefusedNoteImages(accountId);
+      else if (!(await retryRefusedNoteImages(accountId))) {
+        setAnnouncement("an image id conflict needs repair");
+        return;
+      }
       setAnnouncement(operation === "export" ? "archive created. verify the saved file before recovery."
         : operation === "resume" ? "writing resumed" : "refused images queued for retry");
     } catch (error) {

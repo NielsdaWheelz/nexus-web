@@ -366,9 +366,9 @@ function NoteEditorContent(props: NoteEditorProps) {
   const linkErrorId = useId();
   const linkInput = useRef<HTMLInputElement | null>(null);
   const [embeds, setEmbeds] = useState<ReadonlyMap<HTMLElement, {ref: string; field: "annotation" | null; label: string | null; row_id: string | null; key: string}>>(() => new Map());
-  const embedSerial = useRef(0);
-  const imageReturn = useRef<{view: EditorView; pos: number; id: string} | null>(null);
-  const [images, setImages] = useState<ReadonlyMap<HTMLElement, {attrs: ImageAttrs; preview?: Blob; selected: boolean; getPos(): number | undefined; editable(): boolean}>>(() => new Map());
+  const mountSerial = useRef(0);
+  const imageReturn = useRef<{view: EditorView; pos: number; attrs: ImageAttrs} | null>(null);
+  const [images, setImages] = useState<ReadonlyMap<HTMLElement, {key: string; attrs: ImageAttrs; preview?: Blob; selected: boolean; getPos(): number | undefined; editable(): boolean}>>(() => new Map());
   const [toolbar, setToolbar] = useState(false);
   const inputMode = useRef<"text" | "blocks" | "controls">("text");
   const [active, setActive] = useState<ReadonlySet<Format>>(new Set());
@@ -1073,10 +1073,11 @@ function NoteEditorContent(props: NoteEditorProps) {
     };
     // File decoding and the system picker run outside our input transaction. Keep
     // field-local endpoints; reprojecting another row must never retarget a paste.
+    const refuseImage = (line: Line) => say(line, undefined, "immediate");
     let imageOrder = 0;
     type ImageTarget = {order: number; decoding: boolean; row: string | null; document: WritingDocument | null; from: number; to: number; original: Fragment; focusAtGesture: Element | null; drop: boolean; follow: boolean; controller: AbortController};
     const imageTargets = new Set<ImageTarget>();
-    let insertingImage: {id: string; preview: Blob} | null = null;
+    let insertingImage: {attrs: ImageAttrs; preview: Blob} | null = null;
     const targetField = (doc: PMNode, row: string | null): EditingField | null => row !== null ? fieldById(doc, row)
       : doc.firstChild?.isTextblock ? {row_id: null, kind: "body", from: 1, to: doc.firstChild.content.size + 1, node: doc.firstChild} : null;
     const canInsertImage = (field: EditingField | null) => field !== null && field.kind === "body" && latest.current.editable && inputMode.current === "text" &&
@@ -1109,7 +1110,7 @@ function NoteEditorContent(props: NoteEditorProps) {
         if (!external && (tr.docChanged || tr.selectionSet && !tr.selection.eq(previous))) target.follow = false;
         if (!tr.docChanged) continue;
         const old = targetField(tr.before, target.row), next = targetField(tr.doc, target.row);
-        if (!old || !next) { retireImage(target); warn({fact: "image not inserted"}); continue; }
+        if (!old || !next) { retireImage(target); refuseImage({fact: "image not inserted"}); continue; }
         if (old.node.content.eq(next.node.content)) continue;
         const inserted: ImageTarget | undefined = tr.getMeta("noteImageGesture");
         const afterEarlierImage = inserted !== undefined && target.order > inserted.order;
@@ -1122,11 +1123,11 @@ function NoteEditorContent(props: NoteEditorProps) {
           continue;
         }
         const start = tr.mapping.mapResult(old.from + target.from, afterEarlierImage ? 1 : -1);
-        if (start.deletedAcross) {retireImage(target); warn({fact: "image not inserted"}); continue;}
+        if (start.deletedAcross) {retireImage(target); refuseImage({fact: "image not inserted"}); continue;}
         const mapped = start.pos - next.from;
         const end = target.from === target.to ? mapped : tr.mapping.map(old.from + target.to, -1) - next.from;
         if (mapped < 0 || end < mapped || end > next.node.content.size || !next.node.content.cut(mapped,end).eq(target.original)) {
-          retireImage(target); warn({fact: "image not inserted"}); continue;
+          retireImage(target); refuseImage({fact: "image not inserted"}); continue;
         }
         target.from = mapped; target.to = end;
       }
@@ -1150,34 +1151,34 @@ function NoteEditorContent(props: NoteEditorProps) {
         if (!imageTargets.delete(target) || !field || !canInsertImage(field) || current.composing || current.isDestroyed ||
           target.document && target.document !== binding?.document(target.row ?? undefined) ||
           !field.node.content.cut(target.from, target.to).eq(target.original)) {
-          prepared.cancel(); warn({fact: "image not inserted"}); return;
+          prepared.cancel(); refuseImage({fact: "image not inserted"}); return;
         }
         const from = field.from + target.from, to = field.from + target.to;
         latest.current.history?.boundary();
         const tr = current.state.tr.replaceWith(from, to, schema.nodes.image!.create(prepared.attrs)).setMeta("uiEvent", "paste").setMeta("noteImageGesture",target);
         if (target.follow || current.state.selection.from === from && current.state.selection.to === to)
           tr.setSelection(TextSelection.create(tr.doc, from + 1)).scrollIntoView();
-        insertingImage = {id: prepared.attrs.id, preview: prepared.preview};
+        insertingImage = prepared;
         try {current.dispatch(tr);} finally {insertingImage = null;}
         if (target.follow && current.dom.ownerDocument.activeElement === target.focusAtGesture && !current.hasFocus()) current.focus();
         latest.current.history?.boundary();
         const inserted = targetField(current.state.doc, target.row)?.node.nodeAt(target.from);
-        if (inserted?.type.name !== "image" || inserted.attrs.id !== prepared.attrs.id) {prepared.cancel(); warn({fact: "image not inserted"});}
+        if (!isImageOriginal(inserted, prepared.attrs)) {prepared.cancel(); refuseImage({fact: "image not inserted"});}
       } catch (error) {
         if (signal.aborted) return;
         if (!(error instanceof NoteImageRefusal)) {retireImage(target); fail(error, "image not inserted"); return;}
         retireImage(target);
-        if (error.kind === "too_large") warn({fact: "image too large", reason: `up to ${MAX_IMAGE_BYTES / 1024 / 1024} mib and ${MAX_IMAGE_DIMENSION} pixels per side.`});
-        else if (error.kind === "unsupported") warn({fact: "choose a still png, jpeg or webp image."});
-        else warn({fact: "couldn’t read this image."});
+        if (error.kind === "too_large") refuseImage({fact: "image too large", reason: `up to ${MAX_IMAGE_BYTES / 1024 / 1024} mib and ${MAX_IMAGE_DIMENSION} pixels per side.`});
+        else if (error.kind === "unsupported") refuseImage({fact: "choose a still png, jpeg or webp image."});
+        else refuseImage({fact: "couldn’t read this image."});
       }
     };
     const imageFiles = (current: EditorView, files: File[], point?: number): boolean => {
       if (!files.some(file => /^image\//iu.test(file.type) || /\.(?:png|jpe?g|webp|gif|heic|heif|svg|avif)$/iu.test(file.name))) return false;
-      if (files.length !== 1) {warn({fact: "insert one image at a time."}); return true;}
+      if (files.length !== 1) {refuseImage({fact: "insert one image at a time."}); return true;}
       const target = captureImageTarget(current, point);
       if (target) void insertImage(current, target, files[0]!);
-      else warn({fact: "image not inserted", reason: "choose an editable note bullet."});
+      else refuseImage({fact: "image not inserted", reason: "choose an editable note bullet."});
       return true;
     };
     const pickImage = () => {
@@ -1278,7 +1279,8 @@ function NoteEditorContent(props: NoteEditorProps) {
           // justify-type-assertion: image nodes are admitted by the canonical body grammar.
           let attrs = node.attrs as ImageAttrs;
           const dom = noteImageMount(attrs);
-          const preview = insertingImage?.id === attrs.id ? insertingImage.preview : undefined;
+          const key = `image:${++mountSerial.current}`;
+          const preview = insertingImage && isImageOriginal(node, insertingImage.attrs) ? insertingImage.preview : undefined;
           const editable = () => {
             const pos = getPos();
             return pos !== undefined && !!canInsertImage(latest.current.projection ? fieldAt(_current.state.doc,pos) : editingField(_current.state));
@@ -1287,12 +1289,12 @@ function NoteEditorContent(props: NoteEditorProps) {
           const display = (active: boolean) => {
             selected = active;
             dom.classList.toggle("ProseMirror-selectednode", active);
-            setImages(previous => new Map(previous).set(dom, {attrs, preview, getPos, selected: active, editable}));
+            setImages(previous => new Map(previous).set(dom, {key, attrs, preview, getPos, selected: active, editable}));
           };
           display(false);
           return {dom, selectNode: () => display(true), deselectNode: () => display(false),
             update: next => {
-              if (next.type !== node.type || next.attrs.id !== attrs.id || next.attrs.width !== attrs.width || next.attrs.height !== attrs.height) return false;
+              if (!isImageOriginal(next, attrs) || next.attrs.width !== attrs.width || next.attrs.height !== attrs.height) return false;
               // justify-type-assertion: this is the same canonical image node type.
               attrs = next.attrs as ImageAttrs;
               display(selected);
@@ -1322,7 +1324,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           const ref = node.attrs.resource_ref;
           if (node.attrs.field === "annotation" || standalone && editorHost.embedded_preview === "workspace") {
             const embeddedField: "annotation" | null = node.attrs.field === "annotation" ? "annotation" : null;
-            const entry = {ref, field: embeddedField, label: typeof node.attrs.label === "string" ? node.attrs.label : null, row_id: field?.row_id ?? null, key: `embed:${++embedSerial.current}`};
+            const entry = {ref, field: embeddedField, label: typeof node.attrs.label === "string" ? node.attrs.label : null, row_id: field?.row_id ?? null, key: `embed:${++mountSerial.current}`};
             setEmbeds(value => new Map(value).set(dom, entry));
           }
           else dom.textContent = embedDisplayLabel(ref, node.attrs.field, node.attrs.label);
@@ -1535,7 +1537,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           latest.current.projection?.onFocus();
           const returning = imageReturn.current;
           imageReturn.current = null;
-          if (returning?.view === current && returning.pos < current.state.doc.content.size && current.state.doc.nodeAt(returning.pos)?.attrs.id === returning.id) {
+          if (returning?.view === current && returning.pos < current.state.doc.content.size && isImageOriginal(current.state.doc.nodeAt(returning.pos), returning.attrs)) {
             // Focusing a contenteditable can collapse its native range. Restore
             // the atom when the shared dialog returns the focus it borrowed.
             current.dispatch(current.state.tr.setSelection(NodeSelection.create(current.state.doc, returning.pos)));
@@ -1627,7 +1629,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           if (own && field?.kind === "body") {
             event.preventDefault();
             let payload: unknown;
-            try {payload = JSON.parse(own);} catch {warn({fact: "couldn’t read this copied image."}); return true;}
+            try {payload = JSON.parse(own);} catch {refuseImage({fact: "couldn’t read this copied image."}); return true;}
             if (payload !== null && typeof payload === "object" && "account" in payload && payload.account === account && "body" in payload) {
               if (!current.editable || current.composing || !canInsertImage(field) || current.state.selection.from < field.from || current.state.selection.to > field.to) return true;
               try {
@@ -1635,11 +1637,11 @@ function NoteEditorContent(props: NoteEditorProps) {
                 latest.current.history?.boundary();
                 current.dispatch(current.state.tr.replaceSelection(new Slice(schema.nodeFromJSON(body.body_pm_json).content, 0, 0)).setMeta("uiEvent", "paste"));
                 latest.current.history?.boundary();
-              } catch {warn({fact: "couldn’t paste this image."});}
+              } catch {refuseImage({fact: "couldn’t paste this image."});}
               return true;
             }
             if (files.length && imageFiles(current, files)) return true;
-            warn({fact: "image not inserted", reason: "copy the original image from the other account."}); return true;
+            refuseImage({fact: "image not inserted", reason: "copy the original image from the other account."}); return true;
           }
           if (!files.length) {
             latest.current.history?.boundary();
@@ -1759,7 +1761,7 @@ function NoteEditorContent(props: NoteEditorProps) {
         const external = tr.getMeta(SOURCE) === "external" || projectionSource === "projection" || projectionSource === "semantic";
         const selected = view.state.selection;
         if (external && projectionSource !== "semantic" && tr.docChanged && selected instanceof NodeSelection && selected.node.type.name === "image" &&
-            tr.selection instanceof TextSelection && tr.selection.to === tr.selection.from + 1 && tr.doc.nodeAt(tr.selection.from)?.attrs.id === selected.node.attrs.id) {
+            tr.selection instanceof TextSelection && tr.selection.to === tr.selection.from + 1 && isImageOriginal(tr.doc.nodeAt(tr.selection.from), selected.node.attrs)) {
           // Rebuilding an outline row restores its endpoints as a text range.
           // Those same endpoints still select this private image as one atom.
           tr.setSelection(NodeSelection.create(tr.doc, tr.selection.from));
@@ -2089,17 +2091,17 @@ function NoteEditorContent(props: NoteEditorProps) {
         edit={props.editable && image.editable() ? {selected: image.selected, returnFocus: () => viewRef.current?.dom ?? null,
           restoreSelectionOnFocus() {
             const view = viewRef.current, pos = image.getPos();
-            if (view && pos !== undefined) imageReturn.current = {view, pos, id: image.attrs.id};
+            if (view && pos !== undefined) imageReturn.current = {view, pos, attrs: image.attrs};
           },
           describe(alt) {
             const view = viewRef.current, pos = image.getPos();
-            if (!view || pos === undefined || !view.editable || view.state.doc.nodeAt(pos)?.attrs.id !== image.attrs.id) return;
+            if (!view || pos === undefined || !view.editable || !isImageOriginal(view.state.doc.nodeAt(pos), image.attrs)) return;
             latest.current.history?.boundary();
             const node = view.state.doc.nodeAt(pos)!;
             const tr = view.state.tr.setNodeMarkup(pos, undefined, {...node.attrs, alt}, node.marks);
             view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)).setMeta(SOURCE, "format"));
             latest.current.history?.boundary();
-          }} : undefined}/>, dom))}
+          }} : undefined}/>, dom, image.key))}
       {[...embeds].map(([dom, embed]) => {
         const owner = embed.row_id ?? props.embedding?.row_id ?? null;
         const context = embed.row_id !== null ? props.projection?.context(embed.row_id) : props.embedding?.context;
@@ -2220,6 +2222,10 @@ function NoteEditorContent(props: NoteEditorProps) {
 }
 
 interface EditingField { row_id: string | null; kind: "body" | "title" | "reference"; from: number; to: number; node: PMNode }
+function isImageOriginal(node: PMNode | null | undefined, attrs: PMNode["attrs"]): boolean {
+  return node?.type.name === "image" && node.attrs.id === attrs.id && node.attrs.sha256 === attrs.sha256;
+}
+
 function editingField(state: EditorState): EditingField | null {
   if (state.doc.type.name === "outline_doc") return fieldAt(state.doc, state.selection.anchor);
   const node = state.doc.firstChild;

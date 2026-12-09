@@ -12,10 +12,10 @@ import {
 } from "./codepoints.ts";
 
 export interface BodyMark { type: "strong" | "em" | "code" | "underline" | "strikethrough" | "link"; attrs?: Record<string, unknown> }
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_IMAGE_DIMENSION = 4096;
 export type ImageMime = "image/png" | "image/jpeg" | "image/webp";
-export type ImageAttrs = {id: string; width: number; height: number; alt: string | null};
+export type ImageAttrs = {id: string; sha256: string; width: number; height: number; alt: string | null};
 export type InlineNode =
   | {type: "image"; attrs: ImageAttrs; text?: never; marks?: BodyMark[]}
   | {type: "text" | "hard_break" | "resource_embed"; text?: string; attrs?: Record<string, unknown>; marks?: BodyMark[]};
@@ -69,8 +69,8 @@ const nodes = {
   hard_break: { inline:true, group:"inline", selectable:false, parseDOM:[{tag:"br"}], toDOM:()=>["br"] },
   image: {
     inline:true, group:"inline", draggable:false,
-    atom:true, attrs:{id:{},width:{},height:{},alt:{default:null}},
-    toDOM:node=>["span",{"data-nexus-image-id":node.attrs.id,"data-width":node.attrs.width,
+    atom:true, attrs:{id:{},sha256:{},width:{},height:{},alt:{default:null}},
+    toDOM:node=>["span",{"data-nexus-image-id":node.attrs.id,"data-sha256":node.attrs.sha256,"data-width":node.attrs.width,
       "data-height":node.attrs.height,"data-alt":node.attrs.alt,role:"img","aria-label":node.attrs.alt || "image",contenteditable:"false"}],
   },
   resource_embed: {
@@ -318,11 +318,12 @@ function validateBodyJson(value: unknown, inline = false): void {
   const kind = node.type;
   if ((!inline && kind !== "body") || (inline && !["text", "hard_break", "image", "resource_embed"].includes(String(kind)))) throw new TypeError("Invalid body node");
   const attrs = node.attrs == null ? {} : record(node.attrs);
-  const allowed = kind === "body" ? ["presentation"] : kind === "image" ? ["id", "width", "height", "alt"] : kind === "resource_embed" ? ["resource_ref", "field", "label"] : [];
+  const allowed = kind === "body" ? ["presentation"] : kind === "image" ? ["id", "sha256", "width", "height", "alt"] : kind === "resource_embed" ? ["resource_ref", "field", "label"] : [];
   if (Object.keys(attrs).some(key => !allowed.includes(key))) throw new TypeError("Unsupported node attributes");
   if (kind === "body" && attrs.presentation !== undefined && !["prose", "code"].includes(String(attrs.presentation))) throw new TypeError("Invalid presentation");
   if (kind === "image") {
     if (typeof attrs.id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(attrs.id)) throw new TypeError("Invalid image id");
+    if (typeof attrs.sha256 !== "string" || !/^[0-9a-f]{64}$/u.test(attrs.sha256)) throw new TypeError("Invalid image digest");
     for (const size of [attrs.width, attrs.height])
       if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > MAX_IMAGE_DIMENSION) throw new TypeError("Invalid image dimensions");
     if (attrs.alt !== null && typeof attrs.alt !== "string") throw new TypeError("Invalid image description");

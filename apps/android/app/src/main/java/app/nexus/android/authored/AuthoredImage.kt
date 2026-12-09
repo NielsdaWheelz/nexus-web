@@ -19,6 +19,7 @@ internal data class AuthoredImage(
     val mime: ImageMime,
     val width: Int,
     val height: Int,
+    val sha256: String,
     val bytes: ByteArray,
 )
 
@@ -28,9 +29,10 @@ internal fun imageHash(bytes: ByteArray): String =
 internal class AuthoredImageArchive(private val account: UUID, private val output: OutputStream) {
     private val entries = JSONArray()
 
-    fun add(id: String, bytes: ByteArray) {
+    fun add(id: String, bytes: ByteArray, conflict: Boolean) {
         member("images/$id", bytes)
-        entries.put(JSONObject().put("id", id).put("length", bytes.size).put("sha256", imageHash(bytes)))
+        entries.put(JSONObject().put("id", id).put("length", bytes.size)
+            .put("sha256", imageHash(bytes)).put("conflict", conflict))
     }
 
     fun finish() {

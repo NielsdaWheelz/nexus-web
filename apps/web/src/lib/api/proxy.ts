@@ -293,6 +293,7 @@ export async function proxySession(
   if (device) headers.set("x-nexus-device", device);
   const streams = lane === "Stream" || path === "/resource-items/targets/ranked";
   const asset = lane === "Asset" || lane === "AuthoredImage";
+  const imageUpload = lane === "AuthoredImage" && request.method === "PUT";
   if (asset || streams) {
     headers.set("accept-encoding", "identity");
   }
@@ -302,10 +303,10 @@ export async function proxySession(
     path,
     id,
     headers,
-    streamUpload: lane === "AuthoredImage" && request.method === "PUT",
+    streamUpload: imageUpload,
     out: lane === "AuthoredImage" ? `${SESSION_OUT} content-length x-nexus-image-width x-nexus-image-height`
       : asset ? `${SESSION_OUT} content-length` : streams ? `${SESSION_OUT} x-accel-buffering` : SESSION_OUT,
-    deadlineMs: lane === "Copy" ? LONG_MS : 30_000,
+    deadlineMs: imageUpload ? 240_000 : lane === "Copy" ? LONG_MS : 30_000,
     cutMs: lane === "Stream" ? LONG_MS : undefined,
   });
   mark("forward_returned", { status: response.status });

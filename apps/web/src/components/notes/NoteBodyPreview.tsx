@@ -31,6 +31,6 @@ export default function NoteBodyPreview({body}: {body: NoteBody}) {
     setImages(mounted);
   }, [body]);
   return <><div ref={element} className={styles.view}/>
-    {images.map(({attrs, mount}, i) => createPortal(<NoteImage attrs={attrs}/>, mount, `${attrs.id}:${i}`))}
+    {images.map(({attrs, mount}, i) => createPortal(<NoteImage attrs={attrs}/>, mount, `${attrs.id}:${attrs.sha256}:${i}`))}
   </>;
 }

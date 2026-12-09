@@ -136,6 +136,10 @@ internal class NexusOriginClient(
         .callTimeout(120, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
+    private val imageUploadClient = client.newBuilder()
+        .callTimeout(240, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
+        .build()
 
     init {
         require(base.username.isEmpty() && base.password.isEmpty())
@@ -216,36 +220,33 @@ internal class NexusOriginClient(
         val request = Request.Builder().url(api("authored", "images", image.id.toString()))
             .header("X-Nexus-Account", account.toString())
             .put(image.bytes.toRequestBody(image.mime.value.toMediaType()))
-        val response = execute(request, client)
+        val response = execute(request, imageUploadClient)
         checkStatus(response)
         if (response.status != 204) throw NexusNetworkError(IOException("invalid image receipt"))
     }
 
-    suspend fun getAuthoredImage(account: UUID, id: UUID, width: Int, height: Int, limit: Int): AuthoredImage? {
+    suspend fun getAuthoredImage(account: UUID, id: UUID, width: Int, height: Int, sha256: String, limit: Int): AuthoredImage? {
         val request = Request.Builder().url(api("authored", "images", id.toString()))
             .header("X-Nexus-Account", account.toString()).header("Accept-Encoding", "identity").get()
         val output = ByteArrayOutputStream()
         lateinit var mime: ImageMime
-        lateinit var etag: String
         var length = 0L
         val response = execute(request, client, destination = output, destinationLimit = limit.toLong(),
             validateBody = { reply ->
                 length = reply.body?.contentLength() ?: -1
-                val tag = reply.header("ETag")
                 val detected = ImageMime.entries.firstOrNull { it.value == reply.header("Content-Type") }
-                if (reply.code != 200 || length !in 1L..limit.toLong() || tag == null || detected == null ||
+                if (reply.code != 200 || length !in 1L..limit.toLong() || reply.header("ETag") != "\"$sha256\"" || detected == null ||
                     reply.header("X-Nexus-Image-Width")?.toIntOrNull() != width ||
                     reply.header("X-Nexus-Image-Height")?.toIntOrNull() != height)
                     throw NexusNetworkError(IOException("invalid image response"))
                 mime = detected
-                etag = tag
             })
         if (response.status == 404) return null
         checkStatus(response)
         val bytes = output.toByteArray()
-        if (bytes.size.toLong() != length || etag != "\""+imageHash(bytes)+"\"")
+        if (bytes.size.toLong() != length || imageHash(bytes) != sha256)
             throw NexusNetworkError(IOException("image response failed its integrity check"))
-        return AuthoredImage(id, mime, width, height, bytes)
+        return AuthoredImage(id, mime, width, height, sha256, bytes)
     }
 
     suspend fun checkPins(account: UUID, entries: org.json.JSONArray): org.json.JSONArray =

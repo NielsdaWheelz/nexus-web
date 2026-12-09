@@ -144,10 +144,17 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
     }
     case "image_recovery_next": {
       if (!frozen || input.epoch !== recoveryEpoch) throw new Error("this recovery export is no longer frozen");
-      const [row] = await persistence.db.all("SELECT id FROM authored_images WHERE id>? ORDER BY id LIMIT 1",[String(input.after)]);
-      return row ? persistence.image(String(row.id)) : null;
+      const [row] = await persistence.db.all("SELECT id,reason FROM authored_images WHERE id>? ORDER BY id LIMIT 1",[String(input.after)]);
+      if (!row) return null;
+      const image = await persistence.image(String(row.id));
+      if (!image) throw new Error("frozen image is missing");
+      return {...image,conflict:row.reason === "E_AUTHORED_IMAGE_CONFLICT"};
     }
-    case "retry_refused_images": return persistence.db.run("UPDATE authored_images SET transfer='owed',reason=NULL WHERE transfer='refused'");
+    case "retry_refused_images": {
+      await persistence.db.run("UPDATE authored_images SET transfer='owed',reason=NULL WHERE transfer='refused' AND reason<>'E_AUTHORED_IMAGE_CONFLICT'");
+      const [row] = await persistence.db.all("SELECT changes() AS count");
+      return {queued:Number(row.count)>0};
+    }
     case "image_debt": return persistence.imageDebt();
     case "cancel_image_read":
       imageReads.get(port)?.get(String(input.token))?.abort();
@@ -160,9 +167,9 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
       imageReads.set(port,reads);
       try {
         const signal = AbortSignal.any([imageLifetime.signal,read.signal]);
-        const image = frozen ? await serialize(() => {signal.throwIfAborted(); return db.image(String(input.image_id));}) : await readOrFetchImage(db, owner, String(input.image_id), Number(input.width), Number(input.height), signal, serialize);
+        const image = frozen ? await serialize(() => {signal.throwIfAborted(); return db.image(String(input.image_id));}) : await readOrFetchImage(db, owner, String(input.image_id), Number(input.width), Number(input.height), String(input.sha256), signal, serialize);
         signal.throwIfAborted();
-        if (image && (image.width !== input.width || image.height !== input.height)) throw new Error("image dimensions differ from the note reference");
+        if (image && (image.width !== input.width || image.height !== input.height || image.sha256 !== input.sha256)) throw new Error("image differs from the note reference");
         return image;
       } finally {reads.delete(token);}
     }

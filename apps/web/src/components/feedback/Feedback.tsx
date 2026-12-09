@@ -32,7 +32,7 @@ function useAddress(): Address {
 }
 
 export interface Outcome {
-  say(line: Line, verbs?: Verbs): Retract;
+  say(line: Line, verbs?: Verbs, delivery?: "immediate"): Retract;
   /** `title` is the command's fact; its reason and verb come from the transport. `verb` is the
    * owner's retry, shown only where the transport offers one, so a stale build gets reload alone.
    * An abort is no outcome and shows nothing. A defect rethrows through the owner's boundary. */
@@ -45,7 +45,7 @@ export function useOutcome(): Outcome {
   const address = useAddress();
   const { signIn } = useShell();
   const throwLater = useThrowLater();
-  const say = useCallback<Outcome["say"]>((line, verbs) => stage.say({ address, line, verbs: verbs ?? null }), [stage, address]);
+  const say = useCallback<Outcome["say"]>((line, verbs, delivery) => stage.say({ address, line, verbs: verbs ?? null, delivery }), [stage, address]);
   // Admission is read as `fail` is called, so no owner renders again as it moves.
   const fail = useCallback<Outcome["fail"]>((error, title, verb) => {
     if (isAbortError(error)) return () => {};

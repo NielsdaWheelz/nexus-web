@@ -30,11 +30,11 @@ interface EditImage {
  * object URL and retry timer. Changing an occurrence's description is a note edit. */
 export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; preview?: Blob; edit?: EditImage}) {
   const account = useAuthoredAccountId();
-  const {id, width, height, alt} = attrs;
+  const {id, sha256, width, height, alt} = attrs;
   const frame = useRef<HTMLSpanElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const [asset, setAsset] = useState<{account: string; id: string; url: string} | null>(null);
-  const source = asset?.account === account && asset.id === id ? asset.url : null;
+  const [asset, setAsset] = useState<{account: string; id: string; sha256: string; url: string} | null>(null);
+  const source = asset?.account === account && asset.id === id && asset.sha256 === sha256 ? asset.url : null;
   const [dialog, setDialog] = useState<"view" | "description" | null>(null);
   const [actual, setActual] = useState(false);
   const [description, setDescription] = useState("");
@@ -56,11 +56,11 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
       if (running || controller.signal.aborted || url) return;
       running = true;
       try {
-        const bytes = preview ?? await readNoteImage(account, {id, width, height, alt: null}, controller.signal);
+        const bytes = preview ?? await readNoteImage(account, {id, sha256, width, height, alt: null}, controller.signal);
         if (controller.signal.aborted) return;
         if (bytes) {
           url = URL.createObjectURL(bytes);
-          setAsset({account, id, url});
+          setAsset({account, id, sha256, url});
           return;
         }
       } catch (error) {
@@ -82,7 +82,7 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
       if (url) URL.revokeObjectURL(url);
       setAsset(null);
     };
-  }, [account, id, width, height, active, preview]);
+  }, [account, id, sha256, width, height, active, preview]);
 
   const show = () => {setActual(false); setDialog("view");};
   const close = () => {edit?.restoreSelectionOnFocus(); setDialog(null);};

@@ -242,10 +242,10 @@ export class Persistence {
     return {owed:row.owed === 1, refused:row.refused === 1};
   }
   async image(id: string): Promise<CapturedImage | null> {
-    const [row] = await this.db.all("SELECT id,mime,width,height,bytes FROM authored_images WHERE id=?", [id]);
+    const [row] = await this.db.all("SELECT id,mime,width,height,sha256,bytes FROM authored_images WHERE id=?", [id]);
     if (!row) return null;
     if (!(row.bytes instanceof Uint8Array) || (row.mime !== "image/png" && row.mime !== "image/jpeg" && row.mime !== "image/webp")) throw new Error("invalid stored image");
-    return {id,mime:row.mime,width:Number(row.width),height:Number(row.height),bytes:Uint8Array.from(row.bytes).buffer};
+    return {id,mime:row.mime,width:Number(row.width),height:Number(row.height),sha256:String(row.sha256),bytes:Uint8Array.from(row.bytes).buffer};
   }
   async nextOwedImage(after: string): Promise<CapturedImage | null> {
     const [row] = await this.db.all("SELECT id FROM authored_images WHERE transfer='owed' ORDER BY (id<=?),id LIMIT 1", [after]);
@@ -254,10 +254,10 @@ export class Persistence {
   async saveImage(image: CapturedImage, transfer: "owed" | "confirmed") {
     // A fetched original can race the originating account's local read. Its id
     // is immutable; a mismatched replay must never replace the saved original.
-    const rows = await this.db.all("INSERT INTO authored_images(id,mime,width,height,bytes,transfer,reason) VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(id) DO NOTHING RETURNING id",
-      [image.id,image.mime,image.width,image.height,new Uint8Array(image.bytes),transfer]);
+    const rows = await this.db.all("INSERT INTO authored_images(id,mime,width,height,sha256,bytes,transfer,reason) VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(id) DO NOTHING RETURNING id",
+      [image.id,image.mime,image.width,image.height,image.sha256,new Uint8Array(image.bytes),transfer]);
     if (!rows.length) {
-      const [same] = await this.db.all("SELECT 1 AS same FROM authored_images WHERE id=? AND mime=? AND width=? AND height=? AND bytes=?", [image.id,image.mime,image.width,image.height,new Uint8Array(image.bytes)]);
+      const [same] = await this.db.all("SELECT 1 AS same FROM authored_images WHERE id=? AND mime=? AND width=? AND height=? AND sha256=? AND bytes=?", [image.id,image.mime,image.width,image.height,image.sha256,new Uint8Array(image.bytes)]);
       if (!same) throw new Error("image id already holds a different original");
     }
   }

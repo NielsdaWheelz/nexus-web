@@ -1,3 +1,4 @@
+import {imageDigest} from "./imageDigest";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION } from "@nexus/authored/body";
 
 type Failure = "too_large" | "unsupported" | "malformed";
@@ -32,6 +33,7 @@ function jpegComplete(data:Uint8Array, view:DataView) {
     if (marker===0 || marker===0xd8 || marker>=0xd0 && marker<=0xd7 || at+2>data.length) fail("malformed");
     const size=view.getUint16(at);
     if (size<2 || at+size>data.length) fail("malformed");
+    if (marker===0xe2 && size>=6 && view.getUint32(at+2)===0x4d504600) fail("unsupported"); // APP2 MPF directory
     if (marker>=0xc0 && marker<=0xcf && ![0xc4,0xc8,0xcc].includes(marker)) dimensions(view.getUint16(at+5),view.getUint16(at+3));
     if (marker===0xda) {inScan=true; seenScan=true;}
     at+=size;
@@ -79,11 +81,11 @@ scope.onmessage = async ({data:file}: MessageEvent<File>) => {
     }
     else return fail(file.type === "image/jpeg" || file.type === "image/png" || file.type === "image/webp" ? "malformed" : "unsupported");
     if (file.type && file.type !== "application/octet-stream" && file.type !== mime) fail("unsupported");
-    const bitmap = await createImageBitmap(file.type === mime ? file : file.slice(0,file.size,mime), {imageOrientation:"from-image"});
+    const [bitmap, sha256] = await Promise.all([createImageBitmap(file.type === mime ? file : file.slice(0,file.size,mime), {imageOrientation:"from-image"}),imageDigest(bytes)]);
     const {width,height} = bitmap;
     bitmap.close();
     if (Math.max(width,height) > MAX_IMAGE_DIMENSION) fail("too_large");
-    scope.postMessage({mime, width,height,bytes}, [bytes]);
+    scope.postMessage({mime,width,height,sha256,bytes}, [bytes]);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
     scope.postMessage({failure:reason === "unsupported" || reason === "too_large" ? reason : "malformed"});

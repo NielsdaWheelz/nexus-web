@@ -1,9 +1,8 @@
-import type {CapturedImage} from "@nexus/authored/types";
-import {imageArchive} from "./imageArchive";
+import {imageArchive,type RecoveryImage} from "./imageArchive";
 
 /** The download manager consumes a bounded TAR stream. A frozen, immutable
  * account row enters memory only when the consumer pulls its next member. */
-export async function browserImageExport(account:string, next:(after:string)=>Promise<CapturedImage|null>) {
+export async function browserImageExport(account:string, next:(after:string)=>Promise<RecoveryImage|null>) {
   const controller = navigator.serviceWorker.controller;
   if (!controller) throw new Error("reopen the installed workspace to export recovery images");
   const iterator = imageArchive(account,next);
@@ -29,7 +28,8 @@ export async function browserImageExport(account:string, next:(after:string)=>Pr
     if (data !== "ready") {stop();return;}
     const link = document.createElement("a");
     link.href = "/_nexus/image-exports/"+token;
-    link.download = "nexus-images-"+account+".tar";
+    // The browser download manager can bypass service workers for an explicit
+    // download attribute. Navigate normally; the stream supplies Content-Disposition.
     link.click();
   };
   window.addEventListener("pagehide",stop,{once:true});

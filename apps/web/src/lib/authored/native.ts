@@ -112,7 +112,7 @@ async function call<T>(op: string, input: Record<string, unknown> = {}, signal?:
   const transfer_id = crypto.randomUUID();
   try {
     let byte_count: number;
-    const timeout = op === "snapshot" || op === "export_images" ? 300_000 : 30_000;
+    const timeout = op === "snapshot" || op === "export_images" ? 300_000 : op === "image_upload" ? 245_000 : 30_000;
     if (bytes.byteLength <= 24 * 1024) {
       const result = await frame<{ kind: "inline"; byte_count: number; base64: string } | { kind: "transfer"; byte_count: number }>("invoke_inline", { transfer_id, base64: base64(bytes) }, signal, timeout);
       if (result.kind === "inline") {
@@ -379,9 +379,9 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       if (signal.aborted) { aborted(); return; }
       queries.add(check); closedWaiters.add(aborted); signal.addEventListener("abort", aborted, { once: true }); check();
     }),
-    readImage: async (image_id,width,height,signal) => {
+    readImage: async (image_id,width,height,sha256,signal) => {
       try {
-        const image = await frame<{mime:string;bytes:Uint8Array<ArrayBuffer>}|null>("read_image",{account_id:accountId,image_id,width,height},signal,40_000);
+        const image = await frame<{mime:string;bytes:Uint8Array<ArrayBuffer>}|null>("read_image",{account_id:accountId,image_id,width,height,sha256},signal,40_000);
         if (closed) throw new Error("authored account retired");
         return image ? new Blob([image.bytes],{type:image.mime}) : null;
       } catch (error) {
@@ -391,7 +391,12 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       }
     },
     imageDebt,
-    retryRefusedImages: async () => {await call("retry_refused_images",{account_id:accountId}); replication.wake();},
+    retryRefusedImages: async () => {
+      const reply = await call<{queued:unknown}>("retry_refused_images",{account_id:accountId});
+      if (typeof reply?.queued !== "boolean") throw new Error("invalid native image retry result");
+      if (reply.queued) replication.wake();
+      return reply.queued;
+    },
     imageRecoveryFrozen: async () => (await call<{frozen:boolean}>("image_recovery_state",{account_id:accountId})).frozen,
     exportImagesForRecovery: async () => {
       sync.close(); await sync.stopped();

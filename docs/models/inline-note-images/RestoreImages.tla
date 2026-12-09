@@ -6,9 +6,10 @@ vars == <<s>>
 Ids == {1, 2}
 \* One account, two devices. Each retained id denotes one immutable byte value.
 \* "sealed" represents verified private copies made with normal clients stopped.
-Init == \E backup, laptop, phone \in SUBSET Ids :
-          s = [phase |-> "frozen", backup |-> backup, devices |-> laptop \cup phone,
-               initialDevices |-> laptop \cup phone, cachedFence |-> TRUE,
+Init == \E backup, laptop, phone \in SUBSET Ids, collision \in BOOLEAN :
+          /\ (collision => 1 \in (laptop \cup phone) \ backup)
+          /\ s = [phase |-> "frozen", backup |-> backup, devices |-> laptop \cup phone,
+               initialDevices |-> laptop \cup phone, cachedFence |-> TRUE, collision |-> collision,
                sealed |-> {}, server |-> {}, restored |-> FALSE]
 Restart == /\ s.phase # "open" /\ s.cachedFence
            /\ s' = [s EXCEPT !.cachedFence = FALSE]
@@ -17,7 +18,9 @@ Seal == /\ s.phase = "frozen"
 Restore == /\ s.phase = "sealed"
            /\ s' = [s EXCEPT !.phase = "repair", !.server = s.backup, !.restored = TRUE]
 Repair == /\ s.phase = "repair"
-          /\ \E id \in s.sealed \ s.server : s' = [s EXCEPT !.server = @ \cup {id}]
+          /\ \E id \in s.sealed \ s.server :
+                /\ (~s.collision \/ id # 1 \/ Mode = "archive_conflict")
+                /\ s' = [s EXCEPT !.server = @ \cup {id}]
 Open == /\ s.phase = "repair"
         /\ (Mode = "early" \/ s.sealed \subseteq s.server)
         /\ s' = [s EXCEPT !.phase = "open"]
@@ -30,5 +33,6 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Seal) /\ WF_vars(Restore)
 Complete == s.phase = "open" => (s.backup \cup s.sealed) \subseteq s.server
 Kept == s.restored => s.sealed \subseteq (s.devices \cup s.server)
 FrozenCustody == s.phase # "open" => s.devices = s.initialDevices
-EventuallyOpen == <> (s.phase = "open")
+ConflictHeld == s.collision => 1 \notin s.server
+EventuallyOpen == ~s.collision => <> (s.phase = "open")
 =============================================================================

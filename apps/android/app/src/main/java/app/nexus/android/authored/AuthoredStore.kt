@@ -335,19 +335,19 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", revision.toString())
     }
     private fun insertImage(image: AuthoredImage, transfer: String) {
-        run("INSERT INTO authored_images(id,mime,width,height,bytes,transfer) VALUES(?,?,?,?,?,?)",
-            image.id, image.mime.value, image.width, image.height, image.bytes, transfer)
+        run("INSERT INTO authored_images(id,mime,width,height,sha256,bytes,transfer) VALUES(?,?,?,?,?,?,?)",
+            image.id, image.mime.value, image.width, image.height, image.sha256, image.bytes, transfer)
     }
 
     fun image(id: UUID): AuthoredImage? = connection.prepare(
-        "SELECT id,mime,width,height,bytes FROM authored_images WHERE id=?"
+        "SELECT id,mime,width,height,sha256,bytes FROM authored_images WHERE id=?"
     ).use {
         it.bindText(1, id.toString())
         if (it.step()) imageRow(it) else null
     }
 
     fun nextImage(after: String): AuthoredImage? = connection.prepare(
-        "SELECT id,mime,width,height,bytes FROM authored_images WHERE transfer='owed' ORDER BY id<=?,id LIMIT 1"
+        "SELECT id,mime,width,height,sha256,bytes FROM authored_images WHERE transfer='owed' ORDER BY id<=?,id LIMIT 1"
     ).use {
         it.bindText(1, after)
         if (it.step()) imageRow(it) else null
@@ -355,7 +355,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
 
     private fun imageRow(row: SQLiteStatement) = AuthoredImage(
         UUID.fromString(row.getText(0)), ImageMime.parse(row.getText(1)), row.getLong(2).toInt(),
-        row.getLong(3).toInt(), row.getBlob(4),
+        row.getLong(3).toInt(), row.getText(4), row.getBlob(5),
     )
 
     fun cacheImage(image: AuthoredImage): AuthoredImage {
@@ -370,9 +370,10 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
             if (refusal == null) "confirmed" else "refused", refusal, id)
     }
 
-    fun retryRefusedImages() {
+    fun retryRefusedImages(): Boolean {
         requireWriting()
-        run("UPDATE authored_images SET transfer='owed',reason=NULL WHERE transfer='refused'")
+        return rows("""UPDATE authored_images SET transfer='owed',reason=NULL
+            WHERE transfer='refused' AND reason!='E_AUTHORED_IMAGE_CONFLICT' RETURNING id""").length() > 0
     }
 
     fun imageDebt(): JSONObject {
@@ -397,8 +398,9 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
     fun exportImages(output: OutputStream) {
         check(imageRecoveryFrozen())
         val archive = AuthoredImageArchive(account, output)
-        connection.prepare("SELECT id,bytes FROM authored_images ORDER BY id").use { images ->
-            while (images.step()) archive.add(images.getText(0), images.getBlob(1))
+        connection.prepare("SELECT id,bytes,reason FROM authored_images ORDER BY id").use { images ->
+            while (images.step()) archive.add(images.getText(0), images.getBlob(1),
+                !images.isNull(2) && images.getText(2) == "E_AUTHORED_IMAGE_CONFLICT")
         }
         archive.finish()
     }
