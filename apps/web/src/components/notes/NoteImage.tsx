@@ -25,9 +25,9 @@ export function noteImageCanvas(bitmap: ImageBitmap): HTMLCanvasElement | undefi
     const canvas = document.createElement("canvas");
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
-    const renderer = canvas.getContext("bitmaprenderer");
-    if (!renderer) return;
-    renderer.transferFromImageBitmap(bitmap);
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     canvas.setAttribute("role", "img");
     return canvas;
   } catch {
