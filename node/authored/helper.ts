@@ -34,7 +34,7 @@ const commandKeys = new Map<string, string>(Object.entries({
   capture_passage: "anchor_id source_ref normalized_exact prefix suffix capture",
   batch: "intents",
   set_work_designation: "ref designation", set_todo: "ref lifecycle today",
-  set_habit_completion: "ref local_date completed today", clear_work_day: "ref local_date",
+  set_habit_completion: "ref local_date completed today",
   restore_work_designation: "ref expected designation", restore_todo_lifecycle: "ref expected lifecycle",
   restore_todo_due_date: "ref expected due_date",
   restore_habit_completion: "ref expected local_date completed",

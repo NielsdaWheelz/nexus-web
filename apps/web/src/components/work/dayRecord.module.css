@@ -1,0 +1,38 @@
+.record {
+  position: relative;
+  list-style: none;
+  margin-block: 0.5lh 0;
+  padding-inline-start: var(--outline-disclose);
+  padding-block-start: var(--space-2);
+}
+.record::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: var(--outline-text-start);
+  inline-size: var(--size-xl);
+  border-block-start: var(--stroke-hairline) solid var(--edge-subtle);
+}
+.row {
+  display: flex;
+  align-items: baseline;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.record:not([data-windowed]) .row[data-habit] {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-end: var(--space-2);
+  max-inline-size: 100%;
+}
+.sign {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: var(--outline-sign);
+  block-size: 1lh;
+}
+@media (any-pointer: coarse) {
+  .sign { block-size: 44px; }
+}

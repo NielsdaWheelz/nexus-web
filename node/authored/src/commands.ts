@@ -110,7 +110,6 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
       case "review_card":
       case "restore_card_answer":
       case "restore_card_review":
-      case "clear_work_day":
       case "restore_work_designation":
       case "restore_todo_lifecycle":
       case "restore_todo_due_date":

@@ -27,4 +27,8 @@ pane. no data change.
 
 ## resolved when
 
-the owner rules it in and it ships, or rules it out and this file is deleted.
+the owner ruled in the track for each row's existing trailing cell in
+[the leaf](../leaf.md). the issue stays open until a repeat can name every
+other parent and a highlight's citation can stand in the track. repeat names
+need [the complete incidence read](outline-mirror-pill-unloaded-parents.md).
+the citation currently mounts inside the row's body cell.

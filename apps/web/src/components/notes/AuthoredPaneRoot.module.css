@@ -1,6 +1,6 @@
 .title {
   min-width: 0;
-  width: 100%;
+  padding-inline-start: var(--outline-text-start);
 }
 
 /* `font` does not reset tracking, so the display line's reaches the field only by inheritance. */
@@ -18,18 +18,13 @@
 /* a note's body is the paper's opening paragraph; work leads it with its sign in the rows' sign
    column, so the body starts where the rows' words do. */
 .note {
-  width: 100%;
   min-width: 0;
-  font-size: 1.125em;
-}
-
-.note:has(> .sign:not(:empty)) {
   display: grid;
-  grid-template-columns: var(--outline-disclose) var(--outline-sign) minmax(0, 1fr);
+  grid-template-columns: var(--outline-disclose) var(--outline-sign) minmax(0, 1fr) minmax(0, auto);
   align-items: start;
 }
 
-.note:has(> .sign:not(:empty)) > :not(.sign) {
+.note > :not(.sign, .tail) {
   grid-column: 3;
 }
 
@@ -45,11 +40,23 @@
   display: none;
 }
 
-.todoFacts {
-  margin-inline-start: calc(var(--outline-disclose) + var(--outline-sign) - var(--space-2));
-  color: var(--ink-muted);
-  --control-font-family: var(--font-mono);
-  --control-font-size: var(--text-xs);
+.tail {
+  grid-column: 4;
+  min-width: 0;
+  align-content: center;
+  min-height: 1lh;
+  padding-inline-start: var(--leaf-tail-leading, var(--space-2));
+}
+
+.tail:empty {display: none; }
+@media (any-pointer: coarse) {
+  .sign {block-size: 44px;}
+}
+
+.note[data-work-state="done"] {--note-ink: var(--ink-muted);}
+.note[data-work-state="cancelled"] > :not(.sign, .tail) {
+  --note-ink: var(--ink-faint);
+  text-decoration: line-through;
 }
 
 .todoForm {
@@ -64,8 +71,4 @@
 .todoForm > label > :is(input, textarea) {
   display: block;
   margin-block-start: var(--space-1);
-}
-
-.optional {
-  color: var(--ink-muted);
 }

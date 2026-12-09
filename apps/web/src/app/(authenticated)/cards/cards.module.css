@@ -2,11 +2,8 @@
   --control-min-size: 44px;
   display: grid;
   gap: var(--space-4);
-  inline-size: 100%;
-  max-inline-size: 64ch;
-  margin-inline: auto;
-  padding: var(--space-2) var(--space-4) var(--space-6);
 }
+.pane > * { min-inline-size: 0; margin-inline-start: var(--outline-text-start); }
 .header {
   display: flex;
   align-items: baseline;

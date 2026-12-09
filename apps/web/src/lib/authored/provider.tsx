@@ -14,6 +14,7 @@ import { staleBuild, TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { conditionLine, useCondition, useLagging } from "@/lib/account/condition";
 import { bindBrowserAdmission, installedApp, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure } from "@/lib/notes/runtime";
+import { openFoldMemory, type FoldMemory } from "@/lib/notes/foldMemory";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { discardFailedAuthoredSetup } from "./signOut";
 import { AuthoredSetupError, openAuthoredStore } from "./client";
@@ -33,6 +34,8 @@ export function useAuthoredSignIn() { const value = useContext(SignInContext); i
 const AccountContext = createContext<string | null>(null);
 export function useAuthoredAccountId(): string { const accountId = useContext(AccountContext); if (accountId === null) throw new Error("authored account is not open"); return accountId; }
 const StoreContext = createContext<AuthoredStore | null>(null);
+const FoldMemoryContext = createContext<FoldMemory | null>(null);
+export function useFoldMemory(): FoldMemory | null { return useContext(FoldMemoryContext); }
 const DetailContext = createContext<string | null>(null);
 export function useAuthoredSyncDetail(): string | null { return useContext(DetailContext); }
 const StatusContext = createContext<SyncStatus>("preparing");
@@ -66,6 +69,7 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
 )) {
   const { accountId, children, host = "workspace" } = props;
   const [store, setStore] = useState<AuthoredStore | null>(null);
+  const [foldMemory, setFoldMemory] = useState<FoldMemory | null>(null);
   const [sync, setSync] = useState(PREPARING);
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<unknown | null>(null);
@@ -121,29 +125,36 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
     window.addEventListener("nexus:authored-retired", retired);
     let live = true;
     let publishedReady = false;
+    let foldLoadFailed = false;
     let opened: AuthoredStore | null = null;
     let unsubscribe: (() => void) | null = null;
-    setStore(null); setReady(false); setOpening(true); setSync(PREPARING);
+    setStore(null); setFoldMemory(null); setReady(false); setOpening(true); setSync(PREPARING);
     void openAuthoredStore(accountId).then(value => {
       opened = value;
       if (!live) { void value.close(); return; }
+      void openFoldMemory(value, line => { if (live && !explicitlyRetired) say(line); }).then(memory => {
+        if (live) setFoldMemory(memory);
+      }, error => {
+        foldLoadFailed = true;
+        if (live) fail(error);
+      });
       unsubscribe = value.sync_status((status, detail, failure) => {
         if (!live) return;
         setSync({ status, detail, failure });
         if (publishedReady || status === "preparing" && detail === null) return;
         void value.readReplica().then(replica => {
-          if (!live || publishedReady) return;
+          if (!live || publishedReady || foldLoadFailed) return;
           publishedReady = replica.provisioning_complete; setReady(publishedReady);
           if (publishedReady || detail !== null) { setFailure(null); setOpening(false); }
         }, error => { if (live && !publishedReady) fail(error); });
       });
       setStore(value);
-    }, error => { if (live) fail(error); });
+    }).catch(error => { if (live) fail(error); });
     return () => { window.removeEventListener("nexus:authored-retired", retired); releaseAccount(); releaseAdmission(); live = false; unsubscribe?.(); if (opened) void (explicitlyRetired ? discardWritingRuntime(accountId) : closeWritingRuntime(accountId)).then(() => opened?.close()).catch(reportError); };
-  }, [accountId, attempt, host, fail]);
+  }, [accountId, attempt, host, fail, say]);
   if (defect) throw defect.error;
   if (failure === null && store && ready) return <SignInContext value={{ signIn, busy: signingIn }}><AccountContext value={accountId}><StoreContext value={store}><StatusContext value={sync.status}><DetailContext value={sync.detail}>
-    <AccountSlips accountId={accountId} signIn={signInVerb} />{children}
+    <AccountSlips accountId={accountId} signIn={signInVerb} /><FoldMemoryContext value={foldMemory}>{children}</FoldMemoryContext>
   </DetailContext></StatusContext></StoreContext></AccountContext></SignInContext>;
   const retrySetup = () => { if (opening) return; setOpening(true); retry(value => value + 1); };
   const retryVerb: CommandVerb = { label: "retry", commandKey: "RetrySetup", run: retrySetup, busy: opening };

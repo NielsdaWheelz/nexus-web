@@ -15,7 +15,7 @@ import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authore
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
 import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, INCIDENT_LINKS_SQL, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
-import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, type AuthoredQuery, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
+import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, isCapturedIndexQuery, isWorkRegisterKind, type AuthoredQuery, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
 import type { Database } from "./sqlite";
 import { SCOPE_SQL, type ScopeInputsPage, type ScopeProgress, type ScopeTextPage, type ScopeNormalizationInterval, type ScopeRawChunk, type ScopeNormalizationObservation, type NormalizedScopeChunk } from "@nexus/authored/scope";
 
@@ -134,16 +134,14 @@ export class Persistence {
     if (!provisioning_complete) throw new Error("authored corpus is still preparing");
     if ("expected_revision" in query || query.kind === "cards_due" || query.kind === "work_row" || query.kind === "register_label" || query.kind === "habit_days" || query.kind === "latest_habit_date") {
       const plan = compileQuery(query);
+      const field = isWorkRegisterKind(query.kind) || query.kind === "work_row" ? "work_index" : query.kind;
       if ("expected_revision" in query && query.expected_revision !== null && store_revision !== query.expected_revision) {
-        const field = query.kind === "work_pending" || query.kind === "work_completed" ? "work_index" : query.kind;
         return {[field]: {kind: "changed"}, store_revision} as QueryResult<typeof query.kind>;
       }
       const rows = await this.db.all(plan.sql, plan.params);
       const [record] = rows;
-      if ((query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" ||
-        query.kind === "work_pending" || query.kind === "work_completed") &&
+      if (isCapturedIndexQuery(query) &&
         (query.at.kind === "retain" || query.at.kind === "release")) {
-        const field = query.kind === "work_pending" || query.kind === "work_completed" ? "work_index" : query.kind;
         return {[field]: query.at.kind === "retain" ? {kind: "retained"} : null, store_revision} as QueryResult<typeof query.kind>;
       }
       if (query.kind === "habit_days") {
@@ -152,15 +150,13 @@ export class Persistence {
         return {store_revision, latest_habit_date: typeof record?.local_date === "string" ? record.local_date : null};
       } else if (query.kind === "register_label") {
         return {store_revision, register_label: record ? {label: typeof record.label === "string" ? record.label : null, oversized: Number(record.oversized) === 1} : null};
-      } else if (query.kind === "page_register" || query.kind === "habits" || query.kind === "mentions" || query.kind === "daily_index" || query.kind === "cards_due") {
-        return {[query.kind]: JSON.parse(String(record!.register)), store_revision} as QueryResult<typeof query.kind>;
-      } else if (query.kind === "work_pending" || query.kind === "work_completed" || query.kind === "work_row") {
-        return {store_revision, work_index: JSON.parse(String(record!.register))};
-      } else {
-        const total = Number(record!.total), start = query.start;
-        const raw: [string,string,number][] = JSON.parse(String(record!.items));
-        return {store_revision, outline_filter: {kind: "range", start, total, items: raw.map(([link_id,other_ref,matched]) => ({link_id,other_ref,matched: matched === 1}))}};
       }
+      if (query.kind !== "outline_filter") {
+        return {[field]: JSON.parse(String(record!.register)), store_revision} as QueryResult<typeof query.kind>;
+      }
+      const total = Number(record!.total), start = query.start;
+      const raw: [string,string,number][] = JSON.parse(String(record!.items));
+      return {store_revision, outline_filter: {kind: "range", start, total, items: raw.map(([link_id,other_ref,matched]) => ({link_id,other_ref,matched: matched === 1}))}};
     }
     if (query.kind === "excerpt") {
       const result = await excerptQuery(plan => this.db.all(plan.sql,plan.params),query);

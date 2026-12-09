@@ -1,13 +1,9 @@
-/* The journal is set in the reader's type (the role on its body). Block spacing is written in lh on elements in
-   the paper's own type, never on a display line. Furniture (the band's date, a day's head and title, its completed
-   line, the agenda's words) starts where the rows' words do: the disclose and sign columns from the outline's origin,
-   which the role sizes for every pitch and pointer. */
 .band {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: .5lh var(--space-6) 0 calc(var(--outline-disclose) + var(--outline-sign));
+  padding-inline-start: var(--outline-text-start);
   margin-block-end: .5lh;
 }
 
@@ -26,11 +22,15 @@
 .day {
   position: absolute;
   inset-inline: 0;
-  overflow: clip;
+  overflow-y: clip;
 }
 
 .natural {
   padding-block: .5lh 2.5lh;
+}
+
+.day[data-last] .natural {
+  padding-block-end: 0;
 }
 
 .day:not([data-last])::after {
@@ -68,11 +68,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   margin-block-end: .5lh;
-}
-
-.heading,
-.title {
-  padding-inline: calc(var(--outline-disclose) + var(--outline-sign)) var(--space-6);
+  padding-inline-start: var(--outline-text-start);
 }
 
 /* Invariant: every day's h2 has identical metrics; journalWindow reads the first one. Only the inner name is sized. */
@@ -80,18 +76,6 @@
   min-inline-size: 0;
   margin: 0;
   font: inherit;
-}
-
-.dayName {
-  display: block;
-  font-size: 1.3125em;
-  line-height: 1lh;
-}
-
-:global([data-theme="elvish"]) .dayName {
-  font-family: var(--font-display);
-  font-weight: 300;
-  font-size: 1.5625em;
 }
 
 .title {
@@ -114,7 +98,6 @@
   }
 }
 
-.navigation,
 .continuation {
   display: flex;
   flex-wrap: wrap;
@@ -122,32 +105,20 @@
   gap: var(--space-2);
 }
 
-.runningName {
-  font-family: var(--reader-font-family, var(--font-serif));
-  font-size: var(--text-sm);
-  font-style: italic;
-  font-weight: var(--weight-regular);
-  color: var(--ink);
-}
-
 .day:focus-within .continuation {
   position: static;
   width: auto;
   height: auto;
   margin: var(--space-4) 0 0;
-  padding-inline: var(--space-6);
+  padding-inline-start: var(--outline-text-start);
   overflow: visible;
   clip-path: none;
   white-space: normal;
 }
 
-.runningName[data-yielded] {
-  visibility: hidden;
-}
-
 .status {
   position: absolute;
-  inset-inline: var(--space-6);
+  inset-inline: var(--outline-text-start) 0;
   margin-block-start: 3lh;
   max-block-size: calc(100% - 3lh);
   overflow: auto;
