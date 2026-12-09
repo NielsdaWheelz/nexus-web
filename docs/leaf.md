@@ -178,3 +178,6 @@ a notes size separate from the reader profile; hover previews; a link popover; p
 8. the margin carries the line's own apparatus.
 
 **review.** an adversarial read against the code and both sibling specs, 2026-12-08, changed: fold writes (from a derived pass to presses only), the lane load (the status filter stops at 120 rows), first sight's gate (incidence is stale when `open` is computed), the track's layout (absolute tails overlapped and were clipped in the journal), the yield hook (an element swap disarmed the header), the mention anchor (`routeFor` skips x-capture routing), the sign (ring → halo), and the claim that no file is crossed twice. nothing here has been run.
+
+on 2026-12-09 the owner authorized [focused window batching](issues/leaf-action-latency.md)
+if profiling confirms that window reads account for the slow samples.

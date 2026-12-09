@@ -19,6 +19,6 @@ and `timing-web-admitted/evidence-final.sha256`. the temporary
 
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
-[the leaf](../leaf.md) reserves batching `outline_windows` for a separate
-decision. profile resource lookup, window reads, snapshot admission and paint
-before choosing the repair.
+the owner authorized focused `outline_windows` batching on 2026-12-09 if
+profiling identifies window reads as the bottleneck. measure resource lookup,
+window reads, snapshot admission and paint before choosing the repair.
