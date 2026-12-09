@@ -2303,12 +2303,8 @@ export class OutlineController {
     }
     return null;
   }
-  /** The bullet's route carries the entering link so the opened outline excludes it. */
   private href(row: OutlineRow): string | null {
-    const base = row.resource ? localResourceHref(row.resource) : row.ref ? `/${row.kind === "title" ? "pages" : "notes"}/${row.ref.split(":")[1]}` : null;
-    if (base === null || !row.link) return base;
-    const [path, hash] = base.split("#");
-    return `${path}${path!.includes("?") ? "&" : "?"}via=${row.link.link_id}${hash ? `#${hash}` : ""}`;
+    return row.resource ? localResourceHref(row.resource) : row.ref ? `/${row.kind === "title" ? "pages" : "notes"}/${row.ref.split(":")[1]}` : null;
   }
   /** Visible links on the row's resource across the loaded windows and the pending fields; 1 when unknown. */
   private mirrors(row: OutlineRow): number {return row.ref ? Math.max(1, this.incidence.get(row.ref)?.size ?? 0) : 1;}

@@ -52,9 +52,7 @@ export interface LocalOutlineHandle {
 }
 type Props = {rootRef: string; workPageRef?: string | null; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
   filter?: string; occurrencePrefix?: string; attached?: boolean; historyAllowance?: OutlineHistoryAllowance | null; presentationAllowance?: OutlinePresentationAllowance | null; rootPresentation?: RootPresentation; initialRows?: 1 | 32;
-  onControllerReady?(controller: OutlineController | null): void; childrenVisible?: boolean; quietOpening?: boolean;
-  /** The link the pane was opened through; the outline omits it, so the parent is not listed as a child. */
-  entering?: string};
+  onControllerReady?(controller: OutlineController | null): void; childrenVisible?: boolean; quietOpening?: boolean};
 const EMPTY_INTENTS: readonly Intent[] = [];
 const SharedOutline = createContext<OutlineController | null>(null);
 type Session = OutlineSession & {input: OutlinePendingInput; revision: number; remoteScopes: ReadonlyMap<string, OpenOutlineScope>};
@@ -89,7 +87,7 @@ function OutlineRoot(props: Props) {return useLocalOutlineRoot(props).view;}
 
 /** The route and editing host consume one root read; descendants retain their
  * own collectors. Canonical root metadata survives paging and refresh failure. */
-export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, entering, onControllerReady, childrenVisible = true,
+export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, onControllerReady, childrenVisible = true,
   attached = true, historyAllowance = null, presentationAllowance = null, rootPresentation = "paper", initialRows = 32, quietOpening = false}: Props): LocalOutlineRoot {
   const runtime = useWritingRuntime();
   const guard = useWorkGuard();
@@ -102,10 +100,8 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   useLayoutEffect(() => {pane.current = {beforeLayout, revealAnchor, paneInputLease};}, [beforeLayout, revealAnchor, paneInputLease]);
   const retained = usePaneVisitRetained();
   const inherited = useContext(ResourceBranch);
-  const branch = useMemo(() => {
-    const rooted = inherited.ancestors.has(rootRef) ? inherited : {...inherited, ancestors: new Map(inherited.ancestors).set(rootRef, {kind: "root"} as const)};
-    return entering ? {...rooted, traversedEdgeIds: new Set(rooted.traversedEdgeIds).add(entering)} : rooted;
-  }, [inherited, rootRef, entering]);
+  const branch = useMemo(() => inherited.ancestors.has(rootRef) ? inherited
+    : {...inherited, ancestors: new Map(inherited.ancestors).set(rootRef, {kind: "root"} as const)}, [inherited, rootRef]);
   const [revision, setRevision] = useState(0);
   const notify = useCallback(() => setRevision(value => value + 1), []);
   const pending = useEditorDraft<Session>(`Outline.Session:${occurrencePrefix}`, () => ({input: new OutlinePendingInput(), revision: 0, opened: new Set(), identities: new Map(), remoteScopes: new Map()}), pendingRisk);
