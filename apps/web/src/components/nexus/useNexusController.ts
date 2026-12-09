@@ -58,7 +58,7 @@ import { captureToday, createTitledPage, dailyDateFor } from "@/lib/notes/api";
 import { useRenderEnvironment, useViewportState } from "@/lib/renderEnvironment/provider";
 import { activateResource } from "@/lib/resources/activation";
 import { matchesShortcut, SHORTCUTS } from "@/lib/shortcuts";
-import { getInteractionGeneration, hasActiveInteractionOwner, hasWorkspaceNavigationBlocker, isTopmostInteractionOwner } from "@/lib/ui/overlay";
+import { getInteractionGeneration, hasActiveInteractionOwner, hasWorkspaceNavigationBlocker, isTopmostInteractionOwner, onOverlayStack } from "@/lib/ui/overlay";
 import type { DismissDecision, Layer } from "@/lib/ui/overlay";
 import type { OpenIntent } from "@/lib/ui/targetActivation";
 import { findPaneChromeFocusTarget, findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
@@ -92,7 +92,7 @@ export type NexusController = ReturnType<typeof useNexusController>;
 export function useNexusController() {
   const { ctx } = useActionRuntime();
   const { openSheet } = usePlayerPresentation();
-  const { say } = useOutcome();
+  const outcome = useOutcome();
   const interactionLayer = useRef<Layer | null>(null);
   const { accountId, calendarTimeZone } = useAuthenticatedAccount();
   const guard = useWorkGuard();
@@ -175,7 +175,11 @@ export function useNexusController() {
   /** A reader selection read at open. */
   const [useText, setUseText] = useState<string | null>(null);
   const [marked, setMarked] = useState<readonly string[]>([]);
-  const announce = useCallback((fact: string) => { say({ fact }); }, [say]);
+  const nexusOutcome = useCallback(() => {
+    const modal = interactionLayer.current;
+    return modal !== null && onOverlayStack(modal) ? outcome.at(modal) : outcome;
+  }, [outcome]);
+  const announce = useCallback((fact: string) => { nexusOutcome().say({ fact }); }, [nexusOutcome]);
   const [reorderSpeech, setReorderSpeech] = useState("");
   const [paneFocus, setPaneFocus] = useState<{ key: string | null; revision: number }>({ key: null, revision: 0 });
   const [defect, setDefect] = useState<{ readonly error: unknown } | null>(null);
@@ -411,10 +415,10 @@ export function useNexusController() {
     }
     const local = row?.localMatch;
     if (local && find.missingLocal.has(local.resource.ref)) { announce(WITHDRAWN); return null; }
-    if (action.kind === "Unavailable") { say({ fact: /[….?!]$/.test(action.reason) ? action.reason : `${action.reason}.` }); return null; }
+    if (action.kind === "Unavailable") { announce(/[….?!]$/.test(action.reason) ? action.reason : `${action.reason}.`); return null; }
     if (local && !find.localValidationReady && !find.local.some(match => match.resource.ref === local.resource.ref
       && (match.matchedField === "annotation") === (local.matchedField === "annotation"))) {
-      say({ fact: "still checking that result." });
+      announce("still checking that result.");
       return null;
     }
     const current = currentPage.current;
@@ -530,7 +534,7 @@ export function useNexusController() {
       const localDate = dailyDateFor(target.date, calendarTimeZone);
       if (localDate === null) {
         const account = getDestination("account");
-        say({ fact: ACCOUNT_DAY_UNAVAILABLE }, [{ label: account.label, href: account.href }]);
+        nexusOutcome().say({ fact: ACCOUNT_DAY_UNAVAILABLE }, [{ label: account.label, href: account.href }]);
         return { kind: "Cancelled" };
       }
       const text = target.entry.kind === "AppendNote" ? target.entry.initialText : "";
@@ -559,6 +563,7 @@ export function useNexusController() {
   }
 
   function capture(running: WritingCapture & { readonly submit: Extract<ReplayableSubmitState, { kind: "Running" }> }, write: () => Promise<unknown>) {
+    const { say } = nexusOutcome();
     void openCreated(running, async hold => {
       try {
         await write();
@@ -709,7 +714,7 @@ export function useNexusController() {
     if (intent.kind === "QuickAction") {
       const action = NEXUS_COMMANDS[intent.actionId].action("");
       if (action.kind === "Available") run(action.target, PROGRAMMATIC_NEXUS_TARGET_ACTIVATION, undefined, { mode: "Blank", control: "Search", query: "" });
-      else say({ fact: `${action.reason}.` });
+      else announce(`${action.reason}.`);
     }
   }
 
@@ -816,7 +821,7 @@ export function useNexusController() {
     const selection = workspace.closePane(paneId);
     if (selection === null) return;
     finishNavigation(selection.paneId);
-    say({ fact: `closed ${title}` }, [{ label: "reopen", commandKey: `reopen pane ${paneId}`, run: () => {
+    outcome.say({ fact: `closed ${title}` }, [{ label: "reopen", commandKey: `reopen pane ${paneId}`, run: () => {
       activate({ kind: "Available", target: { kind: "RestorePane", paneId } }, PROGRAMMATIC_NEXUS_TARGET_ACTIVATION);
       handoffPaneId.current = null;
       const generation = getInteractionGeneration();

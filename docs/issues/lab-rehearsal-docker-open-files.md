@@ -75,3 +75,7 @@ chromium runs at `41ce59d6f`. docker still held the clean
 checkouts hit the same guard. the player stow qualification records the
 browser verdict and timing independently of the temporary artifacts.
 [player stow](../player-stow.md#qualification)
+
+on 2026-12-09 the foot's browser and android labs removed their owned runtimes.
+docker virtualization pid 5791 held detached source checkouts, including the
+baseline and candidate for the modal-origin fix. [foot qualification](../foot.md#qualification)

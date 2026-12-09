@@ -63,7 +63,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
   const opening = useRef(false); opening.current ||= wanted;
   const opened = useWritingDocument(editable && owned.current === highlightRef && opening.current ? highlightRef : null);
   const guard = useWorkGuard();
-  const {say} = useOutcome("immediate");
+  const {say} = useOutcome();
   const [history, setHistory] = useState<{document: WritingDocument; value: EditorHistory} | null>(null);
   useEffect(() => {
     const document = opened.document;

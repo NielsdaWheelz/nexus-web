@@ -21,6 +21,7 @@ import { openAsyncResult } from "@/lib/panes/openResult";
 import { workspaceTargetActivationIntent, type OpenIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
+import type { Layer } from "@/lib/ui/overlay";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import styles from "./page.module.css";
 
@@ -45,7 +46,7 @@ export function useLibraryCreation() {
   const runtime = requirePaneRuntime(usePaneRuntime(), "library creation");
   const { ctx } = useActionRuntime();
   const fail = useThrowLater();
-  const outcome = useOutcome();
+  const feedback = useOutcome();
   const resendFeedback = useResendFeedback();
   const guard = useWorkGuard();
   const owner = useResourceDraft<{ creation: Creation; flight: Delivery | null }>("Libraries.Creation", () => ({
@@ -59,6 +60,7 @@ export function useLibraryCreation() {
   const readCreation = owner.read;
   const [visible, setVisible] = useState(false);
   const open = useRef(false);
+  const interactionLayer = useRef<Layer | null>(null);
   const mounted = useRef(false);
   const trigger = useRef<HTMLElement | null>(null);
   const navigating = useRef(false);
@@ -108,6 +110,7 @@ export function useLibraryCreation() {
   };
   const deliver = async (attempt: Attempt, unconfirmed: number) => {
     if (!mounted.current || owner.read().flight) return;
+    const outcome = open.current ? feedback.at(interactionLayer.current) : feedback;
     const delivery: Delivery = { mayOpen: true };
     owner.set(value => ({ ...value, flight: delivery }));
     transition({ kind: "Sending", attempt, unconfirmed });
@@ -186,6 +189,7 @@ export function useLibraryCreation() {
       {hold !== null && presentation !== null && !visible ? <Hold {...hold} {...presentation} /> : null}
       <Dialog
         open={visible}
+        interactionLayer={interactionLayer}
         title="new library"
         className={styles.creationDialog}
         onClose={close}

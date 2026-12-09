@@ -13,7 +13,7 @@ import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { tryWorkCommand } from "@/lib/notes/work";
 import type { OutlineHistory } from "@/lib/notes/structure";
 import { habitDateLabel, isLocalDate, shiftLocalDate } from "@/lib/localDate";
-import type { ReturnFocusTarget } from "@/lib/ui/overlay";
+import type { Layer, ReturnFocusTarget } from "@/lib/ui/overlay";
 import styles from "@/components/work/dailyWork.module.css";
 
 export default function HabitHistoryDialog({noteRef,local_date,history,onClose,returnFocusTo,returnFocusFallback,open}:{
@@ -21,7 +21,8 @@ export default function HabitHistoryDialog({noteRef,local_date,history,onClose,r
   returnFocusTo:ReturnFocusTarget;returnFocusFallback:ReturnFocusTarget;open:boolean;
 }) {
   const today = useAccountToday();
-  const {say} = useOutcome();
+  const feedback = useOutcome();
+  const interactionLayer = useRef<Layer | null>(null);
   const read = useAuthoredQuery({kind:"resource",ref:noteRef});
   const resource = read.data?.rows[0]?.resource;
   const work = resource?.work;
@@ -69,6 +70,7 @@ export default function HabitHistoryDialog({noteRef,local_date,history,onClose,r
   }, [date,activeDate,read.data]);
   const toggle = (day:string) => {
     if (busy || !tracking || read.error !== null || today === null || day > today) return;
+    const {say} = feedback.at(interactionLayer.current);
     setBusy(true);
     const settled = () => setBusy(false);
     void tryWorkCommand(history,{kind:"set_habit_completion",ref:noteRef,local_date:day,completed:!checked.has(day),today},say).then(settled,error=>{
@@ -77,7 +79,7 @@ export default function HabitHistoryDialog({noteRef,local_date,history,onClose,r
     });
   };
   if (failure) throw failure.error;
-  return <Dialog open={open} title="habit history" onClose={onClose} returnFocusTo={returnFocusTo} returnFocusFallback={returnFocusFallback}
+  return <Dialog open={open} interactionLayer={interactionLayer} title="habit history" onClose={onClose} returnFocusTo={returnFocusTo} returnFocusFallback={returnFocusFallback}
     initialFocus={panel=>panel.querySelector<HTMLButtonElement>(`[data-habit-date="${local_date}"]:not(:disabled)`) ?? panel.querySelector('button[aria-label="previous month"]')}>
     <div ref={root} className={styles.calendar}>
       <AuthoredReadFailure {...read} noun="habit history" />

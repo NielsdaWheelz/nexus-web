@@ -5,9 +5,11 @@ import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useM
 import {ResourceBranch, ResourceOutlineContext} from "@/components/resources/ResourceOutlineList";
 import Dialog from "@/components/ui/Dialog";
 import {useCopyFeedback} from "@/components/ui/useCopyFeedback";
+import {Announcement} from "@/components/feedback/Announcement";
 import {Hold, useOutcome} from "@/components/feedback/Feedback";
 import {Fact} from "@/components/feedback/Fact";
 import {Ruling} from "@/components/feedback/Ruling";
+import {keepsNoticeTouchFocus} from "@/components/feedback/Slips";
 import {useStage, type CommandVerb} from "@/components/feedback/stage";
 import {OutlineEmbeddingOccurrence, useEditorDraft} from "@/lib/notes/editorHost";
 import {useWordsAtRisk, useWritingRuntime} from "@/lib/notes/hooks";
@@ -94,12 +96,12 @@ export function useLocalOutlineRoot({rootRef, rootMode, rootField, prelude = EMP
   const canonicalRoot = rootMode === "canonical-page" ? "page" : rootMode === "canonical-note" ? "note" : null;
   const runtime = useWritingRuntime();
   const stage = useStage(), workspace = useLatestWorkspace();
-  const {say: reportRefusal} = useOutcome("immediate");
+  const {say: reportRefusal} = useOutcome();
   const onDisplacedNote = useCallback((ref: string, reason: string) => {
     const href = routeFor(ref);
     if (href === null) throw new Error("Displaced writing needs a permanent address");
     const key = `displaced-note:${ref}`;
-    stage.hold({key, owner: {address: {kind: "Workspace"}}, frame: null, risk: false, attempt: 0, delivery: "immediate",
+    stage.hold({key, owner: {address: {kind: "Workspace"}}, frame: null, risk: false, attempt: 0,
       line: {fact: "the note is saved on this device.", reason}, verbs: [
         {label: "open note", href, onActivate: event => {
           const current = workspace();
@@ -199,7 +201,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   useLayoutEffect(() => controller.setMotion(motion), [controller, motion]);
   useLayoutEffect(() => controller.readLayout().geometry.refreshRange?.());
   controller.platform = useRenderEnvironment().platform;
-  const {say} = useOutcome("immediate");
+  const {say} = useOutcome();
   const [manualCopy, setManualCopy] = useState<string | null>(null);
   const copied = useCopyFeedback(pending.owner);
   const copy = (text: string) => copied.copy(text).then(() => setManualCopy(null), (error: unknown) => {
@@ -250,7 +252,8 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
       controller.revealTouchCommands(event);
       if (event instanceof KeyboardEvent && event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing)
         controller.armNativeEntry();
-      if (event.type === "pointerdown" && !controller.ownsInteraction(event.target)) controller.withdraw();
+      if (event instanceof PointerEvent && !keepsNoticeTouchFocus(event) && !controller.ownsInteraction(event.target))
+        controller.withdraw();
     };
     document.addEventListener("pointerdown", intent, true); document.addEventListener("keydown", intent, true); document.addEventListener("beforeinput", intent, true);
     return () => {document.removeEventListener("pointerdown", intent, true); document.removeEventListener("keydown", intent, true); document.removeEventListener("beforeinput", intent, true);};
@@ -283,12 +286,9 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
     if (refusal === null || pendingError !== null) return;
     return say(refusal instanceof OutlineActionRefusal ? refusal.line : {fact: "couldn’t change this outline on this device."});
   }, [refusal, pendingError, say]);
-  // One slip per announced occurrence. Caret movement can clear the controller's text during its dwell.
+  // Caret movement can clear the controller's text without making a new occurrence.
   const announcementId = controller.announcementId;
-  useEffect(() => {
-    const text = controller.announcement;
-    if (text) return say({fact: text});
-  }, [controller, announcementId, say]);
+  const announcement = useMemo(() => ({id: announcementId, text: controller.announcement}), [controller, announcementId]);
   const type = readerType(useReaderProfile());
   const defect = [pendingError, failed, refusal].find(error => error !== null && !(error instanceof OutlineActionRefusal) && !(error instanceof WorkConversionError) && !(error instanceof WorkJoinError) && !(error instanceof WorkUnavailableError) && !isAuthoredStorageFailure(error));
   if (defect !== undefined) throw defect;
@@ -306,6 +306,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
       const next = event.relatedTarget;
       if (!(next instanceof Element && (next.closest(`[data-outline-session="${pending.value.input.root_id}"]`) || next.closest("[data-outline-commands]")))) controller.setFocused(false);
     }}><OutlineDrag controller={controller}>
+      <Announcement text={announcement.text} level="Polite" occurrence={announcement}/>
       {pendingError !== null ? <Hold id={`outline-pending:${occurrencePrefix}`} attempt={pending.value.input.failures} risk line={{fact: "this note isn’t saved yet."}}
         verbs={pendingCopyAvailable ? [retryPending, copyPending] : [retryPending]}/> : null}
       <Dialog open={manualCopy !== null} title="copy text" onClose={() => setManualCopy(null)}>

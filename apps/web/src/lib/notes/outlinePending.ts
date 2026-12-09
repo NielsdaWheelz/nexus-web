@@ -35,6 +35,7 @@ interface InputOwner {
   rangeSnapshot(): RangeSnapshot;
   canRetain(): boolean;
   installRange(plan: RangePlan, mayFocus: () => boolean, action: "undo" | "redo" | null): void;
+  indented(count: number): void;
   document(ref: string): WritingDocument | null;
   occurrence(row_id: string): PendingOutlineField | null;
   prepared(row: PendingOutlineField, document: WritingDocument): void;
@@ -405,7 +406,12 @@ export class OutlinePendingInput {
       owner.installRange({...plan, changes, selection_before: forward ? plan.selection_before : plan.selection_after,
         selection_after: forward ? plan.selection_after : plan.selection_before}, mayFocus, action);
       void admission.committed.then(async receipt => {
-        if (receipt.placement?.kind !== "skipped") return;
+        if (receipt.placement?.kind !== "skipped") {
+          if (receipt.placement?.kind === "applied" && action === null && plan.command === "indent" && this.owner === owner && mayFocus()) {
+            owner.indented(plan.changes.length); owner.notify();
+          }
+          return;
+        }
         const desired = await Promise.all(locations);
         const candidates = desired.flatMap((value, index) => value && this.currentPlacement(ids[index]!) === admission.committed ? [value] : []);
         const live = await admission.observed;

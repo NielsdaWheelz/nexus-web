@@ -8,7 +8,7 @@
  * a read settles it. Mount `feedback` once.
  */
 import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
-import { Hold, useOutcome, useResendFeedback, type Outcome } from "@/components/feedback/Feedback";
+import { Hold, useResendFeedback, type Outcome } from "@/components/feedback/Feedback";
 import type { Line, Verbs } from "@/components/feedback/stage";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { type ApiError, outcomeUnknown, requestWithDeadline } from "@/lib/api/client";
@@ -40,6 +40,7 @@ interface Entry {
   readonly ownerId: string;
   /** The surface that saved still stands and shows this save's Facts. */
   readonly shown: () => boolean;
+  readonly outcome: Outcome;
   unregister: () => void;
   state: SettingsSave;
   busy: boolean;
@@ -51,7 +52,7 @@ const EMPTY: readonly Entry[] = [];
 const unconfirmed = (state: SettingsSave) =>
   state.kind === "Unknown" || (state.kind === "Reading" || state.kind === "ReadFailed") && state.reason === "Unknown";
 const unsaved = (entry: Entry) => `couldn’t save the defaults for “${entry.title}”.`;
-function createOwner(accountId: string, guard: WorkGuard, fail: (input: { error: unknown }) => void, outcome: Outcome) {
+function createOwner(accountId: string, guard: WorkGuard, fail: (input: { error: unknown }) => void) {
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
   let snapshot = EMPTY;
@@ -59,7 +60,7 @@ function createOwner(accountId: string, guard: WorkGuard, fail: (input: { error:
   const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
   const emit = () => { snapshot = [...entries.values()]; for (const listener of listeners) listener(); };
   const current = (entry: Entry, scope: AbortController) => lifetime === scope && !scope.signal.aborted && entries.get(entry.podcastId) === entry;
-  const tell = (entry: Entry, line: Line, verbs?: Verbs) => { if (!entry.shown()) outcome.say(line, verbs); };
+  const tell = (entry: Entry, line: Line, verbs?: Verbs) => { if (!entry.shown()) entry.outcome.say(line, verbs); };
   async function read(entry: Entry, reason: Reason, scope: AbortController): Promise<PodcastSettings | null> {
     const command = entry.state.command;
     entry.state = { kind: "Reading", command, reason }; emit();
@@ -112,19 +113,19 @@ function createOwner(accountId: string, guard: WorkGuard, fail: (input: { error:
       if (error !== null) entry.state = error.code === "E_NOT_FOUND" ? { kind: "Absent", command } : { kind: outcomeUnknown(error) ? "Unknown" : "Rejected", command, error };
       invalidateReads("Feeds"); emit();
       if (entry.state.kind === "Absent") tell(entry, { fact: unsaved(entry), reason: "it isn’t available anymore." });
-      if (entry.state.kind === "Rejected") outcome.fail(entry.state.error, unsaved(entry),
+      if (entry.state.kind === "Rejected") entry.outcome.fail(entry.state.error, unsaved(entry),
         { label: "retry", commandKey: `retry ${entry.ownerId}`, run: () => void commands.retry(entry.podcastId) });
       return null;
     } finally { if (current(entry, scope)) { entry.busy = false; emit(); } }
   }
   const commands = {
     state: (id: string | null) => id === null ? null : entries.get(id)?.state ?? null,
-    save(id: string, title: string, patch: Patch, shown: () => boolean) {
+    save(id: string, title: string, patch: Patch, shown: () => boolean, outcome: Outcome) {
       const old = entries.get(id);
       if (old?.busy || old?.state.kind === "Unknown" || old?.state.kind === "ReadFailed") return Promise.resolve(null);
       old?.unregister();
       const ownerId = `podcast-settings:${accountId}:${id}`;
-      const entry: Entry = { podcastId: id, title, ownerId, shown, state: { kind: "Saving", command: { patch: { ...patch } } }, busy: false,
+      const entry: Entry = { podcastId: id, title, ownerId, shown, outcome, state: { kind: "Saving", command: { patch: { ...patch } } }, busy: false,
         attempt: 0, unregister: () => {} };
       entry.unregister = guard.register({ id: ownerId, scope: { kind: "account" }, subscribe, read: () => ({ changed: false, unconfirmed: entry.state.kind === "Saving" || unconfirmed(entry.state), stopsBrowserWork: false }) });
       entries.set(id, entry); return send(entry);
@@ -145,15 +146,14 @@ function createOwner(accountId: string, guard: WorkGuard, fail: (input: { error:
 }
 export function usePodcastSettingsOwner(accountId: string, fail: (input: { error: unknown }) => void) {
   const guard = useWorkGuard();
-  const outcome = useOutcome();
   const resendFeedback = useResendFeedback();
-  const owner = useMemo(() => createOwner(accountId, guard, fail, outcome), [accountId, guard, fail, outcome]);
+  const owner = useMemo(() => createOwner(accountId, guard, fail), [accountId, guard, fail]);
   useLayoutEffect(() => owner.start(), [owner]);
   // Its dialog and the player read `state`; a fresh command object re-renders them.
   const entries = useSyncExternalStore(owner.subscribe, owner.snapshot, () => EMPTY);
   const commands = { ...owner.commands };
   return { commands, feedback: entries.filter(entry => unconfirmed(entry.state)).map(entry =>
-    <Hold key={entry.ownerId} id={entry.ownerId} attempt={entry.attempt}
+    <Hold key={entry.ownerId} id={entry.ownerId} attempt={entry.attempt} modal={entry.outcome.modal}
       {...resendFeedback({ line: { fact: `not sure the defaults for “${entry.title}” saved.`, reason: UNKNOWN_OUTCOME_REASON },
         resend: { label: "check", commandKey: `check ${entry.ownerId}`, run: () => void commands.check(entry.podcastId), busy: entry.state.kind === "Reading" } })} />) };
 }
@@ -165,7 +165,7 @@ export function usePodcastSettingsSave(podcastId: string | null, title: string, 
   const state = commands.state(podcastId);
   return { state, busy: state?.kind === "Saving" || state?.kind === "Reading",
     reset: () => { if (podcastId !== null) commands.reset(podcastId); },
-    save: (patch: Patch) => podcastId !== null && subject !== null ? commands.save(podcastId, title, patch, shown) : Promise.resolve(null),
+    save: (patch: Patch, outcome: Outcome) => podcastId !== null && subject !== null ? commands.save(podcastId, title, patch, shown, outcome) : Promise.resolve(null),
     /** Reads the saved defaults again; never resends. */
     check: () => { if (podcastId !== null) void commands.check(podcastId); },
   };

@@ -28,6 +28,7 @@ import HighlightAnnotation from "@/components/notes/HighlightAnnotation";
 import {useLinkedWorkCapture} from "@/components/notes/LinkedTodoDialog";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import { useEditorDraft } from "@/lib/notes/editorHost";
+import type { Layer } from "@/lib/ui/overlay";
 import NoteEditor, {type NoteEditorHandle} from "@/components/notes/NoteEditor";
 import { captureSelection, createHighlight, createReaderAnnotations, type Capture, type ReaderAnnotation, type SourceLabel } from "../annotations";
 import { rejectedSelectionFact, useReaderState, type Decorations, type Mark, type MarkAnchor, type MarkEvent, type SelectionNotice } from "../DocumentReader";
@@ -74,6 +75,8 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   useEffect(() => { if (doc) annotations.bind(doc); else if (missing) annotations.bind(null); }, [annotations, doc, missing]);
   const state = useSyncExternalStore(annotations.subscribe, annotations.getState, annotations.getState);
   const [open, setOpen] = useState<Open | null>(null);
+  const selectionLayer = useRef<Layer | null>(null);
+  const annotationLayer = useRef<Layer | null>(null);
   const linkedWork = useLinkedWorkCapture(open, () => null);
   const skipReturn = useRef(false);
   // New selections own ephemeral writing; existing highlights own their body.
@@ -96,7 +99,8 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   const [issue, setIssue] = useState<Issue | null>(null);
   const issueId = useId();
   const changedId = useId();
-  const { say } = useOutcome("immediate");
+  const outcome = useOutcome();
+  const { say } = outcome;
   // A failed frame retries through the account writing owner, never a new save.
   const blocked = useSyncExternalStore(writing?.subscribe ?? NO_SUBSCRIPTION, () => writing?.snapshot().error != null, () => false);
   const currentInput = useRef({open, mounted: true});
@@ -111,6 +115,10 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   const commit = (run: () => Promise<LocalCommit>, done: (receipt: LocalCommit, sameDraft: boolean) => void, op: "Save" | "Delete",
     submitted = {open, revision: draft.read().revision}, recovery: Issue | null = issue): void => {
     if (inFlight.current) return;
+    const modal = currentInput.current.open !== submitted.open ? null
+      : submitted.open?.kind === "selection" ? selectionLayer.current
+      : submitted.open?.kind === "annotation" ? annotationLayer.current : null;
+    const { say: report } = modal === null ? outcome : outcome.at(modal);
     inFlight.current = true;
     const finish = (receipt: LocalCommit) => {
       if (!currentInput.current.mounted || currentInput.current.open !== submitted.open) return;
@@ -126,14 +134,14 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
       if (error instanceof LocalCommitError) {setIssue(current => current === recovery ? null : current); return error.completion.then(finish, () => {});}
       // a dialog closed while its commit ran leaves no input to stand beneath: its refusal is said.
       const closed = currentInput.current.open !== submitted.open;
-      if (error instanceof CommandTooLargeError) {if (closed) say({fact: "this passage is too long to save."}); else setIssue({kind: "TooLarge"}); return;}
+      if (error instanceof CommandTooLargeError) {if (closed) report({fact: "this passage is too long to save."}); else setIssue({kind: "TooLarge"}); return;}
       if (!isAuthoredStorageFailure(error)) {setDefect({error}); return;}
       if (op === "Delete") {
-        say({fact: "couldn’t delete the highlight."}, [{label: "retry", commandKey: "RetryHighlightDelete", run: () => commit(run, done, "Delete", submitted)}]);
+        report({fact: "couldn’t delete the highlight."}, [{label: "retry", commandKey: "RetryHighlightDelete", run: () => commit(run, done, "Delete", submitted)}]);
         return;
       }
       const failure: Issue = {kind: "Unsaved", retry: () => commit(run, done, "Save", submitted, failure)};
-      if (closed) say({fact: "couldn’t save the highlight."}, [{label: "retry", commandKey: "RetryAnnotationSave", run: failure.retry}]);
+      if (closed) report({fact: "couldn’t save the highlight."}, [{label: "retry", commandKey: "RetryAnnotationSave", run: failure.retry}]);
       else setIssue(failure);
     }).finally(() => {inFlight.current = false; if (currentInput.current.mounted) setBusy(false);});
   };
@@ -210,7 +218,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
       const trigger = event.currentTarget, anchor = () => ({element: trigger, preventScroll: true as const});
       if (open?.kind === "selection") {
         const current = reader.getState().document;
-        if (current.status !== "ready" || current.doc.identity !== open.identity) {say({fact: "select the passage again."}); return;}
+        if (current.status !== "ready" || current.doc.identity !== open.identity) {outcome.at(selectionLayer.current).say({fact: "select the passage again."}); return;}
         const {sourceRef, selection} = open.capture;
         linkedWork.open(kind, {kind: "selection", sourceRef, selection, color: "yellow",
           sourceLabel: sourceRef === `media:${mediaId}` || sourceRef.startsWith("fragment:") ? source.label : null}, anchor);
@@ -225,7 +233,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
     <Dialog open={manualCopy !== null} title="copy unsaved writing" onClose={() => setManualCopy(null)} initialFocus={panel => panel.querySelector("textarea")}>
       <textarea aria-label="unsaved writing" readOnly value={manualCopy ?? ""} onFocus={event => event.currentTarget.select()} />
     </Dialog>
-    <Dialog open={open?.kind === "selection"} title={chat ? "selected passage" : "annotate passage"} onClose={close} skipReturnFocus={() => skipReturn.current}>
+    <Dialog open={open?.kind === "selection"} interactionLayer={selectionLayer} title={chat ? "selected passage" : "annotate passage"} onClose={close} skipReturnFocus={() => skipReturn.current}>
       {open?.kind === "selection" ? <div className={styles.compactAnnotation} onKeyDown={linkedWork.onKeyDown}>
         <ReaderExcerpt excerpt={excerptView(open.capture.selection.excerpt, "full", { kind: "capture" })} color={chat ? null : "yellow"} full />
         {sourceChanged ? <Field id={changedId} line={{ fact: "the text changed.", reason: "your words are kept." }} /> : null}
@@ -246,7 +254,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
         </li>] : []; })}
       </ul> : null}
     </Dialog>
-    <Dialog open={open?.kind === "annotation"} title="highlight" onClose={close} skipReturnFocus={() => skipReturn.current}>
+    <Dialog open={open?.kind === "annotation"} interactionLayer={annotationLayer} title="highlight" onClose={close} skipReturnFocus={() => skipReturn.current}>
       {shownAnnotation ? <div className={styles.compactAnnotation} onKeyDown={linkedWork.onKeyDown}>
         <AnnotationQuote annotation={shownAnnotation} />
         {activeMark ? <Button onClick={() => { const anchor = activeMark.anchor; if (!close()) return; void reader.inspect({ target: anchor.kind === "text" ? { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end } : { kind: "quads", page: anchor.page, quads: anchor.quads }, signal: new AbortController().signal }); }}>view in source</Button> : null}

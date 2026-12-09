@@ -14,7 +14,7 @@
  * said as a slip. Mount `feedback` once. Dismissal changes presentation only.
  */
 import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
-import { Hold, useOutcome, useResendFeedback, type Outcome } from "@/components/feedback/Feedback";
+import { Hold, useResendFeedback, type Outcome } from "@/components/feedback/Feedback";
 import { type Line } from "@/components/feedback/stage";
 import { assertNever } from "@/lib/assertNever";
 import { isApiError, isRefusal, isSameSystemApiDefect, outcomeUnknown, requestWithDeadline, type ApiError } from "@/lib/api/client";
@@ -46,6 +46,7 @@ interface Entry {
   /** The destination's name, or null for the default library, which goes unnamed. */
   readonly library: string | null;
   readonly command: FeedCommand;
+  readonly outcome: Outcome;
   readonly body: string;
   readonly shown: (() => boolean) | null;
   unregister: () => void;
@@ -93,7 +94,7 @@ function unsettledThing({ command, title, library }: Entry): string {
   }
 }
 
-function createOwner(accountId: string, guard: WorkGuard, defect: (input: { error: unknown }) => void, outcome: Outcome) {
+function createOwner(accountId: string, guard: WorkGuard, defect: (input: { error: unknown }) => void) {
   let lifetime: AbortController | null = null;
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
@@ -116,8 +117,8 @@ function createOwner(accountId: string, guard: WorkGuard, defect: (input: { erro
       return;
     }
     retire(entry);
-    if (reason === undefined) outcome.fail(error, fact);
-    else outcome.say({ fact, reason });
+    if (reason === undefined) entry.outcome.fail(error, fact);
+    else entry.outcome.say({ fact, reason });
   };
   async function send(entry: Entry): Promise<boolean> {
     const scope = lifetime;
@@ -166,11 +167,11 @@ function createOwner(accountId: string, guard: WorkGuard, defect: (input: { erro
     /** `title` is the subject's own, never a composite; `library` names a non-default destination
      * and is absent for the default one, which goes unnamed. `shown` is true while the sender
      * stands to show a refusal and review it, and the sender calls `release` when it goes. */
-    submit(input: { subject: string; title: string; library?: string | null; command: FeedCommand; onAccepted?: () => void; shown?: () => boolean }): Promise<boolean> {
+    submit(input: { subject: string; title: string; library?: string | null; command: FeedCommand; outcome: Outcome; onAccepted?: () => void; shown?: () => boolean }): Promise<boolean> {
       if (lifetime === null || lifetime.signal.aborted || entries.has(input.subject)) return Promise.resolve(false);
       const key = `feed-command:${accountId}:${crypto.randomUUID()}`;
       const entry: Entry = { key, subject: input.subject, title: input.title, library: input.library ?? null, command: input.command,
-        body: JSON.stringify(input.command.body), shown: input.shown ?? null, onAccepted: input.onAccepted ?? null,
+        body: JSON.stringify(input.command.body), outcome: input.outcome, shown: input.shown ?? null, onAccepted: input.onAccepted ?? null,
         phase: "Sending", uncertain: false, replayRefused: false, attempt: 0, refusal: null, unregister: () => {} };
       entry.unregister = guard.register({ id: key, scope: { kind: "account" }, subscribe, read: () => ({ changed: false, unconfirmed: entry.phase !== "Refused", stopsBrowserWork: false }) });
       entries.set(input.subject, entry); emit(); return send(entry);
@@ -225,15 +226,14 @@ function createOwner(accountId: string, guard: WorkGuard, defect: (input: { erro
 
 export function useFeedCommands(accountId: string, defect: (input: { error: unknown }) => void) {
   const guard = useWorkGuard();
-  const outcome = useOutcome();
-  const owner = useMemo(() => createOwner(accountId, guard, defect, outcome), [accountId, guard, defect, outcome]);
+  const owner = useMemo(() => createOwner(accountId, guard, defect), [accountId, guard, defect]);
   useLayoutEffect(() => owner.start(), [owner]);
   // A fresh command object per published change re-renders the subjects that read `pending`.
   const entries = useSyncExternalStore(owner.subscribe, owner.snapshot, () => EMPTY);
   const resendFeedback = useResendFeedback();
   const commands = { ...owner.commands };
   return { commands, feedback: entries.filter(entry => entry.uncertain).map(entry => {
-    return <Hold key={entry.key} id={entry.key} attempt={entry.attempt}
+    return <Hold key={entry.key} id={entry.key} attempt={entry.attempt} modal={entry.outcome.modal}
       {...resendFeedback({ line: { fact: `not sure ${unsettledThing(entry)} saved.`, reason: UNKNOWN_OUTCOME_REASON },
         resend: entry.replayRefused && entry.command.kind !== "Import" ? null : {
           label: entry.command.kind === "Import" ? "check" : "retry", commandKey: `check ${entry.key}`,

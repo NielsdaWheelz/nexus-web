@@ -83,7 +83,7 @@ export default function FeedLibrariesOverlay({ target, feedKind, title, returnFo
             choose(id); return true;
           }}
           create={{ available: ready && !creation.creating, pendingNames: creation.pendingNames,
-            onCreate: name => ctx.feedLibraryCreation.admit({ name, scope, onCreated: destination => {
+            onCreate: (name, outcome) => ctx.feedLibraryCreation.admit({ name, scope, outcome, onCreated: destination => {
               if (!ctx.isActive()) return;
               if (session.current.active && session.current.choosing) { choose(destination.id, true); return; }
               // The chooser has closed: nothing else says the subscription still needs choosing.

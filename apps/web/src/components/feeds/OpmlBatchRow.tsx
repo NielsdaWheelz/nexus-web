@@ -2,6 +2,7 @@
 
 import type { AnimationEventHandler } from "react";
 import type { CollectionViewRowRenderProps } from "@/components/collections/CollectionView";
+import { useOutcome } from "@/components/feedback/Feedback";
 import Button from "@/components/ui/Button";
 import ResourceRow from "@/components/ui/ResourceRow";
 import { ResourceIndexTitle } from "@/components/resources/ResourceType";
@@ -14,10 +15,11 @@ export function OpmlImportActions({ batch }: {
   readonly batch: Pick<Schema<"OpmlImportSummaryOut">, "id" | "attempt_version" | "can_cancel" | "can_retry">;
 }) {
   const { ctx } = useActionRuntime();
+  const outcome = useOutcome();
   const subject = `opml:${batch.id}`;
   const pending = ctx.feeds.pending(subject);
   if (!batch.can_cancel && !batch.can_retry) return null;
-  const change = (action: "cancel" | "retry") => void ctx.feeds.submit({ subject, title: "subscription import", command: {
+  const change = (action: "cancel" | "retry") => void ctx.feeds.submit({ subject, title: "subscription import", outcome, command: {
     kind: "OpmlChange", importId: batch.id, action, body: { expected_attempt_version: batch.attempt_version },
   } });
   return <span className={styles.actions} data-row-primary-control="">

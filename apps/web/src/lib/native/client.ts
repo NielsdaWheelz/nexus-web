@@ -124,6 +124,11 @@ function call(op: string, input: Record<string, unknown> = {}): Promise<Reply> {
     port.postMessage(JSON.stringify({ id, op, ...input }));
   });
 }
+export function haptic(kind: "Tick" | "Knock"): void {
+  // Unknown to older APKs; this local request has no effect on admission.
+  if (port) void call("haptic", { kind }).catch(() => undefined);
+}
+
 export async function readDeviceStartup(): Promise<DeviceStartup | null> {
   const response = await fetch("/_nexus/device/startup.json", { cache: "no-store", headers: { [WIRE_HEADER]: String(WIRE_REVISION) } });
   if (response.status === 204) return null;

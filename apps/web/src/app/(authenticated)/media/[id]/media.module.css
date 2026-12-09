@@ -80,6 +80,7 @@
  * scrollport; only actual chrome/keyboard clearance belongs in this padding. */
 .mobileComposer {
   --control-min-size: var(--size-xl);
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   min-width: 0;

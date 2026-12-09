@@ -2,6 +2,8 @@
 
 // The Nexus mount: one controller, the desktop palette or the phone's sheet and disc.
 import { useRef } from "react";
+import { flushSync } from "react-dom";
+import { useOutcome } from "@/components/feedback/Feedback";
 import ImportDoors from "@/components/imports/ImportDoors";
 import { PlayerWitness } from "@/components/player/PlayerWitness";
 import NexusButton from "@/components/switchboard/NexusButton";
@@ -11,6 +13,7 @@ import { useNexusController } from "./useNexusController";
 
 export default function Nexus() {
   const controller = useNexusController();
+  const { say } = useOutcome();
   const buttonRef = useRef<HTMLButtonElement>(null);
   // Presentation waits for the viewport; document doors keep their one lifetime.
   return (
@@ -28,11 +31,12 @@ export default function Nexus() {
             controller.openRoot();
           }}
           onSwipe={input => {
-            const result = controller.activateAdjacentPane(input);
-            if (result === null) return null;
-            if (result.kind === "Unchanged") return input.direction === "Next" ? "last pane" : "first pane";
-            const title = controller.panes.find(pane => pane.id === result.paneId)?.presentation.title;
-            return title ? title : null;
+            // Let the landing pane register its room before the stage speaks for it.
+            const result = flushSync(() => controller.activateAdjacentPane(input));
+            if (result === null) return;
+            const fact = result.kind === "Unchanged" ? input.direction === "Next" ? "last pane" : "first pane"
+              : controller.panes.find(pane => pane.id === result.paneId)?.presentation.title;
+            if (fact) say({ fact });
           }}
         />}</PlayerWitness>
       </> : <DesktopNexus controller={controller} />}
