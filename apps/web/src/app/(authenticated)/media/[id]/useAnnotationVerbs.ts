@@ -81,7 +81,6 @@ export interface AnnotationVerbs {
   applySelection(subject: MobileSelection): void;
   onSelection(notice: SelectionNotice): void;
   onMarks(event: MarkEvent): void;
-  highlight(color: HighlightColor): void;
   share(trigger: HTMLElement | null): void;
   focus(id: string | null): void;
   hover(id: string | null): void;
@@ -427,6 +426,10 @@ export function useAnnotationVerbs(input: {
     },
     onMarks(event) {
       if (event.kind === "hover") return setHovered(event.ids[0] ?? null);
+      if (!event.marks.length) {
+        if (!currentBounds.current) composer.release();
+        return;
+      }
       if (currentBounds.current?.phase === "Selecting") return;
       retireSelection();
       showBounds(null);
@@ -434,12 +437,11 @@ export function useAnnotationVerbs(input: {
       setFocused(event.marks[0]?.id ?? null);
       const only = event.marks.length === 1 ? event.marks[0] : null;
       activatedMark.current = only ?? null;
-      if (!only) { if (event.marks.length) setMenu(event); return; }
+      if (!only) { setMenu(event); return; }
       // library members' highlights are read-only server evidence.
       if (store.annotation(only.id)) composer.activate(only, event.identity, event.input !== "touch");
       else openEvidence(only.id);
     },
-    highlight: (color) => composer.highlight(color),
     share(trigger) {
       void withHighlight().then((result) => {
         if (result?.isCurrent()) openShare(resourceShareTarget(`highlight:${result.id}`), anchoredShareOpenOptions(trigger, () => null));

@@ -27,6 +27,7 @@ export default function FloatingActionSurface({
   align = "center",
   flip = false,
   containsPoint,
+  persistent,
   label,
   className,
   onDismiss,
@@ -45,6 +46,8 @@ export default function FloatingActionSurface({
   readonly flip?: boolean;
   /** Treat a pointer press on a logical part of the surface as inside. */
   readonly containsPoint?: (event: PointerEvent) => boolean;
+  /** Remains open through workspace navigation and owns keys while eligible. */
+  readonly persistent?: () => boolean;
   readonly label: string;
   readonly className?: string;
   /** Back inside a modal reports "escape". */
@@ -72,6 +75,7 @@ export default function FloatingActionSurface({
   useOverlay(shown, {
     kind: "transient",
     containsPoint,
+    ...(persistent ? { dismissOnOutside: false, workspaceNavigation: "allow", eligible: persistent } as const : {}),
     returnFocus: disclosure,
     returnFocusTo: () => anchor instanceof HTMLElement ? { element: anchor, preventScroll: true } : null,
     tabContinuation: disclosure ? () => position.ref.current : undefined,

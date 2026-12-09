@@ -34,7 +34,6 @@ export type DraftIssue =
   | { kind: "Failed"; phase: "Preparation"; attempt: number; retry: () => void }
   | { kind: "Failed"; phase: "Commit"; retry: () => void };
 
-export type ReaderChatIssue = { kind: "Failed"; line: Line };
 
 export interface ComposerDraft {
   id: string;
@@ -59,7 +58,6 @@ export interface ComposerDraft {
   attachmentActive: boolean;
   /** The viewed reading; the capture separately owns canonical source coordinates. */
   sourceMediaId: string;
-  chatIssue: ReaderChatIssue | null;
 }
 
 export function samePassage(a: Passage, b: Passage): boolean {

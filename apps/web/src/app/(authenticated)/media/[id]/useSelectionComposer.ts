@@ -230,7 +230,7 @@ export function useSelectionComposer(input: {
       body: carried?.body ?? emptyBody(), revision: (carried?.revision ?? -1) + 1, selection: carried?.selection ?? null, history: carried?.history ?? emptyDraftHistory(),
       operation: null, issue: highlightId || capture ? null : { kind: "Capture", line: { fact: refused ? "nexus can’t capture some text in this passage." : "couldn’t capture this passage.", reason: "your words are kept." } },
       referenceActive: false, linkInputActive: false, attachmentActive: false,
-      sourceMediaId: mediaId, chatIssue: null,
+      sourceMediaId: mediaId,
     };
     store.put(entry);
     return entry;
@@ -490,32 +490,37 @@ export function useSelectionComposer(input: {
     return captureReaderQuote({ scope: {kind: "media", media_id: mediaId}, capture: entry.capture, annotation });
   };
   const transferringChat = useRef(false);
-  const sendChat = () => {
-    if (transferringChat.current || !prepareInteraction()) return;
+  const sendChat = (gloss?: string): Line | null => {
+    if (transferringChat.current) return { fact: "the last action is still running." };
+    if (!prepareInteraction()) return { fact: "select a passage first." };
     const opened = current.current;
     const entry = opened && get(opened.draftId);
-    if (!opened || !entry || entry.operation || entry.referenceActive || entry.linkInputActive || entry.attachmentActive || entry.issue) return;
-    const question = convertReaderQuestion(entry.body);
-    if (question.kind === "Unsupported") {
-      store.update(entry.id, value => ({...value, chatIssue: {kind: "Failed", line: {fact: "images and embeds can’t be sent from here."}}}));
-      return;
+    if (!opened || !entry) return { fact: "select a passage first." };
+    if (entry.operation) return { fact: "the last action is still running." };
+    if (entry.issue) return "line" in entry.issue ? entry.issue.line : { fact: "retry saving first." };
+    let text = gloss;
+    if (text === undefined) {
+      if (entry.attachmentActive) return { fact: "finish the attachment first." };
+      if (entry.linkInputActive) return { fact: "finish the link first." };
+      if (entry.referenceActive) return { fact: "finish the reference first." };
+      const question = convertReaderQuestion(entry.body);
+      if (question.kind === "Unsupported") return { fact: "images and embeds can’t be sent from here." };
+      text = question.kind === "Blank" ? "" : question.content;
     }
-    const text = question.kind === "Blank" ? "" : question.content;
-    if ([...text].length > 20_000) {
-      store.update(entry.id, value => ({...value, chatIssue: {kind: "Failed", line: {fact: "this question is too long.", reason: "the limit is 20,000 characters."}}}));
-      return;
-    }
+    if ([...text].length > 20_000) return { fact: "this question is too long.", reason: "the limit is 20,000 characters." };
     const quote = quoteFor(entry);
-    if (!quote) {
-      store.update(entry.id, value => ({...value, chatIssue: {kind: "Failed", line: {fact: "select the passage again.", reason: "your words are kept."}}}));
-      return;
-    }
-    const revision = entry.revision;
+    if (!quote) return { fact: "select the passage again.", reason: "your words are kept." };
     transferringChat.current = true;
     try {
-      const result = launchReaderChat({ctx, guard, originPaneId: pane.paneId, question: text,
-        quote, catalog: catalogRead, readSelection: memory.fresh });
-      if (result.kind === "Opened" && get(entry.id)?.revision === revision) close(entry.id);
+      const result = launchReaderChat({ ctx, guard, originPaneId: pane.paneId, question: text, quote, catalog: catalogRead,
+        readSelection: memory.fresh, onUnavailable: "Refuse" });
+      if (result.kind === "Cancelled") return { fact: "asking isn’t available here." };
+      if (result.kind === "Refused") return { fact: result.reason };
+      if (gloss === undefined && get(entry.id)?.revision === entry.revision) {
+        store.update(entry.id, value => ({ ...value, body: emptyBody(), revision: value.revision + 1, selection: null, history: emptyDraftHistory() }));
+        release(opened.id);
+      }
+      return null;
     } finally { transferringChat.current = false; }
   };
   const restoreHistoryFocus = () => {
@@ -528,13 +533,6 @@ export function useSelectionComposer(input: {
     draft, opening, copyQuote, copyUnavailable, prepareInteraction, selectionBlocked,
     release,
     cardAvailable: cardHistory !== null,
-    cardHistory, cardAdded,
-    cardAnswer(): CardAnswer | null {
-      if (!prepareInteraction() || !activeRef.current) return null;
-      const entry = read(), shown = reader.getState().document;
-      if (!entry || entry.operation || entry.issue || shown.status !== "ready" || shown.doc.identity !== entry.passage.identity) return null;
-      return cardAnswer(entry, entry.highlightId ?? crypto.randomUUID(), entry.highlightId ? annotations.annotation(entry.highlightId) : null);
-    },
     hiddenPreparationFailures: hidden && hidden.issue?.kind === "Failed" && hidden.issue.phase === "Preparation"
       ? [{id: hidden.id, issue: hidden.issue, busy: hidden.operation !== null, text: bodyHasContent(hidden.body) ? hidden.body.body_text : null}] : [],
     annotation: copyAnnotation,
@@ -616,7 +614,7 @@ export function useSelectionComposer(input: {
       return open({ identity, anchor: mark.anchor, quote: "", excerpt: null, excerpt_start: null, excerpt_end: null }, mark.id, !isMobile && focus, null);
     },
     highlightDeleted,
-    dismiss(reason?: "outside-click" | "escape") {
+    dismiss(reason?: "escape") {
       if (!canAbandon()) return false;
       const returnFocus = current.current?.ownsFocus;
       const id = read()?.id;
@@ -658,14 +656,7 @@ export function useSelectionComposer(input: {
     },
     save: () => submit({kind: "Save"}, current.current),
     card: () => submit({kind: "Card"}, current.current),
-    askLibrarian: sendChat,
-    setColor(color: HighlightColor) {
-      if (!prepareInteraction()) return;
-      const entry = read();
-      if (!entry || entry.bodyRole !== "annotation_or_question" || entry.operation) return;
-      keepColour(ctx.accountId, color);
-      if (entry.color !== color) store.update(entry.id, value => ({...value, color, revision: value.revision + 1}));
-    },
+    sendChat,
     highlight(color: HighlightColor, picked = false, onMarked?: (id: string) => void) {
       return submit({kind: "Highlight", color, picked, onMarked}, current.current);
     },

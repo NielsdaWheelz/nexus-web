@@ -336,14 +336,13 @@ export default function TextSurface({
     if (openLink(event)) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const { onMarks } = viewRef.current;
+    if (!onMarks || isInteractiveTarget(event.target, event.currentTarget)) return;
     const marks = textMarksAt(event.clientX, event.clientY, event.target);
-    if (marks.length && onMarks) {
-      event.preventDefault();
-      onMarks({
-        kind: "activate", identity, marks,
-        input: event.detail === 0 ? "keyboard" : selectionInput.current,
-      });
-    }
+    if (marks.length) event.preventDefault();
+    onMarks({
+      kind: "activate", identity, marks,
+      input: event.detail === 0 ? "keyboard" : selectionInput.current,
+    });
   }
 
   /** Hover hit-tests marks under a mouse; only a change is reported. */

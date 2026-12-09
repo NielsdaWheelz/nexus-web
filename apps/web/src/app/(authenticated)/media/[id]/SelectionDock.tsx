@@ -1,28 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FocusEventHandler, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import * as Icon from "@/lib/ui/icons";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { Announcement } from "@/components/feedback/Announcement";
-import { Field } from "@/components/feedback/Fact";
 import { StageAnchor } from "@/components/feedback/Slips";
-import type { Retract, Verb, Verbs } from "@/components/feedback/stage";
+import type { Line, Retract, Verb } from "@/components/feedback/stage";
 import NoteEditor, { type NoteEditorHandle } from "@/components/notes/NoteEditor";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
-import {useCardDialog} from "@/components/notes/CardDialog";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import FloatingActionSurface from "@/components/ui/FloatingActionSurface";
+import { Legend, LegendSign } from "@/components/ui/Legend";
+import { usePress } from "@/lib/ui/usePress";
+import type { HighlightColor } from "@/lib/documentReader/model";
 import type { Reader } from "@/lib/documentReader/runtime";
-import { useReaderState } from "@/lib/documentReader/DocumentReader";
+import { useReaderState, type Passage } from "@/lib/documentReader/DocumentReader";
 import HighlightAnnotation from "@/components/notes/HighlightAnnotation";
 import { PlacementNote } from "@/lib/documentReader/chrome/ReaderAnnotation";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import { localResourceLabel } from "@/lib/resources/localResource";
 import { PaneReturnVisitScope, usePaneVisitWorkScope } from "@/lib/workspace/paneReturnMemento";
-import { ACTION_CATALOG } from "@/lib/actions/catalog";
-import { prepareActionSelect, type ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
 import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
@@ -31,13 +32,13 @@ import { usePaneIsActive, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useKeyboardReport, useMobileViewport } from "@/lib/mobileShell/viewport";
 import { useOverlay } from "@/lib/ui/overlay";
 import { isTextEntryTarget } from "@/lib/ui/eventTarget";
-import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import { bodyHasContent } from "@nexus/authored/body";
-import type { Settled } from "./useSelectionComposer";
 import type { MediaAnnotations } from "./annotations";
 import type { AnnotationVerbs, MobileSelection } from "./useAnnotationVerbs";
-import HighlightColourPicker, { Colours } from "./HighlightColourPicker";
-import { SOURCE_CHANGED, type SelectionComposer } from "./useSelectionComposer";
+import ColourFan, { Colours, type FanOpening } from "./ColourFan";
+import { legend, type Act, type Lit, type Sign, type Subject } from "./legend";
+import { samePassage } from "./selectionDrafts";
+import { SOURCE_CHANGED, type SelectionComposer, type Settled } from "./useSelectionComposer";
 import styles from "./media.module.css";
 
 
@@ -50,8 +51,7 @@ function usePassageCopy(target: unknown) {
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
   useEffect(() => { refusal.current(); setManual(null); }, [target]);
   if (defect) throw defect.error;
-  return {copied: copied.copied,
-    copy: (text: string) => {void copied.copy(text).then(() => refusal.current(), error => {
+  return {copy: (text: string) => {void copied.copy(text).then(() => refusal.current(), error => {
       if (!(error instanceof ClipboardWriteUnavailableError)) return setDefect({error});
       refusal.current = say({ fact: "couldn’t copy the passage.", reason: "the clipboard isn’t available here." },
         [{ label: "show passage", commandKey: "ShowPassage", run: () => setManual(text) }]);
@@ -64,48 +64,7 @@ function usePassageCopy(target: unknown) {
     </>};
 }
 
-type SelectionActionPresentation = { readonly action: Extract<ActionDescriptor, { kind: "command" }> & { readonly icon: ReactElement } };
-
-/** Primary commands share the overflow's descriptors and the common button contract. */
-function SelectionAction({ action, help, busy, buttonRef, describedBy, onBlur }: SelectionActionPresentation & {
-  readonly help: string;
-  readonly busy: boolean;
-  readonly buttonRef?: RefObject<HTMLButtonElement | null>;
-  readonly onBlur?: FocusEventHandler<HTMLButtonElement>;
-  /** A field this action retries. */
-  readonly describedBy?: string;
-}) {
-  const reasonId = useId();
-  // `command` gives every disabled action its reason.
-  const reason = action.disabledReason ?? null;
-  const activate = (event: MouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>) => {
-    if (action.disabled) return;
-    const detail = prepareActionSelect(event, event.currentTarget);
-    if (detail) action.onSelect(detail);
-  };
-  return <>
-    <Button ref={buttonRef} aria-disabled={reason !== null || undefined} iconOnly icon={action.icon} className={styles.selectionIcon}
-      tooltip={{ text: reason ? `${help}. ${reason}` : help }} aria-label={action.label}
-      aria-describedby={[describedBy, reason ? reasonId : null].filter(Boolean).join(" ") || undefined} data-action-id={action.id} aria-busy={busy || action.busy || undefined}
-      aria-haspopup={action.hasPopup}
-      onClick={activate} onKeyDown={activate} onBlur={onBlur} />
-    {reason ? <span id={reasonId} className="sr-only">{reason}</span> : null}
-  </>;
-}
-
-/** a removed native invoker returns focus without replacing a newer destination. */
-function RecoverableSelectionAction({ returnFocus, ...props }: SelectionActionPresentation & {
-  readonly help: string;
-  readonly busy: boolean;
-  readonly onBlur?: FocusEventHandler<HTMLButtonElement>;
-  readonly returnFocus: () => HTMLElement | null;
-}) {
-  const trigger = useRef<HTMLButtonElement | null>(null);
-  useActionFocusRecovery(trigger, returnFocus);
-  return <SelectionAction {...props} buttonRef={trigger} />;
-}
-
-export default function SelectionDock({ verbs, store, reader, readerScrollport, isMobile, canQuote, returnFocus, sharePiece }: {
+export default function SelectionDock({ verbs, store, reader, readerScrollport, isMobile, canQuote, returnFocus, sharePiece, onMarked }: {
   readonly verbs: AnnotationVerbs;
   readonly store: MediaAnnotations;
   readonly reader: Reader;
@@ -114,6 +73,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   readonly canQuote: boolean;
   readonly returnFocus: () => HTMLElement | null;
   readonly sharePiece: ((trigger: HTMLElement | null) => void) | null;
+  readonly onMarked?: (id: string, passage: Passage, color: HighlightColor) => void;
 }) {
   const { composer, menu } = verbs;
   const { platform } = useRenderEnvironment();
@@ -123,34 +83,27 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   const viewport = useMobileViewport();
   const { draft, opening, annotation } = composer;
   const {say} = useOutcome();
-  const card = useCardDialog(opening?.id ?? null, composer.cardHistory, composer.cardAdded, returnFocus);
-  const report = (result: Settled) => {if (result.kind === "Refused") say(result.line);};
+  const [spoken, setSpoken] = useState<{ text: string } | null>(null);
   const copying = usePassageCopy(draft?.id);
   const copy = copying.copy;
-  const fieldId = useId();
-  const chatFieldId = useId();
-  const inputFieldId = useId();
   const refinementId = useId();
   const questionEditor = useRef<NoteEditorHandle | null>(null);
   const editorReady = useCallback((handle: NoteEditorHandle | null) => { questionEditor.current = handle; }, []);
   const annotationEditor = useRef<NoteEditorHandle | null>(null);
   const annotationEditorReady = useCallback((handle: NoteEditorHandle | null) => { annotationEditor.current = handle; }, []);
-  const [inputRefusal, setInputRefusal] = useState<{ draftId: string; fact: string } | null>(null);
-  const settleEditor = (editor: NoteEditorHandle | null) => {
-    if (!draft) return false;
-    if (!editor?.settleNativeInput()) {
-      setInputRefusal({ draftId: draft.id, fact: editor ? "finish typing, then try again." : "the editor is still opening. try again." });
-      return false;
-    }
-    setInputRefusal(null);
-    return true;
-  };
-  const settleInput = (trigger: HTMLElement | null) => {
-    trigger?.focus({ preventScroll: true });
-    return settleEditor(questionEditor.current);
-  };
+  const [firstNote, reportFirstNote] = useState<{ save(): Line | null; abandon(): void } | null>(null);
+  const [fieldChoice, setFieldChoice] = useState<{ draftId: string; lit: Lit | null } | null>(null);
+  const [fan, setFan] = useState<{ openingId: string; gesture: FanOpening } | null>(null);
   const moreTrigger = useRef<HTMLButtonElement | null>(null);
-  const copyTrigger = useRef<HTMLButtonElement | null>(null);
+  const highlightTrigger = useRef<HTMLButtonElement | null>(null);
+  const composerContent = useRef<HTMLDivElement | null>(null);
+  const press = usePress({ active: paneActive && draft !== null, admits: () => paneActive, resetOn: opening?.id ?? null });
+  const settleEditor = (editor: NoteEditorHandle | null) => {
+    if (editor?.settleNativeInput()) return true;
+    say({ fact: editor ? "finish typing, then try again." : "the editor is still opening. try again." });
+    return false;
+  };
+  const dismiss = () => { if (composer.dismiss("escape")) firstNote?.abandon(); };
   const annotationSerial = useRef(0);
   const [annotationRequest, setAnnotationRequest] = useState<{
     openingId: string; highlightId: string; serial: number; trigger: HTMLElement;
@@ -163,7 +116,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     const ownsFocus = mobileSurface.current?.contains(document.activeElement) === true;
     if (verbs.bounds) verbs.cancelBounds();
     else if (composer.reselection) verbs.dismissSelection();
-    else { composer.dismiss("escape"); return; }
+    else { dismiss(); return; }
     if (ownsFocus && paneActive) reader.focusSource();
   };
   useOverlay(mobileActive, { kind: "transient", workspaceNavigation: "allow", inside: () => [mobileSurface.current],
@@ -268,7 +221,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       }
       return;
     }
-    if (!event.target.closest("[data-passage-interaction]") || button?.dataset.actionId === "EditHighlightAnnotation") return;
+    if (!event.target.closest("[data-passage-interaction]")) return;
     composer.prepareInteraction();
   };
   const click = (event: MouseEvent<HTMLDivElement>) => {
@@ -283,7 +236,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   const focus = (event: FocusEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
     const applying = event.target instanceof HTMLButtonElement && event.target.dataset.passageApply === "true";
-    if (!applying && (!event.target.closest("[data-passage-interaction]") || event.target.getAttribute("data-action-id") === "EditHighlightAnnotation")) {
+    if (!applying && (!event.target.closest("[data-passage-interaction]"))) {
       if (transfer.current) { transfer.current = null; verbs.cancelSelectionActivation(); }
       selectionFocus.current = null;
       return;
@@ -306,10 +259,10 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     if (subject && verbs.selectionCurrent(subject)) verbs.applySelection(subject);
   };
   const refinementControls = confirming ? <div className={styles.selectionRefinement}
-    ref={hasDraft ? undefined : viewport.registerSeat} data-dock-foot={!hasDraft || undefined}>
+    ref={isMobile ? viewport.registerSeat : undefined} data-dock-foot={isMobile || undefined}>
     <span id={refinementId}>{verbs.bounds?.issue?.fact ?? "select the passage, then apply."}</span>
     <Button size="comfortable" emphasis="strong" data-passage-apply="true"
-      aria-label={hasDraft ? undefined : "apply selection"}
+      aria-label="apply selection"
       aria-describedby={refinementId}
       aria-disabled={verbs.mobileSelection === null || verbs.bounds?.phase === "Submitting" || undefined}
       onKeyDown={event => {
@@ -319,7 +272,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         if (owned?.control === event.currentTarget && verbs.selectionCurrent(owned.subject)) return;
         const subject = verbs.captureSelection();
         selectionFocus.current = subject ? { subject, control: event.currentTarget } : null;
-      }} onClick={apply}>{hasDraft ? "apply selection" : "apply"}</Button>
+      }} onClick={apply}>apply</Button>
     <Button size="comfortable" onClick={dismissMobile}>cancel</Button>
   </div> : null;
 
@@ -340,164 +293,221 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     if (!draft || !opening) return null;
     const fresh = draft.bodyRole === "annotation_or_question";
     const annotationId = !fresh && store.getState().local.status !== "loading" && (!annotation || annotation.display) ? draft.highlightId : null;
-    const annotationResource = annotation?.display?.projection ?? null;
-    const hasNote = bodyHasContent(draft.body);
+    const resource = annotation?.display?.projection ?? null;
+    const noted = resource?.kind === "highlight" && resource.body_pm_json !== null;
+    const words = bodyHasContent(draft.body);
+    const field = fieldChoice?.draftId === draft.id ? fieldChoice.lit : isMobile && !words ? null : fresh ? "Note" : "Ask";
+    const fieldOpen = field !== null && (!isMobile || !confirming);
+    const lost = draft.issue?.kind === "Orphaned";
+    const selectedColour = annotation?.color ?? draft.color;
+    const subject: Subject = lost ? { kind: "Orphaned" }
+      : fresh ? { kind: "Fresh", marked: draft.highlightId ? selectedColour : null }
+      : { kind: "Reopened", color: selectedColour, noted, firstNote: firstNote !== null,
+        placement: annotation?.placement.kind === "placed" ? "placed" : annotation?.placement.kind === "unlocated" ? "unlocated" : "unavailable" };
+    const operation = draft.operation?.kind;
     const failed = draft.issue?.kind === "Failed" ? draft.issue : null;
-    const refused = draft.issue?.kind === "Capture" || draft.issue?.kind === "Capacity" ? draft.issue : null;
-    const saving = failed ? draft.operation !== null : draft.operation?.kind === "Save" || draft.operation?.kind === "Ensure";
-    const localReason = draft.operation ? "the last action is still running."
-      : draft.issue?.kind === "Orphaned" ? draft.issue.line.fact
-      : failed ? "retry saving first."
+    const problem = draft.issue && "line" in draft.issue ? draft.issue.line : sourceChanged ? SOURCE_CHANGED : null;
+    const blocked = failed ? "retry saving first."
       : draft.attachmentActive ? "finish the attachment first."
       : draft.linkInputActive ? "finish the link first."
-      : draft.referenceActive ? "finish the reference first." : null;
-    const blockedReason = localReason ?? composer.selectionBlocked
-      ?? (sourceChanged && draft.highlightId === null ? "the text changed. select the passage again."
-        : refused ? refused.line.fact : unavailable && !draft.highlightId ? "this passage is no longer available." : null);
-
-    const shortcut = usesMeta(platform) ? "cmd" : "ctrl";
-    const command = (id: string, label: string, icon: ReactElement, onSelect: Extract<ActionDescriptor, { kind: "command" }>["onSelect"], reason: string | null): Extract<ActionDescriptor, { kind: "command" }> & { readonly icon: ReactElement } => ({
-      kind: "command", id, label, icon, onSelect, disabled: reason !== null, disabledReason: reason ?? undefined,
-    });
-    const annotateAction = annotationId && annotationResource?.kind === "highlight" && annotationResource.authored_by_viewer
-      ? command("EditHighlightAnnotation", annotationResource.body_pm_json === null ? "annotate" : "edit annotation",
-        <ACTION_CATALOG.EditHighlightAnnotation.icon size={16} aria-hidden="true" />, ({ triggerEl }) => {
-          if (!triggerEl) return;
-          triggerEl.focus({ preventScroll: true });
-          setAnnotationRequest({ openingId: opening.id, highlightId: annotationId, serial: ++annotationSerial.current, trigger: triggerEl });
-        }, null) : null;
-    const matchingRequest = annotateAction && annotationRequest?.openingId === opening.id && annotationRequest.highlightId === annotationId ? annotationRequest : null;
-    const inputIssue = inputRefusal?.draftId === draft.id ? inputRefusal : null;
-    // A failed local commit retries its retained command, never a second save.
-    const saveAction = failed ? command("RetryPassageSave", "retry saving", <Icon.Again size={16} aria-hidden="true" />, failed.retry, saving ? "saving." : null)
-      : command("SavePassageNote", hasNote ? "save annotation" : "save highlight", <Icon.Save size={16} aria-hidden="true" />,
-        ({ triggerEl }) => { if (settleInput(triggerEl)) void composer.save().then(report); }, blockedReason);
-    const chatAction = command("AskLibrarian", "ask librarian", <Icon.Chat size={16} aria-hidden="true" />,
-      ({ triggerEl }) => { if (settleInput(triggerEl)) composer.askLibrarian(); }, blockedReason);
-    const highlightId = draft.highlightId;
-    const selectAgain: Verb | null = highlightId === null
-      ? { label: "select again", commandKey: "ReselectPassage", run: composer.reselect }
-      : annotation?.placement.kind === "placed" ? { label: "adjust selection", commandKey: "EditHighlightBounds", run: () => verbs.editBounds(highlightId) }
-        : annotation?.placement.kind === "unlocated" ? { label: "relocate highlight", commandKey: "RelocateHighlight", run: () => verbs.relocate(highlightId) } : null;
+      : draft.referenceActive ? "finish the reference first."
+      : operation === "Ensure" ? "the last action is still running."
+      : composer.selectionBlocked ?? problem?.fact ?? (unavailable && !draft.highlightId ? "this passage is no longer available." : null);
+    const signs = legend({ subject, words, field, sticky: draft.color, blocked, canAsk: canQuote, history: composer.cardAvailable,
+      commit: operation === "Highlight" ? "Mark" : operation === "Save" ? "Note" : operation === "Card" ? "Card" : null });
+    const labels = [draft.highlightId ? `highlighted ${selectedColour}, change colour` : `highlight ${draft.color}`,
+      fresh ? "note on this passage" : "open its note", "ask the librarian", "make a card", "more for this passage"] as const;
+    const captions = ["highlight", "note", "ask", "card", "more"] as const;
+    const glyphs = [Icon.Highlight, Icon.Note, Icon.Chat, Icon.Card, Icon.More] as const;
+    const placeholder = field === "Card" ? "question for a card…" : field === "Ask" ? "ask about this passage…" : "note…";
+    const matchingRequest = annotationRequest?.openingId === opening.id && annotationRequest.highlightId === annotationId ? annotationRequest : null;
+    const openedFan = fan?.openingId === opening.id ? fan.gesture : null;
+    const closeFan = () => setFan(null);
+    const complete = (result: Settled) => {
+      if (result.kind === "Refused") say(result.line);
+      else if (result.kind === "Done") return true;
+      return false;
+    };
+    const mark = (color: HighlightColor, picked: boolean) => {
+      void composer.highlight(color, picked, id => {
+        const currentSelection = reader.captureSelection();
+        if (currentSelection?.kind === "Captured" && samePassage(draft.passage, currentSelection)) document.getSelection()?.removeAllRanges();
+        setSpoken({ text: "highlighted" });
+        onMarked?.(id, draft.passage, color);
+      }).then(complete);
+    };
+    const act = (action: Act, trigger: HTMLElement | null) => {
+      switch (action.kind) {
+        case "Mark": mark(action.color, false); break;
+        case "OpenFan": setFan({ openingId: opening.id, gesture: { by: "Tap" } }); break;
+        case "OpenField":
+          flushSync(() => setFieldChoice({ draftId: draft.id, lit: action.lit }));
+          questionEditor.current?.focus(draft.selection ?? "end");
+          break;
+        case "CloseField": setFieldChoice({ draftId: draft.id, lit: null }); break;
+        case "SaveNote":
+          if (settleEditor(questionEditor.current)) void composer.save().then(result => {
+            if (complete(result)) setSpoken({ text: "noted" });
+          });
+          break;
+        case "OpenNote":
+          if (!trigger || !annotationId) { say({ fact: "opening local writing." }); break; }
+          trigger.focus({ preventScroll: true });
+          setAnnotationRequest({ openingId: opening.id, highlightId: annotationId, serial: ++annotationSerial.current, trigger });
+          break;
+        case "SaveFirstNote": {
+          const refusal = firstNote?.save();
+          if (refusal) say(refusal);
+          break;
+        }
+        case "Ask": {
+          if (fieldOpen && !settleEditor(questionEditor.current)) break;
+          const refusal = composer.sendChat();
+          if (refusal) say(refusal);
+          break;
+        }
+        case "MakeCard":
+          if (settleEditor(questionEditor.current)) void composer.card().then(complete);
+          break;
+        case "OpenMenu": break; // ActionMenu owns its invocation and focus.
+      }
+    };
+    const admits = (sign: Sign): sign is Extract<Sign, { state: "Ready" }> => {
+      if (!composer.prepareInteraction()) say({ fact: "select a passage first." });
+      else if (sign.state === "Refused") say({ fact: sign.reason });
+      else return true;
+      return false;
+    };
+    const invoke = (sign: Sign, trigger: HTMLElement | null = null) => { if (admits(sign)) act(sign.act, trigger); };
+    const showFan = (gesture: FanOpening) => {
+      if (admits(signs[0])) flushSync(() => setFan({ openingId: opening.id, gesture }));
+    };
+    const fanGesture = press.hold(showFan, { mouse: true });
     const copyText: Verb = { label: "copy text", commandKey: "CopyDraftText", run: () => copy(draft.body.body_text) };
-    const chatField = chatFieldOf(composer);
-    const copyAction = command("CopyPassage", "copy passage", copying.copied ? <Icon.Check size={16} aria-hidden="true" /> : <Icon.Copy size={16} aria-hidden="true" />, () => { if (composer.copyQuote !== null) copy(composer.copyQuote); }, composer.copyUnavailable);
-    const shareAction = { ...(sharePiece !== null
-      ? command("SharePiece", "share piece", <Icon.Share aria-hidden="true" />, ({ triggerEl }) => sharePiece(triggerEl), blockedReason)
-      : command(draft.highlightId ? "ShareHighlight" : "SharePassage", draft.highlightId ? "share highlight" : "share passage", <Icon.Share aria-hidden="true" />,
-        ({ triggerEl }) => verbs.share(triggerEl), draft.highlightId ? null : blockedReason)), hasPopup: "dialog" as const };
-    const options: ActionDescriptor[] = isMobile ? [copyAction, shareAction] : [];
-    options.push({kind: "command", id: "MakeCard", label: "card", icon: null,
-      hasPopup: "dialog", restoreFocusOnClose: false, disabled: blockedReason !== null || !composer.cardAvailable,
-      disabledReason: blockedReason ?? (!composer.cardAvailable ? "opening local writing." : undefined),
-      onSelect: () => {
-        const answer = composer.cardAnswer();
-        if (answer) card.open(answer, () => moreTrigger.current ? {element: moreTrigger.current, preventScroll: true} : null);
-        else say({fact: "select the passage again."});
-      }});
-    if (isMobile && draft.highlightId === null) options.push({ kind: "command", id: "RefinePassage", label: "adjust selection", icon: null,
-      onSelect: composer.reselect, disabled: localReason !== null || confirming, disabledReason: localReason ?? (confirming ? "apply or cancel the selection first." : undefined) });
-    if (draft.highlightId) {
-      const id = draft.highlightId;
-      if (annotation?.placement.kind === "placed") options.push({ kind: "command", id: "EditHighlightBounds", label: ACTION_CATALOG.EditHighlightBounds.label, icon: null,
-        onSelect: () => verbs.editBounds(id), disabled: localReason !== null || confirming, disabledReason: localReason ?? (confirming ? "apply or cancel the selection first." : undefined) });
-      const deleteReason = draft.operation ? "the last action is still running." : null;
-      options.push({ kind: "command", id: "DeleteHighlight", label: ACTION_CATALOG.DeleteHighlight.label, icon: null, tone: "danger",
-        onSelect: () => verbs.remove(id), disabled: deleteReason !== null, disabledReason: deleteReason ?? undefined });
+    const options: ActionDescriptor[] = [
+      { kind: "command", id: "CopyPassage", label: "copy passage", icon: <Icon.Copy />, disabledReason: composer.copyUnavailable ?? undefined,
+        onSelect: () => { if (composer.copyQuote !== null) copy(composer.copyQuote); } },
+      { kind: "command", id: "SharePassage", label: "share", icon: <Icon.Share />, hasPopup: "dialog",
+        onSelect: ({ triggerEl }) => sharePiece ? sharePiece(triggerEl) : verbs.share(triggerEl) },
+    ];
+    const id = draft.highlightId;
+    if (id === null || annotation?.placement.kind === "placed") {
+      options.push({ kind: "command", id: "EditHighlightBounds", label: "adjust selection", icon: null,
+        onSelect: () => id === null ? composer.reselect() : verbs.editBounds(id) });
+    } else if (annotation?.placement.kind === "unlocated") {
+      options.push({ kind: "command", id: "RelocateHighlight", label: "relocate", icon: null, onSelect: () => verbs.relocate(id) });
     }
-    const more = options.length > 0 ? <ContextualActionMenu title="passage actions" label="more passage actions" navigation={null}
-      subjectKey={JSON.stringify([draft.id, opening.id, draft.highlightId])} className={styles.selectionIcon}
-      linkSource={highlightId === null ? null : directLinkSource(`highlight:${highlightId}`, composer.copyQuote ?? "highlight")}
-      sections={[{id: "Occurrence", actions: options}]} triggerRef={node => {moreTrigger.current = node;}} /> : null;
-    const passageField = isMobile && composer.selectionBlocked && !confirming && verbs.mobileSelection === null
-      ? <Field id={fieldId} line={{ fact: composer.selectionBlocked }} />
-      : refused && !sourceChanged ? <Field id={fieldId} line={refused.line} verbs={selectAgain ? [selectAgain, copyText] : [copyText]} />
-      : unavailable || sourceChanged ? <Field id={fieldId} line={draft.issue?.kind === "Source" ? draft.issue.line : SOURCE_CHANGED} verbs={selectAgain ? [selectAgain, copyText] : [copyText]} />
-      : failed?.phase === "Preparation" && !hasNote ? <Field key={failed.attempt} id={fieldId} line={{ fact: "couldn’t save the highlight." }} verbs={[retrySave(failed.retry, saving)]} /> : null;
-    const save = <SelectionAction action={saveAction} help={isMobile || failed ? saveAction.label : `${saveAction.label} · enter saves and closes · shift-enter inserts a line`} busy={saving}
-      describedBy={[passageField ? fieldId : null, inputIssue ? inputFieldId : null].filter(Boolean).join(" ") || undefined} />;
-    const chatDescription = [chatField ? chatFieldId : null, inputIssue ? inputFieldId : null].filter(Boolean).join(" ") || undefined;
-    const toolbar = <div className={styles.dock} data-selection-composer={opening.id} data-mobile={isMobile} data-passage-interaction>
-      <HighlightColourPicker key={opening.id} active={!isMobile || paneActive} selected={isMobile && fresh ? draft.color : annotation?.color ?? draft.color} persisted={isMobile ? !fresh : draft.highlightId !== null}
-        disabledReason={fresh ? blockedReason : localReason ?? (confirming ? "apply or cancel the selection first." : null)} busy={draft.operation?.kind === "Highlight"}
-        onSelect={(color, picked) => {
-          if (isMobile && fresh) composer.setColor(color);
-          else void composer.highlight(color, picked).then(report);
-        }} primaryAction={isMobile && fresh ? save : undefined} size={isMobile ? "comfortable" : undefined} />
-      {annotateAction ? <RecoverableSelectionAction action={annotateAction} help={annotateAction.label} busy={false}
-        returnFocus={() => copyTrigger.current ?? moreTrigger.current ?? returnFocus()} onBlur={event => {
-          const trigger = event.currentTarget;
-          setAnnotationRequest(current => current?.openingId === opening.id && current.highlightId === annotationId && current.trigger === trigger ? null : current);
-        }} /> : null}
-      {(!isMobile && fresh) || failed && !fresh ? save : null}
-      {canQuote ? <SelectionAction action={chatAction} help={`ask librarian · ${shortcut}-enter`} busy={false} describedBy={chatDescription} /> : null}
-      {!isMobile ? <>
-        <SelectionAction action={copyAction} help={copyAction.label} busy={false} buttonRef={copyTrigger} />
-        <RecoverableSelectionAction action={shareAction} help={shareAction.label} busy={sharePiece === null && draft.operation?.kind === "Ensure"}
-          returnFocus={() => copyTrigger.current ?? returnFocus()} />
-        {more}
-      </> : null}
+    if (id !== null) options.push({ kind: "command", id: "DeleteHighlight", label: "delete highlight", icon: null, tone: "danger",
+      onSelect: () => verbs.remove(id) });
+
+    const row = <div className={styles.legendRow} ref={isMobile && !fieldOpen ? viewport.registerSeat : undefined}
+      data-dock-foot={isMobile && !fieldOpen || undefined} data-passage-interaction>
+      <Legend label="passage legend">
+        {signs.map((sign, index) => {
+          const Glyph = glyphs[index]!;
+          const label = labels[index]!;
+          const caption = captions[index]!;
+          const refused = sign.state === "Refused" ? sign.reason : null;
+          const props = {
+            className: styles.readerSign, "aria-label": label, "data-reader-sign": caption,
+            glyph: index === 0 ? <span className={styles.highlightGlyph} style={{ backgroundColor: `var(--highlight-${selectedColour})` }}>
+              <Glyph size={isMobile ? 20 : 16} aria-hidden="true" />
+            </span> : <Glyph size={isMobile ? 20 : 16} aria-hidden="true" />,
+            caption: isMobile ? caption : undefined,
+            lit: index > 0 && index < 4 ? sign.state === "Ready" && sign.lit : undefined,
+            busy: sign.state === "Refused" && sign.busy || undefined,
+            refused, title: isMobile ? undefined : refused ?? label,
+          };
+          if (index === 4) return <ContextualActionMenu key={caption} subjectKey={opening.id} title="more for this passage" label={label}
+            className={styles.moreSign} navigation={null} placement="above" triggerRef={node => { moreTrigger.current = node; }} returnFocusTo={() => {
+              const target = moreTrigger.current ?? returnFocus();
+              return target ? { element: target, preventScroll: true } : null;
+            }}
+            linkSource={id === null ? null : directLinkSource(`highlight:${id}`, composer.copyQuote ?? "highlight")}
+            sections={[{ id: "Occurrence", actions: options }]}
+            renderTrigger={trigger => <LegendSign {...trigger} {...props} onClick={event => {
+              if (admits(sign)) trigger.onClick(event);
+            }} onKeyDown={event => {
+              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                if (!admits(sign)) return;
+              }
+              trigger.onKeyDown(event);
+            }} />} />;
+          const button = <LegendSign key={caption} {...props}
+            {...(index === 0 ? fanGesture : {})}
+            ref={index === 0 ? highlightTrigger : undefined}
+            aria-expanded={index === 0 ? openedFan !== null : undefined}
+            onKeyDown={index === 0 ? event => {
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!event.repeat) showFan({ by: "Tap" });
+              } else fanGesture.onKeyDown(event);
+            } : undefined}
+            onClick={event => invoke(sign, event.currentTarget)} />;
+          return button;
+        })}
+      </Legend>
+      <ColourFan anchor={highlightTrigger} current={selectedColour} opened={openedFan} onClose={closeFan}
+        onPick={color => { closeFan(); mark(color, true); }} />
     </div>;
-    const savedAnnotation = <>
-      {annotation && annotation.placement.kind !== "placed" ? <PlacementNote kind={annotation.placement.kind} /> : null}
-      {annotationId ? <PreparedResourcesContext value={annotation?.display?.resources ?? null}>
-        <HighlightAnnotation highlightRef={`highlight:${annotationId}`} resource={annotationResource} occurrenceKey={`selection:highlight:${annotationId}`} onWorkOwners={composer.protectOwners}
-          onEditorReady={annotationEditorReady}
-          offerBlank={false} focusRequest={matchingRequest?.serial ?? null}
-          onFocused={() => setAnnotationRequest(current => current === matchingRequest ? null : current)}
-          mayFocus={() => matchingRequest === null || document.hasFocus() && document.activeElement === matchingRequest.trigger} />
-      </PreparedResourcesContext> : null}
-    </>;
-    const feedback = <>
-      {inputIssue ? <Field id={inputFieldId} line={{ fact: inputIssue.fact }} /> : null}
-      {passageField}
-      {failed?.phase === "Preparation" && hasNote
-        ? <Hold id={`preparation:${draft.id}`} attempt={failed.attempt} risk line={UNSAVED} verbs={[retrySave(failed.retry, saving), copyText]} /> : null}
-      {canQuote && chatField ? <Field id={chatFieldId} line={chatField.line} verbs={chatField.verbs} /> : null}
-    </>;
-    return <div data-mobile={isMobile} className={styles.selectionComposer}>
-      {toolbar}
-      {isMobile ? <div className={styles.selectionDetails} data-fresh={fresh}>{refinementControls}{savedAnnotation}{feedback}</div> : <>{savedAnnotation}</>}
-      <div className={isMobile ? styles.selectionInputRow : undefined}
-        ref={isMobile ? viewport.registerSeat : undefined} data-dock-foot={isMobile || undefined}>
-        <div data-selection-composer={opening.id} data-passage-interaction data-passage-question className={styles.selectionInput}
-          onCompositionStartCapture={composer.compositionStart} onChangeCapture={composer.compositionStart} onPasteCapture={composer.compositionStart} onDropCapture={composer.compositionStart}>
-          <PaneReturnVisitScope visitId={visitScope.visitId} routeKey={visitScope.routeKey}>
-            <NoteEditor key={draft.id} editorKey={`reader-draft:${draft.id}`} containingNoteRef={null}
-              onEditorReady={editorReady}
-              body={draft.body} revision={draft.revision} label={fresh ? "note or question about passage" : "question about passage"}
-              reference={composer.reference()} placeholder={fresh ? "note or question about passage…" : "question about passage…"} editable
-              focus={!isMobile && placed && opening.focus ? { selection: draft.selection ?? "end", serial: opening.serial, preventScroll: true } : null}
-              onEdit={edit => { setInputRefusal(null); composer.edit(edit); }} onSelectionChange={composer.selection} onAttachmentActiveChange={composer.attachmentActive} onLinkInputActiveChange={composer.linkInputActive}
-              history={{ undo: composer.undo, redo: composer.redo, boundary: composer.historyBoundary }}
-              onSave={!isMobile && fresh ? () => void composer.save().then(report) : undefined} onAskLibrarian={canQuote ? () => composer.askLibrarian() : undefined} />
-          </PaneReturnVisitScope>
-        </div>
-        {isMobile ? <div className={styles.selectionSecondary}>
-          <div data-passage-interaction>{more}</div>
-          <Button iconOnly icon={<Icon.Dismiss />} aria-label="close passage composer" onClick={dismissMobile} />
-        </div> : null}
+    const savedAnnotation = annotationId ? <PreparedResourcesContext value={annotation?.display?.resources ?? null}>
+      <HighlightAnnotation highlightRef={`highlight:${annotationId}`} resource={resource} occurrenceKey={`selection:highlight:${annotationId}`}
+        onWorkOwners={composer.protectOwners} onEditorReady={annotationEditorReady} offerBlank={false}
+        focusRequest={matchingRequest?.serial ?? null}
+        onFocused={() => setAnnotationRequest(current => current === matchingRequest ? null : current)}
+        mayFocus={() => matchingRequest === null || document.hasFocus() && document.activeElement === matchingRequest.trigger}
+        hostCommits={{ draft: reportFirstNote, saved: () => {
+          composer.release(opening.id);
+          setSpoken({ text: "noted" });
+        } }} />
+    </PreparedResourcesContext> : null;
+    const quote = composer.copyQuote ?? draft.passage.quote;
+    return <div ref={composerContent} data-mobile={isMobile} data-selection-composer={opening.id} className={styles.selectionComposer}>
+      {noted || firstNote || matchingRequest || lost ? <div className={styles.noteSlip}>
+        {annotation && annotation.placement.kind !== "placed" ? <PlacementNote kind={annotation.placement.kind} /> : null}
+        {savedAnnotation}
+      </div> : <>{savedAnnotation}{fieldOpen && quote ? <div className={styles.passageSlip} style={{ borderColor: `var(--highlight-${selectedColour})` }}>{quote}</div> : null}</>}
+      {isMobile && confirming ? refinementControls : row}
+      <div ref={isMobile && fieldOpen ? viewport.registerSeat : undefined} data-dock-foot={isMobile && fieldOpen || undefined}
+        data-field-open={fieldOpen} inert={!fieldOpen} className={styles.selectionInput} data-passage-interaction data-passage-question
+        onCompositionStartCapture={composer.compositionStart} onChangeCapture={composer.compositionStart} onPasteCapture={composer.compositionStart} onDropCapture={composer.compositionStart}>
+        <PaneReturnVisitScope visitId={visitScope.visitId} routeKey={visitScope.routeKey}>
+          <NoteEditor key={draft.id} editorKey={`reader-draft:${draft.id}`} containingNoteRef={null}
+            onEditorReady={editorReady} body={draft.body} revision={draft.revision} label={placeholder.slice(0, -1)}
+            reference={composer.reference()} placeholder={placeholder} editable
+            focus={!isMobile && placed && opening.focus && fieldOpen ? { selection: draft.selection ?? "end", serial: opening.serial, preventScroll: true } : null}
+            onEdit={composer.edit} onSelectionChange={composer.selection} onAttachmentActiveChange={composer.attachmentActive} onLinkInputActiveChange={composer.linkInputActive}
+            history={{ undo: composer.undo, redo: composer.redo, boundary: composer.historyBoundary }}
+            onSave={() => invoke(signs[field === "Card" ? 3 : field === "Ask" ? 2 : 1])} onAskLibrarian={() => invoke(signs[2])} />
+        </PaneReturnVisitScope>
+        {words ? <Button iconOnly icon={<Icon.Dismiss />} aria-label="clear draft" className={styles.clearDraft} onClick={composer.clear} /> : null}
       </div>
-      {!isMobile ? feedback : null}
+      {!isMobile && fieldOpen ? <div className={styles.legendKeys}>enter sends · shift+enter breaks · {usesMeta(platform) ? "cmd" : "ctrl"}+enter asks</div> : null}
+      {failed ? <Hold id={`passage-write:${draft.id}`} attempt={failed.phase === "Preparation" ? failed.attempt : 0} risk={words}
+        line={words ? UNSAVED : { fact: "couldn’t save the highlight." }} verbs={[retrySave(failed.retry, operation !== undefined), ...(words ? [copyText] : [])]} />
+        : problem ? <Hold id={`passage-issue:${draft.id}`} risk={words} line={problem} verbs={words ? [copyText] : null} />
+        : operation === "Save" || operation === "Card" ? <Hold id={`passage-pending:${draft.id}`} line={{ fact: "saving…" }} /> : null}
       {copying.notice}
-      {card.dialog}
     </div>;
   };
   const recolouring = verbs.recolouring ? store.annotation(verbs.recolouring) : null;
+  const eligible = () => {
+    const focused = document.activeElement;
+    return focused === null || focused === document.body || composerContent.current?.contains(focused) === true
+      || readerScrollport.current?.contains(focused) === true;
+  };
   return <>
+    {spoken ? <Announcement text={spoken.text} level="Polite" occurrence={spoken} /> : null}
     {composer.hiddenPreparationFailures.map(failure => <HiddenPreparationFailure key={failure.id} failure={failure} copy={copy} />)}
     {draft === null ? copying.notice : null}
     {isMobile ? hasDraft || verbs.bounds ? <div ref={mobileSurface} className={styles.mobileComposer} role="group" aria-label="passage composer"
       data-selection-composer={opening?.id} onPointerDownCapture={pointerDown} onClickCapture={click} onFocusCapture={focus}>
       {paneId ? <StageAnchor kind="Pane" paneId={paneId} /> : null}
-      {hasDraft ? renderComposer(true, false) : <div className={styles.selectionComposer} data-mobile="true"><div className={styles.selectionDetails}>{refinementControls}</div></div>}
+      {hasDraft ? renderComposer(true, false) : <div className={styles.selectionComposer} data-mobile="true">{refinementControls}</div>}
     </div> : null : draft && opening ? <FloatingActionSurface anchor={anchor} subscribeAnchor={reader.subscribe}
       strategy="text-selection" label="passage annotation" className={styles.composerSurface}
-      containsPoint={(event) => {
-        if (!draft.highlightId || !event.isPrimary || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
-        const marks = reader.textMarksAt(event.clientX, event.clientY, event.target);
-        return marks.length === 1 && marks[0]?.id === draft.highlightId;
-      }} onDismiss={composer.dismiss}>
+      persistent={eligible} onDismiss={dismiss}>
       {(placed, anchorState) => renderComposer(placed, anchorState === "unavailable")}
     </FloatingActionSurface> : null}
     {menu ? <FloatingActionSurface anchor={chooserAnchor} subscribeAnchor={reader.subscribe} label="choose highlight" onDismiss={verbs.closeMenu}>
@@ -521,11 +531,6 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
 
 const UNSAVED = { fact: "this note isn’t saved yet." };
 const retrySave = (retry: () => void, busy: boolean): Verb => ({ label: "retry", commandKey: "RetryPassagePreparation", run: retry, busy });
-
-/** A failed handoff leaves the question in its source composer. */
-function chatFieldOf(composer: SelectionComposer): { line: { fact: string; reason?: string }; verbs?: Verbs } | null {
-  return composer.draft?.chatIssue ? { line: composer.draft.chatIssue.line } : null;
-}
 
 /** A draft that is no longer shown still owns its failed preparation: words at risk hold a risk
  * slip; a bare highlight says it once. */

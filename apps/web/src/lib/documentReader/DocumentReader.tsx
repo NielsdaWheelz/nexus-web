@@ -130,6 +130,7 @@ export type MarkEvent =
   | {
       readonly kind: "activate";
       readonly identity: string;
+      /** An empty activation is a tap on the page itself. */
       readonly marks: readonly Mark[];
       readonly input: SelectionCapture["input"];
     };

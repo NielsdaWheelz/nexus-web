@@ -16,6 +16,7 @@ import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import {useCopyFeedback} from "@/components/ui/useCopyFeedback";
 import {useOutcome} from "@/components/feedback/Feedback";
+import type {Line} from "@/components/feedback/stage";
 import {Fact} from "@/components/feedback/Fact";
 import AuthoredReadFailure from "./AuthoredReadFailure";
 import {useWritingDocument, useWritingRuntime} from "@/lib/notes/hooks";
@@ -33,7 +34,7 @@ import NoteEditor, {type NoteEditorHandle, type NoteInspection} from "./NoteEdit
 import styles from "./HighlightAnnotation.module.css";
 
 type Draft = {committing: boolean; doc: Y.Doc; vector: Uint8Array; body: NoteBody; revision: number; reference: boolean; hyperlink: boolean; attachment: boolean; links: {target: LinkTarget; label: string}[]};
-const risk = (value: Draft | null) => ({changed: value !== null && (bodyHasContent(value.body) || value.reference || value.hyperlink || value.links.length > 0), unconfirmed: false, stopsBrowserWork: value?.attachment === true});
+const risk = (value: Draft | null) => ({changed: value !== null && (value.committing || bodyHasContent(value.body) || value.reference || value.hyperlink || value.links.length > 0), unconfirmed: false, stopsBrowserWork: value?.attachment === true});
 type Props = {
   onWorkOwners?: (owners: readonly string[]) => void;
   /** The host's read of the highlight; null is read and absent, so hosts mount this only once their read has data. */
@@ -45,11 +46,15 @@ type Props = {
   /** Omission selects the explicit-save reader composer; null is a preparing outline. */
   outline?: OutlineAnnotationCapability | null;
   onPrepareOutline?: () => void;
+  hostCommits?: {
+    draft(value: {save(): Line | null; abandon(): void} | null): void;
+    saved(): void;
+  };
 };
 export default function HighlightAnnotation(props: Props) {
   return props.outline === undefined ? <AnnotationComposer {...props}/> : <InlineAnnotation {...props} outline={props.outline}/>;
 }
-function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey, editable = true, offerBlank = true, focusRequest = null, onFocused, inspection = null, onEditorReady, mayFocus, onWorkOwners}: Props) {
+function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey, editable = true, offerBlank = true, focusRequest = null, onFocused, inspection = null, onEditorReady, mayFocus, onWorkOwners, hostCommits}: Props) {
   const writing = useWritingRuntime();
   const owned = useRef<string | null>(null);
   if (resource?.authored_by_viewer && resource.kind === "highlight") owned.current = highlightRef;
@@ -174,16 +179,24 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     };
     attempt();
   };
-  const cancel = () => {
+  const abandon = () => {
     if (draft.read()?.committing) return;
-    if (!guard.confirmLoss({scopes: [], ownerIds: [draft.owner]})) return;
     draft.read()?.doc.destroy(); draft.set(null);
   };
-  const save = () => {
+  const cancel = () => {
+    if (!draft.read()?.committing && guard.confirmLoss({scopes: [], ownerIds: [draft.owner]})) abandon();
+  };
+  const save = (): Line | null => {
     const document = opened.document;
-    if (!resource || !document || !writing || !ownHistory || busy || !editor.current?.settleNativeInput()) return;
+    if (!resource) return {fact: "this highlight is unavailable.", reason: "your writing is still here."};
+    if (busy || draft.read()?.committing) return {fact: "the last action is still running."};
+    if (!document || !writing || !ownHistory || !editor.current) return {fact: "opening local writing."};
+    if (!editor.current.settleNativeInput()) return {fact: "finish typing, then try again."};
     const submitted = draft.read();
-    if (!submitted || submitted.committing || submitted.reference || submitted.hyperlink || submitted.attachment) return;
+    if (!submitted) return {fact: "open its note first."};
+    if (submitted.attachment) return {fact: "finish the attachment first."};
+    if (submitted.hyperlink) return {fact: "finish the link first."};
+    if (submitted.reference) return {fact: "finish the reference first."};
     const delta = Y.encodeStateAsUpdate(submitted.doc, submitted.vector), revision = submitted.revision;
     const origin = ownHistory.origin;
     ownHistory.boundary();
@@ -195,13 +208,17 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
       for (const link of submitted.links) {const target = await prepareTarget(writing, link.target); const prepared = await prepareLink(writing, {source_ref: highlightRef, target_ref: target.ref, source_label: null, target_label: link.label, after: null}); intents.push(...target.intents, ...prepared.intents);}
       return intents;
     }});
-    } catch (error) {draft.set(current => current?.doc === submitted.doc ? {...current, committing: false} : current); setBusy(false); setDefect({error}); return;}
+    } catch (error) {draft.set(current => current?.doc === submitted.doc ? {...current, committing: false} : current); setBusy(false); setDefect({error}); return null;}
     ownHistory.boundary();
     const finish = () => {
       setBusy(false); setEditing(bodyHasContent(readBody(document.doc)));
       const latest = draft.read();
       if (latest?.doc !== submitted.doc) return;
-      if (latest.revision === revision) {latest.doc.destroy(); draft.set(null);}
+      if (latest.revision === revision) {
+        latest.doc.destroy();
+        draft.set(null);
+        hostCommits?.saved();
+      }
       else draft.set({...latest, committing: false});
     };
     void admitted.result.then(finish, (error: unknown) => {
@@ -210,7 +227,16 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
         void error.completion.then(finish, () => {});
       } else setDefect({error});
     });
+    return null;
   };
+  const controls = useRef({save, abandon});
+  controls.current = {save, abandon};
+  const reportDraft = hostCommits?.draft, hasDraft = value !== null;
+  useLayoutEffect(() => {
+    if (!reportDraft || !hasDraft) return;
+    reportDraft({save: () => controls.current.save(), abandon: () => controls.current.abandon()});
+    return () => reportDraft(null);
+  }, [reportDraft, hasDraft]);
   if (defect) throw defect.error;
   // The host owns the projection read; a failed document open stays beside its annotation.
   const coldFailure = opened.error !== null ? opened : null;
@@ -228,14 +254,16 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     {!resource && (value || editing) ? <Fact line={{fact: "this highlight is unavailable.", reason: "your writing is still here."}}
       verbs={[{label: "copy text", commandKey: "CopyAnnotation", copied: copied.occurrence ?? undefined, run: copyWriting}]}/> : null}
     {value ? <>
-      <NoteEditor editorKey={`annotation-draft:${occurrenceKey}`} containingNoteRef={highlightRef} body={value.body} revision={value.revision} label="annotation" placeholder="write an annotation…" editable={!value.committing} history={null}
+      <NoteEditor editorKey={`annotation-draft:${occurrenceKey}`} containingNoteRef={highlightRef} body={value.body} revision={value.revision} label={hostCommits ? "note" : "annotation"} placeholder={hostCommits ? "note…" : "write an annotation…"} editable={!value.committing} history={null}
         reference={{source_ref: highlightRef, replacement: null, label: "annotation", onActiveChange: reference => draft.set(current => current && {...current, reference}), onSelected: (target, item) => draft.set(current => current && {...current, reference: false, links: [...current.links, {target, label: item.label}], revision: current.revision + 1})}}
-        onEditorReady={ready} onSave={() => queueMicrotask(save)} onEdit={edit => {const current = draft.read(); if (!current || current.committing) return; applyDraftBody(current.doc, edit.before, edit.after); draft.set({...current, body: edit.after, revision: current.revision + 1});}}
+        onEditorReady={ready} onSave={() => queueMicrotask(() => {const refused = save(); if (hostCommits && refused) say(refused);})} onEdit={edit => {const current = draft.read(); if (!current || current.committing) return; applyDraftBody(current.doc, edit.before, edit.after); draft.set({...current, body: edit.after, revision: current.revision + 1});}}
         onLinkInputActiveChange={hyperlink => draft.set(current => current && {...current, hyperlink})}
         onAttachmentActiveChange={attachment => draft.set(current => current && {...current, attachment})}/>
-      <Button emphasis="strong" aria-busy={busy} disabled={!resource || busy || value.committing || value.reference || value.hyperlink || value.attachment} onClick={save}>save annotation</Button>
-      <Button disabled={busy || value.committing} onClick={cancel}>cancel</Button>
-    </> : (hasBody || editing) && ownHistory ? <BoundNoteEditor noteRef={highlightRef} history={ownHistory} label="edit annotation" editable={resource !== null} onAttachmentActiveChange={attachment => input.set(value => ({...value, attachment}))} onLinkInputActiveChange={hyperlink => input.set(value => ({...value, hyperlink}))} document={opened.document ?? undefined} onEditorReady={ready} inspection={inspection} reference={writing ? {source_ref: highlightRef, replacement: null, label: "annotation", onActiveChange: reference => input.set(value => ({...value, reference})), onSelected: (target, item) => link(target, item.label)} : null}/>
+      {!hostCommits ? <>
+        <Button emphasis="strong" aria-busy={busy} disabled={!resource || busy || value.committing || value.reference || value.hyperlink || value.attachment} onClick={save}>save annotation</Button>
+        <Button disabled={busy || value.committing} onClick={cancel}>cancel</Button>
+      </> : null}
+    </> : (hasBody || editing) && ownHistory ? <BoundNoteEditor noteRef={highlightRef} history={ownHistory} label={hostCommits ? "edit note" : "edit annotation"} editable={resource !== null} onAttachmentActiveChange={attachment => input.set(value => ({...value, attachment}))} onLinkInputActiveChange={hyperlink => input.set(value => ({...value, hyperlink}))} document={opened.document ?? undefined} onEditorReady={ready} inspection={inspection} reference={writing ? {source_ref: highlightRef, replacement: null, label: "annotation", onActiveChange: reference => input.set(value => ({...value, reference})), onSelected: (target, item) => link(target, item.label)} : null}/>
     : resource?.body_pm_json ? (
       // the bound editor's height at first commit, until its document opens. a click on it asks for the document,
       // and `ready` then places the caret. only a completed press counts: a touch that becomes a scroll never
@@ -246,7 +274,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
       }}>
         <NoteEditor editorKey={`annotation-preview:${occurrenceKey}`} containingNoteRef={highlightRef} body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}} revision={0} label="annotation" editable={false} history={null} onEdit={() => {}}/>
       </div>
-    ) : editing ? null : <Button onClick={() => opened.document ? begin() : setAsked(true)}>annotate</Button>}
+    ) : editing || hostCommits ? null : <Button onClick={() => opened.document ? begin() : setAsked(true)}>annotate</Button>}
   </section>;
 }
 
