@@ -26,9 +26,7 @@ resize, chrome hold while pdf.js scales, page lookup by box), `DocumentReader.ts
 
 valves spent: (1) crowded rail ticks open the first marker, (2) no note-marker
 hover preview, (3) the document scope folds into one evidence group, (4) rail
-previews are `title` text. not spent: (5) sentence focus folding into paragraph
-(−~30; d9 was unsigned, and it would not close the gap). the gate was not raised.
-the later reader page cut removed dimming entirely.
+previews are `title` text. the gate was not raised.
 
 decide: accept the measured sizes as the gate, or name behaviour to cut (candidates:
 the g-chords, the transcript show-notes parser, evidence associations, the pdf
