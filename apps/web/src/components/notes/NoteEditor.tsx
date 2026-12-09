@@ -1893,7 +1893,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       }, discardVerb]} /> : null}
       {[...embeds].map(([dom, embed]) => {
         if (embed.kind === "mention") {
-          return createPortal(<InlineMention resourceRef={embed.ref} field={embed.field} label={embed.label} />, dom, embed.key);
+          return createPortal(<EmbeddedLabel kind="mention" resourceRef={embed.ref} field={embed.field} label={embed.label} />, dom, embed.key);
         }
         const owner = embed.row_id ?? props.embedding?.row_id ?? null;
         const context = embed.row_id !== null ? props.projection?.context(embed.row_id) : props.embedding?.context;
@@ -2179,16 +2179,6 @@ function useEmbeddedResource(resourceRef: string) {
   return {held, read, resource};
 }
 
-function InlineMention({resourceRef, field, label}: {resourceRef: string; field: "annotation" | null; label: string | null}) {
-  const runtime = usePaneRuntime();
-  const {resource} = useEmbeddedResource(resourceRef);
-  const href = resource ? localResourceHref(resource, {activationField: field}) : null;
-  const text = embedDisplayLabel(resourceRef, field, label);
-  if (href === null) return text;
-  const activate = (event: TargetActivationEvent) => activateTargetLink({event, runtime, target: {href, labelHint: text}});
-  return <a href={href} data-workspace-rich-target="true" onClick={activate} onKeyDown={activate}>{text}</a>;
-}
-
 function EmbeddedResource({
   field, label,
   resourceRef,
@@ -2209,11 +2199,21 @@ function EmbeddedResource({
   onRevealRoot(): void;
   beforeCollapse?(): Promise<boolean>;
 }) {
-  if (field === "annotation") return <EmbeddedAnnotation resourceRef={resourceRef} label={label}/>;
+  if (field === "annotation") return <EmbeddedLabel kind="annotation" resourceRef={resourceRef} label={label}/>;
   return <EmbeddedWholeResource resourceRef={resourceRef} scope={scope} branch={branch} atomic={atomic} inRow={inRow} onRevealRoot={onRevealRoot} beforeCollapse={beforeCollapse}/>;
 }
-function EmbeddedAnnotation({resourceRef, label}: {resourceRef: string; label: string | null}) {
+function EmbeddedLabel(props: {resourceRef: string; label: string | null}
+  & ({kind: "mention"; field: "annotation" | null} | {kind: "annotation"})) {
+  const {resourceRef, label} = props;
+  const runtime = usePaneRuntime();
   const {held, read, resource} = useEmbeddedResource(resourceRef);
+  if (props.kind === "mention") {
+    const href = resource ? localResourceHref(resource, {activationField: props.field}) : null;
+    const text = embedDisplayLabel(resourceRef, props.field, label);
+    if (href === null) return text;
+    const activate = (event: TargetActivationEvent) => activateTargetLink({event, runtime, target: {href, labelHint: text}});
+    return <a href={href} data-workspace-rich-target="true" onClick={activate} onKeyDown={activate}>{text}</a>;
+  }
   return <>
     <a href={`/highlights/${resourceRef.split(":")[1]}#annotation`}>{label !== null ? label : resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json !== null
       ? <NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/>
