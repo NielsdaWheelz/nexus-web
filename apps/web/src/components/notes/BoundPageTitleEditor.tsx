@@ -57,8 +57,8 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
   const pendingSelection = useRef<{input: HTMLTextAreaElement; anchor: number; head: number; intent: number} | null>(null);
   const refresh = useRef<(() => void) | null>(null);
   const previousFrame = useRef(readingFrame);
-  const latest = useRef({onEditorReady, onSelectionChange, onEnter, editable, suppliedHistory, structuralKeys, readingFrame});
-  latest.current = {onEditorReady, onSelectionChange, onEnter, editable, suppliedHistory, structuralKeys, readingFrame};
+  const latest = useRef({onEditorReady, onSelectionChange, onEnter, editable, suppliedHistory, structuralKeys, readingFrame, say});
+  latest.current = {onEditorReady, onSelectionChange, onEnter, editable, suppliedHistory, structuralKeys, readingFrame, say};
   const enter = useCallback(() => {nativeRelease.current(); latest.current.onEnter?.();}, []);
   const selection = useCallback(() => {
     const input = ref.current, start = (input?.selectionStart ?? 0) + 1, end = (input?.selectionEnd ?? 0) + 1;
@@ -70,6 +70,31 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
     else if (document && manager.current) replayLocalText(document, manager.current, redo, () => say({fact: TEXT_LIMIT}));
     latest.current.onSelectionChange?.(selection());
   }, [document, say, selection]);
+  const admitTitle = useCallback((next: string) => {
+    const doc = baseline.current;
+    if (!doc || !document) return;
+    const previous = doc.getText("title").toString();
+    if (previous === next) return;
+    const change = {kind: "title" as const, edits: [textReplacement(previous, next)]};
+    const editingOrigin = history.current?.origin ?? origin.current;
+    applying.current = true;
+    try {
+      if (history.current) history.current.admitText(doc, change);
+      else admitDisplayedText(document, doc, editingOrigin, change, manager.current);
+    } catch (error) {
+      if (!(error instanceof CommandTooLargeError)) throw error;
+      setValue(previous);
+      if (ref.current) {
+        ref.current.value = previous;
+        setTitleSelection(ref.current, beforeSelection.current.anchor - 1, beforeSelection.current.head - 1);
+      }
+      latest.current.say({fact: TEXT_LIMIT}); return;
+    } finally {applying.current = false;}
+    const at = selection();
+    history.current?.record({selectionBefore: beforeSelection.current, selectionAfter: at});
+    beforeSelection.current = at;
+    setValue(next);
+  }, [document, ref, selection]);
   useLayoutEffect(() => {
     if (!document) return;
     const doc = new Y.Doc();
@@ -106,7 +131,10 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
       if (nativeMark.current?.end === null) nativeMark.current.end = event.timeStamp;
       queueMicrotask(() => {
         if (baseline.current !== doc || nativeMark.current?.end === null) return;
-        composing.current = false; update(); shared?.boundary(); manager.current?.stopCapturing(); latest.current.onSelectionChange?.(selection());
+        const settled = composing.current ? input?.value : undefined;
+        composing.current = false;
+        if (settled !== undefined) admitTitle(settled);
+        update(); shared?.boundary(); manager.current?.stopCapturing();
       });
     };
     document.doc.on("update", update);
@@ -117,7 +145,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
       composing.current = false; nativeMark.current = null; confirmingReturn.current = false;
       refresh.current = null; history.current = null; release(); baseline.current = null; manager.current?.clear(); manager.current?.destroy(); manager.current = null; doc.destroy();
     };
-  }, [document, ref, suppliedHistory, selection]);
+  }, [document, ref, suppliedHistory, selection, admitTitle]);
   useLayoutEffect(() => {
     const previous = previousFrame.current; previousFrame.current = readingFrame;
     // Entry keeps what is displayed; an admitted continuation or departure
@@ -125,6 +153,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
     if (readingFrame === null || previous !== null && previous !== readingFrame) refresh.current?.();
   }, [readingFrame]);
   useLayoutEffect(() => {
+    if (composing.current) return;
     const pending = pendingSelection.current; pendingSelection.current = null;
     if (pending && pending.intent === inputIntent.current && ref.current === pending.input && pending.input.ownerDocument.activeElement === pending.input)
       setTitleSelection(pending.input, pending.anchor, pending.head);
@@ -134,7 +163,11 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
     const input = ref.current;
     if (!input) return;
     let retired = false;
-    const release = () => {if (!retired) {nativeFlight.current = false; latest.current.onSelectionChange?.(selection());}};
+    const release = () => {
+      if (retired) return;
+      nativeFlight.current = false;
+      if (!composing.current) latest.current.onSelectionChange?.(selection());
+    };
     nativeRelease.current = release;
     const begin = (event: Event) => {
       if (event instanceof KeyboardEvent) {
@@ -206,36 +239,17 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
     latest.current.onEditorReady?.(handle);
     return () => latest.current.onEditorReady?.(null);
   }, [document, ref, selection, step]);
-  const change = (next: string) => {
-    const doc = baseline.current;
-    if (!doc || !document) return;
-    const text = doc.getText("title"), edit = textReplacement(text.toString(), next);
-    const editingOrigin = history.current?.origin ?? origin.current;
-    applying.current = true;
-    try {
-      const change = {kind: "title" as const, edits: [edit]};
-      if (history.current) history.current.admitText(doc, change);
-      else admitDisplayedText(document, doc, editingOrigin, change, manager.current);
-    } catch (error) {
-      if (!(error instanceof CommandTooLargeError)) throw error;
-      if (ref.current) {
-        ref.current.value = text.toString();
-        setTitleSelection(ref.current, beforeSelection.current.anchor - 1, beforeSelection.current.head - 1);
-      }
-      say({fact: TEXT_LIMIT}); return;
-    } finally {applying.current = false;}
-    const at = selection();
-    history.current?.record({selectionBefore: beforeSelection.current, selectionAfter: at});
-    beforeSelection.current = at;
-    setValue(next); onSelectionChange?.(at);
-  };
   if (error !== null && !isAuthoredStorageFailure(error)) throw error;
   return <>
     <Textarea bare className={styles.title} autoGrow={{minRows: 1, maxRows: 6}} ref={ref} value={value} readOnly={readingFrame !== null} aria-label={label} aria-describedby={error === null ? undefined : failureId} placeholder={placeholder} disabled={!editable || !document}
     style={atRisk ? {caretColor: "var(--danger)"} : undefined}
-    onPointerDown={() => {confirmingReturn.current = false; inputIntent.current++;}}
+    onPointerDown={() => {inputIntent.current++;}}
     onInput={() => {const release = nativeRelease.current; queueMicrotask(release);}}
-    onSelect={() => {inputIntent.current++; const at = selection(); beforeSelection.current = at; onSelectionChange?.(at);}}
+    onSelect={() => {
+      inputIntent.current++;
+      if (composing.current) return;
+      const at = selection(); beforeSelection.current = at; onSelectionChange?.(at);
+    }}
     onFocus={() => onSelectionChange?.(selection())}
     onBlur={() => {history.current?.boundary(); manager.current?.stopCapturing();}}
     onCompositionStart={({nativeEvent}) => {
@@ -244,7 +258,11 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
       confirmingReturn.current = false; composing.current = true; beforeSelection.current = selection();
       history.current?.boundary(); manager.current?.stopCapturing(); onSelectionChange?.(selection());
     }}
-    onChange={event => change(event.target.value)} onKeyDown={event => {
+    onChange={event => {
+      const next = event.target.value;
+      if (composing.current) setValue(next);
+      else {admitTitle(next); onSelectionChange?.(selection());}
+    }} onKeyDown={event => {
       inputIntent.current++;
       if (confirmingReturn.current || event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
       if (readingFrame !== null && event.key !== "Escape") return;
