@@ -115,7 +115,7 @@ function CaptureWriting({ page, controller, mobile }: { mobile: boolean; page: E
   });
   return (
     <section className={styles.page}>
-      <Header title={pageTitle ? "new page" : "add to today"} onBack={controller.back} mobile={mobile} />
+      <Header title={pageTitle ? "new page" : "note to today"} onBack={controller.back} mobile={mobile} />
       <p>{page.text}</p>
       <Button aria-busy={running || undefined} aria-disabled={page.submit.kind !== "Retryable" || undefined} onClick={retry}>retry</Button>
       {atRisk ? <Hold id={page.id} attempt={failed?.failures} risk line={{ fact: pageTitle ? "this page isn’t saved yet." : "this note isn’t saved yet." }} verbs={[

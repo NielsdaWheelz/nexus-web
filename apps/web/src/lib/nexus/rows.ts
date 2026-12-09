@@ -27,9 +27,9 @@ const RECENT_CAP = 8;
 const COMMAND_IDS = Object.keys(NEXUS_COMMANDS) as NexusCommandId[];
 /** The first three phone slots keep their places when the field acquires words. */
 export const TEXT_ACTIONS = [
-  { place: "today", command: "Nexus.Quick.Note", caption: "to today", label: "add this text to today as a note", icon: Icon.Today, add: true },
-  { place: "librarian", command: "Nexus.Quick.Chat", caption: "ask", label: "ask the librarian", icon: Icon.Send, add: false },
-  { place: "notes", command: "Nexus.Quick.Page", caption: "new page", label: "create a new page with this title", icon: Icon.Page, add: true },
+  { place: "today", command: "Nexus.Quick.Note", caption: "note", label: "note to today", icon: Icon.Today, add: true },
+  { place: "librarian", command: "Nexus.Quick.Chat", caption: "ask", label: "ask the librarian", icon: Icon.Chat, add: false },
+  { place: "notes", command: "Nexus.Quick.Page", caption: "page", label: "new page", icon: Icon.Page, add: true },
 ] as const;
 const PLACES: readonly DestinationId[] = [...TEXT_ACTIONS.map(action => action.place), "lectern", "libraries", "podcasts", "browse", "feeds", "atlas", "oracle"];
 const BROWSE_LABELS: Record<BrowseKind, string> = { WebArticle: "articles", Podcast: "podcasts", Video: "videos", Epub: "books" };
@@ -90,7 +90,7 @@ function commandRow(id: NexusCommandId, tier: RankTier, argument: string, usage:
   const href = action.kind === "Available" ? learnedHref(action.target) : null;
   return {
     class: "Do", key: `QuickAction:${id}`, localMatch: null,
-    label: id === "Nexus.Quick.Note" && argument ? "save note to today" : command.label,
+    label: command.label,
     icon: command.icon,
     detail: argument || undefined,
     action,
@@ -439,21 +439,22 @@ export function choiceRows(page: NexusPage): NexusRow[] {
   const choice = (label: string, icon: NexusRow["icon"], action: NexusAction): NexusRow => ({
     class: "Do", key: `Choice:${label}`, localMatch: null, label, icon, action, ...UNSCORED, rank: rank("Navigation", "ExplicitIntent"),
   });
+  const commandChoice = (id: NexusCommandId, argument: string) => {
+    const command = NEXUS_COMMANDS[id];
+    return choice(command.label, command.icon, command.action(argument));
+  };
   if (page.kind === "UseText") return [
-    choice("ask librarian", Icon.Chat, NEXUS_COMMANDS["Nexus.Quick.Chat"].action(page.text)),
-    choice("add to today", Icon.Today, NEXUS_COMMANDS["Nexus.Quick.Note"].action(page.text)),
+    commandChoice("Nexus.Quick.Chat", page.text),
+    commandChoice("Nexus.Quick.Note", page.text),
     choice("browse…", Icon.Browse, NEXUS_COMMANDS["Nexus.Quick.Browse"].action(page.text)),
     choice("create…", Icon.Add, { kind: "Available", target: { kind: "ChooseCreate", initialDraft: page.text } }),
   ];
-  if (page.kind === "ChooseCreate") {
-    const target = (id: NexusCommandId): NexusAction => NEXUS_COMMANDS[id].action(page.draft);
-    return [
-      choice(page.draft ? "save note to today" : "quick note", Icon.Today, target("Nexus.Quick.Note")),
-      choice("page", Icon.Page, target("Nexus.Quick.Page")),
-      choice("librarian", Icon.Chat, target("Nexus.Quick.Chat")),
-      choice("library", Icon.Library, target("Nexus.Quick.Library")),
-    ];
-  }
+  if (page.kind === "ChooseCreate") return [
+    commandChoice("Nexus.Quick.Note", page.draft),
+    commandChoice("Nexus.Quick.Page", page.draft),
+    commandChoice("Nexus.Quick.Chat", page.draft),
+    choice("library", Icon.Library, NEXUS_COMMANDS["Nexus.Quick.Library"].action(page.draft)),
+  ];
   if (page.kind !== "ChooseBrowse") return [];
   return (
     [

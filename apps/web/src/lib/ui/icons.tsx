@@ -180,6 +180,11 @@ export const Warning: Glyph = TriangleAlert;          // needs a look
 export const Blocked: Glyph = Lock;                   // not allowed
 
 // Drawn glyphs carry a nexus- name, so their class never matches a stock glyph.
+export const Card: Glyph = /*#__PURE__*/ createLucideIcon("nexus-card", [ // a question kept for later
+  ["rect", { x: "2.25", y: "3.75", width: "19.5", height: "16.5", rx: "2.25", key: "card" }],
+  ["path", { d: "M9.75 9.75c.23-1.32 1.39-2.25 2.97-2.25 1.67 0 2.78.96 2.78 2.3 0 1.09-.67 1.72-1.63 2.34-.71.46-1.12.91-1.12 1.61", key: "question" }],
+  ["path", { d: "M12.75 17.25h.01", key: "dot" }],
+]);
 export const Obelus: Glyph = /*#__PURE__*/ createLucideIcon("nexus-obelus", [ // unsettled
   ["path", { d: "M12 3v15m-2 3 2-3 2 3M5 10q7-3 14 0", key: "mark" }],
 ]);
