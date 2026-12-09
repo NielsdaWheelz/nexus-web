@@ -95,10 +95,15 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   database used to read `work_reminder`. the rendered row check and cleanup
   passed with the evidence reopened in
   `work-margin-jarvis-59f266ef/one-account-web-canonical` (firefox
-  `e517bb3d716b`, receipt `bee8b09cabb14`). the earlier android apk trusted a
-  different fixture origin and ca and was removed with its checkout. android
-  order and tally for these recorded rows still need a certificate-bound
-  build and replay in the same fixture.
+  `e517bb3d716b`, receipt `bee8b09cabb14`). a fresh certificate-bound apk at
+  `b1fa2609` replayed the same seven recorded ids and tied stamps on an
+  emulator. it matched the todo order, spoken state and deadline, kept habit
+  and `1 in backlog · 1 blocked`. the exact address disclosed waiting and
+  placed its row. the real list and detail both returned 200 with the
+  reminder table in this fixture. the checkout, apk, test database and avd
+  were removed. the reopened receipt and custody evidence are in
+  `work-margin-jarvis-59f266ef/one-account-android-canonical`
+  (`5d646754f102`, `56e91c49c078`).
 - the detached jarvis tool confirmation produced a done todo through the real
   nexus route, then confirmed a next-up proposal through workstore. the item
   returned in agenda with the same id and deadline. an identical local replay
@@ -175,7 +180,15 @@ the fourth date case stopped the fixture when it observed no usable frame
 in eight seconds. the original probe grouped missing trusted clicks and
 missing results under one message. the diagnostic rerun records the click,
 route, focus, matching record and viewport separately, and retains the rest
-of the measurements if a date misses.
+of the measurements if a date misses. it measured 40 inputs, including a
+440.9 ms warm capture. a later warm date received a trusted click, changed
+the route and focused the correct article. the loaded record sat below
+the pane, with a top of 1,577 px and a pane bottom of 643 px after the
+keyboard closed. a separate cold capture saw its trusted enter and matching
+editor at the probe deadline without observing a usable animation frame.
+the paired facts and record-move case passed in this lab. the paired habit
+history journey remains open. evidence is in
+`nexus-work-margin-webview-bc519c7ef-diagnostic`.
 
 `5c0b3c712` removes the binding, existing link and target-end reads from
 new todo link preparation. it still reads the canonical daily binding and
@@ -242,7 +255,8 @@ process still held the detached checkout.
 
 - run the complete firefox and paired webview journeys against the final
   candidate. finish the warm and cold samples for every input in rule 9 and
-  the paired-account vocabulary and ordering proof for both jarvis clients.
+  the live shared-account journey with a conversational reopen. the rendered
+  jarvis clients have matched a replay of the recorded nexus journal seed.
 - the first 5,000-row firefox replay saw all 100 agenda rows and the correct
   4,900 backlog tally. its waiting list disappeared before the windowed
   assertion. the instrumented replay confirmed that the journal crashed
