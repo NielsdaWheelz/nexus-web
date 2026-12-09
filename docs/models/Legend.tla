@@ -1,61 +1,69 @@
 ------------------------------- MODULE Legend -------------------------------
-(* The reader's passage instrument on a phone: a legend of five signs over a
-   field. One pane, one subject. docs/legend.md states the rules; this checks
-   that they are consistent and that three tempting shortcuts are not.
+(* The passage instrument in one phone pane. A submitted body has one of two
+   payloads, A or B. An edit marks its revision as later even when the text is
+   identical. The reopened mark's first note is independent of the field and
+   read-only while its frame is held. Receipt payloads witness what settled.
 
-   Abstracted: colours, why a capture fails, the first note's own draft in the
-   slip (not modelled; the guard that protects the field's words protects it),
-   the desktop surface (the same machine
-   with the field always open), the nexus slip, wall time. *)
+   Abstracted: colours, individual text edits, source validation, account
+   recovery after the bar closes, desktop, Nexus and wall time. *)
 EXTENDS TLC
 
 CONSTANTS
-  Banded,   \* mutation: a refusal or failure takes a row inside the bar
-  Silent,   \* mutation: a tap that cannot act does nothing and says nothing
-  Loose     \* mutation: a touch on the reader releases the bar even with words
+  Banded,   \* mutation: refusal or failure takes a row inside the bar
+  Silent,   \* mutation: a tap that cannot act says and does nothing
+  Loose     \* mutation: a page tap releases a bar with field words
 
 VARIABLES
-  subject,   \* "None" | "Fresh" (a selection, captured here) | "Reopened" (a mark tapped)
-  frozen,    \* the passage is fixed; FALSE while the native selection is still live
-  marked,    \* a highlight exists for the subject
-  noted,     \* that highlight has a note
-  field,     \* "Closed" | "Note" | "Card": the draft field and the sign that lit it
-  words,     \* "Empty" | "Some": the draft
-  noteOpen,  \* a reopened mark's own note is open in the slip
-  over,      \* "None" | "Fan" | "Menu": what floats above the legend
-  mode,      \* "Legend" | "Adjust": five signs, or apply and cancel
-  op,        \* "Idle" | "Mark" | "Note" | "Card": the commit in flight
-  failed,    \* "No" | the failed command | "Lost" (during commit) | "Orphan" (copy only)
-  pointer,   \* "Up" | "Down": physical contact, even if the bar has gone
+  subject,   \* "None" | "Fresh" | "Reopened"
+  frozen,    \* the passage is fixed
+  marked,    \* the highlight exists
+  noted,     \* the highlight has a saved annotation
+  field,     \* "Closed" | "Note" | "Card": the lit field
+  words,     \* "Empty" | "A" | "B": the editable field
+  noteDraft, \* "Closed" | "Blank" | "Words": the reopened mark's first note
+  over,      \* "None" | "Fan" | "Menu"
+  mode,      \* "Legend" | "Adjust"
+  op,        \* "Idle" or the command in flight
+  failed,    \* "No" | failed command | "Lost" (during commit) | "Orphan"
+  frame,     \* <<submitted body or "None", later field revision>>
+  receipt,   \* the last successfully written body, distinct from the field
+  pointer,   \* physical contact, even if the bar has gone
   band,      \* a feedback row inside the bar (only under Banded)
   told       \* <<sign or departure, reason>>
 
-vars == <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, op, failed, pointer, band, told>>
-Commands == {"Mark", "Note", "Card"}
+vars == <<subject, frozen, marked, noted, field, words, noteDraft, over, mode, op, failed, frame, receipt, pointer, band, told>>
+FieldWrites == {"Note", "Card"}
+Commands == FieldWrites \cup {"FirstNote", "Mark"}
+Payloads == {"A", "B"}
+NoFrame == <<"None", FALSE>>
+NoWork == words = "Empty" /\ noteDraft # "Words"
 
 TypeOK ==
   /\ subject \in {"None", "Fresh", "Reopened"}
   /\ frozen \in BOOLEAN /\ marked \in BOOLEAN /\ noted \in BOOLEAN
   /\ field \in {"Closed", "Note", "Card"}
-  /\ words \in {"Empty", "Some"}
-  /\ noteOpen \in BOOLEAN
+  /\ words \in Payloads \cup {"Empty"}
+  /\ noteDraft \in {"Closed", "Blank", "Words"}
   /\ over \in {"None", "Fan", "Menu"}
   /\ mode \in {"Legend", "Adjust"}
   /\ op \in {"Idle"} \cup Commands
   /\ failed \in {"No", "Lost", "Orphan"} \cup Commands
+  /\ frame \in {NoFrame, <<"Slip", FALSE>>} \cup (Payloads \X BOOLEAN)
+  /\ receipt \in Payloads \cup {"None", "Slip"}
   /\ pointer \in {"Up", "Down"}
   /\ band \in BOOLEAN
   /\ told \in {"None", "Highlight", "Note", "Ask", "Card", "More", "Discarded"}
-               \X {"None", "Busy", "Failed", "Deleted", "Unfixed", "Workspace"}
+               \X {"None", "Busy", "Failed", "Deleted", "Unfixed", "Workspace", "EmptyNote"}
 
 Init ==
   /\ subject = "None" /\ frozen = FALSE /\ marked = FALSE /\ noted = FALSE
-  /\ field = "Closed" /\ words = "Empty" /\ noteOpen = FALSE
+  /\ field = "Closed" /\ words = "Empty" /\ noteDraft = "Closed"
   /\ over = "None" /\ mode = "Legend" /\ op = "Idle" /\ failed = "No"
+  /\ frame = NoFrame /\ receipt = "None"
   /\ pointer = "Up" /\ band = FALSE /\ told = <<"None", "None">>
 
-(* What takes room. The fan and the menu float; they are not in it. *)
-Slip == IF subject = "Reopened" /\ (noted \/ noteOpen) THEN "Note"
+(* The fan and the menu float, so neither takes room. *)
+Slip == IF subject = "Reopened" /\ (noted \/ noteDraft # "Closed") THEN "Note"
         ELSE IF subject # "None" /\ field # "Closed" THEN "Passage" ELSE "None"
 Layout == <<subject, mode, field # "Closed", Slip, band>>
 
@@ -67,176 +75,206 @@ Blocked ==
   ELSE "None"
 Can == Blocked = "None"
 
-(* The bar leaves. *)
+(* If a sealed command is still held when the bar closes, account recovery
+   takes custody. That separate account machine is outside this model. *)
 Leave(why) ==
   /\ subject' = "None" /\ frozen' = FALSE /\ marked' = FALSE /\ noted' = FALSE
-  /\ field' = "Closed" /\ words' = "Empty" /\ noteOpen' = FALSE
+  /\ field' = "Closed" /\ words' = "Empty" /\ noteDraft' = "Closed"
   /\ over' = "None" /\ mode' = "Legend" /\ op' = "Idle" /\ failed' = "No"
-  /\ band' = FALSE /\ told' = <<why, "None">>
-Gone == Leave("None") /\ UNCHANGED pointer
+  /\ frame' = NoFrame /\ band' = FALSE /\ told' = <<why, "None">>
+Gone == Leave("None") /\ UNCHANGED <<pointer, receipt>>
 
-(* A sign answers with its reason. Under Banded the reason takes a row. *)
 Tell(sign, reason) ==
   /\ told' = <<sign, reason>> /\ pointer' = "Up" /\ band' = (band \/ Banded)
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, op, failed>>
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, over, mode, op, failed, frame, receipt>>
 
-\* the reader
+\* The reader
 
 Open(kind, hasNote) ==
-  /\ pointer = "Up" /\ words = "Empty" /\ op = "Idle" /\ mode = "Legend"
+  /\ pointer = "Up" /\ NoWork /\ op = "Idle" /\ mode = "Legend"
   /\ subject' = kind /\ frozen' = (kind = "Reopened") /\ marked' = (kind = "Reopened")
-  /\ noted' = hasNote /\ field' = "Closed" /\ noteOpen' = FALSE /\ over' = "None"
-  /\ failed' = "No" /\ band' = FALSE /\ told' = <<"None", "None">>
-  /\ UNCHANGED <<words, mode, op, pointer>>
+  /\ noted' = hasNote /\ field' = "Closed" /\ noteDraft' = "Closed" /\ over' = "None"
+  /\ failed' = "No" /\ frame' = NoFrame /\ band' = FALSE /\ told' = <<"None", "None">>
+  /\ UNCHANGED <<words, mode, op, pointer, receipt>>
 Select == Open("Fresh", FALSE)
 TapMark == \E n \in BOOLEAN : Open("Reopened", n)
 
-(* The native selection collapses before anything of the bar was touched. *)
 Collapse == subject = "Fresh" /\ ~frozen /\ pointer = "Up" /\ Gone
-
-(* A touch on the reader. It closes what floats, else releases a bar with nothing at stake. *)
 TouchCloses ==
   /\ pointer = "Up" /\ over # "None" /\ over' = "None"
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, mode, op, failed, pointer, band, told>>
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, mode, op, failed, frame, receipt, pointer, band, told>>
 Release ==
   /\ subject # "None" /\ frozen /\ pointer = "Up" /\ over = "None" /\ mode = "Legend"
-  /\ op = "Idle" /\ (words = "Empty" \/ Loose)
+  /\ op = "Idle" /\ (NoWork \/ (Loose /\ noteDraft # "Words"))
   /\ Gone
-EscapeDiscard ==   \* escape, and the existing loss confirmation answered yes
-  /\ subject # "None" /\ pointer = "Up" /\ over = "None" /\ mode = "Legend" /\ op = "Idle" /\ words = "Some"
-  /\ Leave("Discarded") /\ UNCHANGED pointer
+EscapeDiscard ==   \* the existing loss confirmation answered yes
+  /\ subject # "None" /\ pointer = "Up" /\ over = "None" /\ mode = "Legend" /\ op = "Idle" /\ ~NoWork
+  /\ Leave("Discarded") /\ UNCHANGED <<pointer, receipt>>
 
-\* the bar
+\* The bar
 
-Press ==   \* pointerdown on the bar fixes the passage before focus can collapse it; a bad range does not fix
+Press ==
   /\ subject # "None" /\ pointer = "Up"
   /\ pointer' = "Down" /\ frozen' \in (IF frozen THEN {TRUE} ELSE {TRUE, FALSE})
-  /\ UNCHANGED <<subject, marked, noted, field, words, noteOpen, over, mode, op, failed, band, told>>
+  /\ UNCHANGED <<subject, marked, noted, field, words, noteDraft, over, mode, op, failed, frame, receipt, band, told>>
 
 Signs == subject # "None" /\ pointer = "Down" /\ mode = "Legend" /\ over = "None"
 Lift == pointer' = "Up"
 LiftAfterDeparture ==
   /\ subject = "None" /\ pointer = "Down" /\ Lift
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, op, failed, band, told>>
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, over, mode, op, failed, frame, receipt, band, told>>
 
 Tap(sign, act) == Signs /\ IF Can THEN act ELSE ~Silent /\ Tell(sign, Blocked)
 TapHighlight == Tap("Highlight",
   \/ /\ ~marked /\ op' = "Mark" /\ Lift
-     /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, failed, band, told>>
+     /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, over, mode, failed, frame, receipt, band, told>>
   \/ /\ marked /\ over' = "Fan" /\ Lift
-     /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, mode, op, failed, band, told>>)
-Hold ==   \* the fan opens under a finger that has not lifted
+     /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, mode, op, failed, frame, receipt, band, told>>)
+Hold ==
   /\ Signs /\ Can /\ over' = "Fan"
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, mode, op, failed, pointer, band, told>>
-Pick ==   \* lifted on a colour, or one tapped: mark or recolour
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, mode, op, failed, frame, receipt, pointer, band, told>>
+Pick ==
   /\ over = "Fan" /\ Can /\ op' = "Mark" /\ over' = "None" /\ Lift
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, mode, failed, band, told>>
-LiftKeeps ==   \* lifted on the sign itself: the fan stays, to be tapped
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, mode, failed, frame, receipt, band, told>>
+LiftKeeps ==
   /\ pointer = "Down" /\ over = "Fan" /\ Lift
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, op, failed, band, told>>
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, over, mode, op, failed, frame, receipt, band, told>>
 CloseOver ==
   /\ over # "None" /\ over' = "None" /\ Lift
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, mode, op, failed, band, told>>
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, mode, op, failed, frame, receipt, band, told>>
+
+OpenField(sign) ==
+  /\ words = "Empty" /\ field' = (IF field = sign THEN "Closed" ELSE sign) /\ Lift
+  /\ UNCHANGED <<subject, frozen, marked, noted, words, noteDraft, over, mode, op, failed, frame, receipt, band, told>>
+Submit(command, body) ==
+  /\ op' = command /\ frame' = <<body, FALSE>> /\ Lift
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, over, mode, failed, receipt, band, told>>
 
 TapNote == Tap("Note",
-  \/ /\ subject = "Reopened" /\ noteOpen' = TRUE /\ Lift   \* its own note; the draft stays
-     /\ UNCHANGED <<subject, frozen, marked, noted, field, words, over, mode, op, failed, band, told>>
-  \/ /\ subject = "Fresh" /\ words = "Empty" /\ field' = (IF field = "Note" THEN "Closed" ELSE "Note") /\ Lift
-     /\ UNCHANGED <<subject, frozen, marked, noted, words, noteOpen, over, mode, op, failed, band, told>>
-  \/ /\ subject = "Fresh" /\ words = "Some" /\ op' = "Note" /\ Lift
-     /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, failed, band, told>>)
+  \/ /\ subject = "Reopened"
+     /\ CASE noteDraft = "Words" -> Submit("FirstNote", "Slip")
+          [] noteDraft = "Blank" -> Tell("Note", "EmptyNote")
+          [] OTHER -> /\ noteDraft' = IF noted THEN "Closed" ELSE "Blank"
+                      /\ Lift
+                      /\ UNCHANGED <<subject, frozen, marked, noted, field, words, over, mode, op, failed, frame, receipt, band, told>>
+  \/ /\ subject = "Fresh"
+     /\ IF words = "Empty" THEN OpenField("Note") ELSE Submit("Note", words))
+FirstNoteEnter ==
+  /\ pointer = "Up" /\ mode = "Legend" /\ over = "None" /\ noteDraft = "Words" /\ Can
+  /\ Submit("FirstNote", "Slip")
+TapCard == Tap("Card", IF words = "Empty" THEN OpenField("Card") ELSE Submit("Card", words))
 
-AskGo == Signs /\ Can /\ Leave("None") /\ Lift
+AskGo ==
+  /\ Signs /\ Can /\ Lift /\ UNCHANGED receipt
+  /\ IF noteDraft # "Words" THEN Leave("None")
+     ELSE /\ words' = "Empty"
+          /\ UNCHANGED <<subject, frozen, marked, noted, field, noteDraft, over, mode, op, failed, frame, band, told>>
 TapAsk == Tap("Ask", AskGo \/ Tell("Ask", "Workspace"))
-
-TapCard == Tap("Card",
-  \/ /\ words = "Empty" /\ field' = (IF field = "Card" THEN "Closed" ELSE "Card") /\ Lift
-     /\ UNCHANGED <<subject, frozen, marked, noted, words, noteOpen, over, mode, op, failed, band, told>>
-  \/ /\ words = "Some" /\ op' = "Card" /\ Lift
-     /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, failed, band, told>>)
 
 TapMore == Tap("More",
   /\ over' = "Menu" /\ Lift
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, mode, op, failed, band, told>>)
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, mode, op, failed, frame, receipt, band, told>>)
 MenuAdjust ==
   /\ over = "Menu" /\ pointer = "Up" /\ Can /\ mode' = "Adjust" /\ over' = "None"
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, op, failed, pointer, band, told>>
-Orphaned ==     \* words outlive their mark: the draft stays and says the highlight is gone
-  IF words = "Empty" THEN Gone
-  ELSE /\ marked' = FALSE /\ noted' = FALSE /\ noteOpen' = FALSE /\ failed' = "Orphan" /\ over' = "None"
-       /\ band' = (band \/ Banded)
-       /\ UNCHANGED <<subject, frozen, field, words, mode, op, pointer, told>>
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, op, failed, frame, receipt, pointer, band, told>>
+EndAdjust ==
+  /\ mode = "Adjust" /\ pointer = "Down" /\ mode' = "Legend" /\ Lift
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, over, op, failed, frame, receipt, band, told>>
+
+Orphaned ==
+  IF NoWork THEN Gone
+  ELSE /\ marked' = FALSE /\ noted' = FALSE /\ failed' = "Orphan"
+       /\ over' = "None" /\ frame' = NoFrame /\ band' = (band \/ Banded)
+       /\ UNCHANGED <<subject, frozen, field, words, noteDraft, mode, op, receipt, pointer, told>>
 MenuDelete == over = "Menu" /\ pointer = "Up" /\ marked /\ op = "Idle" /\ Orphaned
-ElsewhereDelete ==   \* another pane or device, at any moment: a menu open, a finger down, a commit running
+ElsewhereDelete ==
   /\ marked
   /\ IF op = "Idle" THEN Orphaned
-     ELSE /\ marked' = FALSE /\ noted' = FALSE /\ noteOpen' = FALSE /\ failed' = "Lost"
-          /\ UNCHANGED <<subject, frozen, field, words, over, mode, op, pointer, band, told>>
-EndAdjust ==    \* apply or cancel
-  /\ mode = "Adjust" /\ pointer = "Down" /\ mode' = "Legend" /\ Lift
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, op, failed, band, told>>
+     ELSE /\ marked' = FALSE /\ noted' = FALSE /\ failed' = "Lost"
+          /\ UNCHANGED <<subject, frozen, field, words, noteDraft, over, mode, op, frame, receipt, pointer, band, told>>
 
-Type ==
-  /\ field # "Closed" /\ pointer = "Up" /\ words' = "Some"
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, noteOpen, over, mode, op, failed, pointer, band, told>>
-ClearField ==   \* an orphaned draft has no subject left; cleared, it leaves
-  /\ words = "Some" /\ op = "Idle" /\ pointer = "Up"
-  /\ IF failed = "Orphan" THEN Gone
-     ELSE /\ words' = "Empty"
-          /\ UNCHANGED <<subject, frozen, marked, noted, field, noteOpen, over, mode, op, failed, pointer, band, told>>
+EditedFrame == IF frame[1] \in Payloads THEN <<frame[1], TRUE>> ELSE frame
+TypeField ==
+  /\ field # "Closed" /\ pointer = "Up" /\ words' \in Payloads /\ frame' = EditedFrame
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, noteDraft, over, mode, op, failed, receipt, pointer, band, told>>
+EditFirstNote ==
+  /\ marked /\ noteDraft # "Closed" /\ op # "FirstNote" /\ failed # "FirstNote" /\ pointer = "Up"
+  /\ noteDraft' \in {"Blank", "Words"}
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, over, mode, op, failed, frame, receipt, pointer, band, told>>
+ClearField ==
+  /\ words # "Empty" /\ pointer = "Up"
+  /\ IF failed = "Orphan" /\ noteDraft # "Words" THEN Gone
+     ELSE /\ words' = "Empty" /\ frame' = EditedFrame
+          /\ UNCHANGED <<subject, frozen, marked, noted, field, noteDraft, over, mode, op, failed, receipt, pointer, band, told>>
 
-\* commits settle whenever they settle, a finger down or not
+\* Commits settle with or without a finger on the bar.
 
-MarkDone ==   \* first try or retry: a retry that lands takes its notice off the brow
-  /\ op = "Mark" /\ failed \in {"No", op} /\ op' = "Idle" /\ marked' = TRUE
-  /\ failed' = "No" /\ band' = (IF failed = op THEN FALSE ELSE band)
-  /\ UNCHANGED <<subject, frozen, noted, field, words, noteOpen, over, mode, pointer, told>>
-SentNote == op = "Note" /\ failed \in {"No", op} /\ Gone
-SentCard == op = "Card" /\ failed \in {"No", op} /\ Gone
-SettleLost ==   \* the commit ran on a mark that went; the engine looks again when it settles
+Settles == op # "Idle" /\ failed \in {"No", op}
+EndCommit == op' = "Idle" /\ failed' = "No" /\ frame' = NoFrame
+MarkDone ==
+  /\ op = "Mark" /\ Settles /\ EndCommit /\ marked' = TRUE
+  /\ band' = (IF failed = op THEN FALSE ELSE band)
+  /\ UNCHANGED <<subject, frozen, noted, field, words, noteDraft, over, mode, receipt, pointer, told>>
+SentField ==
+  /\ op \in FieldWrites /\ Settles /\ receipt' = frame[1] /\ UNCHANGED pointer
+  /\ IF ~frame[2] /\ noteDraft # "Words" THEN Leave("None")
+     ELSE /\ EndCommit /\ marked' = TRUE /\ noted' = (noted \/ op = "Note")
+          /\ words' = IF frame[2] THEN words ELSE "Empty"
+          /\ band' = (IF failed = op THEN FALSE ELSE band)
+          /\ UNCHANGED <<subject, frozen, field, noteDraft, over, mode, told>>
+FirstNoteDone ==
+  /\ op = "FirstNote" /\ Settles /\ receipt' = frame[1] /\ UNCHANGED pointer
+  /\ IF words = "Empty" THEN Leave("None")
+     ELSE /\ EndCommit /\ noted' = TRUE /\ noteDraft' = "Closed"
+          /\ band' = (IF failed = op THEN FALSE ELSE band)
+          /\ UNCHANGED <<subject, frozen, marked, field, words, over, mode, told>>
+SettleLost ==
   /\ op # "Idle" /\ failed = "Lost"
-  /\ IF words = "Empty" THEN Gone
-     ELSE /\ op' = "Idle" /\ failed' = "Orphan" /\ over' = "None" /\ band' = (band \/ Banded)
-          /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, mode, pointer, told>>
-Fails ==    \* the words stay; the notice stands on the brow, which has no height
-  /\ op # "Idle" /\ failed \in {"No", op} /\ op' = "Idle" /\ failed' = op /\ band' = (band \/ Banded)
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, pointer, told>>
-Retry ==    \* the failure stands on the brow while its retry runs
-  /\ failed \in Commands /\ op = "Idle" /\ pointer = "Up"
-  /\ op' = failed
-  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteOpen, over, mode, failed, pointer, band, told>>
+  /\ IF NoWork THEN Gone
+     ELSE /\ op' = "Idle" /\ failed' = "Orphan" /\ over' = "None" /\ frame' = NoFrame
+          /\ band' = (band \/ Banded)
+          /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, mode, receipt, pointer, told>>
+Fails ==
+  /\ Settles /\ op' = "Idle" /\ failed' = op /\ band' = (band \/ Banded)
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, over, mode, frame, receipt, pointer, told>>
+Retry ==
+  /\ failed \in Commands /\ op = "Idle" /\ pointer = "Up" /\ op' = failed
+  /\ UNCHANGED <<subject, frozen, marked, noted, field, words, noteDraft, over, mode, failed, frame, receipt, pointer, band, told>>
 
 Next ==
   \/ Select \/ TapMark \/ Collapse \/ TouchCloses \/ Release \/ EscapeDiscard
-  \/ Press \/ TapHighlight \/ Hold \/ Pick \/ LiftKeeps \/ CloseOver \/ LiftAfterDeparture \/ TapNote \/ TapAsk \/ TapCard \/ TapMore
-  \/ MenuAdjust \/ MenuDelete \/ ElsewhereDelete \/ EndAdjust \/ Type \/ ClearField
-  \/ MarkDone \/ SentNote \/ SentCard \/ SettleLost \/ Fails \/ Retry
+  \/ Press \/ TapHighlight \/ Hold \/ Pick \/ LiftKeeps \/ CloseOver \/ LiftAfterDeparture \/ TapNote \/ FirstNoteEnter \/ TapAsk \/ TapCard \/ TapMore
+  \/ MenuAdjust \/ MenuDelete \/ ElsewhereDelete \/ EndAdjust \/ TypeField \/ EditFirstNote \/ ClearField
+  \/ MarkDone \/ SentField \/ FirstNoteDone \/ SettleLost \/ Fails \/ Retry
 
 Spec == Init /\ [][Next]_vars
 
-\* what must hold
+\* Invariants and transition contracts
 
-(* Every state is one the bar can draw. *)
 Legal ==
-  /\ subject = "None" => field = "Closed" /\ words = "Empty" /\ over = "None" /\ mode = "Legend" /\ ~noteOpen /\ op = "Idle"
-  /\ ~frozen => field = "Closed" /\ words = "Empty" /\ over = "None" /\ op = "Idle"
+  /\ subject = "None" => field = "Closed" /\ NoWork /\ noteDraft = "Closed" /\ over = "None" /\ mode = "Legend" /\ op = "Idle"
+  /\ ~frozen => field = "Closed" /\ NoWork /\ over = "None" /\ op = "Idle"
   /\ subject = "Reopened" => frozen /\ (marked \/ failed \in {"Lost", "Orphan"})
   /\ failed = "Lost" => op # "Idle" /\ ~marked
   /\ op # "Idle" => failed # "Orphan"
-  /\ failed = "Orphan" => words = "Some" /\ ~marked
-  /\ words = "Some" => field # "Closed"
+  /\ failed = "Orphan" => ~NoWork /\ ~marked
+  /\ words # "Empty" => field # "Closed"
   /\ field = "Note" => subject = "Fresh"
-  /\ noteOpen => subject = "Reopened" /\ marked
+  /\ noteDraft # "Closed" => subject = "Reopened" /\ ~noted
   /\ over # "None" => subject # "None" /\ mode = "Legend"
   /\ noted => marked
 
+FrameShape ==
+  LET command == IF op = "Idle" THEN failed ELSE op IN
+    CASE command \in FieldWrites -> frame[1] \in Payloads
+      [] command = "FirstNote" -> frame = <<"Slip", FALSE>> /\ noteDraft = "Words"
+      [] OTHER -> frame = NoFrame
 SameRetry == failed \in Commands /\ op # "Idle" => op = failed
 RetryAvailable == failed \in Commands /\ op = "Idle" /\ pointer = "Up" => ENABLED Retry
 LossReasons ==
   /\ failed = "Lost" => Blocked = "Busy"
   /\ failed = "Orphan" => Blocked = "Deleted"
 
-(* A pressed sign always answers: it acts, or it says why not. *)
 Answers ==
   /\ Signs =>
     /\ ENABLED (TapHighlight /\ Lift)
@@ -248,7 +286,6 @@ Answers ==
   /\ pointer = "Down" /\ mode = "Adjust" => ENABLED EndAdjust
   /\ subject = "None" /\ pointer = "Down" => ENABLED LiftAfterDeparture
 
-(* An unavailable sign reports its reason without opening or sending anything. *)
 BlockedAnswers == [][Signs /\ ~Can =>
   /\ (TapHighlight => Tell("Highlight", Blocked))
   /\ (TapNote => Tell("Note", Blocked))
@@ -256,22 +293,30 @@ BlockedAnswers == [][Signs /\ ~Can =>
   /\ (TapCard => Tell("Card", Blocked))
   /\ (TapMore => Tell("More", Blocked))]_vars
 
-(* A bar with nothing at stake can always be released by touching the page; words can always be cleared. *)
 Free ==
-  /\ subject # "None" /\ frozen /\ pointer = "Up" /\ over = "None" /\ mode = "Legend" /\ op = "Idle" /\ words = "Empty" => ENABLED Release
-  /\ words = "Some" /\ op = "Idle" /\ pointer = "Up" => ENABLED ClearField
+  /\ subject # "None" /\ frozen /\ pointer = "Up" /\ over = "None" /\ mode = "Legend" /\ op = "Idle" /\ NoWork => ENABLED Release
+  /\ words # "Empty" /\ pointer = "Up" => ENABLED ClearField
+  /\ frame[1] \in Payloads /\ words # "Empty" /\ pointer = "Up" =>
+    /\ ENABLED (TypeField /\ words' = words /\ frame'[2])
+    /\ ENABLED (ClearField /\ frame'[2])
 
-(* Departure can follow a settlement without lifting the finger. A deletion
-   elsewhere can also remove the slip, while the rest of the layout holds. *)
 Still == [][pointer = "Down" /\ pointer' = "Down" =>
   \/ Layout' = Layout
-  \/ SentNote \/ SentCard \/ (SettleLost /\ subject' = "None")
+  \/ (SentField \/ FirstNoteDone \/ SettleLost) /\ subject' = "None"
   \/ ElsewhereDelete /\ (subject' = "None" \/ UNCHANGED <<subject, mode, field, band>>)]_vars
 
-(* Without the exemptions: fails. Not in Legend.cfg. *)
 StillStrict == [][pointer = "Down" /\ pointer' = "Down" => Layout' = Layout]_vars
+Kept == [][words # "Empty" /\ words' = "Empty" => ClearField \/ SentField \/ AskGo \/ EscapeDiscard]_vars
 
-(* Words leave only by being sent, cleared, or discarded on purpose. The first note's own
-   draft in the slip is not modelled; the guard that protects it is the one that protects these. *)
-Kept == [][words = "Some" /\ words' = "Empty" => ClearField \/ SentNote \/ SentCard \/ AskGo \/ EscapeDiscard]_vars
+FrameKept == [][
+  /\ (frame # NoFrame /\ frame' # NoFrame => frame'[1] = frame[1] /\ (frame[2] => frame'[2]))
+  /\ (frame[1] \in Payloads /\ frame' # NoFrame /\ words' # words => frame'[2])
+  /\ ((SentField \/ FirstNoteDone) => receipt' = frame[1])
+  /\ (frame = NoFrame /\ frame' # NoFrame => frame'[1] = IF op' = "FirstNote" THEN "Slip" ELSE words)
+]_vars
+LaterWordsKept == [][SentField /\ frame[2] => UNCHANGED words]_vars
+IndependentDrafts == [][
+  /\ ((EditFirstNote \/ FirstNoteDone) => UNCHANGED words)
+  /\ (noteDraft = "Words" /\ noteDraft' # "Words" => EditFirstNote \/ FirstNoteDone \/ EscapeDiscard)
+]_vars
 =============================================================================
