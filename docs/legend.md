@@ -121,6 +121,8 @@ the draft-custody refinement represents two field bodies, one independent first-
 
 the model abstracts colours, storage bytes, account recovery after the bar leaves, focus, multiple panes, desktop, the nexus handoff and wall time. the press properties check modeled transitions. the browser and webview journeys measure delivery and timing.
 
+the [commit model](models/LegendCommit.tla) adds a second pane's deletion, relocation and recolour at the local write boundary. `ExactAnswer` binds a durable card to the highlight revision still present when its command lowers. `NoteLeavesColour` keeps a note write from reverting the highlight's colour. tlc 2.19 checked 104 distinct states (277 generated), to depth 7. removing either guard produced a four-state counterexample. the model leaves store delivery, retries and concurrent unseen feed changes to their own contracts.
+
 ## contracts
 
 paths are relative to `apps/web/src/`. `media/` is `app/(authenticated)/media/[id]/`.
