@@ -286,7 +286,7 @@ export default function Slips() {
     const clearance = tops.length > 0 ? root.element.getBoundingClientRect().bottom - Math.min(...tops) : 0;
     root.element.style.setProperty("--stage-pane-clearance", `${clearance}px`);
   }, [view]);
-  return view.rooms.map(room => createPortal(<Room room={room} typing={view.typing} speech={view.speech} />, room.element, String(room.id)));
+  return view.rooms.map(room => createPortal(<Room room={room} speech={view.speech} />, room.element, String(room.id)));
 }
 
 type FocusHome = {
@@ -305,7 +305,7 @@ type FocusHome = {
   pass(next: HTMLElement): void;
 };
 
-function Room({ room, typing, speech }: { room: RoomView; typing: boolean; speech: Speech }) {
+function Room({ room, speech }: { room: RoomView; speech: Speech }) {
   const stage = useStage();
   useLayoutEffect(() => { room.element.toggleAttribute("data-stage-held", room.held); }, [room.element, room.held]);
   const frame = useRef<HTMLElement>(null);
@@ -340,7 +340,7 @@ function Room({ room, typing, speech }: { room: RoomView; typing: boolean; speec
     },
   };
   const controls = <>
-    {room.slips.length > 0 ? <Frame room={room} typing={typing} focus={focus} /> : null}
+    {room.slips.length > 0 ? <Frame room={room} focus={focus} /> : null}
     {room.tucked.length > 0 ? <Tab room={room} focus={focus} /> : null}
   </>;
   const polite = room.speaks ? speech.Polite : null;
@@ -354,7 +354,7 @@ function Room({ room, typing, speech }: { room: RoomView; typing: boolean; speec
   </>;
 }
 
-function Frame({ room, typing, focus }: { room: RoomView; typing: boolean; focus: FocusHome }) {
+function Frame({ room, focus }: { room: RoomView; focus: FocusHome }) {
   const stage = useStage();
   const { frame } = focus;
   const [onset, setOnset] = useState<"Risk" | "Notice" | null>(room.slips.some(({ row }) => row.weight === "Risk") ? "Risk" : "Notice");
@@ -395,8 +395,6 @@ function Frame({ room, typing, focus }: { room: RoomView; typing: boolean; focus
     aria-label="notices"
     data-onset={onset ?? undefined}
     data-leaving={leaving ?? undefined}
-    data-typing={typing || undefined}
-    data-risk={room.slips.some(({ row }) => row.weight === "Risk") || undefined}
     data-many={room.slips.length > 3 || undefined}
     onAnimationEnd={event => {
       if (event.target !== event.currentTarget) return;

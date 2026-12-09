@@ -97,13 +97,6 @@
 
 .frame[data-dragging] { transition: none; }
 
-.frame[data-typing] {
-  opacity: 0.12;
-  pointer-events: none;
-}
-
-.frame[data-typing][data-risk] { opacity: 0.4; }
-
 .row {
   display: flex;
   align-items: center;

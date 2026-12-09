@@ -4,7 +4,7 @@
  * so succession, clocks and speech cannot disagree with where a row stands.
  *
  * Invariants: appearance never takes focus. A clock runs only while its row is displayed, unheld,
- * not typing and the document visible. Only Plain rows expire; a Held row tucks itself; Held and
+ * and the document visible. Only Plain rows expire; a Held row tucks itself; Held and
  * Risk leave only when their owner does. Dismissal changes presentation, never the owner's work.
  * Rows that have stood keep their places: a frame reads in landing order, not raise order, so a
  * late row lifts nothing. Only a row's first showing replaces, and only the plain row directly
@@ -15,7 +15,6 @@ import { TRANSPORT_LINES, type Transport } from "@/lib/api/failure";
 import { subscribeAdmission, updateRemedy, type UpdateRemedy } from "@/lib/native/admission";
 import type { TargetLinkActivationResult } from "@/lib/panes/targetLinkActivation";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
-import { isTextEntryTarget } from "@/lib/ui/eventTarget";
 import { OverlayContext, onOverlayStack, subscribeOverlayStack, topModal, type Layer } from "@/lib/ui/overlay";
 import type { OpenIntent, TargetActivationEvent } from "@/lib/ui/targetActivation";
 
@@ -78,22 +77,16 @@ export function verbsForTransport(transport: Transport, { retry, signIn, remedy 
   }
 }
 
-const PLAIN_MS = 5000;
-const VERB_MS = 8000;
-const HELD_MS = 8000;
-const TYPING_PAUSE_MS = 1200;
-const TYPING_WAIT_MS = 8000;
 /** An owner of an id that mounts this soon after its last owner left takes the row as it stands. */
 const HANDOFF_MS = 100;
 
-type Clock = { remaining: number; running: { since: number; timer: ReturnType<typeof setTimeout> } | null };
+type Clock = { life: number; remaining: number; running: { since: number; timer: ReturnType<typeof setTimeout> } | null };
 type Room = { id: number; anchor: Anchor; element: HTMLElement; holds: Set<HoldKind> };
 type Slip = {
   id: number;
   row: Row;
-  raised: number;
   room: Room | null;
-  /** Once true, typing no longer holds it back. */
+  /** Once true, the row has landed in a room. */
   shown: boolean;
   leaving: Leaving | null;
   clock: Clock | null;
@@ -104,14 +97,16 @@ type Slip = {
 };
 type Said = { text: string; occurrence: object };
 export type Speech = { Polite: Said | null; Assertive: Said | null };
-export type SlipView = { id: number; row: Row; leaving: Leaving | null; replaced: Line | null };
+export type SlipView = { id: number; row: Row; leaving: Leaving | null; replaced: Line | null;
+  clock: { life: number; remaining: number; running: boolean } | null };
 export type RoomView = { id: number; anchor: Anchor; element: HTMLElement; slips: readonly SlipView[]; tucked: readonly Row[]; held: boolean; speaks: boolean };
-export type StageView = { rooms: readonly RoomView[]; typing: boolean; speech: Speech };
+export type StageView = { rooms: readonly RoomView[]; speech: Speech };
 
-function lifetime({ weight, verbs }: Row): number | null {
+function lifetime({ weight, line, verbs }: Row): number | null {
+  const read = 2000 + 60 * [...sentence(line)].length;
   switch (weight) {
-    case "Plain": return verbs ? VERB_MS : PLAIN_MS;
-    case "Held": return HELD_MS;
+    case "Plain": return verbs ? Math.min(10000, Math.max(8000, read + 4000)) : Math.min(7000, Math.max(2500, read));
+    case "Held": return Math.min(8000, Math.max(4000, read));
     case "Risk": return null;
   }
 }
@@ -127,10 +122,14 @@ function sameAnchor(a: Anchor, b: Anchor): boolean {
 const sameAddress = (a: Address, b: Address) => a.kind === "Pane" ? b.kind === "Pane" && a.paneId === b.paneId : b.kind === "Workspace";
 export const sentence = ({ fact, reason }: Line) => reason ? `${fact} ${reason}` : fact;
 
+function timeLeft(clock: Clock, now: number): number {
+  return clock.running === null ? clock.remaining : Math.max(0, clock.remaining - (now - clock.running.since));
+}
+
 function stopClock(clock: Clock | null): void {
   if (clock?.running == null) return;
   clearTimeout(clock.running.timer);
-  clock.remaining = Math.max(0, clock.remaining - (performance.now() - clock.running.since));
+  clock.remaining = timeLeft(clock, performance.now());
   clock.running = null;
 }
 
@@ -140,7 +139,6 @@ export function createStage() {
   let slips: Slip[] = [];
   let workspace: { inView: ReadonlySet<string>; active: string | null; single: boolean } = { inView: new Set(), active: null, single: false };
   let modal: Layer | null = null;
-  let typing: ReturnType<typeof setTimeout> | null = null;
   let connected = false;
   let nextRoom = 0;
   let nextSlip = 0;
@@ -148,7 +146,7 @@ export function createStage() {
   /** What no live region has carried: a new occurrence cancels the one before it, so it takes these on. */
   const unsaid: Record<keyof Speech, Set<string>> = { Polite: new Set(), Assertive: new Set() };
   let speaker: Room | null = null;
-  let view: StageView = { rooms: [], typing: false, speech };
+  let view: StageView = { rooms: [], speech };
   /** Mounted owners per held id, earliest first, and, once none is left, the last of them and the
    * dismissal that waits out a handoff. */
   const owners = new Map<string, { mounted: Owner[]; leaving: { owner: Owner; timer: ReturnType<typeof setTimeout> } | null }>();
@@ -156,8 +154,8 @@ export function createStage() {
   const roomOf = (anchor: Anchor) => rooms.findLast(room => sameAnchor(room.anchor, anchor)) ?? null;
   const renewClock = (slip: Slip) => {
     stopClock(slip.clock);
-    const remaining = lifetime(slip.row);
-    slip.clock = remaining === null ? null : { remaining, running: null };
+    const life = lifetime(slip.row);
+    slip.clock = life === null ? null : { life, remaining: life, running: null };
   };
   /** Past an exit that has not ended: the row stands again with its whole life. */
   const revive = (slip: Slip) => {
@@ -190,9 +188,7 @@ export function createStage() {
     const stood = new Set<Slip>();
     for (const slip of slips) {
       const anchor = anchorOf(slip.row, world);
-      const room = anchor === null ? null : roomOf(anchor);
-      const yields = !slip.shown && typing !== null && slip.row.weight !== "Risk" && performance.now() - slip.raised < TYPING_WAIT_MS;
-      const next = yields ? null : room;
+      const next = anchor === null ? null : roomOf(anchor);
       if (next !== null && !slip.shown) arrived.add(slip);
       if (next !== null && next === slip.room) stood.add(slip); else slip.replaced = null;
       slip.room = next;
@@ -216,7 +212,7 @@ export function createStage() {
       const clock = slip.clock;
       if (clock === null) continue;
       const runs = connected && slip.room !== null && slip.leaving === null && !slip.row.tucked
-        && slip.room.holds.size === 0 && typing === null && !document.hidden;
+        && slip.room.holds.size === 0 && !document.hidden;
       if (!runs) stopClock(clock);
       else if (clock.running === null)
         clock.running = { since: performance.now(), timer: setTimeout(() => expire(slip), clock.remaining) };
@@ -233,8 +229,8 @@ export function createStage() {
       speaker = voice;
       speech = { Polite: unsaid.Polite.size > 0 ? speech.Polite : null, Assertive: unsaid.Assertive.size > 0 ? speech.Assertive : null };
     }
+    const now = performance.now();
     view = {
-      typing: typing !== null,
       speech,
       rooms: rooms.flatMap(room => {
         const here = slips.filter(slip => slip.room === room);
@@ -243,7 +239,10 @@ export function createStage() {
         if (room.anchor.kind === "Pane" && here.length === 0) return [];
         return [{
           id: room.id, anchor: room.anchor, element: room.element, held: room.holds.size > 0, speaks: room === speaker,
-          slips: shown.map(({ id, row, leaving, replaced }) => ({ id, row, leaving, replaced })),
+          slips: shown.map(({ id, row, leaving, replaced, clock }) => ({
+            id, row, leaving, replaced,
+            clock: clock === null ? null : { life: clock.life, remaining: timeLeft(clock, now), running: clock.running !== null },
+          })),
           tucked: tucked.map(slip => slip.row),
         }];
       }),
@@ -265,21 +264,9 @@ export function createStage() {
     const slip = slipOf(id);
     if (slip) leave(slip, "Dismissed");
   };
-  const pause = () => {
-    if (typing === null) return;
-    clearTimeout(typing);
-    typing = null;
-    settle();
-  };
-  const typed = () => {
-    const began = typing === null;
-    if (typing !== null) clearTimeout(typing);
-    typing = setTimeout(pause, TYPING_PAUSE_MS);
-    if (began || slips.some(slip => !slip.shown)) settle();
-  };
   const raise = (fields: Omit<Row, "tucked">) => {
     const row: Row = { ...fields, tucked: false };
-    const slip: Slip = { id: ++nextSlip, row, raised: performance.now(), room: null, shown: false, leaving: null, clock: null, replaced: null, spoken: null };
+    const slip: Slip = { id: ++nextSlip, row, room: null, shown: false, leaving: null, clock: null, replaced: null, spoken: null };
     renewClock(slip);
     slips = [...slips, slip];
     return slip;
@@ -413,9 +400,7 @@ export function createStage() {
       };
     },
     workspace(next: typeof workspace): void {
-      const moved = next.active !== workspace.active;
       workspace = next;
-      if (moved) pause();
       settle();
     },
     /** A live region now carries everything it was given. */
@@ -432,23 +417,15 @@ export function createStage() {
       return room?.element ?? null;
     },
     connect(): () => void {
-      const input = (event: Event) => { if (isTextEntryTarget(event.target)) typed(); };
-      const blur = (event: Event) => { if (isTextEntryTarget(event.target)) pause(); };
       const overlays = () => { if (topModal() !== modal) settle(); };
-      document.addEventListener("input", input, true);
-      document.addEventListener("focusout", blur, true);
       document.addEventListener("visibilitychange", settle);
       const unsubscribe = subscribeOverlayStack(overlays);
       connected = true;
       settle();
       return () => {
         connected = false;
-        document.removeEventListener("input", input, true);
-        document.removeEventListener("focusout", blur, true);
         document.removeEventListener("visibilitychange", settle);
         unsubscribe();
-        if (typing !== null) clearTimeout(typing);
-        typing = null;
         for (const slip of slips) stopClock(slip.clock);
       };
     },
