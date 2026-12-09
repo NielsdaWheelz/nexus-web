@@ -16,7 +16,7 @@ import { MODAL_GEOMETRY_CHANGE, OverlayContext } from "@/lib/ui/overlay";
 import { findActivePaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { takeFocus, useFocusReturn, VerbControl } from "./Fact";
 import { Announcement } from "./Announcement";
-import { useStage, type Anchor, type RoomView, type SlipView, type Speech } from "./stage";
+import { useStage, type Anchor, type RoomView, type SlipView, type Speech, type SweepMotion } from "./stage";
 import styles from "./Slips.module.css";
 
 const SWIPE_STARTS_PX = 4;
@@ -45,7 +45,7 @@ export function keepsNoticeTouchFocus(event: Pick<globalThis.PointerEvent, "poin
 }
 
 /** Implicit touch capture keeps moves on their original target, including a verb. */
-function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep: () => void) {
+function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep: (motion: SweepMotion) => void) {
   const drag = useRef<{ pointer: number; start: TouchPoint; end: 1 | -1; tap: boolean; trail: TouchPoint[] } | null>(null);
   // A frame that stops leaving outlived its sweep, so it stands back where it belongs.
   useLayoutEffect(() => { if (!leaving) follow(frame.current, null); }, [frame, leaving]);
@@ -99,7 +99,7 @@ function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep:
         && !document.elementFromPoint(point.x, point.y)?.closest("button, a");
       if (tap || dismisses(x * current.end, (point.x - from.x) * current.end) || dismisses(y, point.y - from.y)) {
         suppressPointerReleaseClick(event.pointerId);
-        sweep();
+        sweep(tap ? "Immediate" : "Animated");
       } else follow(frame.current, null);
     },
   };
@@ -430,8 +430,8 @@ function Frame({ room, focus }: { room: RoomView; focus: FocusHome }) {
   }, [room.slips, room.held]);
   const leaving = room.slips.some(slip => slip.leaving === null) ? null : room.slips[0].leaving;
   if (leaving && onset) setOnset(false);
-  const putAway = () => stage.sweep(room.id);
-  const { cancel: cancelSwipe, ...swipe } = useSwipe(frame, leaving !== null, putAway);
+  const putAway = () => stage.sweep(room.id, "Animated");
+  const { cancel: cancelSwipe, ...swipe } = useSwipe(frame, leaving !== null, motion => stage.sweep(room.id, motion));
   useEffect(() => {
     standing.current = true;
     const release = (event: Event) => {

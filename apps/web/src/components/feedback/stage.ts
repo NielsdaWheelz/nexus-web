@@ -56,6 +56,7 @@ export type Shell = { signIn: Verb | null; signInBusy?: boolean };
 export type Owner = { address: Address };
 export type HoldKind = "Pointer" | "Focus" | "Press";
 export type Leaving = "Expired" | "Dismissed" | "Tucking";
+export type SweepMotion = "Animated" | "Immediate";
 
 export function anchorOf(row: Row, world: World): Anchor | null {
   if (world.modal) return row.weight === "Risk" || row.modal === world.modal
@@ -177,6 +178,7 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
   const expire = (slip: Slip) => {
     slip.clock = null;
     leave(slip, slip.row.weight === "Plain" ? "Expired" : "Tucking");
+    settle();
   };
   const conclude = (slip: Slip) => {
     if (slip.leaving === "Tucking") {
@@ -267,11 +269,13 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
     for (const listener of listeners) listener();
   }
 
-  function leave(slip: Slip, how: Leaving): void {
+  function leave(slip: Slip, how: Leaving, motion: SweepMotion = "Animated"): void {
     // The owner has resolved: a tuck would stand its row again with nothing left to end it.
-    if (slip.leaving === "Dismissed" && how === "Tucking") return;
-    slip.leaving = how;
-    if (slip.row.tucked) conclude(slip);
+    if (slip.leaving !== "Dismissed" || how !== "Tucking") slip.leaving = how;
+    if (motion === "Immediate" || slip.row.tucked) conclude(slip);
+  }
+  function dismissSlip(slip: Slip): void {
+    leave(slip, "Dismissed");
     settle();
   }
   const slipOf = (key: object | string) => slips.find(slip => slip.row.key === key);
@@ -279,7 +283,7 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
   const resolve = (id: string) => {
     owners.delete(id);
     const slip = slipOf(id);
-    if (slip) leave(slip, "Dismissed");
+    if (slip) dismissSlip(slip);
   };
   const raise = (fields: Omit<Row, "tucked">) => {
     const row: Row = { ...fields, tucked: false };
@@ -307,7 +311,7 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
       }
       const { attempt } = slip.row;
       settle();
-      return () => { if (slips.includes(slip) && slip.row.attempt === attempt) leave(slip, "Dismissed"); };
+      return () => { if (slips.includes(slip) && slip.row.attempt === attempt) dismissSlip(slip); };
     },
     /** A mounted owner's row, keyed by its id, so tucking survives a new attempt and a new owner.
      * It stands at its earliest mounted owner's address, so owners of one id in two panes never
@@ -336,7 +340,7 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
     /** A close. */
     dismiss(key: object | string): void {
       const slip = slipOf(key);
-      if (slip) leave(slip, "Dismissed");
+      if (slip) dismissSlip(slip);
     },
     /** A mounted owner of `id`. Its row passes to the next owner when the earliest leaves, keeping
      * its modal, and resolves once its last owner leaves and no other mounts within the handoff,
@@ -368,9 +372,10 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
       };
     },
     /** Put away the frame: every row closes or tucks by its weight. */
-    sweep(room: number): void {
+    sweep(room: number, motion: SweepMotion): void {
       for (const slip of slips.filter(slip => slip.room?.id === room && !slip.row.tucked))
-        leave(slip, slip.row.weight === "Plain" ? "Dismissed" : "Tucking");
+        leave(slip, slip.row.weight === "Plain" ? "Dismissed" : "Tucking", motion);
+      settle();
     },
     restore(room: number): void {
       for (const slip of slips) {
