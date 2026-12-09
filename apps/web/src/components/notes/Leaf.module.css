@@ -29,7 +29,10 @@
 }
 
 @media (any-pointer: coarse) {
-  .leaf { --leaf-sign-floor: 44px; }
+  .leaf {
+    --leaf-sign-floor: 44px;
+    touch-action: manipulation;
+  }
 }
 
 @container primaryPane (min-width: 52rem) {

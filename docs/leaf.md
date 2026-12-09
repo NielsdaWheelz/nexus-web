@@ -138,6 +138,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 ## decisions and their costs
 
 - **always follow.** a click meant to place the caret inside a link follows it. the specimen's caret-line mode is cut. following a door from the keyboard inside editable text is not added.
+- **touch presses keep pan and pinch.** the leaf and the fold menu commands give up double-tap zoom so the webview can deliver a tap promptly.
 - **the journal's `today` is two presses** from the header, one from the rail. the band date is not a second dates trigger. the day name yields on its top edge, as a page title does, not on any intersection.
 - **folds are per device.** what you open on the desk is shut on the phone until first sight opens it. syncing a fold is a replicated field on the link; not bought.
 - **a moved bullet starts at first sight** under its new parent. if the store revives an existing destination link, that exact edge can have a kept choice.

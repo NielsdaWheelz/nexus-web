@@ -60,6 +60,12 @@
   min-block-size: 48px;
 }
 
+@media (any-pointer: coarse) {
+  :is(.menu, .sheetBody) button:is([data-action-id="Outline.ExpandBlock"], [data-action-id="Outline.CollapseBlock"]) {
+    touch-action: manipulation;
+  }
+}
+
 .menuItemIcon svg {
   color: inherit;
 }
