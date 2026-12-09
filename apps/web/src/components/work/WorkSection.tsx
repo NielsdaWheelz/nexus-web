@@ -221,7 +221,8 @@ function WorkList({kind, work, today, history, board, ariaLabel, duplicates}: {
       .filter(sign => Number(sign.closest<HTMLElement>("[data-index]")?.dataset.index) !== rank);
     return live.find(sign => Number(sign.closest<HTMLElement>("[data-index]")?.dataset.index) > rank) ?? live.at(-1) ?? listFocus();
   };
-  return <PaneRefreshAnchor identity={kind} value={layout} ready={today === null || work.read.data !== null}>
+  // The first publication can move the journal below the reading line.
+  return <PaneRefreshAnchor identity={kind} value={layout} ready>
     <div ref={root} tabIndex={-1} aria-label={ariaLabel}>
       <AuthoredReadFailure {...(work.read.error ? work.read : place.error ? place : {error:work.error, retry:work.retry})} noun={ariaLabel}/>
       <ResourceList ref={list} returnScope={kind} ariaLabel={ariaLabel} busy={work.read.pending && work.read.data === null}
