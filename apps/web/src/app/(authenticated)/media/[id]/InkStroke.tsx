@@ -1,12 +1,12 @@
 "use client";
 
-import { useLayoutEffect, type CSSProperties } from "react";
+import { useCallback, useLayoutEffect, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import type { Passage, PassageGeometry, Reader } from "@/lib/documentReader/DocumentReader";
 import type { HighlightColor } from "@/lib/documentReader/model";
 import styles from "./media.module.css";
 
-const INK_MS = 200;
+const INK_MS = 160;
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
 export type Ink = {
@@ -53,10 +53,13 @@ export default function InkStroke({ ink, reader, theme, onComplete }: {
   theme: "light" | "dark";
   onComplete(id: string): void;
 }) {
+  const finish = useCallback(() => flushSync(() => onComplete(ink.id)), [ink.id, onComplete]);
   useLayoutEffect(() => {
-    const finish = () => flushSync(() => onComplete(ink.id));
-    const timer = window.setTimeout(finish, INK_MS);
     const reduced = window.matchMedia(REDUCED);
+    if (reduced.matches) {
+      onComplete(ink.id);
+      return;
+    }
     reduced.addEventListener("change", finish);
     const unsubscribe = reader.subscribeGeometry(() => {
       const now = reader.measurePassage(ink.passage);
@@ -64,11 +67,10 @@ export default function InkStroke({ ink, reader, theme, onComplete }: {
           now.lines.some((line, index) => !sameBox(line, ink.geometry.lines[index]!))) finish();
     });
     return () => {
-      window.clearTimeout(timer);
       reduced.removeEventListener("change", finish);
       unsubscribe();
     };
-  }, [ink, reader, onComplete]);
+  }, [ink, reader, onComplete, finish]);
 
   const total = ink.lines.reduce((sum, line) => sum + line.width, 0);
   let painted = 0;
@@ -78,7 +80,7 @@ export default function InkStroke({ ink, reader, theme, onComplete }: {
     {ink.lines.map((line, index) => {
       const start = painted;
       painted += line.width;
-      return <span key={index} style={{
+      return <span key={index} onAnimationEnd={index === ink.lines.length - 1 ? finish : undefined} style={{
         left: line.x, top: line.y, width: line.width, height: line.height,
         transformOrigin: ink.rtl ? "right center" : "left center",
         animationDelay: `${INK_MS * start / total}ms`,
