@@ -47,3 +47,9 @@ remove its clean checkout after an owned lab tears down.
 on 2026-12-06 the docker desktop vm also held the root, `deploy/` and
 `deploy/postgres-init.sql` of clean detached rehearsal `rehearsal-xsy80eur`
 at `bf4783301` from [jarvis pr #412](https://github.com/NielsdaWheelz/jarvis/pull/412).
+
+on 2026-12-09 macbook removed the foot's baseline and candidate lab runtimes,
+while docker virtualization pid 5791 retained detached checkouts, including
+`rehearsal-5dmop22g` and `rehearsal-2cftow2l`. the receipts are under
+`~/.local/state/dev-server/evidence/` in `nexus-foot-red-paste-ecb19f703-01`
+and `nexus-foot-player-41bbc523d-02`. clean checkout removal is still open.

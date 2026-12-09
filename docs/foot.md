@@ -30,7 +30,7 @@ copy is unchanged. which acts earn a sentence at all is the next round's work: [
 2. **the foot** is the disc's own box. the frame's block end is the face's; its inline end is 8px from the face; its inline start never passes 8px from the far safe edge. it reserves no space and moves no content. a frame does not retreat with chrome; the bead does, with the disc. under an overlay keyboard that covers the disc it stands 8px above the keyboard.
 3. **docks.** a dock is a full-width control at a pane's floor. it mounts one brow, a pane anchor at its top edge, and that pane's notices stand there. the list is closed: the chat composer, on every platform, as shipped; and on a phone the reader's status stack while it has content, and the selection band. a new dock adds one line.
 4. **turns.** in every room the bead is drawn only while no frame is, in the frame's place. so feedback never shoves or overlaps feedback, and a frame has one inline end for its whole life.
-5. **hands.** one put-away per frame: plain rows close, kept rows fold. it is the control, escape, a touch that lifts within 4px and 300 ms outside a verb, or a touch pushed down or toward the inline end past the existing thresholds. a press or a hover holds every clock in the frame, and a longer touch that lifts in place leaves it standing. a plain row's verb closes its row once run. `mod+.` reaches the room. focus leaves a frame for its origin, as today.
+5. **hands.** one put-away per frame: plain rows close, kept rows fold. it is the control, escape, a touch that lifts within 4px and 300 ms outside a verb, or a touch pushed down or toward the inline end past the existing thresholds. the stationary tap completes the put-away in one settlement. the other gestures play the exit. a press or a hover holds every clock in the frame, and a longer touch that lifts in place leaves it standing. a plain row's verb closes its row once run. `mod+.` reaches the room. focus leaves a frame for its origin, as today.
 6. **clocks.** with `read = 2000 + 60 × characters` of the sentence: plain stands `clamp(read, 2500, 7000)` ms; with a verb, 4000 more, never under 8000 or over 10000. held stands `clamp(read, 4000, 8000)`, then folds. risk has none. a clock runs only while its row stands in a room, in a visible document, with no hold on its frame, as today. typing no longer stops it.
 7. **silence.** typing defers nothing and dims nothing. outline announcements go to a live region and never to the stage. the disc's swipe names its landing through `say`.
 8. **feel.** each occurrence the stage speaks for a row it draws is felt once: `Tick` for plain, `Knock` for kept, the heavier when several land together. one that arrives in a hidden document is dropped, not deferred. a folded row's new attempt is spoken as today and not felt. folding, unfolding and exits are silent to the hand.
@@ -39,7 +39,7 @@ copy is unchanged. which acts earn a sentence at all is the next round's work: [
 
 ## the machine
 
-a row's life in one room. this is the shipped machine with one transition removed (a row held back while the reader types) and one drawing rule added (rule 4).
+a row's life in one room. typing no longer holds back a row. the stationary tap folds or removes the row in the same step as its put-away, subject to the same exit rules as the animated actions. the bead and frame take turns under rule 4.
 
 | phase | drawn | ends |
 | --- | --- | --- |
@@ -47,11 +47,25 @@ a row's life in one room. this is the shipped machine with one transition remove
 | **leaving** | in the frame, exiting | exit played, or its frame lost to a modal → gone, or folded when `Tucking`. `Expired` and a hand arrives → standing, whole clock. plain and said again → standing. `Dismissed` and an owner returns → standing. turned to risk → standing. a put-away never turns `Dismissed` into `Tucking`. |
 | **folded** | as the bead | bead → every folded row of the room stands, whole clocks. owner gone → gone. turned to risk → standing. |
 
-the [model](models/Foot.tla) has two plain rows, two kept rows whose owners turn risk on and off, a hand, a modal and seven acts of the world, with fair clocks and exits. tlc 2026.12.06 on the dev host checked 13,802 distinct states (116,203 generated, depth 13). each weight keeps to its own phases and exits (`Legal`); nothing stands or stays folded without an owner to end it (`Owned`); and once the world rests every plain row has left, every row not at risk has left the frame, and what is folded is in reach unless a risk still stands (`Settles`).
+in `stage.ts`, an absent slip is gone, `row.tucked` is folded, and a slip
+with a `leaving` reason is leaving. the remaining slips are standing. a
+standing slip can wait without a room. `anchorOf` assigns its room and
+`settle` decides whether its clock can run. pointer, press and focus holds all
+correspond to the model's hand. `Room` draws the frame or the bead from that
+room's view.
 
-`Clear` (the bead and a frame never share ground) and `Quiet` (under a modal the foot is empty) also hold, but by definition: what is drawn is a function of the room's rows, which is the point of rule 4. their evidence is a mutation. with the prototype's first arrangement (the bead always drawn, the frame keeping the inline end it took on mounting) `Clear` fails in four steps: a plain row stands, a held row joins it, the held row's clock folds it, and a bead appears under a frame that stands hard by the disc. the prototype avoided this with a held row that waited to fold until it stood alone, which is a fourth phase and an exit atomic across rows. a second mutation removes the guard in `leave` (`stage.ts:256`) and `Owned` fails: a kept row's owner goes, a put-away turns its dismissal into a fold, and a row nobody can end sits in the bead.
+the [model](models/Foot.tla) has two plain rows, two kept rows whose owners turn risk on and off, a hand, a modal and seven acts of the world, with fair clocks and exits. the macbook run of the immediate-tap model checked 13,802 distinct states (124,659 generated, depth 13). each weight keeps to its own phases and exits (`Legal`); nothing stands or stays folded without an owner to end it (`Owned`); and once the world rests every plain row has left, every row not at risk has left the frame, and what is folded is in reach unless a risk still stands (`Settles`).
+
+`Clear` (the bead and a frame never share ground) and `Quiet` (under a modal the foot is empty) also hold, but by definition: what is drawn is a function of the room's rows, which is the point of rule 4. their evidence is a mutation. with the prototype's first arrangement (the bead always drawn, the frame keeping the inline end it took on mounting) `Clear` fails in four steps: a plain row stands, a held row joins it, the held row's clock folds it, and a bead appears under a frame that stands hard by the disc. the prototype avoided this with a held row that waited to fold until it stood alone, which is a fourth phase and an exit atomic across rows. a second mutation removes the guard in `stage.ts`'s `leave` and `Owned` fails: a kept row's owner goes, a put-away turns its dismissal into a fold, and a row nobody can end sits in the bead.
 
 the model abstracts wall time, several rooms and a row changing rooms (a dock mounting, the disc unmounting), succession (a plain row replacing the plain row beneath it), handoff between owners, speech, and a risk row's place in a modal's room. the journeys cover those.
+
+the clock's clamp gives the reading bounds for every sentence. each settle
+starts a timer only for a visible, standing, unheld row in a mounted room and
+subtracts elapsed run time when stopping it. the underline uses that same
+remaining time. the speech pass marks each attempt before delivering a pulse,
+so another settle cannot replay it. the pass reduces simultaneous arrivals to
+one pulse, with `Knock` winning, and consumes hidden arrivals without a pulse.
 
 ## contracts
 
@@ -72,6 +86,7 @@ export function anchorOf(row: Row, world: World): Anchor | null {
 export type SlipView = { id: number; row: Row; leaving: Leaving | null; replaced: Line | null;
   clock: { life: number; remaining: number; running: boolean } | null };   // read at settle, so `remaining` is as of now
 export type Feel = "Tick" | "Knock";
+export type SweepMotion = "Animated" | "Immediate";
 export function createStage(deps: { feel: (kind: Feel) => void }): Stage;
 ```
 
@@ -79,7 +94,8 @@ export function createStage(deps: { feel: (kind: Feel) => void }): Stage;
 - `Room` keeps the `floor` it was registered with. a foot room is pruned from the view when empty and hosts no live region, like a pane room. `reachable` finds it like any room.
 - `feel` is called once after `settle`'s speech pass, for the rows that pass marked spoken that are not folded, when `!document.hidden`.
 - deleted: `tuck`; `TYPING_PAUSE_MS`, `TYPING_WAIT_MS`, `typing`, `typed`, `pause`, the `yields` clause, `Slip.raised`, the `input` and `focusout` listeners, `StageView.typing`, and the `pause()` in `workspace`. `Slip.shown` stays: it orders arrivals.
-- unchanged: `say`, `hold`, `own`, `dismiss`, `sweep`, `restore`, `gone`, `holdRoom`, `releaseRoom`, `anchor`, `workspace`, `delivered`, `connect`, and every producer (`useOutcome`, `<Hold>`). no call site of `say` or `hold` changes except the two in rule 7.
+- `sweep(room, motion)` puts away all standing rows in one settlement. `Immediate` completes their exits in the same settlement and applies the same guard to ownerless rows. `Animated` leaves completion to the existing animation handler.
+- unchanged contracts: `say`, `hold`, `own`, `dismiss`, `restore`, `gone`, `holdRoom`, `releaseRoom`, `anchor`, `workspace`, `delivered`, `connect`, and the notice producers (`useOutcome`, `<Hold>`). no call site of `say` or `hold` changes except the two in rule 7.
 
 **presentation** (`components/feedback/Slips.tsx`, `Slips.module.css`).
 
@@ -91,12 +107,12 @@ export function StageAnchor(props:
   | { kind: "Modal"; panel: HTMLElement | null; content: RefObject<HTMLElement | null>; motionElement?: RefObject<HTMLElement | null> }): ReactNode;
 ```
 
-- a brow draws its own box: absolute, the full inline size of its dock, no height, at the dock's block start. its dock must be positioned. callers write one element and no wrapper.
+- a brow draws its own box: absolute, the full inline size of its dock, no height, at the dock's block start. its dock must be positioned. callers write one element and no wrapper. the optional `below` element receives the notice clearance; the compact chat uses it to lift its jump-to-latest control while the composer stays fixed.
 - the foot anchor registers no projection (`registerStageAnchor`) and its group uses neither `--stage-floor` nor percentages of its 48px parent. the frame is `max-content` wide, at most `min(22rem, 100vw − max(16px, var(--viewport-safe-right)) − 53px − max(8px, var(--viewport-safe-left)))`, with `inset-inline-end: calc(100% + 5px)`.
 - `Room` renders `slips.length > 0 ? <Frame/> : tucked.length > 0 ? <Bead/> : null`. `Tab` becomes `Bead`; its press-cancel logic stays. `Room.target` gives the foot the root's focus home (`findActivePaneLandmarkFocusTarget`), so escape on the bead and a withdrawn control have somewhere to go.
 - `Frame` is the shell: the scroller with the rows, then the put-away control, in that tab order. the three-row cap and its hold logic move to the scroller. `Slip` loses its close and tuck buttons and wraps each verb, so the underline needs nothing of `Fact.tsx`.
 - the underline is one web animation on the first verb's wrapper, set in a layout effect from `clock`: duration `life`, `currentTime = life − remaining`, paused unless `running`.
-- `useSwipe` gains the inline axis and the tap of rule 5. it stays touch-only.
+- `useSwipe` gains the inline axis and the tap of rule 5. it stays touch-only. the frame owns a touch on its noninteractive body without taking editor focus, and the outline's outside-press handler keeps its accessory published for that gesture.
 - one skin for every room. room kinds differ only in where the group stands: foot as above; pane, root and modal as shipped, less the reserved tab slot (`--stage-tab-width`). `ModalAnchor.fits` uses 44 + 24 wide and 42 + 26 tall.
 - deleted: `data-typing` and its rules, the `@media (any-pointer: coarse)` block, `.close`, `.tab`, the held-stripe, the 600 ms fade.
 
@@ -106,9 +122,10 @@ export function StageAnchor(props:
 - while the disc is unmounted (`Nexus.tsx:18`, the switchboard opening before hydration) there is no foot and rows stand in the pane's room. once the switchboard stands it is a modal, and the foot draws nothing.
 - `viewport.tsx` writes one more root property in `measure`, `--stage-keyboard-inset` (`stageKeyboardPx`). the foot's group stands at `max(3px, var(--stage-keyboard-inset) − var(--mobile-nexus-bottom-offset) − 4px)` above the wrapper's floor. android and firefox resize the layout viewport, so the term is zero there and the foot simply rides with the disc.
 - `registerBottomSurface("Nexus", …)` and every content clearance are untouched.
-- `LocalOutline.tsx:261–266` becomes one `<Announcement level="Polite">` with one occurrence per `announcementId`.
+- `LocalOutline.tsx:261–266` becomes one `<Announcement level="Polite">` with one occurrence per `announcementId`. the pending outline input reports a successful indent after its confirmed local receipt to the same owner, which words the announcement. a superseding input or pane change revokes the lease for that announcement.
+- a browser-owned link's click, enter or middle click closes a plain row and restores its source focus. a workspace-owned link that transfers focus leaves it at its destination. `VerbControl` reports which behavior ran.
 
-**docks.** `DocumentReader` mounts a brow in its status stack while the stack is in the phone's overlay composition (`data-reader-overlay`) and a `ResizeObserver` reports its content box taller than zero. off the phone the stack stands in flow at the reader's head, inside a clip, and takes no brow. `SelectionDock` mounts one in `.mobileComposer`, which becomes `position: relative`. `Librarian` drops its `.composerAnchor` wrapper. both new brows take `usePaneRuntime()?.paneId` and mount nothing without one. `scrollport.ts` stops writing `--reader-feedback-occlusion-bottom` on the pane row (`:89`, `:297`; it is nonzero only in the overlay composition) and `--stage-floor` loses the term; the port's own property stays.
+**docks.** the hosted reader supplies a brow through the view's optional `brow` slot. `DocumentReader` mounts it in its status stack while the stack is in the phone's overlay composition (`data-reader-overlay`) and a `ResizeObserver` reports its content box taller than zero. off the phone the stack stands in flow at the reader's head, inside a clip, and takes no brow. `SelectionDock` mounts one in `.mobileComposer`, which becomes `position: relative`. `Librarian` drops its `.composerAnchor` wrapper. the hosts supply brows only for a pane. the public reader supplies none. `scrollport.ts` stops writing `--reader-feedback-occlusion-bottom` on the pane row (`:89`, `:297`; it is nonzero only in the overlay composition) and `--stage-floor` loses the term; the port's own property stays.
 
 **native.**
 
@@ -123,14 +140,14 @@ export function haptic(kind: "Tick" | "Knock"): void;
 
 ranks: a ∥ b, then c, then d, then e, then f, then g. prs of one rank share no file. a pr may edit another's file; every such crossing is named. each pr leaves typecheck, lint, `check-icons` and the android bundle green, and the product coherent: after c the new grammar stands in the shipped places; after e it stands at the foot. the owner signed the three revisions before c started.
 
-an in-flight [player stow](player-stow.md), not on main, also edits `NexusButton.tsx`, `Switchboard.module.css`, `Nexus.tsx` and `viewport.tsx`; the two land independently and the second resolves those files. its ring lives in the disc's 3px margin and the foot begins 8px from the face. [bottom-docks-lifted-above-nexus](issues/bottom-docks-lifted-above-nexus.md) proposes seating the disc in a dock's foot row; rule 3 holds either way, and if it lands the outline command row becomes a dock and mounts a brow.
+the parallel player stow worktree's `docs/player-stow.md` also covers `NexusButton.tsx`, `Switchboard.module.css`, `Nexus.tsx` and `viewport.tsx`; the two land independently and the second resolves those files. its ring lives in the disc's 3px margin and the foot begins 8px from the face. `docs/issues/bottom-docks-lifted-above-nexus.md` in the original worktree proposes seating the disc in a dock's foot row; rule 3 holds either way, and if it lands the outline command row becomes a dock and mounts a brow.
 
 | pr | owns | output |
 | --- | --- | --- |
-| **a. silence** | `components/notes/LocalOutline.tsx` | rule 7's announcements. |
+| **a. silence** | `components/notes/LocalOutline.tsx`, `lib/notes/{outlineController,outlinePending}.ts` | rule 7's announcements. |
 | **b. clocks** | `components/feedback/stage.ts`; crossing: `Slips.tsx:289,308,343,357,398` and `Slips.module.css:100,105` (c), the `typing` prop and its two rules | rule 6, `SlipView.clock`, the typing machinery deleted. |
-| **c. grammar** | `components/feedback/{Slips.tsx,Slips.module.css}`, `lib/ui/icons.tsx`; crossing: `stage.ts` (b), `tuck` deleted | row, frame, signs, bead, put-away, underline, rules 4, 5 and 9, on every platform. |
-| **d. docks** | `lib/documentReader/{DocumentReader.tsx,scrollport.ts}`, `app/(authenticated)/media/[id]/{SelectionDock.tsx,media.module.css}`, `components/chat/{Librarian.tsx,ChatSurface.module.css}`; crossing: `Slips.tsx` and `Slips.module.css` (c), the brow's box and the `--stage-floor` term | rule 3. independent of the foot: rooms already prefer a pane's latest anchor. |
+| **c. grammar** | `components/feedback/{Fact.tsx,Slips.tsx,Slips.module.css}`, `lib/ui/icons.tsx`; crossing: `stage.ts` (b), `tuck` deleted | row, frame, signs, bead, put-away, underline, rules 4, 5 and 9, on every platform. |
+| **d. docks** | `lib/documentReader/{DocumentReader.tsx,scrollport.ts}`, `app/(authenticated)/media/[id]/{SelectionDock.tsx,media.module.css,Transcript.tsx}`, `app/(authenticated)/x/captures/[id]/CapturePaneBody.tsx`, `components/chat/{Librarian.tsx,ChatSurface.module.css}`; crossing: `Slips.tsx` and `Slips.module.css` (c), the brow's box and the `--stage-floor` term | rule 3. independent of the foot: rooms already prefer a pane's latest anchor. |
 | **e. foot** | `components/switchboard/{NexusButton.tsx,Switchboard.module.css}`, `components/nexus/Nexus.tsx`, `lib/nexus/policy.ts`, `lib/mobileShell/viewport.tsx`; crossing: `stage.ts` (b) for `Foot`, `World.foot`, `World.docks`, `Room.floor`, `anchorOf`; `Slips.tsx` and its css (c) for the foot anchor, its focus home and rule 2 | rules 1 and 2; the chip deleted. |
 | **f. feel** | `lib/native/client.ts`, `components/feedback/Feedback.tsx`, android `AppBridge.kt`; crossing: `stage.ts` (b) for `feel` | rule 8. separable: cutting it changes nothing else. needs an apk release. |
 | **g. close** | `docs/` | issues updated, temporary journeys deleted. |
@@ -156,7 +173,7 @@ dependencies run one way: producers → `Feedback.tsx` → `stage.ts`; `Slips.ts
 | 8. modal | fail inside an open sheet: the notice stands in the modal's room in the new grammar. a pane row raised behind the sheet draws nothing until it closes, then stands at the foot. a risk moves to the sheet. with the switchboard open the foot draws nothing. |
 | 9. feel | in the paired webview the page posts one `haptic` frame to the bridge per occurrence: `Tick` for a refusal, `Knock` for an unsettled and an at-risk row, none for put-away, the bead, a folded row's new attempt, or a hidden document. on the installed phone the two are told apart by hand. |
 | 10. swipe | swipe the disc onto a pane without a dock: its title stands at the foot; a second such swipe replaces it in place; at the edge it says `last pane`. landing on chat, the title stands on the composer's brow. no `.toast` exists. |
-| 11. presentation | press, study, solar; 320px; text at 200% (no word broken, every verb reachable); reduced motion; forced colours; a screen-reader pass of journeys 1, 4 and 5. |
+| 11. presentation | press, study, solar; 320px; text at 200% (no word broken, every verb reachable); reduced motion; forced colours. |
 | 12. desktop | pane, root and modal rooms stand their frames where the baseline did, in the new grammar; the bead in the frame's place with no reserved slot; a refusal raised while typing is drawn at once. |
 
 ## decisions and their costs
@@ -168,26 +185,33 @@ dependencies run one way: producers → `Feedback.tsx` → `stage.ts`; `Slips.ts
 - **two docks in one pane:** the later-mounted brow wins. a selection opened under a standing strip puts notices on the band's brow, where a tall one can cover the strip. ordering brows by position needs a layout read in the core.
 - **typing stops nothing.** cost: on desktop a frame can stand over the line being typed for its clock, at full opacity, and a notice that arrives mid-sentence may leave unread. kept rows fold and stay reachable; the outline's chatter is gone.
 - **shorter clocks for bare sentences.** a 25-character refusal stands 3.5 s where it stood 5; a 55-character one, 5.3 s. a press still holds.
-- **verb rows keep the shipped 8 s floor.** this departs from the prototype's bare "a verb adds 4 s" at the short end. a screen reader's reading focus holds no clock, now or before ([issue](issues/feedback-device-accessibility-qualification.md)), so an `undo` must not come due sooner than it does today.
+- **verb rows keep the shipped 8 s floor.** this departs from the prototype's bare "a verb adds 4 s" at the short end. a screen reader's virtual focus can leave the clock running ([issue](issues/feedback-device-accessibility-qualification.md)), so an `undo` must not come due sooner than it does today.
 - **the swipe's pane name stands by the reading clock,** 2.5 s for a short title, not the prototype's 0.9 s or the chip's 0.6 s. a shorter clock is a fourth weight.
 - **feel follows weight, not meaning.** a landed swipe and a refusal tick alike. telling yes from no needs a tone on `say` and a pass over its ~170 call sites.
 - **the bead retreats with the disc,** as approved. cost: in a reader with its chrome hidden a folded row, an at-risk one included, is unseen until the chrome returns.
-- **desktop uses the new grammar.** the owner signed the desktop frames along with the bead's turns and the verb floor.
+- **desktop uses the new grammar.** the owner signed the desktop frames along with the bead's turns and the verb floor. removing the old tab's reserved slot shifts the center of a wide frame 28px within the same room.
 - **ios's overlay keyboard is handled by one css expression and is not qualified.** no ios device is in the matrix.
-- **the 5× cut is not met.** this is a small net deletion, by my estimate under 100 lines of 1,466. the remainder is owners, handoff, speech and modal placement, which earn their size and are out of scope.
+- **runtime grew by 150 lines across the touched files.** the gesture, scroll and clock presentation account for most of the growth. the stage's ownership, handoff and speech stay in scope only where a rule changes them.
 - **an apk older than f feels nothing** and fails nothing.
 - **deleting the journeys** gives up continuous coverage of them.
 
+- **a scrollable frame keeps native vertical panning.** tapping or pushing toward the inline end still puts it away. a downward push reliably dismisses a frame that fits.
+- **a stationary tap has an immediate exit.** swipes, escape and the control retain the animation. a tap's fold and bead appear in the same settlement, without waiting for a webview animation callback.
+- **a word wider than a full line can break.** at 320px and 200% text, this keeps the entire sentence readable and its verbs reachable.
+- **a pane's brow has to mount before it owns a notice.** a cold chat body can show the swipe name at the foot while loading, then take the same notice onto its composer.
+- **modal attribution follows the shipped producer.** an existing held pane occurrence waits behind the sheet. a fresh plain result can adopt a sheet that opened after it started. [issue](issues/background-notice-modal-origin.md)
+
 ## non-goals
 
-modal placement and the tall sheet ([issue](issues/phone-slip-covers-reopened-sheet.md) stays open); where docks and the disc rest ([issue](issues/bottom-docks-lifted-above-nexus.md)); which acts earn a notice; os notifications ([issue](issues/card-reminder-notification-says-only-cards-due.md)); in-flow feedback (`Fact`, `Ruling`); the stage's owners, handoff and speech; the disc's own behaviour; desktop placement; sound; a notice history; a user setting for notice time; ios haptics.
+modal placement and the tall sheet ([issue](issues/phone-slip-covers-reopened-sheet.md) stays open); where docks and the disc rest; which acts earn a notice; os notifications ([issue](issues/card-reminder-notification-says-only-cards-due.md)); in-flow feedback (`Fact`, `Ruling`); the stage's owners, handoff and speech; the disc's own behaviour; desktop placement; sound; a notice history; a user setting for notice time; ios haptics.
 
 ## amendments
 
 - reauthoring, 2026-10-10, "simpler toasts that keep pause and persistent notices": kept. pause is a press or a hover, no longer typing. persistence is the bead.
 - reauthoring, 2026-11-02, dialog slips: unchanged. rule 3 applies its "clear fixed action controls" to panes.
 - [android-webview-fine-pointer-targets](issues/android-webview-fine-pointer-targets.md): the stage's share is resolved by rule 9; the record stays for other controls.
-- [feedback-device-accessibility-qualification](issues/feedback-device-accessibility-qualification.md): `NexusButton.tsx` joins its owners; journey 7 on the installed phone is its remaining observation.
+- [feedback-device-accessibility-qualification](issues/feedback-device-accessibility-qualification.md): `NexusButton.tsx` joins its owners. manual talkback qualification was waived for this cut.
+- [foot-physical-haptics](issues/foot-physical-haptics.md): the installed phone's pulse distinction requires a tactile observation.
 - [feedback-notice-compresses-enlarged-text](issues/feedback-notice-compresses-enlarged-text.md): journey 11 covers slips; the in-flow part stays.
 
 ## owner answers, 2026-12-09
@@ -197,6 +221,7 @@ modal placement and the tall sheet ([issue](issues/phone-slip-covers-reopened-sh
 3. one grammar everywhere.
 4. haptics ship in this cut, as its last pr.
 5. signed the bead and frame taking turns, the eight-second verb floor, and the new desktop frames.
+6. waived manual accessibility and talkback qualification for this cut.
 
 ## review
 
@@ -205,3 +230,151 @@ an independent opus reviewer read the code against this document once and ran no
 - **blockers, both folded.** a reader brow on desktop would have moved notices to the reader's head and into a clip (hence the overlay-only brow and the desktop case in journey 6). the underline could not be built from a total lifetime (hence `SlipView.clock` and a row-owned line).
 - **majors, all folded:** the foot's missing focus home; projection lifting the foot above the disc; widths resolving against a 48px box; a brow with no box in a flex row and an unowned stylesheet; the coarse-pointer control minimum defeating rule 9; a put-away control that would scroll, clip and cover a verb; a swipe that lands on a dock; `Clear` and `Quiet` holding by definition, and a model move the code never makes (the model now turns risk on and off and repeats a fact). one was answered differently from its proposed fix: for the shorter verb clocks the reviewer offered detecting a screen reader's focus; the shipped floor is kept instead, because that focus is not observable from the page.
 - **minors,** folded except one: two docks in one pane keep mount order, stated above as a cost.
+
+## qualification
+
+runtime `576e88bb705a07fa0ae842224ba34f5c574110f0` passes `./scripts/test` on
+macbook with node 22. its receipt confirms checkout removal. the macbook tlc
+run covered 13,802 distinct states and produced the expected counterexamples
+for both mutations. the stock firefox geometry check on `41bbc523d` passed
+12 cases at 390px and 320px, including enlarged text, safe insets and an
+overlay keyboard.
+
+the pinned baseline failed journeys 1–8 and 10 on firefox. the paste case
+proved the same refusal eventually appeared when typing stopped, after it
+had been absent for 807 ms while keys continued.
+
+at `41bbc523d` firefox passed all 17 applicable browser cases across the
+post-refactor and focused player runs. chromium passed all 18 applicable cases
+across the post-refactor, focused player and focused dock runs. both played the test
+episode, landed in the reader and measured unchanged reader, header, player and
+disc boxes through the frame and bead turns. the modal cases cover a real sheet
+write refusal, a held pane occurrence's updated attempt, risk and the
+switchboard. a newly raised background refusal remains an open issue.
+
+the exact `576e88bb7` firefox replay passed 13 cases, skipped two platform
+cases and recorded an outdent expiry deviation of 234.62 ms. the refusal had
+drawn at the specified disc edge. a focused replay of the same build passed,
+observing expiry at 5233.32 ms for a 5240 ms reading time, with no hover or
+visibility changes. the cause of the original variance remains open.
+[expiry variance](issues/foot-firefox-expiry-variance.md)
+
+the native-link addition at `3cdab2889` passed six isolated firefox cases.
+trusted click, enter and middle click each opened one tab and closed the row,
+then restored source focus. blocked and consumed actions kept the row, and
+workspace activation kept its destination focus. all three native gestures
+stranded the row on the previous revision. evidence is in the linux host's
+`~/.local/state/dev-server/evidence/nexus-foot-link-3cdab2889`.
+
+the focused indent test on `41bbc523d` moved the line under its predecessor
+and observed zero indent publications. `765f7675b` published one local indent
+announcement for the same operation. move, cut and quiet outdent checks passed
+in both runs, with no frame for those successful operations. the exact
+`3857ec46f` api 35 replay also passed with native outline input and one local
+publication each for move, indent and cut.
+
+an api 34 webview touch tap dismissed a notice at `3cdab2889` and also lost
+editor focus, shifting the reader and disc by 248px. the notice gesture let
+the browser transfer focus and the outline treated the same press as an
+outside withdrawal. trusted firefox input at `3857ec46f` held editor focus,
+accessory and boxes while dismissing, and preserved link taps and mouse text
+selection. the isolated fixture verified the scrollable frame's `pan-y`
+setting and no accidental sweep. it could not exercise native scrolling.
+evidence is in the linux host's
+`~/.local/state/dev-server/evidence/nexus-foot-touch-focus-3857ec46f`.
+
+stock api 35 webview passed the real keyboard case at `3857ec46f`. the same
+editor kept focus and the keyboard remained visible through a real paste
+refusal, touch dismissal and the fold of a held test row. the reader, disc and
+outline accessory boxes stayed fixed. api 34's known coarse-pointer report
+prevented that emulator from mounting the accessory.
+
+the first full paired webview run built an apk from `41bbc523d`. nine cases passed,
+including the lost save reply and retry, real sheet refusal, notice brow
+placement, verb clock, chrome retreat, modal and desktop placement. two cases
+were skipped and nine stopped on fixture inputs or selectors. the lab removed
+its runtime, disposable apk and adb mappings. its detached checkout stayed
+open in docker desktop.
+
+the exact `3cdab2889` apk passed the paired bridge case. the webview received
+android acknowledgments for `Tick` on a refusal and a swipe, and `Knock` on
+unsettled and at-risk writes. put-away, fold, unfold, a new folded attempt,
+resolution, a hidden occurrence and visibility restore sent no pulse. the
+fixture simulated visibility at the document boundary.
+
+five warm samples per action on macbook, reported in milliseconds. firefox
+and chromium ran at 390×844 css px. the paired api 34 webview had an unforced
+viewport of about 412×842 css px with the keyboard closed. firefox samples are
+from `576e88bb7`. chromium and the paired verb samples are from `41bbc523d`.
+the remaining paired samples are from `3cdab2889`, except the outdent on stock
+api 35 at `3153d533e`.
+
+| input | firefox worst | chromium worst | paired webview worst |
+| --- | ---: | ---: | ---: |
+| outdent | 17.0 | 13.2 | 37.9 |
+| paste while typing, including full opacity | 326.0 | 249.5 | 377.4 |
+| put away | 136.0 | 104.2 | 161.5 |
+| restore from the bead | 11.0 | 26.4 | 31.8 |
+| start a verb | 8.0 | 19.8 | 23.3 |
+
+the single sampled touch tap took 5.0 ms in the final firefox replay and
+136.3 ms in the earlier chromium replay. escape took 132.0 ms and 135.7 ms
+respectively. the api 35
+`3857ec46f` run recorded a 264 ms tap, above the 150 ms hand criterion and
+within the general 400 ms threshold. five warm api 35 taps on that revision
+took 167.8–197.9 ms. the stage published the exit 1.3–3.1 ms after handling
+the input; the 110 ms css animation and its paint scheduling consumed most of
+the budget. `3153d533e` shortened whole-frame dismissal and folding to 40 ms.
+stock firefox verified the declared durations, reduced-motion fade and exit
+events across 24 combinations in the linux host's
+`~/.local/state/dev-server/evidence/nexus-foot-frame-motion-3153d533e`.
+
+the 40 ms trial passed five plain taps at a worst of 129.5 ms. two of its
+five kept folds missed 150 ms. in the slowest the stage published the fold
+at 50.5 ms, the webview delivered both animation events around 244 ms, and the
+frame left at 245 ms. `576e88bb7` completes a stationary tap in the stage's
+put-away settlement and restores the original animation durations for other
+exits. a trusted firefox touch confirmed one publication with the frame gone,
+the kept rows folded and editor focus intact. an owner already leaving on
+dismissal stayed gone. evidence is in the linux host's
+`~/.local/state/dev-server/evidence/nexus-foot-tap-settle-576e88bb7`.
+
+on exact `576e88bb7`, the stock api 35 webview passed five plain stationary
+taps at a worst of 36.7 ms and five kept folds at a worst of 31.7 ms. each fold
+mounted a hit-testable bead in the frame removal mutation. all ten completed
+without an exit animation event. swipes, the 600 ms hold, and escape passed;
+escape took 384.5 ms. the real keyboard case again kept focus, accessory and
+all three boxes through dismissal and folding.
+
+counts use physical lines and a syntax count of alternatives, loops and
+short-circuit operations. css contributes lines only.
+
+| file | lines before → after | branch sites before → after |
+| --- | ---: | ---: |
+| `stage.ts` | 503 → 498 | 155 → 157 |
+| `Slips.tsx` | 529 → 609 | 133 → 172 |
+| `Slips.module.css` | 289 → 316 | |
+| `NexusButton.tsx` | 145 → 134 | 35 → 32 |
+| all touched runtime files | 9,641 → 9,791 | 4,000 → 4,058 |
+
+the per-file counts are in the linux host's
+`~/.local/state/dev-server/evidence/nexus-foot-runtime-metrics-576e88bb7`.
+
+evidence on macbook lives under `~/.local/state/dev-server/evidence/` in
+`nexus-foot-model-564d09aa9`, `nexus-foot-model-96179743e`, `nexus-foot-red-ecb19f703-02`,
+`nexus-foot-red-paste-ecb19f703-01`, `nexus-foot-checks-41bbc523d`,
+`nexus-foot-checks-3cdab2889-02`, `nexus-foot-checks-3857ec46f`, `nexus-foot-checks-3153d533e`,
+`nexus-foot-checks-576e88bb7`,
+`nexus-foot-indent-red-41bbc523d-02`,
+`nexus-foot-indent-green-765f7675b`,
+`nexus-foot-post-refactor-41bbc523d`, `nexus-foot-player-41bbc523d-02`,
+`nexus-foot-chromium-docks-41bbc523d`, `nexus-foot-android-final-41bbc523d-04`,
+`nexus-foot-android-exact-3cdab2889-02`, `nexus-foot-android-keys-3cdab2889`,
+`nexus-foot-android-api35-3857ec46-02`, `nexus-foot-android-api35-timing-3857ec46`,
+`nexus-foot-android-api35-exit-3153d533e`, `nexus-foot-final-firefox-576e88bb7-02`,
+`nexus-foot-final-firefox-576e88bb7-j1` and `nexus-foot-android-api35-stationary-576e88bb7-03`.
+the temporary journey sources, packs and runners were removed from the git
+worktree and macbook staging. the browser and android labs removed their
+owned runtimes. both disposable
+emulators and their adb mappings were removed. docker desktop retained some
+detached checkouts after runtime teardown.

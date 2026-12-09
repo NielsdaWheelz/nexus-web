@@ -126,3 +126,11 @@ reporting safe counts on rejection. retained-data restart uses the same owner;
 cleanup, connection deadlines and caller responsibilities are unchanged. this
 admission repair does not qualify the outline's touch/typing/back journey or
 resolve the separate interrupted-driver mapping record.
+
+the foot's paired api 34 check on 2026-12-09 reproduced a missing accessory
+while the real keyboard reduced the viewport from 842px to 530px. the active
+outline published its commands with no overlay owner. pane shell and
+`matchMedia` both reported a fine pointer despite five touch points. the
+keyboard and pointer trace for `3cdab2889` is in
+`nexus-foot-android-keys-3cdab2889` under
+`~/.local/state/dev-server/evidence/` on macbook.
