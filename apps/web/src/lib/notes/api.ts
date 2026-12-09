@@ -18,6 +18,9 @@ export async function deletePage(runtime: WritingRuntime, pageId: string): Promi
 export async function dailyPage(runtime: WritingRuntime, local_date: string): Promise<{ ref: string; prelude: Intent[] }> {
   if (!isLocalDate(local_date)) throw new TypeError("A daily date must be YYYY-MM-DD");
   const store = await runtime.store;
+  const visible = (await store.query({ kind: "daily", local_date })).rows[0];
+  if (visible) return { ref: visible.resource.ref, prelude: [] };
+  // The daily projection omits deleted bindings, which keep their canonical ref.
   const binding = await store.query({ kind: "binding", key: { kind: "daily", local_date } });
   const ref = binding.binding_id ?? `page:${dailyId(runtime.accountId, local_date)}`;
   const states = await store.readStates(selectStates({ refs: [ref] }));
