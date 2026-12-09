@@ -1,6 +1,6 @@
 # finish packaged legend qualification
 
-runtime `83685df6b` passed 58 of 62 desktop cases and all 40 warm input timings. a seat replay and a cleared-card retry each stopped during workspace startup. the fresh pdf fixture stayed in import preparation before reaching the reader. the interrupted cases and the selected-note slip each passed two targeted replays. a published pdf confirmed refusal before marking and capture of the page-2 highlight. the embed’s exact open is still pending.
+runtime `83685df6b` passed 58 of 62 desktop cases and all 40 warm input timings. the seat and cleared-card retry each stopped once during workspace startup and passed two targeted replays. the selected-note slip also passed twice. the fresh pdf fixture stayed in import preparation before reaching the reader. the published pdf fixture passed twice at `c48d686aa`, including refusal without a write, one saved highlight embed after marking, and one activation to the exact page-2 quads. the same runtime passed another 40 warm desktop timings.
 
 an isolated android 16 avd booted and installed the debug apk. `dumpsys window windows` lacked the fixture’s foreground field. an isolated probe identified the global resumed activity in `dumpsys activity activities`. the next run stopped during handoff before the exact binding check. two adb cleanup operations failed and masked the handoff error. the emulator stopped, the private ports closed, and the detached checkout was removed. the next run must retain the primary handoff error and the individual cleanup results.
 

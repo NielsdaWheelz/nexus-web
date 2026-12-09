@@ -3,7 +3,7 @@
    exact answer at admission. A note on an existing mark changes its text. *)
 EXTENDS TLC
 
-CONSTANTS IgnoreAnswer, RestoreColour
+CONSTANTS IgnoreAnswer, RestoreColour, ReviveDeleted
 VARIABLES mark, colour, card, note
 
 vars == <<mark, colour, card, note>>
@@ -18,7 +18,7 @@ TypeOK ==
   /\ mark \in Revisions \cup {"Gone"}
   /\ colour \in Colours
   /\ card \in {Idle, Stored, Refused} \cup {Write("Queued", r) : r \in Revisions}
-  /\ note \in {Idle, Stored} \cup {Write("Queued", c) : c \in Colours}
+  /\ note \in {Idle, Stored, Refused} \cup {Write("Queued", c) : c \in Colours}
 
 Init == mark = "A" /\ colour = "Yellow" /\ card = Idle /\ note = Idle
 
@@ -38,13 +38,16 @@ CommitCard ==
   /\ card' = IF mark = card.seen \/ IgnoreAnswer THEN Stored ELSE Refused
   /\ UNCHANGED <<mark, colour, note>>
 CommitNote ==
-  /\ note.phase = "Queued" /\ note' = Stored
-  /\ colour' = IF RestoreColour THEN note.seen ELSE colour
-  /\ UNCHANGED <<mark, card>>
+  /\ note.phase = "Queued"
+  /\ note' = IF mark # "Gone" \/ ReviveDeleted THEN Stored ELSE Refused
+  /\ IF mark = "Gone" /\ ReviveDeleted THEN mark' \in Revisions ELSE UNCHANGED mark
+  /\ colour' = IF RestoreColour /\ note' = Stored THEN note.seen ELSE colour
+  /\ UNCHANGED card
 
 Next == QueueCard \/ QueueNote \/ Delete \/ Relocate \/ Recolour \/ CommitCard \/ CommitNote
 Spec == Init /\ [][Next]_vars
 
 ExactAnswer == [][card.phase = "Queued" /\ card' = Stored => mark = card.seen]_vars
 NoteLeavesColour == [][note.phase = "Queued" /\ note' = Stored => UNCHANGED colour]_vars
+NoRevival == [][mark = "Gone" => mark' = "Gone"]_vars
 =============================================================================
