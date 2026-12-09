@@ -14,7 +14,7 @@ export interface WorkCompletion {intent: WorkIntent; keyboard: boolean; at: numb
 
 export default function WorkCheckbox({resource, today, date = today, history, presentDone = false, pending = false, onComplete, onUndo, menu}: {
   resource:WorkIndexItem | ResourceProjection; today:string | null; date?:string | null; history:OutlineHistory;
-  presentDone?:boolean; pending?:boolean; onComplete?(completion:WorkCompletion):void; onUndo?():void;
+  presentDone?:boolean; pending?:boolean; onComplete?(completion:WorkCompletion):void; onUndo?(at:number):void;
   menu?:boolean;
 }) {
   const label = "label" in resource ? (resource.label ?? "note") || "empty note" : localResourceLabel(resource);
@@ -40,7 +40,7 @@ export default function WorkCheckbox({resource, today, date = today, history, pr
     onClick={event => {
       event.stopPropagation();
       if (pending || check.disabled) return;
-      if (presentDone) {onUndo?.(); return;}
+      if (presentDone) {onUndo?.(event.timeStamp); return;}
       if (check.intent === null) return;
       if (onComplete && check.intent.kind === "set_todo" && check.intent.lifecycle?.state === "done") {
         onComplete({intent:check.intent, keyboard:event.detail === 0 && document.activeElement === event.currentTarget, at:event.timeStamp});

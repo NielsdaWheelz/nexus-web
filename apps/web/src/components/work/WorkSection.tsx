@@ -96,7 +96,8 @@ function useWorkBoard(history: OutlineHistory) {
         setSpeech(previous => [...previous, {text:`completed: ${row.label || "empty note"}`, occurrence:press}]);
     }, error => {step(ref, press, () => null); setFailure({error});});
   };
-  const undo = ({row:{ref}, press, write}: Extract<Presence, {phase:"leaving"}>) => {
+  const undo = ({row:{ref}, press, at, write}: Extract<Presence, {phase:"leaving"}>, pressedAt: number) => {
+    if (pressedAt >= at + HOLD_MS) return;
     step(ref, press, current => current.phase === "leaving" && current.exit === "hold" ? {...current, exit:"undo"} : current);
     void write.then(async commit => {
       const inverse = commit && inverseWork(commit).find(action => action.kind === "restore_todo_lifecycle" && action.ref === ref);
@@ -330,13 +331,13 @@ function WorkRow({slot, row, listed, kind, today, history, item, board, recover,
   const leaving = item?.phase === "leaving" ? item : null;
   const press = leaving?.press, at = leaving?.at, exit = leaving?.exit;
   useLayoutEffect(() => {
-    if (press === undefined || at === undefined || exit === "undo" || retaining) return;
+    if (press === undefined || at === undefined || exit === "undo" || exit === "fold" && retaining) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const depart = () => step(ref, press, current => {
       if (current.phase !== "leaving" || current.exit !== exit) return current;
-      return exit === "fold" || reduced ? {...current, phase:"gone"} : {...current, exit:"fold"};
+      return exit === "fold" || reduced && !retaining ? {...current, phase:"gone"} : {...current, exit:"fold"};
     });
-    const end = exit === "fold" ? performance.now() + FOLD_MS : at + HOLD_MS;
+    const end = exit === "fold" ? performance.now() + (reduced ? 0 : FOLD_MS) : at + HOLD_MS;
     let timer: ReturnType<typeof setTimeout>;
     const wait = () => {
       const remaining = end - performance.now();
@@ -360,7 +361,7 @@ function WorkRow({slot, row, listed, kind, today, history, item, board, recover,
     <div className={styles.line}>
       <span className={styles.sign}>{deleted ? null : <WorkCheckbox resource={{...resource, label}} today={today} history={history}
         presentDone={leaving !== null && !showingOpen} pending={exit === "undo" || fold}
-        onUndo={leaving?.exit === "hold" ? () => board.undo(leaving) : undefined}
+        onUndo={leaving?.exit === "hold" ? at => board.undo(leaving, at) : undefined}
         menu
         onComplete={event => {
           board.complete(kind, {...resource, label}, event);
