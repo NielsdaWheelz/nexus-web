@@ -1,7 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useSyncExternalStore } from "react";
-import { useMobileViewport } from "@/lib/mobileShell/viewport";
+import { useSyncExternalStore } from "react";
 import { readNativeKeyboardVisibility, subscribeNativeKeyboardVisibility } from "@/lib/native/client";
 
 // The iOS keyboard shim. Android and Firefox resize the layout viewport
@@ -64,14 +63,4 @@ export function useKeyboardInset(): typeof ZERO {
 /** Exact installed-app signal; browsers retain null instead of guessing from an inset. */
 export function useNativeKeyboardVisibility(): boolean | null {
   return useSyncExternalStore(subscribeNativeKeyboardVisibility, readNativeKeyboardVisibility, () => null);
-}
-
-/** While active, the newest report owns --mobile-overlay-keyboard-inset. */
-export function useKeyboardReport(active: boolean): void {
-  const { keyboardBottomInsetPx } = useKeyboardInset();
-  const viewport = useMobileViewport();
-  useLayoutEffect(() => {
-    if (!active) return;
-    return viewport.reportMobileOverlayKeyboardInset(keyboardBottomInsetPx);
-  }, [active, keyboardBottomInsetPx, viewport]);
 }

@@ -60,3 +60,10 @@ android lab also verified its package absent. the wrapper retained clean
 `rehearsal-05zlcjke/checkout` and `rehearsal-mkija259/checkout` with pid `5791`.
 the `final-v4` and `device-v6` receipts were independently verified during the
 outline-links qualification.
+
+on 2026-12-09 player stow removed its owned lab runtime after two passing
+chromium runs at `41ce59d6f`. docker still held the clean
+`rehearsal-lu4fp0mu/checkout` through pid `5791` on recheck. baseline and probe
+checkouts hit the same guard. the player stow qualification records the
+browser verdict and timing independently of the temporary artifacts.
+[player stow](../player-stow.md#qualification)

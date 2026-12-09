@@ -3,7 +3,7 @@
 // The mobile Nexus trigger: a tap opens the switchboard inside the gesture; a horizontal
 // touch swipe switches to the adjacent pane instead (left: next, right: previous) and names
 // where it landed for 600ms.
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import AsterismMark from "@/components/AsterismMark";
 import { useMobileChromeSurface } from "@/lib/mobileShell/chrome";
@@ -24,16 +24,21 @@ export default function NexusButton({
   buttonRef,
   paneCount,
   open,
+  witness,
+  description,
   onOpen,
   onSwipe,
 }: {
   buttonRef: RefObject<HTMLButtonElement | null>;
   paneCount: number;
   open: boolean;
+  witness?: ReactNode;
+  description?: string;
   onOpen(): void;
   /** Switches panes and returns the destination's title, `first pane` / `last pane` at the clamp, or null when it has no title to name. */
   onSwipe(input: { readonly direction: WorkspaceAdjacentPaneDirection }): string | null;
 }) {
+  const descriptionId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const press = useRef<Press>(null);
   const suppressClick = useRef(false);
@@ -72,6 +77,7 @@ export default function NexusButton({
         type="button"
         className={styles.nexusButton}
         aria-label={paneCount === 1 ? "Open Nexus, 1 pane" : `Open Nexus, ${paneCount} panes`}
+        aria-describedby={description === undefined ? undefined : descriptionId}
         aria-haspopup="dialog"
         data-switchboard-open={open || undefined}
         onPointerDown={(event) => {
@@ -134,6 +140,8 @@ export default function NexusButton({
         <span className={styles.nexusFace}>
           <AsterismMark className={styles.nexusMark} />
         </span>
+        {witness}
+        {description !== undefined ? <span id={descriptionId} className="sr-only">{description}</span> : null}
         <span className={styles.nexusCount} aria-hidden="true">
           {paneCount}
         </span>
