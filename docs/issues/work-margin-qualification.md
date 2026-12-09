@@ -201,6 +201,26 @@ refusal and next commit. its separate timing case hit two matching setup
 outlines at a past date before collecting samples. the timing retry scopes
 that write to the exact historical article.
 
+the timing-only retry at `bc519c7ef` completed all 50 firefox samples, with
+11 above 400 ms. the one-minute macbook load ranged from 43.32 to 59.71.
+
+| input | worst warm ms | worst cold ms |
+| --- | ---: | ---: |
+| press | 187 | 32 |
+| capture | 444 | 606 |
+| facts | 74 | 958 |
+| waiting | 69 | 154 |
+| day | 270 | 826 |
+
+the worst capture finished its initial link reads by 81 ms and received
+its commit acknowledgement at 225 ms. the trace saw a later snapshot at
+351–516 ms and editable words at 606 ms. request payloads were omitted, so
+the trace does not identify that snapshot's ref. three of four cold date
+misses spent most of their time in the worker round trip. the driver removed
+its owned runtime. the receipt, samples and custody hashes were reopened in
+`nexus-work-margin-firefox-bc519c7ef-timing`. the macos virtualization
+process still held the detached checkout.
+
 ## acceptance still open
 
 - run the complete firefox and paired webview journeys against the final
