@@ -2,6 +2,8 @@
 import type { NativeBootstrap } from "@/lib/native/contracts";
 import type { WorkspaceState } from "@/lib/workspace/model";
 
+import { authoredBrowserDatabase } from "./workerProtocol";
+
 export type BrowserBinding = Pick<NativeBootstrap, "account" | "reader_profile" | "workspace">;
 export type BrowserAdmission =
   | { kind: "retiring"; accountId: string; lifetime: string | null }
@@ -92,7 +94,8 @@ export function saveBrowserSettings(settings: BrowserSettings, lifetime: string)
 export function markBrowserRetiring(accountId: string, lifetime: string): Promise<void> {
   return admissionTransaction("readwrite", (state, store) => {
     if (state.kind === "retiring" && state.accountId === accountId && state.lifetime === lifetime) return;
-    if (state.kind !== "bound" || state.lifetime !== lifetime || state.binding.account.account_id !== accountId)
+    if (state.kind === "needs_entry") store.put(lifetime, "lifetime");
+    else if (state.kind !== "bound" || state.lifetime !== lifetime || state.binding.account.account_id !== accountId)
       throw new Error("browser account changed before sign out");
     store.put(accountId, "retiring");
   });
@@ -100,7 +103,7 @@ export function markBrowserRetiring(accountId: string, lifetime: string): Promis
 
 export function clearBrowserRetiring(accountId: string): Promise<void> {
   return admissionTransaction("readwrite", (state, store) => {
-    if (state.kind !== "retiring" || state.accountId !== accountId)
+    if (state.kind !== "needs_entry" && (state.kind !== "retiring" || state.accountId !== accountId))
       throw new Error("local sign out lost its account fence");
     store.delete("retiring");
     store.delete("current");
@@ -108,4 +111,33 @@ export function clearBrowserRetiring(accountId: string): Promise<void> {
     store.delete("recent_targets");
     store.put(true, "signed_out");
   });
+}
+
+const retirementEvent = "nexus:browser-account-retiring";
+
+export type BrowserRetirementNotice = { accountId: string; lifetime: string | null };
+export function watchBrowserRetirement(retire: (notice: BrowserRetirementNotice) => void): () => void {
+  const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(retirementEvent);
+  const receive = ({ detail }: CustomEvent<BrowserRetirementNotice>) => retire(detail);
+  if (channel !== null) channel.onmessage = ({ data }: MessageEvent<BrowserRetirementNotice>) => retire(data);
+  window.addEventListener(retirementEvent, receive as EventListener);
+  return () => { channel?.close(); window.removeEventListener(retirementEvent, receive as EventListener); };
+}
+
+export function announceRetirement(notice: BrowserRetirementNotice) {
+  if (typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel(retirementEvent);
+    channel.postMessage(notice);
+    channel.close();
+  }
+  window.dispatchEvent(new CustomEvent(retirementEvent, { detail: notice }));
+}
+
+/** Only a successful negative inventory can bypass SQLite before first read.
+ * A database that exists still has to report whether it published a replica. */
+export async function browserReplicaAbsent(accountId: string): Promise<boolean> {
+  try {
+    const databases = await indexedDB.databases();
+    return databases.every(db => typeof db.name === "string" && db.name !== authoredBrowserDatabase(accountId));
+  } catch { return false; }
 }

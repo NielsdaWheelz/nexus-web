@@ -1,24 +1,26 @@
 "use client";
 /** A note keeps its mounted pane while local publication catches its displayed
  * account watermark. An account with a published replica reads its own edits. */
-import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { parseBody } from "@nexus/authored/body";
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAuthoredAccountId, useAuthoredAvailability } from "@/lib/authored/provider";
 import { NoteViewEntryContext, readNoteView, type NoteView } from "@/lib/authored/noteView";
 import { captureNoteSelection, restoreNoteSelection, type NoteViewSelection } from "@/lib/authored/noteViewSelection";
 import { usePaneIsActive, usePaneParam, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
+import {SelectedReadPlacementContext, SelectedReadSlot} from "@/lib/workspace/selectedReadPlacement";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import { Failed, Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import {useUsablePaint} from "@/lib/workspace/useUsablePaint";
-import {outlineOccurrenceHref} from "@/lib/resources/outlineProjection";
-import ResourceLink from "@/components/resources/ResourceLink";
+import type {OpenReadLink} from "@/components/resources/ResourceReference";
+import NoteReadPage from "@/lib/authored/NoteReadPage";
+import {activateTargetLink} from "@/lib/panes/targetLinkActivation";
 import {isApiError} from "@/lib/api/client";
-import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
 import { installedApp } from "@/lib/native/admission";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
 import { readerType } from "@/lib/reader/typography";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+const noPlacement = () => null;
+const noSubscription = () => () => {};
 const LocalNote = lazy(() => import("./LocalNote"));
 
 export default function NotePaneBody() {
@@ -32,8 +34,9 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
   const availability = useAuthoredAvailability();
   const store = availability.kind === "ready" ? availability.store : null;
   const active = usePaneIsActive(), entry = useContext(NoteViewEntryContext);
-  const type = readerType(useReaderProfile());
-  const [page, setPage] = useState<Exclude<NoteView, {kind: "changed"}> | null>(null);
+  const type = readerType(useReaderProfile()), runtime = usePaneRuntime();
+  const open: OpenReadLink = (href,event,labelHint) => { activateTargetLink({runtime,event,target:{href,labelHint}}); };
+  const [received, setPage] = useState<Exclude<NoteView, {kind: "changed"}> | null>(null);
   const [request, setRequest] = useState<{cursor: string | null}>({cursor: null});
   const [error, setError] = useState<unknown>(null);
   const [reading, setReading] = useState(false);
@@ -41,12 +44,17 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
   const head = useRef("0");
   const committedLocal = useRef(false);
   const hasShown = useRef(false);
+  const candidate = useContext(SelectedReadPlacementContext);
+  const placement = (active || hasShown.current) && entry?.accountId === account && entry.blockId === block && entry.via === via
+    && candidate?.matches(entry, visit) ? candidate : null;
+  const transferred = useSyncExternalStore(placement?.subscribe ?? noSubscription, placement?.getSnapshot ?? noPlacement, noPlacement);
+  const page = placement ? transferred : received;
   const [local, setLocal] = useState<"note" | "missing" | null>(null), [presented, setPresented] = useState(false);
   const [localError, setLocalError] = useState<unknown>(null), [attempt, retry] = useState(0);
   const remote = useRef<HTMLDivElement>(null);
   const selection = useRef<{saved: NoteViewSelection; find(id: string): HTMLElement | null} | null>(null);
   const scroll = useRef<{pane: HTMLElement; top: number} | null>(null);
-  const mayFetch = active && !installedApp && !local && (store === null || hasShown.current);
+  const mayFetch = active && !placement && !installedApp && !local && (store === null || hasShown.current);
   useEffect(() => {
     if (!mayFetch) return;
     const controller = new AbortController();
@@ -77,10 +85,10 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
   }, [mayFetch, entry, request, account, block, via, visit]);
   const canShow = availability.kind !== "opening";
   useLayoutEffect(() => {
-    if (!active || !canShow || !page || store && !hasShown.current || local) return;
+    if (!active || !page || !transferred && (!canShow || store && !hasShown.current) || local) return;
     hasShown.current = true;
     head.current = page.head_cursor;
-  }, [active, canShow, page, store, local]);
+  }, [active, canShow, page, transferred, store, local]);
 
   // Compare only the server's applied prefix, read atomically with the target.
   // No read from staging can grant the editor. Publishing the local source is
@@ -97,7 +105,7 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
           again = false;
           const ref = `note_block:${block}`;
           let missing = false;
-          if (hasShown.current || via !== null) {
+          if (placement || hasShown.current || via !== null) {
             const selection = {refs: [ref], link_ids: via === null ? [] : [via], source_refs: [], anchor_ids: []};
             // A link's endpoints are immutable. Resolve its peer first, then read
             // liveness, body and the applied feed prefix in a single transaction.
@@ -115,8 +123,9 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
               missing = !edge || ![edge.endpoint_a, edge.endpoint_b].includes(ref)
                 || !isVisible(edge.add_vv, edge.remove_vv)
                 || states.resources.some(row => row.ref !== ref && !isVisible(row.touch_vv, row.delete_vv));
-              if (BigInt(replica.server_cursor) < BigInt(head.current)) { again = true; continue; }
             }
+            if (!live || committedLocal.current) return;
+            if (placement ? !placement.freezeIfCovered(replica.server_cursor) : BigInt(replica.server_cursor) < BigInt(head.current)) continue;
           }
           if (!live) return;
           committedLocal.current = true;
@@ -128,7 +137,7 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     };
     const stop = store.sync_status(() => { void check(); });
     return () => { live = false; stop(); };
-  }, [store, active, block, via, account, local, attempt]);
+  }, [store, active, block, via, account, local, attempt, placement]);
   const localUsable = useCallback((find: (id: string) => HTMLElement | null) => {
     if (presented) return;
     if (remote.current) {
@@ -145,13 +154,13 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     if (pending) { selection.current = null; restoreNoteSelection(pending.saved, pending.find); }
     if (scroll.current) { scroll.current.pane.scrollTop = scroll.current.top; scroll.current = null; }
   }, [presented]);
-  const showRemote = local !== "missing" && !presented && canShow && page !== null && (!store || hasShown.current);
+  const showRemote = local !== "missing" && !presented && page !== null && (transferred !== null || canShow && (!store || hasShown.current));
   usePaneReturnReady(local === "missing" || presented || showRemote || error !== null || localError !== null);
   useUsablePaint(active && (local === "missing" || presented || showRemote));
   return <>
     {local === "missing" && <Fact line={{fact: "this note is no longer available."}}/>}
     {!presented && local !== "missing" && <div {...type} ref={remote}>
-      {showRemote ? <ReadPage page={page} waiting={availability.kind === "unavailable" ? availability.reason : null}
+      {placement && (showRemote || !local) ? <SelectedReadSlot placement={placement} entry={entry} visit={visit} open={open}/> : showRemote ? <NoteReadPage page={page} open={open} waiting={availability.kind === "unavailable" ? availability.reason : null}
         reading={reading} navigate={cursor => setRequest({cursor})}/>
         : !error && !localError && !local && <Ruling/>}
       {error !== null && !store && <Failed noun="this note" error={error} retry={{run: () => setRequest({...request})}}/>}
@@ -160,22 +169,5 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     {local === "note" && <div style={!presented && showRemote ? {position: "absolute", visibility: "hidden", pointerEvents: "none", width: "100%"} : undefined}>
       <Suspense fallback={showRemote ? null : <Ruling/>}><LocalNote onUsable={localUsable}/></Suspense>
     </div>}
-  </>;
-}
-function ReadPage({page, waiting, reading, navigate}: {
-  page: Exclude<NoteView, {kind: "changed"}>; waiting: string | null; reading: boolean; navigate(cursor: string): void;
-}) {
-  if (page.kind === "missing") return <Fact line={{fact: "this note is no longer available."}}/>;
-  const {window, body} = page;
-  return <>
-    {body ? <div data-note-occurrence={page.ref}><NoteBodyPreview body={parseBody(body.body_pm_json)}/></div>
-      : <Fact line={{fact: "this note is too large to display."}}/>}
-    <button type="button" disabled>{waiting ?? "preparing editing on this device."}</button>
-    {window.rows.map(({link_id, item}) => <div key={link_id} data-note-occurrence={link_id}>
-      <ResourceLink item={item.activation.kind === "route"
-        ? {...item, activation: {...item.activation, href: outlineOccurrenceHref(item.activation.href, link_id)}} : item}/>
-    </div>)}
-    {window.previous_cursor !== null && <button type="button" disabled={reading} onClick={() => navigate(window.previous_cursor!)}>previous linked items</button>}
-    {window.next_cursor !== null && <button type="button" disabled={reading} onClick={() => navigate(window.next_cursor!)}>next linked items</button>}
   </>;
 }

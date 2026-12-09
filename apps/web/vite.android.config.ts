@@ -125,7 +125,9 @@ export default defineConfig({
           '<link rel="apple-touch-icon" href="/_nexus/app/brand/launcher.png">',
           '<meta name="nexus-offline-package" content="__NEXUS_PACKAGE__">',
         ].join("\n");
-        writeFileSync(entry, readFileSync(entry, "utf8").replace("</head>", hostedHead + "\n</head>"));
+        // On the network, let first text paint with the system face while Inter loads.
+        const hostedDocument = readFileSync(entry, "utf8").replace(/<link rel="preload" as="font"[^>]*>/u, "");
+        writeFileSync(entry, hostedDocument.replace("</head>", hostedHead + "\n</head>"));
         function closure(directory: string, prefix: string): string[] {
           return readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? closure(path.join(directory, entry.name), `${prefix}/${entry.name}`) : [`${prefix}/${entry.name}`]);
         }

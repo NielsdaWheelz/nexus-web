@@ -4,7 +4,7 @@
 import {useLayoutEffect, useRef} from "react";
 import {DOMSerializer} from "prosemirror-model";
 import {docFromBody, noteBodySchema, sameBody, type NoteBody} from "@nexus/authored/body";
-import {embedDisplayLabel} from "@/lib/resources/localResource";
+import {embedDisplayLabel} from "@/lib/resourceGraph/resourceRef";
 import styles from "./NoteEditor.module.css";
 
 export default function NoteBodyPreview({body}: {body: NoteBody}) {

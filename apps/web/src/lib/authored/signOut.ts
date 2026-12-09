@@ -5,29 +5,9 @@
 import { mediaDatabaseName } from "@/lib/offline/browserDatabase";
 import { authoredBrowserDatabase } from "./workerProtocol";
 import { AuthoredSetupError, controlAuthoredAccount as control, openAuthoredStore } from "./client";
-import { browserAccountTransition, markBrowserRetiring, readBrowserAdmission, clearBrowserRetiring } from "./binding";
+import { announceRetirement, browserAccountTransition, markBrowserRetiring, readBrowserAdmission, clearBrowserRetiring } from "./binding";
 import { closeWritingRuntime, discardWritingRuntime, hasUncommittedWriting, isAuthoredStorageFailure } from "@/lib/notes/runtime";
-const retirementEvent = "nexus:browser-account-retiring";
 export type BrowserRetirementPending = "blocked_database";
-
-export type BrowserRetirementNotice = { accountId: string; lifetime: string | null };
-export function watchBrowserRetirement(retire: (notice: BrowserRetirementNotice) => void): () => void {
-  const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(retirementEvent);
-  const receive = ({ detail }: CustomEvent<BrowserRetirementNotice>) => retire(detail);
-  if (channel !== null) channel.onmessage = ({ data }: MessageEvent<BrowserRetirementNotice>) => retire(data);
-  window.addEventListener(retirementEvent, receive as EventListener);
-  return () => { channel?.close(); window.removeEventListener(retirementEvent, receive as EventListener); };
-}
-
-function announceRetirement(notice: BrowserRetirementNotice) {
-  if (typeof BroadcastChannel !== "undefined") {
-    const channel = new BroadcastChannel(retirementEvent);
-    channel.postMessage(notice);
-    channel.close();
-  }
-  window.dispatchEvent(new CustomEvent(retirementEvent, { detail: notice }));
-}
-
 async function purgeBrowser(accountId: string, onBlocked: () => void): Promise<void> {
   if (typeof SharedWorker !== "undefined" && navigator.locks) {
     await control(accountId, "retire").catch(error => {
@@ -48,15 +28,17 @@ async function purgeBrowser(accountId: string, onBlocked: () => void): Promise<v
     request.onerror = () => reject(request.error);
     request.onblocked = onBlocked;
   });
-  await clearBrowserRetiring(accountId);
 }
 export async function finishBrowserRetirement(onPending: (phase: BrowserRetirementPending | null) => void): Promise<void> {
   const finish = async () => {
     const state = await readBrowserAdmission();
     if (state.kind !== "retiring") return;
     await purgeBrowser(state.accountId, () => onPending("blocked_database"));
-    try { await fetch("/auth/signout", { method: "POST", credentials: "same-origin", redirect: "manual" }); }
-    catch { /* The local fence owns offline completion. */ }
+    const response = await fetch("/auth/signout", {
+      method: "POST", credentials: "same-origin", redirect: "manual", signal: AbortSignal.timeout(5_000),
+    }).catch(() => null);
+    if (response && !response.ok && response.type !== "opaqueredirect") throw new Error("couldn’t sign out online");
+    await clearBrowserRetiring(state.accountId);
   };
   if (navigator.locks) await navigator.locks.request(browserAccountTransition, finish);
   else await finish();

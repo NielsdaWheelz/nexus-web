@@ -8,7 +8,7 @@ import { observeWorkerUpdate, observeRemoteFailure } from "@/lib/native/admissio
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { readBrowserAdmission } from "./binding";
-import { authoredBrowserDatabase, LOCAL_WORKER_REVISION } from "./workerProtocol";
+import { LOCAL_WORKER_REVISION } from "./workerProtocol";
 import { openNativeAuthoredStore } from "./native";
 import { uploadStall } from "./status";
 import { scheduleReplication } from "./schedule";
@@ -24,7 +24,6 @@ export class AuthoredWorkerStoppedError extends Error {
   readonly code = "E_AUTHORED_WORKER_STOPPED";
 }
 const retiredAccounts = new Set<string>();
-export function admitAuthoredAccount(accountId: string): void { retiredAccounts.delete(accountId); }
 export function retireAuthoredAccount(accountId: string): void {
   retiredAccounts.add(accountId); accounts.delete(accountId);
   window.dispatchEvent(new Event("nexus:authored-retired"));
@@ -72,14 +71,6 @@ export async function controlAuthoredAccount(accountId: string, op: "pause_comma
     });
   } catch (error) { if (error instanceof ApiError && error.status === 426) observeWorkerUpdate(); throw error; }
   finally { port.postMessage({id: 4, op: "close"}); port.close(); }
-}
-/** Only a successful negative inventory can bypass SQLite before first read.
- * A database that exists still has to report whether it published a replica. */
-export async function browserReplicaAbsent(accountId: string): Promise<boolean> {
-  try {
-    const databases = await indexedDB.databases();
-    return databases.every(db => db.name !== authoredBrowserDatabase(accountId));
-  } catch { return false; }
 }
 const accounts = new Map<string, { promise: Promise<AuthoredStore>; startReplication(): void; users: number; closing: Promise<void> | null }>();
 /** First useful content releases bulk replication only for the currently opened store. */

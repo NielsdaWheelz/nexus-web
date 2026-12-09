@@ -8,8 +8,9 @@ import { conditionLine, useCondition, useLagging } from "@/lib/account/condition
 import { installedApp, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure } from "@/lib/notes/runtime";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
+import { browserReplicaAbsent } from "./binding";
 import { startOfflineShell } from "./shell";
-import { AuthoredSetupError, browserReplicaAbsent, openAuthoredStore, startBrowserReplication } from "./client";
+import { AuthoredSetupError, openAuthoredStore, startBrowserReplication } from "./client";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
 import { Fact } from "@/components/feedback/Fact";

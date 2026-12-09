@@ -1,0 +1,38 @@
+.entry,
+.firstRead {
+  font-family: system-ui, sans-serif;
+}
+
+.entry {
+  margin: min(16vh, 6rem) auto 0;
+  padding: 0 1rem;
+  max-width: 32rem;
+}
+
+.entry p {
+  margin: 0 0 1rem;
+}
+
+.entry span {
+  display: block;
+  margin-top: 0.25rem;
+}
+
+.entry button {
+  margin-inline-end: 0.75rem;
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+}
+
+.firstRead {
+  box-sizing: border-box;
+  max-height: 100dvh;
+  overflow: auto;
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.firstRead:empty {
+  display: none;
+}

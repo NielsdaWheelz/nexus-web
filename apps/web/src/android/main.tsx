@@ -5,7 +5,6 @@ import { createRoot } from "react-dom/client";
 import "@/app/globals.css";
 import "./fonts.css";
 import { SolarEffects } from "@/components/theme/SolarEffects";
-import { Ruling } from "@/components/feedback/Ruling";
 import { RenderEnvironmentProvider } from "@/lib/renderEnvironment/provider";
 import { MobileViewportProvider } from "@/lib/mobileShell/viewport";
 import BrowserWorkspace from "@/lib/authored/BrowserWorkspace";
@@ -42,7 +41,7 @@ if (root === null) throw new Error("installed application root missing");
 createRoot(root).render(
   <HostPolicyProvider value={{ ...installedHostPolicy, Image: PackagedImage }}>
     <SolarEffects />
-    <Suspense fallback={<Ruling />}>
+    <Suspense fallback={<p role="status">opening workspace…</p>}>
       {isCapture ? <RenderEnvironmentProvider value={environment}><MobileViewportProvider>
         <ShareCapture text={params.get("text") ?? ""} files={Number(params.get("files") ?? "0")} />
       </MobileViewportProvider></RenderEnvironmentProvider>
