@@ -1,5 +1,5 @@
 import {imageDigest} from "./imageDigest";
-import {MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, type CapturedImage} from "@nexus/authored/types";
+import {authoredImageFits, MAX_IMAGE_BYTES, type CapturedImage} from "@nexus/authored/types";
 
 export type Failure = "too_large" | "unsupported" | "malformed";
 export type DecodeRequest = {bytes:ArrayBuffer; declaredMime:string; nativePicker:boolean};
@@ -17,7 +17,7 @@ function pngCrc(data:Uint8Array, start:number, end:number) {
 }
 function dimensions(width:number,height:number) {
   if (!width || !height) fail("malformed");
-  if (Math.max(width,height)>MAX_IMAGE_DIMENSION) fail("too_large");
+  if (!authoredImageFits(width,height)) fail("too_large");
 }
 async function decodedDimensions(bytes:ArrayBuffer, preview:Blob, nativePicker:boolean) {
   if (nativePicker && typeof ImageDecoder !== "undefined" && await ImageDecoder.isTypeSupported(preview.type)) {

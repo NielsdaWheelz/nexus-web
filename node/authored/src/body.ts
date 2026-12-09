@@ -1,7 +1,7 @@
 /** Permanent single-block grammar and canonical text/codepoint projection. Code is
  * presentation only: marks and atoms survive every format change. */
 import { isResourceRef } from "./identity.ts";
-import { MAX_IMAGE_DIMENSION } from "./types.ts";
+import { authoredImageFits } from "./types.ts";
 import {
   Schema,
   type MarkSpec,
@@ -323,8 +323,7 @@ function validateBodyJson(value: unknown, inline = false): void {
   if (kind === "image") {
     if (typeof attrs.id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(attrs.id)) throw new TypeError("Invalid image id");
     if (typeof attrs.sha256 !== "string" || !/^[0-9a-f]{64}$/u.test(attrs.sha256)) throw new TypeError("Invalid image digest");
-    for (const size of [attrs.width, attrs.height])
-      if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > MAX_IMAGE_DIMENSION) throw new TypeError("Invalid image dimensions");
+    if (!authoredImageFits(attrs.width, attrs.height)) throw new TypeError("Invalid image dimensions");
     if (attrs.alt !== null && typeof attrs.alt !== "string") throw new TypeError("Invalid image description");
   }
   if (kind === "resource_embed") {

@@ -26,7 +26,7 @@ import {
 } from "react";
 import type { WritingDocument } from "@/lib/notes/runtime";
 import { InlineBinding, type EditorBinding } from "@/lib/notes/editorBinding";
-import { CommandTooLargeError, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION } from "@nexus/authored/types";
+import { CommandTooLargeError, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from "@nexus/authored/types";
 import type { EditorHistory } from "@/lib/notes/structure";
 import { TEXT_LIMIT } from "@/lib/notes/textAdmission";
 import * as Y from "yjs";
@@ -1171,7 +1171,7 @@ function NoteEditorContent(props: NoteEditorProps) {
         if (signal.aborted) return;
         if (!(error instanceof NoteImageRefusal)) {retireImage(target); fail(error, "image not inserted"); return;}
         retireImage(target);
-        if (error.kind === "too_large") refuseImage({fact: "image too large", reason: `up to ${MAX_IMAGE_BYTES / 1024 / 1024} mib and ${MAX_IMAGE_DIMENSION} pixels per side.`});
+        if (error.kind === "too_large") refuseImage({fact: "image too large", reason: `up to ${MAX_IMAGE_BYTES / 1024 / 1024} mib, ${MAX_IMAGE_DIMENSION} pixels on the longest side, and ${MAX_IMAGE_PIXELS / 1_000_000} million pixels in total.`});
         else if (error.kind === "unsupported") refuseImage({fact: "choose a still png, jpeg or webp image."});
         else refuseImage({fact: "couldn’t read this image."});
       }

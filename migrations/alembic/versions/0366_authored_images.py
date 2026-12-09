@@ -49,6 +49,7 @@ def upgrade() -> None:
             width integer NOT NULL CHECK (width BETWEEN 1 AND 4096),
             height integer NOT NULL CHECK (height BETWEEN 1 AND 4096),
             bytes bytea NOT NULL CHECK (octet_length(bytes) BETWEEN 1 AND 3145728),
+            CHECK (width::bigint * height <= 12000000),
             PRIMARY KEY (account_id,id)
         )
     """)

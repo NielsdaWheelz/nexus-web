@@ -167,13 +167,17 @@ internal class AuthoredBridge(
         require(request.getString("account_id") == account.toString() && current(message, account))
     }
 
+    private fun requireImageDimensions(width: Int, height: Int) {
+        val maximum = imageLimits.getInt("dimension")
+        require(width in 1..maximum && height in 1..maximum && width * height <= imageLimits.getInt("pixels"))
+    }
+
     private fun capturedImage(metadata: JSONObject, pixels: ByteArray?, retained: PickedOriginal? = null): AuthoredImage? {
         val id = imageId(metadata.getString("image_id"))
         val mime = ImageMime.parse(metadata.getString("mime"))
         val width = metadata.get("width") as Int
         val height = metadata.get("height") as Int
-        val maximum = imageLimits.getInt("dimension")
-        require(width in 1..maximum && height in 1..maximum)
+        requireImageDimensions(width, height)
         val length = pixels?.size ?: metadata.get("length") as Int
         require(length in 1..imageLimits.getInt("bytes"))
         val sha256 = metadata.getString("sha256")
@@ -498,8 +502,8 @@ internal class AuthoredBridge(
         val width = frame.getInt("width")
         val height = frame.getInt("height")
         val sha256 = frame.getString("sha256")
-        val max = imageLimits.getInt("dimension")
-        require(width in 1..max && height in 1..max && sha256Pattern.matches(sha256))
+        requireImageDimensions(width, height)
+        require(sha256Pattern.matches(sha256))
         val (existing, frozen, epoch) = local(message, account) { Triple(image(id), imageRecoveryFrozen(), imageRecoveryEpoch) }
         if (existing != null || frozen || !foreground)
             return existing?.takeIf { it.sha256 == sha256 && it.width == width && it.height == height }

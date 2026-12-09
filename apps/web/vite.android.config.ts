@@ -11,7 +11,7 @@ import { Features } from "lightningcss";
 import { compileQuery, compileOutlineWindows, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_READ_SQL, SEARCH_MATCH_SQL, LITERAL_SOURCE_SQL, LITERAL_MISSING_SQL, LITERAL_WRITE_SQL } from "../../node/authored/src/queries";
 import { SCOPE_SQL } from "../../node/authored/src/scope";
 import { nativeQueryPlans } from "./src/lib/authored/nativeQuery";
-import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, type AuthoredQuery, type CapturedIndexSource } from "../../node/authored/src/types";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, type AuthoredQuery, type CapturedIndexSource } from "../../node/authored/src/types";
 import { DEVICE_PRAGMAS, DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "../../node/authored/src/schema";
 import { PANE_PATHS, WORKSPACE_ENTRY_PATHS } from "./src/lib/panes/paths";
 import { appCsp } from "./src/lib/security/csp";
@@ -49,7 +49,7 @@ export default defineConfig({
           "Content-Security-Policy": appCsp({ workspace: true, nonce: "__NEXUS_NONCE__", dev: false, https: false, ws: [], connect }),
         }));
         writeFileSync(path.join(outDir, "authored-schema.json"), JSON.stringify({
-          image_limits: {bytes: MAX_IMAGE_BYTES, dimension: MAX_IMAGE_DIMENSION},
+          image_limits: {bytes: MAX_IMAGE_BYTES, dimension: MAX_IMAGE_DIMENSION, pixels: MAX_IMAGE_PIXELS},
           pragmas: DEVICE_PRAGMAS, create: DEVICE_SCHEMA, rebuild: REBUILD_DEVICE_SQL,
         }));
         const cursor = JSON.stringify(["a0", ""]);

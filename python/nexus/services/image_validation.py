@@ -21,6 +21,7 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 4096
 MAX_AUTHORED_IMAGE_BYTES = 3 * 1024 * 1024
 MAX_AUTHORED_IMAGE_DIMENSION = 4096
+MAX_AUTHORED_IMAGE_PIXELS = 12_000_000
 HTTP_TIMEOUT = 10.0
 
 _ALLOWED_PORTS = frozenset({80, 443})
@@ -169,7 +170,11 @@ def validate_authored_image(data: bytes, mime: str | None) -> ValidatedImage:
             ):
                 raise ApiError(ApiErrorCode.E_IMAGE_FORMAT_UNSUPPORTED, "Unsupported image format")
             width, height = image.size
-            if max(width, height) > MAX_AUTHORED_IMAGE_DIMENSION:
+            if not (
+                1 <= width <= MAX_AUTHORED_IMAGE_DIMENSION
+                and 1 <= height <= MAX_AUTHORED_IMAGE_DIMENSION
+                and width * height <= MAX_AUTHORED_IMAGE_PIXELS
+            ):
                 raise ApiError(ApiErrorCode.E_IMAGE_TOO_LARGE, "Image exceeds dimension limit")
             # Pillow stops its PNG checksum pass before IEND, and presents a single-frame
             # animated WebP as still. Check those two container facts before accepting bytes.

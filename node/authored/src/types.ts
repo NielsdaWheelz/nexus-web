@@ -6,6 +6,13 @@ export const MAX_PAGE_WORK_AT_MS = 253402300799999;
 export const MAX_COMMAND_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const MAX_IMAGE_DIMENSION = 4096;
+export const MAX_IMAGE_PIXELS = 12_000_000;
+export function authoredImageFits(width: unknown, height: unknown): boolean {
+  return typeof width === "number" && typeof height === "number" &&
+    Number.isInteger(width) && Number.isInteger(height) &&
+    width >= 1 && height >= 1 && width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION &&
+    width * height <= MAX_IMAGE_PIXELS;
+}
 export function encodedAuthoredBytes(value: Change | PassageCapture): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
