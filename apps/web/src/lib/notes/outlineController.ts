@@ -1268,7 +1268,7 @@ export class OutlineController {
         if (!valid() || this.view && this.windows.size > 0 && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return;
         for (const [ref, held] of acquired.splice(0)) this.documents.set(ref, held);
         const initial = this.windows.size === 0;
-        for (const part of accepted) this.observeOrders(this.windows.get(part.id), part.window);
+        for (const part of accepted) this.observeOrders(part.window);
         this.windows.clear(); for (const [id, part] of next) this.windows.set(id, part);
         if (next.size) this.pending.observedThrough([...next.values()].reduce((min, window) => BigInt(window.data.command_seq) < min ? BigInt(window.data.command_seq) : min, BigInt(next.values().next().value!.data.command_seq)).toString());
         for (const part of accepted) {
@@ -1849,23 +1849,27 @@ export class OutlineController {
     this.pending.projectEdges(visible, ref, sequence);
     return {edges: [...visible.values()], first, last};
   }
-  private observeOrders(before: OutlineWindow | undefined, next: OutlineWindow): void {
-    if (!this.pairFacts.size && !this.orderFacts.size) return;
-    const shown = new Map(next.physicalEdges.map(edge => [edge.link_id, edge]));
-    const complete = next.data.scope_available && next.beforeEdge === null && next.afterEdge === null && next.rows.length === next.data.total;
-    for (const [key, fact] of this.pairFacts) {
-      if (BigInt(next.data.store_revision) < BigInt(fact.revision)) continue;
-      const edge = shown.get(fact.id);
-      if (edge) this.pairFacts.set(key, {id: fact.id, link: edge, revision: next.data.store_revision});
-      else if (complete && fact.link && (fact.link.endpoint_a === next.ref || fact.link.endpoint_b === next.ref) &&
-        !next.branch.traversedEdgeIds.has(fact.id) && isVisible(fact.link.add_vv, fact.link.remove_vv)) this.pairFacts.delete(key);
+  private remember<V>(facts: Map<string, V>, key: string, value: V): void {
+    facts.delete(key); facts.set(key, value);
+    // A range can need a source and a destination proof per displayed row.
+    const limit = 2 * Math.max(1, this.rows.size);
+    while (facts.size > limit) facts.delete(facts.keys().next().value!);
+  }
+  private observeOrders(next: OutlineWindow): void {
+    if (this.pairFacts.size) {
+      const shown = new Map(next.physicalEdges.map(edge => [edge.link_id, edge]));
+      const complete = next.data.scope_available && next.beforeEdge === null && next.afterEdge === null && next.rows.length === next.data.total;
+      for (const [key, fact] of this.pairFacts) {
+        if (BigInt(next.data.store_revision) < BigInt(fact.revision)) continue;
+        const edge = shown.get(fact.id);
+        if (edge) this.pairFacts.set(key, {id: fact.id, link: edge, revision: next.data.store_revision});
+        else if (complete && fact.link && (fact.link.endpoint_a === next.ref || fact.link.endpoint_b === next.ref) &&
+          !next.branch.traversedEdgeIds.has(fact.id) && isVisible(fact.link.add_vv, fact.link.remove_vv)) this.pairFacts.delete(key);
+      }
     }
-    const relevant = [...this.orderFacts].filter(([, fact]) => fact.ref === next.ref && BigInt(next.data.store_revision) >= BigInt(fact.revision));
-    if (!relevant.length) return;
-    const order = (window: OutlineWindow) => JSON.stringify([window.data.total, window.data.start_rank,
-      ...[window.beforeEdge, ...window.physicalEdges, window.afterEdge, window.tailEdge].map(edge => edge && [edge.link_id,
-        (edge.endpoint_a === window.ref ? edge.position_a : edge.position_b)?.value])]);
-    if (!before || order(before) !== order(next)) for (const [key] of relevant) this.orderFacts.delete(key);
+    // A hidden third edge can move between unchanged neighbors while the visible slice stays identical.
+    for (const [key, fact] of this.orderFacts)
+      if (fact.ref === next.ref && BigInt(fact.revision) < BigInt(next.data.store_revision)) this.orderFacts.delete(key);
   }
   private insertionOrder(parent: string, ref: string, target: string, after: string | null, before: string | null, fresh: boolean): PlacementOrder | null {
     const order = this.physicalOrder(parent, ref, before ?? after);
@@ -1875,7 +1879,7 @@ export class OutlineController {
       const edges = new Map(proof.edges.map(edge => [edge.link_id, edge]));
       this.pending.projectEdges(edges, ref, proof.sequence);
       const projected = {...proof, edges: [...edges.values()]};
-      if (positionInOrder(projected, ref, target, after, before)) return projected;
+      if (positionInOrder(projected, ref, target, after, before)) {this.remember(this.orderFacts, key, proof); return projected;}
       this.orderFacts.delete(key);
     }
     if (this.loadingOrders.has(key)) return null;
@@ -1885,6 +1889,7 @@ export class OutlineController {
       const selected = {kind: "positions" as const, ref, exclude_link_id: target};
       const head = await store.readReplica();
       const found = await store.query({...selected, at: anchor === null ? {kind: "tail"} : {kind: "neighbors", link_id: anchor, side: before ? "before" : "after"}});
+      const changed = () => {if (this.active) this.refuse("the adjacent items changed. repeat the command when ready.");};
       const edges = new Map(found.positions.map(link => [link.link_id, positionedEdge(link)]));
       if (anchor && !edges.has(anchor)) {if (this.active) this.refuse("the adjacent item moved. repeat the command in its current outline."); return;}
       const value = (edge: PositionedEdge) => edge.endpoint_a === ref ? edge.position_a : edge.position_b;
@@ -1894,16 +1899,19 @@ export class OutlineController {
         const position = value(left); let cursor: string | null = null, bytes = 0;
         do {
           const ties: import("@nexus/authored/types").QueryResult<"positions"> = await store.query({...selected, at: {kind: "tie", position, cursor, limit: 100}});
+          if (ties.store_revision !== found.store_revision) return changed();
           for (const link of ties.positions) {const edge = positionedEdge(link); edges.set(link.link_id, edge); bytes += new TextEncoder().encode(JSON.stringify(edge)).byteLength;}
           if (bytes > MAX_BYTES) {if (this.active) this.refused("capacity"); return;}
           cursor = ties.next_cursor;
         } while (cursor !== null);
         const bounds = await store.query({...selected, at: {kind: "bounds", position}});
+        if (bounds.store_revision !== found.store_revision) return changed();
         const outside = bounds.positions.map(positionedEdge); for (const edge of outside) edges.set(edge.link_id, edge);
         first = outside.every(edge => value(edge) >= position); last = outside.every(edge => value(edge) <= position);
       }
       if (this.active) {
-        this.orderFacts.set(key, {ref, edges: [...edges.values()], first, last, sequence: head.command_seq, revision: found.store_revision}); this.announce("adjacent items ready");
+        for (const window of this.windows.values()) if (window.ref === ref && BigInt(window.data.store_revision) > BigInt(found.store_revision)) return changed();
+        this.remember(this.orderFacts, key, {ref, edges: [...edges.values()], first, last, sequence: head.command_seq, revision: found.store_revision}); this.announce("adjacent items ready");
       }
     })().catch(error => {if (this.active) {this.error = error; this.notify();}}).finally(() => this.loadingOrders.delete(key));
     return null;
@@ -2143,11 +2151,10 @@ export class OutlineController {
     for (const change of plan.changes) {
       const {before, after} = change, source = observed(before.row_id);
       if (!source) {this.refused("changed"); return null;}
-      if ("link_id" in source.membership) {
-        const canonical = this.runtime.firstNoteLink(before.ref, before.parent_ref).link_id;
-        if (!this.pairFacts.has(canonical)) this.pairFacts.set(canonical, {id: source.edge.link_id, link: source.membership,
-          revision: this.windows.get(before.parent_id)?.data.store_revision ?? "0"});
-      }
+      const window = this.windows.get(before.parent_id);
+      const committed = window?.physicalEdges.find(edge => edge.link_id === source.edge.link_id);
+      if (window && committed) this.notePair(this.runtime.firstNoteLink(before.ref, before.parent_ref).link_id,
+        committed.link_id, committed, window.data.store_revision);
       required.set(source.edge.link_id, source); refs.add(before.ref); refs.add(before.parent_ref); dependencies.add(before.row_id); dependencies.add(before.parent_id);
       if (!after) {
         if (!edits.some(edit => edit.kind === "unfile" && edit.source.edge.link_id === source.edge.link_id)) edits.push({kind: "unfile", source});
@@ -2171,6 +2178,7 @@ export class OutlineController {
       if (!destination) {
         const cached = this.pairFacts.get(canonical.link_id);
         if (cached) {
+          this.remember(this.pairFacts, canonical.link_id, cached);
           id = cached.id; previous = cached.link ? positionedEdge(cached.link) : null;
           if (cached.link && isVisible(cached.link.add_vv, cached.link.remove_vv) && this.pending.lastEdge(cached.id) !== null) {
             if (change.mirror) {this.pairFacts.delete(canonical.link_id); this.refused("collision"); return null;}
@@ -2198,14 +2206,18 @@ export class OutlineController {
     }
     return {plan, edits, rows: finished, required: [...required.values()], requiredRefs: [...refs], dependencies: this.pending.placementDependencies([...dependencies])};
   }
+  private notePair(key: string, id: string, link: LinkState | null, revision: string): void {
+    const prior = this.pairFacts.get(key);
+    if (!prior || BigInt(prior.revision) <= BigInt(revision)) this.remember(this.pairFacts, key, {id, link, revision});
+  }
   private async loadPair(edge: PositionedEdge): Promise<void> {
     try {
       const store = await this.runtime.store;
       const binding = await store.query({kind: "binding", key: {kind: "link", endpoint_a: edge.endpoint_a, endpoint_b: edge.endpoint_b}});
       const id = binding.binding_id ?? edge.link_id;
       const {states, replica} = await store.readSnapshot({refs: [], link_ids: [id], anchor_ids: [], source_refs: []});
-      if (this.active && BigInt(this.pairFacts.get(edge.link_id)?.revision ?? "0") <= BigInt(replica.store_revision)) {
-        this.pairFacts.set(edge.link_id, {id, link: states.links.find(link => link.link_id === id) ?? null, revision: replica.store_revision});
+      if (this.active) {
+        this.notePair(edge.link_id, id, states.links.find(link => link.link_id === id) ?? null, replica.store_revision);
         this.announce("relationship ready");
       }
     } catch (error) {if (this.active) {this.error = error; this.notify();}}
