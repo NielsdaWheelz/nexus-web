@@ -28,6 +28,10 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   dated habit history and stopped habits, and narrow geometry across all three
   themes. nexus android and extension bundles, typecheck, eslint, css tokens
   and icon checks passed in the extended rehearsal.
+- a separate firefox case moved across two native date segments by keyboard.
+  neither intermediate value reached the sign. enter committed the final date
+  and escape discarded a further edit. proof is in
+  `nexus-work-margin-keyboard-facts`.
 - the paired galaxy s22+ lab built and ran a disposable nexus apk. its
   presentation journey passed. the mixed register, facts and habit cases
   stopped before their assertions when a touch hold did not open the setup
@@ -47,7 +51,13 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   older index and on reopening the same address after collapsing waiting.
   both passed at `b1fa2609`, along with opening a fresh loose detail after
   an index error. the new visit pays for a fresh index read before placing
-  the target. android shares the per-visit policy and needs its replay.
+  the target. android's disposable emulator passed a cold link, a repeated
+  link after manually closing waiting, back to that closed state, and a
+  warm cached agenda item moving into waiting after the fresh response.
+  it built and reinstalled the debug apk at `b1fa2609`. evidence is in
+  `work-margin-jarvis-59f266ef/navigation-emulator-replay`. a separate
+  custody check verified the emulator was gone, removed the retained
+  checkout and reopened the hashes.
 - the detached jarvis tool confirmation produced a done todo through the real
   nexus route, then confirmed a next-up proposal through workstore. the item
   returned in agenda with the same id and deadline. an identical local replay
@@ -56,7 +66,7 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   the model's choice of proposal remains open. api, container and checkout
   cleanup passed. evidence is in `work-margin-jarvis-59f266ef/tool-reopen`.
 - within the specified nexus runtime scope, executable source lines grew from
-  804 to 903 and explicit branch sites from 383 to 445 at `9990f407a`.
+  804 to 905 and explicit branch sites from 383 to 452 at `18d647941`.
   the count skips type declarations, type-only imports and comments. branch
   sites include conditionals, case clauses, loops, catches and short-circuit
   expressions. the added flows outweighed the deleted receipt and dialog.
@@ -71,6 +81,29 @@ macbook evidence is under `~/.local/state/dev-server/evidence/` in
 `work-margin-jarvis-59f266ef`.
 [detached checkout cleanup](lab-rehearsal-docker-open-files.md) is a separate
 check from application-runtime teardown.
+
+## timing
+
+firefox at `25df26b62` recorded all 50 samples on macbook in an ordinary lab
+slot. the dataset had 14 todos and four habits. the one-minute host load was
+roughly 38–65 across the samples. the probe timed a trusted input to the first
+animation frame with the usable result. each cold sample restarted the
+provisioned browser. 18 samples exceeded 400 ms.
+
+| input | worst warm ms | worst cold ms |
+| --- | ---: | ---: |
+| press | 32 | 88 |
+| capture | 1212 | 900 |
+| facts | 309 | 593 |
+| waiting | 436 | 412 |
+| day | 1009 | 631 |
+
+the raw samples, host load, and independently reopened evidence are in
+`nexus-work-margin-firefox-timing-resume-retry`. runtime teardown passed and
+the detached checkout was retained by macos virtualization.
+the capture and waiting changes at `18d647941` shorten preparation. the
+date-arrival change at `99a45389c` starts the record read before focus is
+placed. their measured replay remains open.
 
 ## acceptance still open
 
