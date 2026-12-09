@@ -31,6 +31,8 @@ when only neighboring rows disappear, keep the accepted order key and link-id ti
 
 a complete covering read may withdraw a live edge from the outline while keeping its known link id. the writer checks the endpoints, membership and previous positions at commit. a truly unknown link still needs its first lookup. a completed load tells the writer to repeat the command.
 
+editor command outcomes and displaced-note recovery appear while typing. the notice frame keeps its text legible and stays out of the pointer's way. other notices in that frame share its opacity. recovery remains keyboard-reachable and uses the existing hold.
+
 ## small cuts
 
 paths start at `apps/web/src`. each designer supplies starting content, keystrokes, final content and caret. replace one complete gesture per pr and delete its former path.

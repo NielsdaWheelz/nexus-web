@@ -4,4 +4,6 @@
 
 reproduce from the loaded body, title and reorder cases in `~/.local/state/dev-server/evidence/editor-input-20261209/green-10`. the driver opened and closed a second tab for readback between samples. `green-12` kept one foreground tab and queried through a distinct store port. all nine desktop observations for those three commands were below 400 ms. receipts took 25.5–51.0 ms and presentation bounds took 23.0–87.2 ms. the runs leave the earlier tab-switch timings unexplained.
 
+`green-16` on `89ba54ccb` measured 642.3 ms after opening and closing a reader tab and 503.7 ms after an inert tab. the foreground controls returned in 44.5 and 41.5 ms. worker timestamps put the slow reader commit at 612.6 ms and its sqlite completion at 632.5 ms. the slow inert-tab commit reached the worker at 427.0 ms and completed at 491.5 ms. the artifact leaves most of both delays before the commit. playwright's focus emulation suppressed visibility events in these runs, leaving real tab lifecycle effects unqualified.
+
 close after an explained cause and qualified cold and warm replays on both supported clients, each within 400 ms from input to durable receipt and usable presentation. [editor acceptance](../editor-input.md#acceptance)
