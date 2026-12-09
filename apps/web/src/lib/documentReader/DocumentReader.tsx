@@ -22,13 +22,11 @@ import { useOutcome } from "@/components/feedback/Feedback";
 import { useActiveRegion } from "@/components/feedback/stage";
 import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
-import { StageAnchor } from "@/components/feedback/Slips";
 import Button from "@/components/ui/Button";
 import compact from "@/components/ui/CompactChrome.module.css";
 import FloatingActionSurface from "@/components/ui/FloatingActionSurface";
 import type { Schema } from "@/lib/api/wire";
 import { useFailedReadRepair } from "@/lib/api/serverState";
-import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { targetOfLocator, type HighlightColor, type PdfQuad, type ReaderDocument, type TextUnit } from "./model";
 import PdfSurface from "./pdf/PdfSurface";
 import {
@@ -176,6 +174,8 @@ export interface DocumentReaderViewProps {
   /** The host's durable facts about this reading, in the reader's status lane beside its own.
    * The reader re-anchors when the lane changes height, so the text under the eye stays put. */
   readonly lane?: ReactNode;
+  /** The host's notice anchor, mounted at the top of a populated overlay lane. */
+  readonly brow?: ReactElement;
   readonly end?: ReactNode;
 }
 
@@ -269,12 +269,12 @@ export default function DocumentReaderView(
   const frame = useRef<HTMLDivElement>(null);
   const scrollIndicator = useRef<HTMLDivElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
-  const paneId = usePaneRuntime()?.paneId;
+  const hasBrow = props.brow !== undefined;
   const [docked, setDocked] = useState(false);
   useEffect(() => {
     const stack = feedback.current;
     const readerFrame = frame.current;
-    if (!paneId || !stack || !readerFrame) return;
+    if (!hasBrow || !stack || !readerFrame) return;
     let hasContent = false;
     const update = () => setDocked(hasContent && readerFrame.hasAttribute("data-reader-overlay"));
     const size = new ResizeObserver(([entry]) => {
@@ -285,7 +285,7 @@ export default function DocumentReaderView(
     size.observe(stack);
     composition.observe(readerFrame, { attributes: true, attributeFilter: ["data-reader-overlay"] });
     return () => { size.disconnect(); composition.disconnect(); };
-  }, [paneId]);
+  }, [hasBrow]);
   const returnFocus = useCallback(
     () => frame.current?.querySelector<HTMLElement>("[data-pane-content]") ?? frame.current,
     [],
@@ -352,7 +352,7 @@ export default function DocumentReaderView(
           <div ref={feedback} className={`${styles.statusStack} ${styles.feedback}`}>
             {tracked ? <StatusStrip reader={runtime} speak={speak} saveFailure={props.saveFailure} loadFailure={props.loadFailure} returnFocus={returnFocus} /> : null}
             {props.lane}
-            {docked && paneId ? <StageAnchor kind="Pane" paneId={paneId} /> : null}
+            {docked ? props.brow : null}
           </div>
         </div>
       </div>
