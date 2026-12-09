@@ -462,7 +462,7 @@ def lab_ports(host_slot: int, *, fake_providers: bool) -> tuple[list[int], dict[
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="fresh real nexus application; owned resources removed after the driver exits",
-        epilog="prerequisites: docker compose, supabase 2.117.0, node, bun, uv, locked python/web dependencies, "
+        epilog="prerequisites: docker compose, supabase 2.117.0, node, bun, uv, cargo, caddy, locked python/web dependencies, "
         "playwright chromium. "
         "use a dedicated checkout without root/web dotenv files; do not edit app source or run next/static checks during a run. "
         "host capacity: ${XDG_STATE_HOME:-~/.local/state}/nexus-lab/capacity.json; "
