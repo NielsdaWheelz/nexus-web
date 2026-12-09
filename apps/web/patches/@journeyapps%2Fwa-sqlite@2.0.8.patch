@@ -1,5 +1,5 @@
 diff --git a/src/examples/IDBBatchAtomicVFS.js b/src/examples/IDBBatchAtomicVFS.js
-index 4b9193705ba5e5525f3e77af64c47b4507200503..52d1c9cdef540cd730384006918bfff1c667b5dc 100644
+index 4b9193705ba5e5525f3e77af64c47b4507200503..0c989f452fe106a3d058975cc1c45110da2df491 100644
 --- a/src/examples/IDBBatchAtomicVFS.js
 +++ b/src/examples/IDBBatchAtomicVFS.js
 @@ -427,39 +427,47 @@ export class IDBBatchAtomicVFS extends WebLocksMixin(FacadeVFS) {
@@ -113,7 +113,22 @@ index 4b9193705ba5e5525f3e77af64c47b4507200503..52d1c9cdef540cd730384006918bfff1
            });
          });
        }
-@@ -847,13 +862,20 @@ export class IDBContext {
+@@ -825,12 +840,8 @@ export class IDBContext {
+               // Save the request.
+               this.#request = maybeRequest;
+ 
+-              // Abort the transaction on error.
+-              maybeRequest.addEventListener('error', () => {
+-                console.error(maybeRequest.error);
+-                maybeRequest.transaction.abort();
+-              }, { once: true });              
+-
++              // An uncancelled IndexedDB request error already aborts its transaction.
++              // Calling abort again on its queued requests can throw InvalidStateError.
+               // Return a Promise.
+               return wrap(maybeRequest);
+             }
+@@ -847,13 +858,20 @@ export class IDBContext {
     */
    async sync(durable) {
      if (this.#chain) {
