@@ -11,7 +11,7 @@ import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type Comm
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeVector } from "@nexus/authored/merge";
-import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type CommitPreparation, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
+import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type CommitPreparation, type CommandSnapshot, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
 import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
 import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
@@ -454,9 +454,11 @@ export class WritingRuntime {
     try {
       const store = await this.store;
       owner.store = store;
-      return await store.withCommand(async () => {
+      const selection = owner.intent && !owner.faulted && !owner.prepare_graph && !owner.baseline && !owner.prepared
+        ? owner.selection : undefined;
+      return await store.withCommand(async initial => {
         owner.held = true;
-        try { return await this.prepareAndPersist(owner, store); }
+        try { return await this.prepareAndPersist(owner, store, initial); }
         catch (error) {
           if (refusedBeforePrepare(owner, error)) throw error;
           owner.attempting = false;
@@ -465,10 +467,10 @@ export class WritingRuntime {
           // account is deliberately discarded. Other tabs cannot reuse its seq.
           return await owner.settled;
         } finally { owner.held = false; }
-      });
+      }, selection);
     } finally { owner.attempting = false; }
   }
-  private async prepareAndPersist(owner: FailedCommit, store: AuthoredStore): Promise<LocalCommit> {
+  private async prepareAndPersist(owner: FailedCommit, store: AuthoredStore, initial?: CommandSnapshot): Promise<LocalCommit> {
     if (this.retired) throw new Error("Writing account is closed");
     await owner.ready;
     if (this.retired) throw new Error("Writing account is closed");
@@ -477,7 +479,7 @@ export class WritingRuntime {
     if (owner.intent === null) throw new Error("Writing command is unsealed");
     if (owner.prepared === null) {
       if (owner.baseline) owner.selection = owner.baseline.selection;
-      const { replica, states } = owner.baseline ?? await store.readSnapshot(owner.selection);
+      const { replica, states } = owner.baseline ?? initial ?? await store.readSnapshot(owner.selection);
       if (this.retired) throw new Error("Writing account is closed");
       if (states.resources.some(resource=>owner.created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
       if (owner.change === null) {

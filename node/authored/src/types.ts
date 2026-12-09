@@ -257,9 +257,10 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
 
 export interface CapturedImage { id: string; sha256: string; mime: import("./body.ts").ImageMime; width: number; height: number; bytes: ArrayBuffer }
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change; images?: readonly CapturedImage[] }
+export type CommandSnapshot = {replica:ReplicaState; states:Corpus};
 /** In-process result of mergeChanges(snapshot.states, [change]). The selection names the actual snapshot request. */
 export interface CommitPreparation {
-  snapshot: { replica: ReplicaState; states: Corpus; selection: StateSelection };
+  snapshot: CommandSnapshot & {selection:StateSelection};
   change: Change;
   merged: MergeResult;
 }
@@ -276,8 +277,8 @@ export interface AuthoredStore {
   /** Device work lives in the account database, outside the authored replication stream. */
   deviceRows(lane: DeviceLane, filter: { key: string } | { prefix:string } | { status: DeviceRow["status"] }): Promise<DeviceRow[]>;
   deviceChange(lane: DeviceLane, key: string, expected: string | null, row: Omit<DeviceRow, "key"> | null): Promise<boolean>;
-  withCommand<T>(work: () => Promise<T>): Promise<T>;
-  readSnapshot(selection: StateSelection): Promise<{ replica: ReplicaState; states: Corpus }>;
+  withCommand<T>(work: (initial?: CommandSnapshot) => Promise<T>, selection?: StateSelection): Promise<T>;
+  readSnapshot(selection: StateSelection): Promise<CommandSnapshot>;
   readReplica(): Promise<ReplicaState>;
   readStates(selection: StateSelection): Promise<Corpus>;
   whenUploaded(commandSeq: Counter, signal: AbortSignal): Promise<void>;

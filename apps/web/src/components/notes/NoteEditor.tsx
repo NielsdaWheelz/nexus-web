@@ -1138,12 +1138,8 @@ function NoteEditorContent(props: NoteEditorProps) {
       const signal = target.controller.signal;
       target.decoding = true;
       try {
-        const original = input === "native-picker" ? await pickNativeNoteImage(account, signal) : input;
-        if ("kind" in original) {
-          if (original.kind === "cancelled") {retireImage(target); return;}
-          if (original.kind === "refused") throw new NoteImageRefusal(original.reason);
-        }
-        const prepared = await prepareNoteImage(account, original, signal);
+        const prepared = await prepareNoteImage(account, input === "native-picker" ? pickNativeNoteImage : input, signal);
+        if (!prepared) {retireImage(target); return;}
         if (signal.aborted) {prepared.cancel(); return;}
         if (current.composing || compositionBase.current !== null) await new Promise<void>(resolve => {
           const finish = () => {current.dom.removeEventListener("compositionend", finish); signal.removeEventListener("abort", finish); setTimeout(resolve, 0);};

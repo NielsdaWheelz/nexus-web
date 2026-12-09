@@ -404,11 +404,52 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   sync.facts.ready = replica.provisioning_complete; sync.facts.cursor = replica.server_cursor; sync.facts.pending = (await persistence.pending()).length > 0;
   sync.facts.online = navigator.onLine;
   const replication = scheduleReplication(refresh => { sync.facts.online = navigator.onLine; return sync.step({ refresh }); }, reportError);
+  type StateRecord = {[K in keyof Corpus]: {kind: K; value: Corpus[K][number]}}[keyof Corpus];
+  type SnapshotPage = {replica:ReplicaState; records?:StateRecord[]; next:number|null};
+  const readSnapshot = (selection: StateSelection, first?: SnapshotPage) => serialize(async () => {
+    for (;;) {
+      const states = emptyCorpus();
+      let replica: ReplicaState | null = null, start: number | null = 0;
+      while (start !== null) {
+        const part: SnapshotPage = first ?? await call("read_snapshot", {selection, start, revision: replica?.store_revision ?? null});
+        first = undefined;
+        if (replica !== null && replica.store_revision !== part.replica.store_revision) break;
+        replica = part.replica;
+        for (const record of part.records!) {
+          switch (record.kind) {
+            case "resources": states.resources.push(record.value); break;
+            case "links": states.links.push(record.value); break;
+            case "passages": states.passages.push(record.value); break;
+            case "source_stubs": states.source_stubs.push(record.value); break;
+            case "work_selections": states.work_selections.push(record.value); break;
+            case "todos": states.todos.push(record.value); break;
+            case "habits": states.habits.push(record.value); break;
+            case "habit_checks": states.habit_checks.push(record.value); break;
+            case "cards": states.cards.push(record.value); break;
+            case "card_reviews": states.card_reviews.push(record.value); break;
+          }
+        }
+        start = part.next;
+      }
+      if (start === null && replica !== null) return {replica, states};
+    }
+  });
   return {
-    withCommand: async work => {
+    withCommand: async (work, selection) => {
       if (closed) throw new Error("authored account closed");
-      lease = (await call<{ lease: string }>("command_begin")).lease;
-      try { return await work(); } finally { const token = lease; lease = null; await call("command_end", { lease: token }); }
+      const token = crypto.randomUUID();
+      try {
+        const first = await call<{lease:string} & Partial<SnapshotPage>>("command_begin",
+          selection ? {lease:token,selection,start:0,revision:null} : {lease:token});
+        if (first.lease !== token) throw new Error("native command lease mismatch");
+        lease = token;
+        if (!selection) return await work();
+        if (!first.replica || first.next === undefined) throw new Error("native command snapshot missing");
+        return await work(await readSnapshot(selection,{replica:first.replica,records:first.records,next:first.next}));
+      } finally {
+        if (lease === token) lease = null;
+        await frame("command_end",{lease:token});
+      }
     },
     whenUploaded: (commandSeq, signal) => new Promise<void>((resolve, reject) => {
       let done = false;
@@ -452,35 +493,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     },
     deviceRows: (lane, filter) => serialize(async () => (await call<{ rows: Awaited<ReturnType<AuthoredStore["deviceRows"]>> }>("device_rows", {lane, ...filter})).rows),
     deviceChange: (lane, key, expected, row) => serialize(async () => (await call<{ changed: boolean }>("device_change", {lane, key, expected, row})).changed),
-    readSnapshot: selection => serialize(async () => {
-      type StateRecord = {[K in keyof Corpus]: {kind: K; value: Corpus[K][number]}}[keyof Corpus];
-      for (;;) {
-        const states = emptyCorpus();
-        let replica: ReplicaState | null = null, start: number | null = 0;
-        while (start !== null) {
-          const part: {replica: ReplicaState; records?: StateRecord[]; next: number | null} =
-            await call("read_snapshot", {selection, start, revision: replica?.store_revision ?? null});
-          if (replica !== null && replica.store_revision !== part.replica.store_revision) break;
-          replica = part.replica;
-          for (const record of part.records!) {
-            switch (record.kind) {
-              case "resources": states.resources.push(record.value); break;
-              case "links": states.links.push(record.value); break;
-              case "passages": states.passages.push(record.value); break;
-              case "source_stubs": states.source_stubs.push(record.value); break;
-              case "work_selections": states.work_selections.push(record.value); break;
-              case "todos": states.todos.push(record.value); break;
-              case "habits": states.habits.push(record.value); break;
-              case "habit_checks": states.habit_checks.push(record.value); break;
-              case "cards": states.cards.push(record.value); break;
-              case "card_reviews": states.card_reviews.push(record.value); break;
-            }
-          }
-          start = part.next;
-        }
-        if (start === null && replica !== null) return {replica, states};
-      }
-    }),
+    readSnapshot,
     readReplica: () => serialize(persistence.replica),
     readStates: selection => serialize(() => call("states", { selection })),
     query: query => serialize(() => queryLocal(query)),

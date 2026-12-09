@@ -149,6 +149,14 @@ internal class AuthoredBridge(
         require(it.toString() == value && it.version() == 4 && it.variant() == 2)
     }
 
+    private fun endCommand(token: String) {
+        val held = lease ?: return
+        if (held != token) return
+        stagedImages.clear()
+        lease = null
+        preparations.unlock(held)
+    }
+
     private fun requireLease(token: String) {
         val held = requireNotNull(lease)
         require(token == held && preparations.holdsLock(held))
@@ -199,8 +207,9 @@ internal class AuthoredBridge(
         if (boundAccount != null && boundAccount != account) return
         val frame = header ?: try { JSONObject(message.data) } catch (_: Exception) { return }
         val id = try { frame.getLong("id") } catch (_: Exception) { return }
-        if (frame.optString("op") in setOf("cancel", "discard_transfer", "snapshot_cancel")) {
+        if (frame.optString("op") in setOf("cancel", "discard_transfer", "snapshot_cancel", "command_end")) {
             when (frame.getString("op")) {
+                "command_end" -> endCommand(frame.getString("lease"))
                 "cancel" -> requests.remove(frame.getLong("target_id"))?.cancel()
                 "discard_transfer" -> { val transfer = frame.getString("transfer_id"); uploads.remove(transfer); outputs.remove(transfer) }
                 "snapshot_cancel" -> { snapshot?.delete(); snapshot = null }
@@ -211,6 +220,7 @@ internal class AuthoredBridge(
         lateinit var job: Job
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
+            var acquired: String? = null
             var remoteOperation = false
             val reply = try {
                 val result = when (frame.getString("op")) {
@@ -293,19 +303,13 @@ internal class AuthoredBridge(
                         }
                         val result = when (operation) {
                             "command_begin" -> {
-                                val token = UUID.randomUUID().toString()
+                                val token = UUID.fromString(request.getString("lease")).toString()
                                 preparations.lock(token)
                                 if (!current(message, account)) { preparations.unlock(token); error("retired authored document") }
                                 lease = token
-                                JSONObject().put("lease", token)
-                            }
-                            "command_end" -> {
-                                if (lease == request.getString("lease")) {
-                                    stagedImages.clear()
-                                    lease?.let { if (preparations.holdsLock(it)) preparations.unlock(it) }
-                                    lease = null
-                                }
-                                JSONObject()
+                                acquired = token
+                                val part = if (request.has("selection")) local(message, account) { readSnapshot(request) } else JSONObject()
+                                part.put("lease", token)
                             }
                             "commit" -> commitWithImages(request, message, account)
                             "image_upload" -> {
@@ -378,6 +382,7 @@ internal class AuthoredBridge(
                 }
                 JSONObject().put("ok", true).put("result", result)
             } catch (error: Exception) {
+                acquired?.let(::endCommand)
                 val code = when {
                     error is NexusOriginError -> error.code ?: JSONObject.NULL
                     error is app.nexus.android.LocalStateError -> error.code

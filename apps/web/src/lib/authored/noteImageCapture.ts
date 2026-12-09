@@ -1,6 +1,7 @@
 import { MAX_IMAGE_BYTES, type CapturedImage, type Change, type ResourceProjection } from "@nexus/authored/types";
 import type { ImageAttrs } from "@nexus/authored/body";
 import type {DecodedImage, DecodeReply, DecodeRequest, Failure} from "./noteImageDecode.worker";
+import type {pickNativeNoteImage} from "./native";
 
 export class NoteImageRefusal extends Error {
   constructor(readonly kind: Failure) { super(kind); }
@@ -18,7 +19,7 @@ export function forgetNoteImages(account: string) {
   lifetimes.delete(account);
 }
 
-export async function decodeNoteImage(account: string, original: File | {bytes:ArrayBuffer; mime:string}, gesture: AbortSignal) {
+export async function decodeNoteImage(account: string, original: File | typeof pickNativeNoteImage, gesture: AbortSignal) {
   gesture.throwIfAborted();
   let lifetime = lifetimes.get(account);
   if (!lifetime) {
@@ -29,7 +30,7 @@ export async function decodeNoteImage(account: string, original: File | {bytes:A
   const signal = AbortSignal.any([gesture, lifetime.signal, read.signal]);
   const worker = new Worker(new URL("./noteImageDecode.worker.ts", import.meta.url), {type:"module"});
   try {
-    const {preview,...parsed} = await new Promise<DecodedImage>((resolve, reject) => {
+    const result = await new Promise<DecodedImage | null>((resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), {once:true});
       worker.onerror = () => reject(new NoteImageRefusal("malformed"));
       worker.onmessage = (event: MessageEvent<DecodeReply>) => {
@@ -38,9 +39,16 @@ export async function decodeNoteImage(account: string, original: File | {bytes:A
       };
       const decode = (bytes:ArrayBuffer, declaredMime:string) => {
         signal.throwIfAborted();
-        worker.postMessage({bytes,declaredMime,nativePicker:"mime" in original} satisfies DecodeRequest,[bytes]);
+        worker.postMessage({bytes,declaredMime,nativePicker:typeof original === "function"} satisfies DecodeRequest,[bytes]);
       };
-      if ("mime" in original) {decode(original.bytes, original.mime); return;}
+      if (typeof original === "function") {
+        void original(account,signal).then(pick => {
+          if (pick.kind === "cancelled") {resolve(null); return;}
+          if (pick.kind === "refused") throw new NoteImageRefusal(pick.reason);
+          decode(pick.bytes,pick.mime);
+        }).catch(reject);
+        return;
+      }
       // Bound clipboard and browser file inputs during their one read.
       let length = 0;
       const bounded = original.stream().pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
@@ -57,6 +65,8 @@ export async function decodeNoteImage(account: string, original: File | {bytes:A
         () => {throw new NoteImageRefusal("malformed");}).catch(reject);
     });
     signal.throwIfAborted();
+    if (!result) return null;
+    const {preview,...parsed} = result;
     const id = crypto.randomUUID();
     let images = staged.get(account);
     if (!images) staged.set(account, images = new Map());
