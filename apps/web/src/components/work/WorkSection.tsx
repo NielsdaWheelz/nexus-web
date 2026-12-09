@@ -1,370 +1,370 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from "react";
+import {useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefCallback} from "react";
 import {readBody} from "@nexus/authored/documents";
-import type { WorkIndexItem } from "@nexus/authored/types";
-import { useOutcome } from "@/components/feedback/Feedback";
+import {CommandTooLargeError, WorkUnavailableError, type WorkIndexItem} from "@nexus/authored/types";
+import {Announcement} from "@/components/feedback/Announcement";
+import {useOutcome} from "@/components/feedback/Feedback";
 import AccountCalendarUnavailable from "@/components/notes/AccountCalendarUnavailable";
-import BoundNoteEditor from "@/components/notes/BoundNoteEditor";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
-import WorkCheckbox, { type WorkCompletion } from "@/components/notes/WorkCheckbox";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
+import BoundNoteEditor from "@/components/notes/BoundNoteEditor";
+import WorkCheckbox, {type WorkCompletion} from "@/components/notes/WorkCheckbox";
 import Button from "@/components/ui/Button";
 import ButtonLink from "@/components/ui/ButtonLink";
 import Input from "@/components/ui/Input";
 import ResourceList from "@/components/ui/ResourceList";
-import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
-import {INDEX_WINDOW_THRESHOLD} from "@/lib/collections/measuredIndexWindow";
+import {useAuthenticatedAccount} from "@/lib/account/authenticatedAccount";
+import {useAuthoredAccountId} from "@/lib/authored/provider";
+import {IndexRowWindow} from "@/lib/collections/indexRowWindow";
 import {useVariableIndex} from "@/lib/collections/variableIndex";
-import { IndexRowWindow } from "@/lib/collections/indexRowWindow";
-import { useAccountToday } from "@/lib/notes/accountDay";
-import { captureTodoToday } from "@/lib/notes/api";
-import { useAuthoredQuery, useWorkLabel, useWritingDocument, useWritingRuntime } from "@/lib/notes/hooks";
-import { useAuthoredAccountId } from "@/lib/authored/provider";
-import { LocalCommitError, type LocalCommit } from "@/lib/notes/runtime";
-import { inverseWork, type OutlineHistory } from "@/lib/notes/structure";
-import { WorkOverlayContext, cardsDueLabel, todoFacts, tryWorkCommand } from "@/lib/notes/work";
-import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
-import { canonicalResourceRef } from "@/lib/sharing/targets";
+import {calendarDateAtUtcNoon, shiftLocalDate} from "@/lib/localDate";
+import {useAccountToday} from "@/lib/notes/accountDay";
+import {captureTodoToday} from "@/lib/notes/api";
+import {trailingDate} from "@/lib/notes/dateWords";
+import {useAuthoredQuery, useWritingDocument} from "@/lib/notes/hooks";
+import {LocalCommitError, type LocalCommit} from "@/lib/notes/runtime";
+import {inverseWork, type OutlineHistory} from "@/lib/notes/structure";
+import {cardsDueLabel, tryWorkCommand, useOpenHabitHistory, WorkOverlayContext} from "@/lib/notes/work";
+import {useResourceDraft} from "@/lib/resourceGraph/useResourceDraft";
 import * as Icon from "@/lib/ui/icons";
-import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
-import { useWorkGuard } from "@/lib/unsavedWork";
-import { PaneRefreshAnchor, usePaneIndexRevision } from "@/lib/workspace/paneReturnMemento";
-import { compareWork, useWorkOrder, useWorkRegister } from "./workRegister";
+import {useActionFocusRecovery} from "@/lib/ui/useActionFocusRecovery";
+import {PaneRefreshAnchor, usePaneIndexRevision} from "@/lib/workspace/paneReturnMemento";
+import HabitWeek from "./HabitWeek";
+import WorkTail from "./WorkTail";
+import {compareCapturedWork, compareWork, useWorkOrder, useWorkRegister, workPlacement} from "./workRegister";
 import styles from "./dailyWork.module.css";
 
-/** The row stands drawn done this long after the press, measured from the press's own input timestamp. Holds are
- * waits: reduced motion keeps them, and neither waits for the local write. */
-const DWELL_MS = 600;
-/** The receipt stands this long from its display, then leaves. A pressed undo keeps it until the undo settles. */
-const RECEIPT_MS = 5000;
-const NO_WORK = new Map<string, WorkIndexItem>();
-const WORK_ROWS_SCOPE = "work-rows";
+const HOLD_MS = 800;
+const FOLD_MS = 240;
+const WEEKDAY = new Intl.DateTimeFormat("en", {weekday:"short", timeZone:"UTC"});
+const SHORT_DATE = new Intl.DateTimeFormat("en-GB", {weekday:"short", day:"numeric", month:"short", timeZone:"UTC"});
 
-/** An agenda completion. This section owns its durable `write`, so a refusal or a defect is not lost with the row or
- * the receipt. `press` names the gesture: a late promise or timer for an older press of the same row changes
- * nothing. `commit` is the write's commit once it is durable.
- * dwell: the row stands drawn done until DWELL_MS after the press, and while the reader is using it; then receipt.
- * receipt: `completed · {line}` and `undo`, RECEIPT_MS from its display; then expired.
- * expired: drawn nowhere. The pending read may list the row until it reaches the commit; this keeps it hidden.
- * restored: the undo is durable; the open row stands from its snapshot until the pending read reaches the undo.
- * A record is deleted when its write is refused (the row returns); when a pending page at or after its commit
- * lists the row again (a later change outranks it); when expired, by a page at or after its commit; and when
- * restored, by a page at or after the undo. */
-type Pressed = { press: symbol; snapshot: WorkIndexItem; write: Promise<LocalCommit | null>; commit: LocalCommit | null };
-type Completion =
-  | Pressed & { phase: "dwell"; at: number }
-  | Pressed & { phase: "receipt"; undoing: boolean }
-  | Pressed & { phase: "expired" }
-  | { phase: "restored"; press: symbol; snapshot: WorkIndexItem; undo: LocalCommit };
-type Step = (ref: string, press: symbol, next: (completion: Completion) => Completion | null) => void;
+type ListKind = "work_agenda" | "work_waiting" | "work_habits";
+type Held = {list: ListKind; row: WorkIndexItem};
+type Departure = Held & {press: object; at: number; revision: string | null};
+type Presence =
+  | Departure & {phase: "leaving"; exit: "hold" | "undo" | "fold"; write: Promise<LocalCommit | null>}
+  | Departure & {phase: "gone"}
+  | Held & {phase: "returning"; press: object; revision: string};
+type Step = (ref: string, press: object, update: (current: Presence) => Presence | null) => void;
+type Board = ReturnType<typeof useWorkBoard>;
+type Register = ReturnType<typeof useWorkRegister>;
 
-const pressed = ({press, snapshot, write, commit}: Pressed): Pressed => ({press, snapshot, write, commit});
-const reached = (revision: string, commit: LocalCommit) => BigInt(revision) >= BigInt(commit.store_revision);
-
-export default function WorkSection({history}:{history:OutlineHistory}) {
-  const today = useAccountToday(), account = useAuthoredAccountId();
-  const {cardsNewPerDay, cardsPacingPending} = useAuthenticatedAccount();
-  const cards = useAuthoredQuery(today === null || cardsPacingPending ? null : {kind:"cards_due", local_date:today, new_per_day:cardsNewPerDay});
-  const cardsDue = cards.data?.cards_due.total ?? 0;
-  const work = useWorkRegister("work_pending", today);
-  const {read} = work;
+function useWorkBoard(history: OutlineHistory) {
   const {say} = useOutcome();
-  const {value:open,set:setOpen} = useResourceDraft("Work.Open",()=>true);
-  const [adding, setAdding] = useState(false);
-  const [held, setHeld] = useState<ReadonlyMap<string, WorkIndexItem>>(() => new Map());
-  const [completions, setCompletions] = useState<ReadonlyMap<string, Completion>>(() => new Map());
-  const [failure, setFailure] = useState<{error:unknown}|null>(null);
-  const list = useRef<HTMLUListElement>(null);
-  const add = useRef<HTMLButtonElement>(null);
-  const refocusAdd = useRef(false);
-  const contentId = useId();
-  const hold = useCallback((resource:WorkIndexItem, keep:boolean) => setHeld(previous => {
-    if (keep ? previous.get(resource.ref) === resource : !previous.has(resource.ref)) return previous;
+  const [held, setHeld] = useState<ReadonlyMap<string, Held>>(() => new Map());
+  const [presence, setPresence] = useState<ReadonlyMap<string, Presence>>(() => new Map());
+  const [speech, setSpeech] = useState<{text:string; occurrence:object} | null>(null);
+  const [failure, setFailure] = useState<{error:unknown} | null>(null);
+  const hold = useCallback((list: ListKind, row: WorkIndexItem, keep: boolean) => setHeld(previous => {
+    const current = previous.get(row.ref);
+    if (keep ? current?.list === list && current.row === row : current?.list !== list) return previous;
     const next = new Map(previous);
-    if (keep) next.set(resource.ref,resource); else next.delete(resource.ref);
+    if (keep) next.set(row.ref, {list, row}); else next.delete(row.ref);
     return next;
   }), []);
-  // The one writer of an existing record.
-  const step = useCallback<Step>((ref, press, next) => setCompletions(previous => {
+  const step = useCallback<Step>((ref, press, update) => setPresence(previous => {
     const current = previous.get(ref);
     if (current?.press !== press) return previous;
-    const value = next(current);
+    const value = update(current);
     if (value === current) return previous;
-    const map = new Map(previous);
-    if (value === null) map.delete(ref); else map.set(ref, value);
-    return map;
+    const next = new Map(previous);
+    if (value === null) next.delete(ref); else next.set(ref, value);
+    return next;
   }), []);
-  const fail = useCallback((error:unknown) => setFailure({error}), []);
-  const retained = useMemo(() => new Map([...held, ...[...completions].map(([ref, value]) => [ref, value.snapshot] as const)]), [held, completions]);
-  const expired = useMemo(() => new Set([...completions].flatMap(([ref, completion]) => completion.phase === "expired" ? [ref] : [])), [completions]);
-  const place = useAuthoredQuery(work.sparse && today !== null && work.revision !== null && retained.size > 0
-    ? {kind: "work_pending", local_date: today, expected_revision: work.revision, at: {kind: "place",
-      rows: [...retained.values()].map(row => ({ref: row.ref, captured: row.work.captured}))}} : null);
-  const answer = place.data?.work_index;
-  const placements = place.data?.store_revision === work.revision && answer?.kind === "placements" ? answer.items : null;
-  useLayoutEffect(() => {
-    const revision = work.revision;
-    if (revision === null || work.sparse && placements === null && completions.size > 0) return;
-    const listed = work.sparse ? new Set(placements?.filter(row => row.present).map(row => row.ref)) : work.rows;
-    setCompletions(previous => {
-      let next: Map<string, Completion> | null = null;
-      for (const [ref, completion] of previous) {
-        const ended = completion.phase === "restored"
-          ? reached(revision, completion.undo) && (!listed.has(ref) || work.rows.has(ref))
-          : completion.commit !== null && reached(revision, completion.commit) && (completion.phase === "expired" || listed.has(ref));
-        if (ended) (next ??= new Map(previous)).delete(ref);
-      }
-      return next ?? previous;
-    });
-  }, [work.revision, work.sparse, work.rows, placements, completions]);
-  useLayoutEffect(() => {
-    if (adding || !refocusAdd.current) return;
-    refocusAdd.current = false;
-    add.current?.focus({preventScroll:true});
-  }, [adding]);
-  // The first live sign among `refs`, in order, else `add a todo`.
-  const signOf = useCallback((refs:readonly string[]) => {
-    for (const ref of refs) {
-      const sign = list.current?.querySelector<HTMLElement>(`[data-work-ref="${CSS.escape(ref)}"] [role="checkbox"]:not([aria-disabled="true"])`);
-      if (sign) return sign;
-    }
-    return add.current;
-  }, []);
-  const presented = work.presentation;
-  const current = presented !== null && presented.revision === work.revision;
-  const admitted = current && (!work.sparse || retained.size === 0 || placements !== null);
-  const ranked = useWorkOrder(presented?.ranked, current ? placements : null, retained, expired);
-  const proposed = {account, today, revision: presented?.revision ?? null, ranked};
-  const published = useRef<typeof proposed | null>(null);
-  const view = !admitted && published.current?.account === account && published.current.today === today ? published.current : proposed;
-  useLayoutEffect(() => {if (admitted) published.current = proposed;});
-  const pending = presented === null ? NO_WORK : work.rows;
-  const visible = useMemo(() => {
-    const rows = new Map([...retained, ...pending]);
-    for (const ref of expired) rows.delete(ref);
-    return rows;
-  }, [retained, pending, expired]);
-  const refs = useMemo(() => [...visible.values()].sort(compareWork).map(row => row.ref), [visible]);
-  const pins = useMemo(() => new Set(retained.keys()), [retained]);
-  const index = useVariableIndex({scope: WORK_ROWS_SCOPE, ids: refs, ranked: view.ranked, list, estimate: 48, pinned: pins,
-    windowed: view.ranked !== undefined || refs.length > INDEX_WINDOW_THRESHOLD});
-  usePaneIndexRevision(WORK_ROWS_SCOPE, view.revision, today === null || view.revision !== null);
-  const layout = useMemo(() => ({rows: read.data?.work_index ?? null, held, completions, open, adding, windowed: index.windowed}),
-    [read.data, held, completions, open, adding, index.windowed]);
-  if (failure) throw failure.error;
-  const reply = read.error !== null ? read : place.error !== null ? place : {error: work.error, retry: work.retry};
-  // A rank demand may be sparse. Focus recovery only needs the attached signs.
-  const around = (rank: number) => [
-    ...index.slots.filter(slot => slot.rank > rank).map(slot => slot.id),
-    ...index.slots.filter(slot => slot.rank < rank).map(slot => slot.id).reverse(),
-  ];
-  // A completing press, in its own event. The write is sent first; nothing it does reaches the pending query before
-  // this event ends, so the record holds the row from here. A keyboard completion moves focus to the next sign now.
-  const complete = (resource:WorkIndexItem, index:number, {intent, keyboard, at}:WorkCompletion) => {
-    if (today === null) return;
-    const ref = resource.ref, press = Symbol(ref);
+  const complete = (list: ListKind, row: WorkIndexItem, {intent, at}: WorkCompletion) => {
+    const ref = row.ref, press = {};
     const write = tryWorkCommand(history, intent, say);
-    setCompletions(previous => new Map(previous).set(ref, {phase:"dwell", press, snapshot:resource, write, commit:null, at}));
-    void write.then(
-      commit => step(ref, press, current => current.phase === "restored" ? current : commit === null ? null : {...current, commit}),
-      error => {step(ref, press, () => null); fail(error);});
-    if (keyboard) signOf(around(index))?.focus({preventScroll:true});
+    setPresence(previous => new Map(previous).set(ref, {phase:"leaving", exit:"hold", list, row, press, at, revision:null, write}));
+    void write.then(commit => {
+      if (!commit?.change.todos.some(todo => todo.ref === ref && todo.lifecycle !== null)) {
+        step(ref, press, () => null);
+        return;
+      }
+      step(ref, press, current => current.phase === "returning" ? current : {...current, revision:commit.store_revision});
+      setSpeech({text:`completed: ${row.label || "empty note"}`, occurrence:press});
+    }, error => {step(ref, press, () => null); setFailure({error});});
   };
-  return <PaneRefreshAnchor identity="work" value={layout} ready={today === null || read.data !== null}><section className={styles.work} aria-label="work" data-pane-return-scope="work">
-    <div className={styles.header} data-collection-row-id="header">
-      <Button className={styles.disclosure} icon={<Icon.Disclose open={open} size={12} className={styles.chevron} />}
-        aria-expanded={open} aria-controls={contentId} onClick={() => setOpen(value => !value)}>work</Button>
-      <ButtonLink className={styles.habits} href="/habits">habits</ButtonLink>
-      {cardsDue > 0 ? <ButtonLink className={styles.cardsDue} href="/cards">{cardsDueLabel(cardsDue)}</ButtonLink> : null}
-    </div>
-    <div id={contentId} hidden={!open}>
-      {today === null ? <AccountCalendarUnavailable /> : null}
-      <AuthoredReadFailure {...reply} noun="your work" />
-      <ResourceList ref={list} returnScope={WORK_ROWS_SCOPE} ariaLabel="todos and daily habits" busy={read.pending && read.data === null}
-        windowed={index.windowed} height={index.height}>
-        {index.slots.map(({id, rank, top, size}) => {
-          const resource = visible.get(id);
-          const slot = {ref: index.measure, "data-index": rank, "aria-posinset": rank + 1, "aria-setsize": index.count,
-            style: top === undefined ? undefined : {position: "absolute", insetInline: 0, top, blockSize: size, overflow: size === undefined ? undefined : "clip"} as CSSProperties};
-          if (!resource) return <li key={id} aria-hidden="true" role="presentation" style={slot.style}/>;
-          const completion = completions.get(resource.ref);
-          const position = rank;
-          return completion?.phase === "receipt"
-            ? <Receipt key={resource.ref} slot={slot} completion={completion} history={history} step={step} fail={fail}
-              recover={() => signOf([resource.ref, ...around(position)])} />
-            : <WorkRow key={resource.ref} slot={slot} resource={resource} retained={!pending.has(resource.ref)} today={today} history={history} hold={hold}
-              completion={completion} step={step} onComplete={(snapshot, press) => complete(snapshot, position, press)}
-              recover={() => list.current?.querySelector<HTMLElement>(`[data-work-ref="${CSS.escape(resource.ref)}"] [data-receipt-undo]`) ?? signOf(around(position))} />;
-        })}
-      </ResourceList>
-      {adding ? <TodoCapture history={history} onClose={() => {refocusAdd.current = true; setAdding(false);}} />
-        : <div className={styles.add} data-collection-row-id="capture">
-          <Button ref={add} disabled={today === null} onClick={() => setAdding(true)}>add a todo</Button>
-        </div>}
-    </div>
-  </section></PaneRefreshAnchor>;
-}
-
-type WorkSlot = {
-  ref?: Ref<HTMLLIElement>;
-  style?: CSSProperties;
-  "data-index": number;
-  "aria-posinset": number;
-  "aria-setsize": number;
-};
-
-function Receipt({slot, completion, history, step, fail, recover}:{
-  slot: WorkSlot;
-  completion:Extract<Completion, {phase:"receipt"}>; history:OutlineHistory; step:Step; fail(error:unknown):void; recover():HTMLElement | null;
-}) {
-  const {say} = useOutcome();
-  const root = useRef<HTMLLIElement>(null);
-  const {press, snapshot, write, undoing} = completion, ref = snapshot.ref;
-  // Removed while focused (expiry, undo, refusal, or a later change), the receipt hands focus to this row's sign, else the next.
-  useActionFocusRecovery(root, recover);
-  // RECEIPT_MS from display. A pressed undo owns settlement and focus until it settles; refused, it is offered again.
-  useLayoutEffect(() => {
-    if (undoing) return;
-    const timer = setTimeout(() => step(ref, press, current => current.phase === "receipt" && !current.undoing ? {...pressed(current), phase:"expired"} : current), RECEIPT_MS);
-    return () => clearTimeout(timer);
-  }, [ref, press, undoing, step]);
-  const {label: line, read} = useWorkLabel(snapshot);
-  // Undo only this completion, even if another edit arrived before the press.
-  const undo = () => {
-    if (undoing) return;
-    step(ref, press, current => current.phase === "receipt" ? {...current, undoing:true} : current);
+  const undo = ({row:{ref}, press, list, write}: Extract<Presence, {phase:"leaving"}>) => {
+    step(ref, press, current => current.phase === "leaving" && current.exit === "hold" ? {...current, exit:"undo"} : current);
     void write.then(async commit => {
       const inverse = commit && inverseWork(commit).find(action => action.kind === "restore_todo_lifecycle" && action.ref === ref);
       if (inverse?.kind !== "restore_todo_lifecycle") return null;
-      const undone = await tryWorkCommand(history, inverse, say);
-      if (undone && !undone.change.todos.some(row => row.ref === ref && row.lifecycle !== null)) {
-        say({fact:"this todo changed after completion."});
-        return null;
-      }
-      return undone;
-    }, () => null).then(
-      undone => step(ref, press, current => current.phase !== "receipt" ? current
-        : undone === null ? null : {phase:"restored", press, snapshot:current.snapshot, undo:undone}),
-      error => {step(ref, press, current => current.phase === "receipt" ? {...current, undoing:false} : current); fail(error);});
+      const undo = await tryWorkCommand(history, inverse, say);
+      const lifecycle = undo?.change.todos.find(todo => todo.ref === ref)?.lifecycle?.value;
+      if (undo && lifecycle) return {revision:undo.store_revision, lifecycle};
+      say({fact:"this todo changed after completion."});
+      return null;
+    }, () => null).then(result => step(ref, press, current => result === null ? null
+      : {phase:"returning", row:{...current.row, work:{...current.row.work, lifecycle:result.lifecycle}}, list, press, revision:result.revision}),
+    error => {step(ref, press, () => null); setFailure({error});});
   };
-  return <li {...slot} ref={node => {root.current = node; if (typeof slot.ref === "function") slot.ref(node);}} className={styles.receipt} data-work-ref={ref} data-collection-row-id={ref}>
-    <span className={styles.receiptLine}>completed<span aria-hidden="true"> · </span>{line}</span>
-    <AuthoredReadFailure {...read} noun="this todo name" />
-    <Button className={styles.undo} data-receipt-undo="" aria-label={`undo: ${line}`} aria-busy={undoing} onClick={undo}>undo</Button>
-  </li>;
+  if (failure) throw failure.error;
+  return {held, presence, speech, hold, step, complete, undo};
 }
 
-function TodoCapture({history,onClose}:{history:OutlineHistory;onClose():void}) {
-  const runtime = useWritingRuntime();
-  const draft = useResourceDraft("Work.Capture", () => ({text:""}), value => ({changed:value.text.length>0,unconfirmed:false,stopsBrowserWork:false}));
-  const guard = useWorkGuard();
-  const [busy,setBusy] = useState(false);
-  const submit = () => {
-    const submitted = draft.read();
-    const text = submitted.text;
-    if (!text.trim() || busy || today === null) return;
-    setBusy(true);
-    const accepted = () => {
-      setBusy(false);
-      if (draft.read() === submitted) {draft.set({text:""}); onClose();}
-    };
-    void captureTodoToday(runtime, today, crypto.randomUUID(), text, history).then(accepted, error => {
-      if (error instanceof LocalCommitError) void error.completion.then(accepted, () => setBusy(false));
-      else {setBusy(false); setFailure({error});}
-    });
-  };
+export default function WorkSection({history}:{history:OutlineHistory}) {
   const today = useAccountToday();
-  const [failure,setFailure] = useState<{error:unknown}|null>(null);
+  const board = useWorkBoard(history);
+  const {cardsNewPerDay, cardsPacingPending} = useAuthenticatedAccount();
+  const cards = useAuthoredQuery(today === null || cardsPacingPending ? null : {kind:"cards_due", local_date:today, new_per_day:cardsNewPerDay});
+  const cardsDue = cards.data?.cards_due.total ?? 0;
+  const {value:open, set:setOpen} = useResourceDraft("Work.Waiting", () => false);
+  const waitingId = useId();
+  const agenda = useWorkRegister(useMemo(() => today === null ? null : {kind:"work_agenda", local_date:today}, [today]));
+  const habits = useWorkRegister(useMemo(() => today === null ? null : {kind:"work_habits", local_date:today}, [today]));
+  const waitingPresence = [...board.presence.values()].filter(item => item.list === "work_waiting");
+  const waitingInUse = [...board.held.values()].some(item => item.list === "work_waiting") ||
+    waitingPresence.some(item => item.phase !== "gone");
+  const waitingActive = open || waitingPresence.length > 0;
+  const waiting = useWorkRegister(useMemo(() => !waitingActive || today === null ? null : {kind:"work_waiting", local_date:today}, [waitingActive, today]));
+  // The two subscriptions can deliver different revisions. When both contain a
+  // ref, the newer read owns it unless the reader still holds the other row.
+  const waitingNewer = waiting.revision !== null && agenda.revision !== null && BigInt(waiting.revision) > BigInt(agenda.revision);
+  const duplicates = useMemo(() => new Map<string, Held>([...agenda.rows].flatMap(([ref, row]) => {
+    const other = waiting.rows.get(ref);
+    return other === undefined ? [] : [[ref, waitingNewer ? {list:"work_waiting", row:other} : {list:"work_agenda", row}] as const];
+  })), [agenda.rows, waiting.rows, waitingNewer]);
+  const tally = agenda.description?.waiting;
+  const summary = [tally?.backlog ? `${tally.backlog} in backlog` : "", tally?.blocked ? `${tally.blocked} blocked` : ""].filter(Boolean).join(" · ");
+  const week = today === null ? [] : Array.from({length:7}, (_, index) => shiftLocalDate(today, index - 6));
+  const kept = (habits.description?.total ?? 0) > 0 && habits.rows.size === habits.description?.total &&
+    today !== null && [...habits.rows.values()].every(row => row.work.habit_dates.includes(today));
+  return <section className={styles.work} aria-label="work">
+    {today === null ? <AccountCalendarUnavailable /> : null}
+    <WorkList kind="work_agenda" work={agenda} today={today} history={history} board={board} ariaLabel="agenda" duplicates={duplicates}/>
+    <TodoCapture today={today} history={history} empty={agenda.description?.total === 0 && ![...board.presence.values()].some(item => item.list === "work_agenda" && item.phase !== "gone")}/>
+    <div className={styles.habits}>
+      <ButtonLink href="/habits">habits</ButtonLink>
+      {week.length === 0 ? null : <span className={styles.weekLabels} aria-hidden="true" data-kept={kept || undefined}>
+        {week.map(day => <span key={day} data-today={day === today || undefined}>{WEEKDAY.format(calendarDateAtUtcNoon(day)).toLowerCase()[0]}</span>)}
+      </span>}
+    </div>
+    <WorkList kind="work_habits" work={habits} today={today} history={history} board={board} ariaLabel="habits"/>
+    {summary || cardsDue > 0 ? <div className={styles.foot}>
+      {summary ? <Button aria-expanded={open} aria-controls={waitingId}
+        onClick={() => setOpen(value => !value)}>{summary}</Button> : null}
+      {cardsDue > 0 ? <ButtonLink href="/cards">{cardsDueLabel(cardsDue)}</ButtonLink> : null}
+    </div> : null}
+    <div id={waitingId} hidden={!open || !summary && !waitingInUse}>
+      <WorkList kind="work_waiting" work={waiting} today={today} history={history} board={board} ariaLabel="waiting todos" duplicates={duplicates}/>
+    </div>
+    <Announcement text={board.speech?.text ?? ""} occurrence={board.speech?.occurrence} level="Polite"/>
+  </section>;
+}
+
+function WorkList({kind, work, today, history, board, ariaLabel, duplicates}: {
+  kind: ListKind; work: Register; today: string | null; history: OutlineHistory; board: Board; ariaLabel: string;
+  duplicates?: ReadonlyMap<string, Held>;
+}) {
+  const account = useAuthoredAccountId();
+  const list = useRef<HTMLUListElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const {held, presence, step} = board;
+  const records = useMemo(() => new Map([...presence].filter(([, item]) => item.list === kind)), [presence, kind]);
+  const retained = useMemo(() => {
+    const rows = new Map([...duplicates ?? [], ...presence, ...held]);
+    return new Map([...rows].filter(([, item]) => kind === "work_habits" ? item.list === kind : item.list !== "work_habits"));
+  }, [held, presence, kind, duplicates]);
+  const excluded = useMemo(() => new Set([...retained].filter(([ref, item]) => item.list !== kind || records.get(ref)?.phase === "gone").map(([ref]) => ref)),
+    [retained, records, kind]);
+  const rows = useMemo(() => new Map([...retained].map(([ref,item]) => [ref, item.row])), [retained]);
+  const place = useAuthoredQuery(kind !== "work_habits" && work.sparse && today !== null && work.revision !== null && rows.size
+    ? {kind, local_date:today, expected_revision:work.revision, at:{kind:"place", rows:[...rows.values()].map(workPlacement)}} : null);
+  const answer = place.data?.work_index;
+  const placements = place.data?.store_revision === work.revision && answer?.kind === "placements" ? answer.items : null;
+  useLayoutEffect(() => {
+    if (work.revision === null || work.sparse && placements === null) return;
+    const listed = work.sparse ? new Set(placements?.filter(row => row.present).map(row => row.ref)) : work.rows;
+    const revision = BigInt(work.revision);
+    for (const [ref, item] of records) {
+      if (item.revision === null || revision < BigInt(item.revision)) continue;
+      if (item.phase === "returning" ? !listed.has(ref) || work.rows.has(ref) :
+          item.phase === "gone" || item.exit !== "undo" && listed.has(ref)) step(ref, item.press, () => null);
+    }
+  }, [work.revision, work.rows, work.sparse, placements, records, step]);
+  const current = work.presentation !== null && work.presentation.revision === work.revision;
+  const admitted = current && (kind === "work_habits" || !work.sparse || rows.size === 0 || placements !== null);
+  const ranked = useWorkOrder(work.presentation?.ranked, current ? placements : null, rows, excluded);
+  const visible = useMemo(() => {
+    const view = new Map([...rows, ...work.rows]);
+    for (const ref of excluded) view.delete(ref);
+    return view;
+  }, [rows, work.rows, excluded]);
+  const ids = useMemo(() => {
+    return [...visible.values()].sort(kind === "work_habits" ? compareCapturedWork : compareWork).map(row => row.ref);
+  }, [kind, visible]);
+  const proposed = {account, today, revision:work.presentation?.revision ?? null, ranked, ids};
+  const published = useRef<typeof proposed | null>(null);
+  const view = !admitted && published.current?.account === account && published.current.today === today ? published.current : proposed;
+  useLayoutEffect(() => {if (admitted) published.current = proposed;});
+  const pins = useMemo(() => new Set([...retained].filter(([ref, item]) => item.list === kind && !excluded.has(ref)).map(([ref]) => ref)),
+    [retained, excluded, kind]);
+  const index = useVariableIndex({scope:kind, ids:view.ids, ranked:view.ranked, list, estimate:48, pinned:pins, windowed:view.ranked !== undefined});
+  usePaneIndexRevision(kind, view.revision, today === null || view.revision !== null || work.read.error !== null || work.error !== null);
+  const layout = useMemo(() => ({result:work.read.data, retained, records, windowed:index.windowed}), [work.read.data, retained, records, index.windowed]);
+  const listFocus = () => root.current?.getClientRects().length ? root.current
+    : root.current?.closest("section")?.querySelector<HTMLElement>('[aria-label="agenda"][tabindex="-1"]') ?? null;
+  const nextSign = (rank: number) => {
+    const live = [...(list.current?.querySelectorAll<HTMLElement>('[data-index] [role="checkbox"]:not([aria-disabled="true"])') ?? [])]
+      .filter(sign => Number(sign.closest<HTMLElement>("[data-index]")?.dataset.index) !== rank);
+    return live.find(sign => Number(sign.closest<HTMLElement>("[data-index]")?.dataset.index) > rank) ?? live.at(-1) ?? listFocus();
+  };
+  return <PaneRefreshAnchor identity={kind} value={layout} ready={today === null || work.read.data !== null}>
+    <div ref={root} tabIndex={-1} aria-label={ariaLabel}>
+      <AuthoredReadFailure {...(work.read.error ? work.read : place.error ? place : {error:work.error, retry:work.retry})} noun={ariaLabel}/>
+      <ResourceList ref={list} returnScope={kind} ariaLabel={ariaLabel} busy={work.read.pending && work.read.data === null}
+        windowed={index.windowed} height={index.height}>
+        {index.slots.map(({id, rank, top, size}) => {
+          const item = records.get(id);
+          const row = visible.get(id);
+          const style: CSSProperties | undefined = top === undefined ? undefined :
+            {position:"absolute", insetInline:0, top, blockSize:size, overflow:size === undefined ? undefined : "clip"};
+          if (!row || excluded.has(id)) return <li key={id} aria-hidden="true" role="presentation" style={style}/>;
+          return <WorkRow key={id} row={row} listed={work.rows.has(id)} kind={kind} today={today} history={history}
+            item={item} board={board} recover={listFocus} afterKeyboardPress={() => nextSign(rank)?.focus({preventScroll:true})} slot={{ref:index.measure, rank, count:index.count, style}}/>;
+        })}
+      </ResourceList>
+    </div>
+  </PaneRefreshAnchor>;
+}
+
+function TodoCapture({today, history, empty}: {today:string | null; history:OutlineHistory; empty:boolean}) {
+  const {say} = useOutcome();
+  const input = useRef<HTMLInputElement>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const [failure, setFailure] = useState<{error:unknown} | null>(null);
+  const draft = useResourceDraft("Work.Capture", () => ({text:"", due:null as string | null, dismissed:false}),
+    value => ({changed:value.text.length > 0, unconfirmed:false, stopsBrowserWork:false}));
+  const candidate = today === null || draft.value.dismissed ? null : trailingDate(draft.value.text, today);
+  const clear = () => draft.set({text:"", due:null, dismissed:false});
+  const accept = () => {
+    if (candidate === null) return;
+    draft.set({text:candidate.words, due:candidate.date, dismissed:true});
+    input.current?.focus();
+  };
   if (failure) throw failure.error;
-  return <form className={styles.capture} data-collection-row-id="capture" onSubmit={event => {event.preventDefault(); submit();}}>
-    <Input autoFocus aria-label="todo" placeholder="todo" value={draft.value.text} onChange={event => draft.set({text:event.target.value})} />
-    <Button type="submit" disabled={!draft.value.text.trim() || busy || today === null} aria-busy={busy}>add</Button>
-    <Button disabled={busy} onClick={() => {if (guard.confirmLoss({scopes:[],ownerIds:[draft.owner]})) {draft.set({text:""}); onClose();}}}>cancel</Button>
+  return <form className={styles.capture} data-collection-row-id="capture" onSubmit={event => {
+    event.preventDefault();
+    const {text, due} = draft.read();
+    if (today === null || !text.trim()) return;
+    clear();
+    const id = crypto.randomUUID();
+    queue.current = queue.current.then(async () => {
+      try {await captureTodoToday(history.runtime, today, id, text, due, history);}
+      catch (error) {if (error instanceof LocalCommitError) await error.completion; else throw error;}
+    }).catch(error => {
+      if (error instanceof WorkUnavailableError || error instanceof CommandTooLargeError) say({fact:`couldn't add "${text}".`});
+      else setFailure({error});
+    });
+  }}>
+    <span className={styles.sign} aria-hidden="true"><Icon.Work sign={{kind:"todo", state:"backlog"}}/></span>
+    {empty ? <span className={styles.empty}>nothing owed.</span> : null}
+    <Input ref={input} bare aria-label="todo" placeholder="todo" value={draft.value.text} disabled={today === null}
+      onChange={event => {const text = event.target.value; draft.set(value => ({...value, text, dismissed:false}));}}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Tab" && !event.shiftKey && candidate !== null) {event.preventDefault(); accept();}
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (candidate === null) clear(); else draft.set(value => ({...value, dismissed:true}));
+        }
+      }}/>
+    {candidate === null ? null : <Button className={styles.chip} onClick={accept}>
+      {`${candidate.word} → ${SHORT_DATE.format(calendarDateAtUtcNoon(candidate.date)).toLowerCase()}`}
+    </Button>}
+    {draft.value.due === null || candidate !== null ? null : <span className={styles.accepted}>
+      {SHORT_DATE.format(calendarDateAtUtcNoon(draft.value.due)).toLowerCase()}
+    </span>}
   </form>;
 }
 
-function WorkRow({slot,resource:initial,retained,today,history,hold,completion,step,onComplete,recover}:{
-  slot: WorkSlot;
-  resource:WorkIndexItem;retained:boolean;today:string|null;history:OutlineHistory;
-  hold(resource:WorkIndexItem,keep:boolean):void;completion:Completion | undefined;step:Step;
-  onComplete(snapshot:WorkIndexItem,completion:WorkCompletion):void;
-  /** Where focus goes when the focused control leaves with the row: its own receipt's undo, in place, else the next sign. */
-  recover():HTMLElement|null;
+type WorkSlot = {ref: RefCallback<HTMLLIElement> | undefined; rank:number; count:number; style:CSSProperties | undefined};
+
+function WorkRow({slot, row, listed, kind, today, history, item, board, recover, afterKeyboardPress}: {
+  slot:WorkSlot; row:WorkIndexItem; listed:boolean; kind:ListKind; today:string | null; history:OutlineHistory;
+  item:Presence | undefined; board:Board; recover():HTMLElement | null; afterKeyboardPress():void;
 }) {
-  const read = useAuthoredQuery(retained ? {kind:"work_row",ref:initial.ref,local_date:today} : null);
+  const ref = row.ref;
+  const {hold, step} = board;
+  const read = useAuthoredQuery(listed ? null : {kind:"work_row", ref, local_date:today});
   const proof = read.data?.work_index;
-  if (read.data !== null && proof?.kind !== "row") throw new Error("retained work read is missing its row");
   const latest = proof?.kind === "row" ? proof.item : undefined;
-  const resource = latest ?? initial;
+  const showingOpen = item?.phase === "returning" || item?.phase === "leaving" && item.exit === "undo";
+  const resource = showingOpen ? item.row : latest ?? row;
   const deleted = latest === null;
   const overlay = useContext(WorkOverlayContext);
-  const opened = useWritingDocument(resource.ref);
+  const opened = useWritingDocument(ref);
   const document = opened.document;
-  const label = useMemo(() => resource.label ?? (document === null ? null
-    : readBody(document.doc).body_text.split("\n", 1)[0]!.trim()), [document, resource]);
-  // Where focus is in this row. Focus on the sign alone is not a use of the row: the receipt replaces it and takes it.
-  const [focus,setFocus] = useState<"none" | "sign" | "other">("none");
-  const [pins,setPins] = useState(0);
-  const [attachment,setAttachment] = useState(false);
-  const [reference,setReference] = useState(false);
-  const [menuOpen,setMenuOpen] = useState(false);
+  const label = useMemo(() => resource.label ?? (document === null ? null :
+    readBody(document.doc).body_text.split("\n", 1)[0]!.trim()), [document, resource.label]);
   const root = useRef<HTMLLIElement>(null);
-  const captured = useRef(initial);
-  useActionFocusRecovery(root,recover);
-  const rowWindow = useMemo(() => ({
-    interact: () => {},
-    pin: () => {
-      setPins(value => value + 1);
-      return () => setPins(value => value - 1);
-    },
-  }),[]);
-  // What the reader is using in this row: focus in its writing or menu, an editor's pending edits or open inputs, the menu, an
-  // overlay. None of it is removed from under them. The row stays listed for these and for focus on its sign.
-  const retaining = focus === "other" || pins > 0 || attachment || reference || menuOpen || overlay === resource.ref;
-  const kind = resource.work.designation.kind;
-  const listed = kind !== "card" && (retaining || focus === "sign");
-  useLayoutEffect(() => {hold(resource,listed);},[resource,listed,hold]);
-  useEffect(() => () => hold(captured.current,false),[hold]);
-  // The dwell: DWELL_MS from the press's own timestamp, whatever the local write is doing. The timer re-arms rather
-  // than fire early. Then the row becomes its receipt, unless the reader is using it.
-  const dwell = completion?.phase === "dwell" ? completion : null;
-  const press = dwell === null ? null : dwell.press, at = dwell === null ? 0 : dwell.at;
-  const [dwelt,setDwelt] = useState<symbol | null>(null);
+  useActionFocusRecovery(root, recover);
+  const [focused, setFocused] = useState(false), [pins, setPins] = useState(0);
+  const [attachment, setAttachment] = useState(false), [reference, setReference] = useState(false);
+  const openHabit = useOpenHabitHistory();
+  const retaining = focused || pins > 0 || attachment || reference || overlay === ref;
+  useLayoutEffect(() => {hold(kind, row, retaining);}, [hold, kind, row, retaining]);
   useEffect(() => {
-    if (press === null) return;
-    let timer = 0;
+    const mounted = row;
+    return () => hold(kind, mounted, false);
+    // The hold belongs to the mounted ref. Subsequent data updates replace its value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hold, kind, ref]);
+  const rowWindow = useMemo(() => ({interact: () => {}, pin: () => {
+    setPins(value => value + 1);
+    return () => setPins(value => value - 1);
+  }}), []);
+  const leaving = item?.phase === "leaving" ? item : null;
+  const press = leaving?.press, at = leaving?.at, exit = leaving?.exit;
+  useLayoutEffect(() => {
+    if (press === undefined || at === undefined || exit === "undo" || retaining) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const depart = () => step(ref, press, current => {
+      if (current.phase !== "leaving" || current.exit !== exit) return current;
+      return exit === "fold" || reduced ? {...current, phase:"gone"} : {...current, exit:"fold"};
+    });
+    const end = exit === "fold" ? performance.now() + FOLD_MS : at + HOLD_MS;
+    let timer: ReturnType<typeof setTimeout>;
     const wait = () => {
-      const left = DWELL_MS - (performance.now() - at);
-      if (left > 0) timer = window.setTimeout(wait, left); else setDwelt(press);
+      const remaining = end - performance.now();
+      if (remaining > 0) timer = setTimeout(wait, remaining); else depart();
     };
     wait();
     return () => clearTimeout(timer);
-  }, [press, at]);
-  const ref = resource.ref;
-  useLayoutEffect(() => {
-    if (press === null || dwelt !== press || retaining) return;
-    step(ref, press, current => current.phase === "dwell" ? {...pressed(current), phase:"receipt", undoing:false} : current);
-  }, [ref, press, dwelt, retaining, step]);
-  // The journal's paint of a completion until a projection at or after its commit is in hand: then the row is canonical.
-  const presentDone = dwell !== null && !(dwell.commit !== null && retained && read.data !== null && reached(read.data.store_revision, dwell.commit));
-  if (kind === "card") return null;
-  return <IndexRowWindow window={rowWindow} id={resource.ref}><li {...slot} ref={node => {root.current = node; if (typeof slot.ref === "function") slot.ref(node);}} className={styles.row} data-work-ref={resource.ref} data-collection-row-id={resource.ref}
-    onFocusCapture={event => {if (event.currentTarget.contains(event.target)) setFocus(event.target.closest('[role="checkbox"]') ? "sign" : "other");}}
+  }, [press, at, exit, retaining, ref, step]);
+  if (resource.work.designation.kind === "card" && !retaining) return null;
+  const fold = exit === "fold" && !retaining;
+  return <IndexRowWindow window={rowWindow} id={ref}><li ref={node => {root.current = node; slot.ref?.(node);}}
+    className={styles.row} data-work-ref={ref} data-collection-row-id={ref} data-index={slot.rank} aria-posinset={slot.rank + 1}
+    aria-setsize={slot.count} style={slot.style} data-fold={fold || undefined}
+    data-done={(leaving !== null && !showingOpen || resource.work.lifecycle?.state === "done") || undefined}
+    data-cancelled={resource.work.lifecycle?.state === "cancelled" || undefined}
+    onFocusCapture={event => {if (event.currentTarget.contains(event.target)) setFocused(!event.target.closest('[role="checkbox"]'));}}
     onBlurCapture={event => {
       if (event.relatedTarget instanceof Node && root.current?.contains(event.relatedTarget)) return;
-      queueMicrotask(() => {if (!root.current?.contains(window.document.activeElement)) setFocus("none");});
+      queueMicrotask(() => {if (!root.current?.contains(window.document.activeElement)) setFocused(false);});
     }}>
-    <span className={styles.sign}>{deleted ? null : <WorkCheckbox resource={{...resource, label}} today={today} history={history} presentDone={presentDone}
-      onComplete={kind === "todo" ? press => onComplete({...resource, label}, press) : undefined} />}</span>
-    <div className={styles.writing}>
-      {deleted ? <p className={styles.muted}>this note was deleted.</p> : null}
-      <AuthoredReadFailure {...opened} noun="this note" />
-      <AuthoredReadFailure {...read} noun="this work" />
-      {document ? <BoundNoteEditor noteRef={resource.ref} document={document} session={history} onAttachmentActiveChange={setAttachment} onLinkInputActiveChange={setReference} /> : null}
+    <div className={styles.line}>
+      <span className={styles.sign}>{deleted ? null : <WorkCheckbox resource={{...resource, label}} today={today} history={history}
+        presentDone={leaving !== null && !showingOpen} pending={exit === "undo" || fold}
+        onUndo={leaving?.exit === "hold" ? () => board.undo(leaving) : undefined}
+        menu
+        onComplete={event => {
+          board.complete(kind, {...resource, label}, event);
+          if (event.keyboard) afterKeyboardPress();
+        }}/>}</span>
+      <div className={styles.writing}>
+        {deleted ? <p className={styles.empty}>this note was deleted.</p> : null}
+        <AuthoredReadFailure {...opened} noun="this note"/>
+        <AuthoredReadFailure {...read} noun="this work"/>
+        {document ? <BoundNoteEditor noteRef={ref} document={document} session={history}
+          onAttachmentActiveChange={setAttachment} onLinkInputActiveChange={setReference}/> : null}
+      </div>
+      {resource.work.designation.kind === "habit" ?
+        <HabitWeek day={today} dates={resource.work.habit_dates} label={label ?? "habit"} onOpen={day => openHabit(ref, day, history)}/> :
+        leaving !== null && !showingOpen ? null : <WorkTail work={resource.work} today={today}/>}
     </div>
-    <span className={styles.tail}>{kind === "habit" ? "daily" : todoFacts(resource.work, today)}</span>
-    <span className={styles.menu}>{deleted ? null : <ContextualActionMenu subjectKey={`work:${resource.ref}`} resourceRef={canonicalResourceRef({scheme:"note_block",id:resource.ref.slice(11)})}
-      title={label || "note"} navigation={null} sections={[]} onOpenChange={setMenuOpen} />}</span>
   </li></IndexRowWindow>;
 }

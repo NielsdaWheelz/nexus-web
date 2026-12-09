@@ -2388,9 +2388,8 @@ export class OutlineController {
       // the chevron leaves with its children; its focus returns to the bullet before React unmounts it.
       if (!(row.children?.available === true || this.requests.has(row.row_id)) && document.activeElement && disclose.contains(document.activeElement))
         leading.querySelector<HTMLElement>("[data-outline-bullet]")?.focus({preventScroll: true});
-      const work = row.resource?.work?.designation.enabled ? row.resource.work : null;
-      trailing.hidden = this.branchRead(id).error === null && this.mirrors(row) <= 1 && work === null && !row.terminal;
-      if (work?.designation.kind === "todo" && work.lifecycle?.state === "done") dom.dataset.done = "true"; else delete dom.dataset.done;
+      const work = row.resource?.work;
+      trailing.hidden = this.branchRead(id).error === null && this.mirrors(row) <= 1 && !work && !row.terminal;
       if (row.resource?.kind === "highlight" && row.resource.color !== null) dom.dataset.highlightColor = row.resource.color; else delete dom.dataset.highlightColor;
       if (row.ref) dom.dataset.resourceRef = row.ref; else delete dom.dataset.resourceRef;
       if (row.parent_id) dom.dataset.parentRow = row.parent_id;

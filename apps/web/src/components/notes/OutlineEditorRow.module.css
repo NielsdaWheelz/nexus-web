@@ -91,9 +91,17 @@
   transition: color var(--duration-base) var(--ease-glide);
 }
 
-/* a done task's words recede. nothing is struck, and a habit's words stay. */
-.row[data-done="true"] > .head > .content {
+.head:has(> .leading [data-work-state="done"]) > .content {
   color: var(--ink-muted);
+}
+
+.head:has(> .leading :is([data-work-state="done"], [data-work-state="cancelled"])) [data-work-tail] {
+  display: none;
+}
+
+.head:has(> .leading [data-work-state="cancelled"]) > .content {
+  color: var(--ink-faint);
+  text-decoration: line-through;
 }
 
 /* a wrapped reference still leaves one ordinary nonlink target for native editing. */
@@ -290,6 +298,13 @@
   .row .leading > [data-outline-disclose] > .control[aria-expanded="true"] {opacity: 0;}
   /* the bullet spans its row: the line and both pads, the pads given back so adjacent targets abut. */
   .bullet {height: calc(1lh + 2 * var(--outline-pad)); margin-block: calc(-1 * var(--outline-pad));}
+  .row:has(> .head > .leading :is([data-marker="todo"], [data-marker="habit"])) {
+    --outline-pad: max(4px, calc((44px - 1lh) / 2));
+  }
+  .bullet:is([data-marker="todo"], [data-marker="habit"])::before {
+    inset-inline: auto 0;
+    width: 44px;
+  }
   .row > [data-outline-guides] > span {pointer-events: none;}
 }
 

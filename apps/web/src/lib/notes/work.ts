@@ -3,7 +3,7 @@
 /** Work surfaces borrow the same visit history as their writing. No separate writer. */
 import {createContext, useLayoutEffect, useContext, useState, type KeyboardEvent} from "react";
 import type {Intent} from "@nexus/authored/commands";
-import type {ResourceProjection, WorkView} from "@nexus/authored/types";
+import type {LocalDate, ResourceProjection, TodoState, WorkView} from "@nexus/authored/types";
 import {WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {useActionRuntime} from "@/lib/actions/ResourceActionsProvider";
@@ -11,30 +11,66 @@ import {useRenderEnvironment} from "@/lib/renderEnvironment/provider";
 import {pluralize} from "@/lib/text/pluralize";
 import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 import {ACCOUNT_DAY_UNAVAILABLE} from "./accountDay";
-import {calendarDateAtUtcNoon, formatDay, shiftLocalDate} from "@/lib/localDate";
+import {calendarDateAtUtcNoon, daysBetween, formatDay} from "@/lib/localDate";
 import {useWritingRuntime} from "./hooks";
 import {LocalCommitError, type LocalCommit} from "./runtime";
 import {OutlineHistory} from "./structure";
 import {OutlineHistoryAllowance} from "./outlineHistoryAllowance";
 import {useWorkHistoryKeys, workHistoryKey} from "./useWorkHistoryKeys";
 
-export type WorkIntent = Extract<Intent, {kind:"set_work_designation"|"set_todo"|"restore_todo_lifecycle"|"set_habit_completion"|"clear_work_day"|"set_card_answer"|"review_card"}>;
+export type WorkIntent = Extract<Intent, {kind:"set_work_designation"|"set_todo"|"restore_todo_lifecycle"|"set_habit_completion"|"set_card_answer"|"review_card"}>;
 export const WorkHistoryContext = createContext<OutlineHistory | null>(null);
 export const WorkOverlayContext = createContext<string | null>(null);
-
-const weekday = new Intl.DateTimeFormat("en", {weekday: "long", timeZone: "UTC"});
 
 export function cardsDueLabel(total: number): string {
   return `${pluralize(total, "card")} due`;
 }
 
-export function todoFacts(work: WorkView, today: string | null): string {
-  const state = (work.lifecycle?.state ?? "backlog").replaceAll("_", " ");
+export type WorkSign = {kind: "todo"; state: TodoState} | {kind: "habit"; kept: boolean | null};
+export type WorkWhen = {text: string; tone: "plain" | "today" | "late"};
+
+export function workSign(work: WorkView | null, day: LocalDate | null): WorkSign | null {
+  switch (work?.designation.kind) {
+    case "todo": return {kind: "todo", state: work.lifecycle?.state ?? "backlog"};
+    case "habit": return {kind: "habit", kept: day === null ? null : work.habit_dates.includes(day)};
+    default: return null;
+  }
+}
+
+const shortWeekday = new Intl.DateTimeFormat("en", {weekday: "short", timeZone: "UTC"});
+const shortMonth = new Intl.DateTimeFormat("en", {month: "short", timeZone: "UTC"});
+
+export function workWhen(work: WorkView, today: LocalDate | null): WorkWhen | null {
   const due = work.due_date;
-  if (due === null) return state;
-  const label = due === today ? "today" : today !== null && due > today && due <= shiftLocalDate(today, 6)
-    ? weekday.format(calendarDateAtUtcNoon(due)) : formatDay(due, today);
-  return `${state} · due ${label.toLowerCase()}`;
+  if (work.designation.kind !== "todo" || due === null || work.lifecycle?.state === "done" || work.lifecycle?.state === "cancelled") return null;
+  const date = calendarDateAtUtcNoon(due);
+  if (today !== null) {
+    const days = daysBetween(today, due);
+    if (days < 0) return {text: `${-days}d late`, tone: "late"};
+    if (days === 0) return {text: "today", tone: "today"};
+    if (days === 1) return {text: "tomorrow", tone: "plain"};
+    if (days <= 6) return {text: shortWeekday.format(date).toLowerCase(), tone: "plain"};
+  }
+  const year = date.getUTCFullYear();
+  const yearSuffix = today !== null && year === calendarDateAtUtcNoon(today).getUTCFullYear() ? "" : ` ${year}`;
+  return {text: `${date.getUTCDate()} ${shortMonth.format(date).toLowerCase()}${yearSuffix}`, tone: "plain"};
+}
+
+export function workChecked(sign: WorkSign): boolean | "mixed" {
+  return sign.kind === "todo" ? sign.state === "done" : sign.kept ?? "mixed";
+}
+
+export function workSignLabel(sign: WorkSign, label: string, due: LocalDate | null, day: LocalDate | null, today: LocalDate | null, enabled: boolean): string {
+  if (sign.kind === "todo") {
+    const facts = `${label}, ${sign.state.replaceAll("_", " ")}${due === null ? "" : `, due ${formatDay(due, today).replace(",", "").toLowerCase()}`}`;
+    if (!enabled) return facts;
+    if (today === null) return `${ACCOUNT_DAY_UNAVAILABLE} ${facts}`;
+    return `${sign.state === "done" || sign.state === "cancelled" ? "reopen" : "complete today"}: ${facts}`;
+  }
+  if (today === null || day === null) return `${ACCOUNT_DAY_UNAVAILABLE} ${label}`;
+  const when = day === today ? "today" : formatDay(day, today).toLowerCase();
+  if (!enabled || day > today) return `${label}, ${when}, ${sign.kept ? "kept" : "not kept"}`;
+  return `${sign.kept ? `clear check for ${when}` : `mark done ${when}`}: ${label}`;
 }
 
 export function useLocalWorkHistory(suppliedAllowance?: OutlineHistoryAllowance): {history: OutlineHistory | null; error: unknown | null} {
@@ -81,8 +117,7 @@ export async function tryWorkCommand(history: OutlineHistory, intent: WorkIntent
 }
 
 export interface WorkCheck {
-  /** `mixed`: a habit whose day is unknown. */
-  checked: boolean | "mixed";
+  sign: WorkSign;
   label: string;
   /** The account day is unknown: a press does nothing. */
   disabled: boolean;
@@ -98,28 +133,31 @@ export interface WorkCheck {
 
 /** The one owner of what a press on a todo or habit sign does. */
 export function useWorkCheck({ref, work, label}: {ref: string; work: ResourceProjection["work"]; label: string}, today: string | null, history: OutlineHistory, date: string | null = today): WorkCheck | null {
-  const [busy, setBusy] = useState(false), [defect, setDefect] = useState<{error: unknown} | null>(null);
+  const [pending, setPending] = useState<WorkSign | null>(null);
+  const [defect, setDefect] = useState<{error: unknown} | null>(null);
   const {say} = useOutcome();
   const {platform} = useRenderEnvironment();
   if (defect) throw defect.error;
-  if (!work?.designation.enabled || work.designation.kind === "card") return null;
-  const habit = work.designation.kind === "habit";
-  const done = habit ? date !== null && work.habit_dates.includes(date) : work.lifecycle?.state === "done";
-  const day = date === null ? "" : date === today ? "today" : formatDay(date, today).toLowerCase();
-  const action = habit ? done ? `clear check for ${day}` : `mark done ${day}` : done ? "reopen" : `complete ${day}`;
-  const disabled = today === null || date === null || date > today;
-  const intent: WorkIntent | null = busy || disabled ? null
-    : habit ? {kind: "set_habit_completion", ref, local_date: date, completed: !done, today}
-    : {kind: "set_todo", ref, lifecycle: done ? {state: "backlog", completed_on: null} : {state: "done", completed_on: date}, today};
+  const saved = workSign(work, date);
+  if (work === null || saved === null) return null;
+  const sign = pending ?? saved;
+  const enabled = work.designation.enabled;
+  const disabled = !enabled || today === null || saved.kind === "habit" && (date === null || date > today);
+  const next: WorkSign = saved.kind === "todo"
+    ? {kind: "todo", state: saved.state === "done" || saved.state === "cancelled" ? "next_up" : "done"}
+    : {kind: "habit", kept: !saved.kept};
+  const intent: WorkIntent | null = pending !== null || disabled || today === null ? null
+    : next.kind === "todo" ? {kind: "set_todo", ref, lifecycle: {state: next.state, completed_on: next.state === "done" ? today : null}, today}
+    : date !== null ? {kind: "set_habit_completion", ref, local_date: date, completed: next.kept === true, today} : null;
   return {
-    checked: habit && date === null ? "mixed" : done, disabled, busy, intent,
-    label: today === null ? `${ACCOUNT_DAY_UNAVAILABLE} ${label}` : `${action}: ${label}`,
+    sign, disabled, busy: pending !== null, intent,
+    label: workSignLabel(sign, label, work.due_date, date, today, enabled),
     toggle: async () => {
       if (intent === null) return null;
-      setBusy(true);
+      setPending(next);
       try {return await tryWorkCommand(history, intent, say);}
       catch (error) {setDefect({error}); return null;}
-      finally {setBusy(false);}
+      finally {setPending(null);}
     },
     onKeyDown: event => {
       if (event.key === "Enter") event.preventDefault();

@@ -14,6 +14,7 @@ vars == <<hist, rev, stamp, seen, rec, queue, presses, remotes, want, wrote>>
 \* The read at revision s lists the row exactly when the todo was open there.
 Listed(h, s) == h[s] = "open"
 DrawnOpen == (rec.phase = "none" /\ Listed(hist, seen)) \/ rec.phase = "returning"
+             \/ (rec.phase = "leaving" /\ rec.undoing)
 
 \* Before paint: a record ends once the read has reached what it was standing in
 \* for. A leaving row also yields to a read at or after its commit that lists it:
@@ -21,7 +22,7 @@ DrawnOpen == (rec.phase = "none" /\ Listed(hist, seen)) \/ rec.phase = "returnin
 Clean(r, h, s) ==
   IF r.phase = "returning" /\ s >= r.undo THEN None
   ELSE IF r.phase \in {"leaving", "gone"} /\ r.commit # Nil /\ s >= r.commit
-          /\ (r.phase = "gone" \/ Listed(h, s)) THEN None
+          /\ (r.phase = "gone" \/ (~r.undoing /\ Listed(h, s))) THEN None
   ELSE r
 
 Init == /\ hist = [i \in 0..Top |-> "open"] /\ rev = 0 /\ stamp = 0 /\ seen = 0
@@ -29,7 +30,7 @@ Init == /\ hist = [i \in 0..Top |-> "open"] /\ rev = 0 /\ stamp = 0 /\ seen = 0
         /\ want = "none" /\ wrote = Nil
 
 \* A press on an open sign: the row stands drawn done and the write is sent.
-Press == /\ DrawnOpen /\ presses < MaxPress
+Press == /\ DrawnOpen /\ ~rec.undoing /\ presses < MaxPress
          /\ presses' = presses + 1
          /\ rec' = [phase |-> "leaving", press |-> presses + 1, commit |-> Nil, undoing |-> FALSE, undo |-> Nil]
          /\ queue' = Append(queue, [press |-> presses + 1, op |-> "complete"])
@@ -92,7 +93,7 @@ TypeOK == /\ rev \in 0..Top /\ seen \in 0..rev /\ presses \in 0..MaxPress /\ rem
           /\ want \in {"none", "done", "open"} /\ wrote \in 0..Nil
 \* The reader's last gesture is never contradicted by a read that has not caught up with it.
 NoStaleOpen == (want = "done" /\ (wrote = Nil \/ seen < wrote)) => ~DrawnOpen
-NoStaleDone == (want = "open" /\ wrote # Nil /\ seen < wrote) => DrawnOpen
+NoStaleDone == (want = "open" /\ (wrote = Nil \/ seen < wrote)) => DrawnOpen
 \* At rest nothing is hidden and nothing is invented. A row still taking its leave is truly done.
 Truthful == (queue = <<>> /\ seen = rev) =>
               (rec.phase = "none" \/ (rec.phase = "leaving" /\ ~rec.undoing /\ hist[rev] = "done"))

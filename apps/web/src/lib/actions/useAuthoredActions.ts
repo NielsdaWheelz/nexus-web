@@ -6,8 +6,9 @@
 // exactly the state observed for that ref and never reaches another resource. A failed
 // local commit stays with the account's writing runtime, which shows it beside the
 // affected writing and retries its frozen bytes; deletion waits for that retry.
+import { flushSync } from "react-dom";
 import { createElement, useCallback, useState, useSyncExternalStore } from "react";
-import type { ResourceProjection } from "@nexus/authored/types";
+import type { LocalDate, ResourceProjection } from "@nexus/authored/types";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useWritingRuntime } from "@/lib/notes/hooks";
 import { LocalCommitError, type LocalCommit } from "@/lib/notes/runtime";
@@ -24,6 +25,7 @@ import { settleDeletedResourcePanes } from "./settleDeletedResource";
 import {useInvokingWorkHistory, workCommand, type WorkIntent} from "@/lib/notes/work";
 import {usePaneWorkHistory} from "@/lib/panes/paneChrome";
 import {useAccountToday, ACCOUNT_DAY_UNAVAILABLE} from "@/lib/notes/accountDay";
+import TodoFacts, {type TodoFact} from "@/components/work/TodoFacts";
 import {WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
 
 /** Server verbs an owned authored resource's local verbs replace; menus drop the remote copies. */
@@ -51,15 +53,15 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
   const invokingHistory = useInvokingWorkHistory(), paneHistory = usePaneWorkHistory();
   const history = invokingHistory ?? paneHistory, today = useAccountToday();
   const saving = useSyncExternalStore(writing?.subscribe ?? noSubscription, writing?.snapshot ?? idle, idle);
-  const [settled, setSettled] = useState<{ request: AbortSignal; ref: string | null; resource: ResourceProjection | null } | null>(null);
+  const [settled, setSettled] = useState<{ request: AbortSignal; ref: string | null; resource: ResourceProjection | null; today: LocalDate | null } | null>(null);
   const prepare = useCallback((signal: AbortSignal) => {
-    if (ref === null || !/^(note_block|page|highlight):/u.test(ref)) { setSettled({ request: signal, ref, resource: null }); return; }
+    if (ref === null || !/^(note_block|page|highlight):/u.test(ref)) { setSettled({ request: signal, ref, resource: null, today }); return; }
     // An unreadable local store owns nothing here; the menu keeps the server's verbs.
     void store.query({ kind: "resource", ref }).then(
-      (result) => { if (!signal.aborted) setSettled({ request: signal, ref, resource: result.rows[0]?.resource ?? null }); },
-      () => { if (!signal.aborted) setSettled({ request: signal, ref, resource: null }); });
-  }, [ref, store]);
-  const verbs = (resource: ResourceProjection | null, title: string | null): ActionDescriptor[] => {
+      (result) => { if (!signal.aborted) setSettled({ request: signal, ref, resource: result.rows[0]?.resource ?? null, today }); },
+      () => { if (!signal.aborted) setSettled({ request: signal, ref, resource: null, today }); });
+  }, [ref, store, today]);
+  const verbs = (resource: ResourceProjection | null, title: string | null, day: LocalDate | null): ActionDescriptor[] => {
     if (ref === null || writing === null || resource === null || resource.kind === "source" || title === null) return [];
     const owned = ref;
     const href = localResourceHref(resource);
@@ -120,8 +122,7 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
         const work = resource.work, designation = work?.designation ?? null;
         const recorded = work !== null && (work.lifecycle?.state === "done" || work.habit_dates.length > 0 || work.card?.first_on != null);
         const conversion = "use a new note to change work type while completion history exists.";
-        const change = (id: ActionId, label: string, intent: WorkIntent | null, blocked?: string) => command(id, async () => {
-          if (intent === null) throw new ResourceActionFailure({fact:ACCOUNT_DAY_UNAVAILABLE});
+        const write = async (id: ActionId, intent: WorkIntent) => {
           try {
             let receipt: LocalCommit;
             if (history) receipt = await workCommand(history, intent);
@@ -132,7 +133,9 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
             if (error instanceof WorkUnavailableError) throw new ResourceActionFailure({fact:error.message});
             throw error;
           }
-        }, {label,tracked:true,confirmation:null,blocked:pending ?? (intent === null ? ACCOUNT_DAY_UNAVAILABLE : blocked)});
+        };
+        const change = (id: ActionId, label: string, intent: WorkIntent, blocked?: string) => command(id, () => write(id, intent),
+          {label, tracked:true, confirmation:null, blocked:pending ?? blocked});
         const actions: ActionDescriptor[] = [];
         if (designation) {
           const intent: WorkIntent = {kind: "set_work_designation", ref: owned, designation: {...designation, enabled: !designation.enabled}};
@@ -152,13 +155,26 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
           {kind: "set_work_designation", ref: owned, designation: {kind: "todo", enabled: true}}, recorded ? conversion : undefined));
         if (designation?.kind !== "habit") actions.push(change("RepeatDaily", "make daily habit",
           {kind: "set_work_designation", ref: owned, designation: {kind: "habit", enabled: true}}, recorded ? conversion : undefined));
-        if (designation?.kind === "todo" && designation.enabled) {
-          const done = work?.lifecycle?.state === "done";
-          actions.push(change(done ? "ReopenTask" : "CompleteTask", done ? "reopen" : "complete", today === null ? null : {
-            kind: "set_todo", ref: owned, today, lifecycle: done ? {state: "backlog", completed_on: null} : {state: "done", completed_on: today},
-          }));
-          if (history) actions.push(command("TaskCompletionDate", () => ctx.overlays.open({kind: "TaskCompletion", ref: owned, history}),
-            {label: "edit todo details", tracked: false, confirmation: null}));
+        if (work?.designation.kind === "todo" && work.designation.enabled) {
+          const label = ACTION_CATALOG.TodoFacts.label;
+          const disabledReason = busy.has("TodoFacts") ? BLOCKED_COPY.Busy : pending ?? (day === null ? ACCOUNT_DAY_UNAVAILABLE : undefined);
+          actions.unshift({kind: "custom", id: "TodoFacts", label, disabled: disabledReason !== undefined, disabledReason,
+            render: ({closeMenu, presentation}) => createElement(TodoFacts, {
+              lifecycle: work.lifecycle ?? {state: "backlog", completed_on: null},
+              deadline: work.due_date, today: day, disabled: disabledReason !== undefined,
+              presentation: presentation === "menu" ? "menu" : "sheet", onDiscard: closeMenu,
+              onCommit: (fact: TodoFact) => {
+                if (day === null || disabledReason !== undefined) return;
+                const intent: WorkIntent = fact.kind === "lifecycle"
+                  ? {kind: "set_todo", ref: owned, today: day, lifecycle: fact.lifecycle}
+                  : {kind: "set_todo", ref: owned, today: day, lifecycle: null, due_date: fact.due};
+                // Restore attention before the write can move the row.
+                flushSync(closeMenu);
+                void run({ref: owned, id: "TodoFacts", label, feedbackLabel: label, title, confirmation: null, tracked: true,
+                  execute: () => write("TodoFacts", intent)});
+              },
+            }),
+          });
         }
         if (history && work !== null && (designation?.kind === "habit" || work.habit_dates.length)) actions.push(command("HabitHistory",() => {
           const date = today ?? work.habit_dates.at(-1);
@@ -177,5 +193,5 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
   };
   if (settled === null || settled.ref !== ref) return { prepare, read: null };
   const label = settled.resource !== null && settled.resource.kind !== "source" ? localResourceLabel(settled.resource) : null;
-  return { prepare, read: { request: settled.request, label, actions: verbs(settled.resource, label) } };
+  return { prepare, read: { request: settled.request, label, actions: verbs(settled.resource, label, settled.today) } };
 }

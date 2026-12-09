@@ -69,24 +69,21 @@
   transition: transform var(--duration-fast) var(--ease-glide);
 }
 
-/* the task's sign. done, its tick takes the canvas over the disc. open, the tick is latent: a
-   hover-capable pointer previews it on the sign it would complete. */
-.taskTick {
+.work > * {stroke-width: 1.5; vector-effect: none;}
+
+.workTick {
   stroke: var(--surface-canvas);
 }
 
-.taskPreview {
-  opacity: 0;
+.workKept {
+  color: var(--accent);
 }
 
-@media (hover: hover) {
-  [role="checkbox"]:not([aria-disabled="true"]):hover .taskPreview {
-    opacity: .6;
-  }
+.workUnknown {
+  color: var(--ink-faint);
 }
 
 @media (forced-colors: active) {
-  .taskTick {
-    stroke: Canvas;
-  }
+  .workTick {stroke: Canvas; forced-color-adjust: none;}
+  .workUnknown {color: GrayText;}
 }
