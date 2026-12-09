@@ -1,7 +1,4 @@
-/* one outline row. the reader role declares --outline-disclose, --outline-sign, --outline-indent,
-   --outline-glyph and --outline-pad, and the editing host --outline-text-start; a fine row has no block
-   padding, so it is its lines. the leading column is one line tall and holds the disclose slot, then the sign in the rest of the
-   column. the sign's kind is the bullet's data-marker; nothing here reads what the bullet draws. */
+/* The reader role sets row geometry. Disclose and sign share the leading cell, one line tall. */
 .row {
   position: relative;
   isolation: isolate;
@@ -58,6 +55,7 @@
 }
 
 .head {
+  --leaf-tail-offset: 0px;
   display: flex;
   align-items: flex-start;
   min-width: 0;
@@ -91,14 +89,23 @@
   transition: color var(--duration-base) var(--ease-glide);
 }
 
-/* a done task's words recede. nothing is struck, and a habit's words stay. */
-.row[data-done="true"] > .head > .content {
+.head:has(> .leading [data-work-state="done"]) > .content {
   color: var(--ink-muted);
+}
+
+.head:has(> .leading :is([data-work-state="done"], [data-work-state="cancelled"])) [data-work-tail] {
+  display: none;
+}
+
+.head:has(> .leading [data-work-state="cancelled"]) > .content {
+  color: var(--ink-faint);
+  text-decoration: line-through;
 }
 
 /* a wrapped reference still leaves one ordinary nonlink target for native editing. */
 .row[data-reference-editable] > .head {
-  padding-inline-end: var(--space-6);
+  --leaf-tail-offset: var(--space-6);
+  padding-inline-end: var(--leaf-tail-offset);
 }
 
 .trailing {
@@ -120,7 +127,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-inline-start: var(--space-2);
+  margin-inline-start: var(--leaf-tail-leading, var(--space-2));
   color: var(--ink-muted);
   font: var(--apparatus-font);
   font-variant-numeric: tabular-nums lining-nums;
@@ -153,11 +160,6 @@
   cursor: pointer;
 }
 
-.action,
-.returnLine {
-  touch-action: manipulation;
-}
-
 .leading:focus-visible,
 .control:focus-visible {
   outline: var(--focus-ring-width) solid var(--accent);
@@ -178,8 +180,7 @@
   margin-inline: calc((var(--outline-sign) - var(--outline-glyph)) / 2);
 }
 
-/* the chevron holds its slot on every pointer. it shows when usable (row hover, its own focus, selection)
-   and always while its branch is shut: a shut branch says so without a pointer. */
+/* A closed structural branch stands in its sign. A plain note uses its halo. */
 .leading > [data-outline-disclose] > .control {
   z-index: 2;
   flex: 1;
@@ -188,10 +189,9 @@
   transition: opacity var(--duration-fast) var(--ease-snap);
 }
 
-.row:hover .leading > [data-outline-disclose] > .control,
 .row[data-selected="true"] .leading > [data-outline-disclose] > .control,
 .leading > [data-outline-disclose]:focus-within > .control,
-.leading > [data-outline-disclose] > .control[aria-expanded="false"] {
+.leading[data-fold="shut"]:not(:has([data-marker="note"])) > [data-outline-disclose] > .control {
   opacity: 1;
 }
 
@@ -227,6 +227,18 @@
   background: currentColor;
 }
 
+.leading[data-fold="shut"] .bullet[data-marker="note"]::after {
+  --halo-spread: calc((var(--outline-glyph) - max(6px, .4em)) / 2);
+  box-shadow: 0 0 0 var(--halo-spread) color-mix(in srgb, currentColor 20%, transparent);
+}
+
+@media (forced-colors: active) {
+  .leading[data-fold="shut"] .bullet[data-marker="note"]::after {
+    outline: 1px solid currentColor;
+    outline-offset: calc(var(--halo-spread) - 1px);
+  }
+}
+
 .glyph {
   flex: none;
   width: var(--outline-glyph);
@@ -260,6 +272,7 @@
 }
 
 @media (hover: hover) {
+  .row:hover .leading > [data-outline-disclose] > .control {opacity: 1;}
   .row:hover .bullet {color: var(--ink);}
 }
 
@@ -306,12 +319,22 @@
 @media (any-pointer: coarse) {
   .row .leading > [data-outline-disclose] > .control:not([data-outline-touch-disclose]) {pointer-events: none;}
   .row .leading > [data-outline-disclose] > .control:not([data-outline-touch-disclose])[aria-expanded="true"] {opacity: 0;}
-  .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {opacity: 1;}
-  /* the controls span the first line and both pads without changing row height. */
+  .leading[data-fold="open"] > [data-outline-disclose] > .control[data-outline-touch-disclose] {opacity: 1;}
+  .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {
+    margin-inline-start: min(0px, calc(var(--outline-disclose) - 24px));
+  }
+  /* The controls span the first line and both pads, so adjacent targets abut. */
   .bullet,
   .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {
     height: calc(1lh + 2 * var(--outline-pad));
     margin-block: calc(-1 * var(--outline-pad));
+  }
+  .row:has(> .head > .leading :is([data-marker="todo"], [data-marker="habit"])) {
+    --outline-pad: max(4px, calc((44px - 1lh) / 2));
+  }
+  .bullet:is([data-marker="todo"], [data-marker="habit"])::before {
+    inset-inline: auto 0;
+    width: 44px;
   }
   .row > [data-outline-guides] > span {pointer-events: none;}
 }

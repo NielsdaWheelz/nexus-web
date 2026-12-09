@@ -254,6 +254,7 @@ export default function SurfaceHeader({
                     aria-disabled={primary.disabled || undefined}
                     aria-describedby={primary.disabledReason ? reasonId : undefined}
                     aria-pressed={primaryState.barPressed}
+                    aria-haspopup={primary.hasPopup}
                     aria-expanded={primaryState.barExpanded}
                     aria-controls={primaryState.barControls}
                     tooltip={{ text: primary.disabledReason && !primary.waiting ? `${primary.label}: ${primary.disabledReason}` : primary.label }}

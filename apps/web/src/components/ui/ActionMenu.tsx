@@ -52,7 +52,7 @@ const TRAILING_INDEX = 10_000;
 // Moving focus into a sheet can dismiss the IME. Admit after its geometry quiets;
 // there is no portable keyboard-transition completion event.
 const MOBILE_ADMISSION_QUIET_MS = 150;
-const ITEMS = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
+const ITEMS = ':is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [data-menu-field]):not(:disabled)';
 
 type Attempt = {
   readonly controller: AbortController;
@@ -238,11 +238,23 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
     placement: lockedSide ?? placement, align, flip: lockedSide === null, keepAnchorVisible: true,
   });
   const surface = () => current.current?.mobile ? sheetBody.current : menu.ref.current;
+  const blurMenuField = () => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLInputElement) || !active.matches("[data-menu-field]") || !surface()?.contains(active)) return true;
+    active.blur();
+    if (active.validity.valid) return true;
+    active.focus({preventScroll:true});
+    return false;
+  };
   const closeRef = useRef<(returnFocus?: boolean) => void>(() => undefined);
   const { layer } = useOverlay(invocation !== null && !sheet, {
     kind: "transient",
     dismissOnNavigation: true,
-    onDismiss: (reason) => closeRef.current(reason !== "outside" && reason !== "tab" && reason !== "navigation"),
+    onDismiss: (reason) => {
+      // The outside press dismisses in capture, before the focused field can blur on its own.
+      if (reason === "outside" && !blurMenuField()) return;
+      closeRef.current(reason !== "outside" && reason !== "tab" && reason !== "navigation");
+    },
     inside: () => [menu.ref.current, root.current],
     // The preparation layer yields to its own sheet without ending the invocation.
     returnFocus: !sheet,
@@ -802,6 +814,10 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
       style={{ ...menu.style, visibility: visible ? menu.style.visibility : "hidden" }}
       tabIndex={-1} onKeyDownCapture={onSurfaceKeyDownCapture} onKeyDown={onSurfaceKeyDown}>{composed}</div>, container) : null}
     {sheet ? <MobileSheet active={sheet} ariaLabel={source.title} panelId={menuId} heightLimit="available" onDismiss={() => close(true)}
+      onDismissRequest={reason => {
+        if ((reason === "outside" || reason === "control") && !blurMenuField()) return "blocked";
+        return "accepted";
+      }}
       interactionLayer={modalLayer} returnFocusTo={() => returnFocusTo?.() ?? trigger.current}
       skipReturnFocus={() => skipReturn.current} focusKey={focusKey}
       initialFocus={(panel) => {

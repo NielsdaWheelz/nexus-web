@@ -4,7 +4,7 @@
   --row-publication-gap: var(--space-1);
   position: relative;
   container: indexRow / inline-size;
-  font-size: var(--text-base);
+  font-size: var(--resource-row-font-size, var(--text-base));
   min-width: 0;
   max-width: 100%;
   border-bottom: var(--stroke-hairline) solid var(--edge-subtle);
@@ -18,6 +18,7 @@
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-2);
+  padding-inline-start: var(--resource-row-start, var(--space-2));
 }
 
 .withVisual {
@@ -60,7 +61,6 @@
 .titleLine {
   min-width: 0;
   block-size: 1lh;
-  font-size: var(--text-base);
   line-height: var(--leading-snug);
 }
 
@@ -172,7 +172,7 @@ a.primary:hover { text-decoration: underline; }
   .grid:not(.details) {
     --row-metadata-gap: var(--space-1);
     --row-media-gap: var(--space-1);
-    padding-inline: 0;
+    padding-inline: var(--resource-row-start, 0px) 0;
     gap: var(--space-1);
   }
 
@@ -202,7 +202,7 @@ a.primary:hover { text-decoration: underline; }
   .grid:not(.details):is(.withVisual, :has(> .trailing > [data-row-primary-control])) {
     --row-metadata-gap: var(--space-1);
     --row-media-gap: var(--space-1);
-    padding-inline: 0;
+    padding-inline: var(--resource-row-start, 0px) 0;
     gap: var(--space-1);
   }
 
@@ -293,7 +293,7 @@ a.primary:hover { text-decoration: underline; }
     --row-metadata-gap: var(--space-1);
     --row-media-gap: var(--space-1);
     grid-template-rows: minmax(var(--index-control-size), auto) auto;
-    padding-inline: 0;
+    padding-inline: var(--resource-row-start, 0px) 0;
     gap: var(--space-1);
   }
 

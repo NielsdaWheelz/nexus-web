@@ -26,3 +26,22 @@ reopens the window it showed.
 
 resolved when: a lab case scrolls a 60-row page to row 55, opens its bullet, goes
 back and sees row 55 at its former offset.
+
+## journal observation, 2026-12-09
+
+firefox on leaf runtime `b392f14c6` followed a kept note from the november 24
+journal visit, then returned to the same day with a different outline window.
+before leaving, `scrollTop` was 1,442 and the note's open row was visible.
+after back, `scrollTop` was 2,466 and the window began at numbered line 24,
+with an earlier-writing gap in place of the kept note. the trace lacks the
+saved eye-line identity and its requested range. the relationship to the
+long-page bug remains unconfirmed. compare the same eye-line identity and
+offset on both sides of back before attributing the displacement.
+
+evidence is in `final-b392-1-web/playwright-firefox` under the macbook leaf
+evidence directory. the `folds: the journal and page share an edge` trace sha256
+is `830dddb899f0ef65b299bcf69f54a3b9111a3a11d259186276ed1e30d06c7768`.
+the focused replay `journal-fold-replay-1-web` passed both fold returns on
+the same runtime. both restored the same first visible row at 56 px. its
+attachments record the row identities and the window before either attempt
+paged to the kept note.

@@ -14,7 +14,6 @@ import {
   useSyncExternalStore,
   type ReactElement,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 import type { PaneCollation } from "@/lib/panes/collation";
@@ -114,7 +113,6 @@ export interface PaneChrome {
   /** The pending source body uses a retained visit hint as a machine pointer. */
   readonly titleRole?: "Pointer";
   readonly header?: PaneHeaderPublication;
-  readonly navigation?: { readonly label: string; readonly content: ReactNode };
   readonly views?: PaneViews;
   readonly drawing?: PaneDrawing;
   readonly primaryAction?: PanePrimaryAction;
@@ -236,19 +234,22 @@ export function usePaneOutlineCommands(commands: PaneOutlineCommands | null): vo
   }, [store, commands]);
 }
 
-/** A body's identity, independent navigation and query controls, menu and refresh. */
+/** A body's identity, query controls, menu and refresh. */
 export function usePaneChrome(chrome: PaneChrome | null): void {
   useWorkHistoryKeys(chrome?.workHistory ?? null);
   usePublish("chrome", chrome);
 }
 
 /** A title page yields the header while its name's top is wholly inside the scrollport. */
-export function usePaneTitleYield(name: RefObject<HTMLElement | null>): void {
+export function usePaneTitleYield(element: HTMLElement | null): void {
   const store = useContext(PaneChromeContext);
   // justify-defect: only PaneShell renders pane bodies.
   if (!store) throw new Error("pane title yield requires PaneShell");
+  useLayoutEffect(() => () => {
+    if (store.get().titleYielded || store.get().titleYieldReady)
+      store.set({ titleYielded: false, titleYieldReady: false });
+  }, [store]);
   useLayoutEffect(() => {
-    const element = name.current;
     const scrollport = element?.closest<HTMLElement>('[data-pane-content][data-body-mode="standard"]');
     if (!element || !scrollport) return;
     const measure = () => {
@@ -258,12 +259,13 @@ export function usePaneTitleYield(name: RefObject<HTMLElement | null>): void {
       if (store.get().titleYielded !== yielded) store.set({ titleYielded: yielded });
     };
     let frame: number | null = null;
+    let observing = true;
     const schedule = () => {
       if (frame === null) frame = requestAnimationFrame(() => { frame = null; measure(); });
     };
     // Parent layout effects can restore the visit after this child's effect. Commit that
     // placement before paint; an unmounted title page no longer owns the header.
-    queueMicrotask(() => { if (element.isConnected) flushSync(measure); });
+    queueMicrotask(() => { if (observing && element.isConnected) flushSync(measure); });
     const arm = (event: Event) => {
       if (!isNavigationAttention(event)) return;
       for (const type of NAVIGATION_ATTENTION_EVENTS) scrollport.removeEventListener(type, arm, true);
@@ -272,20 +274,20 @@ export function usePaneTitleYield(name: RefObject<HTMLElement | null>): void {
       flushSync(() => store.set({ titleYieldReady: true }));
       schedule();
     };
-    for (const type of NAVIGATION_ATTENTION_EVENTS)
-      scrollport.addEventListener(type, arm, { capture: true, passive: true });
+    if (!store.get().titleYieldReady)
+      for (const type of NAVIGATION_ATTENTION_EVENTS)
+        scrollport.addEventListener(type, arm, { capture: true, passive: true });
     scrollport.addEventListener("scroll", schedule, { passive: true });
     const sizes = new ResizeObserver(schedule);
     sizes.observe(scrollport);
     return () => {
+      observing = false;
       scrollport.removeEventListener("scroll", schedule);
       for (const type of NAVIGATION_ATTENTION_EVENTS) scrollport.removeEventListener(type, arm, true);
       sizes.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
-      if (store.get().titleYielded || store.get().titleYieldReady)
-        store.set({ titleYielded: false, titleYieldReady: false });
     };
-  }, [name, store]);
+  }, [element, store]);
 }
 
 /** A body's Companion tabs; the shell derives the Inspector action from them. */

@@ -154,9 +154,8 @@ internal class AuthoredBridge(private val webView: WebView, private val session:
                         }
                         val query = if (operation == "query") request.optJSONObject("query") else null
                         val indexKind = query?.optString("kind")
-                        val order = if (indexKind in listOf("page_register", "habits", "mentions", "work_pending", "work_completed"))
-                            query?.optJSONObject("at") else null
-                        val indexField = if (indexKind == "work_pending" || indexKind == "work_completed") "work_index" else indexKind
+                        val order = if (isCapturedIndexKind(indexKind)) query?.optJSONObject("at") else null
+                        val indexField = if (isWorkRegisterKind(indexKind)) "work_index" else indexKind
                         val token = order?.takeIf { it.has("token") }?.getString("token")
                         val orderOperation = order?.optString("kind")
                         if (token != null) when (orderOperation) {
