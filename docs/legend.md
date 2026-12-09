@@ -291,19 +291,19 @@ the `c48d686aa` replay again passed all 40 warm samples. the maxima were selecti
 
 ### source size after review
 
-physical lines and typescript syntax sites at runtime revision `c48d686aa`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
+physical lines and typescript syntax sites at runtime revision `4df1d433e`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
 
 | file | lines | sites |
 | --- | ---: | ---: |
 | `SelectionDock.tsx` | 541 → 567 | 366 → 377 |
-| `useSelectionComposer.ts` | 602 → 721 | 435 → 499 |
+| `useSelectionComposer.ts` | 602 → 729 | 435 → 507 |
 | `HighlightColourPicker.tsx` | 137 → 0 | 39 → 0 |
 | `LinkedTodoDialog.tsx` | 86 → 0 | 33 → 0 |
 | `media.module.css` | 458 → 401 | — |
 | `SwitchboardTask.tsx` | 446 → 364 | 257 → 209 |
 | `rows.ts` | 484 → 477 | 158 → 156 |
 | `CompactAnnotations.tsx` | 328 → 329 | 208 → 199 |
-| total | 3,082 → 2,859 | 1,496 → 1,440 |
+| total | 3,082 → 2,867 | 1,496 → 1,448 |
 
 ## decisions and their costs
 
@@ -329,10 +329,12 @@ physical lines and typescript syntax sites at runtime revision `c48d686aa`, comp
 - **the wipe runs for 160 ms.** the first browser replay measured a 233.3 ms handoff with a 200 ms wipe. the final line's animation event now owns the handoff. the shorter animation leaves room for the browser's start and delivery frames.
 - **one recovery notice per durable write.** a visible passage supplies the account notice's place, exact retry and draft copy action. on leaving the pane the account takes its presentation back. preparation failures still belong to the passage. this adds one explicit address to the feedback contract.
 - **the reopened note belongs to the visit.** the composer identifies its protected work by the same visit and highlight as the note editor. hiding an editor can no longer release its first note if another pane deletes the mark.
+- **the local write checks its answer.** a reopened card binds the exact capture revision when it lowers. saving a highlight's note keeps the live colour. a note or recolour refuses a deletion already in the snapshot. a committed card may later lose its answer, and concurrent touches the deletion never observed still merge. the first note reaches the shared document after commit. when independent work holds that same slip open, its creation has no editor undo step. later edits keep their undo.
+- **one card notice across panes.** the new exact undo control takes the last card's place and keeps its own pane address. a focused prior control goes away when another card commits.
 - **`Still` has two exemptions.** a note that settles while a finger rests on another sign takes the bar away under it, and a mark deleted elsewhere changes the slip. local commits settle in milliseconds; deferring either to the lift costs a pointer ledger in the engine.
 - **the engine is cut in two prs.** c adds and d deletes, so the shipped dock stands on the new engine for one pr. cost: for that pr the engine carries `setColor`, `chatIssue` and the outside-click reason beside their replacements.
 - **this lands last of four.** foot, stow and seat each edit a file this cut rewrites. cost: it waits. landed first, the seat's band row and the foot's brow would need rewording, and stow's legend sign would land on a moved strip.
-- **the 5× cut remains unmet.** the eight measured files lose 223 source lines. the complete web change adds 632, including shared press admission, ink, held passage routing and exact draft recovery. a stronger cut needs a smaller feature surface or a separate simplification of the shipped selection and authored-writing machinery.
+- **the 5× cut remains unmet.** the eight measured files lose 215 source lines. the complete web change adds 684, including shared press admission, ink, held passage routing and exact draft recovery. a stronger cut needs a smaller feature surface or a separate simplification of the shipped selection and authored-writing machinery.
 - **handset qualification is deferred.** if a webview cancels the pointer after its own long press, the fan stays open for a tap. the installed-phone replay must establish whether the slide works on that build.
 - **the share page keeps `add to today`.** it is a fourth surface and not in this cut. cost: the today act has two names until it is.
 - **journey 10 may be half manual.** the lab cannot fault a local commit today and no product seam is added for it.
