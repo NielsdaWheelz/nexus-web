@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, type PointerEvent } from "react";
 
 /**
  * Physical release ownership outlives the gesture and its mounted origin.
@@ -38,13 +38,16 @@ export function useDismissDrag({ dismissPx, admit, travel, onDismiss }: {
   onDismiss(release: () => void): void;
 }) {
   const press = useRef<DismissPress | { phase: "Released" } | null>(null);
+  const retire = (held: DismissPress) => {
+    press.current = null;
+    suppressPointerReleaseClick(held.pointerId);
+    travel(held.surface, null);
+  };
   useLayoutEffect(() => {
     const held = press.current;
     if (held === null || held.phase === "Released" || held.capture.isConnected) return;
     // A removed control loses capture at the document, outside the surface's handlers.
-    press.current = null;
-    suppressPointerReleaseClick(held.pointerId);
-    travel(held.surface, null);
+    retire(held);
   });
   const tracked = (event: PointerEvent<HTMLElement>) => {
     const current = press.current;
@@ -53,9 +56,8 @@ export function useDismissDrag({ dismissPx, admit, travel, onDismiss }: {
   const moved = (event: PointerEvent<HTMLElement>, start: DismissPress) =>
     start.phase === "Moved" || Math.hypot(event.clientX - start.x, event.clientY - start.y) > TAP_SLOP_PX;
   const cancel = (event: PointerEvent<HTMLElement>) => {
-    if (tracked(event) === null) return;
-    press.current = { phase: "Released" };
-    travel(event.currentTarget, null);
+    const held = tracked(event);
+    if (held !== null) retire(held);
   };
   return {
     onPointerDown(event: PointerEvent<HTMLElement>) {
@@ -79,26 +81,22 @@ export function useDismissDrag({ dismissPx, admit, travel, onDismiss }: {
     onPointerUp(event: PointerEvent<HTMLElement>) {
       const start = tracked(event);
       if (start === null) return;
-      const dismissed = event.clientY - start.y >= dismissPx;
-      const consume = dismissed || moved(event, start);
+      if (event.clientY - start.y < dismissPx) {
+        if (moved(event, start)) retire(start);
+        else press.current = null;
+        return;
+      }
       const released = { phase: "Released" } as const;
-      press.current = consume ? released : null;
-      if (consume) suppressPointerReleaseClick(event.pointerId);
-      const surface = event.currentTarget;
-      if (dismissed) {
-        onDismiss(() => {
-          // A later press can have acquired this surface before an animated exit settles.
-          if (press.current === released) travel(surface, null);
-        });
-      } else travel(surface, null);
+      press.current = released;
+      suppressPointerReleaseClick(start.pointerId);
+      onDismiss(() => {
+        if (press.current === released) {
+          press.current = null;
+          travel(start.surface, null);
+        }
+      });
     },
     onPointerCancel: cancel,
     onLostPointerCapture: cancel,
-    onClickCapture(event: MouseEvent<HTMLElement>) {
-      if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target) || press.current?.phase !== "Released" || event.detail === 0) return;
-      press.current = null;
-      event.preventDefault();
-      event.stopPropagation();
-    },
   };
 }
