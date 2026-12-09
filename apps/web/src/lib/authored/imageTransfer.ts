@@ -8,6 +8,9 @@ export type ImageAttempt = {id:null;state:"idle"} | {id:string;state:"confirmed"
 export type ImageDebt = {owed:boolean;refused:boolean};
 export type Serialize = <T>(operation: () => Promise<T>) => Promise<T>;
 
+export function imageReadUnavailable(status:number): boolean {
+  return [0,401,403,404,426,429].includes(status) || status >= 500;
+}
 const headers = (account:string) => ({"X-Nexus-Wire":String(WIRE_REVISION),"X-Nexus-Account":account});
 const url = (id:string) => "/api/authored/images/" + encodeURIComponent(id);
 export async function uploadOwedImage(persistence:Persistence, account:string, after:string, signal:AbortSignal, local:Serialize): Promise<ImageAttempt> {
@@ -38,7 +41,7 @@ export async function readOrFetchImage(persistence:Persistence, account:string, 
   let response: Response;
   try {response = await fetch(url(id), {credentials:"same-origin",cache:"no-store",headers:headers(account),signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});}
   catch {signal.throwIfAborted(); return null;}
-  if (response.status === 404 || response.status === 429 || response.status >= 500) return null;
+  if (imageReadUnavailable(response.status)) {signal.throwIfAborted(); return null;}
   if (!response.ok) throw new Error("couldn’t retrieve the image");
   const remoteWidth = response.headers.get("X-Nexus-Image-Width"), remoteHeight = response.headers.get("X-Nexus-Image-Height");
   if (remoteWidth !== String(width) || remoteHeight !== String(height)) {

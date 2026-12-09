@@ -9,7 +9,7 @@ import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationI
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
 import { Sync } from "./sync";
-import type {ImageAttempt,ImageDebt} from "./imageTransfer";
+import {imageReadUnavailable, type ImageAttempt, type ImageDebt} from "./imageTransfer";
 import { scheduleReplication } from "./schedule";
 import { setNativeForeground } from "@/lib/native/foreground";
 import { ApiError } from "@/lib/api/client";
@@ -385,7 +385,8 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         return image ? new Blob([image.bytes],{type:image.mime}) : null;
       } catch (error) {
         signal.throwIfAborted();
-        if (error && typeof error === "object" && "status" in error && (error.status === 0 || error.status === 404 || error.status === 429 || Number(error.status) >= 500)) return null;
+        if (closed || error === protocolFailure) throw error;
+        if (error && typeof error === "object" && "status" in error && typeof error.status === "number" && imageReadUnavailable(error.status)) return null;
         throw error;
       }
     },
