@@ -26,6 +26,13 @@ an embed keep their place on that chain. the [admission model](../models/Outline
 checked 23,987 distinct states. ignoring priority or accepting a retired result
 each produced a counterexample. the new timing gate is pending.
 
+the paired transport trace in
+`android-profile-wire-567b520a5/observations/leaf-native-windows-profile.json`
+also showed a 29.7 ms explicit fold read and a 2,592.8 ms post-click
+result. the root window read took 247.9 ms cold and 277.9 ms warm, before
+snapshot admission and paint. page and note now start with the existing
+one-row window used by the journal. viewport reads fill the remaining space.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if

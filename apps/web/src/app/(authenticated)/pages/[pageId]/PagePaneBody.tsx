@@ -87,7 +87,7 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
   }, [say]);
   const outline = useRef<LocalOutlineHandle | null>(null);
   const rootField = useMemo(() => ({label: "page title", placeholder: pageTitle("", date)}), [date]);
-  const root = useLocalOutlineRoot({rootRef, workPageRef: date === null ? rootRef : null, prelude, apiRef: outline, filter, rootField, primaryWriting: true});
+  const root = useLocalOutlineRoot({rootRef, workPageRef: date === null ? rootRef : null, prelude, apiRef: outline, filter, rootField, primaryWriting: true, initialRows: 1});
   usePaneReturnReady(root.ready || root.error !== null);
   const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? "", date);
   usePaneChrome({workHistory: root.controller?.history,

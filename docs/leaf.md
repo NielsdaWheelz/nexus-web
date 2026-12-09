@@ -145,6 +145,8 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 - **nothing follows live:** not a second occurrence, pane or tab.
 - **fold rows are never pruned.** ten thousand presses cost about a megabyte, read once at account open.
 - **first sight costs one live query per open branch, level by level.** no batched tree read is added; the viewport already sleeps branches out of view. if a rule-10 sample fails, batching `outline_windows` is the remedy and needs its own decision.
+- **ready explicit folds take precedence.** passive window admissions wait behind a ready explicit fold. work already in admission finishes first, and closing a branch or retiring an embed keeps its place on the same chain.
+- **the first window holds one row.** page and note use the journal's small opening read. the viewport requests the remaining rows as needed, so the first row can appear while the rest of the paper fills.
 - **which occurrence of a shared note opens** depends on load order. the gate bounds a clique; it is not a canonical choice.
 - **the clique journey enters through one edge.** an open note contributes at most its degree minus its arrival edge. a six-note clique with one page link can show at most 26 rows. giving the page a link to every note adds five arrival rows and five to the sum of note degrees. when its six siblings all open, that graph shows 36 rows. the outline keeps those links.
 - **the halo replaces the approved ring,** because the work margin now draws todos as rings.
