@@ -1,281 +1,236 @@
 "use client";
 
-import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
-import { useListBox, useListBoxSection, useOption } from "react-aria/useListBox";
-import { Item } from "react-stately/Item";
-import { Section } from "react-stately/Section";
-import { useListState, type ListState } from "react-stately/useListState";
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import { sentence } from "@/components/feedback/stage";
 import PickerSurface from "@/components/ui/PickerSurface";
+import { Ramp, Rungs } from "@/components/ui/Ramp";
 import { ControlContents } from "@/components/ui/control";
 import { TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import type { ServerValue } from "@/lib/api/serverState";
-import {
-  choiceUnavailable,
-  chooseModel,
-  chooseThinking,
-  modelVariants,
-  routeKey,
-  unreadyReason,
-  type ModelVariant,
-  type Route,
-  type ResolvedSelection,
-  type SelectionEditor,
-} from "@/lib/chat/selection";
+import { find, move, settle, standing, type Cursor, type Move } from "@/lib/chat/rosterNav";
+import { roster, select, unreadyReason, type ResolvedSelection, type RunnableRoad, type Selected, type Stop } from "@/lib/chat/selection";
 import type { Catalog, Selection } from "@/lib/chat/wire";
 import { revealCollectionItem } from "@/lib/ui/collection";
 import * as Icon from "@/lib/ui/icons";
-import { wasOverlayInvokedByTouch } from "@/lib/ui/overlay";
 import { usePointerGesture } from "@/lib/ui/pointerGesture";
 import collection from "@/components/ui/Collection.module.css";
 import styles from "./GenerationPicker.module.css";
 
-type ModelOption = {
-  id: string;
-  label: string;
-  unavailable_reason: string | null;
-} & ({ route: Route; variant: ModelVariant } | { route: null; variant: null });
-type ProviderSection = { id: string; label: string; reason: string | null; options: ModelOption[] };
+const moves = new Map<string, Move>([
+  ["ArrowUp", "up"], ["ArrowDown", "down"], ["ArrowLeft", "left"], ["ArrowRight", "right"], ["Home", "home"], ["End", "end"],
+]);
+const isTouchClick = (event: MouseEvent) => event instanceof PointerEvent && event.pointerType === "touch";
 
-/** One exact model/effort choice. Navigation never commits; effort changes keep the panel open. */
 export default function GenerationPicker({ catalogRead, choice, refused, recallPending, onChange, returnFocus }: {
   catalogRead: ServerValue<Catalog>;
   choice: ResolvedSelection;
   refused(value: Selection): boolean;
   recallPending: boolean;
-  onChange(value: SelectionEditor): void;
+  onChange(value: Selected): void;
   returnFocus(): void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<{ cursor: Cursor | null; touch: boolean } | null>(null);
   const [pressSize, setPressSize] = useState<{ width: number; height: number } | null>(null);
   usePointerGesture({ enabled: true, onComplete: () => setPressSize(null) });
   const trigger = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLUListElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const focusReplacement = useRef(false);
+  const viewport = useRef<HTMLDivElement>(null);
   const skipReturn = useRef(false);
-  const touch = useRef(false);
+  const typed = useRef({ text: "", until: 0 });
   const id = useId();
-  const descriptionId = useId();
+  const descriptionId = `${id}-description`;
+  const rowId = (key: string) => `${id}-${encodeURIComponent(key)}`;
+  const cellId = (key: string, stop: string | null) => `${rowId(key)}:${stop === null ? "name" : encodeURIComponent(JSON.stringify(stop))}`;
   const catalog = catalogRead.status === "ready" ? catalogRead.data : null;
-  const { value, route, model, modelKey, effort, variant, reason } = choice;
-  const currentKey = value.kind === "Selected" ? value.selection.reasoning : null;
-  const sections: ProviderSection[] = catalog?.routes.map(row => ({
-    id: routeKey(row.route),
-    label: row.label,
-    reason: row.readiness.kind === "Ready" ? null : unreadyReason(row.readiness),
-    options: modelVariants(row, refused).map(item => ({
-      id: JSON.stringify([routeKey(row.route), item.key]),
-      label: item.mode === null ? item.model.label : `${item.model.label} · ${item.reasoning[0].mode_label}`,
-      unavailable_reason: item.unavailable,
-      route: row.route,
-      variant: item,
-    })),
-  })) ?? [];
-  const selectedId = value.kind === "Uninitialized" ? null
-    : JSON.stringify([route ? routeKey(route) : null, variant?.key ?? JSON.stringify(value)]);
-  if (catalog && selectedId !== null && !sections.some(section => section.options.some(option => option.id === selectedId))) {
-    const missing: ModelOption = {
-      id: selectedId,
-      label: model?.label ?? modelKey ?? "model unavailable",
-      unavailable_reason: currentKey && reason ? `${currentKey} · ${reason}` : reason,
-      route: null,
-      variant: null,
-    };
-    const section = sections.find(section => section.id === (route ? routeKey(route) : null));
-    if (section) section.options.unshift(missing);
-    else sections.unshift({
-      id: route ? routeKey(route) : "unknown provider",
-      label: route?.kind === "AntigravityPersonal" ? "Antigravity subscription" : route?.kind === "ProviderApi" ? route.provider : route?.kind === "CodexPersonal" ? "Codex" : "unknown provider",
-      reason,
-      options: [missing],
-    });
+  const { value, road, stop, name, reason } = choice;
+  const selection = value.kind === "Selected" ? value.selection : null;
+  const visibleCatalog = open ? catalog : null;
+  const makers = useMemo(() => visibleCatalog ? roster(visibleCatalog, refused) : [], [visibleCatalog, refused]);
+  const cursor = open && settle(makers, selection, open.cursor);
+  const roads = makers.flatMap(maker => maker.families.flatMap(family => family.roads));
+  const current = roads.find(row => row.key === cursor?.road);
+  const touch = open?.touch ?? false;
+  // Reconcile before rendering. A removed cursor must not reappear in a later catalog.
+  if (open && (open.cursor || !touch) && (open.cursor?.road !== cursor?.road || open.cursor?.stop !== cursor?.stop)) {
+    setOpen({ ...open, cursor: touch && open.cursor?.road !== cursor?.road ? null : cursor });
   }
-  const options = sections.flatMap(section => section.options);
-  const current = options.find(option => option.id === selectedId);
-  const choices = variant?.selectable ?? [];
-  const fixed = effort !== null && variant?.reasoning.length === 1;
-  const index = choices.findIndex(choice => choice.key === currentKey);
-  const ladder = JSON.stringify(choices.map(choice => choice.key));
-  const waiting = value.kind === "Uninitialized";
-  const busy = (waiting && recallPending) || catalogRead.status === "loading" || (catalogRead.status === "failed" && catalogRead.retrying);
-  const modelLabel = current?.label ?? modelKey ?? "model unavailable";
-  const effortLabel = effort?.effort_label ?? currentKey ?? "effort unavailable";
+
+  const busy = (selection === null && recallPending) || catalogRead.status === "loading" || (catalogRead.status === "failed" && catalogRead.retrying);
   const description = reason ?? (catalogRead.status === "loading" ? "models are loading."
     : catalogRead.status === "failed" ? sentence(TRANSPORT_LINES[transportOf(catalogRead.error)].read("models")) : null);
-  const native = catalog?.routes.find(row => row.route.kind === "CodexPersonal");
-  const state = useListState<ModelOption>({
-    children: sections.map(section => <Section key={section.id} title={section.label}>
-      {section.options.map(option => <Item key={option.id} textValue={option.label}>{option.label}</Item>)}
-    </Section>),
-    selectionMode: "single",
-    selectionBehavior: "toggle",
-    disallowEmptySelection: true,
-    allowDuplicateSelectionEvents: true,
-    selectedKeys: selectedId === null ? [] : [selectedId],
-    disabledKeys: options.filter(option => option.unavailable_reason !== null).map(option => option.id),
-    onSelectionChange: keys => {
-      if (keys === "all") return;
-      const key = keys.values().next().value;
-      const option = options.find(option => option.id === key);
-      if (!option || option.unavailable_reason !== null || option.variant === null) return;
-      const next = chooseModel(option.route, option.variant);
-      onChange(next);
-      if (next.kind !== "Selected") return;
-      skipReturn.current = !touch.current;
-      setOpen(false);
-      if (!touch.current) returnFocus();
-    },
-  });
-  const { listBoxProps } = useListBox({
-    "aria-label": "model",
-    autoFocus: false,
-    escapeKeyBehavior: "none",
-    shouldSelectOnPressUp: true,
-    shouldFocusOnHover: true,
-  }, state, list);
-  const watchEffortFocus = useCallback((node: HTMLElement | null) => {
-    if (node) return () => { if (node === document.activeElement) focusReplacement.current = true; };
-  }, []);
-  useLayoutEffect(() => {
-    const key = state.selectionManager.focusedKey;
-    if (key === null || options.some(option => option.id === key && option.unavailable_reason === null)) return;
-    const ownedFocus = state.selectionManager.isFocused;
-    state.selectionManager.setFocusedKey(null);
-    if (ownedFocus) list.current?.focus();
-  });
-  useLayoutEffect(() => {
-    if (!focusReplacement.current) return;
-    focusReplacement.current = false;
-    const content = panel.current;
-    if (!open || !content || (document.activeElement !== document.body && !content.contains(document.activeElement))) return;
-    (content.querySelector<HTMLElement>("[data-effort-choice]") ?? list.current)?.focus({ preventScroll: true });
-  });
-  const show = () => {
+  const readyRoad = road?.kind === "Runnable" && stop ? road : null;
+  const mode = road && road.model.reasoning.some(item => item.mode !== road.mode)
+    ? road.model.reasoning.find(item => item.mode === road.mode)?.mode_label : null;
+  const metered = road?.route.billing.kind === "MeteredApi";
+
+  const show = (touch: boolean) => {
     if (open) return;
-    touch.current = wasOverlayInvokedByTouch();
     skipReturn.current = false;
-    setOpen(true);
+    typed.current = { text: "", until: 0 };
+    setOpen({ cursor: null, touch });
     if (catalogRead.status === "ready") void (catalogRead.error ? catalogRead.refetch() : catalogRead.revalidate());
     else if (catalogRead.status === "failed" && !catalogRead.retrying) void catalogRead.refetch();
   };
+  const arm = (next: Cursor) => {
+    if (open && (next.road !== open.cursor?.road || next.stop !== open.cursor?.stop)) setOpen({ ...open, cursor: next });
+  };
+  const commit = (row: RunnableRoad, target: Stop | null, byTouch = false) => {
+    if (!target) return;
+    onChange(select(row, target));
+    if (touch) arm({ road: row.key, stop: target.key });
+    else {
+      skipReturn.current = true;
+      setOpen(null);
+      // A narrow keyboard-opened sheet must release the text field before focus can move.
+      if (!byTouch) requestAnimationFrame(() => {
+        if (trigger.current?.getAttribute("aria-expanded") === "false") returnFocus();
+      });
+    }
+  };
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!cursor || current?.kind !== "Runnable" || event.nativeEvent.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey && event.key.length !== 1) return;
+    const direction = moves.get(event.key);
+    let next = cursor;
+    if (direction) next = move(makers, selection, cursor, direction);
+    else if (event.key === "Enter" || event.key === " ") {
+      if (!event.repeat) commit(current, current.ladder.find(stop => stop.key === cursor.stop) ?? null);
+    } else if (/^\p{L}$/u.test(event.key)) {
+      const now = performance.now();
+      typed.current = { text: (typed.current.until > now ? typed.current.text : "") + event.key, until: now + 700 };
+      next = find(makers, selection, cursor, typed.current.text);
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+    arm(next);
+    const row = document.getElementById(rowId(next.road));
+    if (row && next.road !== cursor.road) {
+      const port = event.currentTarget.closest<HTMLElement>('[data-collection-constrained="true"]') ?? event.currentTarget;
+      const { top, bottom } = port.getBoundingClientRect();
+      revealCollectionItem(event.currentTarget, row, { top: top + (row.parentElement?.firstElementChild?.clientHeight ?? 0), bottom });
+    }
+  };
+
   return <>
     <button ref={trigger} type="button" className={styles.trigger}
       style={pressSize ? { minInlineSize: pressSize.width, minBlockSize: pressSize.height } : undefined}
-      aria-label={waiting ? "model" : `model and effort: ${modelLabel}, ${effortLabel}`}
-      aria-describedby={description ? descriptionId : undefined} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} aria-busy={busy || undefined}
+      aria-describedby={description ? descriptionId : undefined} aria-haspopup="dialog" aria-expanded={open !== null}
+      aria-controls={open ? id : undefined} aria-busy={busy || undefined}
       onPointerDown={event => {
         if (event.button !== 0 || !event.isPrimary) return;
-        // A focus-triggered recall may shorten the label before this press clicks.
+        // Recall can shorten the name between pointerdown and click.
         const { width, height } = event.currentTarget.getBoundingClientRect();
         setPressSize({ width, height });
       }}
-      onClick={event => { event.stopPropagation(); if (open) setOpen(false); else show(); }}
+      onClick={event => {
+        event.stopPropagation();
+        if (open) setOpen(null);
+        else show(isTouchClick(event.nativeEvent));
+      }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.repeat && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault(); event.stopPropagation(); return;
-        }
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault(); event.stopPropagation(); show();
+          event.preventDefault(); event.stopPropagation();
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault(); event.stopPropagation(); show(false);
         }
       }}>
-      <span className={styles.model}>
-        {reason !== null || catalogRead.status === "failed" ? <Icon.Warning size={16} aria-hidden="true" className={styles.warning} /> : null}
-        {waiting ? "model" : modelLabel}
-      </span>
-      <span className={styles.effortValue}>
-        {!waiting ? <>
-          {!fixed && index >= 0 && choices.length > 1 ? <Icon.Effort size={16} aria-hidden="true" position={index / (choices.length - 1)} /> : null}
-          {effortLabel}
-        </> : null}
-        <span className={styles.chevron}><ControlContents busy={busy} icon={<Icon.Choose size={12} aria-hidden="true" />} /></span>
-      </span>
+      {reason !== null || catalogRead.status === "failed" ? <Icon.Warning size={16} aria-hidden="true" className={styles.warning} /> : null}
+      <span className={styles.name}>{name ?? "model"}{mode ? ` · ${mode}` : ""}</span>
+      {metered ? <span className={styles.tag}>metered</span> : null}
+      <span className={styles.chevron}><ControlContents busy={busy} icon={<Icon.Choose size={12} aria-hidden="true" />} /></span>
     </button>
     {description ? <span id={descriptionId} className="sr-only">{description}</span> : null}
-    <PickerSurface active={open} onClose={() => setOpen(false)} anchor={() => trigger.current}
-      skipReturnFocus={() => skipReturn.current} title="model and effort" panelId={id} placement="above" className={styles.surface}
-      slipContent={list}
-      initialFocus={surface => {
-        const target = current?.unavailable_reason === null ? current : options.find(option => option.unavailable_reason === null);
-        state.selectionManager.setFocused(true);
-        state.selectionManager.setFocusedKey(target?.id ?? null);
-        return [...surface.querySelectorAll<HTMLElement>("[data-choice-id]")].find(element => element.dataset.choiceId === target?.id) ?? list.current ?? surface;
+    {readyRoad && stop && (readyRoad.ladder.length === 1 ? <span className={styles.fixed}>{stop.effort_label}</span>
+      : <span className={styles.inline} onClick={event => {
+        if (isTouchClick(event.nativeEvent)) show(true);
       }}>
-      <div ref={panel} className={styles.panel}>
-        {catalogRead.status === "loading" ? <Ruling />
-          : catalogRead.status === "failed" ? <Failed error={catalogRead.error} noun="models" retry={{ run: catalogRead.refetch, busy: catalogRead.retrying }} />
-          : <>
-            <ul {...listBoxProps} ref={list} className={collection.compactViewport} data-collection-viewport=""
-              onKeyDown={event => { if (event.key !== "Tab") listBoxProps.onKeyDown?.(event); }}
-              onKeyDownCapture={event => {
-                if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || (event.shiftKey && event.key !== "Tab")) {
-                  event.stopPropagation(); return;
-                }
-                if (event.repeat && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); event.stopPropagation(); }
-              }}>
-              {sections.map(section => <Models key={section.id} section={section} state={state} />)}
-            </ul>
-            {options.length === 0 ? <p className={styles.reason}>no chat models available.</p> : null}
-            {fixed || !variant ? null : <div className={styles.effort} role="group" aria-label="effort">
-              {effort && choiceUnavailable(effort) ? <p className={styles.reason}>{choiceUnavailable(effort)}</p> : null}
-              {index >= 0 && choices.length > 1 ? <div className={styles.rail}>
-                <input key={ladder} ref={watchEffortFocus} data-effort-choice="true" type="range" min={0} max={choices.length - 1} step={1}
-                  value={index} aria-label="effort" aria-valuetext={choices[index].effort_label}
-                  onChange={event => {
-                    const choice = choices[Number(event.currentTarget.value)];
-                    if (route && variant && choice) onChange(chooseThinking(route, variant.model.key, choice.key));
-                  }} />
-                <div className={styles.stops} aria-hidden="true">
-                  {choices.map((choice, position) => <span key={choice.key} data-current={position === index || undefined}>{choice.effort_label}</span>)}
-                </div>
-              </div> : choices.length > 0 ? <div className={styles.choices}>
-                {choices.map(choice => <button type="button" ref={watchEffortFocus} data-effort-choice="true" key={choice.key}
-                  onClick={() => {
-                    if (route && variant) onChange(chooseThinking(route, variant.model.key, choice.key));
-                  }}>{choice.effort_label}</button>)}
-              </div> : <p className={styles.reason}>{reason ?? "effort unavailable"}</p>}
-            </div>}
-            {native && native.readiness.kind !== "Ready" ? <div className={styles.footer}><Fact
-              line={{ fact: `${native.label}: ${unreadyReason(native.readiness)}` }}
-              verbs={[{ label: "retry", commandKey: "read model catalog", run: catalogRead.refetch, busy: catalogRead.refreshing }]} /></div> : null}
-          </>}
+        <Ramp key={readyRoad.key} label="effort" layout="inline" stops={readyRoad.ladder.map(item => item.effort_label)}
+          value={readyRoad.ladder.indexOf(stop)} onChange={index => onChange(select(readyRoad, readyRoad.ladder[index]))} />
+      </span>)}
+    <PickerSurface active={open !== null} onClose={() => setOpen(null)} anchor={() => trigger.current}
+      skipReturnFocus={() => skipReturn.current} returnFocusOnOutside title="model and effort" panelId={id}
+      placement="above" heightLimit="available" className={styles.surface} slipContent={viewport}
+      initialFocus={() => {
+        const port = viewport.current;
+        const row = cursor && document.getElementById(rowId(cursor.road));
+        if (port && row) {
+          const scroll = port.closest<HTMLElement>('[data-collection-constrained="true"]') ?? port;
+          scroll.scrollTop += row.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+            - (scroll.clientHeight - row.offsetHeight) / 2;
+        }
+        return touch ? null : port;
+      }}>
+      <div ref={viewport} className={`${collection.contentViewport} ${styles.roster}`} data-collection-viewport=""
+        role={touch ? "list" : "grid"} aria-label="model and effort" tabIndex={touch ? undefined : 0}
+        aria-activedescendant={!touch && cursor ? cellId(cursor.road, cursor.stop) : undefined} onKeyDown={touch ? undefined : keys}>
+        {makers.map(maker => <div key={maker.label} role={touch ? "presentation" : "rowgroup"} aria-label={touch ? undefined : maker.label}>
+          <div className={styles.head} role="presentation">{maker.label}</div>
+          {maker.families.flatMap(family => family.roads.map((row, index) => {
+            const armed = cursor?.road === row.key;
+            const selected = road?.key === row.key ? stop : null;
+            const label = <span className={styles.whom}><span className={styles.name}>{family.label}</span><span className={styles.tag}>{row.tag}</span></span>;
+            if (row.kind === "Unrunnable") return <div id={rowId(row.key)} key={row.key} className={styles.row}
+              role={touch ? "listitem" : "row"} aria-disabled="true" aria-describedby={`${rowId(row.key)}-reason`} data-repeat={index > 0 || undefined}>
+              <span role={touch ? undefined : "rowheader"}>{label}</span>
+              <span id={`${rowId(row.key)}-reason`} className={styles.level}>{row.reason}</span>
+            </div>;
+            const home = standing(row, selection);
+            const chosen = selected && row.ladder.indexOf(selected);
+            const rest = selected ? null : home && row.ladder.indexOf(home);
+            const preview = armed ? row.ladder.findIndex(item => item.key === cursor.stop) : -1;
+            const labels = row.ladder.map(item => item.effort_label);
+            const ask = home === null;
+            const prompt = ask ? `${rowId(row.key)}-effort` : undefined;
+            const level = row.ladder[preview]?.effort_label ?? selected?.effort_label;
+            if (touch) return <div id={rowId(row.key)} key={row.key} role="listitem">
+              <button type="button" className={`${styles.row} ${styles.touch}`} data-repeat={index > 0 || undefined}
+                aria-label={[family.label, row.tag, selected?.effort_label].filter(Boolean).join(", ")}
+                aria-current={selected ? true : undefined} aria-describedby={prompt}
+                onClick={() => { if (home) commit(row, home); else arm({ road: row.key, stop: null }); }}>
+                {label}
+                <span className={styles.dial}>
+                  {labels.length > 1 ? <Rungs stops={labels} chosen={chosen} preview={null} rest={rest} labelled={false} /> : null}
+                  {ask ? <span id={prompt} className={styles.level}>choose effort</span> : null}
+                </span>
+              </button>
+              {open?.cursor?.road === row.key ? <div className={styles.unfold}>
+                {labels.length > 1 ? <Ramp label="effort" layout="ladder" stops={labels} value={chosen}
+                  onChange={index => commit(row, row.ladder[index])} />
+                  : <button type="button" onClick={() => commit(row, row.ladder[0])}>{labels[0]}</button>}
+              </div> : null}
+            </div>;
+            const cell = (index: number) => {
+              const item = row.ladder[index];
+              return {
+                id: cellId(row.key, item.key), role: "gridcell", "aria-label": item.effort_label, "aria-selected": index === chosen,
+                onPointerMove: () => arm({ road: row.key, stop: item.key }),
+                onClick: (event: ReactMouseEvent<HTMLElement>) => commit(row, item, isTouchClick(event.nativeEvent)),
+              };
+            };
+            return <div id={rowId(row.key)} key={row.key} className={styles.row} role="row"
+              data-repeat={index > 0 || undefined} data-active={armed || undefined} data-selected={selected !== null || undefined}>
+              <span role="rowheader" id={cellId(row.key, null)} aria-describedby={prompt}
+                onPointerMove={() => arm({ road: row.key, stop: home?.key ?? null })}
+                onClick={event => commit(row, home, isTouchClick(event.nativeEvent))}>{label}</span>
+              <span className={styles.dial} role="presentation">
+                {labels.length > 1 ? <Rungs stops={labels} chosen={chosen}
+                  preview={preview < 0 ? null : preview} rest={rest} labelled={false} cell={cell} />
+                  : <span className={styles.level} {...cell(0)}>{labels[0]}</span>}
+                {labels.length > 1 && level ? <span className={styles.level} aria-hidden="true">{level}</span> : null}
+                {ask ? <span id={prompt} className={preview < 0 ? styles.level : "sr-only"}>choose effort</span> : null}
+              </span>
+            </div>;
+          }))}
+        </div>)}
       </div>
+      {catalogRead.status === "loading" ? <Ruling /> : null}
+      {catalogRead.status === "failed" ? <Failed error={catalogRead.error} noun="models" retry={{ run: catalogRead.refetch, busy: catalogRead.retrying }} /> : null}
+      {catalog && !roads.length ? <p className={styles.empty}>no chat models available.</p> : null}
+      {catalogRead.status === "ready" && catalogRead.data.routes.map(route => route.readiness.kind === "Ready" ? null : <div key={route.label} className={styles.footer}><Fact
+        line={{ fact: `${route.label}: ${unreadyReason(route.readiness)}` }}
+        verbs={[{ label: "retry", commandKey: "read model catalog", run: catalogRead.refetch, busy: catalogRead.refreshing }]} /></div>)}
     </PickerSurface>
   </>;
-}
-
-function Models({ section, state }: { section: ProviderSection; state: ListState<ModelOption> }) {
-  const heading = <>{section.label}{section.reason ? <> · {section.reason}</> : null}</>;
-  const { itemProps, headingProps, groupProps } = useListBoxSection({ heading });
-  return <li {...itemProps}>
-    <div {...headingProps} className={styles.heading}>{heading}</div>
-    <ul {...groupProps} className={styles.group}>
-      {section.options.map(option => <ModelRow key={option.id} option={option} state={state} />)}
-    </ul>
-  </li>;
-}
-
-function ModelRow({ option, state }: { option: ModelOption; state: ListState<ModelOption> }) {
-  const ref = useRef<HTMLLIElement>(null);
-  const { optionProps, labelProps, descriptionProps, isFocused, isSelected } = useOption({ key: option.id }, state, ref);
-  useLayoutEffect(() => {
-    const item = ref.current;
-    const viewport = item?.closest<HTMLElement>("[data-collection-viewport]");
-    if (isFocused && item && viewport) revealCollectionItem(viewport, item);
-  }, [isFocused]);
-  return <li {...optionProps} ref={ref} data-choice-id={option.id} data-active={isFocused || undefined} data-selected={isSelected || undefined} className={collection.row}
-    onKeyDown={event => {
-      optionProps.onKeyDown?.(event);
-      // Closing restores focus before native activation; the same key must not reopen the trigger.
-      if (event.key === "Enter" || event.key === " ") event.preventDefault();
-    }}>
-    <span className={collection.content}>
-      <span {...labelProps}>{option.label}</span>
-      {option.unavailable_reason ? <span {...descriptionProps} className={collection.detail}>{option.unavailable_reason}</span> : null}
-    </span>
-    {isSelected ? <Icon.Check size={16} aria-hidden="true" className={collection.adornment} /> : null}
-  </li>;
 }

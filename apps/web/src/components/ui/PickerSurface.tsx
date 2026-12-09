@@ -30,6 +30,7 @@ export default function PickerSurface({
   onClose,
   anchor,
   returnFocusFallback,
+  returnFocusOnOutside,
   skipReturnFocus,
   title,
   focusKey,
@@ -52,6 +53,8 @@ export default function PickerSurface({
   /** Positions the panel and takes focus back on close. */
   readonly anchor: ReturnFocusTarget;
   readonly returnFocusFallback?: ReturnFocusTarget;
+  /** Outside dismissal returns focus to the anchor, even when the press lands elsewhere. */
+  readonly returnFocusOnOutside?: boolean;
   /** Read at close: true when the caller already moved focus elsewhere. */
   readonly skipReturnFocus?: () => boolean;
   /** The surface's accessible name. */
@@ -81,7 +84,7 @@ export default function PickerSurface({
     enabled: desktop,
     placement,
     align,
-    flip: true,
+    flip: placement !== "above" || heightLimit !== "available",
     keepAnchorVisible: true,
   });
   useCollectionLayout(regionRef, region);
@@ -96,6 +99,7 @@ export default function PickerSurface({
     returnFocus: true,
     returnFocusTo: anchor,
     returnFocusFallback,
+    returnFocusOnOutside,
     skipReturnFocus,
     tabContinuation: () => region ? regionRef.current : panel.ref.current,
   });

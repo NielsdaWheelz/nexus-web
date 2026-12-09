@@ -65,10 +65,6 @@
   transform: rotate(calc((min(var(--dial-angle), 0) - 90) * 1deg));
 }
 
-.effort > .needle {
-  transition: transform var(--duration-fast) var(--ease-glide);
-}
-
 /* the task's sign. done, its tick takes the canvas over the disc. open, the tick is latent: a
    hover-capable pointer previews it on the sign it would complete. */
 .taskTick {

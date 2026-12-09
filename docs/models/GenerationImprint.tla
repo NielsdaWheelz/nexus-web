@@ -60,7 +60,8 @@ Spec == Init /\ [][Next]_vars
 \* The roster never rests on a road or stop the catalog cannot run.
 Sound == IF view = "closed" THEN armed = None /\ cursor = None
          ELSE /\ (armed = None) <=> (Runnable(cat) = {})
-              /\ armed # None => cursor \in cat[armed].ladder \cup {None}
+              /\ armed # None => /\ armed \in Runnable(cat)
+                                 /\ cursor \in cat[armed].ladder \cup {None}
 \* Navigation and the catalog never change the draft. A commit writes only a choice the catalog runs then.
 Exact == [][\/ sel' = sel
             \/ last' = "recall" /\ sel = None
