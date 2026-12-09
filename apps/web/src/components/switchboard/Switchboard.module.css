@@ -253,5 +253,4 @@
   .nexusMark { color: CanvasText; }
   .nexusCount { border-color: Canvas; background: CanvasText; color: Canvas; }
   .nexusButton:focus-visible { outline-color: Highlight; }
-  .toast > span { border-color: CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }
 }
