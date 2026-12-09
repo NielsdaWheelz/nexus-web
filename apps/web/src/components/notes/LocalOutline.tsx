@@ -139,7 +139,7 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
     if (attached) setPresented(true);
     else if (!controller || controller.releasePresentation()) setPresented(false);
   }, [attached, controller, revision]);
-  const presentation = useAuthoredPaneRoot(controller, configuredField, rootPresentation);
+  const presentation = useAuthoredPaneRoot(controller, configuredField, rootPresentation, primaryWriting);
   const type = readerType(useReaderProfile());
   usePaneAnchorGeometry({scope: `outline:${occurrencePrefix}`, geometry: controller?.readLayout().geometry ?? null, ready: true});
   useLayoutEffect(() => {onControllerReady?.(controller); return () => onControllerReady?.(null);}, [controller, onControllerReady]);

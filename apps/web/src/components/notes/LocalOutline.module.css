@@ -4,5 +4,5 @@
 }
 
 @media (any-pointer: coarse) {
-  .session.primaryWriting {--outline-disclose: 24px;}
+  div.primaryWriting {--outline-disclose: 24px;}
 }

@@ -305,7 +305,7 @@
   /* the controls span the first line and both pads without changing row height. */
   .bullet,
   .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {
-    height: var(--outline-row-pitch);
+    height: calc(1lh + 2 * var(--outline-pad));
     margin-block: calc(-1 * var(--outline-pad));
   }
   .row > [data-outline-guides] > span {pointer-events: none;}
