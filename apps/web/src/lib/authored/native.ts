@@ -32,6 +32,7 @@ function preparedForCommit(account: string, frame: CommitFrame, preparation?: Co
 }
 let nextId = 0;
 let installedPort: Port | null = null;
+let sendingInput: {port: Port; done: AbortSignal} | null = null;
 let recentPick: {account:string; sha256:string; length:number} | null = null;
 let protocolFailure: ApiError | null = null;
 let foregroundRevision = BigInt(-1);
@@ -94,23 +95,31 @@ function nativePort(): Port {
   }
   return port;
 }
-async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?: AbortSignal, timeout: number | null = 30_000, pixels?: ArrayBuffer): Promise<T> {
+async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?: AbortSignal, timeout: number | null = 30_000, pixels?: ArrayBuffer, transport?: {port:Port; posted?:()=>void}): Promise<T> {
   signal?.throwIfAborted();
   const id = ++nextId;
-  const port = nativePort();
+  const port = transport?.port ?? nativePort();
   return new Promise<T>((resolve, reject) => {
     const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); pending.delete(id); };
-    const cancel = () => port.postMessage(JSON.stringify({ id: ++nextId, op: "cancel", target_id: id }));
-    const abort = () => { cleanup(); cancel(); reject(signal?.reason ?? new DOMException("cancelled", "AbortError")); };
-    const timer = timeout === null ? undefined : setTimeout(() => { cleanup(); cancel(); reject(Object.assign(new Error("native authored operation did not acknowledge completion"), { status: 504 })); }, timeout);
+    const cancel = (reason: unknown) => {
+      cleanup(); reject(reason);
+      try { port.postMessage(JSON.stringify({ id: ++nextId, op: "cancel", target_id: id })); }
+      catch (error) { reportError(error); }
+    };
+    const abort = () => cancel(signal?.reason ?? new DOMException("cancelled", "AbortError"));
+    const timer = timeout === null ? undefined : setTimeout(() => cancel(Object.assign(new Error("native authored operation did not acknowledge completion"), { status: 504 })), timeout);
     pending.set(id, { op, resolve: value => { cleanup(); resolve(value as T); }, reject: error => { cleanup(); reject(error); } });
     signal?.addEventListener("abort", abort, { once: true });
-    const json = JSON.stringify({id, op, ...input});
-    if (!pixels) {port.postMessage(json); return;}
-    const header = new TextEncoder().encode(json), payload = new Uint8Array(4+header.length+pixels.byteLength);
-    new DataView(payload.buffer).setUint32(0,header.length);
-    payload.set(header,4); payload.set(new Uint8Array(pixels),4+header.length);
-    port.postMessage(payload.buffer);
+    try {
+      const json = JSON.stringify({id, op, ...input});
+      if (pixels) {
+        const header = new TextEncoder().encode(json), payload = new Uint8Array(4+header.length+pixels.byteLength);
+        new DataView(payload.buffer).setUint32(0,header.length);
+        payload.set(header,4); payload.set(new Uint8Array(pixels),4+header.length);
+        port.postMessage(payload.buffer);
+      } else port.postMessage(json);
+      transport?.posted?.();
+    } catch (error) { cleanup(); reject(error); }
   });
 }
 
@@ -152,12 +161,23 @@ async function call<T>(op: string, input: Record<string, unknown> = {}, signal?:
       combined.set(bytes.subarray(0,-1)); combined.set(suffix, bytes.length - 1); bytes = combined;
     }
   }
+  const port = nativePort();
+  while (sendingInput?.port === port) {
+    const wake = signal ? AbortSignal.any([signal, sendingInput.done]) : sendingInput.done;
+    if (!wake.aborted) await new Promise<void>(resolve => wake.addEventListener("abort", () => resolve(), {once:true}));
+    signal?.throwIfAborted();
+  }
+  const send = <R,>(name: string, fields: Record<string, unknown>, timeout?: number, posted?: () => void) => {
+    if (nativePort() !== port) throw new Error("native authored channel changed");
+    return frame<R>(name, fields, signal, timeout, undefined, {port, posted});
+  };
   const transfer_id = crypto.randomUUID();
+  let releaseInput: (() => void) | undefined;
   try {
     let byte_count: number;
     const timeout = op === "snapshot" || op === "export_images" ? 300_000 : op === "image_upload" ? 245_000 : 30_000;
     if (bytes.byteLength <= 24 * 1024) {
-      const result = await frame<{ kind: "inline"; byte_count: number; base64: string } | { kind: "transfer"; byte_count: number }>("invoke_inline", { transfer_id, base64: base64(bytes) }, signal, timeout);
+      const result = await send<{ kind: "inline"; byte_count: number; base64: string } | { kind: "transfer"; byte_count: number }>("invoke_inline", { transfer_id, base64: base64(bytes) }, timeout);
       if (result.kind === "inline") {
         const raw = unbase64(result.base64);
         if (raw.byteLength !== result.byte_count || raw.byteLength > 24 * 1024) throw new Error("invalid native authored inline framing");
@@ -165,22 +185,31 @@ async function call<T>(op: string, input: Record<string, unknown> = {}, signal?:
       }
       byte_count = result.byte_count;
     } else {
-      await frame("begin", { transfer_id, byte_count: bytes.byteLength }, signal);
-      for (let offset = 0; offset < bytes.byteLength; offset += 24 * 1024) await frame("chunk", { transfer_id, offset, base64: base64(bytes.subarray(offset, offset + 24 * 1024)) }, signal);
-      ({ byte_count } = await frame<{ byte_count: number }>("invoke", { transfer_id }, signal, timeout));
+      // Native reserves the entire input at begin. On this port the next input may follow invoke or discard.
+      const done = new AbortController();
+      const reservation = {port, done:done.signal};
+      sendingInput = reservation;
+      releaseInput = () => {
+        if (sendingInput === reservation) sendingInput = null;
+        done.abort();
+        releaseInput = undefined;
+      };
+      await send("begin", { transfer_id, byte_count: bytes.byteLength });
+      for (let offset = 0; offset < bytes.byteLength; offset += 24 * 1024) await send("chunk", { transfer_id, offset, base64: base64(bytes.subarray(offset, offset + 24 * 1024)) });
+      ({ byte_count } = await send<{ byte_count: number }>("invoke", { transfer_id }, timeout, releaseInput));
     }
     const output = new Uint8Array(byte_count);
     for (let offset = 0; offset < byte_count;) {
-      const chunk = await frame<{ base64: string; next_offset: number }>("read", { transfer_id, offset }, signal);
+      const chunk = await send<{ base64: string; next_offset: number }>("read", { transfer_id, offset });
       const raw = unbase64(chunk.base64);
       if (chunk.next_offset !== offset + raw.byteLength || raw.byteLength === 0) throw new Error("invalid native authored result framing");
       output.set(raw, offset); offset = chunk.next_offset;
     }
     return JSON.parse(new TextDecoder().decode(output));
   } catch (error) {
-    void frame("discard_transfer", { transfer_id }).catch(reportError);
+    void frame("discard_transfer", { transfer_id }, undefined, 30_000, undefined, {port}).catch(reportError);
     throw error;
-  }
+  } finally { releaseInput?.(); }
 }
 
 /** Canonical local text repairs old installations or a write whose derived sidecar did not fit.
@@ -406,7 +435,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   const replication = scheduleReplication(refresh => { sync.facts.online = navigator.onLine; return sync.step({ refresh }); }, reportError);
   type StateRecord = {[K in keyof Corpus]: {kind: K; value: Corpus[K][number]}}[keyof Corpus];
   type SnapshotPage = {replica:ReplicaState; records?:StateRecord[]; next:number|null};
-  const readSnapshot = (selection: StateSelection, first?: SnapshotPage) => serialize(async () => {
+  const readSnapshot = async (selection: StateSelection, first?: SnapshotPage) => {
     for (;;) {
       const states = emptyCorpus();
       let replica: ReplicaState | null = null, start: number | null = 0;
@@ -433,7 +462,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       }
       if (start === null && replica !== null) return {replica, states};
     }
-  });
+  };
   return {
     withCommand: async (work, selection) => {
       if (closed) throw new Error("authored account closed");
@@ -445,7 +474,9 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         lease = token;
         if (!selection) return await work();
         if (!first.replica || first.next === undefined) throw new Error("native command snapshot missing");
-        return await work(await readSnapshot(selection,{replica:first.replica,records:first.records,next:first.next}));
+        const page = {replica:first.replica, records:first.records, next:first.next};
+        const read = () => readSnapshot(selection, page);
+        return await work(first.next === null ? await read() : await serialize(read));
       } finally {
         if (lease === token) lease = null;
         await frame("command_end",{lease:token});
@@ -493,25 +524,34 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     },
     deviceRows: (lane, filter) => serialize(async () => (await call<{ rows: Awaited<ReturnType<AuthoredStore["deviceRows"]>> }>("device_rows", {lane, ...filter})).rows),
     deviceChange: (lane, key, expected, row) => serialize(async () => (await call<{ changed: boolean }>("device_change", {lane, key, expected, row})).changed),
-    readSnapshot,
+    readSnapshot: selection => serialize(() => readSnapshot(selection)),
     readReplica: () => serialize(persistence.replica),
     readStates: selection => serialize(() => call("states", { selection })),
     query: query => serialize(() => queryLocal(query)),
-    commit: (frame, preparation) => serialize(async () => {
-      sync.facts.saving = true; changed();
-      try {
-        const prepared = preparedForCommit(accountId, frame, preparation);
-        const states = prepared?.snapshot.states ?? await changeStates([frame.change]);
-        await validateBindings(accountId, states, [frame.change]);
-        const merged = prepared?.merged ?? mergeChanges(states, [frame.change]);
-        const result = await commitNativeFrame(accountId, lease, frame, merged);
-        sync.facts.pending = true;
-        if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), true);
-        replication.wake();
-        return result;
-      }
-      finally { sync.facts.saving = false; changed(); }
-    }),
+    commit: async (frame, preparation) => {
+      if (closed) throw new Error("authored account closed");
+      const prepared = preparedForCommit(accountId, frame, preparation);
+      const token = lease;
+      const write = async () => {
+        sync.facts.saving = true; changed();
+        try {
+          const states = prepared?.snapshot.states ?? await changeStates([frame.change]);
+          await validateBindings(accountId, states, [frame.change]);
+          const merged = prepared?.merged ?? mergeChanges(states, [frame.change]);
+          const result = await commitNativeFrame(accountId, token, frame, merged);
+          sync.facts.pending = true;
+          if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), true);
+          replication.wake();
+          return result;
+        }
+        finally { sync.facts.saving = false; changed(); }
+      };
+      if (!prepared || !token || !frame.images?.length) return serialize(write);
+      // This leased merge is fenced by the SQLite revision. Later reads and close still wait for it.
+      const writing = Promise.resolve().then(write);
+      queue = Promise.allSettled([queue, writing]);
+      return writing;
+    },
     subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void) {
       let live = true, queued = false, generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
