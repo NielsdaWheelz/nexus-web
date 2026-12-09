@@ -500,7 +500,10 @@ export class WritingRuntime {
       });
     } catch (error) {
       // The command is already durable if only release of the lease failed.
-      if (receipt) return receipt;
+      if (receipt) {
+        reportError(error);
+        return receipt;
+      }
       throw error;
     } finally { owner.attempting = false; }
   }
