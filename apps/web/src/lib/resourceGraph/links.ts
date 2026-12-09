@@ -122,6 +122,13 @@ export async function preparePositions(runtime: WritingRuntime, ref: string,
   });
   return {kind: "ready", values, moves, previous: [...original.values()]};
 }
+/** Append the first edge of a note created in the same command. A tail has no
+ * right neighbor, so the append never re-keys a tie. */
+export async function prepareNewNoteAppend(runtime: WritingRuntime, parent: string, note: string): Promise<Extract<Intent, {kind: "add_link"}>> {
+  const link = runtime.firstNoteLink(parent, note);
+  const {value} = await preparePosition(runtime, parent, link.link_id, null, null);
+  return link.endpoint_a === parent ? {...link, position_a: value} : {...link, position_b: value};
+}
 export async function prepareLink(runtime: WritingRuntime, input: LinkRequest, sourcePlacement?: {value:string;moves:Intent[]}): Promise<{ link_id: string; intents: Intent[] }> {
   const store = await runtime.store;
   const [a, b] = sortedEndpoints(input.source_ref, input.target_ref);

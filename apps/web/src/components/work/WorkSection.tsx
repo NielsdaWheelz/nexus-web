@@ -260,9 +260,8 @@ function TodoCapture({today, history, empty}: {today:string | null; history:Outl
     const {text, due} = draft.read();
     if (today === null || !text.trim()) return;
     clear();
-    const id = crypto.randomUUID();
     queue.current = queue.current.then(async () => {
-      try {await captureTodoToday(history.runtime, today, id, text, due, history);}
+      try {await captureTodoToday(history, today, text, due);}
       catch (error) {if (error instanceof LocalCommitError) await error.completion; else throw error;}
     }).catch(error => {
       if (error instanceof WorkUnavailableError || error instanceof CommandTooLargeError) say({fact:`couldn't add "${text}".`});

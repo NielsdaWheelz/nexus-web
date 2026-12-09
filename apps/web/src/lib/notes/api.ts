@@ -5,8 +5,9 @@ import { bodyText } from "@nexus/authored/body";
 import { isVisible } from "@nexus/authored/merge";
 import { dailyId } from "@nexus/authored/identity";
 import { createNoteIntent, type Intent } from "@nexus/authored/commands";
+import { createRandomId } from "@/lib/createRandomId";
 import { formatLocalDateInTimeZone, isLocalDate } from "@/lib/localDate";
-import { prepareLink, deleteResource } from "@/lib/resourceGraph/links";
+import { deleteResource, prepareLink, prepareNewNoteAppend } from "@/lib/resourceGraph/links";
 import type {OutlineHistory} from "./structure";
 import type { WritingRuntime } from "./runtime";
 import { PageWritingOrigin, selectStates } from "./runtime";
@@ -28,23 +29,22 @@ export function createTitledPage(runtime: WritingRuntime, id: string, title: str
   return runtime.run({ kind: "create_page", ref, title, local_date: null }, {}, new PageWritingOrigin(ref).credit());
 }
 export async function captureToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string): Promise<string> {
-  return capture(runtime, localDate, noteId, text, null);
-}
-export async function captureTodoToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string, due: string | null, history: OutlineHistory): Promise<string> {
-  if (history.runtime !== runtime) throw new Error("capture history belongs to another writing account");
-  return capture(runtime, localDate, noteId, text, {history, due});
-}
-async function capture(runtime: WritingRuntime, localDate: string, noteId: string, text: string, todo: {history: OutlineHistory; due: string | null} | null): Promise<string> {
   const page = await dailyPage(runtime, localDate);
   const ref = `note_block:${noteId}`;
   const link = await prepareLink(runtime, {source_ref:page.ref,target_ref:ref,source_label:null,target_label:null,after:null});
-  const intents: Intent[] = [...page.prelude,createNoteIntent(ref,bodyText(text)),...link.intents];
-  if (todo) {
-    intents.push({kind:"set_work_designation",ref,designation:{kind:"todo",enabled:true}});
-    intents.push({kind:"set_todo", ref, lifecycle:{state:"next_up", completed_on:null}, due_date:todo.due, today:localDate});
-    await todo.history.captureLinkedNote(ref,link.link_id,intents);
-  } else await runtime.run({kind:"batch",intents});
+  await runtime.run({kind:"batch", intents:[...page.prelude, createNoteIntent(ref, bodyText(text)), ...link.intents]});
   return page.ref.slice("page:".length);
+}
+export async function captureTodoToday(history: OutlineHistory, localDate: string, text: string, due: string | null): Promise<void> {
+  const {runtime} = history;
+  const ref = `note_block:${createRandomId()}`;
+  const page = await dailyPage(runtime, localDate);
+  const link = await prepareNewNoteAppend(runtime, page.ref, ref);
+  await history.captureLinkedNote(ref, link.link_id, [
+    ...page.prelude, createNoteIntent(ref, bodyText(text)), link,
+    {kind:"set_work_designation", ref, designation:{kind:"todo", enabled:true}},
+    {kind:"set_todo", ref, lifecycle:{state:"next_up", completed_on:null}, due_date:due, today:localDate},
+  ]);
 }
 export type DailyLocator = { readonly kind: "Today" } | { readonly kind: "LocalDate"; readonly value: string };
 export function dailyDateFor(locator: DailyLocator, calendarTimeZone: string): string | null {
