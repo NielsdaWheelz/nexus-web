@@ -1,0 +1,203 @@
+# the coordinates: one text, one rule
+
+baseline `2320c0ce0`. part three of [the reader](reader.md). basis: [backend contract audit](reader-research/backend-contract.md), [podcast resume](podcast-resume.md) for the binding. owner answers 2, 9, 13, 15 and 27 to 30 in the index. revised twice after adversarial review on 2026-12-09, each time against the code; what the reviews cut and corrected is in the costs. server, web, the installed webview and the public reader. no wire shape change, no format revision, no schema change. one stored-data migration.
+
+**the grammar.** an address is a fragment and a code-point offset into its canonical text. one function makes that text. the browser's tree is the tree. where offsets and a quote disagree, the quote decides.
+
+## what is wrong
+
+python makes canonical text by walking libxml2's tree of the stored html. the browser builds an html5 tree from the same string and typescript walks that. the trees differ under tables. libxml2 also hands text over in pieces, at every carriage return and at 524,288 characters, and python collapses whitespace in each piece alone. where the two texts differ the client refuses the whole unit: no mark, no selection, no position. a third walker proves excerpts and a fourth cuts them. quotes are normalized by six functions on three unicode versions, and their context is cut three ways, so one passage can mint two ids. the server stores a highlight's offsets as sent and never reads its quote. nothing has ever compared the two texts over the stored corpus.
+
+## capability and content
+
+| feature | designer | contract |
+| --- | --- | --- |
+| **marking** | interaction | every unit of every stored text can be marked and found. an excerpt of svg text or of part of a table is still refused, and a unit the browser itself has altered refuses whole, as now. |
+| **one passage, one id** | — | the same words captured on the desk, the handset, by the librarian and by the picker are one passage. |
+| **a mark sits on its words** | interaction | on the page, in the highlights list and in search. a mark whose quote is not found keeps its quote, colour and notes, stays in its source's list as unplaced, and is named in the cut's evidence. no new copy. |
+
+## the rule
+
+`rust/text`. it is the present python rule on the browser's tree, with whitespace collapsed per text node.
+
+1. **tree.** the stored string parsed as an html5 fragment in a `div`, scripting on, as a browser parses it. its events are the finished tree in document order: elements with their namespace (html, svg, mathml) and their attributes named as html writes them; text nodes as the parser leaves them; comments; a `template`'s contents as its children. the `div` emits nothing.
+2. **skip** `script`, `style`, `noscript`, `template`; an element with `hidden` in any value; one whose `aria-hidden`, lowercased, is `true`; all inherited. a comment gives no text and still parts the texts beside it. an x-post embed figure keeps its boundary newline, loses its subtree and adds no closing one.
+3. **blocks** are the 25 tags of `canonicalize.py:50-53`. a visible block's open and close each append `\n` unless the text is empty or ends in one. `br` appends `\n`.
+4. **text.** in each text node, every run of whitespace (unicode `White_Space` and U+001C to U+001F, 29 code points) becomes one space. `pre` too.
+5. **then** nfc over the whole text, by unicode 15.0's tables, scalars unassigned in 15.0 untouched; then every whitespace run holding two or more newlines becomes `\n\n`; then both ends and each line are trimmed.
+6. **written back,** a tree is html's own fragment serialization with two additions: a carriage return is written `&#13;`, and a `pre`, `textarea` or `listing` whose text begins with a newline gets one more. so `events(serialize(e)) = e` for every `e` that `events` returns, and a stored string is the one `serialize(events(·))` leaves alone.
+
+the grapheme batches, the long-cluster refusal and the client's drift error go: one pass has no batch to overflow. the pass is linear; pr 1 times it on a megabyte of combining marks.
+
+## rules
+
+1. **one function each.** `canonicalize` is the only code that turns markup into canonical text. `normalize` is the only normalizer, `quote_context` the only maker of context, `place` the only placer, `passage_id` the only minter.
+2. **one parser and one serializer for stored html.** `html_tree.parse` builds its lxml tree from `events`, foreign elements under their namespace; `html_tree.serialize` writes one back through `serialize`. every server read and write of stored html goes through them: the clip, the part document, link rewriting, the public policy, heading anchors, pin publication, the text scope, part discovery, apparatus, public sharing, transcript publication. only the sanitizer parses anything else, and only unsanitized input. cuts stay paths, now paths in that tree.
+3. **publication asserts,** per fragment, at every writer, and refuses otherwise: `serialize(events(html)) = html`, and `canonicalize(events(html)).text = canonical_text`.
+4. **the quote decides.** an anchor's span is the mark's last known place: a hint. `place` believes the hint first: if the text there reads the quote, the mark is there. otherwise it believes the occurrences of the quote whose context fits; if there are none, every occurrence. of those it returns the only one, else `Many`; with no occurrence, `None`. a blank quote is `Empty`, and its hint stands only under its own, non-null generation.
+5. **the server places what it stores.** upload admission and projection call `place` over the mark's whole source, read in the transaction that writes the anchor. neither slices by offsets, and neither refuses a mark for where it sits. `One` writes the span found. `Many` and `None` write the span the selection names, widened to one character where it is not a range. **placed is asked, never stored.** a stored span says where the mark last sat, not that its words are there. membership and order read it as now: the part that holds the mark, the grant that covers it, where it sorts. wherever a mark's words or its exact place are shown, the reader of the span asks `reads`, and shows the mark unplaced, by the quote it carries, when the answer is no. a read does not search: every write does, so a span either reads its quote or the mark was unplaced when last written.
+6. **the client places at paint** by the same function. it offers the hinted unit first, and every unit only when the hint is not returned and the reading is a whole publication. in a part, a mark it cannot read is unlocated, as now.
+7. **validation never normalizes.** it checks a carried passage id against the carried tuple as written. text is normalized once, at capture, so a tuple captured under an older table cannot fail and block the queue.
+8. **the client checks a unit** by text: it emits the unit's dom as events, runs `canonicalize`, and accepts when the text equals the unit's. adjacent dom text nodes are one event. a refusal is counted in reader state.
+9. **each host loads the rule with its first caller.** the page compiles it beside the store, in `openAuthoredStore`, and awaits both; a read painted before the store does not call it; the authored worker awaits it at start; the node helper, a new process per call, compiles it from bytes in its bundle. the public reader loads it when it first needs it. no call site waits.
+10. **one revision.** native and wasm come from one crate revision, the one the release's source sha already names.
+11. **400 ms** from the end of a selection to a usable dock, and from a find keystroke to selectable results, on the largest stored chapter. the rule adds at most 50 ms, cold, to reader open, the highlights pane, the worker's first merge and one helper call.
+
+## contracts
+
+```rust
+// rust/text/src/canonical.rs
+pub enum Ns { Html, Svg, MathMl }
+pub enum Ev { Open { ns: Ns, tag: String, attrs: Vec<(String, String)> }, Close, Text(String), Comment(String) }
+pub struct Run { pub at: u32, pub len: u32, pub event: u32, pub lo: u32, pub hi: u32 }
+pub struct Canon {
+    pub text: String,
+    pub bounds: Vec<u32>,   // start, end per Open, in order. code points
+    pub runs: Vec<Run>,     // sorted by `at`, then by source order
+}
+pub fn canonicalize(events: &[Ev]) -> Canon;   // pure. native and wasm
+pub fn events(html: &str) -> Vec<Ev>;          // html5ever. native only
+pub fn serialize(events: &[Ev]) -> String;     // rule 6 of the text. native only
+// rust/text/src/quote.rs. native and wasm
+pub struct Norm { pub text: String, pub bounds: Vec<u32> }   // bounds[i]: the raw code point of normalized i, and one past the end
+pub fn normalize(text: &str) -> Norm;                         // nfc by 15.0; whitespace runs to one space; trimmed
+pub struct Normalizer;                                        // the same in pieces: push(text, last) -> chunk, start, edits
+pub fn quote_context(text: &str, start: u32, end: u32) -> (String, String);   // 64 normalized code points each side of a raw range, trimmed, inside `text`
+pub struct Source<'a> { pub text: &'a str, pub fragment: u32, pub base: u32, pub start_cut: bool, pub end_cut: bool }
+pub struct Span { pub fragment: u32, pub start: u32, pub end: u32 }           // raw code points of the fragment's text
+pub enum Placed { One(Span), Many, None, Empty }
+pub fn place(sources: &[Source], hint: Option<Span>, exact: &str, prefix: &str, suffix: &str) -> Placed;
+pub fn passage_id(account: Uuid, source_ref: &str, exact: &str, prefix: &str, suffix: &str) -> Uuid;
+```
+
+- **a run** says canonical code points `[at, at + len)` come from utf-16 units `[lo, hi)` of event `event`. three kinds: text, where the code points are the source's own and a range inside the run is cut by counting code points; a collapsed run, one space from many units; a made newline, whose event is the open, close or `br` that made it, with `lo = hi = 0`. a code point composed from several source scalars has one run for each, at the same `at`.
+- **both mappings are today's,** restated on runs. canonical to source: the source spans of every run that meets the range, in document order; spans that do not touch stay separate ranges, as `domTextRanges.ts` returns them now. source to canonical: the run holding the point; inside a collapsed or composed run a start goes to `at`, an end to `at + len`. a range that meets only made newlines selects nothing.
+- **`bounds`** are python's of today (`canonicalize.py:149-156, 215-232, 287-291, 345-366`): taken after trimming and composition; an element with no text sits where the next text begins; a slot keeps its side of its boundary.
+- **`place`** takes each source as a slice of a fragment's text at `base`, cut or whole at each end. it matches under `normalize` on both sides and returns raw ranges whose normal form is the quote. at a cut end, context running past the slice need only agree inside it. two slices that hold one occurrence hold one occurrence. a result other than the hint counts only when every source was offered. this is `match_quote_in_sources` of today with a hint and the fallback of rule 4.
+- **`quote_context`** is given the text the capturer may read: a part's capture stops at the part's bounds. the reader, the librarian and the picker all call it; none slices raw text first.
+- **`passage_id`** is today's recipe, unchanged: sha-256 of the json object `exact`, `prefix`, `suffix` as `JSON.stringify` writes it, then uuid v5 of `passage:<byte length of source_ref>:<source_ref><hash>` in the account's namespace. it hashes what it is given. an existing binding still wins.
+- **across the wasm boundary:** one call per unit; events go in as a tag table, one text buffer and one `Uint32Array`; `bounds` and `runs` return flat.
+- **the crate** is new and sits beside `rust/podcast-resume`, built and bound the same way: a native python package `nexus_text`, a wasm bundle. android builds neither; the webview's wasm serves the handset.
+- **python.** structure capture (elements, anchors, apparatus stamps, embed slots, table bounds, paths) reads `events` and `bounds`; it no longer walks. `source_excerpt.py` reads `runs`. the sax target, its transforms and its native projection go.
+- **typescript.** `node/authored/src/rules.ts` exports `ready` and the functions above. the authored package imports nothing else for text. a quote holding a lone surrogate is refused at capture. every pr that touches `node/authored/src` regenerates `helper.mjs`, which the test script compares byte for byte.
+- **the dom adapter** (`lib/canonicalText`) shrinks to an emitter over a root with an exclusion predicate (embed chrome, nested units) and the two mappings. the reader, the excerpt proof and chat find share it.
+- **an anchor** is `(highlight, fragment, start, end)`, always a range, as its table's check requires. `reads(slice, exact) -> bool`, in `text_quote.py`, is the one question a display asks: the slice at the span and the quote are equal after `normalize`. the display readers are the highlights list (`highlights.py`), the map's ticks (`reader_document_map.py`), the locator resolver and a capture's evidence locations (`resource_items/locations.py`); each selects the slice with the span. on the wire an unplaced mark has its fragment and null offsets, a pairing `FragmentAnchorOut` already allows. the membership readers are not touched: `auth/permissions.py`, `media_text_scope.py`, `resource_grants.py`, `resource_graph/owners.py`, `x_source.py`, `search/projection.py`, `search/sources.py` (its locator carries the hint and the quote, and the client places).
+- **the public reader's** content policy gains `wasm-unsafe-eval`. its html policy keeps `caption`.
+
+## the cut
+
+a stored-data migration, run once by `python/scripts/recanonicalize.py`, deleted when verified. it moves every fragment to rule 3. **nothing is skipped:** an unmigrated article would fail the outline's own assertion on every open.
+
+**the count** (pr 1; read-only; a restored backup). it needs only the crate:
+
+- fragments whose html or text changes, by owner (a media, a capture, a transcript) and by the first difference: table, carriage return, long node, comment, serializer, other. `other` is empty or explained.
+- fragments where `events(serialize(events(html)))` is not `events(html)`. these must be none: the rule or the serializer is wrong.
+- every row of the table below that touches a changed fragment, each store counted alone; changed media by pinned and unpinned; server manifests of changed media.
+- every stored passage: is its id the one `passage_id` mints from its stored tuple, and is its tuple already normal. every anchor: what `place` returns for it on today's text.
+
+**a changed capture or transcript fragment stops the cut.** both are immutable by contract (`models.py:680`, `authored/scope.py:291`): their identity, cursor and caches do not read their text. the count is expected to find none. if it finds one, this contract is revised before pr 4.
+
+**the rehearsal** (pr 4's red; the script's dry run on the same backup, with pr 4's adapters):
+
+- for every unchanged fragment, each store re-derived under the rule equals what is stored: blocks, tables, navigation, apparatus, embeds, and `bounds` against every stored anchor row. no difference.
+- for every changed media, the apply's plan: each row's new value, each row named below, and every family that would stop.
+- for every epub, regeneration from the retained file reproduces the cut's bodies.
+
+the owner has ruled the parser is adopted whatever these say. they decide what the apply must handle. **every named row is disposed by the owner before the release, and the apply stops before its first write on any class it has no rule for.** production is counted again under the fence; the backup is not trusted to match it.
+
+**apply.** the app is closed while it runs, and a backup is taken as it closes. a family is a source and its parts, locked in id order, written in one transaction. a family already at rule 3 is skipped, so the script may be run again after a stop. a family that cannot be proved is rolled back and named, and the release waits on it.
+
+| store | disposition |
+| --- | --- |
+| `fragments.html_sanitized`, `canonical_text` | written in place; fragment ids kept |
+| `fragment_blocks`, `fragment_tables` | the media's rows deleted, then written by their writers from the new bodies |
+| `epub_toc_nodes`, `epub_nav_locations` | re-derived from the retained file (`derive_epub_navigation`). an id that hashes an offset or a path changes when its input does; an id that is an href does not |
+| `reader_apparatus_items`, note groups | epub: re-derived from the retained file (`derive_retained_epub_apparatus`). web: by the article's writer from its retained source |
+| `document_embeds` offsets | x: re-derived from slots. others: the bounds of the figure that carries the embed's occurrence key. decisions keep their keys |
+| `highlight_fragment_anchors` | every anchor, on changed media or not, placed again by `place` from the stored quote, with its old range carried through the alignment as the hint. a mark `place` cannot place keeps that carried range. authored selections are not rewritten |
+| `reader_media_state.cursor` | by `reader_cursor`'s own remapper (the same text, the whole unit, a ±64 window, the embed's occurrence), given the old text read before the write; else unresolved and named |
+| `media_parts` of a changed source | offsets through a code-point alignment of old text to new; cuts by the start-tag correspondence of the two trees. a part is carried only when the html5 tree of its old clip equals the tree of its new one, elements and text. it is then proved and re-pinned at the new generation (`_set_extent`), and what follows a body change runs directly: `update_part` would compare and find nothing changed |
+| `media_part_candidates` of a changed source | dropped; discovery runs again |
+| section witness | recorded for the final generation (`record_section_witness`) |
+| chunks, evidence spans, embeddings, claims, search rows | one index job per changed media, queued after its commit. the indexer clears the old rows, and with them every unauthored edge to an old chunk or span and its view state |
+| the publication generation | advanced once per changed source. for a pinned source, by an override of `require_unpinned_source` that exists only in this script |
+| downloaded editions | nothing written: the pin triggers see the fragment write and the next pin check rebuilds the edition. a grant to a part alone is refused the old extent until then |
+| saved references, question attachments, citation snapshots, passage and oracle anchors, message retrievals, evidence admissions, device visits | untouched. each reads as after any refresh: a reference with no quote keeps its offsets, a snapshot that checked a literal slice reads as changed, a visit of an old generation is dropped. the count prints each |
+| stored passage ids | untouched. a passage whose stored tuple is not the rule's normal form keeps its id and is named |
+| pdf text and geometry | untouched: not canonical text |
+
+a family with no retained source, or whose regeneration does not reproduce its bodies, is one the apply has no rule for.
+
+**verify.** rule 3 holds for every fragment. the index queue is drained and each search family answers by its own ids. every part of a changed source opens. twenty sampled highlights, every unplaced one and every unresolved place are reopened by hand. a handset that holds the old edition of a changed media and a pending mark on it syncs: the mark is placed by its quote, the edition is replaced, and it reopens offline. evidence, with the exact script and its plan, is hashed outside scratch.
+
+## boundaries
+
+| pr | owns | output | after |
+| --- | --- | --- | --- |
+| **1 the crate and the count** | new `rust/text`; `python/pyproject.toml`, `python/uv.lock`, `docker/Dockerfile.backend`, `.dockerignore`, `python/scripts/worker_checkout_image.py`, `.github/workflows/ci.yml`, `docs/rust-library-index.md`; new `python/scripts/recanonicalize.py` (the count); this contract gains `## the count` | the rule, native, with one caller; the counts | — |
+| **2 quote** | the crate's `build-wasm`; `apps/web/package.json`, `.gitignore`, `eslint.config.mjs`, `scripts/gen-authored-helper.mjs`, `vite.authored.config.ts`, `deploy/web/*`, `README.md`; new `node/authored/src/rules.ts`; `identity.ts`, `scope.ts`, `validate.ts`, `queries.ts`, `helper.ts`, `helper.mjs`; `lib/authored/sync.ts`, `lib/authored/client.ts` (`openAuthoredStore`: the await, both hosts), `lib/documentReader/pdf/find.ts`, `lib/documentReader/annotations.ts` (context, the scope normalizer), `lib/resourceGraph/links.ts`, `highlights/[id]/HighlightPaneBody.tsx`, `notes/[blockId]/LocalNote.tsx`; python: `text_quote.py` (the normalizer), `quote_capture.py`, `search/pickers.py`, `passage_anchors.py`, `locator_resolver.py`, `reader_publication.py`, `html_apparatus.py`, `reader_locations.py`, `media_read_map.py`, `resource_items/evidence.py`, `resource_items/locations.py`, `chat/retrievals.py`, `authored/__init__.py` (the binding) | six normalizers and three contexts are one; ids agree across hosts; persisted normalized scope chunks are dropped | 1 |
+| **3 placement** | `text_quote.py` (the matcher becomes `place`), `authored/__init__.py` (admission), `authored/projections.py`; `text_quote.py` (`reads`) and the display readers of a span: `highlights.py`, `reader_document_map.py`, `locator_resolver.py`, `resource_items/locations.py`; `lib/documentReader/annotations.ts` (`placeSelection`), `media/[id]/useAnnotationVerbs.ts` | rules 4 to 6; an unplaced mark stays in its list, for a media, a part and a capture | 2 |
+| **4 server and the cut** | `canonicalize.py`, `html_tree.py`, `reader_text_slice.py`, `reader_document.py`, `public_html.py`, `epub_read.py`, `epub_ingest.py`, `epub_structure.py`, `web_article.py`, `web_article_structure.py`, `html_apparatus.py`, `document_embeds.py`, `document_embed_extraction.py`, `fragment_tables.py`, `source_excerpt.py`, `reader_publication.py`, `pin_publication.py`, `media_text_scope.py`, `part_discovery.py`, `reader_apparatus.py`, `public_resource_sharing.py`, `transcript_segments.py`, `content_indexing.py` (the anchor assertion); `recanonicalize.py` (rehearsal, apply; then deleted), `docker/Dockerfile.backend` (the script, for this release) | rules 2 and 3; the cut, applied | 1; 3 |
+| **5 client** | `apps/web/src/lib/canonicalText/*`, `lib/documentReader/text/geometry.ts`, `text/excerpt.ts`, `text/paint.ts`, `text/TextSurface.tsx`; `node/authored/src/canonical.ts` (the text half), `excerpt.ts`, `helper.mjs`; `lib/security/csp.ts`, `app/s/PublicShareReader.tsx`; `components/chat/useChatScroll.ts` | rule 8; the typescript walkers are gone | 4; page 8; inline-note-images |
+
+pr 4's code and its data release together, and pr 5 with them. an installed bundle from before the release keeps working: where the old halves agreed, each new half agrees with the other's old one, because a comment still parts its texts.
+
+## hard cuts
+
+- python: the sax target, the three transforms and the native projection in `canonicalize.py`; every `fragment_fromstring` and `lxml.html` parse of stored html outside `html_tree.parse`, and lxml's serializer for it; `normalize_for_match`; `normalize_quote_text`; `_source_windows`' hand-driven walk; the capture admission's slice check.
+- typescript: the text canonicalizer in `canonical.ts` (its json serialization stays), `normalizeQuote` in `identity.ts`, `ScopeTextNormalizer` and `normalizeScopeText`, the reader's `collapse` and relocation loop, `canonicalSource` in `excerpt.ts`, about 190 of `domTextCursor.ts`'s 249 lines.
+- the node helper's `passage_binding` op.
+- records, each deleted by the pr whose journey shows it gone: article-table-text-canonicalization, source-table-caption-coordinate-drift, stored-carriage-returns-unmarkable, epub-long-text-whitespace-projection, reader-picker-passage-bindings. passage-binding-unicode-version is resolved for new captures and kept for the split passages the count names.
+
+## proof and delivery
+
+| # | journey | red today because |
+| --- | --- | --- |
+| 1 | in the recorded table article, mark a phrase in a cell and a phrase after the table; reload; both sit on their words | the unit refuses |
+| 2 | the same for the stored carriage-return article and the long-text epub | the unit refuses |
+| 3 | capture one phrase holding a no-break space run and a combining pair, beside a double newline, on desk chromium, the handset, through the librarian and through the picker: one passage id | ids can split |
+| 4 | signed out, open a public link to a highlight in a unit with a captioned table: the page opens and the mark paints | the caption is unwrapped into the table and the browser moves it |
+| 5 | in a contained work cut mid-paragraph, and in one cut between two adjacent images, mark the kept words; the part shows the same images after the cut; open the whole book at that mark | passes today; the regression case for rule 2 |
+| 6 | upload a selection whose offsets do not read its quote: the highlights list and search show the quoted words. upload one whose quote is nowhere: it stays in its list, unplaced, for a media, a part and a capture, with no tick on the map, and nothing after it in the queue is blocked. a highlights list of two hundred marks answers within 400 ms | the server stores what it is sent; a capture refuses the upload |
+| 7 | offline on the handset, mark and find in a downloaded edition | passes today; kept for the wasm in the bundle |
+| 8 | the count; the rehearsal; apply on the restored backup, stopped once and run again; rule 3 over every fragment; the verify list | no such proof exists |
+| 9 | for every fragment the count names as changed and for a fixed set (text in a table, an svg `use`, a template, crlf, a numeric carriage return, a comment between spaces, a `pre` that opens with a newline), the events the page emits from the browser's own parse equal native `events`, on chromium and the handset | nothing compares the trees |
+| 10 | select `b` in `a😀b`, the accented letter of a three-scalar cluster, a word across a collapsed run, and a made newline alone: the first three capture exactly those words, the last nothing | passes today; the regression case for runs |
+| 11 | a tuple captured by the previous build, uploaded after pr 2: accepted, and the commands behind it apply | passes today; the regression case for rule 7 |
+
+timing: rule 11, five cold and five warm, desk and handset. the refactor reports the wasm's compressed size, and lines and branches of `canonicalize.py`, `canonicalText/*` and `node/authored/src/{canonical,excerpt,identity,scope}.ts` against the base.
+
+## decisions and their costs
+
+| decision | cost |
+| --- | --- |
+| the html5 parser whatever the count says | a one-way migration whose size is unknown until the count runs. the owner ruled it twice, the second time with the first review's bill in view. the second review lengthened the bill: a serializer of our own, a schema change, a closed app, eight more server files and a second proof pass. the recommendation both times was to let the count decide |
+| the app is closed for the cut | no reading or writing while it runs; the rehearsal prints how long. a mixed corpus under the new server would fail to open |
+| a family that cannot be proved stops the release | one unprovable part cut or one lost epub file holds everything until the owner disposes of it |
+| a part is carried only on tree equality | a cut inside a table the parser rebuilds is not remapped; the owner cuts that part again |
+| captures and transcripts are assumed unchanged | if the count finds one, the contract is reopened |
+| no block stamps | a unit the browser alters refuses whole, as today. stamps were drafted and cut on review: wrapper elements broke tables and the fixed point |
+| lxml stays as the tree, fed by the html5 parser; the serializer is the rule's | lxml's serializer is not a fixed point of the browser's parser. two libraries still describe one tree until rust row 37 |
+| comments stay in the tree | the sanitizer never removed them. dropping them would change text wherever one sits between spaces |
+| placed is asked, not stored | the owner's ruling, over a nullable column. no migration. a stored span can be stale and no type says so: four display readers each ask `reads`, and a fifth that forgets shows a mark on the wrong words. an unplaced mark keeps the part, the grants and the order of the place it last sat. a read does not search, so a mark whose words moved since its last write shows unplaced in a list while the page, which searches, may still paint it; after the cut only an article refresh moves text under a mark, and that strands marks today |
+| the hint is believed before the surroundings | this is what makes the question on read one slice. a mark stays where it last sat when its words are there, even if another copy of them has surroundings that fit better. the cut carries each hint through the alignment, so numbers alone do not land a mark on a stray copy; an upload from a client that had drifted could |
+| context that fits nowhere is ignored | a mark whose surroundings the cut rewrote keeps its place when its quote is still at its hint or occurs once. a wrong context can no longer unplace a unique quote, for the librarian either |
+| changed media get a new generation, pinned sources by override | every open reader of them reloads; their candidates are rediscovered and a rejected suggestion may return; sections whose ids hash an offset get new ids; a downloaded edition is rebuilt at the next pin check |
+| changed media are reindexed | their chunks and spans get new ids; unauthored edges to the old ones and their view states are deleted; embeddings and model claims are regenerated at the usual price. the count prints each first |
+| authored highlights are not rewritten | a stale selection is placed by its quote on every paint. one with no quote on a changed fragment cannot be checked; the count names them |
+| stored passage ids are not rewritten | a passage split by an old unicode version or an old context stays split until its old capture is removed by hand |
+| the server places highlight anchors | one read of the source's texts per source per projection batch |
+| the helper compiles the rule on every call | it is one process per call. the cost is measured and sits under rule 11 |
+| the migration script is deleted after the cut | it cannot be run on a later corpus; the backup taken at the fence is the recourse, and restoring it loses nothing only while the app is still closed |
+| wasm on every page that reads | the public reader's content policy loosens by `wasm-unsafe-eval`; each host gains a load before first use |
+| a second crate, not a renamed one | two native packages and two wasm bundles to build and version |
+| the pane filter keeps its unicode tables | `unicode15.ts` and its generated file stay for case folding |
+| `pre` still collapses its whitespace | what a code block shows is not what its offsets count |
+
+## what waits for rust
+
+recorded in [the migration rows](rust-migration-prs.md#changes-after-the-baseline): a manifest and windowed bodies instead of one response (row 33); a text's identity across a refresh, so a refreshed article keeps its highlights and places (row 17); publisher marks compiled to forms at preparation (row 21); the retirement of `canonicalize.py`'s last callers and of lxml as the tree (row 37).
+
+## non-goals
+
+a new address space. block stamps or block-structured payloads. clipping by interval. rewriting authored selections. remapping a cut the parser moved. changing a capture or a transcript. pdf text. preserving `pre` whitespace. a kotlin binding. the pane filter's tables. changing what a fragment is.
