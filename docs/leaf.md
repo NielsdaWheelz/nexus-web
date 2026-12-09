@@ -145,6 +145,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 - **fold rows are never pruned.** ten thousand presses cost about a megabyte, read once at account open.
 - **first sight costs one live query per open branch, level by level.** no batched tree read is added; the viewport already sleeps branches out of view. if a rule-10 sample fails, batching `outline_windows` is the remedy and needs its own decision.
 - **which occurrence of a shared note opens** depends on load order. the gate bounds a clique; it is not a canonical choice.
+- **the clique journey enters through one edge.** an open note contributes at most its degree minus its arrival edge. a six-note clique with one page link can show at most 26 rows. giving the page a link to every note adds five arrival rows and five to the sum of note degrees. when its six siblings all open, that graph shows 36 rows. the outline keeps those links.
 - **the halo replaces the approved ring,** because the work margin now draws todos as rings.
 - **a highlight's citation stays under its excerpt.** the owner's answer 8 included it. it is mounted in the row's body cell, and css alone can only set it beside the excerpt's last line; moving it needs a second mount. left in the [margin issue](issues/notes-margin-on-wide-panes.md).
 - **the display role shrinks everywhere,** habits and cards included. day names drop from 1.3125em to 1.25em and stay roman, because a day's own title is already italic. the specimen drew them italic.
