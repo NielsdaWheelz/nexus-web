@@ -143,13 +143,26 @@ port probe ran the real writing runtime and history through three ordered
 captures, restoration of a tombstoned canonical page, exact-frame retry,
 undo and redo, an empty day, and capture with a reusable share id. the web
 and extension typechecks and touched lint passed. the firefox replay
-recorded all 25 warm samples at 220 ms or less.
-four of 25 cold samples exceeded 400 ms, with captures at 628 and 1,005 ms,
-facts at 452 ms, and date arrival at 710 ms. the date probe measured 191 ms
-to dispatch, a further 415 ms to the authored worker's reply, and 104 ms
-from reply to the usable frame. the one-minute macbook load was 49.37 for
-that sample. the measured worker interval includes queueing, execution and
-delivery. the raw samples are in `nexus-work-margin-firefox-final-ordinary`.
+recorded all 50 samples.
+
+| input | worst warm ms | worst cold ms |
+| --- | ---: | ---: |
+| press | 58 | 290 |
+| capture | 220 | 1005 |
+| facts | 83 | 452 |
+| waiting | 32 | 73 |
+| day | 121 | 710 |
+
+four of 25 cold samples exceeded 400 ms. two were captures, at 628 and
+1,005 ms. the 710 ms date probe took 191 ms to dispatch, a further 415 ms
+to the authored worker's reply, and 104 ms from reply to the usable frame.
+the one-minute macbook load was 49.37 for that sample. the measured worker
+interval includes queueing, execution and delivery. the same lab passed
+standing capture, native date segments, facts, retention and record moves.
+the habit and presentation fixtures stopped at setup or an initial record
+placement. the lab removed its runtime and the detached checkout remained
+with macos virtualization. the receipt, samples and custody logs were
+reopened in `nexus-work-margin-firefox-final-ordinary`.
 
 an additional command probe at `5c0b3c712` used a 1,572,544-character line.
 its note initializer fit within 2 mib, and the complete batch exceeded it.
@@ -207,6 +220,8 @@ on the development workstation. the firefox replay for this case is pending.
   clean checkout and reopened the log and receipt. the corrected launcher
   waited for an ordinary slot under `nexus-work-margin-webview-5c0b3c712-caddy`.
   it was superseded before admission by the exact `bc519c7ef` paired replay.
+  the independent check reopened its cancelled receipt and verified the
+  superseded checkout was removed.
 - finish the installed nexus phone checks in [daily work](release-daily-work.md)
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
