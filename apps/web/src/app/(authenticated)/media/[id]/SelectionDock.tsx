@@ -38,7 +38,7 @@ import type { MediaAnnotations } from "./annotations";
 import type { AnnotationVerbs, MobileSelection } from "./useAnnotationVerbs";
 import ColourFan, { Colours, type FanOpening } from "./ColourFan";
 import { legend, type Act, type Lit, type Sign, type Subject } from "./legend";
-import { samePassage } from "./selectionDrafts";
+import { samePassage, selectionAnnotationOccurrence } from "./selectionDrafts";
 import { SOURCE_CHANGED, type SelectionComposer, type Settled } from "./useSelectionComposer";
 import styles from "./media.module.css";
 
@@ -469,8 +469,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         onPick={color => { closeFan(); if (admits(signs[0])) mark(color, true); }} />
     </div>;
     const savedAnnotation = annotationId ? <PreparedResourcesContext value={annotation?.display?.resources ?? null}>
-      <HighlightAnnotation highlightRef={`highlight:${annotationId}`} resource={resource} occurrenceKey={`selection:highlight:${annotationId}`}
-        onWorkOwners={composer.protectOwners} onEditorReady={annotationEditorReady} offerBlank={false}
+      <HighlightAnnotation highlightRef={`highlight:${annotationId}`} resource={resource} occurrenceKey={selectionAnnotationOccurrence(annotationId)}
+        onEditorReady={annotationEditorReady} offerBlank={false}
         focusRequest={matchingRequest?.serial ?? null}
         onFocused={() => setAnnotationRequest(current => current === matchingRequest ? null : current)}
         mayFocus={() => matchingRequest === null || document.hasFocus() && document.activeElement === matchingRequest.trigger}

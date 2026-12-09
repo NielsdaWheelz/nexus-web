@@ -23,6 +23,7 @@ import AuthoredReadFailure from "./AuthoredReadFailure";
 import {useWritingDocument, useWritingRuntime} from "@/lib/notes/hooks";
 import {applyDraftBody} from "@/lib/notes/editorBinding";
 import {useEditorDraft} from "@/lib/notes/editorHost";
+import {annotationDraftName, annotationInputName} from "@/lib/notes/highlightAnnotationWork";
 import {LocalCommitError, isAuthoredStorageFailure} from "@/lib/notes/runtime";
 import {useWorkGuard} from "@/lib/unsavedWork";
 import {getInteractionGeneration, interactionOwnedElsewhere, ownsOverlayFocus, useInteractionOwner} from "@/lib/ui/overlay";
@@ -66,7 +67,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
   const writing = useWritingRuntime();
   const owned = useRef<string | null>(null);
   if (resource?.authored_by_viewer && resource.kind === "highlight") owned.current = highlightRef;
-  const draft = useEditorDraft<Draft | null>(`Highlight.Annotation:${occurrenceKey}`, () => null, risk);
+  const draft = useEditorDraft<Draft | null>(annotationDraftName(occurrenceKey), () => null, risk);
   const [editing, setEditing] = useState(false);
   // a click before the document opened; the effect below finishes it.
   const [asked, setAsked] = useState(false);
@@ -89,7 +90,7 @@ function AnnotationComposer({highlightRef, resource, rest = true, occurrenceKey,
     return () => {manager.clear(); manager.destroy();};
   }, [opened.document, say]);
   const ownHistory = history?.document === opened.document ? history.value : null;
-  const input = useEditorDraft(`Highlight.Input:${occurrenceKey}`, () => ({reference: false, hyperlink: false, attachment: false}), value => ({changed: value.reference || value.hyperlink, unconfirmed: false, stopsBrowserWork: value.attachment}));
+  const input = useEditorDraft(annotationInputName(occurrenceKey), () => ({reference: false, hyperlink: false, attachment: false}), value => ({changed: value.reference || value.hyperlink, unconfirmed: false, stopsBrowserWork: value.attachment}));
   useLayoutEffect(() => {
     onWorkOwners?.([draft.owner, input.owner]);
     return () => onWorkOwners?.([]);

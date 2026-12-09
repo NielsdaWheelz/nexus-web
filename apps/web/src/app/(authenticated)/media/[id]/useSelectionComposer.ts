@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import * as Y from "yjs";
 import {encodeBytes, hydrateNote, readBody} from "@nexus/authored/documents";
 import {applyDraftBody} from "@/lib/notes/editorBinding";
+import {annotationWorkOwners} from "@/lib/notes/highlightAnnotationWork";
 import { noteEditorAttachmentOwnerId } from "@/components/notes/NoteEditor";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { useWorkGuard } from "@/lib/unsavedWork";
@@ -39,7 +40,7 @@ import { useAuthoredQuery, useWritingRuntime } from "@/lib/notes/hooks";
 import { HeldCitationRefusal, useOfferHeld } from "@/lib/passage/held";
 import { definePaneVisitDataKey, usePaneVisitIdentity } from "@/lib/workspace/paneReturnMemento";
 import type { MediaAnnotations } from "./annotations";
-import { emptyDraftHistory, recordDraftEdit, samePassage, type ComposerDraft, type DraftIssue, type NoteEdit } from "./selectionDrafts";
+import { emptyDraftHistory, recordDraftEdit, samePassage, selectionAnnotationOccurrence, type ComposerDraft, type DraftIssue, type NoteEdit } from "./selectionDrafts";
 
 const CATALOG_VISIT = definePaneVisitDataKey<Visit<Catalog>>("Reader.ChatCatalog");
 type Opening = { id: string; draftId: string; focus: boolean; ownsFocus: boolean; serial: number };
@@ -161,14 +162,16 @@ export function useSelectionComposer(input: {
   const fullCopyText = useMemo(() => copyResource?.excerpt?.kind === "content" ? excerptTextParts(copyResource.excerpt.body).exact : null, [copyResource]);
   const copyQuote = draft?.highlightId ? copyResource?.capture_revision === copyAnnotation?.projection.capture_revision && copyResource?.excerpt?.kind === "content" ? fullCopyText : null : draft?.passage.quote ?? null;
   const copyUnavailable = draft?.highlightId && copyQuote === null ? copyRead.error ? "couldn’t load this passage." : copyRead.data ? "this passage isn’t in this reading." : "loading the passage." : copyQuote?.trim() ? null : "this highlight has no text to copy.";
-  const annotationOwners = useRef<readonly string[]>([]);
   const firstNoteAbandon = useRef<(() => void) | null>(null);
   const protectFirstNote = useCallback((abandon: (() => void) | null) => { firstNoteAbandon.current = abandon; }, []);
-  const protectOwners = useCallback((ownerIds: readonly string[]) => { annotationOwners.current = ownerIds; }, []);
-  const owners = useCallback((id: string) => ({scopes: [], ownerIds: [...annotationOwners.current, draftOwner, noteEditorAttachmentOwnerId(visitId, `reader-draft:${id}`)]}), [draftOwner, visitId]);
+  const owners = useCallback((entry: ComposerDraft) => ({scopes: [], ownerIds: [draftOwner,
+    noteEditorAttachmentOwnerId(visitId, `reader-draft:${entry.id}`),
+    ...(entry.bodyRole === "question" && entry.highlightId !== null
+      ? annotationWorkOwners(visitId, selectionAnnotationOccurrence(entry.highlightId)) : []),
+  ]}), [draftOwner, visitId]);
   const canAbandon = () => {
-    const id = read()?.id;
-    if (id !== undefined && !guard.confirmLoss(owners(id))) return false;
+    const entry = read();
+    if (entry && !guard.confirmLoss(owners(entry))) return false;
     firstNoteAbandon.current?.();
     return true;
   };
@@ -181,7 +184,7 @@ export function useSelectionComposer(input: {
   const release = (openingId?: string) => {
     const entry = read();
     if (!entry || (openingId !== undefined && current.current?.id !== openingId) ||
-        refining.current || input.boundsActive || entry.operation || guard.hasWork(owners(entry.id))) return false;
+        refining.current || input.boundsActive || entry.operation || guard.hasWork(owners(entry))) return false;
     close(entry.id);
     return true;
   };
@@ -193,7 +196,7 @@ export function useSelectionComposer(input: {
     (seen.current.has(id) && annotations.getState().local.status === "ready" && !annotations.annotation(id)), [annotations]);
   const loseMark = useCallback((entry: ComposerDraft) => {
     if (entry.operation) return;
-    if (!guard.hasWork(owners(entry.id))) close(entry.id);
+    if (!guard.hasWork(owners(entry))) close(entry.id);
     else if (entry.issue?.kind !== "Orphaned") store.update(entry.id, value => ({...value, issue: {kind: "Orphaned", line: HIGHLIGHT_DELETED}}));
   }, [close, guard, owners, store]);
   useEffect(() => {
@@ -574,7 +577,7 @@ export function useSelectionComposer(input: {
   const hidden = retained.value?.id !== draft?.id && retained.value?.issue?.kind === "Failed" && retained.value.issue.phase === "Preparation" ? retained.value : null;
   if (historyError) throw historyError;
   return {
-    protectOwners, protectFirstNote,
+    protectFirstNote,
     draft, opening, copyQuote, copyUnavailable, prepareInteraction, selectionBlocked,
     release,
     cardAvailable: cardHistory !== null,

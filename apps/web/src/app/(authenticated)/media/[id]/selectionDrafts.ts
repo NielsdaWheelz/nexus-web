@@ -11,6 +11,8 @@ import type { LocalCommit } from "@/lib/notes/runtime";
 export type NoteEdit = Parameters<NoteEditorProps["onEdit"]>[0];
 type Body = NoteEditorProps["body"];
 
+export const selectionAnnotationOccurrence = (highlightId: string) => `selection:highlight:${highlightId}`;
+
 /** The composer's own undo over its unsubmitted input; saved notes use their documents' undo. */
 export interface DraftHistory {
   undo: Array<NoteEdit & { group: number }>;
