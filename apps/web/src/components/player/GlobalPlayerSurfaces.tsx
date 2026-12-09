@@ -1,24 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Announcement } from "@/components/feedback/Announcement";
 import PlayerOutcomes from "./PlayerOutcomes";
 import Button from "@/components/ui/Button";
 import PickerSurface from "@/components/ui/PickerSurface";
 import { activateTargetLink, type TargetLinkActivationRuntime } from "@/lib/panes/targetLinkActivation";
-import { useMediaSummaryIds } from "@/lib/media/MediaSummaryProvider";
 import { useMobileChromeSurface } from "@/lib/mobileShell/chrome";
 import { findActivePaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import type { WorkspaceTarget } from "@/lib/workspace/targetActivation";
 import type { TargetActivationEvent } from "@/lib/ui/targetActivation";
-import { useMobileViewport, useRootTextEntryFocused } from "@/lib/mobileShell/viewport";
-import { barClock, barMode, barSubjectId, liveKeys, miniKeys } from "@/lib/player/barModel";
+import { useMobileViewport, useTypingSuppressed } from "@/lib/mobileShell/viewport";
+import { barClock, liveKeys, miniKeys } from "@/lib/player/barModel";
 import { usePlayerPresentation } from "@/lib/player/presentation";
-import * as Player from "@/lib/player/playerRuntime";
 import * as Icon from "@/lib/ui/icons";
+import { useDismissDrag } from "@/lib/ui/dragGesture";
 import { focusableElements } from "@/lib/ui/overlay";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
-import { useNativeKeyboardVisibility } from "@/lib/ui/useKeyboardInset";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import QueuePanel from "./QueuePanel";
@@ -34,8 +32,10 @@ import PlayerSheet, { MobileDisclosure } from "./PlayerSheet";
 import PlayerKeys from "./PlayerKeys";
 import PlayerMore from "./PlayerMore";
 import { usePlayerAnnouncement } from "./usePlayerAnnouncement";
+import { useBarMode } from "./useBarMode";
 import { PlayerOriginObserver, usePlayerOrigin } from "./usePlayerOrigin";
 import styles from "./GlobalPlayerSurfaces.module.css";
+import "./stow.css";
 
 const PICKER_DIALOGS = '[role="dialog"][aria-label="playback"], [role="dialog"][aria-label="chapters"]';
 
@@ -55,7 +55,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   /** Place the visual slot below workspace containment without retiring the player root. */
   children: (surface: ReactNode) => ReactNode;
 }) {
-  const session = Player.usePlayerSession();
+  const { session, mode } = useBarMode();
   const { state, queue, preferences, playbackSubject, supportsSilenceSkipping } = session;
   const presentation = usePlayerPresentation();
   const latestWorkspace = useLatestWorkspace();
@@ -63,12 +63,8 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   const priorMode = useRef(isMobile);
   const modeChanged = priorMode.current !== isMobile;
   const mobileViewport = useMobileViewport();
-  const textEntryFocused = useRootTextEntryFocused();
-  const nativeKeyboard = useNativeKeyboardVisibility();
-  const subjectId = barSubjectId(session);
-  const summaries = useMediaSummaryIds(subjectId === null ? [] : [subjectId]);
-  const mode = barMode(session, subjectId !== null && summaries.pending(subjectId) ? { kind: "Pending" }
-    : { kind: "Ready", summary: subjectId === null ? null : summaries.resolve(subjectId) });
+  const typingSuppressed = useTypingSuppressed();
+  const mini = miniKeys(mode);
   const keys = liveKeys(mode, session);
   const clock = barClock(mode);
   const origin = usePlayerOrigin(playbackSubject);
@@ -78,11 +74,11 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   const [opening, setOpening] = useState(0);
   const playbackId = useId();
   const chaptersId = useId();
-  const [sheetOpen, setSheetOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
-  const [sheetTarget, setSheetTarget] = useState<"Player" | "Queue">("Player");
+  const { sheet } = presentation;
   const { announcement, deferred } = usePlayerAnnouncement(mode);
   const slotRef = useRef<HTMLDivElement>(null);
+  const miniWasShown = useRef(false);
   const footerRef = useRef<HTMLElement>(null);
   const discRef = useRef<HTMLButtonElement>(null);
   const previousRef = useRef<HTMLButtonElement>(null);
@@ -99,30 +95,23 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   const loaded = state.kind === "Loaded" ? state : null;
   const { accountId } = useAuthenticatedAccount();
   const settings = usePlaybackSettings({ loaded, playbackSubject, preferences, opening, panelOpen: shownPicker === "Playback" });
-  const sheetShown = !modeChanged && isMobile && sheetOpen;
+  const sheetShown = sheet !== null;
   const currentSurface = useRef({ sheetShown, playbackSubject, desktopVisible: presentation.visible });
   currentSurface.current = { sheetShown, playbackSubject, desktopVisible: presentation.visible };
-  const keyboardSuppressed = textEntryFocused && nativeKeyboard !== false;
-  const keyboardSuppressedRef = useRef(keyboardSuppressed);
-  keyboardSuppressedRef.current = keyboardSuppressed;
-  const [keyboardPress, setKeyboardPress] = useState(false);
-  // Keep the mini hidden through the press that leaves typing, so its target does not move.
-  useEffect(() => {
-    if (!isMobile) return;
-    let release = 0;
-    const down = () => { if (keyboardSuppressedRef.current) setKeyboardPress(true); };
-    const up = () => { cancelAnimationFrame(release); release = requestAnimationFrame(() => setKeyboardPress(false)); };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("pointerup", up, true);
-    document.addEventListener("pointercancel", up, true);
-    return () => {
-      cancelAnimationFrame(release);
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("pointerup", up, true);
-      document.removeEventListener("pointercancel", up, true);
-    };
-  }, [isMobile]);
-  const suppressed = isMobile ? sheetShown || keyboardSuppressed || keyboardPress : !presentation.visible;
+  const suppressed = !presentation.visible || (isMobile && (mini === null || sheetShown || typingSuppressed));
+  const dismiss = useDismissDrag({
+    dismissPx: 24,
+    admit: event => {
+      const control = event.target instanceof Element ? event.target.closest<HTMLElement>("button, a[href]") : null;
+      return control && event.currentTarget.contains(control) ? control : event.currentTarget;
+    },
+    travel: (surface, offset) => { surface.style.translate = offset === null ? "" : `0 ${offset}px`; },
+    onDismiss: release => {
+      const update = presentation.hide();
+      if (update) void update.then(release, release);
+      else release();
+    },
+  });
   const setFooter = useCallback((element: HTMLElement | null) => {
     footerRef.current = element;
     presentation.regionRef.current = isMobile ? null : element;
@@ -137,22 +126,27 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
     sourceOpened.current = true;
     focusedControl.current = null;
     setPicker(null);
-    setSheetOpen(false);
+    presentation.closeSheet();
     setQueueOpen(false);
   };
   /** A closing desktop picker returns focus unless it moved on to anything outside these dialogs. */
   const skipReturnFocus = (dialogs: string) => () => sourceOpened.current || (document.activeElement instanceof HTMLElement
     && document.activeElement !== document.body && !document.activeElement.closest(dialogs));
 
-  useMobileChromeSurface(footerRef, isMobile);
+  useMobileChromeSurface(footerRef, isMobile && !suppressed);
   useLayoutEffect(() => {
-    if (!isMobile || suppressed || slotRef.current === null) return;
+    miniWasShown.current = isMobile && !suppressed;
+    if (!miniWasShown.current || slotRef.current === null) {
+      footerRef.current?.style.removeProperty("translate");
+      return;
+    }
     return mobileViewport.registerBottomSurface("Player", slotRef.current, footerRef.current);
   }, [isMobile, suppressed, mobileViewport, readerComposition]);
 
   // Loaded replacement retains the sheet but retires its old disclosure.
-  useLayoutEffect(() => { setPicker(null); }, [playbackSubject, isMobile, sheetOpen]);
-  useLayoutEffect(() => { priorMode.current = isMobile; setSheetOpen(false); setQueueOpen(false); }, [isMobile, accountId]);
+  useLayoutEffect(() => { setPicker(null); }, [playbackSubject, isMobile, sheet]);
+  useLayoutEffect(() => { if (sheetShown) sourceOpened.current = false; }, [sheetShown]);
+  useLayoutEffect(() => { priorMode.current = isMobile; setQueueOpen(false); }, [isMobile, accountId]);
   useLayoutEffect(() => {
     if (!isMobile && !presentation.visible) { setPicker(null); setQueueOpen(false); }
   }, [isMobile, presentation.visible]);
@@ -161,14 +155,9 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   const returnFocus = useCallback((preferred: readonly (HTMLElement | null)[]): { element: HTMLElement; preventScroll: true } | null => {
     const candidates = !isMobile && !currentSurface.current.desktopVisible ? [presentation.railRef.current]
       : [...preferred, discRef.current, queueRef.current, isMobile ? null : presentation.regionRef.current, findActivePaneLandmarkFocusTarget()];
-    const element = candidates.find(candidate => {
-      // The overlay retries after this slot's closing suppression commits.
-      if (candidate !== null && preferred.includes(candidate) && candidate.closest("[hidden], [inert]") === slotRef.current && !textEntryFocused)
-        return candidate.isConnected && slotRef.current?.parentElement?.closest("[hidden], [inert]") === null;
-      return shown(candidate);
-    });
+    const element = candidates.find(shown);
     return element ? { element, preventScroll: true } : null;
-  }, [textEntryFocused, isMobile, presentation.railRef, presentation.regionRef]);
+  }, [isMobile, presentation.railRef, presentation.regionRef]);
   // A control that leaves the bar, by mode or by a tier resize, hands owned focus on.
   const recoverFocus = useCallback(() => {
     const departed = focusedControl.current;
@@ -183,7 +172,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
       : [sheet.querySelector<HTMLElement>('[data-player-play="true"]'), ...focusableElements(sheet)].find(shown) ?? sheet.closest<HTMLElement>('[role="dialog"]');
     target?.focus({ preventScroll: true });
   }, [sheetShown, returnFocus]);
-  useLayoutEffect(() => recoverFocus(), [recoverFocus, state, isMobile, preferences, presentation.visible, mode.kind]);
+  useLayoutEffect(() => recoverFocus(), [recoverFocus, state, isMobile, preferences, suppressed, mode.kind]);
   const recover = useRef(recoverFocus);
   recover.current = recoverFocus;
   useLayoutEffect(() => {
@@ -199,7 +188,11 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
     if (kind === "Playback") { settings.save.reset(); setOpening(value => value + 1); }
     if (playbackSubject !== null) setPicker({ subject: playbackSubject, kind });
   };
-  const openQueue = () => { sourceOpened.current = false; if (isMobile) { setSheetTarget("Queue"); setSheetOpen(true); } else setQueueOpen(value => !value); };
+  const openQueue = () => {
+    sourceOpened.current = false;
+    if (isMobile) presentation.openSheet("Queue");
+    else setQueueOpen(value => !value);
+  };
   // a target the identity opens closes the player's overlays, as the queue's rows do.
   const open = (event: TargetActivationEvent, target: WorkspaceTarget) => {
     const handled = activateTargetLink({ event, runtime: linkRuntime, target });
@@ -220,12 +213,11 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
     : <PlaybackPanel loaded={loaded} preferences={preferences} supportsSilenceSkipping={supportsSilenceSkipping} settings={settings} presentation={surface} />;
   const chapterPanel = (surface: "Popup" | "Embedded") => loaded === null ? null
     : <PlayerChapters loaded={loaded} presentation={surface} onSeek={origin.seek} onOpened={opened} />;
-  const mini = miniKeys(mode);
-  const contents = isMobile ? <>
+  const contents = isMobile ? mini !== null && <>
     <PlayerRule variant="Mini" clock={clock} />
     <div className={styles.miniRow}>
       <PlayerIdentity variant="Mini" mode={mode} open={open} buttonRef={openerRef}
-        onOpenSheet={() => { sourceOpened.current = false; setSheetTarget("Player"); setSheetOpen(true); }} />
+        onOpenSheet={() => presentation.openSheet("Player")} />
       {mini.has("upNext") ? upNext : null}
       {mini.has("disc") ? <PlayerTransport variant="Mini" mode={mode} keys={keys} discRef={discRef} /> : null}
     </div>
@@ -249,7 +241,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
       onBlurCapture={event => { if (event.relatedTarget !== null) focusedControl.current = null; }}>
       <footer ref={setFooter} id={isMobile ? undefined : presentation.regionId} tabIndex={isMobile ? undefined : -1}
         className={`${styles.surface} ${isMobile ? styles.mini : styles.bar}`} role="region" aria-label="media player"
-        data-player-bar={isMobile ? undefined : ""}>
+        data-player-bar={isMobile ? undefined : ""} {...(isMobile ? dismiss : undefined)}>
         {contents}
       </footer>
       <PickerSurface active={!isMobile && presentation.visible && shownPicker === "Playback"} onClose={() => { focusedControl.current = null; setPicker(null); }} title="playback" panelId={playbackId}
@@ -272,23 +264,32 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
         }}>
         <div className={styles.queueScrollport}><QueuePanel scrollport={section => section.parentElement} runtime={linkRuntime} onOpened={opened} revealOnOpen /></div>
       </PickerSurface>
-      <PlayerSheet active={sheetShown} target={sheetTarget} contentRef={sheetContentRef}
-        onDismiss={() => { focusedControl.current = null; setPicker(null); setSheetOpen(false); }}
+      {sheet !== null ? <PlayerSheet target={sheet} contentRef={sheetContentRef}
+        onDismiss={() => { focusedControl.current = null; setPicker(null); presentation.closeSheet(); }}
         skipReturnFocus={() => sourceOpened.current}
-        returnFocusTo={() => returnFocus([openerRef.current, queueRef.current])}
+        returnFocusTo={() => {
+          // Capture the opener on admission, before a queue read can reveal a bar behind the sheet.
+          if (!currentSurface.current.sheetShown) return null;
+          const miniOpener = miniWasShown.current ? openerRef.current ?? queueRef.current ?? discRef.current : null;
+          const element = miniOpener ?? findActivePaneLandmarkFocusTarget();
+          return element ? { element, preventScroll: true } : null;
+        }}
         returnFocusFallback={() => returnFocus([])}
         runtime={linkRuntime} onOpened={opened}>
         <PlayerIdentity variant="Sheet" mode={mode} open={open} />
         {mode.kind === "Active" ? <PlayerRule variant="Sheet" clock={clock} origin={origin} draft={draft} onDraft={setDraft} /> : null}
         <PlayerTransport variant="Sheet" mode={mode} keys={keys} />
         {mode.kind === "Active" ? <PlayerUtilities variant="Sheet" keys={keys} speed={speedKey("Sheet")} {...chaptersKey} /> : null}
+        {mini !== null ? <Button size="comfortable" onClick={() => presentation.visible ? presentation.hide() : presentation.show({ focus: false })}>
+          {presentation.visible ? "hide bar" : "show bar"}
+        </Button> : null}
         {shownPicker !== null ? <MobileDisclosure key={`${playbackSubject}:${shownPicker}`} kind={shownPicker}
           id={shownPicker === "Playback" ? playbackId : chaptersId} close={() => setPicker(null)}
           trigger={() => shownPicker === "Playback" ? rateRef.current : chaptersRef.current}
           skipReturnFocus={() => sourceOpened.current || !currentSurface.current.sheetShown || picker?.subject !== currentSurface.current.playbackSubject}>
           {shownPicker === "Playback" ? playbackPanel("Embedded") : chapterPanel("Embedded")}
         </MobileDisclosure> : null}
-      </PlayerSheet>
+      </PlayerSheet> : null}
     </div>)}
   </>;
 }

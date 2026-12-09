@@ -21,9 +21,12 @@ feedback must not move the player/reader or reveal controls.
 spoken qualification is tracked in `workspace-feedback-repeat-announcement.md`.
 
 on 2026-12-09 the owner waived manual accessibility and talkback for
-[the foot](../foot.md). the reading-focus clock remains a separate observation
-for future qualification. the stage holds a clock on dom focus, press, or
-mouse hover. record whether talkback can reach the verb before it expires.
+[the foot](../foot.md). reading focus remains unverified. the stage holds a
+clock on dom focus, press, or mouse hover. if talkback's focus on the sentence
+fires no dom focus event, an undo can expire while it is being reached. this
+also applies to the baseline. for future qualification, raise a verb row with
+talkback on, explore to its verb by swipe, and record whether the row outlasts
+its clock.
 
 the installed-device geometry run for the foot is pending. macbook could not
 verify the enrolled phone was at its launcher, and android denied an adb

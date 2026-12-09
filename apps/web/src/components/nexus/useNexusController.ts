@@ -49,6 +49,7 @@ import { canonicalHref, latchedHref, normalizeQuery } from "@/lib/nexus/rank";
 import { arrivalRows, blankRows, choiceRows, continuations, learnedHref, nexusGroups, syncRows, type ClosedItem } from "@/lib/nexus/rows";
 import { PASSAGE_CAP } from "@/lib/nexus/policy";
 import { useNexusFind } from "@/lib/nexus/useNexusFind";
+import { usePlayerPresentation } from "@/lib/player/presentation";
 import { CommandTooLargeError } from "@nexus/authored/types";
 import { getWritingRuntime, isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
 import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
@@ -90,6 +91,7 @@ export type NexusController = ReturnType<typeof useNexusController>;
 
 export function useNexusController() {
   const { ctx } = useActionRuntime();
+  const { openSheet } = usePlayerPresentation();
   const outcome = useOutcome();
   const interactionLayer = useRef<Layer | null>(null);
   const { accountId, calendarTimeZone } = useAuthenticatedAccount();
@@ -949,6 +951,12 @@ export function useNexusController() {
     activate,
     /** Explicit destination controls capture their own gesture, through the page's guard. */
     openTarget: (target: NexusTarget, activation: NexusTargetActivation = PROGRAMMATIC_NEXUS_TARGET_ACTIVATION) => requestExit({ kind: "Navigate", target, activation }),
+    nowPlaying() {
+      if (!isTopmostInteractionOwner("Nexus") || guardExit({ kind: "Close" }) !== "accepted") return;
+      reorder.cancel({ silent: true });
+      openSheet("Player");
+      finishNavigation(null);
+    },
     admitImport,
     announceImport,
     back,

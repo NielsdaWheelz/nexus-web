@@ -11,9 +11,7 @@ animation-frame gap was 17.6 ms, with no hover or visibility changes. the
 focused run used a fresh synthetic account, without the other journeys or
 their stage probe.
 
-both results are under `~/.local/state/dev-server/evidence/` on macbook in
-`nexus-foot-final-firefox-576e88bb7-02` and
-`nexus-foot-final-firefox-576e88bb7-j1`. on recurrence, capture signed onset,
+on recurrence, capture signed onset,
 timer and expiry timestamps together with hold and visibility transitions.
 resolved when the deviation is attributable to the observer or the underlying
 clock or rendering delay is repaired and the real outdent meets its tolerance.

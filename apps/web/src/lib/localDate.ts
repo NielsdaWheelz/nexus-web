@@ -49,6 +49,16 @@ export function shiftLocalDate(value: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Difference in civil days, independent of the browser's clock and daylight saving. */
+export function daysBetween(from: string, to: string): number {
+  return (calendarDateAtUtcNoon(to).valueOf() - calendarDateAtUtcNoon(from).valueOf()) / 86_400_000;
+}
+
+/** The strictly next occurrence of a weekday numbered from Sunday. */
+export function nextWeekday(today: string, weekday: number): string {
+  return shiftLocalDate(today, (weekday - calendarDateAtUtcNoon(today).getUTCDay() + 6) % 7 + 1);
+}
+
 const dayParts = new Intl.DateTimeFormat("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /** A civil display date can extend beyond the four-digit journal route range. */

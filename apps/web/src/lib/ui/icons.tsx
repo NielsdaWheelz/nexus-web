@@ -86,6 +86,7 @@ import type { LucideIcon, LucideProps } from "lucide-react";
 import { Icon as LucideGlyph, type IconNode } from "lucide-react";
 import type { CSSProperties } from "react";
 import { cx } from "@/lib/ui/cx";
+import type {WorkSign} from "@/lib/notes/work";
 import styles from "./icons.module.css";
 
 export type Glyph = LucideIcon;
@@ -291,30 +292,23 @@ export function Speed({ rate, className, size }: PlaybackGlyphProps & { readonly
     style={{ "--dial-angle": (90 * Math.log2(rate)).toFixed(2) } as CSSProperties} />;
 }
 
-const EFFORT_RIM: IconNode[number] = ["path", { d: "M4 15.5a8 8 0 0 1 16 0", key: "rim" }];
-const EFFORT_HUB: IconNode[number] = ["circle", { cx: "12", cy: "15.5", r: "1.5", fill: "currentColor", stroke: "none", key: "hub" }];
+const WORK_RING: IconNode[number] = ["circle", { cx: "12", cy: "12", r: "6.5", key: "ring" }];
+const TODO_SIGNS: Record<Extract<WorkSign, {kind: "todo"}>["state"], IconNode> = {
+  backlog: [["circle", {...WORK_RING[1], strokeDasharray: "6.4 3.81", strokeDashoffset: "3.2", strokeLinecap: "butt"}]],
+  next_up: [WORK_RING],
+  doing_now: [WORK_RING, ["path", {d: "M12 5.5a6.5 6.5 0 0 0 0 13z", fill: "currentColor", stroke: "none", key: "half"}]],
+  blocked: [WORK_RING, ["path", {d: "M9 12h6", key: "bar"}]],
+  cancelled: [WORK_RING, ["path", {d: "m8.4 15.6 7.2-7.2", key: "slash"}]],
+  done: [["circle", {cx: "12", cy: "12", r: "7.75", fill: "currentColor", stroke: "none", key: "disc"}],
+    ["path", {d: "m8.75 12.25 2.25 2.25 4.25-4.25", className: styles.workTick, key: "tick"}]],
+};
 
-/** The effort picker's own dial on the 24 grid: a half rim from nine to three over the pivot
- * (12, 15.5). The needle spans nine to three across the choices; null draws none. */
-export function Effort({ position, className, size }: PlaybackGlyphProps & { readonly position: number | null }) {
-  const needle: IconNode = position === null ? [] : [["path", {
-    d: "M12 15.5V8.5", transform: `rotate(${(-90 + 180 * position).toFixed(2)} 12 15.5)`, className: styles.needle, key: "needle",
-  }]];
-  return <LucideGlyph iconNode={[EFFORT_RIM, ...needle, EFFORT_HUB]} size={size} className={cx(styles.effort, className)} />;
-}
+const HABIT_OPEN: IconNode = [["path", {d: "M12 4.25 19.75 12 12 19.75 4.25 12Z", key: "habit"}]];
+const HABIT_KEPT: IconNode = [["path", {d: "M12 3.25 20.75 12 12 20.75 3.25 12Z", fill: "currentColor", stroke: "none", key: "habit"}]];
 
-// The task's sign draws its own state, as Disclose and PlayPause do. Open is a ring the size of a
-// capital with its tick latent; done is the ring's disc with the tick in the canvas's colour; mixed
-// (the day unknown) is the ring with a bar. The disc's radius is the ring's outer edge at 14px.
-const TASK_RING: IconNode[number] = ["circle", { cx: "12", cy: "12", r: "6.5", key: "ring" }];
-const TASK_TICK = "m8.75 12.25 2.25 2.25 4.25-4.25";
-const TASK_OPEN: IconNode = [TASK_RING, ["path", { d: TASK_TICK, className: styles.taskPreview, key: "tick" }]];
-const TASK_DONE: IconNode = [
-  ["circle", { cx: "12", cy: "12", r: "7.75", fill: "currentColor", stroke: "none", key: "disc" }],
-  ["path", { d: TASK_TICK, className: styles.taskTick, key: "tick" }],
-];
-const TASK_MIXED: IconNode = [TASK_RING, ["path", { d: "M9 12h6", key: "bar" }]];
-
-export function Task({ checked, className, size }: Pick<LucideProps, "className" | "size"> & { readonly checked: boolean | "mixed" }) { // a task: done or not
-  return <LucideGlyph iconNode={checked === "mixed" ? TASK_MIXED : checked ? TASK_DONE : TASK_OPEN} size={size} className={className} />;
+export function Work({sign, className, size}: Pick<LucideProps, "className" | "size"> & {readonly sign: WorkSign}) {
+  const drawing = sign.kind === "todo" ? TODO_SIGNS[sign.state] : sign.kept ? HABIT_KEPT : HABIT_OPEN;
+  return <LucideGlyph iconNode={drawing} size={size} aria-hidden="true" className={cx(
+    styles.work, className, sign.kind === "habit" && (sign.kept === null ? styles.workUnknown : sign.kept ? styles.workKept : undefined),
+  )}/>;
 }

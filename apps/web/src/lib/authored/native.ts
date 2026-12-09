@@ -9,7 +9,7 @@ import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationI
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
 import { Sync } from "./sync";
-import { scheduleReplication } from "./schedule";
+import { schedulePassiveOutlineReads, scheduleReplication } from "./schedule";
 import { setNativeForeground } from "@/lib/native/foreground";
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
@@ -156,6 +156,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   let lease: string | null = null;
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
+  const readPassiveOutline = schedulePassiveOutlineReads();
   const serialize = <T,>(work: () => Promise<T>): Promise<T> => { const next = queue.then(work); queue = next.catch(() => undefined); return next; };
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
   const evidence = new Set<() => void>();
@@ -171,22 +172,23 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       const plans = await nativeQueryPlans(query);
       for (;;) {
         const windows: OutlineWindowSlice[] = [];
-        let revision: string | null = null;
+        let basis: {revision: string; command_seq: string} | null = null;
         for (const plan of plans) {
           const records: Record<string, unknown>[] = [];
           let start: number | null = 0;
           while (start !== null) {
-            const part: {revision: string; records?: Record<string, unknown>[]; next: number | null} =
-              await call("outline_read", {plan, start, revision});
-            if (revision !== null && part.revision !== revision) break;
-            revision = part.revision;
+            const part: {revision: string; command_seq: string; records?: Record<string, unknown>[]; next: number | null} =
+              await call("outline_read", {plan, start, revision: basis?.revision ?? null});
+            if (basis !== null && part.revision !== basis.revision) break;
+            basis = {revision: part.revision, command_seq: part.command_seq};
             records.push(...part.records!);
             start = part.next;
           }
           if (start !== null) break;
           windows.push(decodeOutlineWindow(records, query.ref));
         }
-        if (windows.length === plans.length && revision !== null) return {store_revision: revision, outline_windows: windows, scope_available: true};
+        if (windows.length === plans.length && basis !== null)
+          return {store_revision: basis.revision, command_seq: basis.command_seq, outline_windows: windows, scope_available: true};
       }
     }
     if (query.kind !== "search" && query.kind !== "search_preview" && query.kind !== "search_admission" && query.kind !== "source_alias" && query.kind !== "excerpt") {
@@ -389,17 +391,22 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       }
       finally { sync.facts.saving = false; changed(); }
     }),
-    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void) {
+    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void, passiveOutline?: () => boolean) {
       let live = true, queued = false, generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
-        if (!live || queued || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (closed || !live || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (generation > 0) invalidated?.();
+        if (queued) return;
         const current = ++generation;
         queued = true;
-        void serialize(async () => {
+        const run = () => serialize(async () => {
           queued = false;
-          return live ? queryLocal(query) : null;
-        }).then(value => { if (live && current === generation && value !== null) listener(value); },
-          error => { if (live && current === generation) failed(error); });
+          return !closed && live ? queryLocal(query) : null;
+        });
+        const passive = query.kind === "outline_windows" && passiveOutline?.();
+        const result = passive ? readPassiveOutline(() => !closed && live ? run() : null) : run();
+        void result.then(value => { if (!closed && live && current === generation && value !== null) listener(value); },
+          error => { if (!closed && live && current === generation) failed(error); });
       };
       queries.add(read); read(true, null);
       return () => { live = false; queries.delete(read); };

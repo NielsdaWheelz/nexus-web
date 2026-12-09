@@ -2,3 +2,8 @@
 .session {
   min-inline-size: 0;
 }
+
+/* leave room for the final caret's scroll margin when the paper reflows. */
+.paper {
+  padding-block-end: var(--space-2);
+}

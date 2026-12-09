@@ -6,10 +6,11 @@ import type { DailyIndexEntry, DailyIndexSource, QueryResult } from "@nexus/auth
 import { Ruling, RulingRegion } from "@/components/feedback/Ruling";
 import { useOutcome } from "@/components/feedback/Feedback";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+import { Leaf } from "@/components/notes/Leaf";
 import { useLocalOutlineRoot, type LocalOutlineHandle } from "@/components/notes/LocalOutline";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import Button from "@/components/ui/Button";
-import CompletedWork from "@/components/work/CompletedWork";
+import DayRecord from "@/components/work/DayRecord";
 import WorkSection from "@/components/work/WorkSection";
 import { useWorkRegister } from "@/components/work/workRegister";
 import { useAuthoredAccountId } from "@/lib/authored/provider";
@@ -24,13 +25,13 @@ import { OutlineHistoryAllowance } from "@/lib/notes/outlineHistoryAllowance";
 import { OutlinePresentationAllowance } from "@/lib/notes/outlinePresentationAllowance";
 import { isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
 import { WorkHistoryContext, useWorkHistory } from "@/lib/notes/work";
-import { usePaneChrome } from "@/lib/panes/paneChrome";
+import { usePaneChrome, usePaneTitleYield, type PaneChrome } from "@/lib/panes/paneChrome";
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { readerType } from "@/lib/reader/typography";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { cx } from "@/lib/ui/cx";
+import * as Icon from "@/lib/ui/icons";
 import { PaneRefreshAnchor, usePaneAnchorGeometry, usePaneInputLease, usePaneReturnReady, usePaneRevealAnchor, usePaneScrollMotion } from "@/lib/workspace/paneReturnMemento";
 import { useWorkspaceStore, type WorkspaceNavigationResult } from "@/lib/workspace/store";
 import JournalDates from "./JournalDates";
@@ -65,7 +66,6 @@ function Journal({ arrival }: { arrival: string }) {
   const pane = requirePaneRuntime(usePaneRuntime(), "JournalPaneBody");
   const today = useAccountToday();
   const profile = useReaderProfile();
-  const type = useMemo(() => readerType(profile), [profile]);
   const { delivery, claim } = usePaneEntryDelivery();
   const reveal = usePaneRevealAnchor();
   const inputLease = usePaneInputLease();
@@ -88,10 +88,9 @@ function Journal({ arrival }: { arrival: string }) {
   }, [delivery, claim, mayArrive, arrival, today, reveal]);
 
   const root = useRef<HTMLDivElement>(null);
-  const bandRef = useRef<HTMLDivElement>(null);
-  const datesTrigger = useRef<HTMLButtonElement>(null);
+  const [band, setBand] = useState<HTMLDivElement | null>(null);
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  const [pickerDate, setPickerDate] = useState<string | null>(null);
+  const [picker, setPicker] = useState<{ date: string; trigger: HTMLElement | null } | null>(null);
   const [allowance] = useState(() => new OutlineHistoryAllowance());
   const work = useWorkHistory(allowance);
   if (work.error) throw work.error;
@@ -129,7 +128,7 @@ function Journal({ arrival }: { arrival: string }) {
   const error = index.error ?? ranked.error;
   const retry = index.error === null ? ranked.retry : index.retry;
   const indexState = error !== null ? "failed" : admitted === null ? "pending" : "ready";
-  const window = useJournalWindow(order, root, indexState, presentationAllowance.pressured ? 0 : 1, type, held);
+  const window = useJournalWindow(order, root, indexState, presentationAllowance.pressured ? 0 : 1, profile, held);
   const { opening, settle } = window;
   useLayoutEffect(() => {
     if (opening !== null && current.rankOf(opening) === null && !retained.has(opening)) settle(opening);
@@ -148,32 +147,9 @@ function Journal({ arrival }: { arrival: string }) {
   const readingDate = window.reading ?? (admitted !== null && window.viewport.from < 0 ? today : null) ?? arrival;
   const name = formatDay(readingDate, today);
   const showBand = today !== null && readingDate === today && (headless || window.reading === null);
-  const [seen, setSeen] = useState<{ target: Element; intersecting: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const head = showBand ? bandRef.current : target;
-    const port = head?.closest<HTMLElement>("[data-pane-content]");
-    if (!head || !port) return;
-    const see = (intersecting: boolean) =>
-      setSeen(previous => previous?.target === head && previous.intersecting === intersecting ? previous : { target: head, intersecting });
-    let inset: number | null = null, observer: IntersectionObserver | null = null;
-    const observe = () => {
-      const band = paneVisibleBand(port), box = head.getBoundingClientRect();
-      see(box.bottom > band.top && box.top < band.bottom);
-      const next = parseFloat(getComputedStyle(port).paddingTop);
-      if (next === inset) return;
-      inset = next;
-      observer?.disconnect();
-      observer = new IntersectionObserver(entries => see(entries[entries.length - 1]!.isIntersecting), { root: port, rootMargin: `${-next}px 0px 0px 0px` });
-      observer.observe(head);
-    };
-    observe();
-    const sizes = new ResizeObserver(observe);
-    sizes.observe(port);
-    return () => { sizes.disconnect(); observer?.disconnect(); };
-  }, [target, showBand]);
-  const yielded = seen !== null && seen.target === (showBand ? bandRef.current : target) && seen.intersecting;
+  usePaneTitleYield(showBand ? band : target);
   const choose = useCallback((chosen: string): WorkspaceNavigationResult => {
-    const actual = chosen === today ? bandRef.current : window.geometry.element(chosen);
+    const actual = chosen === today ? band : window.geometry.element(chosen);
     const port = actual?.closest<HTMLElement>("[data-pane-content]");
     if (actual && !actual.hidden && port) {
       const top = port.scrollTop + actual.getBoundingClientRect().top - paneVisibleBand(port).top;
@@ -187,13 +163,13 @@ function Journal({ arrival }: { arrival: string }) {
       }
     }
     return pane.router.push(`/daily/${chosen}`, { newVisit: true, entry: { kind: "RevealDailyDate", focus: true } });
-  }, [window.geometry, pane.router, today, inputLease]);
-  const chrome = useMemo(() => ({ displayTitle: "journal", navigation: { label: "journal dates", content: <div {...type} className={styles.navigation}>
-    <Button ref={datesTrigger} aria-haspopup="dialog" aria-expanded={pickerDate !== null} aria-description={name} onClick={() => setPickerDate(readingDate)}>
-      dates <span className={styles.runningName} aria-hidden="true" data-yielded={yielded || undefined}>{name}</span>
-    </Button>
-    {today === null ? null : <Button onClick={() => choose(today)}>today</Button>}
-  </div> } }), [type, readingDate, name, yielded, pickerDate, today, choose]);
+  }, [band, window.geometry, pane.router, today, inputLease]);
+  const chrome = useMemo<PaneChrome>(() => ({
+    displayTitle: name,
+    primaryAction: { kind: "command", id: "Journal.Dates", label: "dates", icon: <Icon.Today aria-hidden="true" />,
+      hasPopup: "dialog", restoreFocusOnClose: false, keepOnNarrowHeader: true,
+      onSelect: ({ triggerEl }) => setPicker({ date: readingDate, trigger: triggerEl }) },
+  }), [name, readingDate]);
   usePaneChrome(chrome);
 
   const editingEntry = delivery?.entry.kind === "AppendNote" || delivery?.entry.kind === "FocusNote" || delivery?.entry.kind === "EditPageTitle";
@@ -215,10 +191,10 @@ function Journal({ arrival }: { arrival: string }) {
     ranked.request(ranks, pinned.filter(date => rankOf(date) !== null));
   });
   const recordedDates = useMemo(() => {
-    if (pickerDate === null || description?.kind !== "description") return null;
+    if (picker === null || description?.kind !== "description") return null;
     const unrecorded = new Set([...description.items, ...description.attachments].filter(day => !day.recorded).map(day => day.local_date));
     return current.dates.filter(date => !unrecorded.has(date));
-  }, [current, description, pickerDate]);
+  }, [current, description, picker]);
   const shown = mergeDates(window.nearby, pinned);
   const lastDate = order.dateAt(order.count - 1);
   useLayoutEffect(() => {
@@ -235,17 +211,17 @@ function Journal({ arrival }: { arrival: string }) {
   }, [lastDate, reveal]);
   const nearby = new Set(window.nearby);
   const visible = new Set(window.visible);
-  const bandBox = bandRef.current?.getBoundingClientRect();
+  const bandBox = band?.getBoundingClientRect();
   const port = window.geometry.read()?.scrollport;
   const portBand = port && paneVisibleBand(port);
   const bandVisible = Boolean(today && bandBox && portBand && bandBox.bottom > portBand.top && bandBox.top < portBand.bottom);
-  return <WorkHistoryContext.Provider value={work.history}><div {...type}>
-    {today === null ? null : <div ref={bandRef} tabIndex={-1} data-row-focusable="true" className={styles.band} data-pane-return-scope="journal-band" data-collection-row-id="band">
+  return <WorkHistoryContext.Provider value={work.history}><Leaf>
+    {today === null ? null : <div ref={setBand} tabIndex={-1} data-row-focusable="true" className={styles.band} data-pane-return-scope="journal-band" data-collection-row-id="band">
       <p className={cx(styles.bandDate, "reader-display")}><time dateTime={today}>{formatDay(today, today)}</time></p>
       <JournalBandMenu key={today} date={today} refId={byDate.get(today)?.ref ?? null} visible={bandVisible} />
     </div>}
     {work.history ? <WorkSection history={work.history} /> : null}
-    <AuthoredReadFailure error={error} pending={index.pending} retry={retry} noun="your journal" />
+    <div data-leaf-prose=""><AuthoredReadFailure error={error} pending={index.pending} retry={retry} noun="your journal" /></div>
     <PaneRefreshAnchor identity="journal" value={order.observation ?? order.dates} ready={directoryReady}><div ref={root} role="feed" aria-label="journal" data-pane-return-scope="journal"
       className={styles.feed} style={{ height: admitted === null ? undefined : window.height }}>
       {indexState === "pending" ? <Ruling /> : null}
@@ -266,10 +242,10 @@ function Journal({ arrival }: { arrival: string }) {
           newer={rank < 0 ? null : order.dateAt(rank - 1) ?? null} older={rank < 0 ? null : order.dateAt(rank + 1) ?? null} />;
       })}
     </div></PaneRefreshAnchor>
-    {pickerDate === null ? null : <JournalDates readingDate={pickerDate} today={today}
+    {picker === null ? null : <JournalDates readingDate={picker.date} today={today}
       directory={{ dates: recordedDates, error: index.error, pending: index.pending, retry: index.retry }}
-      choose={choose} dismiss={() => setPickerDate(null)} returnFocusTo={() => datesTrigger.current} />}
-  </div></WorkHistoryContext.Provider>;
+      choose={choose} dismiss={() => setPicker(null)} returnFocusTo={() => picker.trigger} />}
+  </Leaf></WorkHistoryContext.Provider>;
 }
 
 function JournalDay({ day, date, arrival, today, window, rank, count, visible, attached, headless, menuInBand, forced, headRef,
@@ -316,9 +292,13 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
     begin(date);
     return () => release(date);
   }, [date, ownsOpening, begin, release]);
-  const completed = useWorkRegister("work_completed", started && day !== null ? date : null, date !== today);
+  // The attached arrival can read its record while the anchor places focus.
+  const attachedArrival = attached && date === arrival && today !== null && date < today;
+  const recordDate = (started || attachedArrival) && day !== null ? date : null;
+  const completed = useWorkRegister(useMemo(() => recordDate !== null && today !== null
+    ? {kind:"work_record", local_date:recordDate, today} : null, [recordDate, today]));
   const completedError = completed.read.error ?? completed.error;
-  const completedFirst = completed.presentation !== null || completedError !== null;
+  const completedFirst = today === null || completed.presentation !== null || completedError !== null;
   const bindingFailed = value === null && bound.error !== null;
   const outlineFirst = bindingFailed || outlineStarted && opening !== "pending";
   const descendantState = !outlineFirst || !completedFirst ? "pending"
@@ -351,6 +331,12 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
   }, [shown, hasWriting, hasWork, fullyMeasured, date, measure]);
 
   const reading = (next: string | null) => { if (next !== null) reveal("journal", next, true); };
+  const revealHostRoot = useCallback(() => {
+    const target = article.current;
+    if (!target || target.hidden) return;
+    target.focus({preventScroll: true});
+    reveal("journal", date, false);
+  }, [date, reveal]);
   const failedRead = bindingFailed || outlineResult.error !== null || completedError !== null;
   const waiting = started && !failedRead && (!outlineFirst || !completedFirst);
   const showStatus = visible && (passive || request || window.reading === date) && (waiting || failedRead);
@@ -373,14 +359,14 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
       }}>
       <div className={styles.natural} ref={natural}>
         <div ref={headRef} data-journal-heading={headless ? undefined : ""} className={cx(styles.heading, headless && "sr-only")}>
-          <h2 id={heading}><time dateTime={date} className={styles.dayName}>{name}</time></h2>
+          <h2 id={heading}><time dateTime={date} className="reader-heading">{name}</time></h2>
           {!headless && (!menuInBand || menuOpen) && value !== null ? <DayMenu date={date} name={name} refId={value.ref} onOpen={setMenuOpen} edit={() => setEditTitle(true)} /> : null}
         </div>
         {outlineStarted && value !== null ? <DayWriting binding={value} date={date} arrival={arrival} attached={started}
           allowance={allowance} presentationAllowance={presentationAllowance} mayArrive={mayArrive}
           onOpening={onOpening} retryRef={outlineRetry} onRetain={setProtectedSession} onController={setController}
-          editTitle={editTitle} onEditTitle={() => setEditTitle(false)} /> : null}
-        <CompletedWork date={date} work={completed} />
+          editTitle={editTitle} onEditTitle={() => setEditTitle(false)} revealHostRoot={revealHostRoot} /> : null}
+        <DayRecord date={date} work={completed} />
         <nav className={`${styles.continuation} sr-only`} aria-label="journal reading">
           {newer === null ? null : <Button onClick={() => reading(newer)}>newer day</Button>}
           {older === null ? null : <Button onClick={() => reading(older)}>older day</Button>}
@@ -442,18 +428,19 @@ function DayMenu({ date, name, refId, onOpen, edit }: {
     ] }]} /></span>;
 }
 
-function DayWriting({ binding, date, arrival, attached, allowance, presentationAllowance, mayArrive, onOpening, onRetain, onController, editTitle, onEditTitle, retryRef }: {
+function DayWriting({ binding, date, arrival, attached, allowance, presentationAllowance, mayArrive, onOpening, onRetain, onController, editTitle, onEditTitle, retryRef, revealHostRoot }: {
   binding: Binding; date: string; arrival: string; attached: boolean; allowance: OutlineHistoryAllowance; presentationAllowance: OutlinePresentationAllowance;
   mayArrive(activation: string): boolean | null; onOpening(state: Opening, error: unknown | null): void; retryRef: React.RefObject<() => void>; onRetain(keep: boolean): void;
   onController(controller: OutlineController | null): void; editTitle: boolean; onEditTitle(): void;
+  revealHostRoot(): void;
 }) {
   const { delivery, claim } = usePaneEntryDelivery();
   const { say } = useOutcome();
   const reveal = usePaneRevealAnchor();
   const api = useRef<LocalOutlineHandle | null>(null);
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
-  const outline = useLocalOutlineRoot({ rootRef: binding.ref, prelude: binding.prelude, rootField: TITLE, apiRef: api,
-    occurrencePrefix: `journal:${date}:outline`, attached, historyAllowance: allowance, presentationAllowance, rootPresentation: "inline", initialRows: 1, quietOpening: true });
+  const outline = useLocalOutlineRoot({ rootRef: binding.ref, prelude: binding.prelude, rootField: TITLE, apiRef: api, primaryWriting: true,
+    occurrencePrefix: `journal:${date}:outline`, attached, historyAllowance: allowance, presentationAllowance, rootPresentation: "inline", initialRows: 1, quietOpening: true, revealHostRoot });
   const { rootReady, showTitle } = outline;
   useLayoutEffect(() => { onOpening(outline.opening, outline.error); }, [outline.opening, outline.error, onOpening]);
   useLayoutEffect(() => { retryRef.current = outline.retry; });

@@ -276,8 +276,7 @@ the native-link addition at `3cdab2889` passed six isolated firefox cases.
 trusted click, enter and middle click each opened one tab and closed the row,
 then restored source focus. blocked and consumed actions kept the row, and
 workspace activation kept its destination focus. all three native gestures
-stranded the row on the previous revision. evidence is in the linux host's
-`~/.local/state/dev-server/evidence/nexus-foot-link-3cdab2889`.
+stranded the row on the previous revision.
 
 the focused indent test on `41bbc523d` moved the line under its predecessor
 and observed zero indent publications. `765f7675b` published one local indent
@@ -293,8 +292,6 @@ outside withdrawal. trusted firefox input at `3857ec46f` held editor focus,
 accessory and boxes while dismissing, and preserved link taps and mouse text
 selection. the isolated fixture verified the scrollable frame's `pan-y`
 setting and no accidental sweep. it could not exercise native scrolling.
-evidence is in the linux host's
-`~/.local/state/dev-server/evidence/nexus-foot-touch-focus-3857ec46f`.
 
 stock api 35 webview passed the real keyboard case at `3857ec46f`. the same
 editor kept focus and the keyboard remained visible through a real paste
@@ -339,8 +336,7 @@ took 167.8–197.9 ms. the stage published the exit 1.3–3.1 ms after handling
 the input; the 110 ms css animation and its paint scheduling consumed most of
 the budget. `3153d533e` shortened whole-frame dismissal and folding to 40 ms.
 stock firefox verified the declared durations, reduced-motion fade and exit
-events across 24 combinations in the linux host's
-`~/.local/state/dev-server/evidence/nexus-foot-frame-motion-3153d533e`.
+events across 24 combinations.
 
 the 40 ms trial passed five plain taps at a worst of 129.5 ms. two of its
 five kept folds missed 150 ms. in the slowest the stage published the fold
@@ -349,8 +345,7 @@ frame left at 245 ms. `576e88bb7` completes a stationary tap in the stage's
 put-away settlement and restores the original animation durations for other
 exits. a trusted firefox touch confirmed one publication with the frame gone,
 the kept rows folded and editor focus intact. an owner already leaving on
-dismissal stayed gone. evidence is in the linux host's
-`~/.local/state/dev-server/evidence/nexus-foot-tap-settle-576e88bb7`.
+dismissal stayed gone.
 
 on exact `576e88bb7`, the stock api 35 webview passed five plain stationary
 taps at a worst of 36.7 ms and five kept folds at a worst of 31.7 ms. each fold
@@ -370,22 +365,6 @@ short-circuit operations. css contributes lines only.
 | `NexusButton.tsx` | 145 → 134 | 35 → 32 |
 | all touched runtime files | 9,641 → 9,791 | 4,000 → 4,058 |
 
-the per-file counts are in the linux host's
-`~/.local/state/dev-server/evidence/nexus-foot-runtime-metrics-576e88bb7`.
-
-evidence on macbook lives under `~/.local/state/dev-server/evidence/` in
-`nexus-foot-model-564d09aa9`, `nexus-foot-model-96179743e`, `nexus-foot-red-ecb19f703-02`,
-`nexus-foot-red-paste-ecb19f703-01`, `nexus-foot-checks-41bbc523d`,
-`nexus-foot-checks-3cdab2889-02`, `nexus-foot-checks-3857ec46f`, `nexus-foot-checks-3153d533e`,
-`nexus-foot-checks-576e88bb7`,
-`nexus-foot-indent-red-41bbc523d-02`,
-`nexus-foot-indent-green-765f7675b`,
-`nexus-foot-post-refactor-41bbc523d`, `nexus-foot-player-41bbc523d-02`,
-`nexus-foot-chromium-docks-41bbc523d`, `nexus-foot-android-final-41bbc523d-04`,
-`nexus-foot-android-exact-3cdab2889-02`, `nexus-foot-android-keys-3cdab2889`,
-`nexus-foot-android-api35-3857ec46-02`, `nexus-foot-android-api35-timing-3857ec46`,
-`nexus-foot-android-api35-exit-3153d533e`, `nexus-foot-final-firefox-576e88bb7-02`,
-`nexus-foot-final-firefox-576e88bb7-j1` and `nexus-foot-android-api35-stationary-576e88bb7-03`.
 the temporary journey sources, packs and runners were removed from the git
 worktree and macbook staging. the browser and android labs removed their
 owned runtimes. both disposable

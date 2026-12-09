@@ -52,6 +52,7 @@ export type OverlayOptions = {
           readonly workspaceNavigation?: "allow" | "block";
           /** Own boxes still contain focus and help when outside presses must preserve the surface. */
           readonly dismissOnOutside?: boolean;
+          readonly returnFocusOnOutside?: boolean;
         }
     ) & {
       /** A transient's own boxes: a press there is not outside. Absent: no press closes it. */
@@ -626,19 +627,22 @@ export function useOverlay(
       const current = optionsRef.current;
       const modal = current.kind === "modal";
       const exposed = topmost(layer);
-      const wanted =
-        modal || (current.returnFocus === true && layer.reason !== "outside" && layer.reason !== "tab" && layer.reason !== "navigation");
+      const outside = layer.reason === "outside";
+      const wanted = modal || (current.kind === "transient" && current.returnFocus === true
+        && (!outside || current.returnFocusOnOutside) && layer.reason !== "tab" && layer.reason !== "navigation");
       layers.splice(layers.indexOf(layer), 1);
       if (exposed && wanted && !current.skipReturnFocus?.()) {
         // A modal's close can expose a sibling trigger later in this commit.
         if (modal) queueMicrotask(() => { if (unfocused()) restoreFocus(layer); });
-        else if (layer.reason === "back" || layer.reason === "escape") {
+        else if (outside || layer.reason === "back" || layer.reason === "escape") {
           // React restores the precommit selection after unmount cleanup. Dismissals
           // return afterward; a newly admitted owner or navigating close still wins.
           const generation = interactionGeneration;
-          queueMicrotask(() => {
+          const restore = () => {
             if (interactionGeneration === generation && topmost(layer) && !layer.options.current.skipReturnFocus?.()) restoreFocus(layer);
-          });
+          };
+          if (outside) requestAnimationFrame(restore);
+          else queueMicrotask(restore);
         } else restoreFocus(layer); // menus return before their chosen command takes focus.
         // The last modal's close traverses history; restore once it lands.
         if (modal && topModal() === null) {

@@ -30,11 +30,13 @@ export default function PickerSurface({
   onClose,
   anchor,
   returnFocusFallback,
+  returnFocusOnOutside,
   skipReturnFocus,
   title,
   focusKey,
   panelId,
   placement = "below",
+  flip = true,
   align = "start",
   initialFocus,
   desktopRole = "dialog",
@@ -52,6 +54,8 @@ export default function PickerSurface({
   /** Positions the panel and takes focus back on close. */
   readonly anchor: ReturnFocusTarget;
   readonly returnFocusFallback?: ReturnFocusTarget;
+  /** Outside dismissal returns focus to the anchor, even when the press lands elsewhere. */
+  readonly returnFocusOnOutside?: boolean;
   /** Read at close: true when the caller already moved focus elsewhere. */
   readonly skipReturnFocus?: () => boolean;
   /** The surface's accessible name. */
@@ -60,6 +64,8 @@ export default function PickerSurface({
   readonly focusKey?: unknown;
   readonly panelId?: string;
   readonly placement?: "above" | "below";
+  /** Allow the desktop panel to open on the other side of its trigger. */
+  readonly flip?: boolean;
   /** Which edge of the trigger the desktop panel lines up with. */
   readonly align?: "start" | "end";
   readonly initialFocus?: (panel: HTMLElement) => HTMLElement | null;
@@ -81,7 +87,7 @@ export default function PickerSurface({
     enabled: desktop,
     placement,
     align,
-    flip: true,
+    flip,
     keepAnchorVisible: true,
   });
   useCollectionLayout(regionRef, region);
@@ -96,6 +102,7 @@ export default function PickerSurface({
     returnFocus: true,
     returnFocusTo: anchor,
     returnFocusFallback,
+    returnFocusOnOutside,
     skipReturnFocus,
     tabContinuation: () => region ? regionRef.current : panel.ref.current,
   });

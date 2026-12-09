@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { flushSync } from "react-dom";
 import { useOutcome } from "@/components/feedback/Feedback";
 import ImportDoors from "@/components/imports/ImportDoors";
+import { PlayerWitness } from "@/components/player/PlayerWitness";
 import NexusButton from "@/components/switchboard/NexusButton";
 import SwitchboardTask from "@/components/switchboard/SwitchboardTask";
 import DesktopNexus from "./desktop/DesktopNexus";
@@ -20,7 +21,8 @@ export default function Nexus() {
       <ImportDoors admit={controller.admitImport} />
       {controller.open && !controller.hydrated ? null : controller.isMobile ? <>
         <SwitchboardTask controller={controller} />
-        <NexusButton
+        <PlayerWitness paletteOpen={controller.open}>{witness => <NexusButton
+          {...witness}
           buttonRef={buttonRef}
           paneCount={controller.panes.length}
           open={controller.open}
@@ -36,7 +38,7 @@ export default function Nexus() {
               : controller.panes.find(pane => pane.id === result.paneId)?.presentation.title;
             if (fact) say({ fact });
           }}
-        />
+        />}</PlayerWitness>
       </> : <DesktopNexus controller={controller} />}
     </>
   );

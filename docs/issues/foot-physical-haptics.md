@@ -6,8 +6,7 @@ asked android to play. the device's haptic settings and hardware determine
 what the reader feels.
 
 the paired webview accepted both command kinds from `3cdab2889` and confirmed
-the quiet transitions. evidence is `android-foot-feel.json` in macbook's
-`~/.local/state/dev-server/evidence/nexus-foot-android-exact-3cdab2889-02`.
+the quiet transitions on macbook.
 
 the enrolled phone's foreground and package ownership could not be verified
 on 2026-12-09. android denied the package query for its active profile. no test

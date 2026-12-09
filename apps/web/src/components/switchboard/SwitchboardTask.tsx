@@ -3,7 +3,7 @@
 // The thumb index reads down: a page above a fixed legend and field. A tap follows;
 // a held target opens beside. Open panes own their separate hold-and-drag gesture.
 import * as Icon from "@/lib/ui/icons";
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent, type KeyboardEvent } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent, type KeyboardEvent } from "react";
 import AccountMenu from "@/components/appnav/AccountMenu";
 import { isAccountDestinationId } from "@/components/appnav/navModel";
 import AsterismMark from "@/components/AsterismMark";
@@ -11,6 +11,7 @@ import { NexusNotices, NexusRowBody, nexusRowAlias, nexusRowName, typedSideHead,
 import NexusPages from "@/components/nexus/NexusPages";
 import { NexusPaneDrag, NexusPaneSortable, paneCandidateName, paneRowName, paneDragStyle } from "@/components/nexus/NexusPaneList";
 import type { NexusController } from "@/components/nexus/useNexusController";
+import { PlayerGlyph } from "@/components/player/PlayerGlyph";
 import { ExcerptText } from "@/components/resources/ResourceBody";
 import Button from "@/components/ui/Button";
 import MobileSheet from "@/components/ui/MobileSheet";
@@ -21,6 +22,8 @@ import { flattenedPaste, NEXUS_COMMANDS } from "@/lib/nexus/query";
 import { rowPrimaryText } from "@/lib/nexus/rowText";
 import { placeRows, rowName, searchContinuation, TEXT_ACTIONS } from "@/lib/nexus/rows";
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
+import { playerStatus } from "@/lib/player/barModel";
+import { usePlayerSession } from "@/lib/player/playerRuntime";
 import { cx } from "@/lib/ui/cx";
 import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { getInteractionGeneration, isTopmostInteractionOwner } from "@/lib/ui/overlay";
@@ -139,6 +142,16 @@ function usePalettePress({ open, query, page }: { open: boolean; query: string; 
     },
   });
   return { hold, tap };
+}
+
+function NowPlayingSign({ onClick }: { onClick(): void }) {
+  const { failed, sounding, description } = playerStatus(usePlayerSession());
+  const statusId = useId();
+  return <button type="button" className={styles.sign} aria-label="now playing" aria-haspopup="dialog"
+    aria-describedby={description === null ? undefined : statusId} onClick={onClick}>
+    <PlayerGlyph failed={failed} sounding={sounding} />
+    {description !== null ? <span id={statusId} className="sr-only">{description}</span> : null}
+  </button>;
 }
 
 export default function SwitchboardTask({ controller }: { controller: NexusController }) {
@@ -367,16 +380,8 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         })}
         <button type="button" className={cx(styles.sign, styles.importSign)} data-nexus-control="QuickAction:Nexus.Quick.Import"
           aria-label={controller.importing > 0 ? `import, ${controller.importing} importing` : "import"}
-          {...importHold} onClick={activateImport} onKeyDown={event => { importHold.onKeyDown(event); activateImport(event); }}><ImportGlyph size="1.25rem" aria-hidden="true" />{controller.importing > 0 ? <span className={styles.importCount}>{controller.importing}</span> : null}</button></>}
-      </div>
-      <div className={styles.legendEnd}>
-        {catchword ? <button type="button" className={cx(styles.sign, styles.action, styles.catchword)} data-nexus-control={catchword.key}
-          aria-label={search ? "all search results" : "search results for this literal text"} data-active={controller.selectedKey === catchword.key || undefined}
-          aria-disabled={catchword.action.kind === "Unavailable" || undefined}
-          {...catchwordHold} onPointerDown={event => { event.preventDefault(); catchwordHold.onPointerDown(event); }}
-          onClick={event => openResults(targetActivation(event))} onKeyDown={event => { catchwordHold.onKeyDown(event); openResults(targetActivation(event)); }}>
-          <Icon.Search size="1.25rem" aria-hidden="true" /><span>results</span>
-        </button> : <AccountMenu activeId={accountId} placement="above" align="end"
+          {...importHold} onClick={activateImport} onKeyDown={event => { importHold.onKeyDown(event); activateImport(event); }}><ImportGlyph size="1.25rem" aria-hidden="true" />{controller.importing > 0 ? <span className={styles.importCount}>{controller.importing}</span> : null}</button>
+        <AccountMenu activeId={accountId} placement="above" align="end"
           renderTrigger={(trigger, mark) => <button {...trigger} className={styles.sign} aria-current={accountId === null ? undefined : "page"}>{mark}</button>}
           onNavigate={(event, destination) => {
             const activation = workspaceTargetActivationIntent(event);
@@ -385,7 +390,17 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
             if (activation.kind === "Consume") return "consumed";
             if (!controller.openTarget({ kind: "InternalHref", href: destination.href, labelHint: destination.label }, activation.intent === "new_pane" ? { disposition: { kind: "Fork" } } : undefined)) return "consumed";
             return "handled-destination-focus";
-          }} />}
+          }} />
+        </>}
+      </div>
+      <div className={styles.legendEnd}>
+        {catchword ? <button type="button" className={cx(styles.sign, styles.action, styles.catchword)} data-nexus-control={catchword.key}
+          aria-label={search ? "all search results" : "search results for this literal text"} data-active={controller.selectedKey === catchword.key || undefined}
+          aria-disabled={catchword.action.kind === "Unavailable" || undefined}
+          {...catchwordHold} onPointerDown={event => { event.preventDefault(); catchwordHold.onPointerDown(event); }}
+          onClick={event => openResults(targetActivation(event))} onKeyDown={event => { catchwordHold.onKeyDown(event); openResults(targetActivation(event)); }}>
+          <Icon.Search size="1.25rem" aria-hidden="true" /><span>results</span>
+        </button> : <NowPlayingSign onClick={controller.nowPlaying} />}
       </div>
     </div>
     <div className={styles.field}>
