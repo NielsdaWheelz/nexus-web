@@ -863,6 +863,7 @@ const SessionNoticeContext = createContext<ReactNode>(null);
 export function WorkspaceStoreProvider(props: {
   initialState: WorkspaceState;
   columnWidthPx: number;
+  browserLifetime?: string;
   children: ReactNode;
 }) {
   const guard = useWorkGuard();
@@ -894,7 +895,7 @@ export function WorkspaceStoreProvider(props: {
   );
   // After every child's layout effect (the nexus url ingress runs first).
   useLayoutEffect(() => store.mount(), [store]);
-  const sessionNotice = useWorkspaceSession(store);
+  const sessionNotice = useWorkspaceSession(store, props.browserLifetime);
   return (
     <StoreContext value={store}>
       <PaneReturnMementoContext value={memento}>

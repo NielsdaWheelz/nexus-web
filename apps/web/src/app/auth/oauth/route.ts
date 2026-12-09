@@ -58,12 +58,13 @@ export async function GET(request: Request): Promise<NextResponse> {
     jar = [...live.cookies];
     rotation = { kind: "Write", writes: live.writes };
   }
-  const callback = expectedAccountPath(callbackPath(target, handoff ? { handoff: handoff.challenge } : undefined), expected);
+  const callback = new URL(expectedAccountPath(callbackPath(target, handoff ? { handoff: handoff.challenge } : undefined), expected), getEnv().appPublicOrigin);
+  if (mode === "link") callback.searchParams.set("mode", mode);
   const { url, writes } = await startOAuth(
     jar,
     provider,
     mode,
-    new URL(callback, getEnv().appPublicOrigin).toString(),
+    callback.toString(),
   );
   const effect: Effect = {
     kind: "Write",

@@ -28,23 +28,23 @@ export function createTitledPage(runtime: WritingRuntime, id: string, title: str
   const ref = `page:${id}`;
   return runtime.run({ kind: "create_page", ref, title, local_date: null }, {}, new PageWritingOrigin(ref).credit());
 }
-export async function captureToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string): Promise<string> {
+export async function captureToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string) {
   return capture(runtime, localDate, noteId, text, null);
 }
-export async function captureTodoToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string, history: OutlineHistory): Promise<string> {
+export async function captureTodoToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string, history: OutlineHistory) {
   if (history.runtime !== runtime) throw new Error("capture history belongs to another writing account");
   return capture(runtime, localDate, noteId, text, history);
 }
-async function capture(runtime: WritingRuntime, localDate: string, noteId: string, text: string, history: OutlineHistory | null): Promise<string> {
+async function capture(runtime: WritingRuntime, localDate: string, noteId: string, text: string, history: OutlineHistory | null) {
   const page = await dailyPage(runtime, localDate);
   const ref = `note_block:${noteId}`;
   const link = await prepareLink(runtime, {source_ref:page.ref,target_ref:ref,source_label:null,target_label:null,after:null});
   const intents: Intent[] = [...page.prelude,createNoteIntent(ref,bodyText(text)),...link.intents];
   if (history) {
     intents.push({kind:"set_work_designation",ref,designation:{kind:"todo",enabled:true}});
-    await history.captureLinkedNote(ref,link.link_id,intents);
-  } else await runtime.run({kind:"batch",intents});
-  return page.ref.slice("page:".length);
+    return history.captureLinkedNote(ref,link.link_id,intents);
+  }
+  return runtime.run({kind:"batch",intents});
 }
 export type DailyLocator = { readonly kind: "Today" } | { readonly kind: "LocalDate"; readonly value: string };
 export function dailyDateFor(locator: DailyLocator, calendarTimeZone: string): string | null {

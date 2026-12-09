@@ -15,7 +15,7 @@ import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authore
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
 import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
-import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, type AuthoredQuery, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
+import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, type AuthoredQuery, type CommandKey, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
 import type { Database } from "./sqlite";
 import { SCOPE_SQL, type ScopeInputsPage, type ScopeProgress, type ScopeTextPage, type ScopeNormalizationInterval, type ScopeRawChunk, type ScopeNormalizationObservation, type NormalizedScopeChunk } from "@nexus/authored/scope";
 
@@ -237,14 +237,14 @@ export class Persistence {
       await this.db.run(SEARCH_INDEX_SQL, [ref]);
     }
   }
-  async commit(frame: CommitFrame): Promise<CommitResult> {
+  async commit(frame: CommitFrame): Promise<(Extract<CommitResult, {kind: "committed"}> & {pending: boolean}) | Extract<CommitResult, {kind: "stale"}>> {
     const bytes = JSON.stringify(frame.change);
     if (new TextEncoder().encode(bytes).byteLength > MAX_COMMAND_BYTES) throw new Error("authored command exceeds 2 mib");
     return this.db.transaction(async () => {
       const current = await this.replica();
       if (!current.provisioning_complete) throw new Error("authored corpus is still preparing");
       if (frame.replica_id !== current.replica_id) throw new Error("wrong authored replica");
-      if (BigInt(frame.change.command_seq) <= BigInt(current.command_seq)) return { kind: "committed", command_seq: frame.change.command_seq, store_revision: current.store_revision };
+      if (BigInt(frame.change.command_seq) <= BigInt(current.command_seq)) return { kind: "committed", command_seq: frame.change.command_seq, store_revision: current.store_revision, pending: await this.hasPending() };
       if (BigInt(frame.change.command_seq) !== BigInt(current.command_seq) + BigInt(1)) throw new Error("authored command sequence gap");
       if (frame.expected_store_revision !== current.store_revision) return { kind: "stale", store_revision: current.store_revision };
       const states = await this.changeStates(frame.change);
@@ -254,7 +254,7 @@ export class Persistence {
       await this.db.run("INSERT INTO pending_changes VALUES(?,?,?)", [BigInt(frame.change.command_seq), bytes, new TextEncoder().encode(bytes).byteLength]);
       const revision = (BigInt(current.store_revision) + BigInt(1)).toString();
       await this.db.run("UPDATE replica_state SET command_seq=?,store_revision=?,lamport=MAX(lamport,?) WHERE singleton=1", [BigInt(frame.change.command_seq), BigInt(revision), BigInt(frame.change.lamport)]);
-      return { kind: "committed", command_seq: frame.change.command_seq, store_revision: revision };
+      return { kind: "committed", command_seq: frame.change.command_seq, store_revision: revision, pending: true };
     });
   }
   async applyRemote(entries: FeedChange[], nextCursor: string): Promise<{ replica: ReplicaState; applied: Change[] }> {
@@ -309,11 +309,12 @@ export class Persistence {
     for (const row of rows) { if (bytes + Number(row.byte_length) > 3 * 1024 * 1024 - 1024) break; bytes += Number(row.byte_length) + 1; changes.push(JSON.parse(String(row.change_json))); }
     return changes;
   }
-  async acknowledge(sequence: string) {
-    await this.db.transaction(async () => {
+  async acknowledge(key: CommandKey) {
+    return this.db.transaction(async () => {
       const state = await this.replica();
-      if (BigInt(sequence) > BigInt(state.command_seq)) throw new Error("server acknowledged unknown authored command");
-      await this.db.run("DELETE FROM pending_changes WHERE command_seq<=?", [BigInt(sequence)]);
+      if (key.account_id !== state.account_id || key.replica_id !== state.replica_id || BigInt(key.command_seq) < 0n || BigInt(key.command_seq) > BigInt(state.command_seq)) throw new Error("server acknowledged unknown authored command");
+      await this.db.run("DELETE FROM pending_changes WHERE command_seq<=?", [BigInt(key.command_seq)]);
+      return this.hasPending();
     });
   }
   async scopeProgress(): Promise<ScopeProgress> {

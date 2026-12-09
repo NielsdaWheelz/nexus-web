@@ -317,7 +317,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         val current = replica(); val change = frame.getJSONObject("change")
         val sequence = change.getString("command_seq").toLong()
         require(frame.getString("replica_id") == current.getString("replica_id"))
-        if (sequence <= current.getString("command_seq").toLong()) return@transaction JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", current.getString("store_revision"))
+        if (sequence <= current.getString("command_seq").toLong()) return@transaction JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", current.getString("store_revision")).put("pending", hasPending())
         require(sequence == current.getString("command_seq").toLong() + 1)
         if (frame.getString("expected_store_revision") != current.getString("store_revision")) return@transaction JSONObject().put("kind", "stale").put("store_revision", current.getString("store_revision"))
         val source = change.toString(); val byteCount = source.toByteArray().size
@@ -326,11 +326,17 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         run("INSERT INTO pending_changes VALUES(?,?,?)", sequence, source, byteCount)
         val revision = current.getString("store_revision").toLong() + 1
         run("UPDATE replica_state SET command_seq=?,store_revision=?,lamport=MAX(lamport,?) WHERE singleton=1", sequence, revision, change.getString("lamport").toLong())
-        JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", revision.toString())
+        JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", revision.toString()).put("pending", true)
     }
-    fun uploaded(sequence: String): Boolean {
-        require(sequence.toLong() <= replica().getString("command_seq").toLong())
-        return rows("SELECT command_seq FROM pending_changes WHERE command_seq=?", sequence.toLong()).length() == 0
+    fun hasPending(): Boolean = rows("SELECT 1 FROM pending_changes LIMIT 1").length() != 0
+    private fun checkedSequence(key: JSONObject): Long {
+        val current = replica()
+        require(key.getString("account_id") == current.getString("account_id") && key.getString("replica_id") == current.getString("replica_id"))
+        return key.getString("command_seq").toLong().also { require(it in 0L..current.getString("command_seq").toLong()) }
+    }
+    fun uploaded(key: JSONObject): Boolean {
+        val sequence = checkedSequence(key)
+        return rows("SELECT command_seq FROM pending_changes WHERE command_seq=?", sequence).length() == 0
     }
     fun pending(): JSONArray {
         val records = rows(sql("pending_changes"))
@@ -338,9 +344,9 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         for (index in 0 until records.length()) { val row = records.getJSONObject(index); val size = row.getString("byte_length").toInt(); if (bytes + size > 3 * 1024 * 1024 - 1024) break; bytes += size + 1; changes.put(JSONObject(row.getString("change_json"))) }
         return changes
     }
-    fun acknowledge(sequence: String) = transaction {
-        require(sequence.toLong() <= replica().getString("command_seq").toLong())
-        run("DELETE FROM pending_changes WHERE command_seq<=?", sequence.toLong())
+    fun acknowledge(key: JSONObject): Boolean = transaction {
+        run("DELETE FROM pending_changes WHERE command_seq<=?", checkedSequence(key))
+        hasPending()
     }
     fun applyRemote(frame: JSONObject): JSONObject = transaction {
         val current = replica()

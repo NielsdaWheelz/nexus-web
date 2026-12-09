@@ -13,11 +13,12 @@ import { TRANSPORT_LINES } from "@/lib/api/failure";
 import Button from "@/components/ui/Button";
 import { buttonClassName } from "@/components/ui/control";
 import Input from "@/components/ui/Input";
-import { beginBrowserSignIn } from "@/lib/authored/binding";
+import { prepareBrowserSignIn } from "@/lib/auth/browserEntry";
 import { useAuthForm, WRONG_ADDRESS_LINE } from "@/lib/auth/useAuthForm";
 import { useReturnTarget } from "@/lib/auth/useReturnTarget";
 import {
   DEFAULT_RETURN_TARGET,
+  expectedAccountPath,
   nativeGoogleDeepLink,
   oauthPath,
   PROVIDER_NAMES,
@@ -28,7 +29,9 @@ import {
 } from "@/lib/auth/urls";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 
+const DIFFERENT_ACCOUNT = { fact: "another account is open on this device.", reason: "sign out of that workspace before switching accounts." };
 const INITIAL: Record<LoginError, Line> = {
+  different_account: DIFFERENT_ACCOUNT,
   oauth_start_failed: { fact: "couldn’t start sign-in." },
   sign_in_failed: { fact: "couldn’t finish sign-in." },
 };
@@ -109,7 +112,11 @@ function ProviderButton({
       onClick={() => {
         if (href === null) return;
         if (handoff !== null) { window.location.assign(href); return; }
-        void beginBrowserSignIn().then(() => window.location.assign(href)).catch(() => setLocalFailure({}));
+        if (nextPath === null) return;
+        void prepareBrowserSignIn(nextPath, true).then(({ destination, expected, remember }) => {
+          remember();
+          window.location.assign(expectedAccountPath(oauthPath(provider, destination, null), expected));
+        }).catch(() => setLocalFailure({}));
       }}
       emphasis={provider === "google" ? "strong" : undefined}
       size="comfortable"
@@ -169,11 +176,12 @@ export default function LoginPageClient({
 
   // every failure clears the password and returns focus to it.
   const { pending, submit } = useAuthForm<
-    "InvalidCredentials" | "RateLimited" | "ServiceUnavailable"
+    "InvalidCredentials" | "RateLimited" | "ServiceUnavailable" | "DifferentAccount"
   >((kind) => {
     // `incorrect` would be false for a banned or unconfirmed account, which the server folds in.
     let line: Line;
     if (kind === "InvalidCredentials") line = { fact: "couldn’t sign in with that email and password." };
+    else if (kind === "DifferentAccount") line = DIFFERENT_ACCOUNT;
     else if (kind === "RateLimited") line = { fact: "too many sign-in attempts.", reason: "wait a while, then try again." };
     else if (kind === "Unreachable") line = TRANSPORT_LINES[connectivity === "Offline" ? "Offline" : "Unavailable"].command(SIGN_IN_FAILED);
     else if (kind === "ServiceUnavailable") line = TRANSPORT_LINES.Busy.command(SIGN_IN_FAILED);
@@ -245,7 +253,15 @@ export default function LoginPageClient({
             noValidate
             onSubmit={(event) => {
               if (target.kind === "Pending") return event.preventDefault();
-              void submit(event, target.target, { validate, beforeSubmit: handoff === null ? beginBrowserSignIn : undefined });
+              let remember: (() => void) | undefined;
+              void submit(event, target.target, { validate,
+                beforeSubmit: handoff === null ? async data => {
+                  const entry = await prepareBrowserSignIn(target.target, false);
+                  if (entry.expected !== null) data.set("expected_account_id", entry.expected);
+                  remember = entry.remember;
+                } : undefined,
+                afterSuccess: () => remember?.(),
+              });
             }}
           >
             {completedTarget === null || completedTarget === DEFAULT_RETURN_TARGET ? null : (

@@ -31,12 +31,12 @@ const libraryPath = (id: string) =>
 const itemPath = (target: LibraryPlacementTarget, libraryId: string) =>
   `${libraryPath(libraryId)}/items/media:${target.id}` as const;
 
-async function data<T>(path: `/api/${string}`, signal?: AbortSignal) {
-  return (await apiFetch<{ data: T }>(path, { signal })).data;
+async function data<T>(path: `/api/${string}`, signal?: AbortSignal, expectedAccount?: string) {
+  return (await apiFetch<{ data: T }>(path, { signal, headers: expectedAccount ? {"X-Nexus-Account": expectedAccount} : undefined })).data;
 }
 
-export async function librariesIndex(query: URLSearchParams, signal?: AbortSignal) {
-  return (await apiFetch<ApiJson<"/libraries", "get">>(`/api/libraries?${query}`, { signal })).data;
+export async function librariesIndex(query: URLSearchParams, signal?: AbortSignal, expectedAccount?: string) {
+  return data<ApiJson<"/libraries", "get">["data"]>(`/api/libraries?${query}`, signal, expectedAccount);
 }
 
 /** Stamped with its read snapshot's consumption revision; observations reach native. */
@@ -149,8 +149,8 @@ export const libraryMembersIndex = (id: string, signal: AbortSignal) =>
 export const libraryInvitationsIndex = (id: string, signal: AbortSignal) =>
   data<ApiJson<"/libraries/{library_id}/invites", "get">["data"]>(`${libraryPath(id)}/invites`, signal);
 
-export const viewerInvitationsIndex = (signal: AbortSignal) =>
-  data<ApiJson<"/libraries/invites", "get">["data"]>("/api/libraries/invites", signal);
+export const viewerInvitationsIndex = (signal: AbortSignal, expectedAccount?: string) =>
+  data<ApiJson<"/libraries/invites", "get">["data"]>("/api/libraries/invites", signal, expectedAccount);
 
 export async function invite(
   libraryId: string,

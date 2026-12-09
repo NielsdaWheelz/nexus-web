@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { SyncFailure, SyncStatus } from "@nexus/authored/types";
 import { staleBuild } from "@/lib/api/failure";
 import { authoredStoreStopped } from "@/lib/authored/client";
-import { useAuthoredAccountId, useAuthoredStore } from "@/lib/authored/provider";
+import { useAuthoredAccountId, useOptionalAuthoredStore } from "@/lib/authored/provider";
 import { LAGGING_AFTER_MS } from "@/lib/authored/status";
 import { subscribeAdmission, updateWaiting } from "@/lib/native/admission";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
@@ -65,7 +65,7 @@ export function useLagging(failure: SyncFailure): boolean {
 }
 
 export function useCondition(): Condition | null {
-  const store = useAuthoredStore();
+  const store = useOptionalAuthoredStore();
   const accountId = useAuthoredAccountId();
   const runtime = useMemo(() => getWritingRuntime(accountId), [accountId]);
   const writing = useSyncExternalStore(runtime.subscribe, runtime.snapshot, runtime.snapshot);
@@ -73,23 +73,22 @@ export function useCondition(): Condition | null {
   const online = useConnectivity() === "Online";
   const waiting = useSyncExternalStore(subscribeAdmission, updateWaiting, updateWaiting);
   const [sync, setSync] = useState<{ status: SyncStatus; failure: SyncFailure; stopped: boolean }>({ status: "preparing", failure: null, stopped: false });
-  useEffect(() => store.sync_status((status, _detail, failure) => setSync({ status, failure, stopped: authoredStoreStopped(accountId) })), [store, accountId]);
+  useEffect(() => store?.sync_status((status, _detail, failure) => setSync({ status, failure, stopped: authoredStoreStopped(accountId) })), [store, accountId]);
   const lagging = useLagging(sync.failure);
   return conditionOf({ admission, status: sync.status, failure: sync.failure, stopped: sync.stopped, lagging, writing, online, updateWaiting: waiting });
 }
 
 /** A condition's one sentence. `Update` reads the remedy now, so a caller re-reads it on
  * `subscribeAdmission`. While a commit has failed, no line claims the writing is kept. */
-export function conditionLine(condition: Condition, commitFailed: boolean): { readonly fact: string; readonly reason?: string } {
-  const kept = (fact: string, reason: string) => commitFailed ? { fact } : { fact, reason };
+export function conditionLine(condition: Condition, _commitFailed: boolean): { readonly fact: string; readonly reason?: string } {
   switch (condition) {
     case "Stopped": return { fact: "local notes stopped." };
     case "SyncLocal": return { fact: "notes can’t sync here." };
     case "Update": return { fact: staleBuild() };
     case "SignIn": return { fact: "sign in to keep syncing." };
-    case "Refused": return kept("notes can’t sync.", "they’re safe on this device.");
-    case "Lagging": return kept("notes aren’t syncing.", "they’re safe on this device.");
+    case "Refused": return { fact: "notes can’t sync." };
+    case "Lagging": return { fact: "notes aren’t syncing." };
     case "UpdateReady": return { fact: "app update ready.", reason: "finish writing, then close all nexus tabs and reopen." };
-    case "Offline": return kept("you’re offline.", "changes stay on this device.");
+    case "Offline": return { fact: "you’re offline." };
   }
 }

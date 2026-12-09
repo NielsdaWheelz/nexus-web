@@ -1,107 +1,177 @@
 "use client";
-/** A note's canonical body and relationships always read the device corpus. Source
- * arrivals inspect exact canonical text; whole-note arrival admits the loaded
- * resource locally. Neither arrival edits or replaces writing. */
-import { matchScopeQuote, normalizeScopeText, sourcePassageRange } from "@nexus/authored/scope";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
-import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
-import {useLocalOutlineRoot, type LocalOutlineHandle} from "@/components/notes/LocalOutline";
-import {useOutcome} from "@/components/feedback/Feedback";
-import {Fact} from "@/components/feedback/Fact";
-import type { NoteInspection } from "@/components/notes/NoteEditor";
-import { useResourceInspector } from "@/components/resource-inspector/useResourceInspector";
-import { usePaneChrome } from "@/lib/panes/paneChrome";
+/** A note keeps its mounted pane while local publication catches its displayed
+ * account watermark. An account with a published replica reads its own edits. */
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { parseBody } from "@nexus/authored/body";
+import { useAuthoredAccountId, useAuthoredAvailability } from "@/lib/authored/provider";
+import { NoteViewEntryContext, readNoteView, type NoteView } from "@/lib/authored/noteView";
+import { captureNoteSelection, restoreNoteSelection, type NoteViewSelection } from "@/lib/authored/noteViewSelection";
+import { usePaneIsActive, usePaneParam, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
+import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
+import { Failed, Fact } from "@/components/feedback/Fact";
+import { Ruling } from "@/components/feedback/Ruling";
+import {useUsablePaint} from "@/lib/workspace/useUsablePaint";
+import ResourceLink from "@/components/resources/ResourceLink";
+import {isApiError} from "@/lib/api/client";
+import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
+import { installedApp } from "@/lib/native/admission";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
 import { readerType } from "@/lib/reader/typography";
-import { usePaneEntryDelivery, usePaneParam, usePaneSearchParams } from "@/lib/panes/paneRuntime";
-import { useSourceArrival } from "@/lib/reader/sourceArrival";
-import { canonicalResourceRef } from "@/lib/sharing/targets";
-import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
+import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+const LocalNote = lazy(() => import("./LocalNote"));
+
 export default function NotePaneBody() {
-  const blockId = usePaneParam("blockId");
-  if (!blockId) throw new Error("note route requires a block id");
-  const ref = `note_block:${blockId}`;
-  const outline = useRef<LocalOutlineHandle | null>(null);
-  const [inspection, setInspection] = useState<{ text: string; view: NoteInspection } | null>(null);
-  const rootField = useMemo(() => ({label: "note body", inspection: inspection?.view ?? null}), [inspection]);
-  const entering = usePaneSearchParams().get("via") ?? undefined;
-  const read = useLocalOutlineRoot({rootRef: ref, apiRef: outline, rootField, entering});
-  const resource = read.rootRead.resource;
-  const {say} = useOutcome();
+  const blockId = usePaneParam("blockId"), via = usePaneSearchParams().get("via");
+  const account = useAuthoredAccountId(), pane = usePaneRuntime();
+  if (!blockId || !pane) throw new Error("note requires an account, visit and block");
+  return <Note key={JSON.stringify([account, pane.visitId, blockId, via])} account={account} visit={pane.visitId} block={blockId} via={via}/>;
+}
+
+function Note({account, visit, block, via}: {account: string; visit: string; block: string; via: string | null}) {
+  const availability = useAuthoredAvailability();
+  const store = availability.kind === "ready" ? availability.store : null;
+  const active = usePaneIsActive(), entry = useContext(NoteViewEntryContext);
   const type = readerType(useReaderProfile());
-  const [defect, setDefect] = useState<{error: unknown} | null>(null);
-  usePaneReturnReady(read.ready || read.error !== null || read.rootRead.known && !resource);
-  const { delivery, claim } = usePaneEntryDelivery();
+  const [page, setPage] = useState<Exclude<NoteView, {kind: "changed"}> | null>(null);
+  const [request, setRequest] = useState<{cursor: string | null}>({cursor: null});
+  const [error, setError] = useState<unknown>(null);
+  const [reading, setReading] = useState(false);
+  const first = useRef(true);
+  const head = useRef("0");
+  const committedLocal = useRef(false);
+  const hasShown = useRef(false);
+  const [local, setLocal] = useState<"note" | "missing" | null>(null), [presented, setPresented] = useState(false);
+  const [localError, setLocalError] = useState<unknown>(null), [attempt, retry] = useState(0);
+  const remote = useRef<HTMLDivElement>(null);
+  const selection = useRef<{saved: NoteViewSelection; find(id: string): HTMLElement | null} | null>(null);
+  const scroll = useRef<{pane: HTMLElement; top: number} | null>(null);
+  const mayFetch = active && !installedApp && !local && (store === null || hasShown.current);
   useEffect(() => {
-    const handle = outline.current;
-    if (delivery?.entry.kind === "EditNoteBody" && read.rootRead.known && !resource) {claim(delivery); return;}
-    if (delivery?.entry.kind !== "EditNoteBody" || !resource || !read.rootReady || !handle || !claim(delivery)) return;
-    void handle.focusRoot().catch(error => {
-      if (isAuthoredStorageFailure(error)) say({fact: "couldn’t start writing in this note."});
-      else if (!(error instanceof LocalCommitError)) setDefect({error});
-    });
-  }, [resource, read.rootRead.known, read.rootReady, delivery, claim, say]);
-  const arrival = useSourceArrival({
-    ready: resource !== null && read.rootReady,
-    sourceIdentity: resource?.body_text ?? null,
-    apply: async (arrival, context) => {
-      if (!resource || context.signal.aborted) return "Unavailable";
-      const restored = context.purpose === "RestoreVisit" || context.restored;
-      if (arrival.kind === "resource") {
-        if (arrival.resource_ref !== resource.ref) return "Unavailable";
-        if (!restored && context.mayFocus()) await outline.current?.focusRoot(() => ({anchor: 1, head: 1}), () => !context.signal.aborted && context.mayFocus());
-        return "Applied";
+    if (!mayFetch) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    const issued = first.current && request.cursor === null && entry?.accountId === account && entry.blockId === block && entry.via === via
+      ? entry.claim(visit) : null;
+    const load = async () => {
+      setReading(true); setError(null);
+      let view = await (issued ?? readNoteView(account, block, via, request.cursor, signal));
+      while (!signal.aborted && view.kind === "changed") {
+        view = await readNoteView(account, block, via, view.restart, signal);
       }
-      const text = resource.body_text ?? "";
-      let range: { startOffset: number; endOffset: number } | null;
-      if (arrival.kind === "passage") {
-        const passage = arrival.passage;
-        if (passage.source_ref !== ref) return "Unavailable";
-        const normalized = normalizeScopeText(text);
-        const match = matchScopeQuote([{ fragment_id: blockId, start_offset: 0, normalized_text: normalized.normalized_text,
-          normalized_start_offset: 0, edits: normalized.edits, start_cut: false, end_cut: false }],
-        passage.normalized_exact, passage.prefix, passage.suffix);
-        if (!match) return "Unavailable";
-        range = sourcePassageRange(text, match.start_offset, match.end_offset, passage.normalized_exact);
-        if (!range) return "Unavailable";
-      } else {
-        if (arrival.kind !== "source") return "Unavailable";
-        const location = arrival.source.location;
-        if (location.kind === "resource") {
-          if (!restored && context.mayFocus()) await outline.current?.focusRoot(() => ({anchor: 1, head: 1}), () => !context.signal.aborted && context.mayFocus());
-          return "Applied";
-        }
-        if (location.kind === "live") {
-          if (location.locator.kind !== "TextOffsets" || location.locator.end_offset > Array.from(text).length) return "Unavailable";
-          range = { startOffset: location.locator.start_offset, endOffset: location.locator.end_offset };
-        } else {
-        if (location.kind !== "located" || location.locator.type !== "note_block_offsets" || location.locator.block_id !== blockId) return "Unavailable";
-        const locator = location.locator;
-        const exact = locator.text_quote_selector?.exact;
-        if (typeof exact !== "string" || Array.from(text).slice(locator.start_offset, locator.end_offset).join("") !== exact) return "Unavailable";
-        range = { startOffset: locator.start_offset, endOffset: locator.end_offset };
-        }
-      }
-      if (context.signal.aborted) return "Unavailable";
-      setInspection({ text, view: { text, ...range, activationId: context.activationId, signal: context.signal, mayFocus: context.mayFocus, restored } });
-      context.signal.addEventListener("abort", () => setInspection(current => current?.view.activationId === context.activationId ? null : current), { once: true });
-      return "Applied";
-    },
-  });
-  const connections = useMemo(() => <ConnectionsSurface resourceRef={{ scheme: "note_block", id: blockId }} resourceLabel={read.rootTitle} />, [blockId, read.rootTitle]);
-  useResourceInspector({ scheme: "note_block", handle: resource ? blockId : null, bodies: { linkedItems: connections } });
-  const resourceRef = resource ? canonicalResourceRef({ scheme: "note_block", id: blockId }) : undefined;
-  usePaneChrome({workHistory: read.controller?.history,resourceRef, displayTitle: resource ? read.rootTitle ?? undefined : undefined,
-    header: resource ? {kind: "Resource", resource: {status: "Ready"}} : undefined});
-  // An arrival's failure is its command's outcome: one slip, retracted when it clears.
-  const arrivalFailure = arrival.failure?.title ?? null;
-  useEffect(() => arrivalFailure === null ? undefined : say({fact: arrivalFailure}), [arrivalFailure, say]);
-  if (defect) throw defect.error;
-  // The paper's type stands under every read state. Until the root is known, the outline's view owns the
-  // empty region: its ruling or its failure.
-  return <div {...type}>
-    {resource ? <>{read.rootEditor}{read.view}</>
-      : read.rootRead.known ? <Fact line={{fact: "this note is no longer available."}}/> : read.view}
-  </div>;
+      if (signal.aborted || committedLocal.current || view.kind === "changed") return;
+      if (hasShown.current) head.current = view.head_cursor;
+      first.current = false;
+      setPage(view);
+    };
+    void load().catch(cause => {
+      if (signal.aborted || committedLocal.current) return;
+      first.current = false;
+      if (isApiError(cause) && (cause.status === 401 || cause.status === 403)) { setPage(null); head.current = "0"; hasShown.current = false; }
+      setError(cause);
+    })
+      .finally(() => { if (!signal.aborted) setReading(false); });
+    return () => controller.abort();
+  }, [mayFetch, entry, request, account, block, via, visit]);
+  const canShow = availability.kind !== "opening";
+  useLayoutEffect(() => {
+    if (!active || !canShow || !page || store && !hasShown.current || local) return;
+    hasShown.current = true;
+    head.current = page.head_cursor;
+  }, [active, canShow, page, store, local]);
+
+  // Compare only the server's applied prefix, read atomically with the target.
+  // No read from staging can grant the editor. Publishing the local source is
+  // one-way for the lifetime of this visit, including local read failures.
+  useEffect(() => {
+    if (!store || !active || local) return;
+    let live = true, checking = false, again = false;
+    setLocalError(null);
+    const check = async () => {
+      if (checking) { again = true; return; }
+      checking = true;
+      try {
+        do {
+          again = false;
+          const ref = `note_block:${block}`;
+          let missing = false;
+          if (hasShown.current || via !== null) {
+            const selection = {refs: [ref], link_ids: via === null ? [] : [via], source_refs: [], anchor_ids: []};
+            // A link's endpoints are immutable. Resolve its peer first, then read
+            // liveness, body and the applied feed prefix in a single transaction.
+            if (via !== null) {
+              const edge = (await store.readStates({...selection, refs: []})).links[0];
+              if (edge) selection.refs.push(edge.endpoint_a === ref ? edge.endpoint_b : edge.endpoint_a);
+            }
+            const {replica, states} = await store.readSnapshot(selection);
+            if (!live || committedLocal.current) return;
+            if (replica.account_id !== account) throw new Error("note promotion crossed accounts");
+            if (!replica.provisioning_complete || BigInt(replica.server_cursor) < BigInt(head.current)) continue;
+            if (via !== null) {
+              const {isVisible} = await import("@nexus/authored/merge");
+              const edge = states.links[0];
+              missing = !edge || ![edge.endpoint_a, edge.endpoint_b].includes(ref)
+                || !isVisible(edge.add_vv, edge.remove_vv)
+                || states.resources.some(row => row.ref !== ref && !isVisible(row.touch_vv, row.delete_vv));
+              if (BigInt(replica.server_cursor) < BigInt(head.current)) { again = true; continue; }
+            }
+          }
+          if (!live) return;
+          committedLocal.current = true;
+          setLocal(missing ? "missing" : "note");
+          return;
+        } while (again);
+      } catch (cause) { if (live) setLocalError(cause); }
+      finally { checking = false; }
+    };
+    const stop = store.sync_status(() => { void check(); });
+    return () => { live = false; stop(); };
+  }, [store, active, block, via, account, local, attempt]);
+  const localUsable = useCallback((find: (id: string) => HTMLElement | null) => {
+    if (presented) return;
+    if (remote.current) {
+      const pane = remote.current.closest<HTMLElement>("[data-pane-content]");
+      if (pane) scroll.current = {pane, top: pane.scrollTop};
+      const saved = captureNoteSelection(remote.current);
+      if (saved) selection.current = {saved, find};
+    }
+    setPresented(true);
+  }, [presented]);
+  useLayoutEffect(() => {
+    if (!presented) return;
+    const pending = selection.current;
+    if (pending) { selection.current = null; restoreNoteSelection(pending.saved, pending.find); }
+    if (scroll.current) { scroll.current.pane.scrollTop = scroll.current.top; scroll.current = null; }
+  }, [presented]);
+  const showRemote = local !== "missing" && !presented && canShow && page !== null && (!store || hasShown.current);
+  useUsablePaint(active && (local === "missing" || presented || showRemote));
+  return <>
+    {local === "missing" && <Fact line={{fact: "this note is no longer available."}}/>}
+    {!presented && local !== "missing" && <div {...type} ref={remote}>
+      {showRemote ? <ReadPage page={page} waiting={availability.kind === "unavailable" ? availability.reason : null}
+        reading={reading} navigate={cursor => setRequest({cursor})}/>
+        : !error && !localError && !local && <Ruling/>}
+      {error !== null && !store && <Failed noun="this note" error={error} retry={{run: () => setRequest({...request})}}/>}
+      {localError !== null && <AuthoredReadFailure noun="this note" error={localError} retry={() => retry(n => n + 1)}/>}
+    </div>}
+    {local === "note" && <div style={!presented && showRemote ? {position: "absolute", visibility: "hidden", pointerEvents: "none", width: "100%"} : undefined}>
+      <Suspense fallback={showRemote ? null : <Ruling/>}><LocalNote onUsable={localUsable}/></Suspense>
+    </div>}
+  </>;
+}
+function ReadPage({page, waiting, reading, navigate}: {
+  page: Exclude<NoteView, {kind: "changed"}>; waiting: string | null; reading: boolean; navigate(cursor: string): void;
+}) {
+  usePaneReturnReady(true);
+  if (page.kind === "missing") return <Fact line={{fact: "this note is no longer available."}}/>;
+  const {window, body} = page;
+  return <>
+    {body ? <div data-note-occurrence={page.ref}><NoteBodyPreview body={parseBody(body.body_pm_json)}/></div>
+      : <Fact line={{fact: "this note is too large to display."}}/>}
+    <button type="button" disabled>{waiting ?? "preparing editing on this device."}</button>
+    {window.rows.map(({link_id, item}) => <div key={link_id} data-note-occurrence={link_id}>
+      <ResourceLink item={item}/>
+    </div>)}
+    {window.previous_cursor !== null && <button type="button" disabled={reading} onClick={() => navigate(window.previous_cursor!)}>previous linked items</button>}
+    {window.next_cursor !== null && <button type="button" disabled={reading} onClick={() => navigate(window.next_cursor!)}>next linked items</button>}
+  </>;
 }

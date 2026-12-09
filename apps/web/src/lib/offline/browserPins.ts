@@ -40,7 +40,7 @@ export function browserPinOwner(accountId: string, lifetime: string) {
   async function admitted() {
     signal.throwIfAborted();
     const current = await readBrowserAdmission();
-    if (current.binding?.account.account_id !== accountId || current.lifetime !== lifetime)
+    if (current.kind !== "bound" || current.binding.account.account_id !== accountId || current.lifetime !== lifetime)
       throw new DOMException("download account retired", "AbortError");
   }
 
@@ -398,19 +398,18 @@ export function browserPinOwner(accountId: string, lifetime: string) {
   }
 
   return {
+    accountId, lifetime,
+    setAvailable(value: boolean) {
+      if (available === value || signal.aborted) return;
+      available = value;
+      publish();
+      schedule();
+    },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     get: () => snapshot,
     refresh: reconnect,
     start() {
-      const storageReady = async () => {
-        try { available = await navigator.storage.persisted() && !!navigator.serviceWorker.controller; }
-        catch { available = false; }
-        if (signal.aborted) return;
-        await readRows();
-        schedule();
-      };
-      navigator.serviceWorker.addEventListener("controllerchange", storageReady);
-      void storageReady();
+      void readRows();
       window.addEventListener("online", reconnect);
       document.addEventListener("visibilitychange", foreground);
       const timer = setInterval(foreground, HOUR);
@@ -419,7 +418,6 @@ export function browserPinOwner(accountId: string, lifetime: string) {
         channel.close();
         clearInterval(timer);
         clearTimeout(pendingRetry);
-        navigator.serviceWorker.removeEventListener("controllerchange", storageReady);
         window.removeEventListener("online", reconnect);
         document.removeEventListener("visibilitychange", foreground);
       };

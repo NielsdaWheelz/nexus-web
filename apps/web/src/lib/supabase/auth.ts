@@ -327,7 +327,7 @@ export async function signInWithPassword(
   cookies: readonly CookieValue[],
   email: string,
   password: string,
-): Promise<{ outcome: SignInOutcome; writes: readonly CookieWrite[]; tokens: Tokens | null }> {
+): Promise<{ outcome: SignInOutcome; writes: readonly CookieWrite[]; tokens: Tokens | null; userId?: string }> {
   const { auth, writes, call } = client(withoutSession(cookies));
   const result = await call(
     auth.signInWithPassword({ email: email.trim().toLowerCase(), password }),
@@ -344,7 +344,7 @@ export async function signInWithPassword(
   if (!data?.session) {
     throw new Error("Supabase password sign-in returned no session");
   }
-  return { outcome: "SignedIn", writes, tokens: { accessToken: data.session.access_token, refreshToken: data.session.refresh_token } };
+  return { outcome: "SignedIn", writes, userId: data.session.user.id, tokens: { accessToken: data.session.access_token, refreshToken: data.session.refresh_token } };
 }
 
 // every account-dependent failure answers like an unknown address (no

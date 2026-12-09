@@ -37,6 +37,8 @@ import java.util.UUID
  * remote admission and foreground publication do not reopen local writing. */
 private class AuthoredStorageError(cause: java.io.IOException) : java.io.IOException("couldn’t prepare notes on this device", cause)
 
+private const val LOCAL_PROTOCOL_REVISION = 1
+
 internal class AuthoredBridge(private val webView: WebView, private val session: DeviceSession) {
     private val context = webView.context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -146,7 +148,7 @@ internal class AuthoredBridge(private val webView: WebView, private val session:
                         }
                         val operation = request.getString("op")
                         if (operation == "hello") {
-                            if (request.opt("wire_revision") != BuildConfig.NEXUS_WIRE || request.opt("format_revision") != AUTHORED_FORMAT_REVISION)
+                            if (request.opt("local_revision") != LOCAL_PROTOCOL_REVISION || request.opt("wire_revision") != BuildConfig.NEXUS_WIRE || request.opt("format_revision") != AUTHORED_FORMAT_REVISION)
                                 throw NexusOriginError(426, "E_WIRE_MISMATCH")
                             require(request.has("account_id"))
                             if (!request.isNull("account_id") && request.getString("account_id") != account.toString())
@@ -205,7 +207,7 @@ internal class AuthoredBridge(private val webView: WebView, private val session:
                         require(current(message, account))
                         if (token != null && (orderOperation == "release" || orderOperation == "retain" &&
                                 result.optJSONObject(indexField)?.optString("kind") == "changed")) indexOrders.remove(token)
-                        if (operation == "hello") { boundAccount = account; documentOwner = message to account; result.put("wire_revision", BuildConfig.NEXUS_WIRE).put("foreground", foreground).put("foreground_revision", foregroundRevision.toString()) }
+                        if (operation == "hello") { boundAccount = account; documentOwner = message to account; result.put("local_revision", LOCAL_PROTOCOL_REVISION).put("wire_revision", BuildConfig.NEXUS_WIRE).put("foreground", foreground).put("foreground_revision", foregroundRevision.toString()) }
                         val bytes = result.toString().toByteArray(Charsets.UTF_8)
                         require(bytes.size <= AUTHORED_TRANSFER_BYTES && outputs.size < 8)
                         if (inlineRequest && bytes.size <= 24 * 1024) {
@@ -287,9 +289,9 @@ internal class AuthoredBridge(private val webView: WebView, private val session:
             "scope_text_complete" -> JSONObject().put("accepted", store!!.scopeTextComplete(request.getString("revision"), request.getString("reading_ref")))
             "scope_publish" -> JSONObject().put("accepted", store!!.scopePublish(request.getString("revision"), request.getString("expected_store_revision")))
             "commit" -> { require(lease != null && lease == request.getString("lease") && preparations.holdsLock(lease!!)); store!!.commit(request.getJSONObject("frame"), request.optJSONArray("literal_fields")) }
-            "uploaded" -> JSONObject().put("uploaded", store!!.uploaded(request.getString("command_seq")))
+            "uploaded" -> JSONObject().put("uploaded", store!!.uploaded(request))
             "pending" -> JSONObject().put("changes", store!!.pending())
-            "acknowledge" -> { store!!.acknowledge(request.getString("sequence")); JSONObject() }
+            "acknowledge" -> JSONObject().put("pending", store!!.acknowledge(request))
             "apply_remote" -> store!!.applyRemote(request)
             "reset_provisioning" -> { store!!.resetProvisioning(); JSONObject() }
             "stage" -> { store!!.stage(request.getJSONObject("states"), request.optJSONArray("literal_fields")); JSONObject() }
@@ -318,7 +320,7 @@ internal class AuthoredBridge(private val webView: WebView, private val session:
             withContext(Dispatchers.IO) {
                 if (context.filesDir.resolve("authored/$account.sqlite3").exists()) {
                     val store = bound(context,account)
-                    if (store.pending().length() > 0 || store.hasUnsettledDeviceWork())
+                    if (store.hasPending() || store.hasUnsettledDeviceWork())
                         throw app.nexus.android.LocalStateError("E_AUTHORED_PENDING", "sync pending changes or deliberately discard them before signing out")
                 }
             }

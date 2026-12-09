@@ -38,7 +38,7 @@ import type { ApiJson, Schema } from "@/lib/api/wire";
 import { holdProgress } from "@/lib/consumption/state";
 import { holdBrowserEpisodeObservations } from "@/lib/consumption/listening";
 import { publishChange } from "@/lib/api/changes";
-import { useAuthoredStore } from "@/lib/authored/provider";
+import { useOptionalAuthoredStore } from "@/lib/authored/provider";
 import { usePins } from "@/lib/offline/PinProvider";
 import { subscribeAdmission } from "@/lib/native/admission";
 import { downloadedEpisode } from "./downloadedEpisode";
@@ -398,7 +398,7 @@ export function GlobalPlayerProvider({
     }
   }, []);
 
-  const store = useAuthoredStore();
+  const store = useOptionalAuthoredStore();
   const pins = usePins();
   const pinAccess = useRef(pins);
   pinAccess.current = pins;
@@ -569,7 +569,7 @@ export function GlobalPlayerProvider({
     publishQueue(initial);
     setMirroredEngine(null);
     setMirroredPlayingEntryId(null);
-    if (androidShell && !nativePlayerAvailable) {
+    if (androidShell && !nativePlayerAvailable || !androidShell && store === null) {
       unavailableRef.current = true;
       setEngine(null);
       setUnavailable({ kind: "Unavailable", reason: "UpdateRequired" });
@@ -603,7 +603,7 @@ export function GlobalPlayerProvider({
     engineRef.current = created;
     setEngine(created);
     let observationDeadline: ReturnType<typeof setTimeout> | null = null;
-    if (browserEngine !== null) {
+    if (browserEngine !== null && store !== null) {
       void warmResume().catch(error => { if (engineRef.current === created) throwLater({ error }); });
       // Unanswered only while another tab holds the player: this tab's own slow or failed read is
       // the queue's `Failed`.

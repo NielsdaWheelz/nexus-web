@@ -5,6 +5,7 @@
 import { isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import { isAbortError } from "@/lib/errors";
 import { useCallback, useState } from "react";
+import {useUsablePaint} from "@/lib/workspace/useUsablePaint";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import CollectionView from "@/components/collections/CollectionView";
 import { Fact, Failed } from "@/components/feedback/Fact";
@@ -43,6 +44,7 @@ export default function LibrariesPaneBody() {
 
 function Libraries() {
   const speak = useActiveRegion();
+  const active = usePaneIsActive();
   const creation = useLibraryCreation();
   const invitations = useLibraryInvitations();
   const catalog = useCatalogRead(catalogLibraries);
@@ -58,6 +60,7 @@ function Libraries() {
   // The invitation prefix must land before any library row can become the first eye line.
   usePaneReturnReady(!invitations.opening && (list.status !== "loading" || invalid));
 
+  useUsablePaint(active && !invitations.opening && list.status === "ready");
   const retainedFilter = usePaneVisitData(FILTER, (): string => filter);
   const [filter, setFilter] = useState(retainedFilter ?? "");
   const text = filter.trim();
@@ -70,7 +73,7 @@ function Libraries() {
   );
   // Every account has its default library, so only a filter empties the index.
   const emptyTitle = text ? "no libraries match this filter." : null;
-  const readFeedback = useIndexReadFeedback({ value: list, requestedKey: descriptor.key, active: usePaneIsActive(), waiting: list.status === "loading" && !invalid, outcome: visible.length > 0 ? null : emptyTitle });
+  const readFeedback = useIndexReadFeedback({ value: list, requestedKey: descriptor.key, active, waiting: list.status === "loading" && !invalid, outcome: visible.length > 0 ? null : emptyTitle });
   const headerMeta: PaneHeaderMeta = invalid
     ? { kind: "None" }
     : (list.status === "ready")

@@ -22,8 +22,9 @@ import { RetainedActionFeedback } from "@/lib/actions/ResourceActionsProvider";
 import { admissionError } from "@/lib/api/client";
 import { checkSession, installedApp, remoteAdmission, remoteAttemptAllowed } from "@/lib/native/admission";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
+import { useAuthoredAvailability } from "@/lib/authored/provider";
 import { IndexPaneEntry } from "@/lib/panes/indexPaneEntry";
-import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { requirePaneRuntime, usePaneIsActive, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { renderPane } from "@/lib/panes/paneRenderRegistry";
 import { paneMountKey, resolvePaneRouteModel, type PaneRouteId } from "@/lib/panes/paneRouteModel";
 import { getInteractionGeneration, hasActiveInteractionOwner, useInteractionOwner } from "@/lib/ui/overlay";
@@ -57,6 +58,12 @@ const PaneContent = memo(function PaneContent(props: {
 }) {
   const admission = useRemoteAdmission();
   const runtime = requirePaneRuntime(usePaneRuntime(), "PaneContent");
+  const availability = useAuthoredAvailability();
+  const active = usePaneIsActive();
+  const needsStore = ["notes", "pageNew", "page", "dailyDate", "habits", "cards", "highlight", "xCapture", "media"].includes(props.routeId);
+  useEffect(() => {
+    if (active && needsStore) window.dispatchEvent(new Event("nexus:authored-needed"));
+  }, [active, needsStore]);
   const local = props.routeId === "unsupported" || ["downloads", "settingsAppearance", "settingsReader", "settingsKeybindings",
     "notes", "pageNew", "page", "dailyDate", "habits", "cards", "note", "highlight", "search"].includes(props.routeId);
   // Covered bodies own saved-data and coverage states; mounting grants no remote
@@ -70,6 +77,9 @@ const PaneContent = memo(function PaneContent(props: {
   if (!admitted && !canAdmit) return admission === "Checking" ? <Ruling /> : <div className={styles.paneFailure}>
     <Failed error={admissionError(remoteAdmission())} noun="this pane’s contents" retry={installedApp ? { run: checkSession } : undefined} />
   </div>;
+  if (needsStore && availability.kind !== "ready") return availability.kind === "unavailable"
+    ? <Fact line={{ fact: "couldn’t open this pane.", reason: availability.reason }} speak />
+    : <Ruling />;
   if (props.routeId !== "unsupported") return <IndexPaneEntry routeId={props.routeId} params={runtime.pathParams} query={runtime.searchParams}>{renderPane(props.routeId)}</IndexPaneEntry>;
   return <div className={styles.paneFailure}><Fact line={{ fact: "nexus has no view for this address." }} speak /></div>;
 });

@@ -253,6 +253,9 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
   return value?.kind === "placements" || value?.kind === "row" ? null : value ?? null;
 }
 
+export type CommandKey = Pick<ReplicaState, "account_id" | "replica_id" | "command_seq">;
+export interface SaveEvidence { protected: boolean; pending: boolean }
+export type SyncListener = (status: SyncStatus, detail: string | null, failure: SyncFailure, evidence: SaveEvidence) => void;
 export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
@@ -271,7 +274,7 @@ export interface AuthoredStore {
   readSnapshot(selection: StateSelection): Promise<{ replica: ReplicaState; states: Corpus }>;
   readReplica(): Promise<ReplicaState>;
   readStates(selection: StateSelection): Promise<Corpus>;
-  whenUploaded(commandSeq: Counter, signal: AbortSignal): Promise<void>;
+  whenUploaded(key: CommandKey, signal: AbortSignal): Promise<void>;
   query<K extends QueryKind>(query: AuthoredQuery & {kind: K}): Promise<QueryResult<K>>;
   /** One initial read and later invalidations share the caller's success/failure owners. */
   subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void): () => void;
@@ -280,6 +283,6 @@ export interface AuthoredStore {
   commit(frame: CommitFrame): Promise<CommitResult>;
   /** Derived evidence changes independently of canonical authored content. */
   evidence_changed(listener: () => void): () => void;
-  sync_status(listener: (status: SyncStatus, detail: string | null, failure: SyncFailure) => void): () => void;
+  sync_status(listener: SyncListener): () => void;
   close(): Promise<void>;
 }

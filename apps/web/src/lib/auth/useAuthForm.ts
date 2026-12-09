@@ -27,7 +27,7 @@ export function useAuthForm<Kind extends string>(
   async function submit(
     event: FormEvent<HTMLFormElement>,
     success: string,
-    options: { replace?: boolean; validate?: () => boolean; beforeSubmit?: () => Promise<void> } = {},
+    options: { replace?: boolean; validate?: () => boolean; beforeSubmit?: (data: FormData) => Promise<void>; afterSuccess?: () => void } = {},
   ) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -41,12 +41,13 @@ export function useAuthForm<Kind extends string>(
       if (options.validate && !options.validate()) return;
       inFlight.current = true;
       setPending(true);
-      await options.beforeSubmit?.();
+      const data = new FormData(form);
+      await options.beforeSubmit?.(data);
       let response: Response;
       try {
         response = await fetch(form.action, {
           method: "POST",
-          body: new FormData(form),
+          body: data,
           credentials: "same-origin",
           redirect: "manual",
           headers: { Accept: "application/json" },
@@ -58,6 +59,7 @@ export function useAuthForm<Kind extends string>(
       // the page is leaving: stay pending. replace: a spent token url must not
       // come back on Back.
       if (response.type === "opaqueredirect") {
+        options.afterSuccess?.();
         if (options.replace) window.location.replace(success);
         else window.location.assign(success);
         return;

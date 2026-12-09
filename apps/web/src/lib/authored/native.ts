@@ -4,11 +4,12 @@ import { bindingQueries, changedResourceRefs, excerptQuery, invalidatesQuery, se
 import { decodeBytes } from "@nexus/authored/documents";
 import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
-import { emptyCorpus, FORMAT_REVISION, type AuthoredQuery, type AuthoredStore, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type SyncFailure, type SyncStatus } from "@nexus/authored/types";
+import { emptyCorpus, FORMAT_REVISION, type AuthoredQuery, type AuthoredStore, type Corpus, type Change, type FeedChange, type MergeResult, type ReplicaState, type StateSelection, type QueryResult, type OutlineWindowSlice, type CommandKey, type SyncListener } from "@nexus/authored/types";
 import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationInterval, ScopeRawChunk, ScopeNormalizationObservation, NormalizedScopeChunk } from "@nexus/authored/scope";
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
 import { Sync } from "./sync";
+import { LOCAL_WORKER_REVISION } from "./workerProtocol";
 import { scheduleReplication } from "./schedule";
 import { setNativeForeground } from "@/lib/native/foreground";
 import { ApiError } from "@/lib/api/client";
@@ -160,9 +161,9 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
   const evidence = new Set<() => void>();
   const closedWaiters = new Set<() => void>();
-  const statuses = new Set<(status: SyncStatus, detail: string | null, failure: SyncFailure) => void>();
+  const statuses = new Set<SyncListener>();
   const changed = (corpusChanged = false, resourceRefs: readonly string[] | null = null, ownsCommit = false) => {
-    for (const listener of statuses) listener(syncStatus(sync.facts), sync.detail, sync.facts.failure);
+    for (const listener of statuses) listener(syncStatus(sync.facts), sync.detail, sync.facts.failure, {protected:true, pending:sync.facts.pending});
     for (const listener of queries) listener(corpusChanged, resourceRefs, ownsCommit);
   };
   function queryLocal<Q extends AuthoredQuery>(query: Q): Promise<QueryResult<Q["kind"]>>;
@@ -222,7 +223,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   const persistence = {
     replica: () => call<ReplicaState>("replica"),
     pending: async () => (await call<{ changes: Change[] }>("pending")).changes,
-    acknowledge: async (sequence: string) => { await call("acknowledge", { sequence }); },
+    acknowledge: async (key: CommandKey) => (await call<{pending: boolean}>("acknowledge", key)).pending,
     applyRemote: async (entries: FeedChange[], nextCursor: string): Promise<{replica: ReplicaState; applied: Change[]}> => {
       for (;;) {
         const current = await call<ReplicaState>("replica");
@@ -329,11 +330,12 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       lease = (await call<{ lease: string }>("command_begin")).lease;
       try { return await work(); } finally { const token = lease; lease = null; await call("command_end", { lease: token }); }
     },
-    whenUploaded: (commandSeq, signal) => new Promise<void>((resolve, reject) => {
+    whenUploaded: (key, signal) => new Promise<void>((resolve, reject) => {
+      if (key.account_id !== replica.account_id || key.replica_id !== replica.replica_id) { reject(new Error("unknown authored source replica")); return; }
       let done = false;
       const finish = (error: unknown | null) => { if (done) return; done = true; queries.delete(check); signal.removeEventListener("abort", aborted); closedWaiters.delete(aborted); if (error !== null) reject(error); else resolve(); };
       const aborted = () => finish(signal.reason ?? new DOMException("authored store closed", "AbortError"));
-      const check = () => { void call<{ uploaded: boolean }>("uploaded", { command_seq: commandSeq }).then(result => {
+      const check = () => { void call<{ uploaded: boolean }>("uploaded", {account_id: key.account_id, replica_id: key.replica_id, command_seq: key.command_seq}).then(result => {
         if (result.uploaded) { finish(null); return; }
         const stall = uploadStall({ status: syncStatus(sync.facts), detail: sync.last_error, failure: sync.facts.failure }, Date.now());
         if (stall !== null) finish(stall);
@@ -381,9 +383,11 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         const states = await changeStates([frame.change]);
         await validateBindings(accountId, states, [frame.change]);
         const merged = mergeChanges(states, [frame.change]);
-        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame: {...frame, states: merged}, lease }, undefined, merged.projections);
-        sync.facts.pending = true;
-        if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), true);
+        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>> & {pending:boolean}>("commit", { frame: {...frame, states: merged}, lease }, undefined, merged.projections);
+        if (result.kind === "committed") {
+          sync.facts.pending = result.pending;
+          changed(true, changedResourceRefs([frame.change]), true);
+        }
         replication.wake();
         return result;
       }
@@ -412,7 +416,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       return () => { queries.delete(notify); };
     },
     evidence_changed: listener => { evidence.add(listener); return () => { evidence.delete(listener); }; },
-    sync_status: listener => { statuses.add(listener); listener(syncStatus(sync.facts), sync.detail, sync.facts.failure); return () => { statuses.delete(listener); }; },
+    sync_status: listener => { statuses.add(listener); listener(syncStatus(sync.facts), sync.detail, sync.facts.failure, {protected:true, pending:sync.facts.pending}); return () => { statuses.delete(listener); }; },
     close: async () => {
       closed = true; replication.close(); sync.close();
       for (const cancel of closedWaiters) cancel(); closedWaiters.clear();
@@ -424,14 +428,14 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
 /** Shelf derives the provider identity from native authority, never its URL. */
 export async function readNativeAuthoredAccount(): Promise<string> { return (await nativeHello(null)).account_id; }
 async function nativeHello(accountId: string | null): Promise<ReplicaState> {
-  let replica: ReplicaState & {wire_revision: number; foreground: boolean; foreground_revision: string};
-  try { replica = await call<typeof replica>("hello", {wire_revision:WIRE_REVISION,format_revision:FORMAT_REVISION,account_id:accountId}); }
+  let replica: ReplicaState & {local_revision: number; wire_revision: number; foreground: boolean; foreground_revision: string};
+  try { replica = await call<typeof replica>("hello", {local_revision:LOCAL_WORKER_REVISION,wire_revision:WIRE_REVISION,format_revision:FORMAT_REVISION,account_id:accountId}); }
   catch (error) {
     if (error !== null && typeof error === "object" && "status" in error && error.status === 426) throw refuseNativeProtocol();
     if (error !== null && typeof error === "object" && "status" in error && error.status === 403) throw new ApiError(403, "E_ACCOUNT_MISMATCH", "sign in with the account saved on this device");
     throw error;
   }
-  if (replica.wire_revision !== WIRE_REVISION || replica.format_revision !== FORMAT_REVISION) throw refuseNativeProtocol();
+  if (replica.local_revision !== LOCAL_WORKER_REVISION || replica.wire_revision !== WIRE_REVISION || replica.format_revision !== FORMAT_REVISION) throw refuseNativeProtocol();
   if (accountId !== null && replica.account_id !== accountId) throw new ApiError(403, "E_ACCOUNT_MISMATCH", "sign in with the account saved on this device");
   receiveForeground(replica.foreground, replica.foreground_revision);
   return replica;

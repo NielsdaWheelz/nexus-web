@@ -20,5 +20,5 @@ export default function NoteBodyPreview({body}: {body: NoteBody}) {
     element.current.replaceChildren(content);
     displayed.current = body;
   }, [body]);
-  return <div ref={element} className={styles.view}/>;
+  return <div ref={element} className={styles.view} data-note-body-preview/>;
 }

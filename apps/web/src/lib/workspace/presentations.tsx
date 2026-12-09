@@ -9,7 +9,7 @@ import { useChangeStamp } from "@/lib/api/changes";
 import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import type { Schema } from "@/lib/api/wire";
 import { remoteWritingDependency } from "@/lib/notes/runtime";
-import { useAuthoredStore } from "@/lib/authored/provider";
+import { useOptionalAuthoredStore } from "@/lib/authored/provider";
 import { useCatalogState } from "@/lib/catalog/provider";
 import { useRefreshStamp } from "@/lib/consumption/refresh";
 import { creditName, selectMediaAuthors } from "@/lib/contributors/credits";
@@ -53,7 +53,7 @@ function AuthoredTitleSubscription({ store, locatorKey, resourceRef, usedRevisio
 export function WorkspacePresentationsProvider({ accountId, initial = null, children }: { accountId: string; initial?: InitialPresentations | null; children: ReactNode }) {
   const { state, setVisitTitleHint } = useWorkspaceStore();
   const recent = useRecent();
-  const store = useAuthoredStore();
+  const store = useOptionalAuthoredStore();
   const catalog = useCatalogState().data;
   const changes = useChangeStamp("Libraries", "Entries", "Metadata", "Feeds", "Chats");
   const { observation } = useImports();
@@ -98,10 +98,11 @@ export function WorkspacePresentationsProvider({ accountId, initial = null, chil
     load: signal => readPresentationFacts(remoteLocators, signal, accountId),
   });
   const captureKey = JSON.stringify([accountId, captureLocators, (recent.snapshot?.entries ?? []).filter(entry => entry.target.kind === "x_capture").map(entry => [recentTargetKey(entry.target), entry.used_revision]).sort(), changes, foreground]);
-  const captures = usePaneFreeServerValue({ key: captureLocators.length ? `capture-presentations:${accountId}` : null, enabled: observing, stale: captureKey, load: async signal => {
+  const captures = usePaneFreeServerValue({ key: store && captureLocators.length ? `capture-presentations:${accountId}` : null, enabled: observing, stale: captureKey, load: async signal => {
+    if (store === null) throw new DOMException("notes unavailable", "AbortError");
     while (!signal.aborted) {
-      const { command_seq } = await remoteWritingDependency(store.readReplica(), signal);
-      try { await remoteWritingDependency(store.whenUploaded(command_seq, signal), signal); } catch (error) {
+      const replica = await remoteWritingDependency(store.readReplica(), signal);
+      try { await remoteWritingDependency(store.whenUploaded(replica, signal), signal); } catch (error) {
         if (signal.aborted) throw error;
         let unavailable = false;
         const stop = store.sync_status((status, detail) => {
@@ -112,7 +113,8 @@ export function WorkspacePresentationsProvider({ accountId, initial = null, chil
         throw error;
       }
       const facts = await readPresentationFacts(captureLocators, signal, accountId);
-      if ((await remoteWritingDependency(store.readReplica(), signal, true)).command_seq === command_seq) return facts;
+      const current = await remoteWritingDependency(store.readReplica(), signal, true);
+      if (current.replica_id === replica.replica_id && current.account_id === replica.account_id && current.command_seq === replica.command_seq) return facts;
     }
     throw new DOMException("aborted", "AbortError");
   } });
@@ -277,7 +279,7 @@ export function WorkspacePresentationsProvider({ accountId, initial = null, chil
   }, [state.panes, forVisit, setVisitTitleHint]);
   return <Context value={value}>
     {locators.map(locator => {
-      if (!authored(locator) || locator.kind !== "resource_ref") return null;
+      if (!store || !authored(locator) || locator.kind !== "resource_ref") return null;
       const key = panePresentationLocatorKey(locator);
       return <AuthoredTitleSubscription key={key} store={store} locatorKey={key}
         resourceRef={locator.ref} usedRevision={recent.snapshot?.entries.find(entry => recentTargetKey(entry.target) === key)?.used_revision} publish={publishLocal} />;

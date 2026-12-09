@@ -13,6 +13,7 @@ import type { Catalog, Timeline } from "@/lib/chat/wire";
 import { indexPaneQuery, librarianPaneQuery, type LibrarianPaneQuery } from "@/lib/panes/indexPaneQuery";
 import { getContributor, listContributorWorks } from "@/lib/contributors/api";
 import { useRefreshStamp } from "@/lib/consumption/refresh";
+import { useLibraryEntry } from "@/lib/libraries/entry";
 import { getLibrary, librariesIndex, libraryEntriesIndex } from "@/lib/libraries/api";
 import { decodeEmptyView, decodeLibraryView, libraryViewNeedsIdentity } from "@/lib/libraries/views";
 import { useMediaQueryRevision } from "@/lib/media/MediaSummaryProvider";
@@ -44,9 +45,10 @@ export const useAuthorIndexReads = () => requireRead(useContext(Author));
 export const useLibrarianEntryReads = () => requireRead(useContext(Librarian));
 
 function LibrariesEntry({ query, children }: EntryProps) {
+  const {entry, visit} = useLibraryEntry() ?? {};
   const text = indexPaneQuery("libraries", query)!;
   const stale = useChangeStamp("Libraries");
-  const read = useMemo(() => ({ key: `/libraries?${text}`, stale, load: (signal: AbortSignal) => librariesIndex(new URLSearchParams(text ?? ""), signal) }), [text, stale]);
+  const read = useMemo(() => ({ key: `/libraries?${text}`, stale, load: (signal: AbortSignal) => entry && visit && entry.take(visit, "libraries") ? entry.libraries : librariesIndex(new URLSearchParams(text ?? ""), signal) }), [entry, visit, text, stale]);
   return <Libraries.Provider value={read}><PaneEntryReads reads={decodeEmptyView(query) ? [read] : []}>{children}</PaneEntryReads></Libraries.Provider>;
 }
 function LibraryEntry({ query, params, children }: EntryProps) {

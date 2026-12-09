@@ -1,5 +1,4 @@
-/** One current account state. Committed pending writes are durable and do not
- * acquire a loss guard. Only failed/uncommitted local saves outrank setup. */
+/** One current account state. Replication progress and browser retention have distinct owners. */
 import type { SyncFailure, SyncStatus } from "@nexus/authored/types";
 import type { ScopeProgress } from "@nexus/authored/scope";
 import { ApiError } from "@/lib/api/client";
@@ -39,11 +38,12 @@ export function syncRefusal(message: string, sent: boolean): ApiError {
  * A failure one retry heals never reaches a waiter; lag does, because nothing else ends the wait.
  * The error names what the stall waits on, so a caller's verb can be true, and is unsent: the
  * command that waited never left. */
-export function uploadStall({ status, detail, failure }: { status: SyncStatus; detail: string | null; failure: SyncFailure }, now: number): ApiError | null {
+export function uploadStall({ status, detail, failure }: { status: SyncStatus; detail: string | null; failure: SyncFailure }, now: number, protectedStorage = true): ApiError | null {
   const stalled = ["offline", "sign_in_required", "update_required", "sync_error", "local_error"].includes(status) || status === "preparing" && detail !== null
     || failure?.kind === "Retrying" && now - failure.since >= LAGGING_AFTER_MS;
   if (!stalled) return null;
-  const message = detail ?? (status === "offline" ? "changes are saved on this device. connect to sync before continuing." : "changes are saved on this device but haven’t synced yet.");
+  const waiting = protectedStorage ? "changes are saved on this device but haven’t synced yet." : "waiting for nexus to confirm your changes.";
+  const message = detail ?? (status === "offline" ? protectedStorage ? "changes are saved on this device. connect to sync before continuing." : "your changes are unconfirmed. keep this tab open and reconnect." : waiting);
   switch (status) {
     case "sign_in_required": return new ApiError(401, "E_UNAUTHENTICATED", message, { sent: false });
     case "update_required": return new ApiError(426, "E_WIRE_MISMATCH", message, { sent: false });

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Intent } from "@nexus/authored/commands";
 import type { AuthoredQuery, QueryResult } from "@nexus/authored/types";
-import { useAuthoredStore, useAuthoredAccountId } from "@/lib/authored/provider";
+import { useOptionalAuthoredStore, useAuthoredAccountId } from "@/lib/authored/provider";
 import { getWritingRuntime, type WritingDocument, type WritingRuntime } from "./runtime";
 
 export function useWritingRuntime(): WritingRuntime {
@@ -19,12 +19,12 @@ export function useWordsAtRisk(refs: readonly string[]): boolean {
 }
 export function useAuthoredQuery<K extends AuthoredQuery["kind"]>(query: (AuthoredQuery & {kind: K}) | null) {
   const accountId = useAuthoredAccountId();
-  const store = useAuthoredStore();
+  const store = useOptionalAuthoredStore();
   const key = JSON.stringify(query);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ key: string; accountId: string; data: QueryResult<K> | null; error: unknown | null; occurrence: object | null; pending: boolean }>({ key, accountId, data: null, error: null, occurrence: null, pending: query !== null });
   useEffect(() => {
-    if (query === null) { setState({ key, accountId, data: null, error: null, occurrence: null, pending: false }); return; }
+    if (query === null || store === null) { setState({ key, accountId, data: null, error: null, occurrence: null, pending: false }); return; }
     setState(old => old.key === key && old.accountId === accountId ? {...old, pending: true} : {key, accountId, data: null, error: null, occurrence: null, pending: true});
     let retired = false;
     let latestRevision: bigint | null = null;
@@ -42,8 +42,8 @@ export function useAuthoredQuery<K extends AuthoredQuery["kind"]>(query: (Author
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, key, attempt, store]);
   const retry = useCallback(() => setAttempt(n => n + 1), []);
-  const current = state.key === key && state.accountId === accountId;
-  return { data: current ? state.data : null, error: current ? state.error : null, occurrence: current ? state.occurrence : null, pending: query !== null && (!current || state.pending), retry };
+  const current = store !== null && state.key === key && state.accountId === accountId;
+  return { data: current ? state.data : null, error: current ? state.error : null, occurrence: current ? state.occurrence : null, pending: store !== null && query !== null && (!current || state.pending), retry };
 }
 export function useWorkLabel({ref, label}: {ref: string; label: string | null}) {
   const read = useAuthoredQuery(label === null ? {kind: "register_label", ref} : null);
@@ -86,14 +86,15 @@ export class AuthoredContinuationCursorError extends Error {}
 /** One admitted first-page subscription and one outstanding cursor. A demand
  * reads just that cursor; only its own live account, query and revision can append. */
 export function useAuthoredContinuation(query: CursorQuery | null) {
-  const store = useAuthoredStore(), account = useAuthoredAccountId();
+  const localStore = useOptionalAuthoredStore(), account = useAuthoredAccountId();
   const key = JSON.stringify([account, query === null ? null : {...query, cursor: null}]);
   const [state, setState] = useState<{key: string; data: QueryResult | null; error: unknown | null; pending: boolean}>(
     {key, data: null, error: null, pending: query !== null});
   const owner = useRef<{key: string; more(signal?: AbortSignal): Promise<QueryResult | null>; retry(): void} | null>(null);
 
   useEffect(() => {
-    if (query === null) return;
+    if (query === null || localStore === null) return;
+    const store = localStore;
     const first = {...query, cursor: null};
     let live = true, generation = 0, replaying = false;
     let data: QueryResult | null = null, revision: bigint | null = null;
@@ -211,11 +212,11 @@ export function useAuthoredContinuation(query: CursorQuery | null) {
     return () => { live = false; owner.current = null; unsubscribe(); };
     // The complete serialized query plus account is its subscription identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, store]);
+  }, [key, localStore]);
   const more = useCallback((signal?: AbortSignal) => owner.current?.key === key ? owner.current.more(signal) : Promise.resolve(null), [key]);
   const retry = useCallback(() => { if (owner.current?.key === key) owner.current.retry(); }, [key]);
-  const current = query !== null && state.key === key;
-  return {data: current ? state.data : null, pending: query !== null && (!current || state.pending), error: current ? state.error : null, more, retry};
+  const current = localStore !== null && query !== null && state.key === key;
+  return {data: current ? state.data : null, pending: localStore !== null && query !== null && (!current || state.pending), error: current ? state.error : null, more, retry};
 }
 
 type Resolved = QueryResult["rows"][number]["resource"];

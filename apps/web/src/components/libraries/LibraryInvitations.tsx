@@ -2,6 +2,7 @@
 
 /** One libraries visit retains its exact invitation answer until acknowledgement or a
  * terminal invitation fence. A still-pending list never settles a sent answer. */
+import {useLibraryEntry} from "@/lib/libraries/entry";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { Failed } from "@/components/feedback/Fact";
@@ -31,6 +32,7 @@ type Answer = { readonly invitation: ViewerInvitation; readonly accept: boolean 
 type Pending = { readonly command: Answer; readonly running: boolean; readonly unknown: number };
 
 export function useLibraryInvitations() {
+  const {entry, visit} = useLibraryEntry() ?? {};
   const pane = requirePaneRuntime(usePaneRuntime(), "library invitations");
   const { ctx } = useActionRuntime();
   const account = ctx.sessionSignal();
@@ -51,7 +53,7 @@ export function useLibraryInvitations() {
   const [answered, setAnswered] = useState(0);
   const list = useServerValue({
     key: "/libraries/invites", stale: `${useChangeStamp("Libraries")}:${answered}`,
-    enabled: active, visit: VISIT, load: viewerInvitationsIndex,
+    enabled: active, visit: VISIT, load: signal => !answered && entry && visit && entry.take(visit, "invitations") ? entry.invitations : viewerInvitationsIndex(signal),
   });
   async function send(command: Answer, previous: Pending | null): Promise<boolean> {
     if (!mounted.current || !owns() || read() !== previous || previous?.running ||

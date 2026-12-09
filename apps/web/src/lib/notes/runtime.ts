@@ -10,7 +10,7 @@ import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type Comm
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeVector } from "@nexus/authored/merge";
-import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
+import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommandKey, type CommitFrame, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
 import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
 import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
@@ -53,8 +53,8 @@ export async function remoteWritingDependency<T>(local: Promise<T>, signal: Abor
     throw error;
   }
 }
-export interface LocalCommit {
-  command_seq: string; store_revision: string; change: Change;
+export interface LocalCommit extends CommandKey {
+  store_revision: string; change: Change;
   before: {
     resources: {ref: string; touch_vv: Vector; delete_vv: Vector}[];
     links: {link_id: string; add_vv: Vector; remove_vv: Vector}[];
@@ -136,7 +136,7 @@ export class WritingRuntime {
     this.state = { ...this.state, ...patch, revision: this.state.revision + 1 };
     for (const listener of this.listeners) listener();
   }
-  async committedPrefix(): Promise<string> {
+  async committedPrefix(): Promise<CommandKey> {
     this.queuedTitle = null;
     const admitted = this.tail;
     // A successful retry can settle the command before its first attempt leaves this map.
@@ -144,9 +144,9 @@ export class WritingRuntime {
     await Promise.all(required);
     await admitted;
     if (this.retired) throw new Error("Writing account is closed");
-    return (await (await this.store).readReplica()).command_seq;
+    return (await this.store).readReplica();
   }
-  whenUploaded(prefix: Promise<string>, signal: AbortSignal): Promise<void> {
+  whenUploaded(prefix: Promise<CommandKey>, signal: AbortSignal): Promise<void> {
     return remoteWritingDependency(prefix.then(async seq => (await this.store).whenUploaded(seq, signal)), signal);
   }
   run(intent: Intent, selection: Partial<StateSelection> = {}, credit: PageCredit = null, highlight_registers: ReadonlyMap<string, HighlightRegisters> = new Map()): Promise<LocalCommit> {
@@ -517,10 +517,10 @@ export class WritingRuntime {
       try { result = await store.commit(frame); }
       catch (error) {
         const replica = await store.readReplica();
-        if (BigInt(replica.command_seq) >= BigInt(frame.change.command_seq)) return { command_seq: frame.change.command_seq, store_revision: replica.store_revision, change: frame.change, before: prepared.before };
+        if (replica.account_id === this.accountId && replica.replica_id === frame.replica_id && BigInt(replica.command_seq) >= BigInt(frame.change.command_seq)) return { account_id: this.accountId, replica_id: frame.replica_id, command_seq: frame.change.command_seq, store_revision: replica.store_revision, change: frame.change, before: prepared.before };
         throw error;
       }
-      if (result.kind === "committed") return { command_seq: result.command_seq, store_revision: result.store_revision, change: frame.change, before: prepared.before };
+      if (result.kind === "committed") return { account_id: this.accountId, replica_id: frame.replica_id, command_seq: result.command_seq, store_revision: result.store_revision, change: frame.change, before: prepared.before };
       const current = await store.readSnapshot(selection);
       if (current.states.resources.some(resource=>created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
       prepared.before = commitBefore(frame.change, current.states, selection);

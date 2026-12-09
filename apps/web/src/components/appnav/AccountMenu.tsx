@@ -16,7 +16,7 @@ import { conditionLine, MARK, useCondition, type Condition, type Mark } from "@/
 import { installedApp, publishAdmission, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { readDeviceStartup, sessionSignOut } from "@/lib/native/client";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
-import { useAuthoredStore, useAuthoredSignIn, useAuthoredStatus, useAuthoredSyncDetail, useCommitFailed } from "@/lib/authored/provider";
+import { useOptionalAuthoredStore, useAuthoredSignIn, useAuthoredStatus, useAuthoredSyncDetail, useAuthoredSaveEvidence, useCommitFailed } from "@/lib/authored/provider";
 import { prepareAuthoredSignOut } from "@/lib/authored/signOut";
 import { STATUS_COPY } from "@/lib/authored/status";
 import { importAttentionDescription } from "@/lib/imports/copy";
@@ -54,7 +54,7 @@ const UNKNOWN = { fact: "not sure that saved.", reason: UNKNOWN_OUTCOME_REASON }
 /** One guarded exit. Authored writing drains or is deliberately discarded and its
  * account retired before the session ends; declining leaves everything intact. A sign-out
  * that did not end the session says so; one whose end is unknown holds until a retry settles. */
-export function SignOutProvider({ children }: { children: ReactNode }) {
+export function SignOutProvider({ children, browserLifetime }: { children: ReactNode; browserLifetime?: string }) {
   const { accountId } = useAuthenticatedAccount();
   const guardedSignOut = useGuardedSignOut();
   const { say } = useOutcome();
@@ -78,7 +78,7 @@ export function SignOutProvider({ children }: { children: ReactNode }) {
         if (!live.current) throw new Error("sign-out account is no longer active");
         await unbindNativePlayer();
         if (!live.current) throw new Error("sign-out account is no longer active");
-        if (!await prepareAuthoredSignOut(accountId, confirm)) throw new SignOutDeclined();
+        if (!await prepareAuthoredSignOut(accountId, confirm, browserLifetime)) throw new SignOutDeclined();
         if (installedApp) {
           nativeStarted = true;
           // prepareAuthoredSignOut has drained or obtained the discard this carries.
@@ -145,11 +145,12 @@ export default function AccountMenu(props: {
   const signOut = useSignOut();
   const guard = useWorkGuard();
   const { summary } = useImports();
-  const local = useAuthoredStore();
+  const local = useOptionalAuthoredStore();
   const [positions,setPositions] = useState<Awaited<ReturnType<typeof heldReadingPositions>>>([]);
   const heldPositions=positions.length>0;
   const {data:catalog}=useCatalogState();
   useEffect(() => {
+    if (!local) return;
     let current=true;
     const refresh = () => void heldReadingPositions(local).then(rows=>{
       if (current) setPositions(rows);
@@ -173,7 +174,11 @@ export default function AccountMenu(props: {
   // The dot keeps its last shape through its fade out, so a healing mark never reads as another.
   const [shape, setShape] = useState<Mark>("Solid");
   if (mark !== null && mark !== shape) setShape(mark);
-  const state = condition !== null ? conditionLine(condition, commitFailed).fact : STATUS_COPY[status];
+  const evidence = useAuthoredSaveEvidence();
+  const receipt = !evidence.pending ? null : evidence.protected ? "saved on this device · waiting to sync"
+    : status === "offline" ? "waiting for nexus to confirm your changes. keep this tab open and reconnect."
+    : "waiting for nexus to confirm your changes";
+  const state = receipt ?? (condition !== null ? conditionLine(condition, commitFailed).fact : STATUS_COPY[status]);
   // `syncDetail` gives `syncing` no detail but a running preparation's clause.
   const preparation = status === "syncing" ? detail : null;
   const live = accountRows(condition, commitFailed, preparation, {
@@ -181,6 +186,7 @@ export default function AccountMenu(props: {
     update: updateVerb,
     restart: () => { if (guard.confirmDocumentExit()) window.location.reload(); },
   });
+  if (receipt !== null) live.unshift({ kind: "custom", id: "account-save", label: receipt, render: () => <p className={accountStyles.status}>{receipt}</p> });
   if (heldPositions) {
     live.push({kind:"custom",id:"held-reading-position",label:"reading positions to review",render:()=>
       <p className={accountStyles.status}>reading positions to review</p>});

@@ -25,8 +25,8 @@ worker.addEventListener("message", event => {
   event.waitUntil((async () => {
     try {
       const admission = await readBrowserAdmission();
-      const account = admission.binding?.account.account_id;
-      if (!account || admission.lifetime !== data.lifetime) throw new Error("retired download account");
+      if (admission.kind !== "bound" || admission.lifetime !== data.lifetime) throw new Error("retired download account");
+      const account = admission.binding.account.account_id;
       const clients = new Set((await worker.clients.matchAll({ type: "window" })).map(client => client.id));
       const database = await openMediaDatabase(account);
       let collect = false;
@@ -55,7 +55,7 @@ worker.addEventListener("message", event => {
       } finally { database.close(); }
       if (collect) await worker.navigator.locks.request(mediaDatabaseName(account), async () => {
         const current = await readBrowserAdmission();
-        if (current.lifetime !== admission.lifetime) return;
+        if (current.kind !== "bound" || current.lifetime !== admission.lifetime || current.binding.account.account_id !== account) return;
         const db = await openMediaDatabase(account);
         try { await collectMedia(db); } finally { db.close(); }
       }).catch(() => undefined);
@@ -92,8 +92,8 @@ async function serveMember(event: FetchEvent, url: URL): Promise<Response> {
   const edition = decodeURIComponent(parts[1]);
   const key = decodeURIComponent(parts[3]);
   const admission = await readBrowserAdmission();
-  const accountId = admission.binding?.account.account_id;
-  if (!accountId) return new Response(null, { status: 404 });
+  if (admission.kind !== "bound") return new Response(null, { status: 404 });
+  const accountId = admission.binding.account.account_id;
   const database = await openMediaDatabase(accountId);
   let streaming = false;
   try {
@@ -132,7 +132,7 @@ async function serveMember(event: FetchEvent, url: URL): Promise<Response> {
       async pull(controller) {
         try {
           const current = await readBrowserAdmission();
-          if (current.lifetime !== admission.lifetime || current.binding?.account.account_id !== accountId)
+          if (current.kind !== "bound" || current.lifetime !== admission.lifetime || current.binding.account.account_id !== accountId)
             throw new Error("edition retired");
           const index = Math.floor(offset / CHUNK_SIZE);
           const chunk = await mediaTransaction(database, ["leases", "chunks"], "readonly", async transaction => {
