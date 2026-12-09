@@ -66,9 +66,10 @@ export const REBUILD_DEVICE_SQL = [
 ] as const;
 export const DEVICE_PRAGMAS = ["PRAGMA foreign_keys = ON", "PRAGMA synchronous = FULL"] as const;
 export const DEVICE_SCHEMA = [
+  // Reading transfer state after a BLOB traverses all its SQLite overflow pages.
   `CREATE TABLE IF NOT EXISTS authored_images (
     id TEXT PRIMARY KEY, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, sha256 TEXT NOT NULL,
-    bytes BLOB NOT NULL, transfer TEXT NOT NULL CHECK(transfer IN ('owed','refused','confirmed')), reason TEXT,
+    transfer TEXT NOT NULL CHECK(transfer IN ('owed','refused','confirmed')), reason TEXT, bytes BLOB NOT NULL,
     CHECK((transfer='refused')=(reason IS NOT NULL)))`,
   `CREATE TABLE IF NOT EXISTS device_work (lane TEXT NOT NULL,key TEXT NOT NULL,revision TEXT NOT NULL,status TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(lane,key))`,
   `CREATE INDEX IF NOT EXISTS device_work_status ON device_work(lane,status,key)`,
