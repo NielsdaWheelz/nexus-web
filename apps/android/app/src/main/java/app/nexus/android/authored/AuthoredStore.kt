@@ -206,7 +206,20 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         val replica = replica()
         val result = JSONObject().put("replica", replica)
         if (!request.isNull("revision") && request.getString("revision") != replica.getString("store_revision")) return result
-        val states = states(request.getJSONObject("selection"))
+        val selection = request.getJSONObject("selection")
+        val states = states(selection)
+        val incident = selection.optJSONArray("incident_refs")
+        if (incident != null) {
+            val links = states.getJSONArray("links")
+            val known = (0 until links.length()).mapTo(mutableSetOf()) { links.getJSONObject(it).getString("link_id") }
+            for (index in 0 until incident.length()) {
+                val rows = rows(sql("incident_links"), incident.getString(index))
+                for (row in 0 until rows.length()) {
+                    val edge = JSONObject(rows.getJSONObject(row).getString("state_json"))
+                    if (known.add(edge.getString("link_id"))) links.put(edge)
+                }
+            }
+        }
         val records = buildList {
             for (key in listOf("resources", "links", "passages", "source_stubs") + workTables) {
                 val rows = states.getJSONArray(key)
@@ -564,7 +577,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         val replica = replica()
         require(replica.getBoolean("provisioning_complete"))
         val revision = replica.getString("store_revision")
-        val result = JSONObject().put("revision", revision)
+        val result = JSONObject().put("revision", revision).put("command_seq", replica.getString("command_seq"))
         if (!request.isNull("revision") && request.getString("revision") != revision) return result
         val plan = request.getJSONObject("plan")
         val key = plan.getString("plan_key")

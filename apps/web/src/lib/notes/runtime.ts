@@ -24,6 +24,8 @@ export class PageWritingOrigin {
 export interface WritingSnapshot { body_state: string; observed_touch: Vector }
 export interface WritingDocument {
   ref: string; doc: Y.Doc; retain(): () => void; capture(): Promise<WritingSnapshot>;
+  readonly textGeneration: number;
+  touchVector(): Vector;
   /** Wait for currently pending edits without freezing a causal snapshot. */
   editsSettled(): Promise<void>;
   readonly prelude: readonly Intent[];
@@ -55,6 +57,7 @@ export async function remoteWritingDependency<T>(local: Promise<T>, signal: Abor
 }
 export interface LocalCommit {
   command_seq: string; store_revision: string; change: Change;
+  placement: {kind: "applied"} | {kind: "skipped"; reason: string} | null;
   before: {
     resources: {ref: string; touch_vv: Vector; delete_vv: Vector}[];
     links: {link_id: string; add_vv: Vector; remove_vv: Vector}[];
@@ -62,15 +65,30 @@ export interface LocalCommit {
 }
 export interface LocalGraphCommit extends LocalCommit {states: MergeResult}
 export type GraphIntent = Exclude<Intent, {kind: "batch" | "create_note" | "create_page" | "create_highlight" | "edit_body" | "edit_title"}>;
-interface WritingMutation {
+export type PlacementDecision =
+  | {kind: "applied"; intents: readonly GraphIntent[]}
+  | {kind: "skipped"; reason: string; compensation?: readonly Extract<Intent, {kind: "edit_body"}>[]};
+interface Placement {
+  selection: Partial<StateSelection>;
+  after?: Promise<unknown>;
+  decide(states: Corpus, created: readonly string[]): PlacementDecision;
+}
+type WritingMutation = {
   existing: readonly {document: WritingDocument; origin: unknown; state_vector?: Uint8Array}[];
   notes: readonly ({body: NoteBody; origin: unknown} | {initializer: Extract<Intent, {kind: "create_note"}>; origin: unknown})[];
   task_prefix_ref?: string;
   mutate(created: readonly WritingDocument[]): void;
-  prepare(created_refs: readonly string[]): Promise<readonly Intent[]>;
-}
-interface WritingAdmission {created: readonly WritingDocument[]; result: Promise<LocalCommit>}
+} & ({prepare(created_refs: readonly string[]): Promise<readonly Intent[]>; placement?: never}
+  | {prepare?: never; placement: Placement});
+interface WritingAdmission {created: readonly WritingDocument[]; assigned: Promise<string>; result: Promise<LocalCommit>}
 type CheckedBaseline = Awaited<ReturnType<AuthoredStore["readSnapshot"]>> & {selection: StateSelection};
+type PreparedCommit = {
+  frame: CommitFrame;
+  states: MergeResult;
+  before: LocalCommit["before"];
+  placement: LocalCommit["placement"];
+  delivery: "ready" | "unknown";
+};
 /** Only the transaction's own inserts and deletes belong to its command. */
 export function transactionUpdate(updates: Uint8Array[]): Uint8Array {
   return updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
@@ -83,10 +101,12 @@ interface FailedCommit {
   readonly credit: PageCredit;
   highlight_registers: Map<string, HighlightRegisters>;
   reject_oversize: boolean;
-  intent: Intent | null; selection: StateSelection; change: Change | null;
+  intent: Intent | null; selection: StateSelection;
   task_prefix_ref: string | null;
   baseline: CheckedBaseline | null;
-  prepared: { frame: CommitFrame; states: MergeResult; before: LocalCommit["before"] } | null;
+  prepared: PreparedCommit | null;
+  placement: Omit<Placement, "selection"> | null;
+  assigned: Promise<string>; assign(sequence: string): void;
   store: AuthoredStore | null; held: boolean; attempting: boolean;
   settled: Promise<LocalCommit>; committed: boolean; resolve(receipt: LocalCommit): void; reject(error: Error): void;
   result: Promise<LocalCommit>; accept(receipt: LocalCommit): void; refuse(error: unknown): void; retry_failure: ((error: unknown) => void) | null;
@@ -101,17 +121,18 @@ export async function closeWritingRuntime(accountId: string): Promise<void> { aw
 export async function discardWritingRuntime(accountId: string): Promise<void> { await runtimes.get(accountId)?.discard(); }
 export function getWritingRuntime(accountId: string): WritingRuntime {
   let runtime = runtimes.get(accountId);
-  if (!runtime) { runtime = new WritingRuntime(accountId); runtimes.set(accountId, runtime); }
+  if (!runtime) { runtime = new WritingRuntime(accountId, () => openAuthoredStore(accountId)); runtimes.set(accountId, runtime); }
   return runtime;
 }
 export function selectStates(selection: Partial<StateSelection>): StateSelection {
-  return { refs: selection.refs ?? [], link_ids: selection.link_ids ?? [], anchor_ids: selection.anchor_ids ?? [], source_refs: selection.source_refs ?? [] };
+  return { refs: selection.refs ?? [], link_ids: selection.link_ids ?? [], anchor_ids: selection.anchor_ids ?? [], source_refs: selection.source_refs ?? [],
+    ...selection.incident_refs && {incident_refs: selection.incident_refs} };
 }
 export class WritingRuntime {
   private opened_store: Promise<AuthoredStore> | null = null;
   get store(): Promise<AuthoredStore> {
     if (!this.opened_store) {
-      const pending = openAuthoredStore(this.accountId);
+      const pending = this.openStore();
       this.opened_store = pending;
       void pending.catch(() => { if (this.opened_store === pending) this.opened_store = null; });
     }
@@ -129,7 +150,7 @@ export class WritingRuntime {
   private pending = 0;
   private readonly pending_commands = new Map<Promise<LocalCommit | null>, FailedCommit | null>();
   private capture_scope: { owner: FailedCommit; origins: Map<string, unknown>; updates: Map<string, Uint8Array[]>; offending: Map<string,{document:CachedDocument;updates:string[]}> } | null = null;
-  constructor(readonly accountId: string) {}
+  constructor(readonly accountId: string, private readonly openStore: () => Promise<AuthoredStore>) {}
   snapshot = (): SaveState => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   private publish(patch: Partial<SaveState>): void {
@@ -219,8 +240,8 @@ export class WritingRuntime {
         const {change, states} = lowered;
         const owner = this.commandOwner(args.credit);
         this.pending_commands.set(committed, owner);
-        owner.intent = intent; owner.selection = selection; owner.change = change; owner.store = store;
-        owner.prepared = {before: commitBefore(change, snapshot.states, selection), frame: {expected_store_revision: snapshot.replica.store_revision, replica_id: snapshot.replica.replica_id, change}, states};
+        owner.intent = intent; owner.selection = selection; owner.store = store;
+        owner.prepared = {before: commitBefore(change, snapshot.states, selection), frame: {expected_store_revision: snapshot.replica.store_revision, replica_id: snapshot.replica.replica_id, change}, states, placement: null, delivery: "ready"};
         owner.release();
         void owner.result.catch(reject);
         const receipt = await this.commitHeld(owner, store, () => prepared.accepted(states));
@@ -370,9 +391,15 @@ export class WritingRuntime {
       }
     } catch (error) { if (!owner.faulted) { owner.faulted = true; owner.fault = error; } }
     owner.intent = {kind:"batch",intents:[...preludes,...edits]};
-    if (!owner.faulted) owner.prepare_graph = async () => {
+    if (args.placement) {
+      const {selection, after, decide} = args.placement;
+      owner.placement = {after, decide};
+      owner.selection = selectStates({...selection, refs: [...new Set([...owner.selection.refs, ...(selection.refs ?? [])])]});
+    }
+    const prepare = args.prepare;
+    if (!owner.faulted && prepare) owner.prepare_graph = async () => {
       // The reserved tail already orders every participant's pending local command.
-      const graph = structuredClone(await args.prepare(created.map(document=>document.ref)));
+      const graph = structuredClone(await prepare(owner.created_refs));
       for (const intent of graph) if (intent.kind === "batch" || intent.kind === "create_note" || intent.kind === "create_page" || intent.kind === "create_highlight" || intent.kind === "edit_body" || intent.kind === "edit_title") {
         owner.faulted = true;
         owner.fault = new TypeError("Compound preparation may return graph intents only");
@@ -386,7 +413,7 @@ export class WritingRuntime {
     };
     owner.release();
     this.publish({ saving: true });
-    return {created,result:owner.result};
+    return {created,assigned:owner.assigned,result:owner.result};
   }
   private commandOwner(credit: PageCredit): FailedCommit {
     let accept: (receipt: LocalCommit) => void = () => {};
@@ -398,9 +425,11 @@ export class WritingRuntime {
     void settled.catch(() => {});
     let release: () => void = () => {};
     const ready = new Promise<void>(done => { release = done; });
+    let assign: (sequence: string) => void = () => {};
+    const assigned = new Promise<string>(done => { assign = done; });
     const owner: FailedCommit = {
       occurrence: {}, credit, highlight_registers: new Map(), reject_oversize: false, intent: null, selection: selectStates({}), baseline: null, task_prefix_ref: null,
-      change: null, prepared: null, store: null, held: false, attempting: false, settled, committed: false,
+      prepared: null, placement: null, assigned, assign, store: null, held: false, attempting: false, settled, committed: false,
       resolve(receipt) { owner.committed = true; resolve(receipt); },
       reject, result, accept, refuse, retry_failure: null, ready, release, faulted: false, fault: null, created_refs: [], prepare_graph: null,
     };
@@ -473,32 +502,18 @@ export class WritingRuntime {
     if (this.retired) throw new Error("Writing account is closed");
     if (owner.faulted) throw owner.fault;
     if (owner.prepare_graph) await owner.prepare_graph();
-    if (owner.intent === null) throw new Error("Writing command is unsealed");
-    if (owner.prepared === null) {
-      if (owner.baseline) owner.selection = owner.baseline.selection;
-      const { replica, states } = owner.baseline ?? await store.readSnapshot(owner.selection);
-      if (this.retired) throw new Error("Writing account is closed");
-      if (states.resources.some(resource=>owner.created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
-      if (owner.change === null) {
-        if (owner.task_prefix_ref !== null && states.work_selections.some(row => row.ref === owner.task_prefix_ref && row.designation.value.kind === "card"))
-          throw new WorkUnavailableError();
-        // A body edit carries the ancillary registers it observed at admission.
-        // Lower with those exact fields and merge against the current LWW state.
-        const observed = owner.highlight_registers.size ? {...states, resources: states.resources.map(resource => {
-          const registers = owner.highlight_registers.get(resource.ref);
-          return resource.kind === "highlight" && registers ? {...resource, ...registers} : resource;
-        })} : states;
-        const change = prepareChange({ replica_id: replica.replica_id, command_seq: (BigInt(replica.command_seq) + 1n).toString(), lamport: (BigInt(replica.lamport) + 1n).toString() }, owner.intent, observed);
-        owner.change = foldPageCredit(change, states, owner.credit);
-      }
-      const before = commitBefore(owner.change, states, owner.selection);
-      owner.prepared = { before, frame: { expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change: owner.change }, states: mergeChanges(states, [owner.change]) };
-      owner.baseline = null;
-    }
-    const receipt = await this.persist(owner.prepared, store, owner.created_refs, owner.selection);
-    // Subscriptions may arrive after the receipt. Install the complete committed
-    // baseline before a later edit can reference identities introduced by it.
-    for (const resource of owner.prepared.states.resources) {
+    if (owner.placement?.after) await owner.placement.after;
+    let prepared: PreparedCommit;
+    let receipt: LocalCommit | null;
+    do {
+      prepared = owner.prepared ??= await this.prepare(owner, store);
+      owner.assign(prepared.frame.change.command_seq);
+      receipt = await this.persist(prepared, store);
+      if (receipt === null) owner.prepared = null;
+    } while (receipt === null);
+    const written = new Set(receipt.change.resources.map(resource => resource.ref));
+    for (const resource of prepared.states.resources) {
+      if (!written.has(resource.ref)) continue;
       const entry = this.documents.get(resource.ref);
       if (!entry || this.retired) continue;
       if (entry.value) entry.value.receive(resource);
@@ -510,22 +525,52 @@ export class WritingRuntime {
     }
     return receipt;
   }
-  private async persist(prepared: NonNullable<FailedCommit["prepared"]>, store: AuthoredStore, created_refs: readonly string[], selection: StateSelection): Promise<LocalCommit> {
-    const { frame } = prepared;
-    for (;;) {
-      let result;
-      try { result = await store.commit(frame); }
-      catch (error) {
-        const replica = await store.readReplica();
-        if (BigInt(replica.command_seq) >= BigInt(frame.change.command_seq)) return { command_seq: frame.change.command_seq, store_revision: replica.store_revision, change: frame.change, before: prepared.before };
-        throw error;
-      }
-      if (result.kind === "committed") return { command_seq: result.command_seq, store_revision: result.store_revision, change: frame.change, before: prepared.before };
-      const current = await store.readSnapshot(selection);
-      if (current.states.resources.some(resource=>created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
-      prepared.before = commitBefore(frame.change, current.states, selection);
-      frame.expected_store_revision = current.replica.store_revision;
-      prepared.states = mergeChanges(current.states, [frame.change]);
+  private async prepare(owner: FailedCommit, store: AuthoredStore): Promise<PreparedCommit> {
+    if (owner.intent === null) throw new Error("Writing command is unsealed");
+    if (owner.baseline) owner.selection = owner.baseline.selection;
+    const {replica, states} = owner.baseline ?? await store.readSnapshot(owner.selection);
+    owner.baseline = null;
+    if (this.retired) throw new Error("Writing account is closed");
+    if (states.resources.some(resource => owner.created_refs.includes(resource.ref))) throw new TypeError("New writing identity already exists");
+    if (owner.task_prefix_ref !== null && states.work_selections.some(row => row.ref === owner.task_prefix_ref && row.designation.value.kind === "card"))
+      throw new WorkUnavailableError();
+    const decision = owner.placement?.decide(states, owner.created_refs);
+    const extra = decision?.kind === "applied" ? decision.intents : decision?.compensation ?? [];
+    const intent: Intent = extra.length === 0 ? owner.intent : {kind: "batch", intents: [owner.intent, ...extra]};
+    // A body edit carries the ancillary registers it observed at admission.
+    const observed = owner.highlight_registers.size === 0 ? states : {...states, resources: states.resources.map(resource => {
+      const registers = owner.highlight_registers.get(resource.ref);
+      return resource.kind === "highlight" && registers ? {...resource, ...registers} : resource;
+    })};
+    const context = {replica_id: replica.replica_id, command_seq: (BigInt(replica.command_seq) + 1n).toString(), lamport: (BigInt(replica.lamport) + 1n).toString()};
+    const change = foldPageCredit(prepareChange(context, intent, observed), states, owner.credit);
+    const placement = !decision ? null : decision.kind === "applied" ? {kind: "applied" as const} : {kind: "skipped" as const, reason: decision.reason};
+    return {before: commitBefore(change, states, owner.selection), states: mergeChanges(states, [change]), placement, delivery: "ready",
+      frame: {expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change}};
+  }
+  private async persist(prepared: PreparedCommit, store: AuthoredStore): Promise<LocalCommit | null> {
+    const {frame, before, placement} = prepared;
+    const {change} = frame;
+    const receipt = (store_revision: string): LocalCommit => ({command_seq: change.command_seq, store_revision, change, before, placement});
+    const observe = async () => {
+      const replica = await store.readReplica();
+      // The account lease includes this read. No other command can own this sequence.
+      if (replica.replica_id !== frame.replica_id || BigInt(replica.command_seq) > BigInt(change.command_seq))
+        throw new Error("Authored command lost its replica sequence");
+      return replica.command_seq === change.command_seq ? receipt(replica.store_revision) : null;
+    };
+    if (prepared.delivery === "unknown") {
+      const committed = await observe();
+      if (committed !== null) return committed;
+    }
+    try {
+      const result = await store.commit(frame);
+      return result.kind === "committed" ? receipt(result.store_revision) : null;
+    } catch (error) {
+      prepared.delivery = "unknown";
+      const committed = await observe();
+      if (committed !== null) return committed;
+      throw error;
     }
   }
   retry(): Promise<void> {
@@ -624,16 +669,24 @@ export class WritingRuntime {
     return {kind: "add_link", link_id: linkId(this.accountId, endpoint_a, endpoint_b), endpoint_a, endpoint_b, position_a: "a0", position_b: "a0"};
   }
   private cacheDocument(ref: string, resource: ResourceState, doc: Y.Doc, prelude: readonly Intent[], store: AuthoredStore | null, loadedRevision: string | null): CachedDocument {
-    let observed_touch = resource.touch_vv, current = resource;
+    let observed_touch = resource.touch_vv, current = resource, textGeneration = 0;
+    let textEnvelope: {prelude: readonly Intent[] | null; page: string | null; bytes: number} | null = null;
     const pending_edits = new Set<Promise<LocalCommit>>();
     const committed = new Set<(receipt: LocalCommit, origin: unknown) => void>();
     const pendingListeners = new Set<() => void>();
     const cached: CachedDocument = {
       ref, doc, pins: 0, pending: 0, prelude, bytes: Y.encodeStateAsUpdate(doc).byteLength, last_used: Date.now(), unsubscribe: () => {},
+      get textGeneration() { return textGeneration; },
+      touchVector: () => ({...observed_touch}),
       text_pending: new Set(), read_attempt: 0, read_subscription: 0,
       receive: latest => {
         if (this.retired) return;
+        if (cached.prelude.length > 0) textEnvelope = null;
         if (Object.entries(latest.touch_vv).some(([replica,sequence])=>BigInt(sequence)>BigInt(latest.delete_vv[replica]??"0"))) cached.prelude=[];
+        if (current.kind === "highlight" && latest.kind === "highlight" && [current.selection, current.color].some((register, index) => {
+          const stamp = (index === 0 ? latest.selection : latest.color).stamp;
+          return stamp.lamport !== register.stamp.lamport || stamp.replica_id !== register.stamp.replica_id;
+        })) textEnvelope = null;
         observed_touch = mergeVector(observed_touch, latest.touch_vv); current = latest;
         Y.applyUpdate(doc, decodeBytes(latest.kind !== "page" ? latest.body_state : latest.title_state), REMOTE);
         cached.bytes = Y.encodeStateAsUpdate(doc).byteLength;
@@ -642,21 +695,27 @@ export class WritingRuntime {
       },
       highlightRegisters: () => current.kind === "highlight" ? {selection: current.selection, color: current.color} : null,
       checkTextSize: (bytes, credit, creating) => {
+        const prelude = creating && cached.prelude.length > 0 ? cached.prelude : null;
+        const pageRef = credit?.ref ?? null;
+        if (textEnvelope?.prelude === prelude && textEnvelope.page === pageRef) {
+          if (textEnvelope.bytes + Math.ceil(bytes * 4 / 3) > MAX_COMMAND_BYTES) throw new CommandTooLargeError();
+          return;
+        }
         const counter = "9223372036854775807", replica_id = "ffffffff-ffff-4fff-bfff-ffffffffffff";
         const causal = {ref, touch_vv: {[replica_id]: counter}, delete_vv: {}};
         const patch = current.kind === "page" ? {...causal, kind: "page" as const, local_date: current.local_date, title_update: "", last_work_at_ms: null}
           : current.kind === "note" ? {...causal, kind: "note" as const, body_update: "", wake_invalidation_vv: {}}
           : {...causal, kind: "highlight" as const, source_ref: current.source_ref, selection: current.selection, color: current.color, body_update: ""};
-        const prelude = creating ? cached.prelude : [];
-        const frame = prepareChange({replica_id, command_seq: counter, lamport: counter}, {kind: "batch", intents: [...prelude]},
-          {...emptyCorpus(), resources: prelude.some(intent => intent.kind === "create_page") ? [] : [current]});
+        const frame = prepareChange({replica_id, command_seq: counter, lamport: counter}, {kind: "batch", intents: prelude ? [...prelude] : []},
+          {...emptyCorpus(), resources: prelude?.some(intent => intent.kind === "create_page") ? [] : [current]});
         frame.resources.push(patch);
         if (credit) {
           const page = frame.resources.find((value): value is PagePatch => value.ref === credit.ref && value.kind === "page");
           if (page && page.local_date === null) page.last_work_at_ms = MAX_PAGE_WORK_AT_MS;
           else if (!page) frame.resources.push({kind:"page", ref: credit.ref, touch_vv:{}, delete_vv:{}, local_date:null, title_update:null, last_work_at_ms: MAX_PAGE_WORK_AT_MS});
         }
-        if (new TextEncoder().encode(JSON.stringify(frame)).byteLength + Math.ceil(bytes * 4 / 3) > MAX_COMMAND_BYTES) throw new CommandTooLargeError();
+        textEnvelope = {prelude, page: pageRef, bytes: new TextEncoder().encode(JSON.stringify(frame)).byteLength};
+        if (textEnvelope.bytes + Math.ceil(bytes * 4 / 3) > MAX_COMMAND_BYTES) throw new CommandTooLargeError();
       },
       checkFirstNoteSize: (body, credit) => {
         const ref = `note_block:${crypto.randomUUID()}`;
@@ -703,6 +762,7 @@ export class WritingRuntime {
     const kind = resource.kind;
     let changes: Uint8Array[] = [], at_ms = 0;
     doc.on("update", (update: Uint8Array) => {
+      textGeneration++;
       if (!changes.length) at_ms = Date.now();
       changes.push(update);
     });

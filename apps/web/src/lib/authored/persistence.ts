@@ -14,7 +14,7 @@ import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
-import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
+import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, INCIDENT_LINKS_SQL, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, LITERAL_MISSING_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
 import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, type AuthoredQuery, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
 import type { Database } from "./sqlite";
 import { SCOPE_SQL, type ScopeInputsPage, type ScopeProgress, type ScopeTextPage, type ScopeNormalizationInterval, type ScopeRawChunk, type ScopeNormalizationObservation, type NormalizedScopeChunk } from "@nexus/authored/scope";
@@ -31,6 +31,7 @@ export function decodeOutlineWindow(raw: Record<string, unknown>[], rootRef: str
   const meta = raw.find(record => record.part === "meta");
   if (!meta) throw new Error("outline window metadata is missing");
   const rows: QueryResult["rows"] = [], children: QueryResult<"outline_children">["children"] = [];
+  const sole_membership: boolean[] = [];
   const proof: OutlineWindowProof = {root: resources.get(rootRef) ?? null, oversized_refs, before: null, after: null, tail: null};
   for (const record of raw) {
     if (record.part === "resource" || record.part === "meta") continue;
@@ -40,6 +41,7 @@ export function decodeOutlineWindow(raw: Record<string, unknown>[], rootRef: str
       if (!resource) throw new Error("outline row resource is missing from its proven revision");
       rows.push({resource, link, match_text: null, activation_ref: null, matched_field: null, activation_field: null});
       children.push(record.child_available === null ? null : Number(record.child_available) === 1);
+      sole_membership.push(Number(record.sole_membership) === 1);
     } else if (record.part === "before" || record.part === "after" || record.part === "tail") proof[record.part] = link;
     else throw new Error("unknown outline window record");
   }
@@ -47,7 +49,7 @@ export function decodeOutlineWindow(raw: Record<string, unknown>[], rootRef: str
   if (!Number.isSafeInteger(total) || total < 0 ||
       start_rank !== null && (!Number.isSafeInteger(start_rank) || start_rank < 0 || start_rank >= total))
     throw new Error("outline window has invalid ranks");
-  return {rows, children, proof, total, start_rank, next_cursor: meta.next_cursor === null ? null : String(meta.next_cursor),
+  return {rows, children, sole_membership, proof, total, start_rank, next_cursor: meta.next_cursor === null ? null : String(meta.next_cursor),
     previous_cursor: meta.previous_cursor === null ? null : String(meta.previous_cursor)};
 }
 
@@ -106,7 +108,12 @@ export class Persistence {
         return state as T;
       });
     };
-    return { resources: await read("resources", "ref", selection.refs), links: await read("links", "link_id", selection.link_ids),
+    const links = new Map((await read<LinkState>("links", "link_id", selection.link_ids)).map(link => [link.link_id, link]));
+    for (const ref of selection.incident_refs ?? []) for (const {state_json} of await this.db.all(INCIDENT_LINKS_SQL, [ref])) {
+      const edge: LinkState = JSON.parse(String(state_json));
+      links.set(edge.link_id, edge);
+    }
+    return { resources: await read("resources", "ref", selection.refs), links: [...links.values()],
       passages: await read("passages", "anchor_id", selection.anchor_ids), source_stubs: await read("source_stubs", "source_ref", selection.source_refs),
       work_selections: await read("work_selections", "ref", selection.refs), todos: await read("todos", "ref", selection.refs),
       habits: await read("habits", "ref", selection.refs), habit_checks: await read("habit_checks", "ref", selection.refs),
@@ -123,7 +130,7 @@ export class Persistence {
   async query<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}): Promise<QueryResult<K>>;
   async query(query: AuthoredQuery): Promise<QueryResult<AuthoredQuery["kind"]>> {
     // The worker keeps this revision fixed across every statement of the query.
-    const { provisioning_complete, store_revision } = await this.replica();
+    const { provisioning_complete, store_revision, command_seq } = await this.replica();
     if (!provisioning_complete) throw new Error("authored corpus is still preparing");
     if ("expected_revision" in query || query.kind === "cards_due" || query.kind === "work_row" || query.kind === "register_label" || query.kind === "habit_days" || query.kind === "latest_habit_date") {
       const plan = compileQuery(query);
@@ -178,7 +185,7 @@ export class Persistence {
     if (query.kind === "outline_windows") {
       const windows: OutlineWindowSlice[] = [];
       for (const compiled of compileOutlineWindows(query)) windows.push(decodeOutlineWindow(await this.db.all(compiled.sql, compiled.params), query.ref));
-      return {store_revision, outline_windows: windows, scope_available: true};
+      return {store_revision, command_seq, outline_windows: windows, scope_available: true};
     }
     const compiled = compileQuery(query);
     const raw = await this.db.all(compiled.sql, compiled.params);

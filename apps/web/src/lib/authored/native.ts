@@ -171,22 +171,23 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       const plans = await nativeQueryPlans(query);
       for (;;) {
         const windows: OutlineWindowSlice[] = [];
-        let revision: string | null = null;
+        let basis: {revision: string; command_seq: string} | null = null;
         for (const plan of plans) {
           const records: Record<string, unknown>[] = [];
           let start: number | null = 0;
           while (start !== null) {
-            const part: {revision: string; records?: Record<string, unknown>[]; next: number | null} =
-              await call("outline_read", {plan, start, revision});
-            if (revision !== null && part.revision !== revision) break;
-            revision = part.revision;
+            const part: {revision: string; command_seq: string; records?: Record<string, unknown>[]; next: number | null} =
+              await call("outline_read", {plan, start, revision: basis?.revision ?? null});
+            if (basis !== null && part.revision !== basis.revision) break;
+            basis = {revision: part.revision, command_seq: part.command_seq};
             records.push(...part.records!);
             start = part.next;
           }
           if (start !== null) break;
           windows.push(decodeOutlineWindow(records, query.ref));
         }
-        if (windows.length === plans.length && revision !== null) return {store_revision: revision, outline_windows: windows, scope_available: true};
+        if (windows.length === plans.length && basis !== null)
+          return {store_revision: basis.revision, command_seq: basis.command_seq, outline_windows: windows, scope_available: true};
       }
     }
     if (query.kind !== "search" && query.kind !== "search_preview" && query.kind !== "search_admission" && query.kind !== "source_alias" && query.kind !== "excerpt") {
