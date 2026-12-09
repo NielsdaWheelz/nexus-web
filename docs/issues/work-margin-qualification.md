@@ -56,6 +56,13 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   standing capture, touch facts, undo during the hold, completion into the
   record and reopening. the driver removed each disposable package and its
   mappings.
+- the exact `bc519c7ef` paired apk built, read the seeded agenda and waiting
+  order, and passed capture, touch facts, in-hold undo, leave, reopen and the
+  narrow presentation case. the facts journey stopped during past-day
+  outline setup. the habit journey checked the past day and its seven-day
+  display, then failed to find the history dialog after pressing the week.
+  the lab removed its owned runtime. evidence is in
+  `nexus-work-margin-webview-bc519c7ef`.
 - jarvis's component assertions failed on the baseline and passed at git tree
   `6fa35941c3f5452f1d6aac835fb5417e8933d8f3`. firefox covered the waiting
   disclosure, focus at an exact waiting link, 320 px geometry and forced
@@ -144,6 +151,14 @@ isolated runtime. fixture cleanup passed and the detached checkout stayed in
 macos virtualization custody. `nexus-work-margin-webview-da9cd754-hold-reset`
 contains the reopened log (`1c1619820c6f`), receipt (`03306cf1a2ae`) and
 trace (`5aa09eee8033`).
+
+the paired `bc519c7ef` replay measured 19 warm inputs. its first capture
+took 417.4 ms. the first three date arrivals took 384.5, 281.1 and 259 ms.
+the fourth date case stopped the fixture when it observed no usable frame
+in eight seconds. the original probe grouped missing trusted clicks and
+missing results under one message. the diagnostic rerun records the click,
+route, focus, matching record and viewport separately, and retains the rest
+of the measurements if a date misses.
 
 `5c0b3c712` removes the binding, existing link and target-end reads from
 new todo link preparation. it still reads the canonical daily binding and
