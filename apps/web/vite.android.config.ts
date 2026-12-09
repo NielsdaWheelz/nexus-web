@@ -140,10 +140,10 @@ export default defineConfig({
 
 
 function serviceWorker(assets: string[], policy: string): string {
-  const digests = Object.fromEntries(assets.map(asset => [
+  const manifest = JSON.stringify(Object.fromEntries([...assets].sort().map(asset => [
     asset, createHash("sha256").update(readFileSync(path.join(__dirname, "public", asset))).digest("hex"),
-  ]));
-  const revision = createHash("sha256").update(Object.values(digests).join("")).digest("hex");
+  ])));
+  const revision = createHash("sha256").update(manifest).digest("hex");
   // The cached document also admits the historical bare and unmatched settings paths.
   // Pane parameter validity remains with the pane model after the document opens.
   const paths = [
@@ -157,17 +157,10 @@ function serviceWorker(assets: string[], policy: string): string {
   ).join("|")})$`);
   // Earlier installers accepted unverified responses at stable asset URLs.
   return String.raw`const CACHE=${JSON.stringify("nexus-workspace-v2-" + revision)};
-const DIGESTS=${JSON.stringify(digests)};
+const DIGESTS=${manifest};
 const ASSETS=Object.keys(DIGESTS);
 const POLICY=${JSON.stringify(policy)};
-self.addEventListener("install",event=>event.waitUntil((async()=>{
-  const cache=await caches.open(CACHE);
-  // Bound the number of full responses being hashed and written concurrently.
-  const batchSize=8;
-  for(let start=0;start<ASSETS.length;start+=batchSize){
-    await Promise.all(ASSETS.slice(start,start+batchSize).map(asset=>storeAsset(cache,asset)));
-  }
-})()));
+self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>fillAssets(cache,ASSETS))));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith("nexus-workspace-")&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
 async function fetchAsset(asset){
   // Fetch the same complete representation as a cached hit. A stable URL can
@@ -179,10 +172,16 @@ async function fetchAsset(asset){
   if(hex!==DIGESTS[asset])throw Error("workspace asset differs from this build");
   return response;
 }
-async function storeAsset(cache,asset){
-  const response=await fetchAsset(asset);
-  if(!response.ok)throw Error("could not cache workspace asset");
-  await cache.put(asset,response);
+async function fillAssets(cache,assets){
+  // Bound the number of full responses being hashed and written concurrently.
+  const batchSize=8;
+  for(let start=0;start<assets.length;start+=batchSize){
+    await Promise.all(assets.slice(start,start+batchSize).map(async asset=>{
+      const response=await fetchAsset(asset);
+      if(!response.ok)throw Error("could not cache workspace asset");
+      await cache.put(asset,response);
+    }));
+  }
 }
 async function readAsset(asset){
   const cache=await caches.open(CACHE);
@@ -194,7 +193,7 @@ async function ready(){
     await cache.match(asset)?null:asset))).filter(Boolean);
   const lost=await missing();
   if(!lost.length)return true;
-  for(const asset of lost)await storeAsset(cache,asset);
+  await fillAssets(cache,lost);
   return !(await missing()).length;
 }
 self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{
