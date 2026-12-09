@@ -75,7 +75,7 @@
 
 .autoGrow {
   resize: none;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 /* The caller owns the surface; after the paddings above, so it wins on order. */

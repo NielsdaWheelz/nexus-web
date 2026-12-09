@@ -79,5 +79,5 @@ function fit(textarea: HTMLTextAreaElement, maxRows: number) {
   const content = textarea.scrollHeight;
   const limit = line > 0 ? line * maxRows + padding : Infinity;
   textarea.style.height = `${Math.min(content, limit) + border}px`;
-  textarea.style.overflowY = content > limit ? "auto" : "hidden";
+  textarea.style.removeProperty("overflow-y");
 }
