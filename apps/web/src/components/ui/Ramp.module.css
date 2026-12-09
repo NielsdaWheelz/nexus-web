@@ -66,7 +66,8 @@
 
 @media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
   .ramp[data-layout="inline"],
-  .ramp[data-layout="inline"] .track { min-inline-size: 0; }
+  .ramp[data-layout="inline"] .track,
+  .ramp[data-layout="inline"] .rungs { min-inline-size: 0; }
   .ramp[data-layout="inline"] .rungs { flex-shrink: 1; }
 }
 
