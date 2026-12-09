@@ -11,46 +11,56 @@ export function stagedNoteImage(account: string, attrs: ImageAttrs) {
   if (image && (image.capture.width !== attrs.width || image.capture.height !== attrs.height || image.capture.sha256 !== attrs.sha256)) throw new Error("image differs from the note reference");
   return image?.preview;
 }
-const lifetimes = new Map<string,number>();
-export function forgetNoteImages(account: string) { staged.delete(account); lifetimes.set(account,(lifetimes.get(account) ?? 0)+1); }
+const lifetimes = new Map<string, AbortController>();
+export function forgetNoteImages(account: string) {
+  staged.delete(account);
+  lifetimes.get(account)?.abort(new DOMException("image capture account retired","AbortError"));
+  lifetimes.delete(account);
+}
 
-export async function decodeNoteImage(account: string, file: File, signal: AbortSignal) {
-  signal.throwIfAborted();
-  if (file.size > MAX_IMAGE_BYTES) throw new NoteImageRefusal("too_large");
-  const lifetime = lifetimes.get(account);
-  const checkAccount = () => {
-    signal.throwIfAborted();
-    if (lifetimes.get(account) !== lifetime) throw new DOMException("image capture account retired","AbortError");
-  };
+export async function decodeNoteImage(account: string, file: File, gesture: AbortSignal) {
+  gesture.throwIfAborted();
+  let lifetime = lifetimes.get(account);
+  if (!lifetime) {
+    lifetime = new AbortController();
+    lifetimes.set(account, lifetime);
+  }
+  const read = new AbortController();
+  const signal = AbortSignal.any([gesture, lifetime.signal, read.signal]);
   const worker = new Worker(new URL("./noteImageDecode.worker.ts", import.meta.url), {type:"module"});
   try {
     const {preview,...parsed} = await new Promise<DecodedImage>((resolve, reject) => {
-      let active = true;
-      const abort = () => {stop(); reject(signal.reason);};
-      signal.addEventListener("abort", abort, {once:true});
-      const stop = () => {active = false; signal.removeEventListener("abort", abort);};
-      worker.onerror = () => {stop(); reject(new NoteImageRefusal("malformed"));};
+      signal.addEventListener("abort", () => reject(signal.reason), {once:true});
+      worker.onerror = () => reject(new NoteImageRefusal("malformed"));
       worker.onmessage = (event: MessageEvent<DecodeReply>) => {
-        stop();
         if ("failure" in event.data) reject(new NoteImageRefusal(event.data.failure));
         else resolve(event.data);
       };
-      // The picker can read its bytes while the browser starts the decoder.
-      void file.arrayBuffer().then(bytes => {
-        if (!active) return;
-        checkAccount();
+      // File.size can synchronously query the Android provider. Bound the original during its one read.
+      let length = 0;
+      const bounded = file.stream().pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, output) {
+          length += chunk.byteLength;
+          if (length > MAX_IMAGE_BYTES) {
+            read.abort(new NoteImageRefusal("too_large"));
+            return;
+          }
+          output.enqueue(chunk);
+        },
+      }), {signal});
+      void new Response(bounded).arrayBuffer().then(bytes => {
+        signal.throwIfAborted();
         worker.postMessage({bytes,declaredMime:file.type} satisfies DecodeRequest,[bytes]);
-      }, () => {throw new NoteImageRefusal("malformed");}).catch(error => {stop(); reject(error);});
+      }, () => {throw new NoteImageRefusal("malformed");}).catch(reject);
     });
-    checkAccount();
+    signal.throwIfAborted();
     const id = crypto.randomUUID();
     let images = staged.get(account);
     if (!images) staged.set(account, images = new Map());
     images.set(id, {capture:{id,...parsed}, preview});
     const attrs: ImageAttrs = {id,width:parsed.width,height:parsed.height,sha256:parsed.sha256,alt:null};
     return {attrs, preview, cancel: () => releaseImageCaptures(account,[{id}])};
-  } catch (error) {checkAccount(); throw error;}
-  finally {worker.terminate();}
+  } finally {read.abort(); worker.terminate();}
 }
 
 /** The first numbered change carrying the new atom owns its original. This also
