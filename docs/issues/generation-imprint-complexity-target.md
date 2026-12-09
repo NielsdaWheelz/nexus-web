@@ -1,7 +1,7 @@
 # generation imprint misses the requested size reduction
 
 the five files in the spec's comparison went from 567 to 547 lines. the
-total is 819 with the new navigation and shared ramp files. the spec's
+total is 824 with the new navigation and shared ramp files. the spec's
 branch-pattern count across the picker and selection projection went from
 107 to 123. the fivefold reduction requested during implementation remains
 unmet.

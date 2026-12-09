@@ -105,6 +105,7 @@ function Ramp(props: { label: string; stops: readonly string[]; value: number | 
 
 - `Rungs` draws and nothing else. `cell` lets a caller make each rung its own target with its own id, role and handlers. rung height is `floor + i / (n − 1) × rise`. callers never render one stop.
 - `Ramp` is `Rungs` under an invisible `<input type="range">` that ignores the pointer. the input supplies keys, the accessible name and value, focus and `disabled`.
+- the native input cancels pointerdown addressed directly to it by accessibility activation. physical input reaches the wrapper through hit testing.
 - the wrapper owns the pointer. one function maps `clientX` to a stop for both preview and press, so they cannot disagree. drag uses pointer capture and `touch-action: pan-y`. every pointer handler first checks `input.matches(":disabled")`, which a `fieldset` also sets.
 - `value` is null when what is stored is not a stop; `rest` then says where the thumb waits and `valueText` what to say. `onChange` fires for a stop other than `value`.
 - the inline layout ignores touch pointers. its caller decides what a tap means.
@@ -238,8 +239,24 @@ arming. changing their width on arming could move a different stop under a
 stationary pointer before its press. the active row instead changes the
 tick height and weight. the composer ramp still spreads under hover or focus.
 
+in native lab `20261209-030838-e937a780b66f`, talkback changed the retained
+1.33× to 1×. a double-tap then incorrectly set the middle stop, 1.5×.
+`08fd6187a` cancels pointerdown on the native input itself. chromium can
+address a synthetic pointerdown directly to that input, independent of css
+hit testing. canceling it also suppresses the simulated native mousedown.
+[chromium 124 event dispatch](https://raw.githubusercontent.com/chromium/chromium/124.0.6367.219/third_party/blink/renderer/core/dom/events/event_dispatcher.cc#L108)
+
+the fixed apk in `20261209-035403-212b0262387d` passed real talkback 15 on
+the installed webview. native settings focus calibrated the emulator's
+authenticated host touchscreen. hardware swipes moved focus to the skip-silence
+checkbox and back to speed. an off-track adjustment emitted trusted `input`
+and `change` at ordinal 2 and moved 1.33× to 1×. a centered native double-tap
+kept 1×. a separate double-tap kept the retained 1.33×. the activation trace
+showed a canceled trusted pointerdown on the input and a trusted click,
+with no `mousedown`, `input` or `change`.
+
 the five measured existing files went from 567 to 547 lines. with the new
-navigation and shared ramp files they total 819 lines. the branch-site
+navigation and shared ramp files they total 824 lines. the branch-site
 pattern matched 123 lines across the picker and selection files, up from
 107. the proposed reduction was missed. the two row modes carry different
 semantics, and focus, no-standing rows and the second navigation axis need
@@ -247,12 +264,18 @@ their own transitions. the legacy symbols and the chat picker range are gone.
 
 verification and cleanup records live under
 `~/.local/state/dev-server/evidence/generation-imprint-5c4cbee29/` on macbook.
+owned lab runtimes tore down, the debug app and its adb mappings were
+removed, and talkback settings were restored before the owned emulator shut
+down. the static checkouts were removed separately.
 some detached checkouts remain registered because apple virtualization
 holds open paths after owned lab teardown.
 [cleanup issue](issues/lab-rehearsal-docker-open-files.md)
 
 the delivery worktree retains the state model and checklist. its temporary
-cases and visual prototype were removed after the completed legs were sealed.
+cases and visual prototype were removed after their evidence was sealed.
+`scripts/test` passed on the clean delivery tree at `08fd6187a`. the
+`clean-delivery-final` rehearsal receipt independently records successful checkout
+removal and the reopened static evidence.
 
 ## limits and trade-offs
 
@@ -262,7 +285,6 @@ cases and visual prototype were removed after the completed legs were sealed.
 - new answers sign in lowercase (`extra high`). stored answers keep `Extra High`. no rewrite.
 - `billing.kind` gains its first reader for the `metered` tag. the owner chose no chat disclosures on 2026-11-12; this is a row label. `privacy` and `processor_chain` stay unread.
 - a roster opened by touch needs one more gesture than today, the dismissal, and in return sets model and effort in one visit.
-- how talkback's double-tap reaches a range under our pointer mapping is unknown until case 7 runs on a device.
 - playback still fires once per stop crossed in a drag; [`player-native-rate-drag-disk-io`](issues/player-native-rate-drag-disk-io.md) is untouched. keys on a retained rate still step from its nearest stop: [`playback-rate-keys-from-retained-rate`](issues/playback-rate-keys-from-retained-rate.md).
 - about fifty lines of navigation that react-aria owned become ours, in exchange for the second axis. the rows have two modes, grid and touch, because the two inputs want different semantics.
 - deleting the cases gives up continuous coverage; this repo keeps no suite. the model and the list above remain.
