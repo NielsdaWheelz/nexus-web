@@ -48,8 +48,6 @@
   min-height: var(--size-md);
 }
 
-.picker { display: contents; }
-
 .send {
   flex: none;
   margin-inline-start: auto;
@@ -65,8 +63,7 @@
   .draft { overflow-y: auto; }
   .draft > :not(.composer), .composer > :not(.input) { flex-shrink: 0; }
   .foot { flex: none; padding-block-end: var(--nexus-gap); }
-  .row { min-block-size: var(--nexus-size); padding-right: var(--nexus-seat); }
-  .picker { display: flex; flex-wrap: wrap; align-items: center; min-inline-size: 0; column-gap: inherit; }
+  .row { flex-wrap: wrap; row-gap: 0; min-block-size: var(--nexus-size); padding-right: var(--nexus-seat); }
   .send { align-self: end; block-size: var(--nexus-size); margin-inline-end: 0; }
 }
 

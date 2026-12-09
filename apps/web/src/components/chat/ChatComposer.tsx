@@ -110,10 +110,8 @@ export default function ChatComposer({ catalog: catalogRead, command, owner, foc
     </div>
     <div className={`${styles.composer} ${styles.foot}`}>
       <div className={styles.row} ref={mobile ? viewport.registerSeat : undefined}>
-        <div className={styles.picker}>
-          <GenerationPicker catalogRead={catalogRead} choice={choice} refused={refused} recallPending={recallPending}
-            onChange={setSelection} returnFocus={() => textarea.current?.focus({ preventScroll: true })} />
-        </div>
+        <GenerationPicker catalogRead={catalogRead} choice={choice} refused={refused} recallPending={recallPending}
+          onChange={setSelection} returnFocus={() => textarea.current?.focus({ preventScroll: true })} />
         <Button tone="accent" className={styles.send} disabled={!canSend} aria-busy={command.kind === "Busy" || undefined} title={pendingReason(command) ?? undefined} onClick={submit}>
           send{!mobile ? <span className={styles.hint} aria-hidden="true">↵</span> : null}
         </Button>
