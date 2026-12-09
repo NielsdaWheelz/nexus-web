@@ -112,7 +112,7 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   the model's choice of proposal remains open. api, container and checkout
   cleanup passed. evidence is in `work-margin-jarvis-59f266ef/tool-reopen`.
 - within the specified nexus runtime scope, executable source lines grew from
-  804 to 904 and explicit branch sites from 383 to 453 at `bc519c7ef`.
+  804 to 904 and explicit branch sites from 383 to 452 at `2a96b04ff`.
   the count skips type declarations, type-only imports and comments. branch
   sites include conditionals, case clauses, loops, catches and short-circuit
   expressions. the added flows outweighed the deleted receipt and dialog.
@@ -267,6 +267,24 @@ owned resources were removed and the detached checkout stayed in macos
 virtualization custody. the reopened diagnostic and phase summary are in
 `nexus-work-margin-firefox-bc519c7ef-worker-diagnostic-canonical`
 (`4376a601c1c0`, `995432df0e01`).
+
+a controlled firefox replay on `bc519c7ef` held the historical visit's
+first agenda read until its day was focused and its record visible. the
+first publication grew the work section from 68 to 932 px. the article
+and record moved down by 864 px with focus retained and scroll top still
+at 140 px. the baseline failed the visibility assertion. `a728f5c00` makes
+the existing pane refresh anchor eligible for that first publication.
+the raw red geometry and reopened log are in
+`nexus-work-margin-first-agenda-firefox-bc519` (`c358ebfa322f`). the owned
+runtime was removed and macos virtualization held the detached checkout.
+
+`2a96b04ff` resolves a visible daily page with one existing typed point
+query. an empty or deleted day takes an extra read before its original
+resolution. a port probe counted the live-day cadence changing from
+`binding, states` to `daily`. it covered active and dormant canonical ids,
+an empty day, repeat-id share, and refusal propagation. the reopened probe
+log is `/tmp/nexus-daily-resolution.9fbgaWMl/evidence.txt` on the development
+workstation (`15a938682737`). both combined fixes await the exact live rerun.
 
 ## acceptance still open
 
