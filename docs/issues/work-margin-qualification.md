@@ -111,7 +111,11 @@ the raw samples, host load, and independently reopened evidence are in
 the detached checkout was retained by macos virtualization.
 the capture and waiting changes at `18d647941` shorten preparation. the
 date-arrival change at `99a45389c` starts the record read before focus is
-placed. their measured replay remains open.
+placed. the exclusive `da9cd7541` firefox rerun spent its 30-minute
+admission budget waiting for occupied slots. the check exited 125 before
+the driver and its checkout was removed. its receipt was reopened in
+`nexus-work-margin-firefox-da9cd754-exclusive`. the ordinary-capacity
+replay records the host load with every sample.
 
 ## acceptance still open
 
@@ -148,8 +152,12 @@ placed. their measured replay remains open.
   14-todo, four-habit register on the handset. a row selector in the timing
   fixture stopped it before the first sample. the trace and receipt are in
   `nexus-work-margin-webview-99a45389`. the corrected `da9cd7541` replay
-  initially hit an occupied port before its driver started. its retry
-  preserves separate logs for predriver admission attempts.
+  initially hit an occupied port before its driver started. the retry
+  measured a warm press at 35.8 ms and stopped while the fixture tried to
+  reset through an offscreen record. the driver removed its package and
+  mappings. the trace and receipt were reopened in
+  `nexus-work-margin-webview-da9cd754-retry`. the next replay resets with an
+  in-hold undo and preserves separate logs for predriver admission attempts.
 - finish the installed nexus phone checks in [daily work](release-daily-work.md)
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
