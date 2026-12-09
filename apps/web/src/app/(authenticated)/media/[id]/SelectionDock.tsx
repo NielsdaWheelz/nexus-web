@@ -310,9 +310,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     const lost = draft.issue?.kind === "Orphaned";
     const selectedColour = annotation?.color ?? draft.color;
     const subject: Subject = lost ? { kind: "Orphaned" }
-      : fresh ? { kind: "Fresh", marked: draft.highlightId ? selectedColour : null }
-      : { kind: "Reopened", color: selectedColour, noted, firstNote: firstNote !== null,
-        placement: annotation?.placement.kind === "placed" ? "placed" : annotation?.placement.kind === "unlocated" ? "unlocated" : "unavailable" };
+      : fresh ? { kind: "Fresh", marked: draft.highlightId !== null }
+      : { kind: "Reopened", firstNote: firstNote !== null };
     const operation = draft.operation?.kind;
     const failed = draft.issue?.kind === "Failed" ? draft.issue : null;
     const problem = draft.issue && "line" in draft.issue ? draft.issue.line : sourceChanged ? SOURCE_CHANGED : null;
@@ -326,7 +325,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     const signs = legend({ subject, words, field, sticky: draft.color, blocked, canAsk: composer.canAsk, history: composer.cardAvailable,
       commit: operation === "Highlight" ? "Mark" : operation === "Save" || firstSave ? "Note" : operation === "Card" ? "Card" : null });
     const labels = [draft.highlightId ? `highlighted ${selectedColour}, change colour` : `highlight ${draft.color}`,
-      fresh ? "note on this passage" : "open its note", "ask the librarian", "make a card", "more for this passage"] as const;
+      fresh ? "note on this passage" : firstNote ? "save its note" : "open its note", "ask the librarian", "make a card", "more for this passage"] as const;
     const captions = ["highlight", "note", "ask", "card", "more"] as const;
     const glyphs = [Icon.Highlight, Icon.Note, Icon.Chat, Icon.Card, Icon.More] as const;
     const placeholder = field === "Card" ? "question for a card…" : field === "Ask" ? "ask about this passage…" : "note…";

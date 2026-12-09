@@ -131,8 +131,8 @@ paths are relative to `apps/web/src/`. `media/` is `app/(authenticated)/media/[i
 ```ts
 export type Lit = "Note" | "Ask" | "Card";
 export type Subject =
-  | { kind: "Fresh"; marked: HighlightColor | null }
-  | { kind: "Reopened"; color: HighlightColor; noted: boolean; firstNote: boolean; placement: "placed" | "unlocated" | "unavailable" }
+  | { kind: "Fresh"; marked: boolean }
+  | { kind: "Reopened"; firstNote: boolean }
   | { kind: "Orphaned" };
 export type Act =
   | { kind: "Mark"; color: HighlightColor } | { kind: "OpenFan" }

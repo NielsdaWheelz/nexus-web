@@ -2,8 +2,8 @@ import type { HighlightColor } from "@/lib/documentReader/model";
 
 export type Lit = "Note" | "Ask" | "Card";
 export type Subject =
-  | { kind: "Fresh"; marked: HighlightColor | null }
-  | { kind: "Reopened"; color: HighlightColor; noted: boolean; firstNote: boolean; placement: "placed" | "unlocated" | "unavailable" }
+  | { kind: "Fresh"; marked: boolean }
+  | { kind: "Reopened"; firstNote: boolean }
   | { kind: "Orphaned" };
 export type Act =
   | { kind: "Mark"; color: HighlightColor } | { kind: "OpenFan" }
@@ -30,7 +30,7 @@ export function legend({subject, words, field, sticky, commit, blocked, canAsk, 
   const note: Act = subject.kind === "Reopened" ? {kind: subject.firstNote ? "SaveFirstNote" : "OpenNote"}
     : words ? {kind: "SaveNote"} : fieldAct("Note");
   return [
-    ready(subject.kind === "Fresh" && subject.marked === null ? {kind: "Mark", color: sticky} : {kind: "OpenFan"}),
+    ready(subject.kind === "Fresh" && !subject.marked ? {kind: "Mark", color: sticky} : {kind: "OpenFan"}),
     ready(note, field === "Note"),
     canAsk ? ready({kind: "Ask"}, field === "Ask") : refused("asking isn’t available here."),
     history ? ready(words ? {kind: "MakeCard"} : fieldAct("Card"), field === "Card") : refused("opening local writing."),

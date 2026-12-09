@@ -31,6 +31,7 @@ export function LegendSign({ glyph, caption, badge, lit, paired, busy, refused, 
     className={cx(styles.sign, paired && styles.paired, caption !== undefined && styles.action, className)}
     aria-pressed={lit ?? button["aria-pressed"]}
     aria-busy={busy ?? button["aria-busy"]}
+    aria-description={refused || button["aria-description"]}
     aria-disabled={refused ? true : button["aria-disabled"]} data-refused={refused ? true : undefined}>
     {caption === undefined ? glyph : <>
       <span className={styles.actionGlyph} aria-hidden="true">
