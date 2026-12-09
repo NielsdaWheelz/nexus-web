@@ -29,10 +29,9 @@ import { usePaneChrome, usePaneTitleYield, type PaneChrome } from "@/lib/panes/p
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { readerType } from "@/lib/reader/typography";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { cx } from "@/lib/ui/cx";
-import { Today } from "@/lib/ui/icons";
+import * as Icon from "@/lib/ui/icons";
 import { PaneRefreshAnchor, usePaneAnchorGeometry, usePaneInputLease, usePaneReturnReady, usePaneRevealAnchor, usePaneScrollMotion } from "@/lib/workspace/paneReturnMemento";
 import { useWorkspaceStore, type WorkspaceNavigationResult } from "@/lib/workspace/store";
 import JournalDates from "./JournalDates";
@@ -67,7 +66,6 @@ function Journal({ arrival }: { arrival: string }) {
   const pane = requirePaneRuntime(usePaneRuntime(), "JournalPaneBody");
   const today = useAccountToday();
   const profile = useReaderProfile();
-  const type = useMemo(() => readerType(profile), [profile]);
   const { delivery, claim } = usePaneEntryDelivery();
   const reveal = usePaneRevealAnchor();
   const inputLease = usePaneInputLease();
@@ -168,7 +166,7 @@ function Journal({ arrival }: { arrival: string }) {
   }, [band, window.geometry, pane.router, today, inputLease]);
   const chrome = useMemo<PaneChrome>(() => ({
     displayTitle: name,
-    primaryAction: { kind: "command", id: "Journal.Dates", label: "dates", icon: <Today aria-hidden="true" />,
+    primaryAction: { kind: "command", id: "Journal.Dates", label: "dates", icon: <Icon.Today aria-hidden="true" />,
       hasPopup: "dialog", restoreFocusOnClose: false, keepOnNarrowHeader: true,
       onSelect: ({ triggerEl }) => setPicker({ date: readingDate, trigger: triggerEl }) },
   }), [name, readingDate]);
