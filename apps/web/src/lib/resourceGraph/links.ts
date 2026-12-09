@@ -179,10 +179,9 @@ export async function captureCard(history: OutlineHistory, answer: CardAnswer, q
   const ref = `note_block:${createRandomId()}`;
   const source = answer.kind === "highlight" ? answer.ref : `highlight:${answer.id}`;
   const store = await runtime.store;
-  const intents = answer.kind === "selection" ? await highlightIntents(store, runtime.accountId, {...answer, annotation: null}) : [];
+  const intents: Intent[] = answer.kind === "selection" ? await highlightIntents(store, runtime.accountId, {...answer, annotation: null})
+    : [{kind: "require_highlight_capture", ref: source, revision: answer.revision}];
   const link = await prepareLink(runtime, {source_ref: ref, target_ref: source, source_label: null, target_label: null, after: null});
-  if (answer.kind === "highlight" && (await store.query({kind: "resource", ref: source})).rows[0]?.resource.capture_revision !== answer.revision)
-    throw new LinkInputRefusal();
   intents.push(createNoteIntent(ref, question), {kind: "set_work_designation", ref, designation: {kind: "card", enabled: true}, answer: source}, ...link.intents);
   return history.captureLinkedNote(ref, link.link_id, intents);
 }

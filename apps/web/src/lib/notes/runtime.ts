@@ -11,7 +11,7 @@ import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type Comm
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
 import { advanceCoverage, mergeChanges, mergeRegister, mergeVector } from "@nexus/authored/merge";
-import { emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommandKey, type CommandSnapshot, type CommitFrame, type CommitPreparation, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
+import { HighlightCaptureRefusal, emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, CommandTooLargeError, WorkConversionError, WorkJoinError, WorkUnavailableError, type AuthoredStore, type Change, type CommandKey, type CommandSnapshot, type CommitFrame, type CommitPreparation, type Corpus, type HighlightPatch, type PageCredit, type PagePatch, type MergeResult, type ResourceState, type StateSelection, type Vector, type WorkRows } from "@nexus/authored/types";
 import { AuthoredWorkerStoppedError, openAuthoredStore } from "@/lib/authored/client";
 import { syncRefusal } from "@/lib/authored/status";
 import { linkId, sortedEndpoints } from "@nexus/authored/identity";
@@ -631,17 +631,22 @@ export class WritingRuntime {
     if (!owner) return;
     if (owner.faulted) throw owner.fault;
     if (owner.attempting) { await owner.result; return; }
+    const failRetry = (error: unknown): never => {
+      if (error instanceof HighlightCaptureRefusal) owner.reject(error);
+      else this.reportFailure(owner, error);
+      throw error;
+    };
     if (owner.held && owner.store) {
       owner.attempting = true;
       try { const receipt = await this.prepareAndPersist(owner, owner.store); owner.resolve(receipt); }
-      catch (error) { this.reportFailure(owner, error); throw error; }
+      catch (error) { failRetry(error); }
       finally { owner.attempting = false; }
       return;
     }
     let refuse: (error: unknown) => void = () => {};
     const failedAttempt = new Promise<never>((_resolve, reject) => { refuse = reject; });
     owner.retry_failure = refuse;
-    const recovery = this.attempt(owner).then(receipt => { owner.resolve(receipt); }, error => { this.reportFailure(owner, error); throw error; });
+    const recovery = this.attempt(owner).then(receipt => { owner.resolve(receipt); }, failRetry);
     try { await Promise.race([recovery, failedAttempt]); }
     finally { owner.retry_failure = null; }
   }
@@ -1027,5 +1032,5 @@ export function lowerGraph(context: CommandContext, intents: readonly GraphInten
 }
 
 function refusedBeforePrepare(owner: FailedCommit, error: unknown): boolean {
-  return owner.prepared === null && (error instanceof WorkConversionError || error instanceof WorkJoinError || error instanceof WorkUnavailableError || error instanceof CommandTooLargeError && owner.reject_oversize);
+  return owner.prepared === null && (error instanceof HighlightCaptureRefusal || error instanceof WorkConversionError || error instanceof WorkJoinError || error instanceof WorkUnavailableError || error instanceof CommandTooLargeError && owner.reject_oversize);
 }

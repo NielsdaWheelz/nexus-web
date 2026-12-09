@@ -5,8 +5,9 @@
  * explicit restore. */
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { Change, Corpus, HighlightColor, PassageCapture, SourceCapture, LinkState, PageCredit, ResourcePatch, ResourceState, SelectionCapture, Stamp, Vector } from "./types.ts";
-import { emptyCorpus, WorkJoinError, WorkUnavailableError } from "./types.ts";
+import { HighlightCaptureRefusal, emptyCorpus, WorkJoinError, WorkUnavailableError } from "./types.ts";
 import { createNote, createTitle } from "./documents.ts";
+import { captureRevision } from "./excerpt.ts";
 import { canonicalSelection } from "./geometry.ts";
 import { mergeChanges, readChangePrefix, counter, isVisible, projectResource } from "./merge.ts";
 import { canonicalSerialization } from "./canonical.ts";
@@ -32,6 +33,7 @@ export type Intent =
   | { kind:"move_link"; link_id:string; endpoint_ref:string; position:string }
   | { kind:"create_highlight"; ref:string; source_ref:string; selection:SelectionCapture; color:HighlightColor; body_update:string }
   | { kind:"update_highlight"; ref:string; selection:SelectionCapture|null; color:HighlightColor|null }
+  | { kind:"require_highlight_capture"; ref:string; revision:string }
   | { kind:"capture_passage"; anchor_id:string; source_ref:string; normalized_exact:string; prefix:string; suffix:string; capture:PassageCapture }
   | { kind:"capture_source"; source_ref:string; capture:SourceCapture }
   | { kind:"batch"; intents:Intent[] };
@@ -156,6 +158,12 @@ export function prepareChange(context:CommandContext,intent:Intent,states:Corpus
       case "update_highlight": {
         const old=resource(action.ref);if(old.kind!=="highlight")throw new TypeError("Highlight edit addresses a highlight");
         change.resources.push({kind:"highlight",ref:old.ref,source_ref:old.source_ref,body_update:null,touch_vv:dot,delete_vv:{},selection:action.selection===null?old.selection:register(newSelection(action.selection)),color:action.color===null?old.color:register(action.color)});return;
+      }
+      case "require_highlight_capture": {
+        const highlight=knownResource(action.ref);
+        if(highlight?.kind!=="highlight" || !isVisible(highlight.touch_vv,highlight.delete_vv)) throw new HighlightCaptureRefusal("Deleted");
+        if(captureRevision(highlight.source_ref,{kind:"selection",value:highlight.selection.value})!==action.revision) throw new HighlightCaptureRefusal("Changed");
+        return;
       }
     }
   };

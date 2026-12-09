@@ -9,7 +9,7 @@ import {canonicalSerialization} from "@nexus/authored/canonical";
 import {createNoteIntent, foldPageCredit, prepareChange, type Intent} from "@nexus/authored/commands";
 import {linkId} from "@nexus/authored/identity";
 import {advanceCoverage, isVisible, mergeChanges, mergeVector} from "@nexus/authored/merge";
-import {CommandTooLargeError, WorkConversionError, WorkUnavailableError, emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, type AuthoredStore, type Corpus, type LinkState, type OutlineChildrenOccurrence, type PageCredit, type Stamp, type Vector} from "@nexus/authored/types";
+import {HighlightCaptureRefusal, CommandTooLargeError, WorkConversionError, WorkUnavailableError, emptyCorpus, MAX_COMMAND_BYTES, MAX_PAGE_WORK_AT_MS, type AuthoredStore, type Corpus, type LinkState, type OutlineChildrenOccurrence, type PageCredit, type Stamp, type Vector} from "@nexus/authored/types";
 import {preparePositions, prepareLink, prepareTarget} from "@/lib/resourceGraph/links";
 import {lowerGraph, LocalCommitError, PageWritingOrigin, transactionUpdate, type GraphIntent, type LocalCommit, type WritingDocument, type WritingRuntime} from "./runtime";
 import type {DisplayedSplit, FocusSelection, NoteEdit} from "./editorTypes";
@@ -296,7 +296,11 @@ export class OutlineHistory {
   }
   private trim(): void {this.allowance.trim();}
   private settle(result: Promise<LocalCommit>): Promise<LocalCommit> {
-    return result.catch(error => {this.failure(error); if (error instanceof LocalCommitError) return error.completion; throw error;});
+    return result.catch(error => {
+      if (!(error instanceof HighlightCaptureRefusal)) this.failure(error);
+      if (error instanceof LocalCommitError) return error.completion;
+      throw error;
+    });
   }
   private track(group: Group, result: Promise<LocalCommit>, eligible: readonly Group[], install?: (receipt: LocalCommit) => void): Promise<LocalCommit> {
     const settled = this.settle(result).then(receipt => {install?.(receipt); this.cover(receipt, eligible); return receipt;});

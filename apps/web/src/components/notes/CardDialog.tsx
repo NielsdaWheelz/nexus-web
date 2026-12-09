@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CommandTooLargeError } from "@nexus/authored/types";
+import { CommandTooLargeError, HighlightCaptureRefusal } from "@nexus/authored/types";
 import { Fact } from "@/components/feedback/Fact";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
@@ -9,7 +9,7 @@ import Textarea from "@/components/ui/Textarea";
 import { plainClipboardBody } from "@/lib/notes/clipboard";
 import { isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
 import type { OutlineHistory } from "@/lib/notes/structure";
-import { captureCard, LinkInputRefusal, type CardAnswer } from "@/lib/resourceGraph/links";
+import { captureCard, type CardAnswer } from "@/lib/resourceGraph/links";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
 import styles from "./AuthoredPaneRoot.module.css";
 
@@ -34,8 +34,7 @@ function CardDialog({answer, history, onAdded, onClose, returnFocusTo, returnFoc
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const frozen = error instanceof LocalCommitError ? error : null;
-  const failure = error instanceof CommandTooLargeError ? error.message
-    : error instanceof LinkInputRefusal ? "the passage changed. select it again."
+  const failure = error instanceof CommandTooLargeError || error instanceof HighlightCaptureRefusal ? error.message
     : frozen || isAuthoredStorageFailure(error) ? "couldn’t save this card on this device. try again." : null;
   if (error && !failure) throw error;
 
@@ -57,7 +56,7 @@ function CardDialog({answer, history, onAdded, onClose, returnFocusTo, returnFoc
             throw error;
           });
         }
-      } catch (cause) {setError(frozen ?? cause);}
+      } catch (cause) {setError(cause instanceof HighlightCaptureRefusal ? cause : frozen ?? cause);}
       finally {setBusy(false);}
     }}>
       <label>question<Textarea required value={text} rows={3} readOnly={busy || frozen !== null}

@@ -1,5 +1,5 @@
 "use client";
-import { CommandTooLargeError } from "@nexus/authored/types";
+import { CommandTooLargeError, HighlightCaptureRefusal } from "@nexus/authored/types";
 import { ExcerptCaptureError, excerptTextParts } from "@nexus/authored/excerpt";
 
 // A visit retains one annotation-or-question draft. An owned interaction freezes
@@ -33,7 +33,7 @@ import { captureSelection, citeReaderCapture, createHighlight, recolorHighlight,
 import { keepColour, stickyColour } from "@/lib/documentReader/stickyColour";
 import { LocalCommitError, isAuthoredStorageFailure, type LocalCommit } from "@/lib/notes/runtime";
 import { useCardNotice, useLocalWorkHistory } from "@/lib/notes/work";
-import { captureCard, createLink, LinkInputRefusal, prepareTarget, type CardAnswer } from "@/lib/resourceGraph/links";
+import { captureCard, createLink, prepareTarget, type CardAnswer } from "@/lib/resourceGraph/links";
 import type { ReferenceInputHost } from "@/lib/resourceGraph/useReferenceInput";
 import { bodyHasContent, emptyBody } from "@nexus/authored/body";
 import { useAuthoredQuery, useWritingRuntime } from "@/lib/notes/hooks";
@@ -385,6 +385,14 @@ export function useSelectionComposer(input: {
       !value.referenceActive && !value.linkInputActive && !value.attachmentActive;
     const endOperation = (issue: DraftIssue | null) => store.update(entry.id, value =>
       value.operation?.id === operation.id ? {...value, operation: null, issue} : value);
+    const refuseCapture = (error: HighlightCaptureRefusal): Line => {
+      const value = get(entry.id);
+      if (value && (value.operation?.id === operation.id || failed !== null && value.issue === failed)) {
+        store.update(entry.id, value => ({...value, operation: null, issue: null}));
+        if (error.reason === "Deleted") highlightDeleted(id);
+      }
+      return error.reason === "Deleted" ? HIGHLIGHT_DELETED : {fact: error.message};
+    };
     const finish = (receipt?: LocalCommit): Settled => {
       const created = receipt?.change.resources.find(resource => resource.ref === `highlight:${id}`);
       if (!annotation) {
@@ -453,10 +461,7 @@ export function useSelectionComposer(input: {
           endOperation({kind: "Capacity", line});
           return {kind: "Refused", line};
         }
-        if (error instanceof LinkInputRefusal) {
-          endOperation(null);
-          return refuse("the passage changed. select it again.");
-        }
+        if (error instanceof HighlightCaptureRefusal) return {kind: "Refused", line: refuseCapture(error)};
         const retrying = () => {
           const value = get(entry.id);
           if (!value || value.issue !== failed || value.operation) return false;
@@ -468,10 +473,18 @@ export function useSelectionComposer(input: {
           failed = {kind: "Failed", phase: "Commit", occurrence: error.occurrence, retry: () => {
             if (!retrying()) return null;
             store.update(entry.id, value => ({...value, operation}));
-            return error.retry().catch(error => {intent = null; endOperation(failed); throw error;});
+            return error.retry().catch(error => {
+              intent = null;
+              if (!(error instanceof HighlightCaptureRefusal)) endOperation(failed);
+              throw error;
+            });
           }};
           endOperation(failed);
-          void error.completion.then(finish, () => undefined).catch(error => onError(error, "couldn’t save the passage."));
+          void error.completion.then(finish, error => {
+            if (!(error instanceof HighlightCaptureRefusal)) return;
+            const line = refuseCapture(error);
+            if (activeRef.current) onRefused(line);
+          }).catch(error => onError(error, "couldn’t save the passage."));
         } else if (isAuthoredStorageFailure(error)) {
           failed = {kind: "Failed", phase: "Preparation", attempt: (failed?.phase === "Preparation" ? failed.attempt : 0) + 1, retry: () => {
             if (retrying()) void attempt().then(result => {if (result.kind === "Refused") onRefused(result.line);});
