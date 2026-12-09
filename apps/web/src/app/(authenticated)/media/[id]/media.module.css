@@ -172,6 +172,8 @@
   align-self: end;
 }
 
+.selectionSecondary > div { display: flex; }
+
 .mobileComposer [data-dock-foot] {
   --control-min-size: var(--nexus-size);
   min-block-size: var(--nexus-size);
