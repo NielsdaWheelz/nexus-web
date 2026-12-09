@@ -80,6 +80,8 @@ the tail stays in flow with a margin box of zero width: the words keep the colum
 
 **header** (`lib/panes/paneRouteModel.ts:200`, the header condition, not the section map): one set `NO_CONTEXT = {xCapture, highlight, page, pageNew, note, dailyDate}`. **yield** (`lib/panes/paneChrome.tsx`): `usePaneTitleYield(name: HTMLElement | null)`. a changed element re-measures and keeps the header armed; only unmount resets the store. the journal passes its current head (band or reading day's heading) and its own observer goes.
 
+the [title yield model](models/TitleYield.tla) follows mounting, changing or withdrawing the observed heading, attention, measurement and unmount. attention arms the current visit, and only the current observer can change its yield. tlc checked 127 distinct states with three observer identities. resets on heading changes and measurements from retired observers each produced a counterexample.
+
 **fold memory** (`lib/notes/foldMemory.ts`), constructed once per store in `lib/authored/provider.tsx`, read through `useFoldMemory(): FoldMemory | null` (null until loaded; an outline waits for it as it waits for its first window).
 
 ```ts
