@@ -6,4 +6,6 @@ in `behavior-40e` on the galaxy s22, selecting a bullet with text on both sides 
 
 `full-40l` saved the description, closed the viewer, restored editor focus and entered text beside the picture. the selection briefly covered the image after ctrl+a. the trusted copy event then saw a collapsed caret and wrote no clipboard data. paste received the previous account's contents and correctly refused them. the reopened copy trace has sha256 `09413d40208591fcb6d9d307acf6d2f26d2202cfcb805c054d0608686e0b1947`.
 
-resolved when the full mixed-content field stays selected through copy after closing the viewer, the paste preserves text order and image id, and undo and redo and two-way offline reopen pass.
+`full-40m` passed copy after closing the viewer. a separate test that skipped the viewer showed the loss again. its selection was already collapsed at ctrl+c keydown. the trace digests are `38a030228b0a53fc647da76280da99b576499fc8722f5848bd21b17f4cadead4` for the passing trace and `dce16012cf38013caae6709b337a59b00a6d636699fd0600509d61add7f874e1` for the failing trace.
+
+resolved when the mixed-content field stays selected from ctrl+a through copy, pasting preserves text order and image id, and undo, redo and two-way offline reopen pass.
