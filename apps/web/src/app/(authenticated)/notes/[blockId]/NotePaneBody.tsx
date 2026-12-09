@@ -11,6 +11,7 @@ import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import { Failed, Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import {useUsablePaint} from "@/lib/workspace/useUsablePaint";
+import {outlineOccurrenceHref} from "@/lib/resources/outlineProjection";
 import ResourceLink from "@/components/resources/ResourceLink";
 import {isApiError} from "@/lib/api/client";
 import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
@@ -55,8 +56,9 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     const load = async () => {
       setReading(true); setError(null);
       let view = await (issued ?? readNoteView(account, block, via, request.cursor, signal));
-      while (!signal.aborted && view.kind === "changed") {
+      if (!signal.aborted && view.kind === "changed") {
         view = await readNoteView(account, block, via, view.restart, signal);
+        if (view.kind === "changed") throw new Error("a note restart must return a complete window");
       }
       if (signal.aborted || committedLocal.current || view.kind === "changed") return;
       if (hasShown.current) head.current = view.head_cursor;
@@ -68,6 +70,7 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
       first.current = false;
       if (isApiError(cause) && (cause.status === 401 || cause.status === 403)) { setPage(null); head.current = "0"; hasShown.current = false; }
       setError(cause);
+      window.dispatchEvent(new Event("nexus:authored-needed"));
     })
       .finally(() => { if (!signal.aborted) setReading(false); });
     return () => controller.abort();
@@ -143,6 +146,7 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     if (scroll.current) { scroll.current.pane.scrollTop = scroll.current.top; scroll.current = null; }
   }, [presented]);
   const showRemote = local !== "missing" && !presented && canShow && page !== null && (!store || hasShown.current);
+  usePaneReturnReady(local === "missing" || presented || showRemote || error !== null || localError !== null);
   useUsablePaint(active && (local === "missing" || presented || showRemote));
   return <>
     {local === "missing" && <Fact line={{fact: "this note is no longer available."}}/>}
@@ -161,7 +165,6 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
 function ReadPage({page, waiting, reading, navigate}: {
   page: Exclude<NoteView, {kind: "changed"}>; waiting: string | null; reading: boolean; navigate(cursor: string): void;
 }) {
-  usePaneReturnReady(true);
   if (page.kind === "missing") return <Fact line={{fact: "this note is no longer available."}}/>;
   const {window, body} = page;
   return <>
@@ -169,7 +172,8 @@ function ReadPage({page, waiting, reading, navigate}: {
       : <Fact line={{fact: "this note is too large to display."}}/>}
     <button type="button" disabled>{waiting ?? "preparing editing on this device."}</button>
     {window.rows.map(({link_id, item}) => <div key={link_id} data-note-occurrence={link_id}>
-      <ResourceLink item={item}/>
+      <ResourceLink item={item.activation.kind === "route"
+        ? {...item, activation: {...item.activation, href: outlineOccurrenceHref(item.activation.href, link_id)}} : item}/>
     </div>)}
     {window.previous_cursor !== null && <button type="button" disabled={reading} onClick={() => navigate(window.previous_cursor!)}>previous linked items</button>}
     {window.next_cursor !== null && <button type="button" disabled={reading} onClick={() => navigate(window.next_cursor!)}>next linked items</button>}

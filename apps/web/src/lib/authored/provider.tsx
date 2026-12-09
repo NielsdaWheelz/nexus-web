@@ -9,7 +9,7 @@ import { installedApp, subscribeAdmission, updateRemedy } from "@/lib/native/adm
 import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure } from "@/lib/notes/runtime";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { startOfflineShell } from "./shell";
-import { AuthoredSetupError, openAuthoredStore, startBrowserReplication } from "./client";
+import { AuthoredSetupError, browserReplicaAbsent, openAuthoredStore, startBrowserReplication } from "./client";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
 import { Fact } from "@/components/feedback/Fact";
@@ -125,10 +125,14 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
     if (installedApp || host === "share") return bindApiAccount(accountId);
   }, [accountId, host]);
 
-  const useful = useRef(false);
+  const preparation = useRef<{ requested: boolean; resume?: () => void }>({ requested: false });
   useLayoutEffect(() => {
     if (installedApp || host !== "workspace") return;
-    const needed = () => { useful.current = true; startBrowserReplication(accountId); };
+    const needed = () => {
+      preparation.current.requested = true;
+      preparation.current.resume?.();
+      startBrowserReplication(accountId);
+    };
     const usable = () => { startOfflineShell(); needed(); };
     window.addEventListener("nexus:workspace-usable", usable);
     window.addEventListener("nexus:authored-needed", needed);
@@ -140,6 +144,7 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
       setAvailability({ kind: "unavailable", reason: "device storage is unavailable in this tab." });
       return;
     }
+    const release = preparation.current;
     let live = true;
     let opened: AuthoredStore | null = null;
     let unsubscribe: (() => void) | undefined;
@@ -150,9 +155,17 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
     const retired = () => { explicitlyRetired = true; };
     window.addEventListener("nexus:authored-retired", retired);
     setAvailability(OPENING); setEvidence(NO_EVIDENCE); setSync(PREPARING); setFailure(null);
-    const openingStore = openAuthoredStore(accountId);
-    if (!installedApp && (host === "share" || useful.current)) startBrowserReplication(accountId);
-    void openingStore.then(value => {
+    void (async () => {
+      if (!installedApp && host === "workspace" && !release.requested && await browserReplicaAbsent(accountId)) {
+        if (!live) return;
+        setAvailability({ kind: "preparing" });
+        if (!release.requested) await new Promise<void>(resolve => { release.resume = resolve; });
+      }
+      if (!live) return;
+      release.resume = undefined;
+      const openingStore = openAuthoredStore(accountId);
+      if (!installedApp && (host === "share" || release.requested)) startBrowserReplication(accountId);
+      const value = await openingStore;
       if (!live) { void value.close(); return; }
       opened = value;
       const check = async () => {
@@ -174,9 +187,10 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
         setEvidence(previous => previous.protected === nextEvidence.protected && previous.pending === nextEvidence.pending ? previous : nextEvidence);
         void check().catch(fail);
       });
-    }).catch(error => { if (live) fail(error); });
+    })().catch(error => { if (live) fail(error); });
     return () => {
       live = false;
+      release.resume?.();
       window.removeEventListener("nexus:authored-retired", retired);
       unsubscribe?.();
       if (opened) void (explicitlyRetired ? discardWritingRuntime(accountId) : closeWritingRuntime(accountId)).then(() => opened?.close()).catch(reportError);

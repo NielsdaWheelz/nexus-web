@@ -3,22 +3,23 @@
  * obtains explicit discard, then retires before purge. Cancel resumes deferred
  * preparation unchanged. A durable retirement marker owns interrupted cleanup. */
 import { mediaDatabaseName } from "@/lib/offline/browserDatabase";
+import { authoredBrowserDatabase } from "./workerProtocol";
 import { AuthoredSetupError, controlAuthoredAccount as control, openAuthoredStore } from "./client";
 import { browserAccountTransition, markBrowserRetiring, readBrowserAdmission, clearBrowserRetiring } from "./binding";
 import { closeWritingRuntime, discardWritingRuntime, hasUncommittedWriting, isAuthoredStorageFailure } from "@/lib/notes/runtime";
 const retirementEvent = "nexus:browser-account-retiring";
 export type BrowserRetirementPending = "blocked_database";
 
-type RetirementNotice = { accountId: string; lifetime: string | null };
-export function watchBrowserRetirement(retire: (notice: RetirementNotice) => void): () => void {
+export type BrowserRetirementNotice = { accountId: string; lifetime: string | null };
+export function watchBrowserRetirement(retire: (notice: BrowserRetirementNotice) => void): () => void {
   const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(retirementEvent);
-  const receive = ({ detail }: CustomEvent<RetirementNotice>) => retire(detail);
-  if (channel !== null) channel.onmessage = ({ data }: MessageEvent<RetirementNotice>) => retire(data);
+  const receive = ({ detail }: CustomEvent<BrowserRetirementNotice>) => retire(detail);
+  if (channel !== null) channel.onmessage = ({ data }: MessageEvent<BrowserRetirementNotice>) => retire(data);
   window.addEventListener(retirementEvent, receive as EventListener);
   return () => { channel?.close(); window.removeEventListener(retirementEvent, receive as EventListener); };
 }
 
-function announceRetirement(notice: RetirementNotice) {
+function announceRetirement(notice: BrowserRetirementNotice) {
   if (typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel(retirementEvent);
     channel.postMessage(notice);
@@ -35,7 +36,7 @@ async function purgeBrowser(accountId: string, onBlocked: () => void): Promise<v
   }
   await discardWritingRuntime(accountId);
   await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(`nexus-authored-${accountId}`);
+    const request = indexedDB.deleteDatabase(authoredBrowserDatabase(accountId));
     request.onsuccess = () => resolve(); request.onerror = () => reject(request.error);
     // onblocked does not cancel deletion. Keep this request and the account
     // transition lock until success/error; releasing either queues a second delete.

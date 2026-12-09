@@ -14,13 +14,14 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (form instanceof NextResponse) return form;
   const handoff = parseHandoffContext(form.flow, form.hc);
   if ((form.flow !== undefined || form.hc !== undefined) && handoff === null) return formFailure('InvalidRequest');
-  const { outcome, writes, tokens, userId } = await signInWithPassword(handoff ? [] : (await cookies()).getAll(), form.email, form.password);
-  if (outcome !== 'SignedIn') return formFailure(outcome);
+  const result = await signInWithPassword(handoff ? [] : (await cookies()).getAll(), form.email, form.password);
+  if (result.outcome !== 'SignedIn') return formFailure(result.outcome);
+  const { writes, tokens, userId } = result;
   if (!handoff && form.expected_account_id !== undefined && userId !== form.expected_account_id) return formFailure('DifferentAccount');
   const target = parseReturnTarget(form.next);
   if (handoff) {
     try {
-      const code = tokens && await mintHandoffCode(tokens, handoff.challenge);
+      const code = await mintHandoffCode(tokens, handoff.challenge);
       if (!code) return formFailure('ServiceUnavailable');
       return finish(NextResponse.json({ kind: 'Handoff', handoff_url: handoffDeepLink({ code }, target, handoff) }));
     } catch (error) {

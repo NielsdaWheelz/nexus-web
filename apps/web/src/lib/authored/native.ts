@@ -9,13 +9,14 @@ import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationI
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
 import { Sync } from "./sync";
-import { LOCAL_WORKER_REVISION } from "./workerProtocol";
+
 import { scheduleReplication } from "./schedule";
 import { setNativeForeground } from "@/lib/native/foreground";
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { observeWorkerUpdate } from "@/lib/native/admission";
 import { syncStatus, uploadStall } from "./status";
+const NATIVE_AUTHORED_REVISION = 1;
 type Port = { postMessage(frame: string): void; onmessage: ((event: { data: string }) => void) | null };
 let nextId = 0;
 let installedPort: Port | null = null;
@@ -429,13 +430,13 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
 export async function readNativeAuthoredAccount(): Promise<string> { return (await nativeHello(null)).account_id; }
 async function nativeHello(accountId: string | null): Promise<ReplicaState> {
   let replica: ReplicaState & {local_revision: number; wire_revision: number; foreground: boolean; foreground_revision: string};
-  try { replica = await call<typeof replica>("hello", {local_revision:LOCAL_WORKER_REVISION,wire_revision:WIRE_REVISION,format_revision:FORMAT_REVISION,account_id:accountId}); }
+  try { replica = await call<typeof replica>("hello", {local_revision:NATIVE_AUTHORED_REVISION,wire_revision:WIRE_REVISION,format_revision:FORMAT_REVISION,account_id:accountId}); }
   catch (error) {
     if (error !== null && typeof error === "object" && "status" in error && error.status === 426) throw refuseNativeProtocol();
     if (error !== null && typeof error === "object" && "status" in error && error.status === 403) throw new ApiError(403, "E_ACCOUNT_MISMATCH", "sign in with the account saved on this device");
     throw error;
   }
-  if (replica.local_revision !== LOCAL_WORKER_REVISION || replica.wire_revision !== WIRE_REVISION || replica.format_revision !== FORMAT_REVISION) throw refuseNativeProtocol();
+  if (replica.local_revision !== NATIVE_AUTHORED_REVISION || replica.wire_revision !== WIRE_REVISION || replica.format_revision !== FORMAT_REVISION) throw refuseNativeProtocol();
   if (accountId !== null && replica.account_id !== accountId) throw new ApiError(403, "E_ACCOUNT_MISMATCH", "sign in with the account saved on this device");
   receiveForeground(replica.foreground, replica.foreground_revision);
   return replica;

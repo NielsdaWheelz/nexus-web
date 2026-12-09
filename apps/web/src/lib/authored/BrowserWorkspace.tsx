@@ -11,7 +11,7 @@ import { CatalogProvider } from "@/lib/catalog/provider";
 import { Ruling } from "@/components/feedback/Ruling";
 import type { CommandVerb } from "@/components/feedback/stage";
 import { apiFetch, bindApiAccount, isApiError, type ApiError } from "@/lib/api/client";
-import { TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
+import { staleBuild, TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import type { ApiJson } from "@/lib/api/wire";
 import { consumeBrowserEntry } from "@/lib/auth/browserEntry";
 import { parseReturnTarget, switchBrowserAccountPath } from "@/lib/auth/urls";
@@ -25,7 +25,7 @@ import { NoteViewEntryContext, startNoteView } from "./noteView";
 import { enterWorkspace } from "@/lib/workspace/model";
 import { browserAccountTransition, browserSettingsRefreshLock, readBrowserAdmission, saveBrowserSettings, writeBrowserBinding, type BrowserBinding } from "./binding";
 import { admitAuthoredAccount } from "./client";
-import { finishBrowserRetirement, watchBrowserRetirement, type BrowserRetirementPending } from "./signOut";
+import { finishBrowserRetirement, watchBrowserRetirement, type BrowserRetirementNotice, type BrowserRetirementPending } from "./signOut";
 
 const loadShell = () => import("@/app/(authenticated)/AuthenticatedShell");
 const AuthenticatedShell = lazy(loadShell);
@@ -62,6 +62,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
     const releaseAdmission = bindBrowserAdmission();
     let releaseAccount = () => {};
     let opened: { accountId: string; lifetime: string | null } | null = null;
+    let lastRetired: BrowserRetirementNotice | null = null;
     let retiring = false;
     let mounted = true;
     const fail = (error: unknown) => {
@@ -80,6 +81,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       }, error => { if (mounted) setState({ kind: "retiring", pending: null, error }); });
     };
     const stopWatching = watchBrowserRetirement(notice => {
+      lastRetired = notice;
       if (opened?.accountId !== notice.accountId || opened.lifetime !== notice.lifetime) return;
       if (notice.lifetime !== null) finishRetirement();
       else {
@@ -108,7 +110,10 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
         if (current.kind !== "bound" || current.lifetime !== expected.lifetime || current.binding.account.account_id !== expected.accountId) {
           controller.abort();
           releaseAccount();
-          setState({ kind: "signed_out" });
+          if (current.kind === "needs_entry") {
+            setState({ kind: "checking" });
+            retry(value => value + 1);
+          } else setState({ kind: "signed_out" });
         }
       }
     };
@@ -130,6 +135,12 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
     const open = (binding: BrowserBinding, lifetime: string | null, selected: SelectedEntry | null = null) => {
       signal.throwIfAborted();
       const { href, locationFailure } = address(binding.account.calendar_time_zone);
+      if (lastRetired?.accountId === binding.account.account_id && lastRetired.lifetime === lifetime) {
+        controller.abort();
+        releaseAccount();
+        setState({ kind: "signed_out" });
+        return;
+      }
       if (selected === null) releaseAccount = bindApiAccount(binding.account.account_id);
       opened = { accountId: binding.account.account_id, lifetime };
       const cardsPacingPending = selected === null && lifetime !== null && navigator.onLine && navigator.locks !== undefined;
@@ -237,7 +248,9 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       signIn,
     ]} />;
     case "retiring":
-      if (state.error !== undefined) return <Fact line={{ fact: "couldn’t finish signing out." }} verbs={[retryVerb]} speak />;
+      if (state.error !== undefined) return <Fact line={{ fact: "couldn’t finish signing out.",
+        reason: isApiError(state.error) && state.error.status === 426 ? staleBuild() : undefined,
+      }} verbs={[retryVerb]} speak />;
       if (state.pending === "blocked_database") return <Fact line={{ fact: "sign out is waiting on other nexus tabs.", reason: "close them to finish." }} speak />;
       return <Fact line={{ fact: "signing out on this device." }} />;
     case "unavailable":

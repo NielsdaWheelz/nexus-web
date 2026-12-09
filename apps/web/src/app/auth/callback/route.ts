@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { mintHandoffCode } from "@/lib/auth/internal";
 import { abandoned, finish, redirectTo } from "@/lib/auth/session";
-import { handoffDeepLink, loginPath, parseHandoffContext, parseReturnTarget, switchBrowserAccountPath } from "@/lib/auth/urls";
+import { browserEntryPath, handoffDeepLink, loginPath, parseHandoffContext, parseReturnTarget, switchBrowserAccountPath, WORKSPACE_ENTRY_PARAMETER } from "@/lib/auth/urls";
 import { AuthUnavailable, exchangeCode, verify } from "@/lib/supabase/auth";
 
 export const runtime = "nodejs";
@@ -66,7 +66,8 @@ export async function GET(request: Request): Promise<NextResponse> {
     }
   }
   if (flow !== "handoff") {
-    return finish(redirectTo(target), { kind: "Write", writes });
+    const entry = params.get(WORKSPACE_ENTRY_PARAMETER);
+    return finish(redirectTo(flow === null && entry ? browserEntryPath(target, entry) : target), { kind: "Write", writes });
   }
   // the custom tab keeps no session: the webview installs it from the code.
   try {

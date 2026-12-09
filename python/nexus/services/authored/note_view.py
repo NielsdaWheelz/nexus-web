@@ -38,6 +38,8 @@ class Position(Closed):
     direction: Literal["before", "after"]
     position: str = Field(max_length=8192)
     edge: UUID
+    restart: bool = False
+    inclusive: bool = False
 
 
 # PostgreSQL can merge the two ordered endpoint indexes. Sorting a computed
@@ -90,9 +92,11 @@ def selected_note(
             raise InvalidRequestError(
                 ApiErrorCode.E_INVALID_CURSOR, "Note position belongs to another view"
             )
-        if position.head != current:
-            position.head = current
-            return NoteViewChanged(restart=encode_cursor(position.model_dump(mode="json")))
+        if not position.restart and position.head != current:
+            # A restart replaces the complete window at the next transaction's
+            # actual head. An unrelated write between requests cannot starve it.
+            restart = position.model_copy(update={"head": current, "restart": True})
+            return NoteViewChanged(restart=encode_cursor(restart.model_dump(mode="json")))
 
     params = {
         "viewer": viewer,
@@ -106,6 +110,8 @@ def selected_note(
     where = ""
     if position:
         comparison = "<" if position.direction == "before" else ">"
+        if position.inclusive:
+            comparison += "="
         where = f"WHERE (coalesce(position,''),id) {comparison} (:position,:edge)"
         params.update(position=position.position, edge=str(position.edge))
     # Include the nearest exterior edges and the tail in this same snapshot.
@@ -138,7 +144,14 @@ def selected_note(
                 and position.direction != direction
             ):
                 return encode_cursor(
-                    position.model_copy(update={"direction": direction}).model_dump(mode="json")
+                    position.model_copy(
+                        update={
+                            "direction": direction,
+                            "inclusive": True,
+                            "restart": False,
+                            "head": current,
+                        }
+                    ).model_dump(mode="json")
                 )
             return None
         if direction not in bounds:

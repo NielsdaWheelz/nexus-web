@@ -8,7 +8,7 @@ export const UPDATE_SYNC_DETAIL = "update nexus to continue syncing.";
 export const LAGGING_AFTER_MS = 60_000;
 export const STATUS_COPY: Record<SyncStatus, string> = {
   preparing: "preparing your notes", saving: "saving on this device…", offline: "offline",
-  syncing: "syncing", current: "up to date", sign_in_required: "sign in to sync",
+  syncing: "syncing", current: "synced", sign_in_required: "sign in to sync",
   update_required: "update nexus to sync", local_error: "couldn’t save on this device", sync_error: "couldn’t sync",
 };
 export interface SyncFacts {

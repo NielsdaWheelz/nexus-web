@@ -10,7 +10,7 @@ import {readBody} from "@nexus/authored/documents";
 import {isVisible} from "@nexus/authored/merge";
 import type {Intent} from "@nexus/authored/commands";
 import type {AuthoredQuery, LinkState, OutlineChildrenOccurrence, OutlineIndexItem, OutlineRange, PageCredit, ResourceProjection} from "@nexus/authored/types";
-import {classifyOutlineOccurrence, enterOutlineOccurrence, type OutlineBranch, type OutlineTarget} from "@/lib/resources/outlineProjection";
+import {classifyOutlineOccurrence, enterOutlineOccurrence, outlineOccurrenceHref, type OutlineBranch, type OutlineTarget} from "@/lib/resources/outlineProjection";
 import {localResourceHref, localResourceLabel} from "@/lib/resources/localResource";
 import {pageTitle} from "@nexus/authored/queries";
 import type {NoteEditorHandle, TextEditorHandle, NoteEditorProjection, StructuralKeys} from "@/components/notes/NoteEditor";
@@ -2306,9 +2306,7 @@ export class OutlineController {
   /** The bullet's route carries the entering link so the opened outline excludes it. */
   private href(row: OutlineRow): string | null {
     const base = row.resource ? localResourceHref(row.resource) : row.ref ? `/${row.kind === "title" ? "pages" : "notes"}/${row.ref.split(":")[1]}` : null;
-    if (base === null || !row.link) return base;
-    const [path, hash] = base.split("#");
-    return `${path}${path!.includes("?") ? "&" : "?"}via=${row.link.link_id}${hash ? `#${hash}` : ""}`;
+    return outlineOccurrenceHref(base, row.link?.link_id ?? null);
   }
   /** Visible links on the row's resource across the loaded windows and the pending fields; 1 when unknown. */
   private mirrors(row: OutlineRow): number {return row.ref ? Math.max(1, this.incidence.get(row.ref)?.size ?? 0) : 1;}

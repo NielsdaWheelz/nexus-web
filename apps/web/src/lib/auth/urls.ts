@@ -94,6 +94,13 @@ export function expectedAccountPath(path: string, expectedAccountId: string | nu
   return `${url.pathname}${url.search}`;
 }
 
+export const WORKSPACE_ENTRY_PARAMETER = "workspace_entry";
+export function browserEntryPath(target: ReturnTarget, challenge: string): ReturnTarget {
+  const url = new URL(target, "http://localhost");
+  url.searchParams.set(WORKSPACE_ENTRY_PARAMETER, challenge);
+  return parseReturnTarget(url.pathname + url.search + url.hash);
+}
+
 export const switchBrowserAccountPath = (target: ReturnTarget, error?: LoginError) =>
   withNext("/login", target, { switch_account: "1", ...(error ? { error } : {}) });
 

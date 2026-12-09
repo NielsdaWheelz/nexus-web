@@ -32,3 +32,10 @@ export function enterOutlineOccurrence({ branch, ref, target, edgeIds }: {
     traversedEdgeIds: new Set([...branch.traversedEdgeIds, ...edgeIds]),
   };
 }
+
+/** Following an outline occurrence omits its entering edge at the destination. */
+export function outlineOccurrenceHref(base: string | null, edgeId: string | null): string | null {
+  if (base === null || edgeId === null) return base;
+  const [path, hash] = base.split("#");
+  return `${path}${path!.includes("?") ? "&" : "?"}via=${edgeId}${hash ? `#${hash}` : ""}`;
+}

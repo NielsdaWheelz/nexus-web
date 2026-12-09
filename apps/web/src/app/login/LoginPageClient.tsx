@@ -19,6 +19,7 @@ import { useReturnTarget } from "@/lib/auth/useReturnTarget";
 import {
   DEFAULT_RETURN_TARGET,
   expectedAccountPath,
+  WORKSPACE_ENTRY_PARAMETER,
   nativeGoogleDeepLink,
   oauthPath,
   PROVIDER_NAMES,
@@ -113,9 +114,11 @@ function ProviderButton({
         if (href === null) return;
         if (handoff !== null) { window.location.assign(href); return; }
         if (nextPath === null) return;
-        void prepareBrowserSignIn(nextPath, true).then(({ destination, expected, remember }) => {
+        void prepareBrowserSignIn(nextPath, true).then(({ challenge, expected, remember }) => {
           remember();
-          window.location.assign(expectedAccountPath(oauthPath(provider, destination, null), expected));
+          const start = new URL(expectedAccountPath(href, expected), location.origin);
+          if (challenge !== null) start.searchParams.set(WORKSPACE_ENTRY_PARAMETER, challenge);
+          window.location.assign(start);
         }).catch(() => setLocalFailure({}));
       }}
       emphasis={provider === "google" ? "strong" : undefined}

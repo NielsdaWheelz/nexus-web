@@ -17,7 +17,6 @@ import { readerType } from "@/lib/reader/typography";
 import { usePaneEntryDelivery, usePaneParam, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { useSourceArrival } from "@/lib/reader/sourceArrival";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
-import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: string) => HTMLElement | null): void }) {
   const element = useRef<HTMLDivElement>(null);
   const blockId = usePaneParam("blockId");
@@ -32,7 +31,6 @@ export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: st
   const {say} = useOutcome();
   const type = readerType(useReaderProfile());
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
-  usePaneReturnReady(read.ready || read.error !== null || read.rootRead.known && !resource);
   const { delivery, claim } = usePaneEntryDelivery();
   useEffect(() => {
     const handle = outline.current;
@@ -49,7 +47,7 @@ export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: st
       if (!element.current) return null;
       if (occurrence === ref) return element.current.querySelector<HTMLElement>('[data-local-note-body] .ProseMirror, [data-local-note-body] [data-note-body-preview]');
       const row = [...(read.controller?.rows.values() ?? [])].find(row => row.link?.link_id === occurrence);
-      return row ? element.current.querySelector<HTMLElement>(`[data-outline-row="${CSS.escape(row.row_id)}"]`) : null;
+      return row ? element.current.querySelector<HTMLElement>(`[data-outline-field="${CSS.escape(row.row_id)}"]`) : null;
     });
   }, [read.error, read.ready, read.rootReady, read.rootRead.known, read.controller, resource, ref, onUsable]);
   const arrival = useSourceArrival({
