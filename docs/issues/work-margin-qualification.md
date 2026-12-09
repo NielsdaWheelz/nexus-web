@@ -280,7 +280,7 @@ runtime was removed and macos virtualization held the detached checkout.
 the same fixture passed at `2a96b04ff`. scroll top moved from 140 to
 1,004 px as work grew by 864 px. the article stayed focused at 100 px, and
 the record stayed in its original position in the viewport. green evidence
-is in `nexus-work-margin-first-agenda-firefox-2a96`.
+is in `nexus-work-margin-first-agenda-firefox-2a96` (`80cd968da827`).
 
 `2a96b04ff` resolves a visible daily page with one existing typed point
 query. an empty or deleted day takes an extra read before its original
@@ -288,8 +288,27 @@ resolution. a port probe counted the live-day cadence changing from
 `binding, states` to `daily`. it covered active and dormant canonical ids,
 an empty day, repeat-id share, and refusal propagation. the reopened probe
 is `~/.local/state/nexus/work-margin-capture-capacity/daily-resolution.log`
-on the development workstation (`15a938682737`). the combined build still
-needs its exact timing reruns.
+on the development workstation (`15a938682737`).
+
+the paired galaxy s22+ at `2a96b04ff` produced all 50 samples with the
+14-todo, four-habit seed and ordinary macbook slot. three captures exceeded
+400 ms, at 465.1, 433.4 and 411.9 ms. every other input in the matrix met
+the bound. an additional touch hold took 781.7 ms from contact to usable
+facts, or 281.7 ms past the 500 ms hold threshold. the paired facts, record
+relocation, dated habit week, habit history, past correction and stopped
+habit suites both passed. the 19 evidence files were reopened in
+`nexus-work-margin-webview-2a96b04ff` (receipt `270d3806c435`, timing
+`8a5bb90d47d9`, journeys `04656005ff3d`, custody `b86cfa1f7882`). the APK
+absence checks passed three times and the lab's containers, networks and
+volumes were absent. macos virtualization held the clean detached checkout.
+
+| input | worst warm ms | worst cold ms |
+| --- | ---: | ---: |
+| press | 59.0 | 58.3 |
+| capture | 465.1 | 433.4 |
+| facts | 267.1 | 385.3 |
+| waiting | 67.4 | 66.9 |
+| day | 269.7 | 236.1 |
 
 ## acceptance still open
 
@@ -320,9 +339,9 @@ needs its exact timing reruns.
   `nexus-work-margin-firefox-timing-shared` and
   `nexus-work-margin-sparse-standalone`, plus jarvis's
   `navigation-emulator/custody-followup.json`.
-- the paired timing fixture measures facts from shift+f10. the shared touch
-  hold recognizer arms at 500 ms. phone qualification still needs to establish
-  the budget from touch hold recognition to usable facts.
+- the paired matrix measures facts from shift+f10. the separate touch sample
+  met the budget measured from the 500 ms hold threshold. five warm and five
+  cold touch samples from hold recognition remain open.
 - the paired rehearsal at `99a45389c` built the apk and read the desktop-seeded
   14-todo, four-habit register on the handset. a row selector in the timing
   fixture stopped it before the first sample. the trace and receipt are in
