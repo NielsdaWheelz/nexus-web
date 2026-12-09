@@ -5,8 +5,10 @@
   pointer-events: none;
   /* A brow is a zero-height line, so only the viewport bounds its frame. */
   --stage-ceiling: 100dvb;
-  --stage-floor: calc(var(--stage-bottom-clearance, 0px) + var(--stage-pane-clearance, 0px) + var(--reader-feedback-occlusion-bottom, 0px));
+  --stage-floor: calc(var(--stage-bottom-clearance, 0px) + var(--stage-pane-clearance, 0px));
 }
+
+.brow { inset-block: 0 auto; block-size: 0; }
 
 /* The modal's band clips travel. Safe padding is read only to measure its bounds. */
 .modalAnchor {

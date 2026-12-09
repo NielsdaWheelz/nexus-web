@@ -141,8 +141,7 @@
   background: var(--surface-canvas);
 }
 .dock[data-has-messages] { max-block-size: 50%; }
-.dockAction, .composerAnchor { flex: none; height: 0; }
-.composerAnchor { position: relative; }
+.dockAction { flex: none; height: 0; }
 .composerSlot { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 
 :global([data-theme="elvish"]) .dayLine {

@@ -22,11 +22,13 @@ import { useOutcome } from "@/components/feedback/Feedback";
 import { useActiveRegion } from "@/components/feedback/stage";
 import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
+import { StageAnchor } from "@/components/feedback/Slips";
 import Button from "@/components/ui/Button";
 import compact from "@/components/ui/CompactChrome.module.css";
 import FloatingActionSurface from "@/components/ui/FloatingActionSurface";
 import type { Schema } from "@/lib/api/wire";
 import { useFailedReadRepair } from "@/lib/api/serverState";
+import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { targetOfLocator, type HighlightColor, type PdfQuad, type ReaderDocument, type TextUnit } from "./model";
 import PdfSurface from "./pdf/PdfSurface";
 import {
@@ -267,6 +269,23 @@ export default function DocumentReaderView(
   const frame = useRef<HTMLDivElement>(null);
   const scrollIndicator = useRef<HTMLDivElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
+  const paneId = usePaneRuntime()?.paneId;
+  const [docked, setDocked] = useState(false);
+  useEffect(() => {
+    const stack = feedback.current;
+    const readerFrame = frame.current;
+    if (!paneId || !stack || !readerFrame) return;
+    let hasContent = false;
+    const update = () => setDocked(hasContent && readerFrame.hasAttribute("data-reader-overlay"));
+    const size = new ResizeObserver(([entry]) => {
+      hasContent = entry.contentRect.height > 0;
+      update();
+    });
+    const composition = new MutationObserver(update);
+    size.observe(stack);
+    composition.observe(readerFrame, { attributes: true, attributeFilter: ["data-reader-overlay"] });
+    return () => { size.disconnect(); composition.disconnect(); };
+  }, [paneId]);
   const returnFocus = useCallback(
     () => frame.current?.querySelector<HTMLElement>("[data-pane-content]") ?? frame.current,
     [],
@@ -333,6 +352,7 @@ export default function DocumentReaderView(
           <div ref={feedback} className={`${styles.statusStack} ${styles.feedback}`}>
             {tracked ? <StatusStrip reader={runtime} speak={speak} saveFailure={props.saveFailure} loadFailure={props.loadFailure} returnFocus={returnFocus} /> : null}
             {props.lane}
+            {docked && paneId ? <StageAnchor kind="Pane" paneId={paneId} /> : null}
           </div>
         </div>
       </div>

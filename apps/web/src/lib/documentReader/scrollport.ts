@@ -67,10 +67,7 @@ export function useScrollport(
     const feedback = feedbackRef.current!;
     // justify-type-assertion: DocumentReader owns the indicator as a direct frame child.
     const readerFrame = indicator.parentElement!;
-    // A pane's stage anchor stands in its content row, beside the pane body, not under this port.
-    const row = port.parentElement?.closest<HTMLElement>("[data-pane-content]")?.parentElement ?? null;
-    /** On the port, the strip's reach above the port's bottom. On the row, the part of it above
-     * the visible chrome, which the anchor's clearance already covers. */
+    /** The strip's reach above the port's bottom. */
     const syncFeedback = () => {
       const overlay = port.style.getPropertyValue("--reader-content-inset-top") !== "";
       readerFrame.toggleAttribute("data-reader-overlay", overlay);
@@ -86,7 +83,6 @@ export function useScrollport(
       const previous = Number.parseFloat(port.style.getPropertyValue("--reader-feedback-height")) || 0;
       port.style.setProperty("--reader-feedback-height", `${height}px`);
       port.style.setProperty("--reader-feedback-occlusion-bottom", `${height > 0 ? Math.max(0, portBounds.bottom - bounds.top) : 0}px`);
-      if (row) row.style.setProperty("--reader-feedback-occlusion-bottom", `${height > 0 ? Math.max(0, row.getBoundingClientRect().bottom - bounds.top - chrome) : 0}px`);
       return height !== previous;
     };
     let idle: ReturnType<typeof setTimeout> | null = null;
@@ -187,7 +183,8 @@ export function useScrollport(
     const release = runtime.host?.scrollport?.(port, geometryChanged);
     syncFeedback();
     const feedbackObserver = new ResizeObserver(() => geometryChanged("Layout"));
-    feedbackObserver.observe(feedback);
+    // The brow can keep the strip's border until the empty content box unmounts it.
+    feedbackObserver.observe(feedback, { box: "border-box" });
     const scroll = () => {
       scrolled = true;
       schedule();
@@ -294,7 +291,6 @@ export function useScrollport(
       feedback.style.removeProperty("right");
       port.style.removeProperty("--reader-feedback-height");
       port.style.removeProperty("--reader-feedback-occlusion-bottom");
-      row?.style.removeProperty("--reader-feedback-occlusion-bottom");
       if (idle !== null) clearTimeout(idle);
       indicator.removeAttribute("data-scrolling");
       finish(true);
