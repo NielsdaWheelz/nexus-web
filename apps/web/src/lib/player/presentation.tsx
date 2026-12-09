@@ -70,9 +70,10 @@ export function PlayerPresentationProvider({ accountId, children }: { accountId:
     pendingChoice.current = commit;
     try { window.sessionStorage.setItem(storageKey, shown ? "shown" : "hidden"); }
     catch { /* This tab keeps its in-memory choice when storage is denied. */ }
-    const canAnimate = document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches
+    const canAnimate = isMobile && sheet === null && shown !== visible && typeof document.startViewTransition === "function"
+      && !matchMedia("(prefers-reduced-motion: reduce)").matches
       && (!shown || CSS.supports("selector(:active-view-transition-type(player-return))"));
-    if (isMobile && sheet === null && shown !== visible && canAnimate) {
+    if (canAnimate) {
       const update = () => flushSync(commit);
       const transition = shown
         ? document.startViewTransition({ update, types: ["player-return"] })
