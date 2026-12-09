@@ -16,6 +16,7 @@ import { bindBrowserAdmission, installedApp, subscribeAdmission, updateRemedy } 
 import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure } from "@/lib/notes/runtime";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { discardFailedAuthoredSetup } from "./signOut";
+import { prepareShell } from "./shell";
 import { AuthoredSetupError, openAuthoredStore } from "./client";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
@@ -216,7 +217,12 @@ function AccountSlips({ accountId, signIn }: { accountId: string; signIn: Comman
   const first: CommandVerb = stopped ? restart : { label: "retry", commandKey: "RetryCommit", busy: retrying, run: () => {
     if (retrying) return;
     setRetrying(true);
-    void runtime.retry().catch(() => setIncident(current => ({ ...current, attempt: current.attempt + 1 }))).finally(() => setRetrying(false));
+    void runtime.retry().then(() => {
+      // Disk pressure can evict shell assets. Give the local write first use of freed space.
+      if (!installedApp && navigator.onLine !== false) {
+        void prepareShell().catch(error => console.warn("could not restore the offline workspace after a local save retry", error));
+      }
+    }, () => setIncident(current => ({ ...current, attempt: current.attempt + 1 }))).finally(() => setRetrying(false));
   } };
   return <>
     <Hold id={`authored-writing:${incident.serial}:${stopped ? "stopped" : "failed"}`} attempt={incident.attempt} risk

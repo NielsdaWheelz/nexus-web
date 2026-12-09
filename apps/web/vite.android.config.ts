@@ -141,7 +141,10 @@ export default defineConfig({
 
 
 function serviceWorker(assets: string[], policy: string): string {
-  const revision = createHash("sha256").update(assets.map(asset => readFileSync(path.join(__dirname, "public", asset))).reduce((hash, value) => hash + createHash("sha256").update(value).digest("hex"), "")).digest("hex");
+  const digests = Object.fromEntries(assets.map(asset => [
+    asset, createHash("sha256").update(readFileSync(path.join(__dirname, "public", asset))).digest("hex"),
+  ]));
+  const revision = createHash("sha256").update(Object.values(digests).join("")).digest("hex");
   // The cached document also admits the historical bare and unmatched settings paths.
   // Pane parameter validity remains with the pane model after the document opens.
   const paths = [
@@ -153,20 +156,55 @@ function serviceWorker(assets: string[], policy: string): string {
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     .replace(/\/:[^/]+/g, "/[^/]+")
   ).join("|")})$`);
-  return String.raw`const CACHE=${JSON.stringify("nexus-workspace-" )}+${JSON.stringify(revision)};
-const ASSETS=${JSON.stringify(assets)};
+  // Earlier installers accepted unverified responses at stable asset URLs.
+  return String.raw`const CACHE=${JSON.stringify("nexus-workspace-v2-" + revision)};
+const DIGESTS=${JSON.stringify(digests)};
+const ASSETS=Object.keys(DIGESTS);
 const POLICY=${JSON.stringify(policy)};
 self.addEventListener("install",event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
-  // Bound the cold install's network fan-out. Activation still waits for the full closure.
-  const batchSize=32;
-  for(let start=0;start<ASSETS.length;start+=batchSize)
-    await cache.addAll(ASSETS.slice(start,start+batchSize));
+  // Bound the number of full responses being hashed and written concurrently.
+  const batchSize=8;
+  for(let start=0;start<ASSETS.length;start+=batchSize){
+    await Promise.all(ASSETS.slice(start,start+batchSize).map(asset=>storeAsset(cache,asset)));
+  }
 })()));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith("nexus-workspace-")&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
-self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{const cache=await caches.open(CACHE);const ready=(await Promise.all(ASSETS.map(asset=>cache.match(asset)))).every(Boolean);event.ports[0]?.postMessage({ready});})());});
+async function fetchAsset(asset){
+  // Fetch the same complete representation as a cached hit. A stable URL can
+  // serve a newer deployment while this worker still controls an older tab.
+  const response=await fetch(asset,{cache:"no-store"});
+  if(!response.ok)return response;
+  const digest=await crypto.subtle.digest("SHA-256",await response.clone().arrayBuffer());
+  const hex=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  if(hex!==DIGESTS[asset])throw Error("workspace asset differs from this build");
+  return response;
+}
+async function storeAsset(cache,asset){
+  const response=await fetchAsset(asset);
+  if(!response.ok)throw Error("could not cache workspace asset");
+  await cache.put(asset,response);
+}
+async function readAsset(asset){
+  const cache=await caches.open(CACHE);
+  return await cache.match(asset)||fetchAsset(asset);
+}
+async function ready(){
+  const cache=await caches.open(CACHE);
+  const missing=async()=>(await Promise.all(ASSETS.map(async asset=>
+    await cache.match(asset)?null:asset))).filter(Boolean);
+  const lost=await missing();
+  if(!lost.length)return true;
+  for(const asset of lost)await storeAsset(cache,asset);
+  return !(await missing()).length;
+}
+self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{
+  let complete=false;
+  try{complete=await ready();}catch{}
+  event.ports[0]?.postMessage({ready:complete});
+})());});
 self.addEventListener("fetch",event=>{const request=event.request,url=new URL(request.url);if(request.method!=="GET"||url.origin!==self.location.origin)return;
-if(ASSETS.includes(url.pathname)){event.respondWith((async()=>{const cache=await caches.open(CACHE);return await cache.match(url.pathname)||fetch(request);})());return;}
+if(ASSETS.includes(url.pathname)){event.respondWith(readAsset(url.pathname));return;}
 if(request.mode!=="navigate"||!${navigation}.test(url.pathname))return;
-event.respondWith((async()=>{const cached=await(await caches.open(CACHE)).match("/_nexus/app/index.html");if(!cached)throw Error("offline workspace shell incomplete");const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));const html=(await cached.text()).replaceAll("__NEXUS_NONCE__",nonce);return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":POLICY.replaceAll("__NEXUS_NONCE__",nonce),"Cache-Control":"no-store"}});})());});`;
+event.respondWith((async()=>{const cached=await readAsset("/_nexus/app/index.html");if(!cached.ok)throw Error("offline workspace shell incomplete");const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));const html=(await cached.text()).replaceAll("__NEXUS_NONCE__",nonce);return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":POLICY.replaceAll("__NEXUS_NONCE__",nonce),"Cache-Control":"no-store"}});})());});`;
 }
