@@ -4,4 +4,6 @@ the owner kept 3 mib and 4096 pixels per side and approved a 12,000,000-pixel to
 
 reproduce on macbook with the detached rehearsal and owned handset. select the exact-limit png, jpeg, or webp from downloads. `phone-area-34` records the first 12-megapixel replay. `web-exact-37` passed all 220 desktop timing trials, with a worst durable save of 250.8 ms. in the unprofiled `timing-exact-37b` run, a warm 105,414-byte, 3840 × 2160 chart decoded by 235.6 ms and saved by 289.7 ms. visible pixels and a usable caret were confirmed at 490.7 ms. the exact-limit png hit 497.1 ms. both failures predate the outbox existence-query change.
 
+`timing-exact-37b` recorded six png misses in 121 completed trials before dismissal of an earlier notice blocked the next gesture. `phone-frame-38` completed 26 trials within 342.2 ms. the next chart trial timed out waiting for the save and usable caret. the timing harness now saves a separate diagnostic for that timeout. the complete replay on the same revision stopped at macbook disk exhaustion before the android timing case. [lab blocker](lab-mac-disk-full.md)
+
 resolved when the final desktop and handset builds pass every cold and warm row in the [qualification matrix](../inline-note-images.md) at 400 ms or less, including original pixels, editable caret and durable save. keep the release fenced until that result.
