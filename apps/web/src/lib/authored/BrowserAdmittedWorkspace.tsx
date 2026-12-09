@@ -35,3 +35,4 @@ export default function BrowserAdmittedWorkspace({ binding, lifetime, note, libr
 }
 
 export { enterWorkspace } from "@/lib/workspace/model";
+export { parseNexusOpenUrl } from "@/lib/nexus/urlIntent";

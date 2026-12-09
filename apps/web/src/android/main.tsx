@@ -5,8 +5,6 @@ import { createRoot } from "react-dom/client";
 import "@/app/globals.css";
 import "./fonts.css";
 import { SolarEffects } from "@/components/theme/SolarEffects";
-import { RenderEnvironmentProvider } from "@/lib/renderEnvironment/provider";
-import { MobileViewportProvider } from "@/lib/mobileShell/viewport";
 import BrowserWorkspace from "@/lib/authored/BrowserWorkspace";
 import { installedApp } from "@/lib/native/admission";
 import { HostPolicyProvider, installedHostPolicy, type HostImageProps } from "@/lib/host/policy";
@@ -14,11 +12,10 @@ import { NAV_COLLAPSED_COOKIE, type RenderEnvironment } from "@/lib/renderEnviro
 import { parseRoom, ROOM_CHROME } from "@/lib/theme/room";
 
 const DeviceWorkspace = lazy(() => import("@/lib/native/DeviceWorkspace"));
-const ShareCapture = lazy(() => import("@/app/share/ShareCapture"));
+const PackagedShareCapture = lazy(() => import("./PackagedShareCapture"));
 
 const nativeHost = "nexusAuthored" in window;
 const isCapture = window.location.pathname === "/share";
-const params = new URLSearchParams(location.search);
 const theme = parseRoom(document.documentElement.dataset.theme);
 document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ROOM_CHROME[theme]);
 const environment: RenderEnvironment = {
@@ -42,9 +39,7 @@ createRoot(root).render(
   <HostPolicyProvider value={{ ...installedHostPolicy, Image: PackagedImage }}>
     <SolarEffects />
     <Suspense fallback={<p role="status">opening workspace…</p>}>
-      {isCapture ? <RenderEnvironmentProvider value={environment}><MobileViewportProvider>
-        <ShareCapture text={params.get("text") ?? ""} files={Number(params.get("files") ?? "0")} />
-      </MobileViewportProvider></RenderEnvironmentProvider>
+      {isCapture ? <PackagedShareCapture environment={environment} />
         : installedApp ? <DeviceWorkspace renderEnvironment={environment} /> : <BrowserWorkspace renderEnvironment={environment} />}
     </Suspense>
   </HostPolicyProvider>,

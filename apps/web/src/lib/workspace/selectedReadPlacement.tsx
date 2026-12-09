@@ -13,6 +13,7 @@ export function createSelectedReadPlacement(entry: object) {
   let owner: string | null = null;
   let page: Page | null = null;
   let frozen = false;
+  let waiting: string | null = null;
   let follow: OpenReadLink | null = null;
   const listeners = new Set<() => void>();
   const matches = (candidate: object | null, visit: string) => entry === candidate && (owner === null || owner === visit);
@@ -21,6 +22,12 @@ export function createSelectedReadPlacement(entry: object) {
     entry, target, matches,
     open(...args: Parameters<OpenReadLink>) { follow?.(...args); },
     getSnapshot: () => page,
+    getWaiting: () => waiting,
+    setWaiting(next: string | null) {
+      if (next === waiting) return;
+      waiting = next;
+      for (const listener of listeners) listener();
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -89,10 +96,11 @@ export function SelectedReadHome({placement, children, className}: {placement: S
   return <><div data-pane-content className={className} ref={placement.home}/>{createPortal(children,placement.target)}</>;
 }
 
-export function SelectedReadSlot({placement, entry, visit, open}: {
-  placement: SelectedReadPlacement; entry: object | null; visit: string; open?: OpenReadLink;
+export function SelectedReadSlot({placement, entry, visit, open, waiting = null}: {
+  placement: SelectedReadPlacement; entry: object | null; visit: string; open?: OpenReadLink; waiting?: string | null;
 }) {
   const action = useRef(open);
+  useLayoutEffect(() => { if (placement.matches(entry,visit)) placement.setWaiting(waiting); }, [placement,entry,visit,waiting]);
   useLayoutEffect(() => { action.current = open; }, [open]);
   const ref = useCallback((slot: HTMLDivElement | null) => placement.place(entry,visit,slot,(...args) => action.current?.(...args)),[placement,entry,visit]);
   return <div ref={ref}/>;

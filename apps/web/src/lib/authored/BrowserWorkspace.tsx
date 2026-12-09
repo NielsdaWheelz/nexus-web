@@ -8,7 +8,6 @@ import { consumeBrowserEntry } from "@/lib/auth/browserEntry";
 import { parseReturnTarget, switchBrowserAccountPath } from "@/lib/auth/urls";
 import { bindBrowserAdmission, subscribeAdmission, subscribeRepair, updateRemedy } from "@/lib/native/admission";
 import type { RenderEnvironment } from "@/lib/renderEnvironment/types";
-import { parseNexusOpenUrl } from "@/lib/nexus/urlIntent";
 import { normalizeWorkspaceHref, resolveTodayHref, MAX_WORKSPACE_HREF_LENGTH } from "@/lib/workspace/workspaceHref";
 import { PANE_PATHS } from "@/lib/panes/paths";
 import { isCanonicalUuid } from "@/lib/validation";
@@ -65,6 +64,11 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       releaseAccount();
       setState({ kind: "unavailable", error });
     };
+    const signOutView = () => {
+      controller.abort();
+      releaseAccount();
+      setState({ kind: "signed_out" });
+    };
     const finishRetirement = () => {
       if (retiring) return;
       retiring = true;
@@ -79,11 +83,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       lastRetired = notice;
       if (opened?.accountId !== notice.accountId || opened.lifetime !== null && opened.lifetime !== notice.lifetime) return;
       if (notice.lifetime !== null) finishRetirement();
-      else {
-        controller.abort();
-        releaseAccount();
-        setState({ kind: "signed_out" });
-      }
+      else signOutView();
     });
 
     const me = () => apiFetch<ApiJson<"/me", "get">>("/api/me", { signal });
@@ -95,7 +95,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       if (expected === null || signal.aborted) return;
       if (expected.lifetime === null) {
         const { data } = await me();
-        if (data.user_id !== expected.accountId) throw new Error("browser session changed");
+        if (!signal.aborted && data.user_id !== expected.accountId) signOutView();
       } else {
         const current = await readBrowserAdmission();
         if (current.kind === "retiring" && current.lifetime === expected.lifetime) {
@@ -112,33 +112,31 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
         }
       }
     };
-    const resume = () => { if (!document.hidden) void validateOpened().catch(fail).finally(reveal); };
+    const resume = () => {
+      if (document.hidden) return;
+      void validateOpened().catch(error => {
+        if (!signal.aborted && isApiError(error) && (error.status === 401 || error.status === 403)) signOutView();
+      }).finally(reveal);
+    };
     const visibility = () => { if (document.hidden) cover(); else resume(); };
     window.addEventListener("pagehide", cover);
     window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", visibility);
-    const address = (calendarZone: string) => {
+    const open = async (binding: BrowserBinding, lifetime: string | null, selected: SelectedEntry | null = null, early: EarlyRead | null = null) => {
+      const { enterWorkspace, parseNexusOpenUrl } = await loadShell();
+      signal.throwIfAborted();
       const url = new URL(location.href);
       const raw = url.pathname + url.search + url.hash;
       const tooLong = raw.length > MAX_WORKSPACE_HREF_LENGTH;
       const canonical = url.pathname === "/" || tooLong ? null : normalizeWorkspaceHref(parseNexusOpenUrl(url)?.href ?? raw);
-      const href = canonical === null ? null : resolveTodayHref(canonical, calendarZone);
+      const href = canonical === null ? null : resolveTodayHref(canonical, binding.account.calendar_time_zone);
       const locationFailure: LocationFailure = tooLong && url.searchParams.has("loc") ? "TooLong" : canonical !== null && href === null ? "CalendarUnavailable" : null;
-      return { href, locationFailure };
-    };
-
-    const open = async (binding: BrowserBinding, lifetime: string | null, selected: SelectedEntry | null = null, early: EarlyRead | null = null) => {
-      const { enterWorkspace } = await loadShell();
-      signal.throwIfAborted();
-      const { href, locationFailure } = address(binding.account.calendar_time_zone);
       if (lastRetired?.accountId === binding.account.account_id && lastRetired.lifetime === lifetime) {
         if (lifetime !== null) { finishRetirement(); return; }
-        controller.abort();
-        releaseAccount();
-        setState({ kind: "signed_out" });
+        signOutView();
         return;
       }
-      if (selected === null) releaseAccount = bindApiAccount(binding.account.account_id);
+      if (opened === null && selected === null) { releaseAccount(); releaseAccount = bindApiAccount(binding.account.account_id); }
       opened = { accountId: binding.account.account_id, lifetime };
       const cardsPacingPending = selected === null && lifetime !== null && navigator.onLine && navigator.locks !== undefined;
       setState({ kind: "open", early, binding: { ...binding, workspace: enterWorkspace(binding.workspace, null, href) }, lifetime, locationFailure, selected, cardsPacingPending });
@@ -159,17 +157,47 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       }
     };
 
+    const route = (raw: string) => {
+      const href = normalizeWorkspaceHref(raw);
+      const url = href === null ? null : new URL(href, location.origin);
+      if (url === null || url.searchParams.has("nexus")) return null;
+      const block = url.pathname.split("/")[2];
+      if (block && isCanonicalUuid(block) && url.pathname === "/" + PANE_PATHS.note.replace(":blockId", block))
+        return { kind: "note" as const, block, via: url.searchParams.get("via") };
+      return url.pathname === "/" + PANE_PATHS.libraries && url.search === "" ? { kind: "libraries" as const } : null;
+    };
+    const select = (accountId: string, match: NonNullable<ReturnType<typeof route>>): SelectedEntry => match.kind === "note"
+      ? { note: startNoteView(accountId, match.block, match.via, signal), libraries: null }
+      : { note: null, libraries: startLibraryView(accountId, signal) };
+
+    const present = (selected: SelectedEntry, accountId: string, lifetime: string | null, local: boolean, finish: (early: EarlyRead) => Promise<void>) => {
+      signal.throwIfAborted();
+      if (lastRetired?.accountId === accountId && (lifetime === null || lastRetired.lifetime === lifetime)) {
+        if (lastRetired.lifetime !== null) { finishRetirement(); return; }
+        signOutView();
+        return;
+      }
+      opened = { accountId, lifetime };
+      let proceeded = false;
+      const proceed = () => {
+        if (proceeded || signal.aborted) return;
+        proceeded = true;
+        void finish(early).catch(() => {
+          if (signal.aborted) return;
+          proceeded = false;
+          setState({ kind: "first_read", early, failed: true });
+        });
+      };
+      const early: EarlyRead = selected.note !== null
+        ? { kind: "note", entry: selected.note, placement: createSelectedReadPlacement(selected.note), local, proceed }
+        : { kind: "libraries", entry: selected.libraries!, proceed };
+      setState({ kind: "first_read", early });
+    };
+
     const enter = async (identity: Identity, signIn: ReturnType<typeof consumeBrowserEntry>, local: boolean) => {
       releaseAccount = bindApiAccount(identity.user_id);
-      const { href } = address(identity.calendar_time_zone);
-      const url = href === null ? null : new URL(href, location.origin);
-      const block = url?.pathname.split("/")[2];
-      const notePath = "/" + PANE_PATHS.note.replace(":blockId", block ?? "");
-      const selected: SelectedEntry = {
-        note: url?.pathname === notePath && block && isCanonicalUuid(block)
-          ? startNoteView(identity.user_id, block, url.searchParams.get("via"), signal) : null,
-        libraries: url?.pathname === "/" + PANE_PATHS.libraries && url.search === "" ? startLibraryView(identity.user_id, signal) : null,
-      };
+      const match = route(location.href);
+      const selected = match === null ? null : select(identity.user_id, match);
       const headers = { "X-Nexus-Account": identity.user_id };
       const readSettings = () => Promise.all([
         apiFetch<ApiJson<"/me/reader-profile", "get">>("/api/me/reader-profile", { headers, signal }),
@@ -178,7 +206,9 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       let settings: ReturnType<typeof readSettings> | null = readSettings();
       void settings.catch(() => {});
       const finish = async (early: EarlyRead | null) => {
-        const [[profile, workspace], { enterWorkspace }] = await Promise.all([settings ??= readSettings(), loadShell()]);
+        const activeSettings = settings ?? readSettings();
+        settings = null;
+        const [[profile, workspace], { enterWorkspace }] = await Promise.all([activeSettings, loadShell()]);
         signal.throwIfAborted();
         const binding: BrowserBinding = {
           account: { account_id: identity.user_id, calendar_time_zone: identity.calendar_time_zone, cards_new_per_day: identity.cards_new_per_day },
@@ -191,31 +221,8 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
         }) : null;
         await open(binding, lifetime, selected, early);
       };
-      const read = selected.note ?? selected.libraries;
-      if (read !== null && (!local || await browserReplicaAbsent(identity.user_id))) {
-        signal.throwIfAborted();
-        if (lastRetired?.accountId === identity.user_id) {
-          controller.abort();
-          releaseAccount();
-          setState({ kind: "signed_out" });
-          return;
-        }
-        opened = { accountId: identity.user_id, lifetime: null };
-        let proceeded = false;
-        const proceed = () => {
-          if (proceeded || signal.aborted) return;
-          proceeded = true;
-          void finish(early).catch(() => {
-            if (signal.aborted) return;
-            proceeded = false;
-            settings = null;
-            setState({ kind: "first_read", early, failed: true });
-          });
-        };
-        const early: EarlyRead = selected.note !== null
-          ? { kind: "note", entry: selected.note, placement: createSelectedReadPlacement(selected.note), local, proceed }
-          : { kind: "libraries", entry: selected.libraries!, proceed };
-        setState({ kind: "first_read", early });
+      if (selected !== null && (!local || await browserReplicaAbsent(identity.user_id))) {
+        present(selected, identity.user_id, null, local, finish);
       } else await finish(null);
     };
 
@@ -237,6 +244,15 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
           }
         }
         completedSignIn.current = null;
+        const { account, workspace } = admission.binding;
+        const held = workspace.panes.find(pane => pane.id === workspace.active_primary_pane_id);
+        const match = route(location.pathname === "/" ? held?.current_visit.href ?? "/" : location.href);
+        if (match !== null && navigator.onLine && await browserReplicaAbsent(account.account_id)) {
+          signal.throwIfAborted();
+          releaseAccount = bindApiAccount(account.account_id);
+          const selected = select(account.account_id, match);
+          return present(selected, account.account_id, admission.lifetime, true, early => open(admission.binding, admission.lifetime, selected, early));
+        }
         return open(admission.binding, admission.lifetime);
       }
       completedSignIn.current = null;

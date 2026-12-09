@@ -27,6 +27,7 @@ function EarlyNote({ entry, placement, local, proceed }: {
   proceed(): void;
 }) {
   const page = useSyncExternalStore(placement.subscribe, placement.getSnapshot, placement.getSnapshot);
+  const waiting = useSyncExternalStore(placement.subscribe, placement.getWaiting, placement.getWaiting);
   const [cursor, setCursor] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -37,11 +38,8 @@ function EarlyNote({ entry, placement, local, proceed }: {
     const load = async () => {
       setReading(true);
       setFailed(false);
-      let view = await (cursor === null && attempt === 0 ? entry.result : readNoteView(entry.accountId, entry.blockId, entry.via, cursor, signal));
-      while (!signal.aborted && view.kind === "changed") {
-        view = await readNoteView(entry.accountId, entry.blockId, entry.via, view.restart, signal);
-      }
-      if (!signal.aborted && view.kind !== "changed") placement.show(view);
+      const view = await (cursor === null && attempt === 0 ? entry.result : readNoteView(entry.accountId, entry.blockId, entry.via, cursor, signal));
+      if (!signal.aborted) placement.show(view);
     };
     void load().catch(error => {
       if (signal.aborted) return;
@@ -54,7 +52,7 @@ function EarlyNote({ entry, placement, local, proceed }: {
   useUsablePaint(page !== null, proceed);
   useEffect(() => { if (failed && page === null) proceed(); }, [failed, page, proceed]);
   return <SelectedReadHome placement={placement} className={styles.firstRead}>
-    {page !== null ? <NoteReadPage page={page} open={placement.open} waiting={local ? null : "device storage is unavailable in this tab."}
+    {page !== null ? <NoteReadPage page={page} open={placement.open} waiting={waiting ?? (local ? null : "device storage is unavailable in this tab.")}
       reading={reading} navigate={setCursor} />
       : !failed ? <p role="status">opening note…</p> : null}
     {failed ? <p role="status">couldn’t open this note. <button type="button" onClick={() => setAttempt(n => n + 1)}>retry</button></p> : null}

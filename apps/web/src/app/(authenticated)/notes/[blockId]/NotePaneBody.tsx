@@ -63,12 +63,8 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
       ? entry.claim(visit) : null;
     const load = async () => {
       setReading(true); setError(null);
-      let view = await (issued ?? readNoteView(account, block, via, request.cursor, signal));
-      if (!signal.aborted && view.kind === "changed") {
-        view = await readNoteView(account, block, via, view.restart, signal);
-        if (view.kind === "changed") throw new Error("a note restart must return a complete window");
-      }
-      if (signal.aborted || committedLocal.current || view.kind === "changed") return;
+      const view = await (issued ?? readNoteView(account, block, via, request.cursor, signal));
+      if (signal.aborted || committedLocal.current) return;
       if (hasShown.current) head.current = view.head_cursor;
       first.current = false;
       setPage(view);
@@ -154,13 +150,14 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
     if (pending) { selection.current = null; restoreNoteSelection(pending.saved, pending.find); }
     if (scroll.current) { scroll.current.pane.scrollTop = scroll.current.top; scroll.current = null; }
   }, [presented]);
+  const waiting = availability.kind === "unavailable" ? availability.reason : null;
   const showRemote = local !== "missing" && !presented && page !== null && (transferred !== null || canShow && (!store || hasShown.current));
   usePaneReturnReady(local === "missing" || presented || showRemote || error !== null || localError !== null);
   useUsablePaint(active && (local === "missing" || presented || showRemote));
   return <>
     {local === "missing" && <Fact line={{fact: "this note is no longer available."}}/>}
     {!presented && local !== "missing" && <div {...type} ref={remote}>
-      {placement && (showRemote || !local) ? <SelectedReadSlot placement={placement} entry={entry} visit={visit} open={open}/> : showRemote ? <NoteReadPage page={page} open={open} waiting={availability.kind === "unavailable" ? availability.reason : null}
+      {placement && (showRemote || !local) ? <SelectedReadSlot placement={placement} entry={entry} visit={visit} open={open} waiting={waiting}/> : showRemote ? <NoteReadPage page={page} open={open} waiting={waiting}
         reading={reading} navigate={cursor => setRequest({cursor})}/>
         : !error && !localError && !local && <Ruling/>}
       {error !== null && !store && <Failed noun="this note" error={error} retry={{run: () => setRequest({...request})}}/>}

@@ -8,6 +8,8 @@
 // revision and cannot be rebased by a retry. Placements carry exact library and removal revisions; a replay may conflict.
 // Deletes, leaving, revoking and answering are absolute.
 
+export {librariesIndex, viewerInvitationsIndex} from "./indexReads";
+import {libraryData as data} from "./indexReads";
 import { apiFetch } from "@/lib/api/client";
 import { publishChange } from "@/lib/api/changes";
 import type { ApiJson, Schema } from "@/lib/api/wire";
@@ -30,14 +32,6 @@ const libraryPath = (id: string) =>
   `/api/libraries/${encodeURIComponent(id)}` as const;
 const itemPath = (target: LibraryPlacementTarget, libraryId: string) =>
   `${libraryPath(libraryId)}/items/media:${target.id}` as const;
-
-async function data<T>(path: `/api/${string}`, signal?: AbortSignal, expectedAccount?: string) {
-  return (await apiFetch<{ data: T }>(path, { signal, headers: expectedAccount ? {"X-Nexus-Account": expectedAccount} : undefined })).data;
-}
-
-export async function librariesIndex(query: URLSearchParams, signal?: AbortSignal, expectedAccount?: string) {
-  return data<ApiJson<"/libraries", "get">["data"]>(`/api/libraries?${query}`, signal, expectedAccount);
-}
 
 /** Stamped with its read snapshot's consumption revision; observations reach native. */
 export async function getLibrary(id: string, signal?: AbortSignal): Promise<StampedRead<Library>> {
@@ -148,9 +142,6 @@ export const libraryMembersIndex = (id: string, signal: AbortSignal) =>
 
 export const libraryInvitationsIndex = (id: string, signal: AbortSignal) =>
   data<ApiJson<"/libraries/{library_id}/invites", "get">["data"]>(`${libraryPath(id)}/invites`, signal);
-
-export const viewerInvitationsIndex = (signal: AbortSignal, expectedAccount?: string) =>
-  data<ApiJson<"/libraries/invites", "get">["data"]>("/api/libraries/invites", signal, expectedAccount);
 
 export async function invite(
   libraryId: string,

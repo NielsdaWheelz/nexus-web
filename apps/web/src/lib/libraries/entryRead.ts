@@ -1,5 +1,5 @@
 import { changeStamp } from "@/lib/api/changes";
-import { librariesIndex, viewerInvitationsIndex } from "./api";
+import { librariesIndex, viewerInvitationsIndex } from "./indexReads";
 
 /** Explicit entry can overlap these two ordinary GETs with the workspace binding
  * request. Only the first active visit may adopt them. Each result is spent once:

@@ -3,9 +3,7 @@ import {parseBody} from "@nexus/authored/body";
 import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
 import ResourceReference, {type OpenReadLink} from "@/components/resources/ResourceReference";
 import {outlineOccurrenceHref} from "@/lib/resources/outlineProjection";
-import type {NoteView} from "./noteView";
-
-export type DisplayedNoteView = Exclude<NoteView, {kind: "changed"}>;
+import type {DisplayedNoteView} from "./noteView";
 export default function NoteReadPage({page, waiting, reading, navigate, open}: {
   open?: OpenReadLink; page: DisplayedNoteView; waiting: string | null; reading: boolean; navigate(cursor: string): void;
 }) {
