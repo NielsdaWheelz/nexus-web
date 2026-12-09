@@ -1764,7 +1764,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     if (!view) return;
     if (inspection && view.composing) return;
     const clear = () => {
-      if (!view.isDestroyed)
+      if (!view.isDestroyed && inspectionKey.getState(view.state))
         view.dispatch(view.state.tr.setMeta(inspectionKey, null));
     };
     if (!inspection || inspection.signal.aborted) {
