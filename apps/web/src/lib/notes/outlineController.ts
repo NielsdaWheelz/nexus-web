@@ -1050,7 +1050,7 @@ export class OutlineController {
       const linked = new Set(states.links.filter(link => isVisible(link.add_vv, link.remove_vv)).map(link => link.link_id));
       for (const path of latest()) if (live.has(path.ref) && ([...path.links].some(id => !linked.has(id)) ||
         [...path.refs].some(ref => /^(note_block|highlight|page):/u.test(ref) && !live.has(ref))))
-        this.reportDisplaced(path.id, path.ref, "this note was saved. its outline placement is no longer visible.");
+        this.reportDisplaced(path.id, path.ref, "its outline placement is no longer visible.");
     }).catch(error => {if (this.active) {this.error = error; this.notify();}});
   }
   private body(row_id: string): NoteBody {

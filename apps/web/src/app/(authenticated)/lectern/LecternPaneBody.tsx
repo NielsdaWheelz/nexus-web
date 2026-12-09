@@ -2,6 +2,7 @@
 
 // Home: the Lectern in custom order, with local filtering, drag and selections.
 
+import { useUsablePaint } from "@/lib/workspace/useUsablePaint";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import CollectionView from "@/components/collections/CollectionView";
 import SuggestionsSection from "@/components/collections/SuggestionsSection";
@@ -106,6 +107,7 @@ function LecternContent() {
     return summary === null ? [] : [{ ...item, media_summary: summary }];
   });
   usePaneReturnReady(lectern.status !== "loading");
+  useUsablePaint(lectern.status === "ready");
 
   const filterRows = usePaneFilterRows({
     sourceKey: "Lectern.Items",

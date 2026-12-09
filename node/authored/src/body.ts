@@ -1,6 +1,6 @@
 /** Permanent single-block grammar and canonical text/codepoint projection. Code is
  * presentation only: marks and atoms survive every format change. */
-import { isResourceRef } from "./identity.ts";
+import { isResourceRef } from "./ref.ts";
 import {
   Schema,
   type MarkSpec,

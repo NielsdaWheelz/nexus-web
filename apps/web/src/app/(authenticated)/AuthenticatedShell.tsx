@@ -94,7 +94,7 @@ export default function AuthenticatedShell(props: {
       <RenderEnvironmentProvider value={props.renderEnvironment}>
         <MobileViewportProvider>
           <FeedbackProvider shell={boundShell}>
-            <AuthoredProvider accountId={props.account.accountId}>
+            <AuthoredProvider accountId={props.account.accountId} browserDocumentOnly={!installedApp && props.browserLifetime === undefined}>
               <AccountDayProvider>
               {props.deviceContent}
               <PinProvider accountId={props.account.accountId} browserLifetime={props.browserLifetime}>
@@ -107,7 +107,7 @@ export default function AuthenticatedShell(props: {
                     <ServerArrivalsProvider>
                       <ReaderProvider initialProfile={props.readerProfile}>
                         <Workspace accountId={props.account.accountId} initialState={props.initialState}
-                          initialPresentations={props.initialPresentations} locationLinkFailure={props.locationLinkFailure} bindSignIn={bindSignIn} />
+                          browserLifetime={props.browserLifetime} initialPresentations={props.initialPresentations} locationLinkFailure={props.locationLinkFailure} bindSignIn={bindSignIn} />
                       </ReaderProvider>
                     </ServerArrivalsProvider>
                   </ImportIntakeProvider>
@@ -128,6 +128,7 @@ export default function AuthenticatedShell(props: {
 function Workspace(props: {
   accountId: string;
   initialState: WorkspaceState;
+  browserLifetime?: string;
   initialPresentations?: InitialPresentations;
   locationLinkFailure: "TooLong" | "CalendarUnavailable" | null;
   bindSignIn: (signIn: (() => void) | null, busy: boolean) => void;
@@ -156,7 +157,7 @@ function Workspace(props: {
   }, [profile]);
   // Native owns account binding; these subscriptions read its committed local facts
   // for this account and retire with it.
-  useEffect(() => connectLocalContent({ accountId, indexPath: "/_nexus/device/downloads.json" }), [accountId]);
+  useEffect(() => installedApp ? connectLocalContent({ accountId, indexPath: "/_nexus/device/downloads.json" }) : undefined, [accountId]);
   useEffect(() => installedApp ? connectListening(accountId) : undefined, [accountId]);
   return (
     <PlayerPresentationProvider accountId={accountId}>
@@ -167,12 +168,12 @@ function Workspace(props: {
         style={readerSurfaceStyle(profile)}
       />
       <WorkspaceStoreProvider
-        initialState={props.initialState}
+        browserLifetime={props.browserLifetime} initialState={props.initialState}
         columnWidthPx={columnWidthPx}
       >
         <ChatWorkOwners />
         <WorkspaceEntryNotice locationLinkFailure={props.locationLinkFailure} />
-        <SignOutProvider>
+        <SignOutProvider browserLifetime={props.browserLifetime}>
           <MobileChromeProvider>
             {/* One Lectern owner wraps the workspace leaves and the player
                 runtime. The resource-action runtime reads every provider

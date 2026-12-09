@@ -1,5 +1,7 @@
 "use client";
 
+import "pdfjs-dist/web/pdf_viewer.css";
+
 // One pdf in pdf.js's viewer. Positions are page-relative (page, y down the
 // page), so they survive zoom. Links and destinations inside the pdf become
 // reader jumps. A failed open refreshes the file once and reopens at the

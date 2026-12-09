@@ -13,8 +13,10 @@ import { isAbortError } from "@/lib/errors";
 import { isRecord } from "@/lib/validation";
 import { WIRE_REVISION } from "./wire.gen";
 
+import { WIRE_HEADER, type StartedGet } from "./startedGet";
+
 export type ApiPath = `/api/${string}`;
-export const WIRE_HEADER = "X-Nexus-Wire";
+export { WIRE_HEADER };
 let accountBinding: { accountId: string } | null = null;
 /** An account assertion prevents a changed cookie jar from moving local data
  * into another account. It grants no authority; the BFF verifies the bearer. */
@@ -264,10 +266,25 @@ const CHECK_WAIT_MS = 30_000;
  * §9.2.1): the method is the request's own declaration, so a read sent as POST
  * waits too, bounded by its own deadline.
  */
-export async function apiFetch<T>(
+export function apiFetch<T>(
   path: ApiPath,
   init: RequestInit = {},
   readSuccess?: (response: Response, current: () => boolean) => Promise<T>,
+): Promise<T> {
+  return requestApi(path, init, readSuccess);
+}
+
+/** The ordinary reader can adopt a GET started by this document's entry. */
+export function entryGet<T>(path: ApiPath, account: string | null, signal?: AbortSignal, prepared?: StartedGet): Promise<T> {
+  return requestApi<T>(path, { signal, headers: account ? {"X-Nexus-Account": account} : undefined }, undefined, prepared);
+}
+
+const adopted = new WeakSet<StartedGet>();
+async function requestApi<T>(
+  path: ApiPath,
+  init: RequestInit,
+  readSuccess?: (response: Response, current: () => boolean) => Promise<T>,
+  prepared?: StartedGet,
 ): Promise<T> {
   const binding = captureApiAccount();
   const command = init.method !== undefined && init.method !== "GET" && init.method !== "HEAD";
@@ -284,7 +301,12 @@ export async function apiFetch<T>(
     throw new ApiError(426, "E_WIRE_MISMATCH", "Request sealed for another wire revision", { sent: false });
   headers.set(WIRE_HEADER, String(WIRE_REVISION));
   if (binding) headers.set("X-Nexus-Account", binding.accountId);
-  const requestId = headers.get("X-Request-ID") ?? createRandomId();
+  if (prepared) {
+    if (prepared.wire !== WIRE_REVISION || prepared.path !== path || prepared.account !== headers.get("X-Nexus-Account") || adopted.has(prepared))
+      throw new Error("early read does not belong to this request");
+    adopted.add(prepared);
+  }
+  const requestId = prepared?.requestId ?? headers.get("X-Request-ID") ?? createRandomId();
   headers.set("X-Request-ID", requestId);
   if (typeof init.body === "string") {
     headers.set("Content-Type", "application/json");
@@ -298,10 +320,10 @@ export async function apiFetch<T>(
       epoch_ms: Date.now(), elapsed_ms: performance.now() - started, ...facts,
     }));
   };
-  mark("dispatch");
+  mark(prepared ? "adopt" : "dispatch");
   let response: Response | undefined;
   try {
-    response = await fetch(path, { ...init, cache: "no-store", headers });
+    response = await (prepared?.response ?? fetch(path, { ...init, cache: "no-store", headers }));
     mark("headers", { status: response.status, response_request_id: response.headers.get("x-request-id") });
     const body = response.ok && readSuccess ? await readSuccess(response, () => isCurrentApiAccount(binding)) : await readResponse<T>(response);
     if (!isCurrentApiAccount(binding)) throw new DOMException("api account changed", "AbortError");

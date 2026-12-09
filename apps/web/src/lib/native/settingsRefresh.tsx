@@ -16,11 +16,11 @@ export function DeviceSettingsProvider({ children, browserLifetime }: { children
   const { say } = useOutcome();
   const refresh = useCallback(async function refresh(): Promise<void> {
     try {
-      if (browserLifetime === null) {
+      if (installedApp) {
         await refreshDeviceSettings();
         if (remoteAdmission() !== "Ready") throw new Error("settings refresh unavailable");
         window.dispatchEvent(new Event("nexus:device-settings-refreshed"));
-      } else {
+      } else if (browserLifetime !== null && navigator.locks) {
         await navigator.locks.request(browserSettingsRefreshLock, async () => {
           const [me, reader] = await Promise.all([
             apiFetch<ApiJson<"/me", "get">>("/api/me"),
@@ -37,8 +37,6 @@ export function DeviceSettingsProvider({ children, browserLifetime }: { children
         [{ label: "retry", commandKey: "RetryDeviceSettings", run: () => void refresh() }]);
     }
   }, [browserLifetime, say]);
-  // justify-defect: only the browser shell carries an admitted browser binding lifetime.
-  if (installedApp !== (browserLifetime === null)) throw new Error("settings refresh binding does not match its host");
   return <Context value={{ refresh }}>{children}</Context>;
 }
 

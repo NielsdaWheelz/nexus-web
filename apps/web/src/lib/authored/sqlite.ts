@@ -5,6 +5,7 @@
  * before restarting that owner; ordinary SQLite auto-aborts remain retryable. */
 // The pinned VFS patch returns SQLite error codes after an IndexedDB abort;
 // rejected Asyncify callbacks otherwise strand the account's SQL queue.
+import { authoredBrowserDatabase } from "./workerProtocol";
 import * as SQLite from "@journeyapps/wa-sqlite";
 import { DEVICE_PRAGMAS } from "@nexus/authored/schema";
 import SQLiteFactory from "@journeyapps/wa-sqlite/dist/wa-sqlite-async.mjs";
@@ -23,7 +24,7 @@ export async function openDatabase(accountId: string): Promise<Database> {
   // The package's bundled ambient declarations still describe its retired
   // one-argument constructor; the pinned JS exports create(name,module).
   const factory = IDBBatchAtomicVFS as unknown as { create(name: string, module: Parameters<typeof SQLite.Factory>[0]): Promise<Parameters<ReturnType<typeof SQLite.Factory>["vfs_register"]>[0]> };
-  const vfs = await factory.create(`nexus-authored-${accountId}`, sqliteModule);
+  const vfs = await factory.create(authoredBrowserDatabase(accountId), sqliteModule);
   sqlite.vfs_register(vfs, true);
   const handle = await sqlite.open_v2("authored.sqlite3");
   let unavailable: Error | null = null;

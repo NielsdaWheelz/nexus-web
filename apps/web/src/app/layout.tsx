@@ -1,7 +1,6 @@
 import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import "pdfjs-dist/web/pdf_viewer.css";
 import { SolarEffects } from "@/components/theme/SolarEffects";
 import { readThemeCookie } from "@/lib/theme/cookie";
 import { ROOM_CHROME } from "@/lib/theme/room";
@@ -138,6 +137,7 @@ export default async function RootLayout({
       data-theme={theme}
       className={`${inter.variable} ${jetbrainsMono.variable} ${ebGaramond.variable} ${cormorant.variable} ${imFellEnglish.variable} ${unifrakturMaguntia.variable}`}
     >
+      <head><link rel="manifest" href="/manifest.webmanifest" /></head>
       <body>
         <SolarEffects />
         <div className="app-viewport">{children}</div>

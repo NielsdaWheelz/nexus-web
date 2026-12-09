@@ -14,6 +14,7 @@ import {
   isOAuthProvider,
   loginPath,
   parseReturnTarget,
+  WORKSPACE_ENTRY_PARAMETER,
 } from "@/lib/auth/urls";
 import { getEnv } from "@/lib/env";
 import { AuthUnavailable, startOAuth, verify } from "@/lib/supabase/auth";
@@ -58,12 +59,15 @@ export async function GET(request: Request): Promise<NextResponse> {
     jar = [...live.cookies];
     rotation = { kind: "Write", writes: live.writes };
   }
-  const callback = expectedAccountPath(callbackPath(target, handoff ? { handoff: handoff.challenge } : undefined), expected);
+  const callback = new URL(expectedAccountPath(callbackPath(target, handoff ? { handoff: handoff.challenge } : undefined), expected), getEnv().appPublicOrigin);
+  const entry = params.get(WORKSPACE_ENTRY_PARAMETER);
+  if (mode === "link") callback.searchParams.set("mode", mode);
+  else if (!handoff && entry && /^[a-f0-9-]{36}$/u.test(entry)) callback.searchParams.set(WORKSPACE_ENTRY_PARAMETER, entry);
   const { url, writes } = await startOAuth(
     jar,
     provider,
     mode,
-    new URL(callback, getEnv().appPublicOrigin).toString(),
+    callback.toString(),
   );
   const effect: Effect = {
     kind: "Write",

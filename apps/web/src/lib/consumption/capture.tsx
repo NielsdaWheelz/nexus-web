@@ -3,7 +3,7 @@
 /** The ordinary activity observer owns eligibility. Closed spans keep their
  * immutable facts and admitted device binding in account SQLite until receipt. */
 import type { AuthoredStore } from "@nexus/authored/types";
-import { useAuthoredStore } from "@/lib/authored/provider";
+import { useOptionalAuthoredStore } from "@/lib/authored/provider";
 import { updateDeviceWork } from "@/lib/authored/deviceWork";
 import { publishChange } from "@/lib/api/changes";
 import { useOutcome } from "@/components/feedback/Feedback";
@@ -259,10 +259,11 @@ async function deliverActivity(store: AuthoredStore, signal: AbortSignal) {
 
 export function ActivityCapture(): null {
   const hydrated = useViewportState().hydrated;
-  const store = useAuthoredStore();
+  const local = useOptionalAuthoredStore();
   const {fail} = useOutcome();
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !local) return;
+    const store = local;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false, requested = false, failures = 0, checkBinding = true;
@@ -327,6 +328,6 @@ export function ActivityCapture(): null {
       window.removeEventListener("pagehide", leave); window.removeEventListener("pageshow", resume); window.removeEventListener("online", resume);
       leave(); owner = null; abort.abort(); clearTimeout(timer);
     };
-  }, [fail, hydrated, store]);
+  }, [fail, hydrated, local]);
   return null;
 }

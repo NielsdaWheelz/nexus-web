@@ -13,11 +13,13 @@ import { isAbortError } from "@/lib/errors";
 import { openDatabase } from "./sqlite";
 import { Persistence } from "./persistence";
 import { Sync } from "./sync";
+import { LOCAL_WORKER_REVISION } from "./workerProtocol";
 import { syncStatus } from "./status";
 
 interface WorkerScope { onconnect: ((event: MessageEvent) => void) | null; close(): void }
 const scope = self as unknown as WorkerScope;
 const ports = new Set<MessagePort>();
+const admitted = new WeakSet<MessagePort>();
 const indexOrders = new WeakMap<MessagePort, Set<string>>();
 let persistence: Persistence | null = null;
 let sync: Sync | null = null;
@@ -33,9 +35,9 @@ function serialize<T>(operation: () => Promise<T>): Promise<T> {
   return next;
 }
 function changed(corpusChanged = false, resourceRefs: readonly string[] | null = null, commandOwner: MessagePort | null = null) {
-  for (const port of ports) port.postMessage({ kind: "changed", corpus_changed: corpusChanged,
+  for (const port of ports) if (admitted.has(port)) port.postMessage({ kind: "changed", corpus_changed: corpusChanged,
     resource_refs: resourceRefs, owns_commit: port === commandOwner,
-    status: sync ? syncStatus(sync.facts) : "preparing", detail: sync?.detail ?? null, failure: sync?.facts.failure ?? null });
+    pending: sync?.facts.pending ?? false, status: sync ? syncStatus(sync.facts) : "preparing", detail: sync?.detail ?? null, failure: sync?.facts.failure ?? null });
 }
 /** `readResponse` takes any abort for its caller's, and here the caller may not have aborted:
  * Firefox rejects `text()` with AbortError when `response`'s deadline passes mid-body. That is
@@ -54,13 +56,14 @@ async function response(path: string, body: unknown | null, signal: AbortSignal)
   return result;
 }
 async function operation(port: MessagePort, op: string, input: Record<string, unknown>) {
-  if ((op === "hello" || op === "retire") && (input.wire_revision !== WIRE_REVISION || input.format_revision !== FORMAT_REVISION))
+  if (op === "protocol") return {local_revision: LOCAL_WORKER_REVISION, wire_revision: WIRE_REVISION, format_revision: FORMAT_REVISION};
+  if ((op === "hello" || op === "retire" || op === "pause_commands") && (input.local_revision !== LOCAL_WORKER_REVISION || input.wire_revision !== WIRE_REVISION || input.format_revision !== FORMAT_REVISION))
     throw new ApiError(426, "E_WIRE_MISMATCH", "close all nexus tabs to update local writing");
   if (op === "retire") {
     if (input.format_revision !== FORMAT_REVISION || typeof input.account_id !== "string" || account !== null && account !== input.account_id) throw new Error("authored retirement account or format mismatch");
     retired = true; sync?.close();
     await persistence?.db.close();
-    for (const current of ports) current.postMessage({ kind: "retired", wire_revision: WIRE_REVISION });
+    for (const current of ports) current.postMessage({ kind: "retired", local_revision: LOCAL_WORKER_REVISION, wire_revision: WIRE_REVISION });
     for (const current of ports) current.close();
     ports.clear(); scope.close(); return null;
   }
@@ -70,7 +73,9 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
     if (retired) throw new Error("authored account retired");
     if (!persistence) {
       account = input.account_id;
-      const opened = new Persistence(await openDatabase(account));
+      const opened = new Persistence(await openDatabase(account).catch(cause => {
+        throw Object.assign(new Error("couldn’t open the local notes database", {cause}), {code: "E_AUTHORED_LOCAL"});
+      }));
       try { await opened.initialize(account); }
       catch (error) { await opened.db.close(); throw error; }
       persistence = opened;
@@ -91,14 +96,15 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
           });
         },
       }, serialize, changed, () => {
-        for (const port of ports) port.postMessage({ kind: "evidence_changed" });
+        for (const port of ports) if (admitted.has(port)) port.postMessage({ kind: "evidence_changed" });
       });
       const state = await persistence.replica();
       sync.facts.ready = state.provisioning_complete;
       sync.facts.cursor = state.server_cursor;
       sync.facts.pending = await persistence.hasPending();
     }
-    return { wire_revision: WIRE_REVISION, format_revision: FORMAT_REVISION, status: syncStatus(sync!.facts), detail: sync!.detail, failure: sync!.facts.failure };
+    admitted.add(port);
+    return { local_revision: LOCAL_WORKER_REVISION, provisioned: sync!.facts.ready, pending: sync!.facts.pending, wire_revision: WIRE_REVISION, format_revision: FORMAT_REVISION, status: syncStatus(sync!.facts), detail: sync!.detail, failure: sync!.facts.failure };
   }
   if (op === "close") {
     ports.delete(port);
@@ -109,12 +115,13 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
       "DELETE FROM captured_index_orders WHERE token IN (SELECT value FROM json_each(?))", [JSON.stringify([...orders])]);
     return null;
   }
+  if (!admitted.has(port)) throw new ApiError(426, "E_WIRE_MISMATCH", "close all nexus tabs to update local writing");
   if (!persistence || retired) throw new Error("authored account is closed");
   switch (op) {
     case "pause_commands": {
       commandsPaused = input.paused === true;
       if (!commandsPaused) { const waiting = deferred.splice(0); for (const resume of waiting) resume(); }
-      return null;
+      return { local_revision: LOCAL_WORKER_REVISION };
     }
     case "command_begin": {
       const held = (await navigator.locks.query()).held?.find(lock => lock.name === `nexus-authored-command-${account}`);
@@ -126,7 +133,7 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
     case "command_end": if (preparation?.port === port && preparation.lease === input.lease) preparation = null; return null;
     case "uploaded": {
       const state = await persistence.replica();
-      if (BigInt(String(input.command_seq)) > BigInt(state.command_seq)) throw new Error("unknown authored source command");
+      if (input.account_id !== state.account_id || input.replica_id !== state.replica_id || BigInt(String(input.command_seq)) < 0n || BigInt(String(input.command_seq)) > BigInt(state.command_seq)) throw new Error("unknown authored source command");
       return (await persistence.db.all("SELECT command_seq FROM pending_changes WHERE command_seq=?", [BigInt(String(input.command_seq))])).length === 0;
     }
     case "device_rows": {
@@ -175,8 +182,10 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
       try {
         const frame = input.frame as unknown as CommitFrame;
         const result = await persistence.commit(frame);
-        if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), port);
-        sync!.facts.pending = await persistence.hasPending();
+        if (result.kind === "committed") {
+          sync!.facts.pending = result.pending;
+          changed(true, changedResourceRefs([frame.change]), port);
+        }
         return result;
       } finally { sync!.facts.saving = false; changed(); }
     }

@@ -35,7 +35,7 @@ export default function DownloadsPaneBody() {
   usePaneReturnReady(!loading);
   if (loading) return <Ruling />;
   if (error) return <Fact line={{ fact: "couldn’t read downloads on this device." }} speak />;
-  if (!available) return <Fact line={{ fact: "downloads need persistent device storage." }} />;
+  if (!available) return <Fact line={{ fact: "downloads need a prepared offline workspace and protected storage." }} />;
 
   async function change(pin: PinRow, op: "retry_pin" | "unpin", button: HTMLButtonElement) {
     if (!mutate || busy !== null) return;

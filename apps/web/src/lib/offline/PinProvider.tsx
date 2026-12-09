@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useAuthoredAvailability, useAuthoredSaveEvidence } from "@/lib/authored/provider";
+import { shellReady, subscribeShellReady } from "@/lib/authored/shell";
 import { installedApp } from "@/lib/native/admission";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
 import { useChangeStamp } from "@/lib/api/changes";
@@ -8,7 +10,7 @@ import { browserPinOwner, type BrowserPinOwner } from "./browserPins";
 import { localContentAvailable, localCall, localMutation, useLocalContent } from "./localContent";
 import { pinRoute, type EditionLease, type PinKey, type PinManifest, type PinRef, type PinRow } from "./pins";
 
-const BrowserPins = createContext<BrowserPinOwner | null>(null);
+const BrowserPins = createContext<BrowserPinOwner | null | undefined>(null);
 const EMPTY = { rows: null, retired: new Set<string>(), available: false, storageError: false };
 const empty = () => EMPTY;
 const noSubscription = () => () => {};
@@ -19,14 +21,20 @@ export function PinProvider({ accountId, browserLifetime, children }: {
   readonly children: ReactNode;
 }) {
   const stamp = useChangeStamp("Metadata", "Entries", "Notes", "Chats", "NoteBodies");
-  const [owner, setOwner] = useState<BrowserPinOwner | null>(null);
+  const replica = useAuthoredAvailability().kind;
+  const protectedStore = useAuthoredSaveEvidence().protected;
+  const packageReady = useSyncExternalStore(subscribeShellReady, shellReady, () => false);
+  const openBrowser = browserLifetime !== undefined && replica === "ready";
+  const [mounted, setOwner] = useState<BrowserPinOwner | null>(null);
   useEffect(() => {
-    if (browserLifetime === undefined) return;
+    if (!openBrowser) { setOwner(null); return; }
     const next = browserPinOwner(accountId, browserLifetime);
     const stop = next.start();
     setOwner(next);
     return stop;
-  }, [accountId, browserLifetime]);
+  }, [accountId, browserLifetime, openBrowser]);
+  const owner = openBrowser && mounted?.accountId === accountId && mounted.lifetime === browserLifetime ? mounted : null;
+  useEffect(() => { owner?.setAvailable(packageReady && protectedStore); }, [owner, packageReady, protectedStore]);
   useEffect(() => {
     if (owner) owner.refresh();
     else if (localContentAvailable) void localCall("check_pins").catch(() => undefined);
@@ -45,7 +53,8 @@ export function PinProvider({ accountId, browserLifetime, children }: {
       window.removeEventListener("online", check);
     };
   }, []);
-  return <BrowserPins value={owner}>{children}</BrowserPins>;
+  const checkingLocal = browserLifetime !== undefined && (replica === "opening" || openBrowser && !owner);
+  return <BrowserPins value={checkingLocal ? undefined : owner}>{children}</BrowserPins>;
 }
 
 async function nativeLease(row: PinRow): Promise<EditionLease> {
@@ -81,7 +90,7 @@ export function usePins() {
     available: localContentAvailable || snapshot.available,
     error: localContentAvailable ? native.error !== null : snapshot.storageError,
     retired: localContentAvailable ? native.retiredLeases ?? EMPTY.retired : snapshot.retired,
-    loading: localContentAvailable ? nativeIndex === null && native.error === null : !installedApp && (browser === null || snapshot.rows === null && !snapshot.storageError),
+    loading: localContentAvailable ? nativeIndex === null && native.error === null : !installedApp && (browser === undefined || !!browser && snapshot.rows === null && !snapshot.storageError),
     lease: localContentAvailable ? nativeLease : browser?.lease,
     mutate: localContentAvailable ? mutateNative : browser?.mutate,
   }), [browser, nativeIndex, native.error, native.retiredLeases, snapshot]);

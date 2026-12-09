@@ -297,8 +297,7 @@ async function runRefresh(
 // password and email-link operations. the tables are the provider codes each
 // operation can reach; their outcomes are what its form renders.
 
-export type SignInOutcome =
-  "SignedIn" | "InvalidCredentials" | "RateLimited" | "ServiceUnavailable";
+type SignInFailure = "InvalidCredentials" | "RateLimited" | "ServiceUnavailable";
 export type RecoveryOutcome =
   "Requested" | "RateLimited" | "ServiceUnavailable";
 export type UpdateOutcome =
@@ -311,7 +310,7 @@ export type ConfirmOutcome =
   "Confirmed" | "InvalidOrExpired" | "RateLimited" | "ServiceUnavailable";
 export type EmailChangeOutcome = "Sent" | "InUse" | "Failed" | "SessionEnded";
 
-const SIGN_IN: Record<string, SignInOutcome> = {
+const SIGN_IN: Record<string, SignInFailure> = {
   invalid_credentials: "InvalidCredentials",
   email_address_invalid: "InvalidCredentials",
   email_not_confirmed: "InvalidCredentials",
@@ -327,24 +326,26 @@ export async function signInWithPassword(
   cookies: readonly CookieValue[],
   email: string,
   password: string,
-): Promise<{ outcome: SignInOutcome; writes: readonly CookieWrite[]; tokens: Tokens | null }> {
+): Promise<
+  | { outcome: "SignedIn"; writes: readonly CookieWrite[]; tokens: Tokens; userId: string }
+  | { outcome: SignInFailure }
+> {
   const { auth, writes, call } = client(withoutSession(cookies));
   const result = await call(
     auth.signInWithPassword({ email: email.trim().toLowerCase(), password }),
   );
-  if ("unavailable" in result) return { outcome: "ServiceUnavailable", writes, tokens: null };
+  if ("unavailable" in result) return { outcome: "ServiceUnavailable" };
   const { data, error } = result;
   if (error) {
     return {
       outcome:
         SIGN_IN[error.code ?? ""] ?? unexpected("password sign-in", error),
-      writes, tokens: null,
     };
   }
   if (!data?.session) {
     throw new Error("Supabase password sign-in returned no session");
   }
-  return { outcome: "SignedIn", writes, tokens: { accessToken: data.session.access_token, refreshToken: data.session.refresh_token } };
+  return { outcome: "SignedIn", writes, userId: data.session.user.id, tokens: { accessToken: data.session.access_token, refreshToken: data.session.refresh_token } };
 }
 
 // every account-dependent failure answers like an unknown address (no

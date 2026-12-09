@@ -726,7 +726,7 @@ export class OutlineHistory {
             link.link_id === edge.link_id && isVisible(link.add_vv, link.remove_vv) &&
             positionAt(link, endpoint)?.value === (edge.endpoint_a === endpoint ? edge.position_a : edge.position_b)));
           return placed ? {kind: "applied", intents: [...retainedMoves.map(move), ...additions]}
-            : {kind: "skipped", reason: "the outline changed. the new note was saved without a placement."};
+            : {kind: "skipped", reason: "the outline changed before the new note could be placed."};
         }}});
     this.hold(group, admitted.created);
     group.after = change.after(admitted.created);

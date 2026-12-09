@@ -99,14 +99,15 @@ export const LITERAL_WRITE_SQL = `INSERT INTO literal_fields(ref,title,body,quot
 export function foldedFields(row: Record<string, unknown>): [string,string,string] {
   return [foldFilterText(String(row.title ?? "")), foldFilterText(String(row.body ?? "")), foldFilterText(String(row.quote ?? ""))];
 }
-export const SEARCH_INDEX_SQL = `${readable()}, indexed AS (
+const searchIndex = (source: string, predicate: string) => `${source}, indexed AS (
   SELECT ref,projection_json,json_extract(projection_json,'$.kind') AS kind,
   json_extract(projection_json,'$.title') AS title,json_extract(projection_json,'$.local_date') AS local_date FROM readable
 ) INSERT INTO search_documents(ref,text) SELECT ref,CASE kind
   WHEN 'page' THEN COALESCE(NULLIF(title,''),${DAILY_TITLE_SQL},'untitled page')
   WHEN 'note' THEN COALESCE(json_extract(projection_json,'$.body_text'),'')
   WHEN 'highlight' THEN ${HIGHLIGHT_SEARCH_SQL} || ' ' || COALESCE(json_extract(projection_json,'$.body_text'),'')
-  ELSE COALESCE(title,'') END FROM indexed WHERE ref=? ON CONFLICT(ref) DO UPDATE SET text=excluded.text WHERE search_documents.text IS NOT excluded.text`;
+  ELSE COALESCE(title,'') END FROM indexed WHERE ${predicate} ON CONFLICT(ref) DO UPDATE SET text=excluded.text WHERE search_documents.text IS NOT excluded.text`;
+export const SEARCH_INDEX_SQL = searchIndex(readable(), "ref=?");
 export const SEARCH_REMOVE_SQL = `${readable()} DELETE FROM search_documents WHERE ref=?1 AND NOT EXISTS(SELECT 1 FROM readable WHERE readable.ref=?1)`;
 
 function live(ref: string): string {
@@ -126,6 +127,9 @@ const boundedReadable = (passageProjection = "p.projection_json") => `
   UNION ALL
   SELECT 'passage_anchor:'||p.anchor_id AS ref,${passageProjection} AS projection_json
   FROM wanted w CROSS JOIN passages p ON p.anchor_id=substr(w.ref,16) WHERE w.ref='passage_anchor:'||p.anchor_id`;
+const stagingSearch = `WITH wanted(ref) AS MATERIALIZED(SELECT value FROM json_each(?)),readable AS NOT MATERIALIZED(${boundedReadable()})`;
+export const SEARCH_STAGE_INDEX_SQL = searchIndex(stagingSearch, "true");
+export const SEARCH_STAGE_REMOVE_SQL = `${stagingSearch} DELETE FROM search_documents WHERE ref IN (SELECT ref FROM wanted EXCEPT SELECT ref FROM readable)`;
 const SEARCH_FAMILY = `CASE substr(d.ref,1,instr(d.ref,':')-1)
   WHEN 'note_block' THEN 'notes' WHEN 'page' THEN 'notes' WHEN 'highlight' THEN 'highlights'
   WHEN 'passage_anchor' THEN 'saved_passages' WHEN 'media' THEN 'documents' WHEN 'podcast' THEN 'documents' WHEN 'feed' THEN 'documents'

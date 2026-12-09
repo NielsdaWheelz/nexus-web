@@ -102,7 +102,7 @@ export function useLocalOutlineRoot({rootRef, rootMode, rootField, prelude = EMP
     if (href === null) throw new Error("Displaced writing needs a permanent address");
     const key = `displaced-note:${ref}`;
     stage.hold({key, owner: {address: {kind: "Workspace"}}, frame: null, risk: false, attempt: 0,
-      line: {fact: "the note is saved on this device.", reason}, verbs: [
+      line: {fact: "the note is available here.", reason}, verbs: [
         {label: "open note", href, onActivate: event => {
           const current = workspace();
           const result = activateTargetLink({event, target: {href}, runtime: {

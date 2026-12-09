@@ -63,3 +63,13 @@ export function resourceIconForScheme(scheme: ResourceScheme): Icon.Glyph {
 export function resourceTypeLabel(scheme: ResourceScheme): string {
   return SCHEMES[scheme][1];
 }
+
+/** An absent atom label names its type; literal labels remain literal. */
+export function embedDisplayLabel(ref: string, field: unknown, label: unknown): string {
+  if (typeof label === "string") return label;
+  if (field === "annotation") return "annotation";
+  const parsed = parseResourceRef(ref);
+  // justify-defect: typed authored bodies contain canonical resource references.
+  if (!parsed) throw new TypeError("invalid embedded resource ref");
+  return resourceTypeLabel(parsed.scheme);
+}

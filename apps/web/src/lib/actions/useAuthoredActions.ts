@@ -9,7 +9,7 @@
 import { flushSync } from "react-dom";
 import { createElement, useCallback, useState, useSyncExternalStore } from "react";
 import type { LocalDate, ResourceProjection } from "@nexus/authored/types";
-import { useAuthoredStore } from "@/lib/authored/provider";
+import { useOptionalAuthoredStore } from "@/lib/authored/provider";
 import { useWritingRuntime } from "@/lib/notes/hooks";
 import { LocalCommitError, type LocalCommit } from "@/lib/notes/runtime";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
@@ -45,7 +45,7 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
   readonly prepare: (signal: AbortSignal) => void;
   readonly read: { readonly request: AbortSignal; readonly label: string | null; readonly actions: readonly ActionDescriptor[] } | null;
 } {
-  const store = useAuthoredStore();
+  const store = useOptionalAuthoredStore();
   const writing = useWritingRuntime();
   const { ctx, run } = useActionRuntime();
   const busy = useBusyActionIds(ref);
@@ -55,7 +55,7 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
   const saving = useSyncExternalStore(writing?.subscribe ?? noSubscription, writing?.snapshot ?? idle, idle);
   const [settled, setSettled] = useState<{ request: AbortSignal; ref: string | null; resource: ResourceProjection | null; today: LocalDate | null } | null>(null);
   const prepare = useCallback((signal: AbortSignal) => {
-    if (ref === null || !/^(note_block|page|highlight):/u.test(ref)) { setSettled({ request: signal, ref, resource: null, today }); return; }
+    if (store === null || ref === null || !/^(note_block|page|highlight):/u.test(ref)) { setSettled({ request: signal, ref, resource: null, today }); return; }
     // An unreadable local store owns nothing here; the menu keeps the server's verbs.
     void store.query({ kind: "resource", ref }).then(
       (result) => { if (!signal.aborted) setSettled({ request: signal, ref, resource: result.rows[0]?.resource ?? null, today }); },

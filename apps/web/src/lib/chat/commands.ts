@@ -1,5 +1,6 @@
 "use client";
 
+import type { CommandKey } from "@nexus/authored/types";
 import type { Outcome } from "@/components/feedback/Feedback";
 import type { Line, Verb } from "@/components/feedback/stage";
 import { publishChange } from "@/lib/api/changes";
@@ -80,7 +81,7 @@ function createCommands(accountId: string) {
   const refusedSelections = new Map<string, number>();
   let retired = false;
   let flight: Promise<CommandOutcome> | null = null;
-  let pending: { command: ChatCommand; body: string | null; uncertain: boolean; attempt: number; controller: AbortController; prefix: Promise<string>; accepted: ((receipt: AcceptedReceipt) => void) | null } | null = null;
+  let pending: { command: ChatCommand; body: string | null; uncertain: boolean; attempt: number; controller: AbortController; prefix: Promise<CommandKey> | null; accepted: ((receipt: AcceptedReceipt) => void) | null } | null = null;
   const listeners = new Set<() => void>();
   const emit = () => { for (const listener of listeners) listener(); };
   const set = (value: CommandState) => { state = value; emit(); };
@@ -96,9 +97,10 @@ function createCommands(accountId: string) {
     let accepted: AcceptedReceipt;
     set({ kind: "Busy", command, phase: attempt.body === null && command.kind !== "DeleteTurn" ? "Preparing" : "Sending", attempt: attempt.attempt, standing: attempt.uncertain ? { kind: "Unknown", refused: null } : null });
     try {
-      if (command.kind !== "DeleteTurn" && attempt.body === null) {
+      if (attempt.prefix !== null && command.kind !== "DeleteTurn" && attempt.body === null) {
+        const prefix = attempt.prefix;
         attempt.body = await requestWithDeadline({ signal: controller.signal, timeoutMs: 30_000, request: async signal => {
-          await getWritingRuntime(accountId).whenUploaded(attempt.prefix, signal);
+          await getWritingRuntime(accountId).whenUploaded(prefix, signal);
           const { data } = await requestWithRetry(next => apiFetch<ApiJson<"/me", "get">>("/api/me", { signal: next }), signal);
           return JSON.stringify(command.kind === "Send" ? { ...command.request, expected_deletion_revision: data.chat_deletion_revision }
             : { selection: command.selection, expected_deletion_revision: data.chat_deletion_revision });
@@ -175,8 +177,8 @@ function createCommands(accountId: string) {
     execute(command: ChatCommand, accepted: ((receipt: AcceptedReceipt) => void) | null = null): Promise<CommandOutcome> {
       if (!active()) return Promise.resolve({ kind: "Handled" });
       if (pending !== null || flight !== null) return Promise.resolve({ kind: "Pending" });
-      const prefix = command.kind === "DeleteTurn" ? Promise.resolve("0") : getWritingRuntime(accountId).committedPrefix();
-      void prefix.catch(() => {});
+      const prefix = command.kind === "DeleteTurn" ? null : getWritingRuntime(accountId).committedPrefix();
+      void prefix?.catch(() => {});
       pending = { command, body: null, uncertain: false, attempt: 0, controller: new AbortController(), prefix, accepted };
       defect = null;
       return run();

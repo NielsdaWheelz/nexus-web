@@ -1,9 +1,19 @@
-/** Confirmed browser identity and workspace metadata. This is account authority
- * for local access; expiring credentials only suspend remote work. */
+/** The browser's local account fence. All decisions use one committed view of these records. */
 import type { NativeBootstrap } from "@/lib/native/contracts";
 import type { WorkspaceState } from "@/lib/workspace/model";
+
+import { authoredBrowserDatabase } from "./workerProtocol";
+
 export type BrowserBinding = Pick<NativeBootstrap, "account" | "reader_profile" | "workspace">;
+export type BrowserAdmission =
+  | { kind: "retiring"; accountId: string; lifetime: string | null }
+  | { kind: "signed_out"; fence: string | null }
+  | { kind: "needs_entry" }
+  | { kind: "bound"; binding: BrowserBinding; lifetime: string };
+
 export const browserSettingsRefreshLock = "nexus-browser-settings-refresh";
+export const browserAccountTransition = "nexus-authored-account-transition";
+
 export async function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("nexus-authored-binding", 1);
@@ -12,142 +22,122 @@ export async function database(): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result);
   });
 }
-export async function readBrowserBinding(): Promise<BrowserBinding | null> {
+
+async function admissionTransaction<T>(
+  mode: IDBTransactionMode,
+  decide: (state: BrowserAdmission, store: IDBObjectStore) => T,
+): Promise<T> {
   const db = await database();
-  try { return await new Promise((resolve, reject) => {
-    const request = db.transaction("binding", "readonly").objectStore("binding").get("current");
-    request.onsuccess = () => resolve(request.result ?? null); request.onerror = () => reject(request.error);
-  }); } finally { db.close(); }
-}
-export async function writeBrowserBinding(binding: BrowserBinding, expectedLifetime: string): Promise<void> {
-  const db = await database();
-  try { await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction("binding", "readwrite", { durability: "strict" });
-    const store = tx.objectStore("binding");
-    const retiring = store.get("retiring");
-    const signedOut = store.get("signed_out");
-    const current = store.get("current");
-    const lifetime = store.get("lifetime");
-    lifetime.onsuccess = () => {
-      const existing = current.result as BrowserBinding | undefined;
-      if (retiring.result != null || signedOut.result === true || lifetime.result !== expectedLifetime || existing && existing.account.account_id !== binding.account.account_id) { tx.abort(); return; }
-      if (!existing) store.put(binding, "current");
-    };
-    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); tx.onerror = () => reject(tx.error);
-  }); } finally { db.close(); }
-}
-export async function saveBrowserWorkspace(accountId: string, workspace: WorkspaceState) {
-  const db = await database();
-  try { await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction("binding", "readwrite", { durability: "strict" });
-    const store = tx.objectStore("binding");
-    const current = store.get("current");
-    const retiring = store.get("retiring");
-    retiring.onsuccess = () => {
-      const binding = current.result as BrowserBinding | undefined;
-      if (retiring.result != null || binding?.account.account_id !== accountId) { tx.abort(); return; }
-      store.put({ ...binding, workspace }, "current");
-    };
-    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error ?? new Error("browser account retired before workspace save")); tx.onerror = () => reject(tx.error);
-  }); } finally { db.close(); }
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("binding", mode, { durability: "strict" });
+      const store = tx.objectStore("binding");
+      const retiring = store.get("retiring");
+      const signedOut = store.get("signed_out");
+      const current = store.get("current");
+      const lifetime = store.get("lifetime");
+      let result: T;
+      lifetime.onsuccess = () => {
+        // justify-type-assertion: the transaction owner writes these durable records.
+        const binding = current.result as BrowserBinding | undefined;
+        const token = lifetime.result as string | undefined;
+        const state: BrowserAdmission = retiring.result != null ? { kind: "retiring", accountId: retiring.result, lifetime: token ?? null }
+          : signedOut.result === true ? { kind: "signed_out", fence: token ?? null }
+          : binding && token ? { kind: "bound", binding, lifetime: token }
+          : { kind: "needs_entry" };
+        try { result = decide(state, store); }
+        catch (error) { reject(error); tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally { db.close(); }
 }
 
-/** update confirmed settings without overwriting a concurrently saved workspace. */
-export async function saveBrowserSettings(
-  settings: Pick<BrowserBinding, "account" | "reader_profile"> | { account: Pick<BrowserBinding["account"], "account_id" | "cards_new_per_day"> },
-  expectedLifetime: string,
-): Promise<void> {
-  const db = await database();
-  try { await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction("binding", "readwrite", { durability: "strict" });
-    const store = tx.objectStore("binding");
-    const current = store.get("current");
-    const retiring = store.get("retiring");
-    const signedOut = store.get("signed_out");
-    const lifetime = store.get("lifetime");
-    lifetime.onsuccess = () => {
-      // justify-type-assertion: binding.ts alone writes this account-scoped record.
-      const binding = current.result as BrowserBinding | undefined;
-      if (retiring.result != null || signedOut.result === true || lifetime.result !== expectedLifetime || binding?.account.account_id !== settings.account.account_id) { tx.abort(); return; }
-      store.put({ ...binding, ...settings, account: { ...binding.account, ...settings.account } }, "current");
-    };
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error("browser account changed before settings refresh"));
-    tx.onerror = () => reject(tx.error);
-  }); } finally { db.close(); }
+export function readBrowserAdmission(): Promise<BrowserAdmission> {
+  return admissionTransaction("readonly", state => state);
 }
 
-export async function markBrowserRetiring(accountId: string): Promise<void> {
-  const binding = await readBrowserBinding();
-  if (binding?.account.account_id !== accountId) throw new Error("browser account changed before sign out");
-  const db = await database();
-  try { await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction("binding", "readwrite", { durability: "strict" });
-    tx.objectStore("binding").put(accountId, "retiring");
-    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); tx.onerror = () => reject(tx.error);
-  }); } finally { db.close(); }
-}
-export async function readBrowserRetiring(): Promise<string | null> {
-  const db = await database();
-  try { return await new Promise((resolve, reject) => {
-    const request = db.transaction("binding", "readonly").objectStore("binding").get("retiring");
-    request.onsuccess = () => resolve(request.result ?? null); request.onerror = () => reject(request.error);
-  }); } finally { db.close(); }
-}
-export async function clearBrowserRetiring(): Promise<void> {
-  const db = await database();
-  try { await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction("binding", "readwrite", { durability: "strict" });
-    tx.objectStore("binding").delete("retiring"); tx.objectStore("binding").delete("current"); tx.objectStore("binding").delete("lifetime"); tx.objectStore("binding").delete("recent_targets"); tx.objectStore("binding").put(true, "signed_out");
-    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); tx.onerror = () => reject(tx.error);
-  }); } finally { db.close(); }
-}
-
-/** A retired browser account requires a new explicit sign-in intent, even if
- * offline signout could not reach the server to clear its HTTP-only cookies. */
-export async function browserSignedOut(): Promise<boolean> {
-  const db = await database();
-  try { return await new Promise((resolve, reject) => {
-    const request = db.transaction("binding", "readonly").objectStore("binding").get("signed_out");
-    request.onsuccess = () => resolve(request.result === true); request.onerror = () => reject(request.error);
-  }); } finally { db.close(); }
-}
-export async function beginBrowserSignIn(): Promise<void> {
-  await navigator.locks.request("nexus-authored-account-transition", async () => {
-    // A prior signout must finish its HTTP-only cookie clearing before login.
-    const db = await database();
-    try { await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("binding", "readwrite", { durability: "strict" });
-      tx.objectStore("binding").delete("signed_out");
-      tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); tx.onerror = () => reject(tx.error);
-    }); } finally { db.close(); }
+export function writeBrowserBinding(binding: BrowserBinding, signInFence: { fence: string | null } | null): Promise<string> {
+  return admissionTransaction("readwrite", (state, store) => {
+    if (state.kind === "bound" && state.binding.account.account_id === binding.account.account_id) return state.lifetime;
+    if (state.kind !== "needs_entry" && !(state.kind === "signed_out" && signInFence?.fence === state.fence))
+      throw new Error("browser account changed before workspace entry");
+    const lifetime = crypto.randomUUID();
+    store.put(binding, "current");
+    store.put(lifetime, "lifetime");
+    store.delete("signed_out");
+    return lifetime;
   });
 }
 
-/** Read the binding and capture its lifetime in the same transaction. */
-export async function readBrowserAdmission(): Promise<{ binding: BrowserBinding | null; lifetime: string }> {
-  const db = await database();
-  try { return await new Promise((resolve, reject) => {
-    const tx = db.transaction("binding", "readwrite", { durability: "strict" });
-    const store = tx.objectStore("binding");
-    const current = store.get("current");
-    const retiring = store.get("retiring");
-    const signedOut = store.get("signed_out");
-    const lifetime = store.get("lifetime");
-    let result: { binding: BrowserBinding | null; lifetime: string };
-    lifetime.onsuccess = () => {
-      if (retiring.result != null || signedOut.result === true) { tx.abort(); return; }
-      let binding = current.result as BrowserBinding | undefined;
-      if (binding && binding.account.cards_new_per_day == null) {
-        binding = { ...binding, account: { ...binding.account, cards_new_per_day: 10 } };
-        store.put(binding, "current");
-      }
-      const token = lifetime.result ?? crypto.randomUUID();
-      if (lifetime.result == null) store.put(token, "lifetime");
-      result = { binding: binding ?? null, lifetime: token };
-    };
-    tx.oncomplete = () => resolve(result);
-    tx.onabort = () => reject(tx.error ?? new Error("browser admission failed"));
-    tx.onerror = () => reject(tx.error);
-  }); } finally { db.close(); }
+export function saveBrowserWorkspace(accountId: string, lifetime: string, workspace: WorkspaceState): Promise<void> {
+  return admissionTransaction("readwrite", (state, store) => {
+    if (state.kind !== "bound" || state.lifetime !== lifetime || state.binding.account.account_id !== accountId)
+      throw new Error("browser account changed before workspace save");
+    store.put({ ...state.binding, workspace }, "current");
+  });
+}
+
+type BrowserSettings = Pick<BrowserBinding, "account" | "reader_profile"> |
+  { account: Pick<BrowserBinding["account"], "account_id" | "cards_new_per_day"> };
+
+export function saveBrowserSettings(settings: BrowserSettings, lifetime: string): Promise<void> {
+  return admissionTransaction("readwrite", (state, store) => {
+    if (state.kind !== "bound" || state.lifetime !== lifetime || state.binding.account.account_id !== settings.account.account_id)
+      throw new Error("browser account changed before settings refresh");
+    store.put({ ...state.binding, ...settings, account: { ...state.binding.account, ...settings.account } }, "current");
+  });
+}
+
+export function markBrowserRetiring(accountId: string, lifetime: string): Promise<void> {
+  return admissionTransaction("readwrite", (state, store) => {
+    if (state.kind === "retiring" && state.accountId === accountId && state.lifetime === lifetime) return;
+    if (state.kind === "needs_entry") store.put(lifetime, "lifetime");
+    else if (state.kind !== "bound" || state.lifetime !== lifetime || state.binding.account.account_id !== accountId)
+      throw new Error("browser account changed before sign out");
+    store.put(accountId, "retiring");
+  });
+}
+
+export function clearBrowserRetiring(accountId: string): Promise<void> {
+  return admissionTransaction("readwrite", (state, store) => {
+    if (state.kind !== "needs_entry" && (state.kind !== "retiring" || state.accountId !== accountId))
+      throw new Error("local sign out lost its account fence");
+    store.delete("retiring");
+    store.delete("current");
+    store.put(crypto.randomUUID(), "lifetime");
+    store.delete("recent_targets");
+    store.put(true, "signed_out");
+  });
+}
+
+const retirementEvent = "nexus:browser-account-retiring";
+
+export type BrowserRetirementNotice = { accountId: string; lifetime: string | null };
+export function watchBrowserRetirement(retire: (notice: BrowserRetirementNotice) => void): () => void {
+  const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(retirementEvent);
+  const receive = ({ detail }: CustomEvent<BrowserRetirementNotice>) => retire(detail);
+  if (channel !== null) channel.onmessage = ({ data }: MessageEvent<BrowserRetirementNotice>) => retire(data);
+  window.addEventListener(retirementEvent, receive as EventListener);
+  return () => { channel?.close(); window.removeEventListener(retirementEvent, receive as EventListener); };
+}
+
+export function announceRetirement(notice: BrowserRetirementNotice) {
+  if (typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel(retirementEvent);
+    channel.postMessage(notice);
+    channel.close();
+  }
+  window.dispatchEvent(new CustomEvent(retirementEvent, { detail: notice }));
+}
+
+/** Only a successful negative inventory can bypass SQLite before first read.
+ * A database that exists still has to report whether it published a replica. */
+export async function browserReplicaAbsent(accountId: string): Promise<boolean> {
+  try {
+    const databases = await indexedDB.databases();
+    return databases.every(db => typeof db.name === "string" && db.name !== authoredBrowserDatabase(accountId));
+  } catch { return false; }
 }
