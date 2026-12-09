@@ -99,24 +99,10 @@
 .earlierText { display: flex; align-items: baseline; min-inline-size: 0; white-space: nowrap; }
 .earlierTitles { margin-inline-start: var(--space-3); overflow: hidden; color: var(--ink-faint); text-overflow: ellipsis; }
 
-.legend { position: relative; display: flex; flex: 0 0 auto; min-block-size: 3.5rem; box-shadow: inset 0 calc(-1 * var(--stroke-hairline)) var(--edge-subtle); }
-.strip { display: flex; flex: 1 1 auto; min-inline-size: 0; overflow-x: auto; padding-inline-start: var(--space-2); scrollbar-width: none; }
-.strip::-webkit-scrollbar { display: none; }
-.sign { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; inline-size: 2.875rem; min-block-size: 3.5rem; padding: 0; border: 0; background: transparent; color: var(--ink-muted); cursor: pointer; touch-action: pan-x pinch-zoom; -webkit-touch-callout: none; user-select: none; }
-.sign:active { color: var(--ink); }
-.sign:focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: -0.125rem; }
-.paired { inline-size: 3.75rem; min-inline-size: max-content; }
-.action { flex-direction: column; gap: var(--space-1); padding-block: var(--space-1); color: var(--ink); font: var(--weight-regular) var(--text-xs) / var(--leading-tight) var(--font-sans); white-space: nowrap; }
-.sign > :is(svg, span) { animation: appear var(--duration-instant) var(--ease-glide); }
-@keyframes appear { from { opacity: 0; } }
-.actionGlyph { position: relative; display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.25rem; }
-/* The noun keeps its optical center. The cross clears its outside stroke by 2px. */
-.add { position: absolute; inset-inline-start: calc(100% - 0.0625rem); inset-block-end: -0.0625rem; }
-.importSign { inline-size: auto; min-inline-size: 2.875rem; }
+.importSign { --legend-sign-width: auto; --legend-sign-min-width: 2.875rem; }
 .importCount { margin-inline-start: var(--space-1); color: var(--ink-muted); font: var(--weight-regular) var(--text-xs) / 1 var(--font-sans); font-variant-numeric: tabular-nums; }
-.legendEnd { display: flex; flex: 0 0 auto; padding-inline-end: var(--space-2); }
-.catchword { isolation: isolate; inline-size: 3rem; min-inline-size: max-content; color: var(--ink-muted); }
-.catchword[data-active] { color: var(--ink); }
+.catchword { isolation: isolate; --legend-sign-width: 3rem; --legend-sign-min-width: max-content; --legend-sign-ink: var(--ink-muted); }
+.catchword[data-active] { --legend-sign-ink: var(--ink); }
 .catchword[data-active]::before { content: ""; position: absolute; z-index: -1; inset: 0.125rem; border-radius: var(--radius-md); background: var(--surface-active); }
 
 .field { display: grid; flex: 0 0 auto; grid-template-columns: 3.25rem minmax(0, 1fr) auto 3rem; align-items: center; block-size: 3.75rem; background: var(--surface-canvas); }
@@ -132,8 +118,6 @@
 
 /* At enlarged type the go hint takes its own line so the insertion point stays visible. */
 @container switchboard (width < 18rem) {
-  .legendEnd { padding-inline-end: var(--space-1); }
-  .legendEnd .sign { inline-size: max(48px, 2.5rem); min-inline-size: max-content; }
   .field { grid-template-columns: 48px minmax(0, 1fr) 48px; block-size: auto; }
   .field input { block-size: auto; min-block-size: 48px; padding-block: var(--space-2); }
   .field > :last-child { grid-column: 3; grid-row: 1; }
@@ -146,8 +130,6 @@
 :global([data-theme="light"]) .field input::placeholder, :global([data-theme="elvish"]) .field input::placeholder { font-style: italic; }
 :global([data-theme="elvish"]) :is(.sideHead, .trailing > span, .earlier, .earlierCount) { font: italic var(--text-sm) / 1 var(--font-serif); letter-spacing: 0; }
 :global([data-theme="elvish"]) .work { font-family: var(--font-serif); font-size: var(--text-sm); }
-:global([data-theme="elvish"]) .legend { box-shadow: none; }
-:global([data-theme="elvish"]) .legend::after { content: ""; position: absolute; inset-inline: 0; inset-block-end: calc(-0.375rem - var(--stroke-hairline) / 2); block-size: 0.75rem; color: var(--edge-strong); opacity: calc((0.28 + 0.72 * var(--moon)) * 0.5 * var(--ornament-root)); background: linear-gradient(90deg, transparent, currentcolor 12%, currentcolor 88%, transparent); mask: var(--elvish-vine) left center / 15rem 0.75rem repeat-x; pointer-events: none; }
 
 .sheet .page { padding-inline: var(--space-4); }
 .sheet .header { min-height: 64px; gap: var(--space-1); }
@@ -239,16 +221,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .star circle, .star [data-lit] { transition: none; }
-  .sign > :is(svg, span) { animation: none; }
 }
 
 @media (forced-colors: active) {
   .sheet .row[data-active] { outline: 2px solid Highlight; outline-offset: -2px; }
   .catchword[data-active] { outline: 2px solid Highlight; outline-offset: -0.625rem; }
-  .sign { color: ButtonText; }
   .star circle, .star [data-lit] { fill: CanvasText; }
-  .legend { box-shadow: inset 0 calc(-1 * var(--stroke-hairline)) CanvasText; }
-  :global([data-theme="elvish"]) .legend::after { background: CanvasText; mask: none; opacity: 1; block-size: var(--stroke-hairline); inset-block-end: 0; }
   .nexusFace { border-color: CanvasText; background: Canvas; box-shadow: none; }
   .nexusMark { color: CanvasText; }
   .nexusCount { border-color: Canvas; background: CanvasText; color: Canvas; }

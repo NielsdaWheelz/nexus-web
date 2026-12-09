@@ -3,7 +3,7 @@
 // The thumb index reads down: a page above a fixed legend and field. A tap follows;
 // a held target opens beside. Open panes own their separate hold-and-drag gesture.
 import * as Icon from "@/lib/ui/icons";
-import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent, type KeyboardEvent } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from "react";
 import AccountMenu from "@/components/appnav/AccountMenu";
 import { isAccountDestinationId } from "@/components/appnav/navModel";
 import AsterismMark from "@/components/AsterismMark";
@@ -14,6 +14,7 @@ import type { NexusController } from "@/components/nexus/useNexusController";
 import { PlayerGlyph } from "@/components/player/PlayerGlyph";
 import { ExcerptText } from "@/components/resources/ResourceBody";
 import Button from "@/components/ui/Button";
+import { Legend, LegendSign } from "@/components/ui/Legend";
 import MobileSheet from "@/components/ui/MobileSheet";
 import collection from "@/components/ui/Collection.module.css";
 import type { NexusRow, NexusTargetActivation } from "@/lib/nexus/model";
@@ -25,9 +26,9 @@ import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
 import { playerStatus } from "@/lib/player/barModel";
 import { usePlayerSession } from "@/lib/player/playerRuntime";
 import { cx } from "@/lib/ui/cx";
-import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
-import { getInteractionGeneration, isTopmostInteractionOwner } from "@/lib/ui/overlay";
+import { isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
+import { usePress } from "@/lib/ui/usePress";
 import nexus from "@/components/nexus/Nexus.module.css";
 import styles from "./Switchboard.module.css";
 
@@ -36,8 +37,6 @@ const PASSAGES_ID = "mobile-nexus-passages";
 const EARLIER_ID = "mobile-nexus-earlier";
 const ECHO_ID = "mobile-nexus-echo";
 const NOTICE_ID = "mobile-nexus-notices";
-const HOLD_MS = 500;
-const HOLD_SLOP_PX = 8;
 const PLACES = placeRows();
 const ImportGlyph = NEXUS_COMMANDS["Nexus.Quick.Import"].icon;
 
@@ -52,106 +51,13 @@ function targetActivation(event: TargetActivationEvent): NexusTargetActivation |
   return activation.kind === "Open" ? { disposition: { kind: activation.intent === "new_pane" ? "Fork" : "Follow" } } : null;
 }
 
-/** A stationary hold opens a destination beside. A writing key acts only on a short release. */
-function usePalettePress({ open, query, page }: { open: boolean; query: string; page: NexusController["page"]["kind"] }) {
-  const pending = useRef<{
-    pointer: number; x: number; y: number; generation: number; element: HTMLElement;
-    kind: "Hold" | "Tap"; began: number; timer: ReturnType<typeof setTimeout> | null; run(): void;
-  } | null>(null);
-  const touchPress = useRef(false);
-  const clear = useCallback(() => {
-    if (pending.current?.timer != null) clearTimeout(pending.current.timer);
-    pending.current = null;
-  }, []);
-  const cancel = useCallback(() => {
-    // A destination normally follows on its native click. A stale release must consume that click too.
-    if (pending.current?.kind === "Hold") suppressPointerReleaseClick(pending.current.pointer);
-    clear();
-  }, [clear]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const lifetime = new AbortController();
-    const options = { capture: true, signal: lifetime.signal };
-    const fresh = (event: Event) => { cancel(); touchPress.current = event instanceof globalThis.PointerEvent && event.pointerType === "touch"; };
-    window.addEventListener("pointerdown", fresh, options);
-    window.addEventListener("keydown", fresh, options);
-    window.addEventListener("pointermove", event => {
-      const press = pending.current;
-      if (press && (event.pointerId !== press.pointer || Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLOP_PX)) cancel();
-    }, options);
-    window.addEventListener("pointerup", event => {
-      const press = pending.current;
-      if (!press) return;
-      if (event.pointerId !== press.pointer ||
-          Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLOP_PX ||
-          !press.element.contains(document.elementFromPoint(event.clientX, event.clientY)) ||
-          press.generation !== getInteractionGeneration() || !isTopmostInteractionOwner("Nexus")) { cancel(); return; }
-      const held = event.timeStamp - press.began >= HOLD_MS;
-      if (held && press.timer !== null) { cancel(); press.run(); return; }
-      clear();
-      if (press.kind === "Tap" && !held) press.run();
-    }, options);
-    window.addEventListener("pointercancel", cancel, options);
-    window.addEventListener("scroll", cancel, options);
-    window.addEventListener("blur", cancel, { signal: lifetime.signal });
-    return () => { cancel(); lifetime.abort(); };
-  }, [open, cancel, clear]);
-  useLayoutEffect(cancel, [open, query, page, cancel]);
-  function start(event: PointerEvent<HTMLElement>, kind: "Hold" | "Tap", run: () => void) {
-    if (!event.isPrimary || event.button !== 0) return;
-    const { pointerId: pointer, clientX: x, clientY: y, currentTarget: element } = event;
-    if (kind === "Tap") {
-      event.preventDefault(); // keep the field and its candidate until the release is admitted
-      suppressPointerReleaseClick(pointer);
-    }
-    const press = { kind, pointer, x, y, element, began: event.timeStamp, generation: getInteractionGeneration(), run,
-      timer: kind === "Hold" && event.pointerType === "touch" ? setTimeout(() => {
-        if (pending.current !== press) return;
-        cancel();
-        if (element.isConnected && press.generation === getInteractionGeneration() && isTopmostInteractionOwner("Nexus")) run();
-      }, HOLD_MS) : null };
-    pending.current = press;
-  }
-  const hold = (run: () => void) => ({
-    onPointerDown(event: PointerEvent<HTMLElement>) { start(event, "Hold", run); },
-    onContextMenu(event: MouseEvent<HTMLElement>) {
-      event.preventDefault(); event.stopPropagation();
-      const press = pending.current;
-      cancel();
-      if (!isTopmostInteractionOwner("Nexus")) return;
-      if (touchPress.current || event.nativeEvent instanceof globalThis.PointerEvent && event.nativeEvent.pointerType === "touch") {
-        if (press?.kind !== "Hold" || press.element !== event.currentTarget || press.generation !== getInteractionGeneration() || !press.element.isConnected) return;
-        press.run();
-      } else run();
-    },
-    onKeyDown(event: KeyboardEvent<HTMLElement>) {
-      if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
-      event.preventDefault(); event.stopPropagation();
-      if (!event.repeat && !event.nativeEvent.isComposing && isTopmostInteractionOwner("Nexus")) run();
-    },
-  });
-  const tap = (run: (element: HTMLElement) => void) => ({
-    onPointerDown(event: PointerEvent<HTMLElement>) {
-      const element = event.currentTarget;
-      start(event, "Tap", () => run(element));
-    },
-    onClick(event: MouseEvent<HTMLElement>) { if (event.detail === 0 && isTopmostInteractionOwner("Nexus")) run(event.currentTarget); },
-    onContextMenu(event: MouseEvent<HTMLElement>) { event.preventDefault(); },
-    onKeyDown(event: KeyboardEvent<HTMLElement>) {
-      if ((event.key === "Enter" || event.key === " ") && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
-    },
-  });
-  return { hold, tap };
-}
-
 function NowPlayingSign({ onClick }: { onClick(): void }) {
   const { failed, sounding, description } = playerStatus(usePlayerSession());
   const statusId = useId();
-  return <button type="button" className={styles.sign} aria-label="now playing" aria-haspopup="dialog"
+  return <LegendSign aria-label="now playing" aria-haspopup="dialog" glyph={<PlayerGlyph failed={failed} sounding={sounding} />}
     aria-describedby={description === null ? undefined : statusId} onClick={onClick}>
-    <PlayerGlyph failed={failed} sounding={sounding} />
     {description !== null ? <span id={statusId} className="sr-only">{description}</span> : null}
-  </button>;
+  </LegendSign>;
 }
 
 export default function SwitchboardTask({ controller }: { controller: NexusController }) {
@@ -170,7 +76,11 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const taskPointerId = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   if (!controller.open && expanded) setExpanded(false);
-  const { hold, tap } = usePalettePress({ open: controller.open, query: controller.query, page: controller.page.kind });
+  const { hold, tap } = usePress({
+    active: controller.open,
+    admits: () => isTopmostInteractionOwner("Nexus"),
+    resetOn: `${controller.page.kind}:${controller.query}`,
+  });
   const typed = controller.rootMode === "Typed";
   useLayoutEffect(() => {
     taskPointerId.current = null;
@@ -322,6 +232,12 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
     else bands.push({ label, sideHead, rows: [item] });
   }
   const head = (text: string) => <div role="row" className={styles.sideHead} aria-hidden="true"><div role="gridcell">{text}</div></div>;
+  const legendEnd = catchword ? <LegendSign className={styles.catchword} data-nexus-control={catchword.key}
+    aria-label={search ? "all search results" : "search results for this literal text"} data-active={controller.selectedKey === catchword.key || undefined}
+    aria-disabled={catchword.action.kind === "Unavailable" || undefined} caption="results" glyph={<Icon.Search size="1.25rem" />}
+    {...catchwordHold} onPointerDown={event => { event.preventDefault(); catchwordHold.onPointerDown(event); }}
+    onClick={event => openResults(targetActivation(event))} onKeyDown={event => { catchwordHold.onKeyDown(event); openResults(targetActivation(event)); }}
+  /> : <NowPlayingSign onClick={controller.nowPlaying} />;
   const root = <>
     <h2 ref={headingRef} className="sr-only" tabIndex={-1} data-switchboard-heading>Nexus</h2>
     <div className="sr-only" role="status" aria-label="search status" aria-live="polite" aria-atomic="true">{typed && !controller.pending ? `${count} results shown.` : null}</div>
@@ -352,57 +268,49 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         {typed ? <NexusNotices controller={controller} id={`${NOTICE_ID}-apparatus`} set="Apparatus" returnFocus={() => headingRef.current} /> : null}
       </div>
     </NexusPaneDrag>
-    <div role="group" aria-label={typed ? "use this text" : "places"} className={styles.legend} onFocusCapture={trackFocus}>
-      <div ref={stripRef} className={styles.strip} onScroll={event => { if (!typed) blankStripOffset.current = event.currentTarget.scrollLeft; }}>
-        {typed ? TEXT_ACTIONS.map(action => <button key={action.command} type="button" className={cx(styles.sign, styles.paired, styles.action)}
-          data-nexus-control={`TextAction:${action.command}`} aria-label={action.label}
-          {...tap(element => {
-            const field = inputRef.current;
-            const text = controller.query;
-            if (!field || field.value !== text) return;
-            if (finishComposition.current) {
-              // Only this activation may settle and send the candidate the finger actually pressed.
-              element.focus({ preventScroll: true });
-              if (inputRef.current !== field) return;
-              const settled = !finishComposition.current && field.value === text;
-              field.focus({ preventScroll: true });
-              if (!settled) return;
-            }
-            controller.runTextAction(action.command, text);
-          })}>
-          <span className={styles.actionGlyph} aria-hidden="true"><action.icon size="1.25rem" />
-            {action.add ? <Icon.Add className={styles.add} size="0.75rem" /> : null}</span>
-          <span>{action.caption}</span>
-        </button>) : <>{PLACES.map((place, index) => {
-          const gesture = hold(() => beside(place));
-          return <button key={place.key} type="button" className={cx(styles.sign, index < TEXT_ACTIONS.length && styles.paired)} data-nexus-control={place.key} aria-label={place.label}
-            {...gesture} onClick={event => activate(place, event)} onKeyDown={event => { gesture.onKeyDown(event); activate(place, event); }}><place.icon size="1.25rem" aria-hidden="true" /></button>;
+    <Legend label={typed ? "use this text" : "places"} onFocusCapture={trackFocus} end={legendEnd}
+      stripRef={stripRef} onStripScroll={event => { if (!typed) blankStripOffset.current = event.currentTarget.scrollLeft; }}>
+      {typed ? TEXT_ACTIONS.map(action => <LegendSign key={action.command} paired caption={action.caption}
+        data-nexus-control={`TextAction:${action.command}`} aria-label={action.label} glyph={<action.icon size="1.25rem" />}
+        badge={action.add ? <Icon.Add size="0.75rem" /> : null}
+        {...tap(element => {
+          const field = inputRef.current;
+          const text = controller.query;
+          if (!field || field.value !== text) return;
+          if (finishComposition.current) {
+            // Only this activation may settle and send the candidate the finger actually pressed.
+            element.focus({ preventScroll: true });
+            if (inputRef.current !== field) return;
+            const settled = !finishComposition.current && field.value === text;
+            field.focus({ preventScroll: true });
+            if (!settled) return;
+          }
+          controller.runTextAction(action.command, text);
         })}
-        <button type="button" className={cx(styles.sign, styles.importSign)} data-nexus-control="QuickAction:Nexus.Quick.Import"
-          aria-label={controller.importing > 0 ? `import, ${controller.importing} importing` : "import"}
-          {...importHold} onClick={activateImport} onKeyDown={event => { importHold.onKeyDown(event); activateImport(event); }}><ImportGlyph size="1.25rem" aria-hidden="true" />{controller.importing > 0 ? <span className={styles.importCount}>{controller.importing}</span> : null}</button>
-        <AccountMenu activeId={accountId} placement="above" align="end"
-          renderTrigger={(trigger, mark) => <button {...trigger} className={styles.sign} aria-current={accountId === null ? undefined : "page"}>{mark}</button>}
-          onNavigate={(event, destination) => {
-            const activation = workspaceTargetActivationIntent(event);
-            if (activation.kind === "Unowned") return "unhandled";
-            event.preventDefault();
-            if (activation.kind === "Consume") return "consumed";
-            if (!controller.openTarget({ kind: "InternalHref", href: destination.href, labelHint: destination.label }, activation.intent === "new_pane" ? { disposition: { kind: "Fork" } } : undefined)) return "consumed";
-            return "handled-destination-focus";
-          }} />
-        </>}
-      </div>
-      <div className={styles.legendEnd}>
-        {catchword ? <button type="button" className={cx(styles.sign, styles.action, styles.catchword)} data-nexus-control={catchword.key}
-          aria-label={search ? "all search results" : "search results for this literal text"} data-active={controller.selectedKey === catchword.key || undefined}
-          aria-disabled={catchword.action.kind === "Unavailable" || undefined}
-          {...catchwordHold} onPointerDown={event => { event.preventDefault(); catchwordHold.onPointerDown(event); }}
-          onClick={event => openResults(targetActivation(event))} onKeyDown={event => { catchwordHold.onKeyDown(event); openResults(targetActivation(event)); }}>
-          <Icon.Search size="1.25rem" aria-hidden="true" /><span>results</span>
-        </button> : <NowPlayingSign onClick={controller.nowPlaying} />}
-      </div>
-    </div>
+      />) : <>{PLACES.map((place, index) => {
+        const gesture = hold(() => beside(place));
+        return <LegendSign key={place.key} paired={index < TEXT_ACTIONS.length}
+          data-nexus-control={place.key} aria-label={place.label} glyph={<place.icon size="1.25rem" aria-hidden="true" />}
+          {...gesture} onClick={event => activate(place, event)} onKeyDown={event => { gesture.onKeyDown(event); activate(place, event); }} />;
+      })}
+      <LegendSign className={styles.importSign} data-nexus-control="QuickAction:Nexus.Quick.Import"
+        aria-label={controller.importing > 0 ? `import, ${controller.importing} importing` : "import"}
+        glyph={<ImportGlyph size="1.25rem" aria-hidden="true" />}
+        {...importHold} onClick={activateImport} onKeyDown={event => { importHold.onKeyDown(event); activateImport(event); }}>
+        {controller.importing > 0 ? <span className={styles.importCount}>{controller.importing}</span> : null}
+      </LegendSign>
+      <AccountMenu activeId={accountId} placement="above" align="end"
+        renderTrigger={(trigger, mark) => <LegendSign {...trigger} glyph={mark} aria-current={accountId === null ? undefined : "page"} />}
+        onNavigate={(event, destination) => {
+          const activation = workspaceTargetActivationIntent(event);
+          if (activation.kind === "Unowned") return "unhandled";
+          event.preventDefault();
+          if (activation.kind === "Consume") return "consumed";
+          if (!controller.openTarget({ kind: "InternalHref", href: destination.href, labelHint: destination.label }, activation.intent === "new_pane" ? { disposition: { kind: "Fork" } } : undefined)) return "consumed";
+          return "handled-destination-focus";
+        }} />
+      </>}
+    </Legend>
     <div className={styles.field}>
       <span className={styles.star} aria-hidden="true" style={{ "--star-grace": `${STAR_GRACE_MS}ms`, "--star-onset": `${STAR_ONSET_MS}ms` } as CSSProperties}>
         <AsterismMark size="1.25rem" lit={[controller.sources.device === "Idle" || controller.sources.device === "Answered", controller.sources.names === "Idle" || controller.sources.names === "Answered", controller.sources.texts === "Idle" || controller.sources.texts === "Answered"]} />
