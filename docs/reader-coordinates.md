@@ -48,7 +48,8 @@ the grapheme batches, the long-cluster refusal and the client's drift error go: 
 ```rust
 // rust/text/src/canonical.rs
 pub enum Ns { Html, Svg, MathMl }
-pub enum Ev { Open { ns: Ns, tag: String, attrs: Vec<(String, String)> }, Close, Text(String), Comment(String) }
+pub struct Attr { pub name: String, pub value: String }
+pub enum Ev { Open { ns: Ns, tag: String, attrs: Vec<Attr> }, Close, Text(String), Comment(String) }
 pub struct Run { pub at: u32, pub len: u32, pub event: u32, pub lo: u32, pub hi: u32 }
 pub struct Canon {
     pub text: String,
@@ -60,9 +61,9 @@ pub fn events(html: &str) -> Vec<Ev>;          // html5ever. native only
 pub fn serialize(events: &[Ev]) -> String;     // rule 6 of the text. native only
 pub fn fixpoint(html: &str) -> Option<(String, Vec<Ev>)>;   // rule 6: the string `serialize(events(·))` leaves alone, and its events. None past 128 passes or 511 deep. native only
 // rust/text/src/quote.rs. native and wasm
-pub struct Norm { pub text: String, pub bounds: Vec<u32> }   // bounds[i]: the raw code point of normalized i, and one past the end
+pub struct Norm { pub text: String, pub bounds: Vec<u32> }   // bounds[i]: the lowest raw code point normalized i came from, and one past the end
 pub fn normalize(text: &str) -> Norm;                         // nfc by 15.0; whitespace runs to one space; trimmed
-pub struct Normalizer;                                        // the same in pieces: push(text, last) -> chunk, start, edits
+pub struct Normalizer;                                        // the same in pieces: push(text, last) -> chunk, start, edits. bound for wasm alone: no server code normalizes in pieces
 pub fn quote_context(text: &str, start: u32, end: u32) -> (String, String);   // 64 normalized code points each side of a raw range, trimmed, inside `text`
 pub struct Source<'a> { pub text: &'a str, pub fragment: u32, pub base: u32, pub start_cut: bool, pub end_cut: bool }
 pub struct Span { pub fragment: u32, pub start: u32, pub end: u32 }           // raw code points of the fragment's text
@@ -73,8 +74,10 @@ pub fn passage_id(account: Uuid, source_ref: &str, exact: &str, prefix: &str, su
 
 - **a run** says canonical code points `[at, at + len)` come from utf-16 units `[lo, hi)` of event `event`. three kinds: text, where the code points are the source's own and a range inside the run is cut by counting code points; a collapsed run, one space from many units; a made newline, whose event is the open, close or `br` that made it, with `lo = hi = 0`. a code point composed from several source scalars has one run for each, at the same `at`.
 - **both mappings are today's,** restated on runs. canonical to source: the source spans of every run that meets the range, in document order; spans that do not touch stay separate ranges, as `domTextRanges.ts` returns them now. source to canonical: the run holding the point; inside a collapsed or composed run a start goes to `at`, an end to `at + len`. a range that meets only made newlines selects nothing.
+- **events are a parser's.** `canonicalize` and `serialize` take a balanced list whose tag and attribute names a parser made: `events`, or a walk of a tree. they panic on another, and `serialize` writes a name as given.
+- **a `Norm`'s bounds can step back** where nfc reordered or composed marks, since each is the lowest source of its code point. a raw range taken from them is checked by normalizing it, as `place` does.
 - **`bounds`** are python's of today (`canonicalize.py:149-156, 215-232, 287-291, 345-366`): taken after trimming and composition; an element with no text sits where the next text begins; a slot keeps its side of its boundary.
-- **`place`** takes each source as a slice of a fragment's text at `base`, cut or whole at each end. it matches under `normalize` on both sides and returns raw ranges whose normal form is the quote. at a cut end, context running past the slice need only agree inside it. two slices that hold one occurrence hold one occurrence. a result other than the hint counts only when every source was offered. this is `match_quote_in_sources` of today with a hint and the fallback of rule 4.
+- **`place`** takes each source as a slice of a fragment's text at `base`, cut or whole at each end. it matches under `normalize` on both sides and returns raw ranges whose normal form is the quote. at a cut end, context running past the slice need only agree inside it. whitespace at a cut end is inside it: where a slice begins with whitespace, the context shows a space before the slice's first word, and likewise at its end. two slices that hold one occurrence hold one occurrence. a result other than the hint counts only when every source was offered. this is `match_quote_in_sources` of today with a hint and the fallback of rule 4, and one refusal more: today's matcher overlooks the space at a cut end when the context runs past the slice, and accepts a letter there.
 - **`quote_context`** is given the text the capturer may read: a part's capture stops at the part's bounds. the reader, the librarian and the picker all call it; none slices raw text first.
 - **`passage_id`** is today's recipe, unchanged: sha-256 of the json object `exact`, `prefix`, `suffix` as `JSON.stringify` writes it, then uuid v5 of `passage:<byte length of source_ref>:<source_ref><hash>` in the account's namespace. it hashes what it is given. an existing binding still wins.
 - **across the wasm boundary:** one call per unit; events go in as a tag table, one text buffer and one `Uint32Array`; `bounds` and `runs` return flat.
@@ -93,7 +96,7 @@ a stored-data migration, run once by `python/scripts/recanonicalize.py`, deleted
 
 - fragments whose html or text changes, by owner (a media, a capture, a transcript), by kind (html alone, text) and by the first difference: table, carriage return, long node, comment, serializer, other. `other` is empty or explained.
 - fragments with no fixed point: over the cap, each with its depth and its last two strings; deeper than 511. none is expected over the cap. one is a cycle or a deep misnesting, and is read before the rule is blamed.
-- fragments whose first write reads back as another tree, the ones `fixpoint` takes a third pass for: each with the first event at which the two reads differ, by its path in the first write, and whether its text differs. `reparse` is a column beside the first difference, not one of its values. and the most passes any fragment took.
+- fragments whose first write reads back as another tree, the ones `fixpoint` takes a third pass for: each with the first event at which the two reads differ, by its path in the first write, and whether its text differs. `reparse` is a column beside the first difference, not one of its values. and the most passes any storable fragment took.
 - every row of the table below that touches a changed fragment, each store counted alone; changed media by pinned and unpinned; server manifests of changed media.
 - every stored passage: is its id the one `passage_id` mints from its stored tuple, and is its tuple already normal. every anchor: what `place` returns for it on today's text.
 
@@ -155,7 +158,7 @@ uv run --locked --project python python python/scripts/recanonicalize.py \
   --database-url "$NEXUS_RESTORED_DATABASE_URL"
 ```
 
-the script emits json lines in one repeatable-read, read-only transaction. text-change labels use the surviving markup as evidence, in table, carriage-return, long-node and comment order. each text change includes its first differing code-point offset and the surrounding text for review. the server's saved workspace visits are counted from their current and history hrefs.
+the script emits json lines in one repeatable-read, read-only transaction. a text change is labelled by the event under its first differing code point: inside a table, a text node with a carriage return, a long node, beside a comment, and otherwise `other`. each text change includes its first differing code-point offset and the surrounding text for review. the server's saved workspace visits are counted from their current and history hrefs.
 
 ## boundaries
 
