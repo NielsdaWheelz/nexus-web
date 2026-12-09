@@ -6,6 +6,7 @@ import type { HighlightColor } from "@/lib/documentReader/model";
 import { sameBody } from "@nexus/authored/body";
 import type { Capture } from "@/lib/documentReader/annotations";
 import type { Line } from "@/components/feedback/stage";
+import type { LocalCommit } from "@/lib/notes/runtime";
 
 export type NoteEdit = Parameters<NoteEditorProps["onEdit"]>[0];
 type Body = NoteEditorProps["body"];
@@ -29,10 +30,9 @@ export function recordDraftEdit(history: DraftHistory, edit: NoteEdit): DraftHis
 export type DraftIssue =
   | { kind: "Source" | "Capture" | "Capacity"; line: Line }
   | { kind: "Orphaned"; line: Line }
-  /** Preparation retries its retained gesture and says so in the composer. Commit retries its
-   * frozen account command; its one home is the writing runtime's risk slip. */
+  /** Preparation belongs to the passage. A sealed failure belongs to the account's exact command. */
   | { kind: "Failed"; phase: "Preparation"; attempt: number; retry: () => void }
-  | { kind: "Failed"; phase: "Commit"; retry: () => void };
+  | { kind: "Failed"; phase: "Commit"; occurrence: object; retry: () => Promise<LocalCommit> | null };
 
 
 export interface ComposerDraft {

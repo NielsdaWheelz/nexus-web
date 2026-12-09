@@ -465,10 +465,10 @@ export function useSelectionComposer(input: {
         };
         if (error instanceof LocalCommitError) {
           intent = null;
-          failed = {kind: "Failed", phase: "Commit", retry: () => {
-            if (!retrying()) return;
+          failed = {kind: "Failed", phase: "Commit", occurrence: error.occurrence, retry: () => {
+            if (!retrying()) return null;
             store.update(entry.id, value => ({...value, operation}));
-            void error.retry().catch(() => {intent = null; endOperation(failed);});
+            return error.retry().catch(error => {intent = null; endOperation(failed); throw error;});
           }};
           endOperation(failed);
           void error.completion.then(finish, () => undefined).catch(error => onError(error, "couldn’t save the passage."));

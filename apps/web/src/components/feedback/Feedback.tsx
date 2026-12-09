@@ -96,9 +96,12 @@ export function useResendFeedback(): (input: { line: Line; resend: CommandVerb |
  * and stands it where it now renders; two owners of one id share one row, standing where the
  * earlier renders; an owner whose id changes lets the old row go at once. `attempt` keys speech,
  * so a failed retry speaks again. */
-export function Hold({ id, attempt = 0, line, verbs, risk = false, modal }: { id: string; attempt?: number; line: Line; verbs?: Verbs | null; risk?: boolean; modal?: Layer | null }) {
+export function Hold({ id, attempt = 0, line, verbs, risk = false, modal, address: ownedAddress }: {
+  id: string; attempt?: number; line: Line; verbs?: Verbs | null; risk?: boolean; modal?: Layer | null; address?: Address;
+}) {
   const stage = useStage();
-  const address = useAddress();
+  const localAddress = useAddress();
+  const address = ownedAddress ?? localAddress;
   const frame = useContext(OverlayContext);
   const owner = useRef<Owner>({ address });
   useLayoutEffect(() => {

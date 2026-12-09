@@ -40,7 +40,8 @@ export interface WritingDocument {
   subscribePendingEdits(listener: () => void): () => void;
 }
 export class LocalCommitError extends Error {
-  constructor(message: string, readonly cause: unknown, readonly retry: () => Promise<LocalCommit>, readonly completion: Promise<LocalCommit>) { super(message); this.name = "LocalCommitError"; }
+  constructor(message: string, readonly cause: unknown, readonly occurrence: object,
+    readonly retry: () => Promise<LocalCommit>, readonly completion: Promise<LocalCommit>) { super(message); this.name = "LocalCommitError"; }
 }
 export function isAuthoredStorageFailure(error: unknown): boolean {
   return error instanceof Error && "code" in error && (error.code === "E_AUTHORED_LOCAL" || error.code === "E_AUTHORED_WORKER_STOPPED");
@@ -489,7 +490,10 @@ export class WritingRuntime {
   private reportFailure(owner: FailedCommit, error: unknown): void {
     if (this.retired) return;
     this.publish({ error, error_occurrence: owner.occurrence, error_refs: owner.selection.refs });
-    const failure = new LocalCommitError("couldn’t save on this device", error, async () => { await this.retry(); return owner.settled; }, owner.settled);
+    const failure = new LocalCommitError("couldn’t save on this device", error, owner.occurrence, async () => {
+      if (this.failed === owner) await this.retry();
+      return owner.settled;
+    }, owner.settled);
     owner.refuse(failure);
     owner.retry_failure?.(failure);
   }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { flushSync } from "react-dom";
 import * as Icon from "@/lib/ui/icons";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
+import { usePassageCommitNotice } from "@/lib/authored/provider";
 import { Announcement } from "@/components/feedback/Announcement";
 import { StageAnchor } from "@/components/feedback/Slips";
 import type { Retract, Verb } from "@/components/feedback/stage";
@@ -85,6 +86,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   const [spoken, setSpoken] = useState<{ text: string } | null>(null);
   const copying = usePassageCopy(draft?.id);
   const copy = copying.copy;
+  const commitFailure = draft?.issue?.kind === "Failed" && draft.issue.phase === "Commit" ? draft.issue : null;
+  usePassageCommitNotice(paneId ?? null, commitFailure, commitFailure && draft && bodyHasContent(draft.body) ? () => copy(draft.body.body_text) : null);
   const refinementId = useId();
   const questionEditor = useRef<NoteEditorHandle | null>(null);
   const editorReady = useCallback((handle: NoteEditorHandle | null) => { questionEditor.current = handle; }, []);
@@ -497,7 +500,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         {words ? <Button iconOnly icon={<Icon.Dismiss />} aria-label="clear draft" className={styles.clearDraft} onClick={composer.clear} /> : null}
       </div>
       {!isMobile && fieldOpen ? <div className={styles.legendKeys}>enter sends · shift+enter breaks · {usesMeta(platform) ? "cmd" : "ctrl"}+enter asks</div> : null}
-      {failed ? <Hold id={`passage-write:${draft.id}`} attempt={failed.phase === "Preparation" ? failed.attempt : 0} risk={words}
+      {failed?.phase === "Preparation" ? <Hold id={`passage-write:${draft.id}`} attempt={failed.attempt} risk={words}
         line={words ? UNSAVED : { fact: "couldn’t save the highlight." }}
         verbs={words ? [retrySave(failed.retry, operation !== undefined), copyText] : [retrySave(failed.retry, operation !== undefined)]} />
         : problem ? <Hold id={`passage-issue:${draft.id}`} risk={hasWork} line={problem} verbs={hasWork ? [copyText] : null} />
