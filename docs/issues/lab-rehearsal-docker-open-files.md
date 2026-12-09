@@ -51,5 +51,5 @@ at `bf4783301` from [jarvis pr #412](https://github.com/NielsdaWheelz/jarvis/pul
 on 2026-12-09 both outline-links labs removed their owned runtimes. the installed
 android lab also verified its package absent. the wrapper retained clean
 `rehearsal-05zlcjke/checkout` and `rehearsal-mkija259/checkout` with pid `5791`.
-the `final-v4` and `device-v6` receipts and independently verified hashes are
-in `~/.local/state/dev-server/evidence/outline-links-532a20f2c/` on macbook.
+the `final-v4` and `device-v6` receipts were independently verified during the
+outline-links qualification.
