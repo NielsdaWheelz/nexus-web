@@ -316,7 +316,9 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
     begin(date);
     return () => release(date);
   }, [date, ownsOpening, begin, release]);
-  const recordDate = started && day !== null ? date : null;
+  // The attached arrival can read its record while the anchor places focus.
+  const attachedArrival = attached && date === arrival && today !== null && date < today;
+  const recordDate = (started || attachedArrival) && day !== null ? date : null;
   const completed = useWorkRegister(useMemo(() => recordDate !== null && today !== null
     ? {kind:"work_record", local_date:recordDate, today} : null, [recordDate, today]));
   const completedError = completed.read.error ?? completed.error;
