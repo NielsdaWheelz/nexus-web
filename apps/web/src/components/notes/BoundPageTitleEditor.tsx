@@ -18,6 +18,12 @@ import styles from "./BoundPageTitleEditor.module.css";
 import type { TextEditorHandle, NoteEditorProps, StructuralKeys } from "./NoteEditor";
 import { outlineHistoryCommand, outlineStructuralCommand } from "@/lib/shortcuts";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
+
+function setTitleSelection(input: HTMLTextAreaElement, anchor: number, head: number): void {
+  if (anchor > head) input.setSelectionRange(head, anchor, "backward");
+  else input.setSelectionRange(anchor, head, anchor === head ? "none" : "forward");
+}
+
 export default function BoundPageTitleEditor({ pageRef, document: suppliedDocument, label = "page title", editable = true, placeholder = "untitled page", onEnter, inputRef, history: suppliedHistory, structuralKeys, onEditorReady, onSelectionChange, readingFrame = null }: {
   document?: WritingDocument;
   readingFrame?: object | null;
@@ -51,7 +57,10 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
   const latest = useRef({onEditorReady, onSelectionChange, onEnter, editable, suppliedHistory, structuralKeys, readingFrame});
   latest.current = {onEditorReady, onSelectionChange, onEnter, editable, suppliedHistory, structuralKeys, readingFrame};
   const enter = useCallback(() => {nativeRelease.current(); latest.current.onEnter?.();}, []);
-  const selection = useCallback(() => ({anchor: (ref.current?.selectionStart ?? 0) + 1, head: (ref.current?.selectionEnd ?? 0) + 1}), [ref]);
+  const selection = useCallback(() => {
+    const input = ref.current, start = (input?.selectionStart ?? 0) + 1, end = (input?.selectionEnd ?? 0) + 1;
+    return input?.selectionDirection === "backward" ? {anchor: end, head: start} : {anchor: start, head: end};
+  }, [ref]);
   const step = useCallback((redo: boolean) => {
     if (latest.current.readingFrame !== null) return;
     if (history.current) {if (redo) history.current.redo(); else history.current.undo();}
@@ -73,15 +82,16 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
       const text = doc.getText("title"), input = ref.current;
       const pending = pendingSelection.current;
       const waiting = pending && pending.input === input && pending.intent === inputIntent.current ? pending : null;
-      const start = Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, waiting?.anchor ?? input?.selectionStart ?? 0));
-      const end = Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, waiting?.head ?? input?.selectionEnd ?? 0));
+      const at = selection();
+      const anchor = Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, waiting?.anchor ?? at.anchor - 1));
+      const head = Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, waiting?.head ?? at.head - 1));
       Y.applyUpdate(doc, Y.encodeStateAsUpdate(document.doc, Y.encodeStateVector(doc)));
       const next = text.toString();
       pendingSelection.current = null;
       if (input && input.ownerDocument.activeElement === input) {
-        const a = Y.createAbsolutePositionFromRelativePosition(start, doc)?.index ?? 0;
-        const b = Y.createAbsolutePositionFromRelativePosition(end, doc)?.index ?? a;
-        if (input.value === next) input.setSelectionRange(a, b);
+        const a = Y.createAbsolutePositionFromRelativePosition(anchor, doc)?.index ?? 0;
+        const b = Y.createAbsolutePositionFromRelativePosition(head, doc)?.index ?? a;
+        if (input.value === next) setTitleSelection(input, a, b);
         else pendingSelection.current = {input, anchor: a, head: b, intent: inputIntent.current};
       }
       setValue(next);
@@ -104,7 +114,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
   useLayoutEffect(() => {
     const pending = pendingSelection.current; pendingSelection.current = null;
     if (pending && pending.intent === inputIntent.current && ref.current === pending.input && pending.input.ownerDocument.activeElement === pending.input)
-      pending.input.setSelectionRange(pending.anchor, pending.head);
+      setTitleSelection(pending.input, pending.anchor, pending.head);
     latest.current.onSelectionChange?.(selection());
   }, [value, ref, selection, readingFrame]);
   useLayoutEffect(() => {
@@ -158,7 +168,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
         if (!input) return;
         const text = (baseline.current ?? document.doc).getText("title").toString();
         const a = at === "end" ? text.length : Math.max(0, Math.min(text.length, at.anchor - 1)), b = at === "end" ? a : Math.max(0, Math.min(text.length, at.head - 1));
-        input.focus({preventScroll}); input.setSelectionRange(a, b);
+        input.focus({preventScroll}); setTitleSelection(input, a, b);
         if (input.value !== text) pendingSelection.current = {input, anchor: a, head: b, intent: inputIntent.current};
       },
       canArrange: () => latest.current.readingFrame === null && !composing.current && !nativeFlight.current && !applying.current && pendingSelection.current === null && ref.current?.value === baseline.current?.getText("title").toString(),
@@ -185,7 +195,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
       if (!(error instanceof CommandTooLargeError)) throw error;
       if (ref.current) {
         ref.current.value = text.toString();
-        ref.current.setSelectionRange(beforeSelection.current.anchor - 1, beforeSelection.current.head - 1);
+        setTitleSelection(ref.current, beforeSelection.current.anchor - 1, beforeSelection.current.head - 1);
       }
       say({fact: TEXT_LIMIT}); return;
     } finally {applying.current = false;}
