@@ -149,7 +149,7 @@ function Note({account, visit, block}: {account: string; visit: string; block: s
   usePaneReturnReady(presented || showRemote || error !== null || localError !== null);
   useUsablePaint(active && (presented || showRemote));
   return <>
-    {!presented && local !== "missing" && <div {...type} ref={remote}>
+    {!presented && <div {...type} ref={remote}>
       {placement && (showRemote || !local) ? <SelectedReadSlot placement={placement} entry={entry} visit={visit} open={open} waiting={waiting}/> : showRemote ? <NoteReadPage page={page} open={open} waiting={waiting}
         reading={reading} navigate={cursor => setRequest({cursor})}/>
         : !error && !localError && !local && <Ruling/>}
