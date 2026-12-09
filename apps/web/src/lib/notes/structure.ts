@@ -436,7 +436,7 @@ export class OutlineHistory {
     group.refs.push(...created);
     for (const id of created) group.coverage.resources.set(id, {});
     group.coverage.links.set(link_id, {});
-    const eligible = this.groups(), result = this.runtime.runCapture(intents);
+    const eligible = this.groups(), result = this.runtime.runCapture(ref, intents);
     group.apply = (redo, lower) => {
       const eligible = this.groups();
       const admitted = this.runtime.admitWriting({credit: null, existing: [], notes: [], mutate: () => {}, prepare: async () => {
