@@ -2495,10 +2495,6 @@ export class OutlineController {
     view.dispatch(request.reveal === "caret" ? transaction.scrollIntoView() : transaction);
     view.focus(); request.resolve();
   }
-  rootText(): string {
-    if (!this.rootAttachment) throw new Error("the root editor is not bound");
-    return this.rootAttachment.handle.readText();
-  }
   revealRoot(): void {this.rootAttachment?.reveal();}
   async focusRoot(resolve?: (document: WritingDocument) => FocusSelection, mayFocus?: () => boolean): Promise<void> {
     const lease = this.lease();
