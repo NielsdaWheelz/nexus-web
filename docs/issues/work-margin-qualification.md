@@ -17,6 +17,14 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   verified the weekday accent after its check changed. the presence and
   membership models passed bounded checks on macbook. removing read precedence
   from the membership model reproduced a duplicate. model scratch was removed.
+- the 5,000-row firefox replay at `da9cd7541` drew the whole 100-item
+  agenda, windowed 4,900 waiting items and reached rank 4,899 in the
+  viewport. all 100 agenda ranks, 14 mounted waiting head ranks and 25
+  mounted tail ranks matched the captured ids. ungated wall times were
+  6,446 ms to disclose and 1,176 ms to seek on the busy macbook, with tracing
+  enabled. the owned runtime was removed and the checkout retained for
+  macos virtualization. the receipt and private trace were reopened in
+  `nexus-work-margin-scale-inspection-live`.
 - the baseline firefox rehearsal reached the signed-in journal and failed on
   standing capture, the absent sign menu and the old work disclosure. the first
   candidate passed standing capture with three rapid entries and the absence
@@ -108,17 +116,16 @@ placed. their measured replay remains open.
 ## acceptance still open
 
 - run the complete firefox and paired webview journeys against the final
-  candidate. record the 5,000-row ui seek and the warm and cold samples for
-  every input in rule 9. retain the paired-account vocabulary and ordering
-  proof for both jarvis clients.
+  candidate. finish the warm and cold samples for every input in rule 9 and
+  the paired-account vocabulary and ordering proof for both jarvis clients.
 - the first 5,000-row firefox replay saw all 100 agenda rows and the correct
   4,900 backlog tally. its waiting list disappeared before the windowed
   assertion. the instrumented replay confirmed that the journal crashed
   before opening waiting. the empty inspection clear dispatched a
   transaction for every mounted editor and exhausted react's nested update
   limit. `da9cd7541` skips that empty transaction and still clears a previous
-  inspection. the exact scale replay remains open. the driver logs and
-  cleanup outcomes were reopened under `nexus-work-margin-scale-firefox`
+  inspection. the driver logs and cleanup outcomes for the red runs were
+  reopened under `nexus-work-margin-scale-firefox`
   and `nexus-work-margin-scale-observed-retry`.
 - the first ordinary-capacity handset timing run stopped in docker stores,
   before the driver. the work-margin terminal group subsequently closed
