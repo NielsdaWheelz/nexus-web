@@ -138,20 +138,21 @@ a family with no retained source, or whose regeneration does not reproduce its b
 
 ## the count
 
-lab run `20261209-123230-1d9a70a52adb` used the fresh lab's seeded account and six synthetic fragments across a web article and a transcript. the driver also seeded a block, a highlight, two authored passages and a server manifest.
-
 | lab result | count |
 | --- | ---: |
-| text changes in the article | 2 (both `other`) |
-| html-only changes in the article | 2 (one with a changed first-write tree) |
-| transcript respellings | 1 (same text and tree) |
+| fragments counted | 10 |
+| text changes with cause `tree` / `rule` | 3 / 0 |
+| html-only changes | 3 (two article fragments and one transcript respelling) |
+| unchanged fragments | 2 (both svg) |
+| first-write reparses | 2 |
 | depth refusals | 1 (512 levels) |
+| pass-cap refusals | 1 (plaintext) |
 | most passes for a storable string | 3 |
 | changed media pinned by a part / unpinned | 0 / 2 |
 
-the affected stores held one block, one highlight anchor, two authored passages and one server manifest. the anchor placed at its old range. one passage matched its id and normal form. the other was seeded with a different id and an unnormalized tuple. the lab contained no capture fragments. postgres refused an update with sqlstate `25006`, and the fragments were identical before and after the count. these are lab counts. the restored corpus still needs its own run.
+the affected stores held one block, one highlight anchor, two authored passages and one server manifest. postgres refused a write with sqlstate `25006`.
 
-the review reran the same six fixtures in lab run `20261209-150242-aecc9392dd51`. the fostered title's first difference is now outside the table, and the literal carriage return is already a line feed in the parser's text event. both changes therefore moved to `other`. the supplementary lab fixtures used a numeric carriage return after a table, a plaintext fragment and two epub svg fragments. the numeric reference was labelled `carriage_return`, and the plaintext refusal left the maximum for storable fragments at three. the old census reported both svg fragments as serializer changes. the corrected census found both unchanged.
+these are lab counts and the restored corpus still needs its own run.
 
 run from the checkout root with `NEXUS_RESTORED_DATABASE_URL` set to the restored backup's database connection string.
 

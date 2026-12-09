@@ -6,7 +6,7 @@ import argparse
 import json
 from collections import Counter
 from itertools import zip_longest
-from typing import LiteralString, cast
+from typing import Literal, LiteralString, cast
 from uuid import UUID
 
 import nexus_text as rule
@@ -14,9 +14,9 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import DictRow, dict_row
 
+from nexus.services.canonicalize import _CanonicalTextTarget, _transform
 from nexus.services.media_text_scope import text_scope_rows_sql
 
-TABLE_TAGS = {"table", "caption", "col", "colgroup", "tbody", "thead", "tfoot", "tr", "td", "th"}
 MAX_PASSES = 128
 MAX_DEPTH = 511
 
@@ -55,42 +55,26 @@ def event_path(tree: list[rule.Ev], index: int) -> list[int]:
     return [*path, next_child[-1]]
 
 
-def first_difference(tree: list[rule.Ev], canonical: rule.Canon, offset: int) -> str:
-    runs = canonical.runs
-    if not runs:
-        return "other"
-    run = (
-        runs[-1]
-        if offset == len(canonical.text)
-        else next(r for r in runs if r.at <= offset < r.at + r.len)
-    )
-    index = run.event
-    open_tags: list[str] = []
-    for event in tree[:index]:
+def text_change_cause(tree: list[rule.Ev], new_text: str) -> Literal["tree", "rule"]:
+    """Isolate the parser change by giving both text rules the same tree."""
+    target = _CanonicalTextTarget()
+    target.start("div", {})
+    for event in tree:
         if isinstance(event, rule.Ev.OPEN):
-            open_tags.append(event.tag)
+            target.start(event.tag, {attr.name: attr.value for attr in event.attrs})
+        elif isinstance(event, rule.Ev.TEXT):
+            target.data(event[0])
         elif isinstance(event, rule.Ev.CLOSE):
-            open_tags.pop()
-    event = tree[index]
-    if isinstance(event, rule.Ev.OPEN):
-        open_tags.append(event.tag)
-    if not TABLE_TAGS.isdisjoint(open_tags):
-        return "table"
-    if isinstance(event, rule.Ev.TEXT):
-        if "\r" in event[0]:
-            return "carriage_return"
-        if len(event[0]) >= 524288:
-            return "long_node"
-    if any(
-        isinstance(tree[i], rule.Ev.COMMENT) for i in (index - 1, index + 1) if 0 <= i < len(tree)
-    ):
-        return "comment"
-    return "other"
+            target.end("")  # The target pops its own tag stack.
+    target.end("div")
+    target.close()
+    reference, _ = _transform("".join(target.chunks), None)
+    return "tree" if reference == new_text else "rule"
 
 
 def count_fragments(db: psycopg.Connection[DictRow]) -> list[UUID]:
     changed: list[UUID] = []
-    classes: Counter[tuple[str, str, str, bool]] = Counter()
+    classes: Counter[tuple[str, str, str | None, bool]] = Counter()
     failures: Counter[str] = Counter()
     total = most_passes = reparses = immutable_changes = 0
     with db.cursor("recanonicalize_fragments") as cursor:
@@ -170,8 +154,7 @@ def count_fragments(db: psycopg.Connection[DictRow]) -> list[UUID]:
                 if fixed is None:
                     continue
             assert fixed is not None
-            canonical = rule.canonicalize(fixed.events)
-            new_text = canonical.text
+            new_text = rule.canonicalize(fixed.events).text
             if old_text == new_text and fixed.html == html:
                 continue
             changed.append(fragment)
@@ -179,19 +162,19 @@ def count_fragments(db: psycopg.Connection[DictRow]) -> list[UUID]:
             if owner != "media" and (reparse or change == "text"):
                 immutable_changes += 1
             if change == "html_alone":
-                first, difference = None, "serializer"
+                first, cause = None, None
             else:
                 first = next(
                     i for i, (a, b) in enumerate(zip_longest(old_text, new_text)) if a != b
                 )
-                difference = first_difference(fixed.events, canonical, first)
-            classes[owner, change, difference, reparse] += 1
+                cause = text_change_cause(fixed.events, new_text)
+            classes[owner, change, cause, reparse] += 1
             report(
                 "fragment",
                 fragment=fragment,
                 owner=owner,
                 change=change,
-                first_difference=difference,
+                cause=cause,
                 reparse=reparse,
                 offset=first,
                 **(
@@ -212,7 +195,7 @@ def count_fragments(db: psycopg.Connection[DictRow]) -> list[UUID]:
         failures=failures,
         immutable_changes=immutable_changes,
         changes=[
-            dict(owner=o, change=c, first_difference=d, reparse=r, count=n)
+            dict(owner=o, change=c, cause=d, reparse=r, count=n)
             for (o, c, d, r), n in sorted(classes.items())
         ],
     )
