@@ -389,10 +389,12 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       }
       finally { sync.facts.saving = false; changed(); }
     }),
-    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void) {
+    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void) {
       let live = true, queued = false, generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
-        if (!live || queued || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (!live || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (generation > 0) invalidated?.();
+        if (queued) return;
         const current = ++generation;
         queued = true;
         void serialize(async () => {
