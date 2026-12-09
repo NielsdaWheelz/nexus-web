@@ -86,11 +86,12 @@ superseded subscriptions withdraw before sending. the exact profile is in
 `door-profile-v2-web/leaf-door-profile-firefox.json`.
 
 on `aac8879b2` chromium passed all 40 samples, with a worst of 86.2 ms.
-firefox completed 40 eligible samples. three cold actions
-missed: leaf 402 ms, fold 497 ms and door 741 ms. the slow door took 610 ms
-after click. the paired webview completed 40 eligible samples with no setup
-failures. 12 missed: two leaves, eight folds and two doors. maxima were
-544.7 ms for leaf open, 1,379.6 ms for fold, 755.6 ms for door and 101.9 ms
+firefox completed 40 eligible samples. three cold actions missed the gate.
+leaf open took 402 ms, fold took 497 ms and door took 741 ms. the slow door
+took 610 ms after click. the paired webview completed 40 eligible samples
+with no setup failures. the 12 misses included two leaves, eight folds and
+two doors. maxima were 544.7 ms for leaf open, 1,379.6 ms for fold,
+755.6 ms for door and 101.9 ms
 for dates. seven of the eight fold misses already exceeded 400 ms after click.
 the paired host started at one-minute load 36.35 on 18 logical cpus.
 `final-aac-v3-2-web/firefox-timing.sha256` and
@@ -104,6 +105,14 @@ returned in 12.2 ms. the target snapshot took 5.7 ms once sent. both profiled
 doors needed no destination point read and became usable within 186 ms after
 click. the bridge spans combine service and delivery time and do not establish
 which operations held a queue. see `android-merged-aac-transport/transport-critical-path.log`.
+
+on `b392f14c6` the paired webview completed another 40 eligible samples with no
+setup failures. the eight misses included three leaf opens, four folds and
+one warm door. maxima were 1,355.3 ms for a leaf, 485.1 ms for a fold,
+969.5 ms for a door and 143.6 ms for dates. the timing started at one-minute load 34.69 on 18
+logical cpus. `android-merged-b392-focused/timing-phase.sha256` verifies that
+run. the separate ten-door firefox profile on the same build measured
+80–145 ms. see `owners-door-profile-1-web/evidence-final.sha256`.
 
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.

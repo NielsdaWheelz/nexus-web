@@ -169,7 +169,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 - **a return no longer lists the arrival edge under a bullet with children.**
 - **no checked-in photographs.** the invariant's guard is structural: six bodies render `Leaf`, and its stylesheet is the statement.
 - **deleting the journeys** gives up continuous coverage of them.
-- **net lines rise,** by an estimated 90: fold memory and the mention anchor are new behaviour. prs 2 and 3 are net negative.
+- **runtime size grew.** across the 42 scoped typescript and css files, physical lines went from 15,139 to 15,808 and branch sites from 5,983 to 6,384. the count includes the affected outline and work rules. the requested fivefold reduction remains unmet.
 
 ## non-goals
 
