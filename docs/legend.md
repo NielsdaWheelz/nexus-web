@@ -287,7 +287,7 @@ all eight timed inputs passed five warm samples each. the worst was hold at 332.
 
 ### source size after review
 
-physical lines and typescript syntax sites at runtime revision `83685df6b`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
+physical lines and typescript syntax sites at runtime revision `c48d686aa`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
 
 | file | lines | sites |
 | --- | ---: | ---: |
@@ -318,6 +318,7 @@ physical lines and typescript syntax sites at runtime revision `83685df6b`, comp
 - **the nexus's `ask` over a passage is the reader's ask.** it opens beside the reader. cost: the nexus's choice of where a place opens does not apply to it.
 - **the nexus's `note` over a passage makes no mark (owner).** cost: `note` in the reader marks and `note` in the nexus does not. the word is the act; the glyph, `Note` or `Today`, is the place.
 - **a pdf passage cannot be quoted into today.** a geometric selection has no saved-passage binding, as cards.md already found. the nexus refuses and says to highlight first; it never marks on its own. cost: one more step for pdf, until pdf passages can be bound.
+- **a whole highlight embedded in a note opens its saved source location.** the note editor supplies the existing reading address for inline and block embeds. reaching the highlight's detail now takes its separate annotation or detail link.
 - **`page` does not pair while a slip is held.** cost: a page from held text is two taps, `use as words` then page. the alternative drops the slip in silence.
 - **the legend is 48 px in the band and 56 px in the nexus.** one component, one custom property. the band's row is the disc's, so the disc reads as the row's sixth sign. cost: two heights for one name.
 - **one 300 ms hold threshold.** 500 ms could never meet rule 13. the nexus's hold-to-open-beside fires 200 ms earlier. the browser and webview runs time the first usable frame.
@@ -327,8 +328,8 @@ physical lines and typescript syntax sites at runtime revision `83685df6b`, comp
 - **`Still` has two exemptions.** a note that settles while a finger rests on another sign takes the bar away under it, and a mark deleted elsewhere changes the slip. local commits settle in milliseconds; deferring either to the lift costs a pointer ledger in the engine.
 - **the engine is cut in two prs.** c adds and d deletes, so the shipped dock stands on the new engine for one pr. cost: for that pr the engine carries `setColor`, `chatIssue` and the outside-click reason beside their replacements.
 - **this lands last of four.** foot, stow and seat each edit a file this cut rewrites. cost: it waits. landed first, the seat's band row and the foot's brow would need rewording, and stow's legend sign would land on a moved strip.
-- **the 5× cut remains unmet.** the eight measured files lose 223 source lines. the complete web change adds 631, including shared press admission, ink, held passage routing and exact draft recovery. a stronger cut needs a smaller feature surface or a separate simplification of the shipped selection and authored-writing machinery.
-- **no handset in red.** the fan's hold-and-slide is proven on the emulator and once on the phone. if a webview cancels the pointer after its own long press, the fan stays open and is tapped: rule 2 survives, the slide does not.
+- **the 5× cut remains unmet.** the eight measured files lose 223 source lines. the complete web change adds 632, including shared press admission, ink, held passage routing and exact draft recovery. a stronger cut needs a smaller feature surface or a separate simplification of the shipped selection and authored-writing machinery.
+- **handset qualification is deferred.** if a webview cancels the pointer after its own long press, the fan stays open for a tap. the installed-phone replay must establish whether the slide works on that build.
 - **the share page keeps `add to today`.** it is a fourth surface and not in this cut. cost: the today act has two names until it is.
 - **journey 10 may be half manual.** the lab cannot fault a local commit today and no product seam is added for it.
 - **deleting the journeys** gives up continuous coverage.
