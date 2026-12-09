@@ -180,7 +180,13 @@ export class OutlineController {
   private unbindFocus: (() => void) | null = null;
   private waiting: {row_id: string | null; selection: FocusSelection | null | ((document: WritingDocument) => FocusSelection); lease: () => boolean; resolve(result?: Promise<void>): void; annotation?: true; native?: {ref: string | null; kind: "body" | "title" | "reference"}} | null = null;
   private deferred = false;
-  filter = "";
+  private filter = "";
+  setFilter(text: string): void {
+    const filter = text.trim();
+    if (filter === this.filter) return;
+    this.filter = filter;
+    this.notify();
+  }
   private motion: ScrollMotion = "still";
   private publishStructure: (() => void) | null = null;
   private structureRevision: string | null = null;
