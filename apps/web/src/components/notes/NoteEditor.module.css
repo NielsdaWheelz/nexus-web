@@ -213,7 +213,7 @@
   inset: 0;
   overflow-wrap: anywhere;
 }
-.imageOpen, .imageMissing, .imageFrame > img, .imageOpen > img {
+.imageOpen, .imageMissing, .imageFrame > img, .imageOpen > img, .imageFitted, .imageFitted > canvas {
   display: block;
   width: 100%;
   height: 100%;

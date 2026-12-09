@@ -2,8 +2,8 @@ import {imageDigest} from "./imageDigest";
 import {authoredImageFits, MAX_IMAGE_BYTES, type CapturedImage} from "@nexus/authored/types";
 
 export type Failure = "too_large" | "unsupported" | "malformed";
-export type DecodeRequest = {bytes:ArrayBuffer; declaredMime:string; nativePicker:boolean};
-export type DecodedImage = Omit<CapturedImage,"id"> & {preview: Blob};
+export type DecodeRequest = {bytes:ArrayBuffer; declaredMime:string; nativePicker:boolean; fitWidth?:number};
+export type DecodedImage = Omit<CapturedImage,"id"> & {preview: Blob; fitted: ImageBitmap | null};
 export type DecodeReply = DecodedImage | {failure: Failure};
 const fail = (reason: Failure): never => {throw new Error(reason);};
 const crcTable = Uint32Array.from({length:256}, (_, value) => {
@@ -27,9 +27,24 @@ function dimensions(width:number,height:number) {
   if (!width || !height) fail("malformed");
   if (!authoredImageFits(width,height)) fail("too_large");
 }
-async function decodedDimensions(bytes:ArrayBuffer, preview:Blob, nativePicker:boolean, checkPng?:()=>void) {
+const MAX_FITTED_PIXELS = 2_000_000;
+async function fitFrame(frame: VideoFrame, fitWidth: number) {
+  const width = frame.displayWidth, height = frame.displayHeight;
+  const scale = Math.min(1, fitWidth / width, Math.sqrt(MAX_FITTED_PIXELS / (width * height)));
+  const resizeWidth = Math.max(1, Math.floor(width * scale));
+  const resizeHeight = Math.max(1, Math.floor(height * scale));
+  try {
+    const fitted = await createImageBitmap(frame, {resizeWidth, resizeHeight, imageOrientation:"from-image"});
+    if (fitted.width === resizeWidth && fitted.height === resizeHeight) return fitted;
+    fitted.close();
+  } catch {
+    // Scaling is optional. The original has already passed its complete-frame checks.
+  }
+  return null;
+}
+async function decodeOriginal(bytes:ArrayBuffer, preview:Blob, nativePicker:boolean, fitWidth:number, checkPng?:()=>void) {
   if (nativePicker && typeof ImageDecoder !== "undefined" && await ImageDecoder.isTypeSupported(preview.type)) {
-    const decoder = new ImageDecoder({data:bytes,type:preview.type,colorSpaceConversion:"none"});
+    const decoder = new ImageDecoder({data:bytes,type:preview.type,colorSpaceConversion:fitWidth ? "default" : "none"});
     try {
       const decoding = decoder.decode({frameIndex:0,completeFramesOnly:true});
       // The codec can inflate pixels while this worker verifies the exact chunk bytes.
@@ -43,13 +58,18 @@ async function decodedDimensions(bytes:ArrayBuffer, preview:Blob, nativePicker:b
         const track = decoder.tracks.selectedTrack;
         if (!track) fail("malformed");
         else if (track.animated || track.frameCount !== 1) fail("unsupported");
-        return {width:image.displayWidth,height:image.displayHeight};
+        const width = image.displayWidth, height = image.displayHeight;
+        dimensions(width,height);
+        return {width,height,fitted:fitWidth ? await fitFrame(image,fitWidth) : null};
       } finally {image.close();}
     } finally {decoder.close();}
   }
   checkPng?.();
   const bitmap = await createImageBitmap(preview,{imageOrientation:"from-image"});
-  try {return {width:bitmap.width,height:bitmap.height};}
+  try {
+    dimensions(bitmap.width,bitmap.height);
+    return {width:bitmap.width,height:bitmap.height,fitted:null};
+  }
   finally {bitmap.close();}
 }
 // A browser may paint an incomplete JPEG. Walk segment boundaries, also skipping
@@ -83,7 +103,8 @@ interface WorkerScope {
 const scope = self as unknown as WorkerScope;
 // Browser decoders often silently decode the first frame of an animated image.
 // Read container lengths so compressed pixels cannot be mistaken for chunk tags.
-scope.onmessage = async ({data:{bytes,declaredMime,nativePicker}}) => {
+scope.onmessage = async ({data:{bytes,declaredMime,nativePicker,fitWidth}}) => {
+  let fitted: ImageBitmap | null = null;
   try {
     if (bytes.byteLength > MAX_IMAGE_BYTES) fail("too_large");
     const data = new Uint8Array(bytes), view = new DataView(bytes);
@@ -129,13 +150,27 @@ scope.onmessage = async ({data:{bytes,declaredMime,nativePicker}}) => {
       checkPng?.();
       fail("unsupported");
     }
-    // Decode and display the same captured original.
     const preview = new Blob([bytes],{type:mime});
-    const [{width,height}, sha256] = await Promise.all([decodedDimensions(bytes,preview,nativePicker,checkPng),imageDigest(bytes)]);
-    dimensions(width,height);
-    scope.postMessage({mime,width,height,sha256,bytes,preview}, [bytes]);
+    const requestedWidth = nativePicker && fitWidth && Number.isFinite(fitWidth) && fitWidth > 0 ? fitWidth : 0;
+    const [decoded,digest] = await Promise.allSettled([decodeOriginal(bytes,preview,nativePicker,requestedWidth,checkPng),imageDigest(bytes)]);
+    if (decoded.status === "rejected") throw decoded.reason;
+    const {width,height} = decoded.value;
+    fitted = decoded.value.fitted;
+    if (digest.status === "rejected") throw digest.reason;
+    const original = {mime,width,height,sha256:digest.value,preview};
+    if (fitted) {
+      try {
+        scope.postMessage({...original,bytes,fitted}, [fitted,bytes]);
+        fitted = null;
+        return;
+      } catch {
+        // A failed bitmap transfer must still deliver the verified original.
+        if (!bytes.byteLength) bytes = await preview.arrayBuffer();
+      }
+    }
+    scope.postMessage({...original,bytes,fitted:null}, [bytes]);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
     scope.postMessage({failure:reason === "unsupported" || reason === "too_large" ? reason : "malformed"});
-  }
+  } finally {fitted?.close();}
 };

@@ -19,6 +19,25 @@ export function noteImageMount(attrs: ImageAttrs): HTMLSpanElement {
   return mount;
 }
 
+/** Consume the worker's fitted pixels once. The canvas can move with its occurrence. */
+export function noteImageCanvas(bitmap: ImageBitmap): HTMLCanvasElement | undefined {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const renderer = canvas.getContext("bitmaprenderer");
+    if (!renderer) return;
+    renderer.transferFromImageBitmap(bitmap);
+    canvas.setAttribute("role", "img");
+    return canvas;
+  } catch {
+    // The exact original remains available if this surface cannot display the bitmap.
+    return;
+  } finally {
+    bitmap.close();
+  }
+}
+
 interface EditImage {
   selected: boolean;
   describe(alt: string | null): void;
@@ -32,7 +51,7 @@ type ImageRead = {account:string; id:string; sha256:string} & (
 
 /** The asset belongs to the account. A mounted, visible occurrence owns its
  * object URL and retry timer. Changing an occurrence's description is a note edit. */
-export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; preview?: Blob; edit?: EditImage}) {
+export default function NoteImage({attrs, preview, fitted, edit}: {attrs: ImageAttrs; preview?: Blob; fitted?: HTMLCanvasElement; edit?: EditImage}) {
   const account = useAuthoredAccountId();
   const {id, sha256, width, height, alt} = attrs;
   const frame = useRef<HTMLSpanElement>(null);
@@ -47,12 +66,12 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
   const [visible, setVisible] = useState(!!preview);
   useEffect(() => {
     const element = frame.current;
-    if (!element) return;
+    if (!element || fitted) return;
     const observer = new IntersectionObserver(entries => setVisible(entries.some(entry => entry.isIntersecting)));
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
-  const active = visible || dialog !== null;
+  }, [fitted]);
+  const active = fitted ? dialog === "view" : visible || dialog !== null;
   useLayoutEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -96,11 +115,19 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
   const show = () => {setActual(false); setDialog("view");};
   const close = () => {edit?.restoreSelectionOnFocus(); setDialog(null);};
   const missing = status === "unavailable" ? "image unavailable on this device" : null;
-  const picture = source
+  const placeholder = <span className={styles.imageMissing} role="img" aria-busy={status === "pending" || undefined}
+    aria-label={[alt, missing].filter(Boolean).join(", ") || "image"}>{missing}</span>;
+  let picture = placeholder;
+  if (fitted) {
+    picture = <span className={styles.imageFitted} ref={slot => {
+      if (!slot) return;
+      fitted.setAttribute("aria-label", alt || "image");
+      if (fitted.parentElement !== slot) slot.append(fitted);
+    }}/>;
+  } else if (source) {
     // eslint-disable-next-line @next/next/no-img-element -- justify-eslint-override: only this document can resolve the private original blob url.
-    ? <img decoding="async" src={source} alt={alt || "image"} width={width} height={height} draggable={false}/>
-    : <span className={styles.imageMissing} role="img" aria-busy={status === "pending" || undefined}
-        aria-label={[alt, missing].filter(Boolean).join(", ") || "image"}>{missing}</span>;
+    picture = <img decoding="async" src={source} alt={alt || "image"} width={width} height={height} draggable={false}/>;
+  }
   return <>
     <span ref={frame} className={styles.imageFrame}>
       {edit ? picture : <button ref={opener} type="button" className={styles.imageOpen} aria-label={`open full size: ${alt || "image"}${missing ? ", "+missing : ""}`}
@@ -117,7 +144,7 @@ export default function NoteImage({attrs, preview, edit}: {attrs: ImageAttrs; pr
           {/* eslint-disable-next-line @next/next/no-img-element -- justify-eslint-override: actual size displays the untouched private original. */}
           <img data-actual={actual} src={source} alt={alt || "image"} width={width} height={height}/>
         </div>
-      </> : picture}
+      </> : placeholder}
     </Dialog>}
     {dialog === "description" && edit && <Dialog open title="edit description" returnFocusTo={edit.returnFocus} onClose={close}>
       <form onSubmit={event => {event.preventDefault(); close(); edit.describe(description.trim() || null);}}>

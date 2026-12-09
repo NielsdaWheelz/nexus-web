@@ -2,7 +2,7 @@
 
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import Button from "@/components/ui/Button";
-import NoteImage, {noteImageMount} from "./NoteImage";
+import NoteImage, {noteImageCanvas, noteImageMount} from "./NoteImage";
 import {useAuthoredAccountId} from "@/lib/authored/provider";
 import {NoteImageRefusal, prepareNoteImage} from "@/lib/authored/noteImages";
 import {pickNativeNoteImage} from "@/lib/authored/native";
@@ -370,7 +370,7 @@ function NoteEditorContent(props: NoteEditorProps) {
   const [embeds, setEmbeds] = useState<ReadonlyMap<HTMLElement, {ref: string; field: "annotation" | null; label: string | null; row_id: string | null; key: string}>>(() => new Map());
   const mountSerial = useRef(0);
   const imageReturn = useRef<{view: EditorView; pos: number; attrs: ImageAttrs} | null>(null);
-  const [images, setImages] = useState<ReadonlyMap<HTMLElement, {key: string; attrs: ImageAttrs; preview?: Blob; selected: boolean; getPos(): number | undefined; editable(): boolean}>>(() => new Map());
+  const [images, setImages] = useState<ReadonlyMap<HTMLElement, {key: string; attrs: ImageAttrs; preview?: Blob; fitted?: HTMLCanvasElement; selected: boolean; getPos(): number | undefined; editable(): boolean}>>(() => new Map());
   const [toolbar, setToolbar] = useState(false);
   const inputMode = useRef<"text" | "blocks" | "controls">("text");
   const [active, setActive] = useState<ReadonlySet<Format>>(new Set());
@@ -1079,7 +1079,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     let imageOrder = 0;
     type ImageTarget = {order: number; decoding: boolean; row: string | null; document: WritingDocument | null; from: number; to: number; original: Fragment; focusAtGesture: Element | null; drop: boolean; follow: boolean; controller: AbortController};
     const imageTargets = new Set<ImageTarget>();
-    let insertingImage: {attrs: ImageAttrs; preview: Blob} | null = null;
+    let insertingImage: Awaited<ReturnType<typeof prepareNoteImage>> = null;
     const targetField = (doc: PMNode, row: string | null): EditingField | null => row !== null ? fieldById(doc, row)
       : doc.firstChild?.isTextblock ? {row_id: null, kind: "body", from: 1, to: doc.firstChild.content.size + 1, node: doc.firstChild} : null;
     const canInsertImage = (field: EditingField | null) => field !== null && field.kind === "body" && latest.current.editable && inputMode.current === "text" &&
@@ -1137,8 +1137,12 @@ function NoteEditorContent(props: NoteEditorProps) {
     const insertImage = async (current: EditorView, target: ImageTarget, input: File | "native-picker"): Promise<void> => {
       const signal = target.controller.signal;
       target.decoding = true;
+      let prepared: Awaited<ReturnType<typeof prepareNoteImage>> = null;
       try {
-        const prepared = await prepareNoteImage(account, input === "native-picker" ? pickNativeNoteImage : input, signal);
+        const fitWidth = input === "native-picker"
+          ? Math.ceil(Math.max(current.dom.clientWidth * window.devicePixelRatio, window.screen.width, window.screen.height))
+          : undefined;
+        prepared = await prepareNoteImage(account, input === "native-picker" ? pickNativeNoteImage : input, signal, fitWidth);
         if (!prepared) {retireImage(target); return;}
         if (signal.aborted) {prepared.cancel(); return;}
         if (current.composing || compositionBase.current !== null) await new Promise<void>(resolve => {
@@ -1174,6 +1178,8 @@ function NoteEditorContent(props: NoteEditorProps) {
         if (error.kind === "too_large") refuseImage({fact: "image too large", reason: `up to ${MAX_IMAGE_BYTES / 1024 / 1024} mib, ${MAX_IMAGE_DIMENSION} pixels on the longest side, and ${MAX_IMAGE_PIXELS / 1_000_000} million pixels in total.`});
         else if (error.kind === "unsupported") refuseImage({fact: "choose a still png, jpeg or webp image."});
         else refuseImage({fact: "couldn’t read this image."});
+      } finally {
+        if (prepared?.fitted) {prepared.fitted.close(); prepared.fitted = null;}
       }
     };
     const imageFiles = (current: EditorView, files: File[], point?: number): boolean => {
@@ -1284,7 +1290,10 @@ function NoteEditorContent(props: NoteEditorProps) {
           let attrs = node.attrs as ImageAttrs;
           const dom = noteImageMount(attrs);
           const key = `image:${++mountSerial.current}`;
-          const preview = insertingImage && isImageOriginal(node, insertingImage.attrs) ? insertingImage.preview : undefined;
+          const capture = insertingImage && isImageOriginal(node, insertingImage.attrs) ? insertingImage : null;
+          const preview = capture?.preview, bitmap = capture?.fitted;
+          if (capture) capture.fitted = null;
+          const fitted = bitmap ? noteImageCanvas(bitmap) : undefined;
           const editable = () => {
             const pos = getPos();
             return pos !== undefined && !!canInsertImage(latest.current.projection ? fieldAt(_current.state.doc,pos) : editingField(_current.state));
@@ -1293,7 +1302,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           const display = (active: boolean) => {
             selected = active;
             dom.classList.toggle("ProseMirror-selectednode", active);
-            setImages(previous => new Map(previous).set(dom, {key, attrs, preview, getPos, selected: active, editable}));
+            setImages(previous => new Map(previous).set(dom, {key, attrs, preview, fitted, getPos, selected: active, editable}));
           };
           display(false);
           return {dom, selectNode: () => display(true), deselectNode: () => display(false),
@@ -1306,7 +1315,10 @@ function NoteEditorContent(props: NoteEditorProps) {
             },
             ignoreMutation: () => true,
             stopEvent: event => event.target instanceof Element && !!event.target.closest("button,input,dialog,[role=dialog]"),
-            destroy: () => setImages(previous => {const next = new Map(previous); next.delete(dom); return next;})};
+            destroy: () => {
+              if (fitted) fitted.width = 0;
+              setImages(previous => {const next = new Map(previous); next.delete(dom); return next;});
+            }};
         },
         resource_embed(node, current, getPos) {
           const position = getPos();
@@ -2091,7 +2103,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           setAttachment(null);
         },
       }, discardVerb]} /> : null}
-      {[...images].map(([dom, image]) => createPortal(<NoteImage attrs={image.attrs} preview={image.preview}
+      {[...images].map(([dom, image]) => createPortal(<NoteImage attrs={image.attrs} preview={image.preview} fitted={image.fitted}
         edit={props.editable && image.editable() ? {selected: image.selected, returnFocus: () => viewRef.current?.dom ?? null,
           restoreSelectionOnFocus() {
             const view = viewRef.current, pos = image.getPos();
