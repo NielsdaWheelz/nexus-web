@@ -174,9 +174,9 @@ function TodoDetails({controller, facts}: {controller: OutlineController; facts:
 /** The paper's root yields the header's title while its top is in view. It owns the element it
  * measures, so the yield starts when the root first mounts, however late its read arrives. */
 function PaperRoot({children}: {children: ReactNode}) {
-  const name = useRef<HTMLDivElement>(null);
+  const [name, setName] = useState<HTMLDivElement | null>(null);
   usePaneTitleYield(name);
-  return <div ref={name}>{children}</div>;
+  return <div ref={setName}>{children}</div>;
 }
 
 /** Register the committed editor and its current visibility with the outline. */

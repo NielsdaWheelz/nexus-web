@@ -49,7 +49,7 @@ export default function HabitsPaneBody() {
   const returnOrder = useMemo(() => shownOrder === null ? undefined : {...shownOrder, prefix: []}, [shownOrder]);
   const {history, error} = useWorkHistory();
   usePaneReturnReady(admitted !== null || read.error !== null || order.error !== null, revision);
-  const title = useRef<HTMLParagraphElement>(null);
+  const [title, setTitle] = useState<HTMLParagraphElement | null>(null);
   usePaneTitleYield(title);
   usePaneChrome({displayTitle: "habits"});
   const list = useRef<HTMLUListElement>(null);
@@ -87,7 +87,7 @@ export default function HabitsPaneBody() {
   const failure = read.error ? read : order.error ? order : window;
   return <WorkHistoryContext.Provider value={history}><Leaf className={styles.pane}>
     <div className={styles.head}>
-      <p ref={title} className="reader-display">{year === null ? "habits" : `habits, ${year}`}</p>
+      <p ref={setTitle} className="reader-display">{year === null ? "habits" : `habits, ${year}`}</p>
       {year === null ? null : <div role="group" aria-label="habit years" className={styles.step}>
         <Button aria-label={`previous year, ${year - 1}`} disabled={year <= 1} onClick={() => setYear(year - 1)}>{year - 1}</Button>
         <Button aria-label={`next year, ${year + 1}`} disabled={year >= Math.max(currentYear ?? 0, latestYear ?? 0)} onClick={() => setYear(year + 1)}>{year + 1}</Button>

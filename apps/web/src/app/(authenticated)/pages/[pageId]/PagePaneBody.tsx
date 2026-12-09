@@ -93,7 +93,6 @@ function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {
   const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? "", date);
   usePaneChrome({workHistory: root.controller?.history,
     displayTitle,
-    header: {kind: "Resource", resource: {status: "Ready"}},
     resourceRef: page !== null && id !== null ? canonicalResourceRef({ scheme: "page", id }) : undefined,
     query: { kind: "Collation", collation: {
       words: { label: "filter open outline", value: filter, applied: filter, onChange: setFilter,

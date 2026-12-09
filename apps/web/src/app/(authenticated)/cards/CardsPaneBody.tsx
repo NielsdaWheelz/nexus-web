@@ -46,7 +46,7 @@ export default function CardsPaneBody() {
   const [failure, setFailure] = useState<{error: unknown} | null>(null);
   const submitting = useRef(false);
   const root = useRef<HTMLDivElement>(null);
-  const title = useRef<HTMLParagraphElement>(null);
+  const [title, setTitle] = useState<HTMLParagraphElement | null>(null);
   const show = useRef<HTMLButtonElement>(null);
   const forgot = useRef<HTMLButtonElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
@@ -171,7 +171,7 @@ export default function CardsPaneBody() {
 
   return <Leaf ref={root} className={styles.pane}>
     <header className={styles.header}>
-      <p ref={title} className="reader-display" tabIndex={-1}>cards</p>
+      <p ref={setTitle} className="reader-display" tabIndex={-1}>cards</p>
       {current && current.total > 0 ? <span className={styles.count}>{cardsDueLabel(current.total)}</span> : null}
     </header>
     {held === null ? <>

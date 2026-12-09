@@ -115,6 +115,7 @@ const SECTION: Traits<DestinationId> = {
 };
 // These routes publish resource credits once their bodies have read them.
 const RESOURCE_HEADER: ReadonlySet<PaneRouteId> = new Set(["browsePreview", "media"]);
+const NO_CONTEXT = new Set<PaneRouteId>(["xCapture", "highlight", "page", "pageNew", "note", "dailyDate"]);
 export type PaneReturnKind = "ShellScroll" | "NoVerticalScroll" | "Reader" | "Chat";
 const RETURN_KIND: Traits<PaneReturnKind> = {
   media: "Reader",
@@ -197,7 +198,7 @@ const TABLE = (Object.keys(PANE_PATHS) as PaneRouteId[]).map((id) => {
     section,
     header: RESOURCE_HEADER.has(id)
       ? { kind: "Resource" }
-      : pattern.length === 1 || id === "xCapture" || id === "highlight"
+      : pattern.length === 1 || NO_CONTEXT.has(id)
         ? { kind: "Section", context: "None" }
         : { kind: "Section", context: "Destination", destinationId: section! },
     returnKind,

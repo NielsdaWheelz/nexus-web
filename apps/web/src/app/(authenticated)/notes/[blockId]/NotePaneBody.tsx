@@ -90,8 +90,7 @@ export default function NotePaneBody() {
   const connections = useMemo(() => <ConnectionsSurface resourceRef={{ scheme: "note_block", id: blockId }} resourceLabel={read.rootTitle} />, [blockId, read.rootTitle]);
   useResourceInspector({ scheme: "note_block", handle: resource ? blockId : null, bodies: { linkedItems: connections } });
   const resourceRef = resource ? canonicalResourceRef({ scheme: "note_block", id: blockId }) : undefined;
-  usePaneChrome({workHistory: read.controller?.history,resourceRef, displayTitle: resource ? read.rootTitle ?? undefined : undefined,
-    header: resource ? {kind: "Resource", resource: {status: "Ready"}} : undefined});
+  usePaneChrome({workHistory: read.controller?.history, resourceRef, displayTitle: resource ? read.rootTitle ?? undefined : undefined});
   // An arrival's failure is its command's outcome: one slip, retracted when it clears.
   const arrivalFailure = arrival.failure?.title ?? null;
   useEffect(() => arrivalFailure === null ? undefined : say({fact: arrivalFailure}), [arrivalFailure, say]);

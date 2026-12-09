@@ -25,13 +25,14 @@ import { OutlineHistoryAllowance } from "@/lib/notes/outlineHistoryAllowance";
 import { OutlinePresentationAllowance } from "@/lib/notes/outlinePresentationAllowance";
 import { isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
 import { WorkHistoryContext, useWorkHistory } from "@/lib/notes/work";
-import { usePaneChrome } from "@/lib/panes/paneChrome";
+import { usePaneChrome, usePaneTitleYield, type PaneChrome } from "@/lib/panes/paneChrome";
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
 import { readerType } from "@/lib/reader/typography";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { cx } from "@/lib/ui/cx";
+import { Today } from "@/lib/ui/icons";
 import { PaneRefreshAnchor, usePaneAnchorGeometry, usePaneInputLease, usePaneReturnReady, usePaneRevealAnchor, usePaneScrollMotion } from "@/lib/workspace/paneReturnMemento";
 import { useWorkspaceStore, type WorkspaceNavigationResult } from "@/lib/workspace/store";
 import JournalDates from "./JournalDates";
@@ -89,10 +90,9 @@ function Journal({ arrival }: { arrival: string }) {
   }, [delivery, claim, mayArrive, arrival, today, reveal]);
 
   const root = useRef<HTMLDivElement>(null);
-  const bandRef = useRef<HTMLDivElement>(null);
-  const datesTrigger = useRef<HTMLButtonElement>(null);
+  const [band, setBand] = useState<HTMLDivElement | null>(null);
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  const [pickerDate, setPickerDate] = useState<string | null>(null);
+  const [picker, setPicker] = useState<{ date: string; trigger: HTMLElement | null } | null>(null);
   const [allowance] = useState(() => new OutlineHistoryAllowance());
   const work = useWorkHistory(allowance);
   if (work.error) throw work.error;
@@ -149,32 +149,9 @@ function Journal({ arrival }: { arrival: string }) {
   const readingDate = window.reading ?? (admitted !== null && window.viewport.from < 0 ? today : null) ?? arrival;
   const name = formatDay(readingDate, today);
   const showBand = today !== null && readingDate === today && (headless || window.reading === null);
-  const [seen, setSeen] = useState<{ target: Element; intersecting: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const head = showBand ? bandRef.current : target;
-    const port = head?.closest<HTMLElement>("[data-pane-content]");
-    if (!head || !port) return;
-    const see = (intersecting: boolean) =>
-      setSeen(previous => previous?.target === head && previous.intersecting === intersecting ? previous : { target: head, intersecting });
-    let inset: number | null = null, observer: IntersectionObserver | null = null;
-    const observe = () => {
-      const band = paneVisibleBand(port), box = head.getBoundingClientRect();
-      see(box.bottom > band.top && box.top < band.bottom);
-      const next = parseFloat(getComputedStyle(port).paddingTop);
-      if (next === inset) return;
-      inset = next;
-      observer?.disconnect();
-      observer = new IntersectionObserver(entries => see(entries[entries.length - 1]!.isIntersecting), { root: port, rootMargin: `${-next}px 0px 0px 0px` });
-      observer.observe(head);
-    };
-    observe();
-    const sizes = new ResizeObserver(observe);
-    sizes.observe(port);
-    return () => { sizes.disconnect(); observer?.disconnect(); };
-  }, [target, showBand]);
-  const yielded = seen !== null && seen.target === (showBand ? bandRef.current : target) && seen.intersecting;
+  usePaneTitleYield(showBand ? band : target);
   const choose = useCallback((chosen: string): WorkspaceNavigationResult => {
-    const actual = chosen === today ? bandRef.current : window.geometry.element(chosen);
+    const actual = chosen === today ? band : window.geometry.element(chosen);
     const port = actual?.closest<HTMLElement>("[data-pane-content]");
     if (actual && !actual.hidden && port) {
       const top = port.scrollTop + actual.getBoundingClientRect().top - paneVisibleBand(port).top;
@@ -188,13 +165,13 @@ function Journal({ arrival }: { arrival: string }) {
       }
     }
     return pane.router.push(`/daily/${chosen}`, { newVisit: true, entry: { kind: "RevealDailyDate", focus: true } });
-  }, [window.geometry, pane.router, today, inputLease]);
-  const chrome = useMemo(() => ({ displayTitle: "journal", navigation: { label: "journal dates", content: <div {...type} className={styles.navigation}>
-    <Button ref={datesTrigger} aria-haspopup="dialog" aria-expanded={pickerDate !== null} aria-description={name} onClick={() => setPickerDate(readingDate)}>
-      dates <span className={styles.runningName} aria-hidden="true" data-yielded={yielded || undefined}>{name}</span>
-    </Button>
-    {today === null ? null : <Button onClick={() => choose(today)}>today</Button>}
-  </div> } }), [type, readingDate, name, yielded, pickerDate, today, choose]);
+  }, [band, window.geometry, pane.router, today, inputLease]);
+  const chrome = useMemo<PaneChrome>(() => ({
+    displayTitle: name,
+    primaryAction: { kind: "command", id: "Journal.Dates", label: "dates", icon: <Today aria-hidden="true" />,
+      hasPopup: "dialog", restoreFocusOnClose: false, keepOnNarrowHeader: true,
+      onSelect: ({ triggerEl }) => setPicker({ date: readingDate, trigger: triggerEl }) },
+  }), [name, readingDate]);
   usePaneChrome(chrome);
 
   const editingEntry = delivery?.entry.kind === "AppendNote" || delivery?.entry.kind === "FocusNote" || delivery?.entry.kind === "EditPageTitle";
@@ -216,10 +193,10 @@ function Journal({ arrival }: { arrival: string }) {
     ranked.request(ranks, pinned.filter(date => rankOf(date) !== null));
   });
   const recordedDates = useMemo(() => {
-    if (pickerDate === null || description?.kind !== "description") return null;
+    if (picker === null || description?.kind !== "description") return null;
     const unrecorded = new Set([...description.items, ...description.attachments].filter(day => !day.recorded).map(day => day.local_date));
     return current.dates.filter(date => !unrecorded.has(date));
-  }, [current, description, pickerDate]);
+  }, [current, description, picker]);
   const shown = mergeDates(window.nearby, pinned);
   const lastDate = order.dateAt(order.count - 1);
   useLayoutEffect(() => {
@@ -236,12 +213,12 @@ function Journal({ arrival }: { arrival: string }) {
   }, [lastDate, reveal]);
   const nearby = new Set(window.nearby);
   const visible = new Set(window.visible);
-  const bandBox = bandRef.current?.getBoundingClientRect();
+  const bandBox = band?.getBoundingClientRect();
   const port = window.geometry.read()?.scrollport;
   const portBand = port && paneVisibleBand(port);
   const bandVisible = Boolean(today && bandBox && portBand && bandBox.bottom > portBand.top && bandBox.top < portBand.bottom);
   return <WorkHistoryContext.Provider value={work.history}><Leaf>
-    {today === null ? null : <div ref={bandRef} tabIndex={-1} data-row-focusable="true" className={styles.band} data-pane-return-scope="journal-band" data-collection-row-id="band">
+    {today === null ? null : <div ref={setBand} tabIndex={-1} data-row-focusable="true" className={styles.band} data-pane-return-scope="journal-band" data-collection-row-id="band">
       <p className={cx(styles.bandDate, "reader-display")}><time dateTime={today}>{formatDay(today, today)}</time></p>
       <JournalBandMenu key={today} date={today} refId={byDate.get(today)?.ref ?? null} visible={bandVisible} />
     </div>}
@@ -267,9 +244,9 @@ function Journal({ arrival }: { arrival: string }) {
           newer={rank < 0 ? null : order.dateAt(rank - 1) ?? null} older={rank < 0 ? null : order.dateAt(rank + 1) ?? null} />;
       })}
     </div></PaneRefreshAnchor>
-    {pickerDate === null ? null : <JournalDates readingDate={pickerDate} today={today}
+    {picker === null ? null : <JournalDates readingDate={picker.date} today={today}
       directory={{ dates: recordedDates, error: index.error, pending: index.pending, retry: index.retry }}
-      choose={choose} dismiss={() => setPickerDate(null)} returnFocusTo={() => datesTrigger.current} />}
+      choose={choose} dismiss={() => setPicker(null)} returnFocusTo={() => picker.trigger} />}
   </Leaf></WorkHistoryContext.Provider>;
 }
 
