@@ -56,7 +56,8 @@ import {
 import { resolveResourceItem, type ResourceItem } from "@/lib/resources/items";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
-import { suppressSelectionActivation, type TargetActivationEvent } from "@/lib/ui/targetActivation";
+import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
+import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { normalizeWorkspaceHref } from "@/lib/workspace/workspaceHref";
 import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode, type ParseOptions, type ParseRule, type ResolvedPos, type Schema } from "prosemirror-model";
 import {
@@ -1116,6 +1117,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           state.selection.from >= field.from && state.selection.to <= field.to && !latest.current.projection?.itemText(field.row_id);
         return {
           class: cx(styles.view, latest.current.projection && styles.outline),
+          "data-note-doors": "",
           role: activeReference(state) !== null ? "combobox" : "textbox",
           "aria-readonly": String(
             !latest.current.editable || busy.current || inputMode.current !== "text",
@@ -1643,12 +1645,47 @@ function NoteEditorContent(props: NoteEditorProps) {
     viewRef.current = view;
     const door = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      return anchor instanceof HTMLAnchorElement && view.dom.contains(anchor) ? anchor : null;
+      return anchor instanceof HTMLAnchorElement && anchor.closest("[data-note-doors]") === view.dom ? anchor : null;
     };
+    const doors = new AbortController();
+    const capture = { capture: true, signal: doors.signal };
+    let press: { id: number; x: number; y: number; before: Range | null; moved: boolean } | null = null;
+    let touchDoor: HTMLAnchorElement | null = null;
+    view.dom.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || !(event.target instanceof Element) || event.target.closest("[data-note-doors]") !== view.dom) return;
+      press = null;
+      touchDoor = event.pointerType === "touch" && event.button === 0 && !event.altKey ? door(event) : null;
+      if (workspaceTargetActivationIntent(event).kind !== "Open") return;
+      const selection = window.getSelection();
+      press = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false,
+        before: selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null };
+    }, capture);
+    view.dom.addEventListener("pointermove", event => {
+      if (press?.id === event.pointerId && (press.x !== event.clientX || press.y !== event.clientY)) press.moved = true;
+    }, capture);
+    view.dom.addEventListener("pointercancel", event => {
+      if (press?.id !== event.pointerId) return;
+      press = null;
+      touchDoor = null;
+    }, capture);
+    view.dom.addEventListener("pointerup", event => {
+      const started = press;
+      if (started?.id !== event.pointerId) return;
+      press = null;
+      if (workspaceTargetActivationIntent(event).kind !== "Open" || !door(event)) return;
+      // A stationary mouse press can incidentally change the browser's range.
+      if (event.pointerType !== "touch" && !started.moved && started.x === event.clientX && started.y === event.clientY) return;
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) return;
+      const range = selection.getRangeAt(0);
+      if (started.before && range.compareBoundaryPoints(Range.START_TO_START, started.before) === 0 &&
+          range.compareBoundaryPoints(Range.END_TO_END, started.before) === 0) return;
+      suppressPointerReleaseClick(event.pointerId);
+    }, capture);
     const followDoor = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button !== 0 || event.altKey) return;
       const anchor = door(event);
-      if (!anchor || normalizeWorkspaceHref(anchor.href) || suppressSelectionActivation(event)) return;
+      if (!anchor || normalizeWorkspaceHref(anchor.href)) return;
       const {href, protocol} = anchor;
       if (protocol !== "mailto:" && protocol !== "http:" && protocol !== "https:") return;
       event.preventDefault();
@@ -1656,10 +1693,12 @@ function NoteEditorContent(props: NoteEditorProps) {
       else window.open(href, "_blank", "noopener,noreferrer");
     };
     const keepCaret = (event: MouseEvent) => {
-      if (event.button === 0 && !event.altKey && door(event) && getBrowserTouchCapable()) event.preventDefault();
+      const tapped = touchDoor;
+      touchDoor = null;
+      if (tapped && event.button === 0 && !event.altKey && door(event) === tapped) event.preventDefault();
     };
-    view.dom.addEventListener("click", followDoor);
-    view.dom.addEventListener("mousedown", keepCaret, true);
+    view.dom.addEventListener("click", followDoor, { signal: doors.signal });
+    view.dom.addEventListener("mousedown", keepCaret, capture);
     const revokeReturn = () => {const returning = compositionBase.current?.returning; if (returning) returning.active = false;};
     const releaseDeletionKey = () => {deletionKey = null; revokeReturn();};
     window.addEventListener("blur", releaseDeletionKey);
@@ -1754,8 +1793,7 @@ function NoteEditorContent(props: NoteEditorProps) {
     latest.current.projection?.onViewReady(view);
     latest.current.onEditorReady?.(handle);
     return () => {
-      view.dom.removeEventListener("click", followDoor);
-      view.dom.removeEventListener("mousedown", keepCaret, true);
+      doors.abort();
       window.removeEventListener("blur", releaseDeletionKey);
       document.removeEventListener("pointerdown", revokeReturn, true);
       latest.current.projection?.onViewReady(null);
