@@ -51,6 +51,7 @@ focused case receipts were reopened and checked against their hashes. see
 `final-b392-1-web`, `journal-fold-replay-1-web`, `journal-reading-replay-1-web`
 and `repo-check-eeae85eb1` in the macbook leaf evidence directory.
 
-the paired webview missed eight of 40 strict samples. the
-[latency gate](leaf-action-latency.md) remains open and the temporary journeys
-are retained.
+the paired webview missed eight of 40 strict samples. the owner accepted
+merging with the [latency gate](leaf-action-latency.md) open and requested
+cleanup of the temporary journeys and raw rehearsal artifacts. the evidence
+names above identify the original runs.
