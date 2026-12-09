@@ -13,8 +13,8 @@ the november 29 mac census found two retained rehearsal archives at schema
 zero document embed rows. both source and canonical counts were therefore
 zero. those fixtures give no evidence about a populated installation.
 
-before removing the columns, use a verified, quiesced backup representative
-of the current database, restored on macbook. record the backup digest and
+before removing the columns, restore a verified, quiesced backup representative
+of the current database into a disposable database. record the backup digest and
 schema revision. count all embed rows, each source field's non-null values,
 incomplete source pairs, and complete pairs that match or differ from the
 canonical pair, including missing canonical values. emit aggregates only.
