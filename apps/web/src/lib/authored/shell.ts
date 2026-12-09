@@ -3,6 +3,7 @@ import { observeShellWaiting } from "@/lib/native/admission";
 const listeners = new Set<() => void>();
 let ready = false;
 let started = false;
+const repairEvent = "nexus:offline-shell-repair";
 
 export const shellReady = () => ready;
 export function subscribeShellReady(listener: () => void) {
@@ -13,6 +14,11 @@ function publish(value: boolean) {
   if (value === ready) return;
   ready = value;
   for (const listener of listeners) listener();
+}
+
+export function repairOfflineShell(): void {
+  startOfflineShell();
+  window.dispatchEvent(new Event(repairEvent));
 }
 
 /** Start once the browser has presented useful content. Only a complete cache owned
@@ -59,6 +65,7 @@ export function startOfflineShell(): void {
   }
   container.addEventListener("controllerchange", () => { publish(false); check(); });
   window.addEventListener("pageshow", check);
+  window.addEventListener(repairEvent, check);
   window.addEventListener("online", register);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
   check();

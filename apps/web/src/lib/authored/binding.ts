@@ -25,7 +25,7 @@ export async function database(): Promise<IDBDatabase> {
 
 async function admissionTransaction<T>(
   mode: IDBTransactionMode,
-  decide: (state: BrowserAdmission, store: IDBObjectStore) => T,
+  decide: (state: BrowserAdmission, store: IDBObjectStore, frozen: unknown) => T,
 ): Promise<T> {
   const db = await database();
   try {
@@ -36,8 +36,9 @@ async function admissionTransaction<T>(
       const signedOut = store.get("signed_out");
       const current = store.get("current");
       const lifetime = store.get("lifetime");
+      const recovery = store.get("image_recovery");
       let result: T;
-      lifetime.onsuccess = () => {
+      recovery.onsuccess = () => {
         // justify-type-assertion: the transaction owner writes these durable records.
         const binding = current.result as BrowserBinding | undefined;
         const token = lifetime.result as string | undefined;
@@ -45,7 +46,7 @@ async function admissionTransaction<T>(
           : signedOut.result === true ? { kind: "signed_out", fence: token ?? null }
           : binding && token ? { kind: "bound", binding, lifetime: token }
           : { kind: "needs_entry" };
-        try { result = decide(state, store); }
+        try { result = decide(state, store, recovery.result); }
         catch (error) { reject(error); tx.abort(); }
       };
       tx.oncomplete = () => resolve(result);
@@ -57,6 +58,19 @@ async function admissionTransaction<T>(
 
 export function readBrowserAdmission(): Promise<BrowserAdmission> {
   return admissionTransaction("readonly", state => state);
+}
+
+/** Recovery and retirement share the durable binding fence even if SQL cannot open. */
+export function setBrowserAccountMode(accountId: string, mode: "frozen" | "resume"): Promise<void> {
+  return admissionTransaction("readwrite", (state, store) => {
+    if (state.kind !== "bound" || state.binding.account.account_id !== accountId)
+      throw new Error("browser account changed before image recovery");
+    if (mode === "frozen") store.put(accountId, "image_recovery");
+    else store.delete("image_recovery");
+  });
+}
+export function browserImageRecoveryFrozen(accountId: string): Promise<boolean> {
+  return admissionTransaction("readonly", (_state, _store, frozen) => frozen === accountId);
 }
 
 export function writeBrowserBinding(binding: BrowserBinding, signInFence: { fence: string | null } | null): Promise<string> {
@@ -92,7 +106,8 @@ export function saveBrowserSettings(settings: BrowserSettings, lifetime: string)
 }
 
 export function markBrowserRetiring(accountId: string, lifetime: string): Promise<void> {
-  return admissionTransaction("readwrite", (state, store) => {
+  return admissionTransaction("readwrite", (state, store, frozen) => {
+    if (frozen === accountId) throw new Error("recovery is frozen. keep this profile until recovery finishes");
     if (state.kind === "retiring" && state.accountId === accountId && state.lifetime === lifetime) return;
     if (state.kind === "needs_entry") store.put(lifetime, "lifetime");
     else if (state.kind !== "bound" || state.lifetime !== lifetime || state.binding.account.account_id !== accountId)
@@ -106,6 +121,7 @@ export function clearBrowserRetiring(accountId: string): Promise<void> {
     if (state.kind !== "needs_entry" && (state.kind !== "retiring" || state.accountId !== accountId))
       throw new Error("local sign out lost its account fence");
     store.delete("retiring");
+    store.delete("image_recovery");
     store.delete("current");
     store.put(crypto.randomUUID(), "lifetime");
     store.delete("recent_targets");

@@ -15,7 +15,7 @@ import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authore
 import { encodeBytes, decodeBytes } from "@nexus/authored/documents";
 import { DEVICE_SCHEMA, PENDING_CHANGES_SQL, REBUILD_DEVICE_SQL } from "@nexus/authored/schema";
 import { bindingQueries, compileQuery, compileOutlineWindows, excerptQuery, searchQuery, sourceAliasQuery, INCIDENT_LINKS_SQL, SEARCH_MATCH_SQL, SEARCH_INDEX_SQL, SEARCH_REMOVE_SQL, SEARCH_STAGE_INDEX_SQL, SEARCH_STAGE_REMOVE_SQL, LITERAL_SOURCE_SQL, LITERAL_WRITE_SQL, foldedFields } from "@nexus/authored/queries";
-import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, isCapturedIndexQuery, isWorkRegisterKind, type AuthoredQuery, type CommandKey, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
+import { FORMAT_REVISION, MAX_COMMAND_BYTES, WORK_TABLES, isCapturedIndexQuery, isWorkRegisterKind, type AuthoredQuery, type CapturedImage, type CommandKey, type CommitFrame, type CommitResult, type Corpus, type MergeResult, type QueryResult, type ReplicaState, type StateSelection, type Change, type FeedChange, type LinkState, type OutlineWindowProof, type OutlineWindowSlice, type ResourceProjection } from "@nexus/authored/types";
 import type { Database } from "./sqlite";
 import { SCOPE_SQL, type ScopeInputsPage, type ScopeProgress, type ScopeTextPage, type ScopeNormalizationInterval, type ScopeRawChunk, type ScopeNormalizationObservation, type NormalizedScopeChunk } from "@nexus/authored/scope";
 
@@ -242,6 +242,30 @@ export class Persistence {
       await this.db.run(SEARCH_INDEX_SQL, [ref]);
     }
   }
+  async imageDebt(): Promise<{owed:boolean;refused:boolean}> {
+    const [row] = await this.db.all("SELECT EXISTS(SELECT 1 FROM authored_images WHERE transfer='owed') AS owed, EXISTS(SELECT 1 FROM authored_images WHERE transfer='refused') AS refused");
+    return {owed:row.owed === 1, refused:row.refused === 1};
+  }
+  async image(id: string): Promise<CapturedImage | null> {
+    const [row] = await this.db.all("SELECT id,mime,width,height,sha256,bytes FROM authored_images WHERE id=?", [id]);
+    if (!row) return null;
+    if (!(row.bytes instanceof Uint8Array) || (row.mime !== "image/png" && row.mime !== "image/jpeg" && row.mime !== "image/webp")) throw new Error("invalid stored image");
+    return {id,mime:row.mime,width:Number(row.width),height:Number(row.height),sha256:String(row.sha256),bytes:Uint8Array.from(row.bytes).buffer};
+  }
+  async nextOwedImage(after: string): Promise<CapturedImage | null> {
+    const [row] = await this.db.all("SELECT id FROM authored_images WHERE transfer='owed' ORDER BY (id<=?),id LIMIT 1", [after]);
+    return row ? this.image(String(row.id)) : null;
+  }
+  async saveImage(image: CapturedImage, transfer: "owed" | "confirmed") {
+    // A fetched original can race the originating account's local read. Its id
+    // is immutable; a mismatched replay must never replace the saved original.
+    const rows = await this.db.all("INSERT INTO authored_images(id,mime,width,height,sha256,bytes,transfer,reason) VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(id) DO NOTHING RETURNING id",
+      [image.id,image.mime,image.width,image.height,image.sha256,new Uint8Array(image.bytes),transfer]);
+    if (!rows.length) {
+      const [same] = await this.db.all("SELECT 1 AS same FROM authored_images WHERE id=? AND mime=? AND width=? AND height=? AND sha256=? AND bytes=?", [image.id,image.mime,image.width,image.height,image.sha256,new Uint8Array(image.bytes)]);
+      if (!same) throw new Error("image id already holds a different original");
+    }
+  }
   async commit(frame: CommitFrame): Promise<(Extract<CommitResult, {kind: "committed"}> & {pending: boolean}) | Extract<CommitResult, {kind: "stale"}>> {
     const bytes = JSON.stringify(frame.change);
     if (new TextEncoder().encode(bytes).byteLength > MAX_COMMAND_BYTES) throw new Error("authored command exceeds 2 mib");
@@ -256,6 +280,7 @@ export class Persistence {
       await validateBindings(current.account_id, states, [frame.change]);
       const merged = mergeChanges(states, [frame.change]);
       await this.write(merged);
+      for (const image of frame.images ?? []) await this.saveImage(image, "owed");
       await this.db.run("INSERT INTO pending_changes VALUES(?,?,?)", [BigInt(frame.change.command_seq), bytes, new TextEncoder().encode(bytes).byteLength]);
       const revision = (BigInt(current.store_revision) + BigInt(1)).toString();
       await this.db.run("UPDATE replica_state SET command_seq=?,store_revision=?,lamport=MAX(lamport,?) WHERE singleton=1", [BigInt(frame.change.command_seq), BigInt(revision), BigInt(frame.change.lamport)]);

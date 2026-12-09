@@ -9,8 +9,9 @@ import { installedApp, subscribeAdmission, updateRemedy } from "@/lib/native/adm
 import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure } from "@/lib/notes/runtime";
 import { openFoldMemory, type FoldMemory } from "@/lib/notes/foldMemory";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
+import { AccountContext, useAuthoredAccountId } from "./account";
 import { browserReplicaAbsent } from "./binding";
-import { startOfflineShell } from "./shell";
+import { repairOfflineShell, startOfflineShell } from "./shell";
 import { AuthoredSetupError, openAuthoredStore, startBrowserReplication } from "./client";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
@@ -23,10 +24,9 @@ import { sessionSignIn } from "@/lib/native/client";
 import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
 import Dialog from "@/components/ui/Dialog";
 import styles from "./provider.module.css";
+export {useAuthoredAccountId} from "./account";
 const SignInContext = createContext<{ signIn: () => void; busy: boolean } | null>(null);
 export function useAuthoredSignIn() { const value = useContext(SignInContext); if (!value) throw new Error("authored sign-in owner is missing"); return value; }
-const AccountContext = createContext<string | null>(null);
-export function useAuthoredAccountId(): string { const accountId = useContext(AccountContext); if (accountId === null) throw new Error("authored account is not open"); return accountId; }
 export type AuthoredAvailability =
   | { kind: "opening" }
   | { kind: "preparing" }
@@ -288,11 +288,16 @@ function AccountSlips({ accountId, signIn }: { accountId: string; signIn: Comman
   const first: CommandVerb = stopped ? restart : { label: "retry", commandKey: "RetryCommit", busy: retrying, run: () => {
     if (retrying) return;
     setRetrying(true);
-    void runtime.retry().catch(() => setIncident(current => ({ ...current, attempt: current.attempt + 1 }))).finally(() => setRetrying(false));
+    void runtime.retry().then(() => {
+      // Disk pressure can evict shell assets. Give the local write first use of freed space.
+      if (!installedApp && navigator.onLine !== false) {
+        repairOfflineShell();
+      }
+    }, () => setIncident(current => ({ ...current, attempt: current.attempt + 1 }))).finally(() => setRetrying(false));
   } };
   return <>{unconfirmed}
     <Hold id={`authored-writing:${incident.serial}:${stopped ? "stopped" : "failed"}`} attempt={incident.attempt} risk
-      line={stopped ? conditionLine("Stopped", true) : { fact: "your changes aren’t saved yet." }} verbs={runtime.hasUncommittedText() ? [first, copyText] : [first]} />
+      line={stopped ? conditionLine("Stopped", true) : { fact: runtime.hasUncommittedImage() ? "couldn’t save on this device." : "your changes aren’t saved yet." }} verbs={runtime.hasUncommittedText() ? [first, copyText] : [first]} />
     {manualCopy !== null ? <Dialog open title="copy text" onClose={() => setManualCopy(null)}>
       <p>select the text and copy it before leaving.</p><textarea aria-label="unsaved writing" readOnly value={manualCopy} />
     </Dialog> : null}

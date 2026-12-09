@@ -90,13 +90,15 @@ internal class OwnedOriginWebMessage(
     private val objectName: String,
     baseUrls: Set<String>,
     private val onMessage: (OwnedWebMessage) -> Unit,
+    private val onBinary: ((OwnedWebMessage, ByteArray) -> Unit)? = null,
 ) {
     constructor(
         webView: WebView,
         objectName: String,
         baseUrl: String,
         onMessage: (OwnedWebMessage) -> Unit,
-    ) : this(webView, objectName, setOf(baseUrl), onMessage)
+        onBinary: ((OwnedWebMessage, ByteArray) -> Unit)? = null,
+    ) : this(webView, objectName, setOf(baseUrl), onMessage, onBinary)
 
     private val ownedOrigins = baseUrls.map(::OwnedOrigin)
     private val documentGeneration = AtomicLong(0)
@@ -112,25 +114,17 @@ internal class OwnedOriginWebMessage(
             objectName,
             ownedOrigins.mapTo(mutableSetOf()) { it.rule },
         ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
-            if (
-                !isMainFrame ||
-                ownedOrigins.none { it.matches(sourceOrigin) } ||
-                message.type != WebMessageCompat.TYPE_STRING
-            ) {
-                return@addWebMessageListener
+            if (!isMainFrame || ownedOrigins.none { it.matches(sourceOrigin) }) return@addWebMessageListener
+            if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER && onBinary != null &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)) {
+                onBinary(OwnedWebMessage("", replyProxy, sourceOrigin,
+                    channels.generationOf(replyProxy, documentGeneration.get())), message.arrayBuffer)
+            } else if (message.type == WebMessageCompat.TYPE_STRING) {
+                val data = message.data ?: return@addWebMessageListener
+                if (data.toByteArray(StandardCharsets.UTF_8).size > OWNED_WEB_MESSAGE_LIMIT_BYTES) return@addWebMessageListener
+                onMessage(OwnedWebMessage(data, replyProxy, sourceOrigin,
+                    channels.generationOf(replyProxy, documentGeneration.get())))
             }
-            val data = message.data ?: return@addWebMessageListener
-            if (data.toByteArray(StandardCharsets.UTF_8).size > OWNED_WEB_MESSAGE_LIMIT_BYTES) {
-                return@addWebMessageListener
-            }
-            onMessage(
-                OwnedWebMessage(
-                    data = data,
-                    replyProxy = replyProxy,
-                    sourceOrigin = sourceOrigin,
-                    documentGeneration = channels.generationOf(replyProxy, documentGeneration.get()),
-                )
-            )
         }
         installed = true
         return true

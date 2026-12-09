@@ -4,6 +4,9 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
 import app.nexus.android.authored.AUTHORED_FORMAT_REVISION
+import app.nexus.android.authored.AuthoredImage
+import app.nexus.android.authored.ImageMime
+import app.nexus.android.authored.imageHash
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -25,6 +28,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -132,6 +136,10 @@ internal class NexusOriginClient(
         .callTimeout(120, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
+    private val imageUploadClient = client.newBuilder()
+        .callTimeout(240, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
+        .build()
 
     init {
         require(base.username.isEmpty() && base.password.isEmpty())
@@ -206,6 +214,39 @@ internal class NexusOriginClient(
     suspend fun authoredSnapshot(account: UUID, destination: OutputStream) {
         val snapshotClient = client.newBuilder().callTimeout(280, TimeUnit.SECONDS).readTimeout(280, TimeUnit.SECONDS).build()
         checkStatus(execute(Request.Builder().url(api("authored", "snapshot")).header("X-Nexus-Account", account.toString()).get(), snapshotClient, destination = destination, destinationLimit = Long.MAX_VALUE))
+    }
+
+    suspend fun putAuthoredImage(account: UUID, image: AuthoredImage) {
+        val request = Request.Builder().url(api("authored", "images", image.id.toString()))
+            .header("X-Nexus-Account", account.toString())
+            .put(image.bytes.toRequestBody(image.mime.value.toMediaType()))
+        val response = execute(request, imageUploadClient)
+        checkStatus(response)
+        if (response.status != 204) throw NexusNetworkError(IOException("invalid image receipt"))
+    }
+
+    suspend fun getAuthoredImage(account: UUID, id: UUID, width: Int, height: Int, sha256: String, limit: Int): AuthoredImage? {
+        val request = Request.Builder().url(api("authored", "images", id.toString()))
+            .header("X-Nexus-Account", account.toString()).header("Accept-Encoding", "identity").get()
+        val output = ByteArrayOutputStream()
+        lateinit var mime: ImageMime
+        var length = 0L
+        val response = execute(request, client, destination = output, destinationLimit = limit.toLong(),
+            validateBody = { reply ->
+                length = reply.body?.contentLength() ?: -1
+                val detected = ImageMime.entries.firstOrNull { it.value == reply.header("Content-Type") }
+                if (reply.code != 200 || length !in 1L..limit.toLong() || reply.header("ETag") != "\"$sha256\"" || detected == null ||
+                    reply.header("X-Nexus-Image-Width")?.toIntOrNull() != width ||
+                    reply.header("X-Nexus-Image-Height")?.toIntOrNull() != height)
+                    error("invalid image response")
+                mime = detected
+            })
+        if (response.status == 404) return null
+        checkStatus(response)
+        val bytes = output.toByteArray()
+        if (bytes.size.toLong() != length || imageHash(bytes) != sha256)
+            error("image response failed its integrity check")
+        return AuthoredImage(id, mime, width, height, sha256, bytes)
     }
 
     suspend fun checkPins(account: UUID, entries: org.json.JSONArray): org.json.JSONArray =
