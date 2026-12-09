@@ -1,0 +1,91 @@
+import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION } from "@nexus/authored/body";
+
+type Failure = "too_large" | "unsupported" | "malformed";
+const fail = (reason: Failure): never => {throw new Error(reason);};
+const crcTable = Uint32Array.from({length:256}, (_, value) => {
+  for (let bit=0; bit<8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+function pngCrc(data:Uint8Array, start:number, end:number) {
+  let crc = -1;
+  for (let at=start; at<end; at++) crc = crcTable[(crc ^ data[at]!) & 255]! ^ (crc >>> 8);
+  return (crc ^ -1) >>> 0;
+}
+function dimensions(width:number,height:number) {
+  if (!width || !height) fail("malformed");
+  if (Math.max(width,height)>MAX_IMAGE_DIMENSION) fail("too_large");
+}
+// A browser may paint an incomplete JPEG. Walk segment boundaries, also skipping
+// escaped ff and restart markers inside entropy-coded scans, until actual EOI.
+function jpegComplete(data:Uint8Array, view:DataView) {
+  let at=2, inScan=false, seenScan=false;
+  while (at<data.length) {
+    if (inScan) {at=data.indexOf(0xff,at); if (at<0) break;}
+    if (data[at++]!==0xff) fail("malformed");
+    while(data[at]===0xff) at++;
+    const marker=data[at++];
+    if (marker===0xd9) return seenScan;
+    if (marker===undefined) break;
+    if (inScan && (marker===0 || marker>=0xd0 && marker<=0xd7)) continue;
+    inScan=false;
+    if (marker===1) continue;
+    if (marker===0 || marker===0xd8 || marker>=0xd0 && marker<=0xd7 || at+2>data.length) fail("malformed");
+    const size=view.getUint16(at);
+    if (size<2 || at+size>data.length) fail("malformed");
+    if (marker>=0xc0 && marker<=0xcf && ![0xc4,0xc8,0xcc].includes(marker)) dimensions(view.getUint16(at+5),view.getUint16(at+3));
+    if (marker===0xda) {inScan=true; seenScan=true;}
+    at+=size;
+  }
+  return false;
+}
+const scope = self as unknown as DedicatedWorkerGlobalScope;
+// Browser decoders often silently decode the first frame of an animated image.
+// Read container lengths so compressed pixels cannot be mistaken for chunk tags.
+scope.onmessage = async ({data:file}: MessageEvent<File>) => {
+  try {
+    if (file.size > MAX_IMAGE_BYTES) fail("too_large");
+    const bytes = await file.arrayBuffer(), data = new Uint8Array(bytes), view = new DataView(bytes);
+    const tag = (at:number) => String.fromCharCode(...data.subarray(at, at+4));
+    let mime: "image/png" | "image/jpeg" | "image/webp";
+    if (tag(0) === "\x89PNG" && view.getUint32(4) === 0x0d0a1a0a) {
+      mime = "image/png";
+      if (data.length < 33 || tag(12) !== "IHDR") fail("malformed");
+      dimensions(view.getUint32(16),view.getUint32(20));
+      let end = false;
+      for (let at = 8; at + 12 <= data.length;) {
+        const start=at+4, name = tag(start), size = view.getUint32(at); at += size + 12;
+        if (at > data.length || view.getUint32(at-4)!==pngCrc(data,start,at-4)) fail("malformed");
+        if (name === "acTL") fail("unsupported");
+        if (name === "IEND") {if (size !== 0 || at !== data.length) fail("malformed"); end = true; break;}
+      }
+      if (!end) fail("malformed");
+    } else if (tag(0) === "RIFF" && tag(8) === "WEBP") {
+      mime = "image/webp";
+      const end = view.getUint32(4,true) + 8;
+      if (end > data.length || end < 20) fail("malformed");
+      for (let at = 12; at+8 <= end;) {
+        const name = tag(at), size = view.getUint32(at+4,true);
+        const bits = at + 8;
+        if (name === "VP8X" && size >= 10) dimensions(1+(data[bits+4]! | data[bits+5]! << 8 | data[bits+6]! << 16),1+(data[bits+7]! | data[bits+8]! << 8 | data[bits+9]! << 16));
+        if (name === "VP8L" && size >= 5) {const n = view.getUint32(bits+1,true); dimensions(1+(n&0x3fff),1+((n>>>14)&0x3fff));}
+        if (name === "VP8 " && size >= 10) dimensions(view.getUint16(bits+6,true)&0x3fff,view.getUint16(bits+8,true)&0x3fff);
+        if (name === "ANIM" || name === "ANMF" || name === "VP8X" && (data[at+8]! & 2)) fail("unsupported");
+        at += 8 + size + size%2;
+        if (at > end) fail("malformed");
+      }
+    } else if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+      mime = "image/jpeg";
+      if (!jpegComplete(data,view)) fail("malformed");
+    }
+    else return fail(file.type === "image/jpeg" || file.type === "image/png" || file.type === "image/webp" ? "malformed" : "unsupported");
+    if (file.type && file.type !== "application/octet-stream" && file.type !== mime) fail("unsupported");
+    const bitmap = await createImageBitmap(file.type === mime ? file : file.slice(0,file.size,mime), {imageOrientation:"from-image"});
+    const {width,height} = bitmap;
+    bitmap.close();
+    if (Math.max(width,height) > MAX_IMAGE_DIMENSION) fail("too_large");
+    scope.postMessage({mime, width,height,bytes}, [bytes]);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "";
+    scope.postMessage({failure:reason === "unsupported" || reason === "too_large" ? reason : "malformed"});
+  }
+};

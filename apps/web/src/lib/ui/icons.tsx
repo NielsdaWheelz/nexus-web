@@ -33,6 +33,7 @@ import {
   Globe,
   Headphones,
   Highlighter,
+  Image as ImageDrawing,
   Keyboard as KeyboardDrawing,
   LayoutList,
   Library as LibraryDrawing,
@@ -101,6 +102,7 @@ export const Undo: Glyph = Undo2;                     // take that back
 export const Redo: Glyph = Redo2;                     // put it back
 
 // Verbs.
+export const Image: Glyph = ImageDrawing;             // the image inside a note
 export const Add: Glyph = Plus;                       // one more here
 export const Save: Glyph = SaveDrawing;               // keep this
 export const Maximize: Glyph = Maximize2;             // this alone

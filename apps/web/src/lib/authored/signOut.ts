@@ -8,7 +8,7 @@ import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { observeWorkerUpdate } from "@/lib/native/admission";
 import { openAuthoredStore, retireAuthoredAccount } from "./client";
-import { markBrowserRetiring, readBrowserRetiring, clearBrowserRetiring } from "./binding";
+import { setBrowserAccountMode, readBrowserRetiring, clearBrowserRetiring } from "./binding";
 import { closeWritingRuntime, discardWritingRuntime, hasUncommittedWriting } from "@/lib/notes/runtime";
 async function control(accountId: string, op: "pause_commands" | "retire", paused = false): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -70,8 +70,10 @@ export async function prepareAuthoredSignOut(accountId: string, confirm: (messag
   const store = await openAuthoredStore(accountId);
   const browser = !("nexusAuthored" in window);
   let retiring = false;
-  if (browser) await control(accountId, "pause_commands", true);
+  let paused = false;
   try {
+    if (await store.imageRecoveryFrozen()) throw new Error("recovery is frozen. keep this profile until recovery finishes");
+    if (browser) { await control(accountId, "pause_commands", true); paused = true; }
     const replica = await store.readReplica();
     let accepted = replica.command_seq === "0";
     if (!accepted) {
@@ -81,7 +83,8 @@ export async function prepareAuthoredSignOut(accountId: string, confirm: (messag
     const lanes = ["profile", "cursor", "activity", "playback"] as const;
     const pending = await Promise.all(lanes.flatMap(lane => (["pending", "blocked"] as const).map(status => store.deviceRows(lane, {status}))));
     const nativePending = !browser && await (await import("@/lib/native/client")).pendingNativeDeviceWork();
-    const unfinished = !accepted || hasUncommittedWriting() || nativePending || pending.some(rows => rows.length > 0);
+    const imageDebt = await store.imageDebt();
+    const unfinished = imageDebt.owed || imageDebt.refused || !accepted || hasUncommittedWriting() || nativePending || pending.some(rows => rows.length > 0);
     const message = browser || unfinished
       ? unfinished
         ? "some changes haven’t been confirmed as synced. signing out removes them from this device and closes your notes in all nexus tabs.\n\ndiscard these changes and sign out?"
@@ -89,14 +92,14 @@ export async function prepareAuthoredSignOut(accountId: string, confirm: (messag
       : null;
     if (!confirm(message)) return false;
     if (browser) {
-      await markBrowserRetiring(accountId); retiring = true;
+      await setBrowserAccountMode(accountId, "retiring"); retiring = true;
       await control(accountId, "retire");
     } else if (unfinished) await discardWritingRuntime(accountId);
     else await closeWritingRuntime(accountId);
     return true;
   } finally {
-    if (browser && !retiring) await control(accountId, "pause_commands", false);
-    await store.close();
+    try { if (paused && !retiring) await control(accountId, "pause_commands", false); }
+    finally { await store.close(); }
   }
 }
 
@@ -110,7 +113,7 @@ export async function discardFailedAuthoredSetup(accountId: string): Promise<voi
     await discardWritingRuntime(accountId);
     await sessionSignOut(true);
   } else {
-    await markBrowserRetiring(accountId);
+    await setBrowserAccountMode(accountId, "retiring");
     await control(accountId, "retire");
   }
 }

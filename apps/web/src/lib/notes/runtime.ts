@@ -6,6 +6,7 @@
  * documents before their committed listeners run. Unsynchronized committed
  * work needs no loss warning. */
 import * as Y from "yjs";
+import { capturedImagesForCommit, forgetNoteImages, releaseImageCaptures } from "@/lib/authored/noteImageCapture";
 import { prepareChange, createNoteIntent, foldPageCredit, type Intent, type CommandContext } from "@nexus/authored/commands";
 import { decodeBytes, encodeBytes, hydrateNote, createTitle, noteEncodingBound, readBody } from "@nexus/authored/documents";
 import { emptyBody, noteBodySchema, rawBodyText, type NoteBody } from "@nexus/authored/body";
@@ -97,8 +98,8 @@ interface FailedCommit {
 const REMOTE = Symbol("incoming authored state");
 const runtimes = new Map<string, WritingRuntime>();
 export function hasUncommittedWriting(): boolean { return [...runtimes.values()].some(runtime => runtime.snapshot().saving || runtime.snapshot().error !== null); }
-export async function closeWritingRuntime(accountId: string): Promise<void> { await runtimes.get(accountId)?.close(); }
-export async function discardWritingRuntime(accountId: string): Promise<void> { await runtimes.get(accountId)?.discard(); }
+export async function closeWritingRuntime(accountId: string): Promise<void> { await runtimes.get(accountId)?.close(); forgetNoteImages(accountId); }
+export async function discardWritingRuntime(accountId: string): Promise<void> { forgetNoteImages(accountId); await runtimes.get(accountId)?.discard(); }
 export function getWritingRuntime(accountId: string): WritingRuntime {
   let runtime = runtimes.get(accountId);
   if (!runtime) { runtime = new WritingRuntime(accountId); runtimes.set(accountId, runtime); }
@@ -492,10 +493,13 @@ export class WritingRuntime {
         owner.change = foldPageCredit(change, states, owner.credit);
       }
       const before = commitBefore(owner.change, states, owner.selection);
-      owner.prepared = { before, frame: { expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change: owner.change }, states: mergeChanges(states, [owner.change]) };
+      const merged = mergeChanges(states, [owner.change]);
+      const images = capturedImagesForCommit(this.accountId, owner.change, merged.projections);
+      owner.prepared = { before, frame: { expected_store_revision: replica.store_revision, replica_id: replica.replica_id, change: owner.change, ...(images.length ? {images} : {}) }, states: merged };
       owner.baseline = null;
     }
     const receipt = await this.persist(owner.prepared, store, owner.created_refs, owner.selection);
+    releaseImageCaptures(this.accountId, owner.prepared.frame.images);
     // Subscriptions may arrive after the receipt. Install the complete committed
     // baseline before a later edit can reference identities introduced by it.
     for (const resource of owner.prepared.states.resources) {
@@ -556,6 +560,7 @@ export class WritingRuntime {
   }
   /** Copy canonical text from failed creations and every open document with an
    * unresolved local save, including commands queued behind a failed owner. */
+  hasUncommittedImage(): boolean { return Boolean(this.failed?.prepared?.frame.images?.length); }
   hasUncommittedText(): boolean { return this.uncommittedTexts().some(text => text !== ""); }
   async uncommittedText(): Promise<string> { return this.uncommittedTexts().filter(text => text !== "").join("\n\n"); }
   private uncommittedTexts(): string[] {

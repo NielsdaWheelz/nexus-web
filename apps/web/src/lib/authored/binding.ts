@@ -77,14 +77,33 @@ export async function saveBrowserSettings(
   }); } finally { db.close(); }
 }
 
-export async function markBrowserRetiring(accountId: string): Promise<void> {
-  const binding = await readBrowserBinding();
-  if (binding?.account.account_id !== accountId) throw new Error("browser account changed before sign out");
+/** Retirement and recovery claim the same binding before either may proceed.
+ * This fence survives a cold worker whose SQL store cannot open. */
+export async function setBrowserAccountMode(accountId: string, mode: "retiring" | "frozen" | "resume"): Promise<void> {
   const db = await database();
   try { await new Promise<void>((resolve, reject) => {
     const tx = db.transaction("binding", "readwrite", { durability: "strict" });
-    tx.objectStore("binding").put(accountId, "retiring");
-    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); tx.onerror = () => reject(tx.error);
+    const store = tx.objectStore("binding");
+    const current = store.get("current"), retiring = store.get("retiring"), frozen = store.get("image_recovery");
+    let reason = "browser account changed";
+    frozen.onsuccess = () => {
+      if (current.result?.account.account_id !== accountId) { tx.abort(); return; }
+      if (mode === "retiring" && frozen.result != null) {
+        reason = "recovery is frozen. keep this profile until recovery finishes"; tx.abort(); return;
+      }
+      if (mode !== "retiring" && retiring.result != null) { reason = "sign out is already in progress"; tx.abort(); return; }
+      if (mode === "retiring") store.put(accountId, "retiring");
+      else if (mode === "frozen") store.put(accountId, "image_recovery");
+      else store.delete("image_recovery");
+    };
+    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error ?? new Error(reason)); tx.onerror = () => reject(tx.error);
+  }); } finally { db.close(); }
+}
+export async function browserImageRecoveryFrozen(accountId: string): Promise<boolean> {
+  const db = await database();
+  try { return await new Promise((resolve, reject) => {
+    const request = db.transaction("binding", "readonly").objectStore("binding").get("image_recovery");
+    request.onsuccess = () => resolve(request.result === accountId); request.onerror = () => reject(request.error);
   }); } finally { db.close(); }
 }
 export async function readBrowserRetiring(): Promise<string | null> {

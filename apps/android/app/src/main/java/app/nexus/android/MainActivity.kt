@@ -98,6 +98,27 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+    private var recoveryDestination: CompletableDeferred<Uri?>? = null
+    private val recoveryArchiveLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-tar")) { destination ->
+            val request = recoveryDestination
+            recoveryDestination = null
+            request?.complete(destination)
+        }
+
+    private suspend fun chooseRecoveryArchive(): Uri? {
+        check(recoveryDestination == null)
+        val request = CompletableDeferred<Uri?>()
+        recoveryDestination = request
+        try {
+            recoveryArchiveLauncher.launch("nexus-image-recovery.tar")
+        } catch (error: Exception) {
+            recoveryDestination = null
+            throw error
+        }
+        return request.await()
+    }
+
     private var cardsPermissionResult: CompletableDeferred<Unit>? = null
     private val cardsPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -131,7 +152,7 @@ class MainActivity : AppCompatActivity() {
         webView = WebView(this)
         NexusWebView.configure(webView)
         appBridge = AppBridge(webView, deviceSession, ::signIn, ::flushAppLink, ::requestCardsPermission)
-        authoredBridge = app.nexus.android.authored.AuthoredBridge(webView, deviceSession)
+        authoredBridge = app.nexus.android.authored.AuthoredBridge(webView, deviceSession, ::chooseRecoveryArchive)
         val bridgeAvailable = appBridge.install() && authoredBridge.install()
         if (Build.VERSION.SDK_INT >= 34) {
             val store = OfflineStore.get(this)

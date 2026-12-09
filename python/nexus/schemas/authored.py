@@ -19,7 +19,7 @@ def _counter(value: str) -> str:
 
 
 Counter = Annotated[str, AfterValidator(_counter)]
-AUTHORED_FORMAT_REVISION = 9
+AUTHORED_FORMAT_REVISION = 10
 PageWorkTime = Annotated[int, Field(strict=True, gt=0, le=253402300799999)]
 
 
@@ -338,7 +338,7 @@ class ProvisionReplica(Closed):
 
 
 class UploadChanges(Closed):
-    format_revision: Literal[9]
+    format_revision: Literal[10]
     replica_id: UUID
     changes: list[Change] = Field(min_length=1, max_length=64)
 
@@ -363,7 +363,7 @@ class DownloadChanges(Closed):
 
 class SnapshotHeader(Closed):
     type: Literal["header"]
-    format_revision: Literal[9]
+    format_revision: Literal[10]
     head_cursor: Counter
     lamport: Counter
 
@@ -403,7 +403,7 @@ class SnapshotCounts(Closed):
 
 class SnapshotFooter(Closed):
     type: Literal["footer"]
-    format_revision: Literal[9]
+    format_revision: Literal[10]
     head_cursor: Counter
     lamport: Counter
     counts: SnapshotCounts

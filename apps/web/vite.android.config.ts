@@ -2,6 +2,7 @@
 // shared CSP generation remains the owner of executable-content policy.
 // Authored reads and scope hydration use a fixed packaged SQL allowlist; renderer
 // requests carry statement identities and values, never executable SQL.
+import { MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION } from "../../node/authored/src/body";
 import path from "node:path";
 import { cpSync, readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -49,6 +50,7 @@ export default defineConfig({
           "Content-Security-Policy": appCsp({ workspace: true, nonce: "__NEXUS_NONCE__", dev: false, https: false, ws: [], connect }),
         }));
         writeFileSync(path.join(outDir, "authored-schema.json"), JSON.stringify({
+          image_limits: {bytes: MAX_IMAGE_BYTES, dimension: MAX_IMAGE_DIMENSION},
           pragmas: DEVICE_PRAGMAS, create: DEVICE_SCHEMA, rebuild: REBUILD_DEVICE_SQL,
         }));
         const cursor = JSON.stringify(["a0", ""]);

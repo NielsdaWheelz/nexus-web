@@ -13,6 +13,7 @@ const commands: readonly [OutlineCommand, string, Icon.Glyph][] = [
   ["indent", "Indent", Icon.Indent],
   ["move_up", "Move item up", Icon.MoveUp],
   ["move_down", "Move item down", Icon.MoveDown],
+  ["image", "Insert image", Icon.Image],
   ["undo", "Undo", Icon.Undo],
   ["redo", "Redo", Icon.Redo],
 ];

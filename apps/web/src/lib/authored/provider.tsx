@@ -220,7 +220,7 @@ function AccountSlips({ accountId, signIn }: { accountId: string; signIn: Comman
   } };
   return <>
     <Hold id={`authored-writing:${incident.serial}:${stopped ? "stopped" : "failed"}`} attempt={incident.attempt} risk
-      line={stopped ? conditionLine("Stopped", true) : { fact: "your changes aren’t saved yet." }} verbs={runtime.hasUncommittedText() ? [first, copyText] : [first]} />
+      line={stopped ? conditionLine("Stopped", true) : { fact: runtime.hasUncommittedImage() ? "couldn’t save on this device." : "your changes aren’t saved yet." }} verbs={runtime.hasUncommittedText() ? [first, copyText] : [first]} />
     {manualCopy !== null ? <Dialog open title="copy text" onClose={() => setManualCopy(null)}>
       <p>select the text and copy it before leaving.</p><textarea aria-label="unsaved writing" readOnly value={manualCopy} />
     </Dialog> : null}

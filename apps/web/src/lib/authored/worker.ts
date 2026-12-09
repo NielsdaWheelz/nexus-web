@@ -1,3 +1,4 @@
+import {uploadOwedImage, readOrFetchImage} from "./imageTransfer";
 /** Stable same-origin SharedWorker, named by account and format. Every SQL read,
  * local commit and incoming command passes one queue, across all browser tabs.
  * A window holds the account WebLock from preparation through exact settlement,
@@ -10,6 +11,7 @@ import { FORMAT_REVISION, indexValue, type CommitFrame, type AuthoredQuery, type
 import { ApiError, readResponse } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { isAbortError } from "@/lib/errors";
+import {browserImageRecoveryFrozen, setBrowserAccountMode} from "./binding";
 import { openDatabase } from "./sqlite";
 import { Persistence } from "./persistence";
 import { Sync } from "./sync";
@@ -24,6 +26,10 @@ let sync: Sync | null = null;
 let account: string | null = null;
 let retired = false;
 let commandsPaused = false;
+let frozen = false;
+let recoveryEpoch = crypto.randomUUID();
+let imageLifetime = new AbortController();
+const imageReads = new WeakMap<MessagePort,Map<string,AbortController>>();
 const deferred: (() => void)[] = [];
 let preparation: { port: MessagePort; lease: string; holder: string } | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -58,7 +64,8 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
     throw new ApiError(426, "E_WIRE_MISMATCH", "close all nexus tabs to update local writing");
   if (op === "retire") {
     if (input.format_revision !== FORMAT_REVISION || typeof input.account_id !== "string" || account !== null && account !== input.account_id) throw new Error("authored retirement account or format mismatch");
-    retired = true; sync?.close();
+    if (frozen || await browserImageRecoveryFrozen(input.account_id)) throw new Error("recovery is frozen. keep this profile until recovery finishes");
+    retired = true; sync?.close(); imageLifetime.abort();
     await persistence?.db.close();
     for (const current of ports) current.postMessage({ kind: "retired", wire_revision: WIRE_REVISION });
     for (const current of ports) current.close();
@@ -71,10 +78,12 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
     if (!persistence) {
       account = input.account_id;
       const opened = new Persistence(await openDatabase(account));
-      try { await opened.initialize(account); }
+      try { await opened.initialize(account); frozen = await browserImageRecoveryFrozen(account); }
       catch (error) { await opened.db.close(); throw error; }
       persistence = opened;
       sync = new Sync(persistence, {
+        imageDebt: () => serialize(() => opened.imageDebt()),
+        imageUpload: (after,signal) => uploadOwedImage(opened, String(input.account_id), after, signal, serialize),
         json: async <T>(path: string, body: unknown | null, signal: AbortSignal) => answer<T>(await response(path, body, signal), signal),
         snapshot: async signal => {
           const result = await response("/api/authored/snapshot", null, signal);
@@ -93,6 +102,7 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
       }, serialize, changed, () => {
         for (const port of ports) port.postMessage({ kind: "evidence_changed" });
       });
+      if (frozen) sync.close();
       const state = await persistence.replica();
       sync.facts.ready = state.provisioning_complete;
       sync.facts.cursor = state.server_cursor;
@@ -101,6 +111,8 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
     return { wire_revision: WIRE_REVISION, format_revision: FORMAT_REVISION, status: syncStatus(sync!.facts), detail: sync!.detail, failure: sync!.facts.failure };
   }
   if (op === "close") {
+    for (const read of imageReads.get(port)?.values() ?? []) read.abort();
+    imageReads.delete(port);
     ports.delete(port);
     port.close();
     const orders = indexOrders.get(port);
@@ -110,7 +122,50 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
     return null;
   }
   if (!persistence || retired) throw new Error("authored account is closed");
+  if (frozen && ["command_begin","device_change","commit","pause_commands","retry_refused_images"].includes(op)) throw new Error("writing is frozen for image recovery");
   switch (op) {
+    case "image_recovery_state": return frozen;
+    case "freeze_images_recovery": {
+      if (commandsPaused) throw new Error("sign out is already in progress");
+      if (!frozen) {
+        await setBrowserAccountMode(account!, "frozen");
+        frozen = true; recoveryEpoch = crypto.randomUUID(); sync!.close();
+        imageLifetime.abort(); imageLifetime = new AbortController();
+      }
+      return recoveryEpoch;
+    }
+    case "resume_image_recovery": {
+      await sync!.stopped();
+      return serialize(async () => {
+        if (!persistence || retired || !frozen) return;
+        await setBrowserAccountMode(account!, "resume");
+        frozen = false; imageLifetime.abort(); imageLifetime = new AbortController(); sync!.resumeAfterRecovery();
+      });
+    }
+    case "image_recovery_next": {
+      if (!frozen || input.epoch !== recoveryEpoch) throw new Error("this recovery export is no longer frozen");
+      const [row] = await persistence.db.all("SELECT id FROM authored_images WHERE id>? ORDER BY id LIMIT 1",[String(input.after)]);
+      return row ? persistence.image(String(row.id)) : null;
+    }
+    case "retry_refused_images": return persistence.db.run("UPDATE authored_images SET transfer='owed',reason=NULL WHERE transfer='refused'");
+    case "image_debt": return persistence.imageDebt();
+    case "cancel_image_read":
+      imageReads.get(port)?.get(String(input.token))?.abort();
+      return null;
+    case "read_image": {
+      const db = persistence, owner = account!, token = String(input.token);
+      const reads = imageReads.get(port) ?? new Map<string,AbortController>();
+      const read = new AbortController();
+      reads.set(token,read);
+      imageReads.set(port,reads);
+      try {
+        const signal = AbortSignal.any([imageLifetime.signal,read.signal]);
+        const image = frozen ? await serialize(() => {signal.throwIfAborted(); return db.image(String(input.image_id));}) : await readOrFetchImage(db, owner, String(input.image_id), Number(input.width), Number(input.height), signal, serialize);
+        signal.throwIfAborted();
+        if (image && (image.width !== input.width || image.height !== input.height)) throw new Error("image dimensions differ from the note reference");
+        return image;
+      } finally {reads.delete(token);}
+    }
     case "pause_commands": {
       commandsPaused = input.paused === true;
       if (!commandsPaused) { const waiting = deferred.splice(0); for (const resume of waiting) resume(); }
@@ -200,12 +255,15 @@ scope.onconnect = event => {
         if (commandsPaused && (data.op === "command_begin" || data.op === "commit" || data.op === "device_change")) { deferred.push(submit); return; }
         try {
           const result = await operation(port, data.op, data);
-          if (data.op !== "close" && data.op !== "retire") port.postMessage({ id: data.id, ok: true, result });
+          if (data.op !== "close" && data.op !== "retire") {
+            const transfer = (data.op === "read_image" || data.op === "image_recovery_next") && result && typeof result === "object" && "bytes" in result && result.bytes instanceof ArrayBuffer ? [result.bytes] : [];
+            port.postMessage({ id: data.id, ok: true, result },transfer);
+          }
         } catch (error) { port.postMessage({ id: data.id, ok: false, error: error instanceof Error ? error.message : "authored operation failed", status: error instanceof ApiError ? error.status : null, code: error instanceof ApiError ? error.code : error instanceof Error && "code" in error && (error.code === "E_AUTHORED_LOCAL" || error.code === "E_AUTHORED_UPGRADE_PENDING") ? error.code : null }); }
       };
       // Network work reacquires the SQL queue. Ending the matching ephemeral
       // lease touches only the message port's preparation token.
-      if (data.op === "sync_step" || data.op === "command_end") void answer();
+      if (["sync_step","command_end","read_image","cancel_image_read","resume_image_recovery"].includes(data.op)) void answer();
       else void serialize(answer);
     };
     submit();

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
-from pydantic import TypeAdapter
+from pydantic import UUID4, TypeAdapter
 from sqlalchemy.orm import Session
 
 from nexus.api.ndjson import NdjsonResponse
@@ -24,7 +24,7 @@ from nexus.db.session import (
     get_session_factory,
 )
 from nexus.errors import ApiError, ApiErrorCode, ForbiddenError, InvalidRequestError
-from nexus.responses import Data
+from nexus.responses import Data, ErrorEnvelope
 from nexus.schemas.authored import (
     AUTHORED_FORMAT_REVISION,
     AcceptedChanges,
@@ -37,7 +37,13 @@ from nexus.schemas.authored import (
     UploadChanges,
 )
 from nexus.services import authored
+from nexus.services.authored import images
 from nexus.services.authored import scope as search_scope
+from nexus.services.image_validation import (
+    AUTHORED_IMAGE_FORMATS,
+    MAX_IMAGE_BYTES,
+    MAX_IMAGE_DIMENSION,
+)
 
 
 class AuthoredRoute(APIRoute):
@@ -81,6 +87,64 @@ def authored_viewer(
 
 
 AuthoredViewer = Annotated[Viewer, Depends(authored_viewer)]
+
+
+_IMAGE_CONTENT = {
+    mime: {"schema": {"type": "string", "format": "binary"}}
+    for mime in AUTHORED_IMAGE_FORMATS.values()
+}
+_IMAGE_CACHE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+
+
+@router.put(
+    "/images/{id}",
+    status_code=204,
+    response_class=Response,
+    openapi_extra={"requestBody": {"required": True, "content": _IMAGE_CONTENT}},
+    responses={status: {"model": ErrorEnvelope} for status in (409, 413, 415, 422)},
+)
+async def put_authored_image(
+    id: UUID4, viewer: AuthoredViewer, request: Request, db: DbSession
+) -> Response:
+    original = bytearray()
+    async for chunk in request.stream():
+        if len(original) + len(chunk) > MAX_IMAGE_BYTES:
+            raise ApiError(ApiErrorCode.E_IMAGE_TOO_LARGE, "Image exceeds byte limit")
+        original.extend(chunk)
+    mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    await to_thread.run_sync(images.put, db, viewer.user_id, id, bytes(original), mime)
+    return Response(status_code=204, headers=_IMAGE_CACHE)
+
+
+@router.get(
+    "/images/{id}",
+    response_class=Response,
+    responses={
+        200: {
+            "content": _IMAGE_CONTENT,
+            "headers": {
+                header: {
+                    "required": True,
+                    "schema": {"type": "integer", "minimum": 1, "maximum": MAX_IMAGE_DIMENSION},
+                }
+                for header in ("X-Nexus-Image-Width", "X-Nexus-Image-Height")
+            },
+        },
+        404: {"model": ErrorEnvelope},
+    },
+)
+def get_authored_image(id: UUID4, viewer: AuthoredViewer, db: DbSession) -> Response:
+    image = images.get(db, viewer.user_id, id)
+    return Response(
+        image.data,
+        media_type=image.content_type,
+        headers={
+            **_IMAGE_CACHE,
+            "ETag": f'"{image.sha256}"',
+            "X-Nexus-Image-Width": str(image.width),
+            "X-Nexus-Image-Height": str(image.height),
+        },
+    )
 
 
 @router.post("/replicas")

@@ -8,7 +8,10 @@ Ids == {1, 2}
 \* "sealed" represents verified private copies made with normal clients stopped.
 Init == \E backup, laptop, phone \in SUBSET Ids :
           s = [phase |-> "frozen", backup |-> backup, devices |-> laptop \cup phone,
+               initialDevices |-> laptop \cup phone, cachedFence |-> TRUE,
                sealed |-> {}, server |-> {}, restored |-> FALSE]
+Restart == /\ s.phase # "open" /\ s.cachedFence
+           /\ s' = [s EXCEPT !.cachedFence = FALSE]
 Seal == /\ s.phase = "frozen"
         /\ s' = [s EXCEPT !.phase = "sealed", !.sealed = s.devices]
 Restore == /\ s.phase = "sealed"
@@ -18,12 +21,14 @@ Repair == /\ s.phase = "repair"
 Open == /\ s.phase = "repair"
         /\ (Mode = "early" \/ s.sealed \subseteq s.server)
         /\ s' = [s EXCEPT !.phase = "open"]
-Retire == /\ s.phase = "open" /\ s.devices # {}
+Retire == /\ (s.phase = "open" \/ (Mode = "cold_retire" /\ ~s.cachedFence))
+          /\ s.devices # {}
           /\ s' = [s EXCEPT !.devices = {}]
-Next == Seal \/ Restore \/ Repair \/ Open \/ Retire
+Next == Restart \/ Seal \/ Restore \/ Repair \/ Open \/ Retire
 Spec == Init /\ [][Next]_vars /\ WF_vars(Seal) /\ WF_vars(Restore)
         /\ WF_vars(Repair) /\ WF_vars(Open)
 Complete == s.phase = "open" => (s.backup \cup s.sealed) \subseteq s.server
 Kept == s.restored => s.sealed \subseteq (s.devices \cup s.server)
+FrozenCustody == s.phase # "open" => s.devices = s.initialDevices
 EventuallyOpen == <> (s.phase = "open")
 =============================================================================

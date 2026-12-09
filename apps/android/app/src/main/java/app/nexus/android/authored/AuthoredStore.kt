@@ -8,11 +8,13 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.nexus.android.LocalStateError
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.OutputStream
 import java.util.UUID
 
-internal const val AUTHORED_FORMAT_REVISION = 9
+internal const val AUTHORED_FORMAT_REVISION = 10
 internal const val AUTHORED_TRANSFER_BYTES = 16 * 1024 * 1024
 private val workTables = listOf("work_selections", "todos", "habits", "habit_checks", "cards", "card_reviews")
+private const val RECOVERY_ROW = "lane='image_recovery' AND key='frozen'"
 
 /** One serialized bundled-SQLite connection per bound account. Kotlin owns SQL
  * transactions, never CRDT merging. Every projection accompanies merged states
@@ -91,6 +93,8 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         source.keys().asSequence().associateWith { Plan(source.getString(it)) }
     }
     private val connection: SQLiteConnection
+    var imageRecoveryEpoch = 0L
+        private set
     init {
         val directory = context.filesDir.resolve("authored").also { check(it.exists() || it.mkdirs()) }
         connection = BundledSQLiteDriver().open(directory.resolve("$account.sqlite3").path)
@@ -313,7 +317,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         }
         partialLiteral = null
     }
-    fun commit(frame: JSONObject, literalFields: JSONArray?): JSONObject = transaction {
+    fun commit(frame: JSONObject, literalFields: JSONArray?, images: List<AuthoredImage>): JSONObject = transaction {
         val current = replica(); val change = frame.getJSONObject("change")
         val sequence = change.getString("command_seq").toLong()
         require(frame.getString("replica_id") == current.getString("replica_id"))
@@ -322,11 +326,81 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         if (frame.getString("expected_store_revision") != current.getString("store_revision")) return@transaction JSONObject().put("kind", "stale").put("store_revision", current.getString("store_revision"))
         val source = change.toString(); val byteCount = source.toByteArray().size
         require(byteCount <= 2 * 1024 * 1024)
+        requireWriting()
         write(frame.getJSONObject("states"), literalFields)
         run("INSERT INTO pending_changes VALUES(?,?,?)", sequence, source, byteCount)
+        for (image in images) insertImage(image, "owed")
         val revision = current.getString("store_revision").toLong() + 1
         run("UPDATE replica_state SET command_seq=?,store_revision=?,lamport=MAX(lamport,?) WHERE singleton=1", sequence, revision, change.getString("lamport").toLong())
         JSONObject().put("kind", "committed").put("command_seq", sequence.toString()).put("store_revision", revision.toString())
+    }
+    private fun insertImage(image: AuthoredImage, transfer: String) {
+        run("INSERT INTO authored_images(id,mime,width,height,bytes,transfer) VALUES(?,?,?,?,?,?)",
+            image.id, image.mime.value, image.width, image.height, image.bytes, transfer)
+    }
+
+    fun image(id: UUID): AuthoredImage? = connection.prepare(
+        "SELECT id,mime,width,height,bytes FROM authored_images WHERE id=?"
+    ).use {
+        it.bindText(1, id.toString())
+        if (it.step()) imageRow(it) else null
+    }
+
+    fun nextImage(after: String): AuthoredImage? = connection.prepare(
+        "SELECT id,mime,width,height,bytes FROM authored_images WHERE transfer='owed' ORDER BY id<=?,id LIMIT 1"
+    ).use {
+        it.bindText(1, after)
+        if (it.step()) imageRow(it) else null
+    }
+
+    private fun imageRow(row: SQLiteStatement) = AuthoredImage(
+        UUID.fromString(row.getText(0)), ImageMime.parse(row.getText(1)), row.getLong(2).toInt(),
+        row.getLong(3).toInt(), row.getBlob(4),
+    )
+
+    fun cacheImage(image: AuthoredImage): AuthoredImage {
+        val existing = this.image(image.id)
+        if (existing != null) return existing
+        insertImage(image, "confirmed")
+        return image
+    }
+
+    fun settleImage(id: UUID, refusal: String?) {
+        run("UPDATE authored_images SET transfer=?,reason=? WHERE id=? AND transfer='owed'",
+            if (refusal == null) "confirmed" else "refused", refusal, id)
+    }
+
+    fun retryRefusedImages() {
+        requireWriting()
+        run("UPDATE authored_images SET transfer='owed',reason=NULL WHERE transfer='refused'")
+    }
+
+    fun imageDebt(): JSONObject {
+        val debt = rows("SELECT DISTINCT transfer FROM authored_images WHERE transfer!='confirmed'")
+        val states = (0 until debt.length()).map { debt.getJSONObject(it).getString("transfer") }
+        return JSONObject().put("owed", "owed" in states).put("refused", "refused" in states)
+    }
+
+    fun imageRecoveryFrozen(): Boolean = rows("SELECT 1 FROM device_work WHERE $RECOVERY_ROW").length() != 0
+
+    fun requireWriting() {
+        if (imageRecoveryFrozen()) throw LocalStateError("E_AUTHORED_RECOVERY_FROZEN", "writing is paused for image recovery")
+    }
+
+    fun setImageRecovery(frozen: Boolean) {
+        if (frozen == imageRecoveryFrozen()) return
+        if (frozen) run("INSERT OR IGNORE INTO device_work VALUES('image_recovery','frozen','frozen','clean','{}')")
+        else run("DELETE FROM device_work WHERE $RECOVERY_ROW")
+        imageRecoveryEpoch++
+    }
+
+    fun exportImages(output: OutputStream) {
+        check(imageRecoveryFrozen())
+        val archive = AuthoredImageArchive(account, output)
+        connection.prepare("SELECT id,bytes FROM authored_images ORDER BY id").use { images ->
+            while (images.step()) archive.add(images.getText(0), images.getBlob(1))
+        }
+        archive.finish()
     }
     fun uploaded(sequence: String): Boolean {
         require(sequence.toLong() <= replica().getString("command_seq").toLong())

@@ -233,8 +233,8 @@ function CardNote({resource}: {resource: Resource}) {
     run = [];
   };
   for (const node of body.body_pm_json.content ?? []) {
-    const ref = String(node.attrs?.resource_ref ?? "");
-    if (node.type === "resource_embed" && ref.startsWith("passage_anchor:")) {
+    if (node.type === "resource_embed" && String(node.attrs?.resource_ref).startsWith("passage_anchor:")) {
+      const ref = String(node.attrs!.resource_ref);
       flush();
       pieces.push(<EmbeddedPassage key={`${pieces.length}:${ref}`} refId={ref} label={node.attrs?.label}/>);
     } else run.push(node);

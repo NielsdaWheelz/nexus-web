@@ -44,6 +44,12 @@ RefusePut ==
     /\ s.active /\ s.bytesUp /\ ~s.admits /\ s.localBytes = Pixels /\ ~s.byteAck
     /\ s' = [s EXCEPT !.refused = TRUE]
 
+\* A retryable database conflict never changes the durable transfer state.
+BusyPut ==
+    /\ s.active /\ s.bytesUp /\ s.admits /\ s.localBytes = Pixels
+    /\ ~s.byteAck /\ ~s.byteReply
+    /\ s' = IF Mode = "busy_refusal" THEN [s EXCEPT !.refused = TRUE] ELSE s
+
 \* An explicit retry after fixing the input contract can succeed.
 Repair ==
     /\ s.refused
@@ -92,7 +98,7 @@ WrongPut ==
 TextLink == s' = [s EXCEPT !.textUp = ~@]
 ByteLink == s' = [s EXCEPT !.bytesUp = ~@]
 
-Next == Paste \/ Edit \/ Put \/ RefusePut \/ Repair \/ ReceivePut \/ Restart \/ PushNext
+Next == Paste \/ Edit \/ Put \/ RefusePut \/ BusyPut \/ Repair \/ ReceivePut \/ Restart \/ PushNext
         \/ ReceiveEditAck \/ PullNext \/ Fetch \/ Retire \/ WrongPut
         \/ TextLink \/ ByteLink
 

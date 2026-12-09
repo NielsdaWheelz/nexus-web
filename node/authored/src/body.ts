@@ -12,7 +12,13 @@ import {
 } from "./codepoints.ts";
 
 export interface BodyMark { type: "strong" | "em" | "code" | "underline" | "strikethrough" | "link"; attrs?: Record<string, unknown> }
-export interface InlineNode { type: "text" | "hard_break" | "image" | "resource_embed"; text?: string; attrs?: Record<string, unknown>; marks?: BodyMark[] }
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_DIMENSION = 4096;
+export type ImageMime = "image/png" | "image/jpeg" | "image/webp";
+export type ImageAttrs = {id: string; width: number; height: number; alt: string | null};
+export type InlineNode =
+  | {type: "image"; attrs: ImageAttrs; text?: never; marks?: BodyMark[]}
+  | {type: "text" | "hard_break" | "resource_embed"; text?: string; attrs?: Record<string, unknown>; marks?: BodyMark[]};
 export interface BodyJson extends Record<string, unknown> { type: "body"; attrs?: { presentation: "prose" | "code" }; content?: InlineNode[] }
 export interface NoteBody {
   readonly body_pm_json: BodyJson;
@@ -63,9 +69,9 @@ const nodes = {
   hard_break: { inline:true, group:"inline", selectable:false, parseDOM:[{tag:"br"}], toDOM:()=>["br"] },
   image: {
     inline:true, group:"inline", draggable:false,
-    attrs:{src:{},alt:{default:null},title:{default:null}},
-    parseDOM:[{tag:"img[src]",getAttrs:dom=>({src:dom.getAttribute("src"),alt:dom.getAttribute("alt"),title:dom.getAttribute("title")})}],
-    toDOM:node=>["img",{...node.attrs,draggable:"false"}],
+    atom:true, attrs:{id:{},width:{},height:{},alt:{default:null}},
+    toDOM:node=>["span",{"data-nexus-image-id":node.attrs.id,"data-width":node.attrs.width,
+      "data-height":node.attrs.height,"data-alt":node.attrs.alt,role:"img","aria-label":node.attrs.alt || "image",contenteditable:"false"}],
   },
   resource_embed: {
     inline:true,group:"inline",atom:true,selectable:true,
@@ -151,7 +157,6 @@ export function parseBody(json: unknown): NoteBody {
   if (block.type.name !== "body" || !["prose", "code"].includes(block.attrs.presentation))
     throw new TypeError("A note body is one block");
   block.descendants((node) => {
-    if (node.type.name === "image" && !isSafeImage(node.attrs.src)) throw new TypeError("Invalid image source");
     if (node.type.name === "resource_embed" && !isResourceRef(node.attrs.resource_ref)) throw new TypeError("Invalid resource reference");
     for (const mark of node.marks)
       if (mark.type === noteBodySchema.marks.link && !isSafeHref(mark.attrs.href))
@@ -303,10 +308,6 @@ export function projectBody(block: PMNode): { text: string; spans: Span[] } {
 }
 
 
-export function isSafeImage(src: unknown): src is string {
-  return typeof src === "string" && (isSafeHref(src) && !src.startsWith("mailto:"));
-}
-
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Expected body object");
   return Object.fromEntries(Object.entries(value));
@@ -317,10 +318,15 @@ function validateBodyJson(value: unknown, inline = false): void {
   const kind = node.type;
   if ((!inline && kind !== "body") || (inline && !["text", "hard_break", "image", "resource_embed"].includes(String(kind)))) throw new TypeError("Invalid body node");
   const attrs = node.attrs == null ? {} : record(node.attrs);
-  const allowed = kind === "body" ? ["presentation"] : kind === "image" ? ["src", "alt", "title"] : kind === "resource_embed" ? ["resource_ref", "field", "label"] : [];
+  const allowed = kind === "body" ? ["presentation"] : kind === "image" ? ["id", "width", "height", "alt"] : kind === "resource_embed" ? ["resource_ref", "field", "label"] : [];
   if (Object.keys(attrs).some(key => !allowed.includes(key))) throw new TypeError("Unsupported node attributes");
   if (kind === "body" && attrs.presentation !== undefined && !["prose", "code"].includes(String(attrs.presentation))) throw new TypeError("Invalid presentation");
-  if (kind === "image" && !isSafeImage(attrs.src)) throw new TypeError("Invalid image source");
+  if (kind === "image") {
+    if (typeof attrs.id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(attrs.id)) throw new TypeError("Invalid image id");
+    for (const size of [attrs.width, attrs.height])
+      if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > MAX_IMAGE_DIMENSION) throw new TypeError("Invalid image dimensions");
+    if (attrs.alt !== null && typeof attrs.alt !== "string") throw new TypeError("Invalid image description");
+  }
   if (kind === "resource_embed") {
     if (!isResourceRef(attrs.resource_ref)) throw new TypeError("Invalid embedded reference");
     if (attrs.field !== null && (attrs.field !== "annotation" || !attrs.resource_ref.startsWith("highlight:"))) throw new TypeError("Invalid embedded resource field");

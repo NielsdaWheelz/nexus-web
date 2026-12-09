@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import {installImageDownloads} from "../authored/browserImageExportRoute";
 import { readBrowserAdmission } from "../authored/binding";
 import { CHUNK_SIZE, collectMedia, idbValue, mediaDatabaseName, mediaTransaction, openMediaDatabase, pinKey, type BrowserLease, type SavedPin } from "./browserDatabase";
 import { PANE_PATHS, WORKSPACE_ENTRY_PATHS } from "../panes/paths";
@@ -15,6 +16,8 @@ const isWorkspace = (url: string) => {
   if (paths.has(pathname)) return true;
   return Object.values(PANE_PATHS).some(path => path.includes(":") && new RegExp(`^/${path.replace(/:[^/]+/g, "[^/]+")}$`).test(pathname));
 };
+
+installImageDownloads(worker,isWorkspace);
 
 worker.addEventListener("message", event => {
   const data = event.data;

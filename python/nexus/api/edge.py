@@ -32,7 +32,7 @@ from nexus.errors import ApiErrorCode
 from nexus.logging import bind_request, get_logger
 from nexus.responses import error_response
 
-WIRE_REVISION = 28
+WIRE_REVISION = 29
 """The client contract. It moves at most once between releases: the first change merged
 after a release that breaks that release's clients bumps it; later breaking changes before
 the next release ride that bump. ``gen:wire`` carries it to the web build, the extension
@@ -75,6 +75,9 @@ class EdgeMiddleware:
                     *message.get("headers", []),
                     (b"x-request-id", request_id.encode()),
                 ]
+                if status >= 400 and scope["path"].startswith("/authored/images/"):
+                    # Missing pixels can arrive later. A private miss must not be cached.
+                    message["headers"].append((b"cache-control", b"private, no-store"))
             await send(message)
 
         wire = headers.get("x-nexus-wire")

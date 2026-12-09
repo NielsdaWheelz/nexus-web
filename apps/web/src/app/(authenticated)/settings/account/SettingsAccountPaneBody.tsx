@@ -11,6 +11,7 @@ import Input from "@/components/ui/Input";
 import PaneSurface from "@/components/ui/PaneSurface";
 import Textarea from "@/components/ui/Textarea";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
+import { exportImagesForRecovery, hasRefusedNoteImages, isImageRecoveryFrozen, resumeAfterImageRecovery, retryRefusedNoteImages } from "@/lib/authored/noteImages";
 import type { EmailChangeResult, IdentityDeleteResult, SettingsIdentity } from "@/lib/account/settingsWire";
 import { apiFetch, isApiError, isSameSystemApiDefect, outcomeUnknown } from "@/lib/api/client";
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
@@ -49,7 +50,7 @@ export default function SettingsAccountPaneBody() {
   const waysIn = useRef<HTMLDListElement>(null);
   const { profile, failure, accept, reload } = useProfile(VISIT);
   const { displayLocale } = useRenderEnvironment();
-  const { setCalendarTimeZone, setCardsNewPerDay, cardsPacingPending } = useAuthenticatedAccount();
+  const { accountId, setCalendarTimeZone, setCardsNewPerDay, cardsPacingPending } = useAuthenticatedAccount();
   const refreshSettings = useSettingsRefresh();
   const { fail } = useOutcome();
   async function patch(body: Patch, invalid: Line): Promise<Outcome> {
@@ -108,6 +109,7 @@ export default function SettingsAccountPaneBody() {
     </dl></div>
     <div role="group" aria-label="session"><dl className={styles.ledger}>
       {profile ? <Session /> : <div className={styles.row}><dt>session</dt><dd className={styles.value} /></div>}
+      <ImageRecovery key={accountId} accountId={accountId} />
     </dl></div>
   </PaneSurface>;
 }
@@ -483,5 +485,53 @@ function Session() {
   const { request, busy } = useSignOut();
   return <div className={styles.row}><dt>session</dt><dd className={styles.value}>{installedApp ? "this device" : "this browser"}</dd>
     <dd className={styles.verbs}><Button tone="danger" disabled={busy} aria-busy={busy} onClick={request}>sign out</Button></dd>
+  </div>;
+}
+
+function ImageRecovery({ accountId }: { accountId: string }) {
+  const [state, setState] = useState<{ frozen: boolean; refused: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  async function read() {
+    const [frozen, refused] = await Promise.all([isImageRecoveryFrozen(accountId), hasRefusedNoteImages(accountId)]);
+    return { frozen, refused };
+  }
+  useEffect(() => {
+    let current = true;
+    void Promise.all([isImageRecoveryFrozen(accountId), hasRefusedNoteImages(accountId)]).then(([frozen, refused]) => {
+      if (current) setState({ frozen, refused });
+    }, () => {
+      if (current) setAnnouncement("couldn’t read image recovery status");
+    });
+    return () => { current = false; };
+  }, [accountId]);
+  async function run(operation: "export" | "resume" | "retry") {
+    if (busy) return;
+    setBusy(true);
+    setAnnouncement(operation === "export" ? "preparing a private recovery archive" : "updating image recovery");
+    try {
+      if (operation === "export") await exportImagesForRecovery(accountId);
+      else if (operation === "resume") await resumeAfterImageRecovery(accountId);
+      else await retryRefusedNoteImages(accountId);
+      setAnnouncement(operation === "export" ? "archive created. verify the saved file before recovery."
+        : operation === "resume" ? "writing resumed" : "refused images queued for retry");
+    } catch (error) {
+      setAnnouncement(error instanceof Error && error.name === "AbortError" ? "export cancelled"
+        : operation === "export" ? "couldn’t save the recovery archive" : "couldn’t update image recovery");
+    } finally {
+      try { setState(await read()); }
+      catch { setAnnouncement("couldn’t read image recovery status"); }
+      setBusy(false);
+    }
+  }
+  return <div className={styles.row}>
+    <dt>image recovery</dt>
+    <dd className={styles.value}>{state?.frozen ? "writing and sign out paused" : "pauses writing and sign out"}</dd>
+    <dd className={styles.verbs}>
+      <Button disabled={busy} onClick={() => void run("export")}>export images for recovery</Button>
+      {state?.frozen ? <Button disabled={busy} onClick={() => void run("resume")}>resume after recovery</Button> : null}
+      {state?.refused && !state.frozen ? <Button disabled={busy} onClick={() => void run("retry")}>retry refused images</Button> : null}
+    </dd>
+    <dd className={styles.notes} role="status">{announcement}</dd>
   </div>;
 }

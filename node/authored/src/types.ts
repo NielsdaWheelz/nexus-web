@@ -1,7 +1,7 @@
 /** Shared authored state and replication vocabulary. Decimal counters are exact signed
  * 64-bit SQL values. Patches carry causal evidence, never replacement projections. */
 import type { FrozenExcerpt, ExcerptView } from "./excerpt.ts";
-export const FORMAT_REVISION = 9;
+export const FORMAT_REVISION = 10;
 export const MAX_PAGE_WORK_AT_MS = 253402300799999;
 export const MAX_COMMAND_BYTES = 2 * 1024 * 1024;
 export function encodedAuthoredBytes(value: Change | PassageCapture): number {
@@ -253,7 +253,8 @@ export function indexValue(source: {kind: IndexKind}, result: Partial<IndexField
   return value?.kind === "placements" || value?.kind === "row" ? null : value ?? null;
 }
 
-export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change }
+export interface CapturedImage { id: string; mime: import("./body.ts").ImageMime; width: number; height: number; bytes: ArrayBuffer }
+export interface CommitFrame { expected_store_revision: Counter; replica_id: string; change: Change; images?: readonly CapturedImage[] }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[] }
 export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback";
@@ -278,6 +279,12 @@ export interface AuthoredStore {
   /** Causal state changed outside this document's own command receipts. The caller owns the initial read. */
   onResourceChange(ref: string, listener: () => void): () => void;
   commit(frame: CommitFrame): Promise<CommitResult>;
+  readImage(id: string, width: number, height: number, signal: AbortSignal): Promise<Blob | null>;
+  imageDebt(): Promise<{owed:boolean;refused:boolean}>;
+  retryRefusedImages(): Promise<void>;
+  exportImagesForRecovery(): Promise<void>;
+  imageRecoveryFrozen(): Promise<boolean>;
+  resumeImageRecovery(): Promise<void>;
   /** Derived evidence changes independently of canonical authored content. */
   evidence_changed(listener: () => void): () => void;
   sync_status(listener: (status: SyncStatus, detail: string | null, failure: SyncFailure) => void): () => void;

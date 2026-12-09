@@ -497,16 +497,17 @@ internal class DeviceSession private constructor(private val context: Context) {
     /** Tombstone first; a crash repeats cleanup. Revocation is captured once and never retried. */
     suspend fun signOut(discardAuthored: Boolean = false) = withContext(NonCancellable + Dispatchers.IO) {
         if (!discardAuthored) {
-            account?.let { app.nexus.android.authored.AuthoredBridge.requireDrained(context,it) }
             if (hasPendingDeviceWork()) throw LocalStateError("E_AUTHORED_PENDING", "sync pending device work or deliberately discard it before signing out")
         }
-        val running = synchronized(this@DeviceSession) {
-            signOutJob?.takeIf { !it.isCompleted } ?: run {
-                signingOut = true
-                lifetime.incrementAndGet()
-                catalog.retire()
-                admission("SignInRequired")
-                scope.async { performSignOut() }.also { signOutJob = it }
+        val running = app.nexus.android.authored.AuthoredBridge.retire(context, accountId(), discardAuthored) {
+            synchronized(this@DeviceSession) {
+                signOutJob?.takeIf { !it.isCompleted } ?: run {
+                    signingOut = true
+                    lifetime.incrementAndGet()
+                    catalog.retire()
+                    admission("SignInRequired")
+                    scope.async { performSignOut() }.also { signOutJob = it }
+                }
             }
         }
         try { running.await() }

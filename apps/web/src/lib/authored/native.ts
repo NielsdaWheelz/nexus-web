@@ -1,6 +1,7 @@
 /** Native adapter uses the same shared semantic kernel. Kotlin admits only
  * closed SQL transactions and fixed foreground transport operations. */
 import { bindingQueries, changedResourceRefs, excerptQuery, invalidatesQuery, searchQuery, sourceAliasQuery, pageTitle, foldedFields, type CompiledQuery } from "@nexus/authored/queries";
+import { MAX_IMAGE_BYTES } from "@nexus/authored/body";
 import { decodeBytes } from "@nexus/authored/documents";
 import { validateBindings } from "@nexus/authored/identity";
 import { isLocalFeedEcho, mergeAcceptedFeed, mergeChanges } from "@nexus/authored/merge";
@@ -9,13 +10,14 @@ import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationI
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
 import { Sync } from "./sync";
+import type {ImageAttempt,ImageDebt} from "./imageTransfer";
 import { scheduleReplication } from "./schedule";
 import { setNativeForeground } from "@/lib/native/foreground";
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { observeWorkerUpdate } from "@/lib/native/admission";
 import { syncStatus, uploadStall } from "./status";
-type Port = { postMessage(frame: string): void; onmessage: ((event: { data: string }) => void) | null };
+type Port = { postMessage(frame: string | ArrayBuffer): void; onmessage: ((event: { data: string | ArrayBuffer }) => void) | null };
 let nextId = 0;
 let installedPort: Port | null = null;
 let protocolFailure: ApiError | null = null;
@@ -24,7 +26,7 @@ function receiveForeground(active: boolean, revision: string) {
   if (BigInt(revision) < foregroundRevision) return;
   foregroundRevision = BigInt(revision); setNativeForeground(active);
 }
-const pending = new Map<number, { resolve(value: Record<string, unknown>): void; reject(error: Error): void }>();
+const pending = new Map<number, { op: string; resolve(value: Record<string, unknown>): void; reject(error: Error): void }>();
 /** protocol refusal retires this document's channel, never native storage. */
 function refuseNativeProtocol(): ApiError {
   const failure = protocolFailure ?? new ApiError(426, "E_WIRE_MISMATCH", "update nexus to open local writing");
@@ -43,10 +45,25 @@ function nativePort(): Port {
   if (installedPort !== port) {
   installedPort = port;
   port.onmessage = ({ data }) => {
+    if (data instanceof ArrayBuffer) {
+      if (data.byteLength < 4) {refuseNativeProtocol(); return;}
+      const length = new DataView(data).getUint32(0);
+      if (length > 2048 || length + 4 >= data.byteLength || data.byteLength-4-length > MAX_IMAGE_BYTES) {refuseNativeProtocol(); return;}
+      try {
+        const header = JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,length)));
+        if (Object.keys(header).length !== 2 || !Number.isSafeInteger(header.id) || !["image/png","image/jpeg","image/webp"].includes(header.mime)) {refuseNativeProtocol(); return;}
+        const waiting = pending.get(header.id);
+        if (!waiting) return;
+        if (waiting.op !== "read_image") {refuseNativeProtocol(); return;}
+        waiting.resolve({mime:header.mime, bytes:new Uint8Array(data,4+length)});
+      } catch {refuseNativeProtocol();}
+      return;
+    }
     const reply = JSON.parse(data);
     if (reply.kind === "authored_foreground") { receiveForeground(reply.active, reply.revision); return; }
-    const waiting = pending.get(reply.id); pending.delete(reply.id);
+    const waiting = pending.get(reply.id);
     if (waiting === undefined) return;
+    if (waiting.op === "read_image" && reply.ok && reply.result !== null) {refuseNativeProtocol(); return;}
     if (reply.ok) { waiting.resolve(reply.result); return; }
     const { message, status, code } = reply.error;
     const invariant = code === "E_AUTHORED" && status === 500;
@@ -55,7 +72,7 @@ function nativePort(): Port {
   }
   return port;
 }
-async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?: AbortSignal, timeout = 30_000): Promise<T> {
+async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?: AbortSignal, timeout = 30_000, pixels?: ArrayBuffer): Promise<T> {
   signal?.throwIfAborted();
   const id = ++nextId;
   const port = nativePort();
@@ -64,9 +81,14 @@ async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?
     const cancel = () => port.postMessage(JSON.stringify({ id: ++nextId, op: "cancel", target_id: id }));
     const abort = () => { cleanup(); cancel(); reject(signal?.reason ?? new DOMException("cancelled", "AbortError")); };
     const timer = setTimeout(() => { cleanup(); cancel(); reject(Object.assign(new Error("native authored operation did not acknowledge completion"), { status: 504 })); }, timeout);
-    pending.set(id, { resolve: value => { cleanup(); resolve(value as T); }, reject: error => { cleanup(); reject(error); } });
+    pending.set(id, { op, resolve: value => { cleanup(); resolve(value as T); }, reject: error => { cleanup(); reject(error); } });
     signal?.addEventListener("abort", abort, { once: true });
-    port.postMessage(JSON.stringify({ id, op, ...input }));
+    const json = JSON.stringify({id, op, ...input});
+    if (!pixels) {port.postMessage(json); return;}
+    const header = new TextEncoder().encode(json), payload = new Uint8Array(4+header.length+pixels.byteLength);
+    new DataView(payload.buffer).setUint32(0,header.length);
+    payload.set(header,4); payload.set(new Uint8Array(pixels),4+header.length);
+    port.postMessage(payload.buffer);
   });
 }
 function base64(bytes: Uint8Array): string { return btoa(String.fromCharCode(...bytes)); }
@@ -90,7 +112,7 @@ async function call<T>(op: string, input: Record<string, unknown> = {}, signal?:
   const transfer_id = crypto.randomUUID();
   try {
     let byte_count: number;
-    const timeout = op === "snapshot" ? 300_000 : 30_000;
+    const timeout = op === "snapshot" || op === "export_images" ? 300_000 : 30_000;
     if (bytes.byteLength <= 24 * 1024) {
       const result = await frame<{ kind: "inline"; byte_count: number; base64: string } | { kind: "transfer"; byte_count: number }>("invoke_inline", { transfer_id, base64: base64(bytes) }, signal, timeout);
       if (result.kind === "inline") {
@@ -300,7 +322,21 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     scopeTextComplete: async (revision: string, readingRef: string) => (await call<{accepted: boolean}>("scope_text_complete", {revision,reading_ref:readingRef})).accepted,
     scopePublish: async (revision: string, expectedStoreRevision: string) => (await call<{accepted: boolean}>("scope_publish", {revision,expected_store_revision:expectedStoreRevision})).accepted,
   };
+  const imageDebt = async ():Promise<ImageDebt> => {
+    const result = await call<Record<string,unknown>>("image_debt",{account_id:accountId});
+    if (!result || Object.keys(result).length !== 2 || typeof result.owed !== "boolean" || typeof result.refused !== "boolean") throw new Error("invalid native image debt");
+    return {owed:result.owed,refused:result.refused};
+  };
   const sync = new Sync(persistence, {
+    imageUpload: async (after,signal):Promise<ImageAttempt> => {
+      const reply = await call<Record<string,unknown>>("image_upload",{account_id:accountId,after:after || null},signal);
+      if (!reply || Object.keys(reply).length !== 2) throw new Error("invalid native image transfer result");
+      const {id,state} = reply;
+      if (id === null && state === "idle") return {id,state};
+      if (typeof id === "string" && (state === "confirmed" || state === "refused" || state === "retry")) return {id,state};
+      throw new Error("invalid native image transfer result");
+    },
+    imageDebt,
     json: <T,>(path: string, body: unknown | null, signal: AbortSignal): Promise<T> => {
       if (path === "/api/authored/scope-inputs") return call<T>("scope_inputs", {body}, signal);
       if (path === "/api/authored/scope-text") return call<T>("scope_text_remote", {body}, signal);
@@ -320,6 +356,8 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       }, cancel: async () => { await frame("snapshot_cancel"); } });
     },
   }, serialize, changed, () => { for (const listener of evidence) listener(); });
+  const recovery = await call<{frozen:boolean}>("image_recovery_state",{account_id:accountId});
+  if (recovery.frozen) sync.close();
   sync.facts.ready = replica.provisioning_complete; sync.facts.cursor = replica.server_cursor; sync.facts.pending = (await persistence.pending()).length > 0;
   sync.facts.online = navigator.onLine;
   const replication = scheduleReplication(refresh => { sync.facts.online = navigator.onLine; return sync.step({ refresh }); }, reportError);
@@ -341,6 +379,28 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       if (signal.aborted) { aborted(); return; }
       queries.add(check); closedWaiters.add(aborted); signal.addEventListener("abort", aborted, { once: true }); check();
     }),
+    readImage: async (image_id,width,height,signal) => {
+      try {
+        const image = await frame<{mime:string;bytes:Uint8Array<ArrayBuffer>}|null>("read_image",{account_id:accountId,image_id,width,height},signal,40_000);
+        if (closed) throw new Error("authored account retired");
+        return image ? new Blob([image.bytes],{type:image.mime}) : null;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error && typeof error === "object" && "status" in error && (error.status === 0 || error.status === 404 || error.status === 429 || Number(error.status) >= 500)) return null;
+        throw error;
+      }
+    },
+    imageDebt,
+    retryRefusedImages: async () => {await call("retry_refused_images",{account_id:accountId}); replication.wake();},
+    imageRecoveryFrozen: async () => (await call<{frozen:boolean}>("image_recovery_state",{account_id:accountId})).frozen,
+    exportImagesForRecovery: async () => {
+      sync.close(); await sync.stopped();
+      const result = await call<{cancelled?:boolean}>("export_images",{account_id:accountId});
+      if (result.cancelled) throw new DOMException("export cancelled; this profile remains frozen","AbortError");
+    },
+    resumeImageRecovery: async () => {
+      await call("resume_image_recovery",{account_id:accountId}); sync.resumeAfterRecovery(); replication.wake();
+    },
     deviceRows: (lane, filter) => serialize(async () => (await call<{ rows: Awaited<ReturnType<AuthoredStore["deviceRows"]>> }>("device_rows", {lane, ...filter})).rows),
     deviceChange: (lane, key, expected, row) => serialize(async () => (await call<{ changed: boolean }>("device_change", {lane, key, expected, row})).changed),
     readSnapshot: selection => serialize(async () => {
@@ -381,7 +441,9 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         const states = await changeStates([frame.change]);
         await validateBindings(accountId, states, [frame.change]);
         const merged = mergeChanges(states, [frame.change]);
-        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame: {...frame, states: merged}, lease }, undefined, merged.projections);
+        const {images,...record} = frame;
+        for (const image of images ?? []) await stageNativeImage(accountId, lease, image);
+        const result = await call<Awaited<ReturnType<AuthoredStore["commit"]>>>("commit", { frame: {...record, image_ids:images?.map(image=>image.id) ?? [], states: merged}, lease }, undefined, merged.projections);
         sync.facts.pending = true;
         if (result.kind === "committed") changed(true, changedResourceRefs([frame.change]), true);
         replication.wake();
@@ -435,4 +497,10 @@ async function nativeHello(accountId: string | null): Promise<ReplicaState> {
   if (accountId !== null && replica.account_id !== accountId) throw new ApiError(403, "E_ACCOUNT_MISMATCH", "sign in with the account saved on this device");
   receiveForeground(replica.foreground, replica.foreground_revision);
   return replica;
+}
+
+async function stageNativeImage(account:string,lease:string|null,image:import("@nexus/authored/types").CapturedImage) {
+  const {id:image_id,bytes,...attributes} = image;
+  if (!lease) throw new Error("image capture requires the active writing command");
+  await frame("stage_image",{account_id:account,image_id,lease,...attributes},undefined,30_000,bytes);
 }
