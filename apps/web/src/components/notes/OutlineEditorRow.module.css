@@ -181,8 +181,7 @@
   margin-inline: calc((var(--outline-sign) - var(--outline-glyph)) / 2);
 }
 
-/* the chevron holds its slot on every pointer. it shows when usable (row hover, its own focus, selection)
-   and always while its branch is shut: a shut branch says so without a pointer. */
+/* A closed structural branch stands in its sign. A plain note uses its halo. */
 .leading > [data-outline-disclose] > .control {
   z-index: 2;
   flex: 1;
@@ -194,7 +193,7 @@
 .row:hover .leading > [data-outline-disclose] > .control,
 .row[data-selected="true"] .leading > [data-outline-disclose] > .control,
 .leading > [data-outline-disclose]:focus-within > .control,
-.leading > [data-outline-disclose] > .control[aria-expanded="false"] {
+.leading[data-fold="shut"]:not(:has([data-marker="note"])) > [data-outline-disclose] > .control {
   opacity: 1;
 }
 
@@ -228,6 +227,18 @@
   margin: auto;
   border-radius: 50%;
   background: currentColor;
+}
+
+.leading[data-fold="shut"] .bullet[data-marker="note"]::after {
+  --halo-spread: calc((var(--outline-glyph) - max(6px, .4em)) / 2);
+  box-shadow: 0 0 0 var(--halo-spread) color-mix(in srgb, currentColor 20%, transparent);
+}
+
+@media (forced-colors: active) {
+  .leading[data-fold="shut"] .bullet[data-marker="note"]::after {
+    outline: 1px solid currentColor;
+    outline-offset: calc(var(--halo-spread) - 1px);
+  }
 }
 
 .glyph {

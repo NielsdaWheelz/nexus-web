@@ -2453,6 +2453,7 @@ export class OutlineController {
       dom.dataset.outlineRow = id; dom.dataset.outlineOccurrence = id; dom.dataset.outlineKind = row.kind === "body" ? "note" : row.kind;
       dom.dataset.depth = String(row.depth); dom.style.setProperty("--outline-depth", String(row.depth));
       leading.hidden = !!row.gap;
+      if (!row.open && this.childProof(row) === true) leading.dataset.fold = "shut"; else delete leading.dataset.fold;
       leading.tabIndex = -1;
       if (!leading.hidden && !row.seed) {
         leading.dataset.outlineTarget = "true"; leading.dataset.rowFocusable = "true"; leading.setAttribute("role", "group"); leading.setAttribute("aria-label", `outline item: ${this.label(row)}`);
