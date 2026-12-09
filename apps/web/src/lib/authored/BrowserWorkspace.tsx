@@ -26,7 +26,9 @@ const AuthenticatedShell = lazy(loadShell);
 const OPEN_FAILED = "couldn’t open your workspace.";
 type Identity = ApiJson<"/me", "get">["data"];
 type LocationFailure = "TooLong" | "CalendarUnavailable" | null;
-type SelectedEntry = { note: ReturnType<typeof startNoteView> | null; libraries: ReturnType<typeof startLibraryView> | null };
+type SelectedEntry =
+  | { note: ReturnType<typeof startNoteView>; libraries: null }
+  | { note: null; libraries: ReturnType<typeof startLibraryView> };
 type EntryState =
   | { kind: "checking" }
   | { kind: "entry"; identity: Identity; busy: boolean }
@@ -197,7 +199,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       };
       const early: EarlyRead = selected.note !== null
         ? { kind: "note", entry: selected.note, placement: createSelectedReadPlacement(selected.note), local, proceed, open: activate }
-        : { kind: "libraries", entry: selected.libraries!, proceed, open: activate };
+        : { kind: "libraries", entry: selected.libraries, proceed, open: activate };
       setState({ kind: "first_read", early });
     };
 
