@@ -9,7 +9,7 @@ import type { ScopeInputsPage, ScopeProgress, ScopeTextPage, ScopeNormalizationI
 import { decodeOutlineWindow, selectionFor } from "./persistence";
 import { nativeQueryPlans, nativeSearchPlan } from "./nativeQuery";
 import { Sync } from "./sync";
-import { scheduleReplication } from "./schedule";
+import { schedulePassiveOutlineReads, scheduleReplication } from "./schedule";
 import { setNativeForeground } from "@/lib/native/foreground";
 import { ApiError } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
@@ -156,7 +156,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   let lease: string | null = null;
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
-  let passiveOutlines: Promise<unknown> = Promise.resolve();
+  const readPassiveOutline = schedulePassiveOutlineReads();
   const serialize = <T,>(work: () => Promise<T>): Promise<T> => { const next = queue.then(work); queue = next.catch(() => undefined); return next; };
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
   const evidence = new Set<() => void>();
@@ -403,8 +403,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
           return !closed && live ? queryLocal(query) : null;
         });
         const passive = query.kind === "outline_windows" && passiveOutline?.();
-        const result = passive ? passiveOutlines.then(() => !closed && live ? run() : null) : run();
-        if (passive) passiveOutlines = result.catch(() => undefined);
+        const result = passive ? readPassiveOutline(() => !closed && live ? run() : null) : run();
         void result.then(value => { if (!closed && live && current === generation && value !== null) listener(value); },
           error => { if (!closed && live && current === generation) failed(error); });
       };

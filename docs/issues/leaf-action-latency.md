@@ -79,6 +79,12 @@ applying its state. a failed group reads each still-current ref separately so
 one failed document cannot suppress the others. direct work already queued can
 run between selections.
 
+the firefox door profile recorded a cold 1,999 ms result with 38 outline
+requests and 35 state reads before the usable row. the browser adapter now
+uses the same single passive-read admission as the webview. cancelled and
+superseded subscriptions withdraw before sending. the exact profile is in
+`door-profile-v2-web/leaf-door-profile-firefox.json`.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if
