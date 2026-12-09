@@ -48,6 +48,13 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   both passed at `b1fa2609`, along with opening a fresh loose detail after
   an index error. the new visit pays for a fresh index read before placing
   the target. android shares the per-visit policy and needs its replay.
+- the detached jarvis tool confirmation produced a done todo through the real
+  nexus route, then confirmed a next-up proposal through workstore. the item
+  returned in agenda with the same id and deadline. an identical local replay
+  used the stored receipt, and a later explicit blocked proposal put the same
+  todo in waiting. this exercised the tool write after a supplied proposal.
+  the model's choice of proposal remains open. api, container and checkout
+  cleanup passed. evidence is in `work-margin-jarvis-59f266ef/tool-reopen`.
 - within the specified nexus runtime scope, executable source lines grew from
   804 to 903 and explicit branch sites from 383 to 445 at `9990f407a`.
   the count skips type declarations, type-only imports and comments. branch
@@ -75,6 +82,20 @@ check from application-runtime teardown.
   4,900 backlog tally. its waiting list disappeared before the windowed
   assertion. the seek remains open. the driver log and cleanup outcome were
   reopened under `nexus-work-margin-scale-firefox`.
+- the first ordinary-capacity handset timing run stopped in docker stores,
+  before the driver. the work-margin terminal group subsequently closed
+  during the handset retry, shared-slot firefox timing, standalone sparse
+  diagnostic and jarvis emulator build. those interrupted runs produced no
+  timing or diagnostic samples. the emulator stopped before apk assembly
+  finished, and its detached checkout was removed. the interrupted handset and
+  firefox runs left lab resources that were removed and checked by exact
+  project label. their detached checkouts remained in custody. the reopened
+  receipts are in
+  `nexus-work-margin-webview-timing-live`,
+  `nexus-work-margin-webview-timing-retry`,
+  `nexus-work-margin-firefox-timing-shared` and
+  `nexus-work-margin-sparse-standalone`, plus jarvis's
+  `navigation-emulator/custody-followup.json`.
 - the paired timing fixture measures facts from shift+f10. the shared touch
   hold recognizer arms at 500 ms. phone qualification still needs to establish
   the budget from touch hold recognition to usable facts.
