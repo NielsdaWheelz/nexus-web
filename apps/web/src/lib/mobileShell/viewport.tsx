@@ -12,6 +12,7 @@ import {
   useLayoutEffect,
   useState,
   type ReactNode,
+  type RefCallback,
 } from "react";
 import { readNativeKeyboardVisibility } from "@/lib/native/client";
 import { getBrowserViewportKind } from "@/lib/renderEnvironment/provider";
@@ -29,6 +30,8 @@ export interface MobileViewport {
   /** The shell owns the row's bottom margin until release. */
   registerOutlineAccessory(input: OutlineAccessory): () => void;
   registerContentSurface(element: HTMLElement): () => void;
+  /** Publish --nexus-seat on this row until release, even while the registered disc is hidden. */
+  registerSeat: RefCallback<HTMLElement>;
   registerReaderScrollport(element: HTMLElement, geometryChanged: (reason: GeometryChange) => void): () => void;
   refreshGeometry(): void;
   /** The newest report wins; releasing it restores the one before. */
@@ -51,20 +54,15 @@ export function readMobileCssLength(cssLength: string): number {
 
 type Surface = { frame: HTMLElement; chromeSurface: HTMLElement | null };
 type OutlineAccessory = { grid: HTMLElement; row: HTMLElement; mobile: boolean };
-type ReaderGeometry = {
-  width: number;
-  height: number;
-  insetTop: number;
-  insetBottom: number;
-  occlusionTop: number;
-  occlusionBottom: number;
-};
 const READER_PROPERTIES = [
   "--reader-content-inset-top",
   "--reader-content-inset-bottom",
   "--reader-occlusion-top",
   "--reader-occlusion-bottom",
-];
+  "--reader-floor-bottom",
+  "--reader-seat",
+] as const;
+type ReaderGeometry = Record<"width" | "height" | typeof READER_PROPERTIES[number], number>;
 
 /** Stationary frames with nonzero area participate in geometry. */
 function frameBox(frame: HTMLElement | undefined): DOMRect | null {
@@ -92,6 +90,7 @@ function createMobileViewport() {
   const surfaces = new Map<MobileTopSurfaceId | MobileBottomSurfaceId, Surface>();
   let outlineAccessory: OutlineAccessory | null = null;
   const contents = new Set<HTMLElement>();
+  const seats = new Set<HTMLElement>();
   const stageAnchors = new Set<HTMLElement>();
   const readers = new Map<HTMLElement, {
     geometryChanged: (reason: GeometryChange) => void;
@@ -138,9 +137,11 @@ function createMobileViewport() {
     const visibleTop: DOMRect[] = [];
     const shownBottom: DOMRect[] = [];
     const visibleBottom: DOMRect[] = [];
+    let disc: DOMRect | null = null;
     for (const [id, surface] of surfaces) {
       const box = frameBox(surface.frame);
       if (!box) continue;
+      if (id === "Nexus") disc = box;
       const top = id === "Header" || id === "Controls";
       (top ? shownTop : shownBottom).push(box);
       if (surfaceVisible(surface)) (top ? visibleTop : visibleBottom).push(box);
@@ -148,11 +149,18 @@ function createMobileViewport() {
     const platformBand = new DOMRect(0, viewport.height - Math.max(safe, keyboardPx), viewport.width, Math.max(safe, keyboardPx));
     shownBottom.push(platformBand);
     visibleBottom.push(platformBand);
+    const floor = visibleBottom.filter(box => box !== disc);
+    const gap = disc ? Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nexus-gap")) : 0;
+    const seatOf = (box: DOMRect) => disc ? Math.max(0, Math.ceil(box.right - disc.left + gap)) : 0;
     root.setProperty("--mobile-content-bottom-clearance", `${envelope(visibleBottom, viewport, "Bottom")}px`);
     for (const element of contents) {
       const box = element.getBoundingClientRect();
       element.style.setProperty("--mobile-pane-content-offset", `${envelope(shownTop, box, "Top")}px`);
       element.style.setProperty("--mobile-content-bottom-clearance", `${envelope(visibleBottom, box, "Bottom")}px`);
+      element.style.setProperty("--mobile-floor", `${envelope(floor, box, "Bottom")}px`);
+    }
+    for (const element of seats) {
+      element.style.setProperty("--nexus-seat", `${seatOf(element.getBoundingClientRect())}px`);
     }
     // the shown envelope, so retreating chrome never moves a slip. the keyboard stays out of
     // platformBand: there it would change content clearance.
@@ -171,22 +179,22 @@ function createMobileViewport() {
         if (before) changed.push({ notify: reader.geometryChanged, reason: "Layout" });
         continue;
       }
-      const next = {
+      const next: ReaderGeometry = {
         width: box.width,
         height: box.height,
-        insetTop: envelope(shownTop, box, "Top"),
-        insetBottom: envelope(shownBottom, box, "Bottom"),
-        occlusionTop: envelope(visibleTop, box, "Top"),
-        occlusionBottom: envelope(visibleBottom, box, "Bottom"),
+        "--reader-content-inset-top": envelope(shownTop, box, "Top"),
+        "--reader-content-inset-bottom": envelope(shownBottom, box, "Bottom"),
+        "--reader-occlusion-top": envelope(visibleTop, box, "Top"),
+        "--reader-occlusion-bottom": envelope(visibleBottom, box, "Bottom"),
+        "--reader-floor-bottom": envelope(floor, box, "Bottom"),
+        "--reader-seat": seatOf(box),
       };
-      element.style.setProperty("--reader-content-inset-top", `${next.insetTop}px`);
-      element.style.setProperty("--reader-content-inset-bottom", `${next.insetBottom}px`);
-      element.style.setProperty("--reader-occlusion-top", `${next.occlusionTop}px`);
-      element.style.setProperty("--reader-occlusion-bottom", `${next.occlusionBottom}px`);
+      for (const property of READER_PROPERTIES) element.style.setProperty(property, `${next[property]}px`);
       reader.geometry = next;
       const layout = !before || before.width !== next.width || before.height !== next.height
-        || before.insetTop !== next.insetTop || before.insetBottom !== next.insetBottom;
-      if (layout || before.occlusionTop !== next.occlusionTop || before.occlusionBottom !== next.occlusionBottom) {
+        || before["--reader-content-inset-top"] !== next["--reader-content-inset-top"]
+        || before["--reader-content-inset-bottom"] !== next["--reader-content-inset-bottom"];
+      if (layout || READER_PROPERTIES.some(property => before[property] !== next[property])) {
         changed.push({ notify: reader.geometryChanged, reason: layout ? "Layout" : "Occlusion" });
       }
     }
@@ -263,6 +271,19 @@ function createMobileViewport() {
         observer?.unobserve(element);
         element.style.removeProperty("--mobile-pane-content-offset");
         element.style.removeProperty("--mobile-content-bottom-clearance");
+        element.style.removeProperty("--mobile-floor");
+        refreshGeometry();
+      };
+    },
+    registerSeat(element: HTMLElement | null) {
+      if (!element) return;
+      seats.add(element);
+      observe(element);
+      refreshGeometry();
+      return () => {
+        seats.delete(element);
+        observer?.unobserve(element);
+        element.style.removeProperty("--nexus-seat");
         refreshGeometry();
       };
     },

@@ -71,14 +71,14 @@
   inset: 0;
   pointer-events: none;
   --foot-bottom: max(3px, var(--stage-keyboard-inset, 0px) - var(--mobile-nexus-bottom-offset) - 4px);
-  --stage-ceiling: calc(100dvb - var(--mobile-nexus-bottom-offset) - var(--nexus-bottom-gap) - var(--foot-bottom) - var(--viewport-safe-top, 0px));
+  --stage-ceiling: calc(100dvb - var(--mobile-nexus-bottom-offset) - var(--nexus-gap) - var(--foot-bottom) - var(--viewport-safe-top, 0px));
 }
 
 .footAnchor > .group {
   inset-block: auto var(--foot-bottom);
   inset-inline: auto calc(100% + 5px);
   inline-size: max-content;
-  max-inline-size: min(22rem, 100vw - max(16px, var(--viewport-safe-right)) - 53px - max(8px, var(--viewport-safe-left)));
+  max-inline-size: min(22rem, 100vw - max(16px, var(--viewport-safe-right)) - var(--nexus-size) - 5px - max(8px, var(--viewport-safe-left)));
 }
 
 .footAnchor :is(.frame, .bead) {

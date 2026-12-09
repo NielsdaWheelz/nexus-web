@@ -165,13 +165,12 @@
 
 /* The disc: a 48px trigger riding above the bottom chrome, with a pane-count badge. */
 .nexusWrapper {
-  --nexus-bottom-gap: 12px;
   position: fixed;
   z-index: var(--z-overlay);
   right: max(16px, var(--viewport-safe-right));
-  bottom: calc(var(--mobile-nexus-bottom-offset) + var(--nexus-bottom-gap));
-  width: 48px;
-  height: 48px;
+  bottom: calc(var(--mobile-nexus-bottom-offset) + var(--nexus-gap));
+  width: var(--nexus-size);
+  height: var(--nexus-size);
   pointer-events: none;
 }
 
@@ -181,8 +180,8 @@
   position: relative;
   display: block;
   box-sizing: border-box;
-  width: 48px;
-  height: 48px;
+  width: var(--nexus-size);
+  height: var(--nexus-size);
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);
