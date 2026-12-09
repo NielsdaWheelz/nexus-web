@@ -128,6 +128,7 @@ function createMobileViewport() {
     }
     root.setProperty("--mobile-nexus-bottom-offset", `${nexusOffset}px`);
     root.setProperty("--mobile-overlay-keyboard-inset", `${keyboardPx}px`);
+    root.setProperty("--stage-keyboard-inset", `${stageKeyboardPx}px`);
 
     // placement writes above precede these reads, including nexus and controls.
     const shownTop: DOMRect[] = [];

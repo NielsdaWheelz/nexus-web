@@ -36,7 +36,7 @@ export type Row = {
   /** Held and Risk only. */
   tucked: boolean;
 };
-export type Anchor = { kind: "Root" } | { kind: "Pane"; paneId: string } | { kind: "Modal"; layer: Layer };
+export type Anchor = { kind: "Root" } | { kind: "Foot" } | { kind: "Pane"; paneId: string } | { kind: "Modal"; layer: Layer };
 export type World = {
   /** The topmost open modal. */
   modal: Layer | null;
@@ -47,6 +47,8 @@ export type World = {
   active: string | null;
   /** Phone or maximized. */
   single: boolean;
+  foot: boolean;
+  docks: ReadonlySet<string>;
 };
 export type Retract = () => void;
 export type Shell = { signIn: Verb | null; signInBusy?: boolean };
@@ -60,6 +62,7 @@ export function anchorOf(row: Row, world: World): Anchor | null {
     ? { kind: "Modal", layer: world.modal } : null;           // null: wait, clock stopped
   const paneId = world.single ? world.active
     : row.address.kind === "Pane" && world.inView.has(row.address.paneId) ? row.address.paneId : null;
+  if (world.foot && !(paneId !== null && world.docks.has(paneId))) return { kind: "Foot" };
   return paneId !== null && world.panes.has(paneId) ? { kind: "Pane", paneId } : { kind: "Root" };
 }
 
@@ -81,7 +84,7 @@ export function verbsForTransport(transport: Transport, { retry, signIn, remedy 
 const HANDOFF_MS = 100;
 
 type Clock = { life: number; remaining: number; running: { since: number; timer: ReturnType<typeof setTimeout> } | null };
-type Room = { id: number; anchor: Anchor; element: HTMLElement; holds: Set<HoldKind> };
+type Room = { id: number; anchor: Anchor; element: HTMLElement; floor: boolean; holds: Set<HoldKind> };
 type Slip = {
   id: number;
   row: Row;
@@ -113,7 +116,7 @@ function lifetime({ weight, line, verbs }: Row): number | null {
 
 function sameAnchor(a: Anchor, b: Anchor): boolean {
   switch (a.kind) {
-    case "Root": return b.kind === "Root";
+    case "Root": case "Foot": return b.kind === a.kind;
     case "Pane": return b.kind === "Pane" && b.paneId === a.paneId;
     case "Modal": return b.kind === "Modal" && b.layer === a.layer;
   }
@@ -183,7 +186,17 @@ export function createStage() {
 
   function settle(): void {
     modal = topModal();
-    const world: World = { modal, ...workspace, panes: new Set(rooms.flatMap(({ anchor }) => anchor.kind === "Pane" ? [anchor.paneId] : [])) };
+    const panes = new Set<string>();
+    const docks = new Set<string>();
+    let foot = false;
+    for (const { anchor, floor } of rooms) {
+      if (anchor.kind === "Foot") foot = true;
+      if (anchor.kind === "Pane") {
+        panes.add(anchor.paneId);
+        if (!floor) docks.add(anchor.paneId);
+      }
+    }
+    const world: World = { modal, ...workspace, panes, docks, foot };
     const arrived = new Set<Slip>();
     const stood = new Set<Slip>();
     for (const slip of slips) {
@@ -236,7 +249,7 @@ export function createStage() {
         const here = slips.filter(slip => slip.room === room);
         const shown = here.filter(slip => !slip.row.tucked);
         const tucked = here.filter(slip => slip.row.tucked);
-        if (room.anchor.kind === "Pane" && here.length === 0) return [];
+        if ((room.anchor.kind === "Pane" || room.anchor.kind === "Foot") && here.length === 0) return [];
         return [{
           id: room.id, anchor: room.anchor, element: room.element, held: room.holds.size > 0, speaks: room === speaker,
           slips: shown.map(({ id, row, leaving, replaced, clock }) => ({
@@ -387,7 +400,7 @@ export function createStage() {
     },
     /** The last of an anchor's rooms wins, so a pane's floor goes first whichever effect ran first. */
     anchor(anchor: Anchor, element: HTMLElement, floor: boolean): () => void {
-      const room: Room = { id: ++nextRoom, anchor, element, holds: new Set() };
+      const room: Room = { id: ++nextRoom, anchor, element, floor, holds: new Set() };
       if (floor) rooms.unshift(room); else rooms.push(room);
       settle();
       return () => {

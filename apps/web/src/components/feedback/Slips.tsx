@@ -95,6 +95,7 @@ function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep:
 }
 
 const ROOT: Anchor = { kind: "Root" };
+const FOOT: Anchor = { kind: "Foot" };
 /** A hint would take the frame's first Escape. */
 const NO_HINT = { text: "" };
 /** The frame's verbs precede its put-away; an unsigned sentence still has a way in. */
@@ -123,6 +124,11 @@ function RootAnchor() {
   const element = useRoom(ROOT);
   useProjection(element);
   return <div ref={element} className={styles.anchor} />;
+}
+
+function FootAnchor() {
+  const element = useRoom(FOOT);
+  return <div ref={element} className={styles.footAnchor} data-stage-foot />;
 }
 
 function PaneAnchor({ paneId, floor, below }: { paneId: string; floor: boolean; below?: HTMLElement | null }) {
@@ -280,9 +286,10 @@ function ModalAnchor({ panel, content, motionElement }: { panel: HTMLElement | n
  * focus back from a frame whose origin is gone. Modal sits beside its panel, borrowing only scrollable content when constrained. Pane sits above its
  * content: `floor` is the shell's own, and any composer's stands over it while it stands, the
  * latest of them winning. A composer's is a zero-height box at its top edge, outside any clip. */
-export function StageAnchor(props: { kind: "Root" } | { kind: "Pane"; paneId: string; floor: true } | { kind: "Pane"; paneId: string; below?: HTMLElement | null } | { kind: "Modal"; panel: HTMLElement | null; content: RefObject<HTMLElement | null>; motionElement?: RefObject<HTMLElement | null> }) {
+export function StageAnchor(props: { kind: "Root" } | { kind: "Foot" } | { kind: "Pane"; paneId: string; floor: true } | { kind: "Pane"; paneId: string; below?: HTMLElement | null } | { kind: "Modal"; panel: HTMLElement | null; content: RefObject<HTMLElement | null>; motionElement?: RefObject<HTMLElement | null> }) {
   switch (props.kind) {
     case "Root": return <RootAnchor />;
+    case "Foot": return <FootAnchor />;
     case "Pane": return <PaneAnchor paneId={props.paneId} floor={"floor" in props} below={"below" in props ? props.below : undefined} />;
     case "Modal": return <ModalAnchor panel={props.panel} content={props.content} motionElement={props.motionElement} />;
   }
@@ -341,7 +348,7 @@ function Room({ room, speech }: { room: RoomView; speech: Speech }) {
   const away = useRef<EventTarget>(null);
   const target = () => navigated.current ? null
     : origin.current?.isConnected ? origin.current
-    : room.anchor.kind === "Root" ? findActivePaneLandmarkFocusTarget() ?? room.element.closest<HTMLElement>("[tabindex='-1']")
+    : room.anchor.kind === "Root" || room.anchor.kind === "Foot" ? findActivePaneLandmarkFocusTarget() ?? room.element.closest<HTMLElement>("[tabindex='-1']")
     : room.element.closest<HTMLElement>("[data-pane-focus-landmark], [role='dialog']");
   const focus: FocusHome = {
     frame,
@@ -368,7 +375,7 @@ function Room({ room, speech }: { room: RoomView; speech: Speech }) {
   const polite = room.speaks ? speech.Polite : null;
   const assertive = room.speaks ? speech.Assertive : null;
   return <>
-    {room.anchor.kind === "Pane" ? null : <>
+    {room.anchor.kind === "Pane" || room.anchor.kind === "Foot" ? null : <>
       <Announcement text={polite?.text ?? ""} level="Polite" occurrence={polite?.occurrence} onPublish={() => stage.delivered("Polite")} />
       <Announcement text={assertive?.text ?? ""} level="Assertive" occurrence={assertive?.occurrence} onPublish={() => stage.delivered("Assertive")} />
     </>}
