@@ -117,7 +117,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
                     val format = state.getInt("format_revision")
                     rebuild = format == AUTHORED_FORMAT_REVISION - 1
                     check(rebuild || format == AUTHORED_FORMAT_REVISION) { "authored format mismatch; drain the previous client before reprovisioning this device" }
-                    if (rebuild && rows("SELECT 1 FROM pending_changes LIMIT 1").length() > 0)
+                    if (rebuild && hasPending())
                         throw LocalStateError("E_AUTHORED_UPGRADE_PENDING", "sync all writing with the previous client before updating this device")
                 }
                 apply("create")
@@ -408,6 +408,7 @@ internal class AuthoredStore(private val context: Context, val account: UUID) {
         require(sequence.toLong() <= replica().getString("command_seq").toLong())
         return rows("SELECT command_seq FROM pending_changes WHERE command_seq=?", sequence.toLong()).length() == 0
     }
+    fun hasPending(): Boolean = connection.prepare("SELECT 1 FROM pending_changes LIMIT 1").use { it.step() }
     fun pending(): JSONArray {
         val records = rows(sql("pending_changes"))
         val changes = JSONArray(); var bytes = 256

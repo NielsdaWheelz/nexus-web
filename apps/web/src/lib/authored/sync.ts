@@ -47,7 +47,7 @@ export class Sync {
   last_error: string | null = null;
   readonly facts: SyncFacts = { local_error: false, saving: false, ready: false, admission: "ready", failure: null, online: true, pending: false, scope_pending: true, scope_progress: null, cursor: "0", head: null };
   get detail(): string | null { return syncDetail(this.facts, this.last_error); }
-  constructor(readonly persistence: Pick<Persistence, "replica" | "pending" | "acknowledge" | "applyRemote" | "resetProvisioning" | "stage" | "finishProvisioning" | "scopeProgress" | "scopeRefs" | "scopeRepairRefs" | "scopeNeedsRepair" | "scopeReset" | "scopeRevoke" | "scopeMetadata" | "scopeText" | "scopeReuse" | "scopeNormalizationNext" | "scopeNormalizationRead" | "scopeNormalizationObservation" | "scopeNormalizationReset" | "scopeNormalized" | "scopeTextComplete" | "scopePublish">, readonly transport: Transport, readonly serialize: <T>(operation: () => Promise<T>) => Promise<T>, readonly changed: (corpusChanged?: boolean, resourceRefs?: readonly string[] | null) => void, readonly evidenceChanged: () => void) {}
+  constructor(readonly persistence: Pick<Persistence, "replica" | "hasPending" | "pending" | "acknowledge" | "applyRemote" | "resetProvisioning" | "stage" | "finishProvisioning" | "scopeProgress" | "scopeRefs" | "scopeRepairRefs" | "scopeNeedsRepair" | "scopeReset" | "scopeRevoke" | "scopeMetadata" | "scopeText" | "scopeReuse" | "scopeNormalizationNext" | "scopeNormalizationRead" | "scopeNormalizationObservation" | "scopeNormalizationReset" | "scopeNormalized" | "scopeTextComplete" | "scopePublish">, readonly transport: Transport, readonly serialize: <T>(operation: () => Promise<T>) => Promise<T>, readonly changed: (corpusChanged?: boolean, resourceRefs?: readonly string[] | null) => void, readonly evidenceChanged: () => void) {}
   step({ refresh }: { refresh: boolean }): Promise<SyncStep> {
     if (refresh) {
       this.refreshRequested = true;
@@ -123,9 +123,9 @@ export class Sync {
           // A slow binary request must not hold the next ordinary text turn.
           this.imageFlight = this.imageStep().finally(() => {this.imageFlight = null;});
         }
-        const pending = await this.local(() => this.persistence.pending());
+        const pending = await this.local(() => this.persistence.hasPending());
         await Promise.all([
-          pending.length ? this.attempt("upload", () => this.upload()) : Promise.resolve(),
+          pending ? this.attempt("upload", () => this.upload()) : Promise.resolve(),
           this.pullNeeded ? this.attempt("download", () => this.download()) : Promise.resolve(),
           this.scopeCheck || this.sweep !== null || this.facts.scope_pending ? this.attempt("scope", () => this.scopeStep()) : Promise.resolve(),
         ]);
@@ -156,7 +156,7 @@ export class Sync {
     const progress = await this.local(() => this.persistence.scopeProgress());
     this.facts.scope_pending = progress.active_revision === null || progress.staging_revision !== null;
     this.facts.scope_progress = progress.staging_revision === null ? null : progress;
-    this.facts.pending = (await this.local(() => this.persistence.pending())).length > 0;
+    this.facts.pending = await this.local(() => this.persistence.hasPending());
     const failure = [...this.failures.values()].sort((a, b) => a.since - b.since)[0];
     this.facts.local_error = failure !== undefined && failure.error !== null && typeof failure.error === "object" && "code" in failure.error && failure.error.code === "E_AUTHORED_LOCAL";
     this.facts.failure = failure === undefined || this.facts.admission !== "ready" || this.status(failure.error) === 0 && !this.facts.online ? null : { kind: failure.retry_at === null ? "Refused" : "Retrying", since: failure.since };

@@ -315,6 +315,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   };
   const persistence = {
     replica: () => call<ReplicaState>("replica"),
+    hasPending: async () => (await call<{ pending: boolean }>("has_pending")).pending,
     pending: async () => (await call<{ changes: Change[] }>("pending")).changes,
     acknowledge: async (sequence: string) => { await call("acknowledge", { sequence }); },
     applyRemote: async (entries: FeedChange[], nextCursor: string): Promise<{replica: ReplicaState; applied: Change[]}> => {
@@ -430,7 +431,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   }, serialize, changed, () => { for (const listener of evidence) listener(); });
   const recovery = await call<{frozen:boolean}>("image_recovery_state",{account_id:accountId});
   if (recovery.frozen) sync.close();
-  sync.facts.ready = replica.provisioning_complete; sync.facts.cursor = replica.server_cursor; sync.facts.pending = (await persistence.pending()).length > 0;
+  sync.facts.ready = replica.provisioning_complete; sync.facts.cursor = replica.server_cursor; sync.facts.pending = await persistence.hasPending();
   sync.facts.online = navigator.onLine;
   const replication = scheduleReplication(refresh => { sync.facts.online = navigator.onLine; return sync.step({ refresh }); }, reportError);
   type StateRecord = {[K in keyof Corpus]: {kind: K; value: Corpus[K][number]}}[keyof Corpus];

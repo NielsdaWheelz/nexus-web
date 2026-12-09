@@ -596,6 +596,7 @@ internal class AuthoredBridge(
             "image_recovery_state" -> JSONObject().put("frozen", store!!.imageRecoveryFrozen())
             "retry_refused_images" -> JSONObject().put("queued", store!!.retryRefusedImages())
             "uploaded" -> JSONObject().put("uploaded", store!!.uploaded(request.getString("command_seq")))
+            "has_pending" -> JSONObject().put("pending", store!!.hasPending())
             "pending" -> JSONObject().put("changes", store!!.pending())
             "acknowledge" -> { store!!.acknowledge(request.getString("sequence")); JSONObject() }
             "apply_remote" -> store!!.applyRemote(request)
@@ -630,7 +631,7 @@ internal class AuthoredBridge(
                             val store = bound(context, account)
                             store.requireWriting()
                             val images = store.imageDebt()
-                            if (!discard && (store.pending().length() > 0 || store.hasUnsettledDeviceWork() ||
+                            if (!discard && (store.hasPending() || store.hasUnsettledDeviceWork() ||
                                     images.getBoolean("owed") || images.getBoolean("refused")))
                                 throw app.nexus.android.LocalStateError("E_AUTHORED_PENDING", "sync pending changes or deliberately discard them before signing out")
                         }
