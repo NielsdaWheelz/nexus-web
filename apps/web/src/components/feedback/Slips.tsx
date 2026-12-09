@@ -5,7 +5,7 @@
  * nothing about where or when. A frame is a labelled region after its anchor's content in tab
  * order, so it is reachable without ever taking focus. Only the topmost room speaks. */
 import * as Icon from "@/lib/ui/icons";
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type FocusEvent, type PointerEvent, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type FocusEvent, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Button from "@/components/ui/Button";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
@@ -42,7 +42,13 @@ function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep:
   const drag = useRef<{ pointer: number; start: TouchPoint; end: 1 | -1; tap: boolean; trail: TouchPoint[] } | null>(null);
   // A frame that stops leaving outlived its sweep, so it stands back where it belongs.
   useLayoutEffect(() => { if (!leaving) follow(frame.current, null); }, [frame, leaving]);
+  const cancel = useCallback(() => {
+    if (drag.current === null) return;
+    drag.current = null;
+    follow(frame.current, null);
+  }, [frame]);
   return {
+    cancel,
     onPointerDown(event: PointerEvent) {
       if (event.pointerType !== "touch" || !event.isPrimary || leaving) return;
       const start = touchPoint(event);
@@ -85,11 +91,6 @@ function useSwipe(frame: RefObject<HTMLElement | null>, leaving: boolean, sweep:
         suppressPointerReleaseClick(event.pointerId);
         sweep();
       } else follow(frame.current, null);
-    },
-    onPointerCancel(event: PointerEvent) {
-      if (drag.current?.pointer !== event.pointerId) return;
-      drag.current = null;
-      follow(frame.current, null);
     },
   };
 }
@@ -417,29 +418,25 @@ function Frame({ room, focus }: { room: RoomView; focus: FocusHome }) {
     for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
   }, [room.slips, room.held]);
+  const leaving = room.slips.some(slip => slip.leaving === null) ? null : room.slips[0].leaving;
+  if (leaving && onset) setOnset(false);
+  const putAway = () => stage.sweep(room.id);
+  const { cancel: cancelSwipe, ...swipe } = useSwipe(frame, leaving !== null, putAway);
   useEffect(() => {
     standing.current = true;
     const release = (event: Event) => {
       if (pressed.current === null || event instanceof globalThis.PointerEvent && pressed.current !== event.pointerId) return;
       pressed.current = null;
+      cancelSwipe();
       stage.holdRoom(room.id, "Press", false);
     };
-    window.addEventListener("pointerup", release);
-    window.addEventListener("pointercancel", release);
-    window.addEventListener("lostpointercapture", release);
-    window.addEventListener("blur", release);
+    const releases = ["pointerup", "pointercancel", "lostpointercapture", "blur"];
+    for (const name of releases) window.addEventListener(name, release);
     return () => {
-      window.removeEventListener("pointerup", release);
-      window.removeEventListener("pointercancel", release);
-      window.removeEventListener("lostpointercapture", release);
-      window.removeEventListener("blur", release);
+      for (const name of releases) window.removeEventListener(name, release);
       stage.releaseRoom(room.id);
     };
-  }, [stage, room.id]);
-  const leaving = room.slips.some(slip => slip.leaving === null) ? null : room.slips[0].leaving;
-  if (leaving && onset) setOnset(false);
-  const putAway = () => stage.sweep(room.id);
-  const swipe = useSwipe(frame, leaving !== null, putAway);
+  }, [stage, room.id, cancelSwipe]);
   return <section
     ref={frame}
     className={styles.frame}
