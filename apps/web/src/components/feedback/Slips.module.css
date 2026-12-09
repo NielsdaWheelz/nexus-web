@@ -102,8 +102,13 @@
   pointer-events: none;
 }
 
-.frame[data-typing][data-risk] { opacity: 0.4; }
+.frame[data-typing][data-risk],
 .frame[data-typing][data-direct] { opacity: 1; }
+
+/* Keep the remedies for unsaved writing usable while the rest of the frame yields to typing. */
+.frame[data-typing]:not([data-leaving]) .row[data-weight="Risk"]:not([data-leaving]) :is(a, button):not(.close) {
+  pointer-events: auto;
+}
 
 .row {
   display: flex;
