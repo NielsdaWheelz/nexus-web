@@ -160,6 +160,7 @@ export class OutlineController {
   private readonly embedded = new Map<string, EmbeddedBranch>();
   private readonly historyLeases = new Map<string, () => void>();
   private admission: Promise<void> = Promise.resolve();
+  private drainingAdmissions = false;
   private versions = new Map<string, number>();
   private readonly proposals = new Map<string, OutlineWindow>();
   private readonly scheduled = new Set<string>();
@@ -1204,11 +1205,35 @@ export class OutlineController {
     if (this.scheduled.has(parent_id)) return;
     this.scheduled.add(parent_id);
     this.notify();
+    this.drainAdmissions();
+  }
+  /** Prefer an explicit request when the admission chain reaches the next proof. */
+  private drainAdmissions(): void {
+    if (!this.active || this.drainingAdmissions || this.scheduled.size === 0) return;
+    this.drainingAdmissions = true;
+    this.admission = this.admission.then(async () => {
+      if (!this.active) return;
+      let next: {parent_id: string; window: OutlineWindow} | null = null;
+      const pending = this.scheduled.size;
+      for (const parent_id of this.scheduled) {
+        const request = this.requests.get(parent_id), window = this.proposals.get(parent_id);
+        if (!request || !window || this.observed.get(request) !== window) {this.scheduled.delete(parent_id); continue;}
+        if (parent_id === this.pending.root_id || request.foreground) {next = {parent_id, window}; break;}
+        next ??= {parent_id, window};
+      }
+      if (this.scheduled.size !== pending) this.notify();
+      if (next) await this.admit(next.parent_id, next.window);
+    }).finally(() => {
+      this.drainingAdmissions = false;
+      this.drainAdmissions();
+    });
+  }
+  private async admit(parent_id: string, window: OutlineWindow): Promise<void> {
     const version = this.versions.get(parent_id)!;
     const request = this.requests.get(parent_id);
     let released = false, failed = false, installed = false, retryAdmission = false;
-    this.admission = this.admission.then(async () => {
-      if (!this.active || this.versions.get(parent_id) !== version || !this.requests.has(parent_id) || !this.navigationValid(parent_id)) return;
+    try {
+      if (!this.active || !request || this.currentWindow(parent_id) !== window || !this.navigationValid(parent_id)) return;
       if (this.windows.size && this.view && (this.hasPendingWriting() || !this.handle?.canReplaceProjection())) return;
       const placements = [...this.pending.fields.values()].filter(field => field.relocating);
       if (placements.some(field => field.settledRevision === undefined)) return;
@@ -1345,7 +1370,7 @@ export class OutlineController {
         }
         this.pending.resume(); this.presentationAllowance.changed();
       } finally {for (const [, held] of acquired) held.release(); this.blockedRows.clear(); if (this.active) this.rebuild(); this.syncReadOnly();}
-    }).catch(error => {
+    } catch (error) {
       failed = true;
       if (this.active && request && this.requests.get(parent_id) === request && this.versions.get(parent_id) === version) {
         const previous = this.admissionFailures.get(parent_id);
@@ -1356,20 +1381,20 @@ export class OutlineController {
         }
         this.notify();
       }
-    }).finally(() => {
-      this.scheduled.delete(parent_id);
+    } finally {
+      const newer = this.proposals.get(parent_id);
+      // A replacement that arrived during admission already owns this slot.
+      if (!newer || newer === window) this.scheduled.delete(parent_id);
       if (this.active) this.notify();
       this.reservedWindows = null; this.settlingRefs.clear();
-      const newer = this.proposals.get(parent_id);
       if (installed && this.active) for (const [id, proposal] of this.proposals) this.resumeAdmission(id, proposal);
       else if (retryAdmission && !failed && this.active && newer === window && this.versions.get(parent_id) === version) this.resumeAdmission(parent_id, window);
-      else if (newer && newer !== window && this.active && !failed) this.resumeAdmission(parent_id, newer);
       else if (released && !failed && this.active && [...this.refs(this.windows)].some(ref => !this.documents.has(ref))) {
         const current = this.requests.get(parent_id);
         if (newer === window && current === request && this.handle?.canReplaceProjection() && !this.hasPendingWriting()) this.resumeAdmission(parent_id, window);
         else if (!newer && current === request?.navigation?.previous) {const retained = this.windows.get(parent_id); if (retained) this.resumeAdmission(parent_id, retained);}
       }
-    });
+    }
   }
   private reachable(candidate: ReadonlyMap<string, OutlineWindow>, entered?: Set<string>): Map<string, OutlineWindow> {
     const result = new Map<string, OutlineWindow>();
@@ -2096,11 +2121,11 @@ export class OutlineController {
       return;
     }
     this.pressFold(row_id, true);
-    this.disclosedBranch(row);
+    this.disclosedBranch(row, true);
     this.changed();
   }
   /** The same gate admits a newly opened row and an open leaf whose parent now proves children. */
-  private disclosedBranch(row: OutlineRow): OutlineBranch {
+  private disclosedBranch(row: OutlineRow, foreground = false): OutlineBranch {
     const {row_id, ref, branch, link} = row;
     let request = this.requests.get(row_id);
     const needsWindow = this.childProof(row) !== false || this.returnTarget(row, false) === null;
@@ -2109,13 +2134,16 @@ export class OutlineController {
       this.retireBranch(row_id);
       request = undefined;
     }
-    if (request) return request.branch;
+    if (request) {
+      if (foreground) request.foreground = true;
+      return request.branch;
+    }
     if (!needsWindow && this.branchHeights.has(row_id)) this.retireBranch(row_id);
     const entered = ref ? enterOutlineOccurrence({branch, ref, target: {kind: "occurrence", key: row_id}, edgeIds: link ? [link.link_id] : []}) : branch;
     if (needsWindow && ref && link && row.resource && !this.dormantBranches.has(row_id)) {
       const range = this.wakingRanges.get(row_id);
       this.wakingRanges.delete(row_id);
-      this.requests.set(row_id, {parent_id: row_id, ref, parentBranch: branch, branch: entered, cursor: range?.cursor ?? null,
+      this.requests.set(row_id, {parent_id: row_id, ref, parentBranch: branch, branch: entered, foreground, cursor: range?.cursor ?? null,
         anchor: range?.anchor_link_id ?? null, limit: range?.limit ?? 32, ranges: range ? [range] : undefined});
       this.attempted.add(row_id); this.notify();
     }

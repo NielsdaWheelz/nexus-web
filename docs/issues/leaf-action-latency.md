@@ -17,6 +17,15 @@ see `android-replay-diagnostic-567b520a5/observations/leaf-timing-android-replay
 and `timing-web-admitted/evidence-final.sha256`. the temporary
 `leaf-timing.spec.ts` runs through `./scripts/lab` on the same fixture.
 
+in `profile-v2`, firefox received the explicit fold window at 89–198 ms and
+painted the usable child at 442–1,113 ms. 13–21 snapshot reads and 14–21 replica
+reads were posted before the child appeared. the controller now picks an
+explicit request from the ready windows when its existing admission chain next
+advances. one active admission can finish first. closing a branch and retiring
+an embed keep their place on that chain. the [admission model](../models/OutlineAdmission.tla)
+checked 23,987 distinct states. ignoring priority or accepting a retired result
+each produced a counterexample. the new timing gate is pending.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if
