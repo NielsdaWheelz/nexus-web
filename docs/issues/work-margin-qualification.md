@@ -11,9 +11,9 @@
   the go button but never produced the usable past record. page focus ended
   on a div and the path was today's date. the trace does not identify the
   form's submitted value, the aligned-date branch or a subsequent focus loss.
-  reproduce with the submit value, target geometry and focus scope before
-  changing the existing aligned-date shortcut. a pass requires every
-  recorded input within 400 ms and no missing outcome.
+  the follow-up recorded those fields and saw ten successful jumps. the
+  earlier outcome's cause stays open. a pass requires every recorded input
+  within 400 ms and no missing outcome.
 - **complete journey matrix.** run the remaining baseline and exact
   candidate host cases, the installed nexus completion and habit correction,
   and the installed jarvis exact address and conversational reopen. keep the
@@ -60,15 +60,24 @@ behavior cases exited 0, covering rapid capture, trusted touch facts,
 in-hold undo, expiry with a retained caret, record relocation and reopening,
 dated habit history and correction, stopped habits, and paper presentation.
 
+a follow-up with another disposable apk at `eeff071b8` logged the form's date,
+article geometry, history and focus during every jump. all ten submits carried the
+requested date, ended with focus in its article, and rendered the record in
+at most 265.1 ms. the earlier missing outcome did not recur. the follow-up
+still exceeded 400 ms on two captures (477.9 and 3,096.9 ms) and two facts
+inputs (442.3 and 562.8 ms). all ten touch samples passed. the date observer
+changed no executable source.
+
 | macbook evidence directory | reopened receipt | independent custody |
 | --- | --- | --- |
 | `nexus-work-margin-firefox-eeff-exact` | `9e24b696995b` | `67a1b7d11a5b` |
 | `nexus-work-margin-webview-eeff071b` | `2a76d6cca5f7` | `a9f283e9624d` |
+| `nexus-work-margin-date-protocol-eeff071b` | `e72d8cf74d01` | `41a3d1af8ca5` |
 | `nexus-work-margin-undo-deadline-eeff` | `65de09184d68` | `03d088c11353` |
 
 the timing labs removed their owned containers, networks and volumes. the
-paired driver confirmed disposable package absence after each of its five
-sessions. macos virtualization retained both clean detached timing checkouts.
+paired drivers confirmed disposable package absence after all six sessions.
+macos virtualization retained the clean detached timing checkouts.
 the model checkout and scratch were removed.
 [detached checkout cleanup](lab-rehearsal-docker-open-files.md)
 
