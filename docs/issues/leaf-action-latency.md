@@ -1,0 +1,24 @@
+# writing actions can exceed 400 ms
+
+reproduced on macbook at `567b520a5` on a provisioned synthetic account. the
+timing leaf has 60 authored rows in 20 three-deep open branches. the action
+clock starts at the trusted primary press and stops on the first frame with
+the usable result.
+
+the paired android api 35 webview captured 22 actions. eight exceeded 400 ms.
+the worst cold fold took 939.3 ms, including 630.7 ms after click. the worst
+cold leaf open took 677.7 ms, including 657.5 ms after click. dates peaked at
+116.5 ms. a browser run with concurrent labs captured 40 chromium click-to-result
+samples up to 319.6 ms and 12 firefox samples up to 1,750 ms. the firefox run
+then reloaded before a setup fold write was acknowledged.
+
+macbook evidence is under `~/.local/state/dev-server/evidence/nexus-leaf-20261208/`.
+see `android-replay-diagnostic-567b520a5/observations/leaf-timing-android-replay.json`
+and `timing-web-admitted/evidence-final.sha256`. the temporary
+`leaf-timing.spec.ts` runs through `./scripts/lab` on the same fixture.
+
+resolve when five cold and five warm runs of leaf open, fold, door and dates
+each take at most 400 ms on chromium, firefox and the paired webview.
+[the leaf](../leaf.md) reserves batching `outline_windows` for a separate
+decision. profile resource lookup, window reads, snapshot admission and paint
+before choosing the repair.
