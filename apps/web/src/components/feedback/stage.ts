@@ -15,7 +15,7 @@ import { TRANSPORT_LINES, type Transport } from "@/lib/api/failure";
 import { subscribeAdmission, updateRemedy, type UpdateRemedy } from "@/lib/native/admission";
 import type { TargetLinkActivationResult } from "@/lib/panes/targetLinkActivation";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
-import { OverlayContext, onOverlayStack, subscribeOverlayStack, topModal, type Layer } from "@/lib/ui/overlay";
+import { OverlayContext, subscribeOverlayStack, topModal, type Layer } from "@/lib/ui/overlay";
 import type { OpenIntent, TargetActivationEvent } from "@/lib/ui/targetActivation";
 
 export type Address = { kind: "Pane"; paneId: string } | { kind: "Workspace" };
@@ -299,12 +299,11 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
       return () => { listeners.delete(listener); };
     },
     snapshot: () => view,
-    /** A plain row. The same fact from the same place restarts and speaks again. */
-    say({ address, line, verbs }: { address: Address; line: Line; verbs: Verbs | null }): Retract {
-      const raisedIn = topModal();
-      const repeat = slips.find(({ row }) => row.weight === "Plain" && row.modal === raisedIn && sameAddress(row.address, address)
+    /** A plain row from the operation's origin. The same fact from the same place speaks again. */
+    say({ address, modal, line, verbs }: { address: Address; modal: Layer | null; line: Line; verbs: Verbs | null }): Retract {
+      const repeat = slips.find(({ row }) => row.weight === "Plain" && row.modal === modal && sameAddress(row.address, address)
         && row.line.fact === line.fact && row.line.reason === line.reason);
-      const slip = repeat ?? raise({ key: {}, address, modal: raisedIn, weight: "Plain", line, verbs, attempt: 0 });
+      const slip = repeat ?? raise({ key: {}, address, modal, weight: "Plain", line, verbs, attempt: 0 });
       if (repeat) {
         repeat.row = { ...repeat.row, verbs, attempt: repeat.row.attempt + 1 };
         revive(repeat);
@@ -315,16 +314,14 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
     },
     /** A mounted owner's row, keyed by its id, so tucking survives a new attempt and a new owner.
      * It stands at its earliest mounted owner's address, so owners of one id in two panes never
-     * trade it. It belongs to the topmost modal at raise, unless `frame`, the modal the owner
-     * renders inside, is mounting in the same commit and does not yet stand on the stack. An owner
-     * that mounts with no other mounted places the row as a raise does, so a holder that moves
-     * into a dialog takes its row there. Turning to risk presents and speaks whatever the row had
-     * settled into. */
+     * trade it. The first holder supplies its own modal, including a frame still mounting.
+     * A holder that takes over with no other mounted places the row in its own frame. Turning
+     * to risk presents and speaks whatever the row had settled into. */
     hold({ key, owner, frame, risk, line, verbs, attempt }: Pick<Row, "line" | "verbs" | "attempt"> & { key: string; owner: Owner; frame: Layer | null; risk: boolean }): void {
       const earliest = owners.get(key)?.mounted[0];
       const existing = slipOf(key);
       const { address } = earliest ?? owner;
-      const modal = earliest && existing ? existing.row.modal : frame === null || onOverlayStack(frame) ? topModal() : frame;
+      const modal = earliest && existing ? existing.row.modal : frame;
       const weight = risk ? "Risk" : "Held";
       const slip = existing ?? raise({ key, address, modal, weight, line, verbs, attempt });
       const renewed = slip.row.attempt !== attempt || slip.row.weight !== weight;

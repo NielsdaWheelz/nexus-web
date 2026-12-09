@@ -10,7 +10,7 @@
 // The draft name survives all of it.
 
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Fact, Failed, Field } from "@/components/feedback/Fact";
 import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { Ruling } from "@/components/feedback/Ruling";
@@ -31,6 +31,7 @@ import { deleteLibrary, getLibrary, renameLibrary } from "@/lib/libraries/api";
 import { NAME_REFUSED, refuseLibrary } from "@/lib/libraries/errors";
 import { libraryNameError } from "@/lib/libraries/views";
 import { useLatestWorkspace } from "@/lib/workspace/store";
+import type { Layer } from "@/lib/ui/overlay";
 import styles from "./LibrarySettingsDialog.module.css";
 
 /** A command whose outcome is unknown: which one, and its failed attempts. */
@@ -58,7 +59,8 @@ export default function LibrarySettingsDialog({
   readonly onClose: () => void;
 }) {
   const fail = useThrowLater();
-  const outcome = useOutcome();
+  const feedback = useOutcome();
+  const interactionLayer = useRef<Layer | null>(null);
   const resendFeedback = useResendFeedback();
   const { ctx } = useActionRuntime();
   const workspace = useLatestWorkspace();
@@ -109,6 +111,7 @@ export default function LibrarySettingsDialog({
       expectedName: current.name !== value.baseline ? current.name : value.baseline, unconfirmed: false,
     });
     if (request === null) return;
+    const outcome = feedback.at(interactionLayer.current);
     const fact = current === null ? "couldn’t rename this library." : `couldn’t rename “${current.name}”.`;
     const signal = ctx.sessionSignal();
     state.set({ ...value, request, busy: "Rename" });
@@ -135,6 +138,7 @@ export default function LibrarySettingsDialog({
   const remove = async () => {
     const value = state.read();
     if (value.busy !== null || value.request !== null) return;
+    const outcome = feedback.at(interactionLayer.current);
     const fact = current === null ? "couldn’t delete this library." : `couldn’t delete “${current.name}”.`;
     const signal = ctx.sessionSignal();
     setBusy("Delete");
@@ -170,7 +174,7 @@ export default function LibrarySettingsDialog({
 
   if (current === null) {
     return (
-      <Dialog open onClose={onClose} onDismissRequest={requestDismiss} title="Library settings">
+      <Dialog open interactionLayer={interactionLayer} onClose={onClose} onDismissRequest={requestDismiss} title="Library settings">
         {recovery}
         {draft !== null && draft !== baseline ? <><Input aria-label="unsaved library name" value={draft} readOnly />
           <Fact line={{ fact: "your unsaved name is still here to copy." }} /></> : null}
@@ -188,7 +192,7 @@ export default function LibrarySettingsDialog({
     : (renameRequest ? renameRequest.expectedName !== baseline : baseline !== current.name) ? "save my name" : "Save";
 
   return (
-    <Dialog open onClose={onClose} onDismissRequest={requestDismiss} title="Library settings">
+    <Dialog open interactionLayer={interactionLayer} onClose={onClose} onDismissRequest={requestDismiss} title="Library settings">
       <div className={styles.sections}>
         {recovery}
         {deleted ? <Fact line={{ fact: "this library isn’t available.", reason: "your unsaved name is still here to copy." }} speak /> : null}

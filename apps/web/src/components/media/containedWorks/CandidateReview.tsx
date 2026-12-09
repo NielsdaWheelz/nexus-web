@@ -13,7 +13,7 @@ import { Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { useWorkGuard } from "@/lib/unsavedWork";
-import type { ReturnFocusTarget } from "@/lib/ui/overlay";
+import type { Layer, ReturnFocusTarget } from "@/lib/ui/overlay";
 import PartPreview, { usePartPreview } from "./PartPreview";
 import { partBlockMessage, partFailure, UNSURE } from "./PartEditor";
 import styles from "./parts.module.css";
@@ -36,12 +36,14 @@ export default function CandidateReview({ source, candidate, navigationKey, prep
     if (loaded.status === "ready" && (draft.read().detail === null || draft.read().retired)) draft.set(value => ({ ...value, detail: loaded.data, retired: false }));
   }, [loaded, draft]);
   const { detail, request, busy, conflict } = draft.value;
-  const outcome = useOutcome();
+  const feedback = useOutcome();
+  const interactionLayer = useRef<Layer | null>(null);
   const resendFeedback = useResendFeedback();
   const preview = usePartPreview(source, detail?.selection ?? null);
   const guard = useWorkGuard();
   const run = async (body: Schema<"PartCandidateDecision">, retry = false) => {
     if (draft.read().busy || draft.read().request !== null && !retry) return;
+    const outcome = feedback.at(interactionLayer.current);
     draft.set(value => ({ ...value, request: body, busy: true, attempt: retry ? value.attempt : 0 }));
     try {
       await decidePart(source, candidate, body);
@@ -59,6 +61,7 @@ export default function CandidateReview({ source, candidate, navigationKey, prep
   }, [loaded, onSaved]);
   const stalePreview = preview.status === "failed" && preview.error.status === 409 || preview.status === "ready" && preview.error?.status === 409;
   const reviewCurrent = async () => {
+    const outcome = feedback.at(interactionLayer.current);
     try {
       await loaded.refetch();
       draft.set(value => ({ ...value, detail: null, conflict: false }));
@@ -71,7 +74,7 @@ export default function CandidateReview({ source, candidate, navigationKey, prep
   const accept = prepared && navigationKey !== null && detail !== null && detail.accept.allowed
     && detail.selection?.navigation_key === navigationKey && preview.status === "ready" && preview.error === null
     && preview.data.creation_conflict === null;
-  return <Dialog open title="review suggestion" onClose={onClose} returnFocusTo={returnFocusTo}
+  return <Dialog open interactionLayer={interactionLayer} title="review suggestion" onClose={onClose} returnFocusTo={returnFocusTo}
     onDismissRequest={() => {
       if (!guard.confirmLoss({ scopes: [], ownerIds: [draft.owner] })) return "blocked";
       if (draft.read().request === null) draft.set(value => ({ ...value, retired: true, detail: null, conflict: false }));

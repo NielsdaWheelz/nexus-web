@@ -16,9 +16,8 @@ import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import { placementSettlement } from "@/lib/libraries/placementSettlement";
 import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { Fact, Failed } from "@/components/feedback/Fact";
-import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
+import { Hold, useResendFeedback, type Outcome } from "@/components/feedback/Feedback";
 import type { ChooserRow } from "@/components/libraries/LibraryChooser";
-import type { Line } from "@/components/feedback/stage";
 import PlacementEditor from "@/components/libraries/PlacementEditor";
 import PickerSurface from "@/components/ui/PickerSurface";
 import DestinationChooser from "@/components/libraries/DestinationChooser";
@@ -56,6 +55,7 @@ interface Change {
   readonly libraryId: string;
   readonly name: string;
   readonly included: boolean;
+  readonly outcome: Outcome;
   readonly removalRevision: string | null;
   expectedRevision: string;
   readonly predecessor: Change | null;
@@ -82,12 +82,11 @@ interface Creation {
   readonly initial_items: readonly string[];
   readonly expected_removal_revision: string;
   readonly targets: readonly Target[];
+  readonly outcome: Outcome;
   running: boolean;
   /** Attempts that left its outcome unconfirmed; past zero it holds until it lands or is refused. */
   unconfirmed: number;
 }
-/** A refused command: its fact and the error that says why, or a line decided here. */
-type Refusal = { readonly fact: string; readonly error: unknown } | { readonly line: Line };
 const REQUEST_TIMEOUT_MS = 30_000;
 const CONFLICT = "your libraries changed meanwhile.";
 /** Codes whose reason speaks of one item, false of the items refused behind it. */
@@ -99,7 +98,7 @@ const LOCKED: Record<"FeedSubscription" | "RequiresAdmin", string> = {
 const keyOf = (target: LibraryPlacementTarget) => `${target.kind}:${target.id}`;
 const resourceRef = (target: LibraryPlacementTarget) => `media:${target.id}`;
 
-function createOwner(signIn: (error: unknown) => boolean, changed: () => void, refuse: (refusal: Refusal) => void, guard: WorkGuard) {
+function createOwner(signIn: (error: unknown) => boolean, changed: () => void, guard: WorkGuard) {
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
   const emit = () => { changed(); for (const listener of listeners) listener(); };
@@ -184,9 +183,9 @@ function createOwner(signIn: (error: unknown) => boolean, changed: () => void, r
     const fact = first.included
       ? items > 1 ? `couldn’t add ${items} items to ${name}.` : `couldn’t add to ${name}.`
       : items > 1 ? `couldn’t remove ${items} items from ${name}.` : `couldn’t remove from ${name}.`;
-    if (error === null) refuse({ line: { fact, reason: CONFLICT } });
-    else if (items > 1 && isApiError(error) && ITEM_CODES.has(error.code)) refuse({ line: { fact } });
-    else refuse({ fact, error });
+    if (error === null) first.outcome.say({ fact, reason: CONFLICT });
+    else if (items > 1 && isApiError(error) && ITEM_CODES.has(error.code)) first.outcome.say({ fact });
+    else refuseLibrary(first.outcome, error, fact);
   };
   async function drain(libraryId: string) {
     if (!active || defect !== null || running.has(libraryId)) return;
@@ -256,11 +255,11 @@ function createOwner(signIn: (error: unknown) => boolean, changed: () => void, r
       emit();
     }
   }
-  const enqueue = (row: Target, libraryId: string, desired: boolean) => {
+  const enqueue = (row: Target, libraryId: string, desired: boolean, outcome: Outcome) => {
     const cell = row.data?.find(item => item.library_id === libraryId);
     if (!cell || row.removalRevision === null) return;
     const lane = lanes.get(libraryId) ?? [];
-    const change: Change = { unregister: () => {}, id: crypto.randomUUID(), row, libraryId, name: cell.name, included: desired, expectedRevision: cell.order_revision,
+    const change: Change = { unregister: () => {}, id: crypto.randomUUID(), row, libraryId, name: cell.name, included: desired, outcome, expectedRevision: cell.order_revision,
       removalRevision: desired ? row.removalRevision : null, predecessor: lane.at(-1) ?? null,
       acknowledgedRevision: null, phase: "Queued", unconfirmed: 0 };
     change.unregister = guard.register({ id: `library-placement:${change.id}`, scope: { kind: "account" }, subscribe,
@@ -293,7 +292,7 @@ function createOwner(signIn: (error: unknown) => boolean, changed: () => void, r
       creations.delete(attempt.id);
       attempt.unregister();
       signIn(outcome.error);
-      refuse({ fact: `couldn’t create “${attempt.name}”.`, error: outcome.error });
+      refuseLibrary(attempt.outcome, outcome.error, `couldn’t create “${attempt.name}”.`);
       retryRead(attempt.targets);
     } else if (isDefect(outcome.error)) {
       defect = { error: outcome.error };
@@ -358,11 +357,11 @@ function createOwner(signIn: (error: unknown) => boolean, changed: () => void, r
     holds() {
       return [
         ...[...lanes.values()].flatMap(lane => lane[0]?.unconfirmed ? [lane[0]] : []).map(change => ({
-          id: `library-placement:${change.id}`, attempt: change.unconfirmed - 1,
+          id: `library-placement:${change.id}`, attempt: change.unconfirmed - 1, modal: change.outcome.modal,
           fact: change.included ? `not sure adding to “${change.name}” saved.` : `not sure removing from “${change.name}” saved.`,
           busy: change.phase !== "Unknown", retry: () => check(change), stopTracking: null })),
         ...[...creations.values()].filter(attempt => attempt.unconfirmed > 0).map(attempt => ({
-          id: `library-creation:${attempt.id}`, attempt: attempt.unconfirmed - 1,
+          id: `library-creation:${attempt.id}`, attempt: attempt.unconfirmed - 1, modal: attempt.outcome.modal,
           fact: `not sure creating “${attempt.name}” saved.`, busy: attempt.running, retry: () => void create(attempt),
           stopTracking: () => {
             if (!active || creations.get(attempt.id) !== attempt || attempt.running
@@ -374,17 +373,17 @@ function createOwner(signIn: (error: unknown) => boolean, changed: () => void, r
           } })),
       ];
     },
-    admit(scope: readonly LibraryPlacementTarget[], libraryId: string, desired: boolean): boolean {
+    admit(scope: readonly LibraryPlacementTarget[], libraryId: string, desired: boolean, outcome: Outcome): boolean {
       if (!active || defect !== null) return false;
       const action = view(scope).items.find(item => item.id === libraryId)?.action;
       if (action?.kind !== "Set" || action.included !== desired) return false;
       const rows = held(scope).filter(row => !row.unavailable && included(row, libraryId) !== desired);
       if (rows.length === 0) return false;
-      rows.forEach(row => enqueue(row, libraryId, desired));
+      rows.forEach(row => enqueue(row, libraryId, desired, outcome));
       emit();
       return true;
     },
-    create(scope: readonly LibraryPlacementTarget[], raw: string): boolean {
+    create(scope: readonly LibraryPlacementTarget[], raw: string, outcome: Outcome): boolean {
       const name = raw.trim(), current = view(scope), rows = held(scope);
       if (!active || defect !== null || !current.creationAvailable || libraryNameError(name) !== null
         || current.items.some(row => row.name.toLowerCase() === name.toLowerCase())
@@ -392,7 +391,7 @@ function createOwner(signIn: (error: unknown) => boolean, changed: () => void, r
       const removal = rows[0]?.removalRevision;
       if (removal === null || removal === undefined) return false;
       const attempt: Creation = { unregister: () => {}, id: crypto.randomUUID(), name, initial_items: rows.map(row => resourceRef(row.target)),
-        expected_removal_revision: removal, targets: rows, running: false, unconfirmed: 0 };
+        expected_removal_revision: removal, targets: rows, outcome, running: false, unconfirmed: 0 };
       creations.set(attempt.id, attempt);
       attempt.unregister = guard.register({ id: `library-creation:${attempt.id}`, scope: { kind: "account" }, subscribe,
         read: () => ({ changed: false, unconfirmed: creations.get(attempt.id) === attempt, stopsBrowserWork: false }),
@@ -433,16 +432,10 @@ function useContextValue() {
 export function LibraryPlacementControllerProvider({ children }: { children: ReactNode }) {
   const slipContent = useRef<HTMLDivElement>(null);
   const signIn = useUnauthenticatedApiHandler();
-  const outcome = useOutcome();
-  const latestOutcome = useRef(outcome);
-  latestOutcome.current = outcome;
   const resendFeedback = useResendFeedback();
   const workGuard = useWorkGuard();
   const [, changedOwner] = useReducer((value: number) => value + 1, 0);
-  const [owner] = useState(() => createOwner(signIn, changedOwner, refusal => {
-    if ("line" in refusal) latestOutcome.current.say(refusal.line);
-    else refuseLibrary(latestOutcome.current, refusal.error, refusal.fact);
-  }, workGuard));
+  const [owner] = useState(() => createOwner(signIn, changedOwner, workGuard));
   const [session, setSession] = useState<LibraryPlacementSession | null>(null);
   const [external, setExternal] = useState<ExternalPlacementSession | null>(null);
   const externalRef = useRef(external);
@@ -510,7 +503,7 @@ export function LibraryPlacementControllerProvider({ children }: { children: Rea
   if (defect !== null) throw defect.error;
   return <Context.Provider value={{ owner, controller }}>
     {children}
-    {owner.holds().map(held => <Hold key={held.id} id={held.id} attempt={held.attempt}
+    {owner.holds().map(held => <Hold key={held.id} id={held.id} attempt={held.attempt} modal={held.modal}
       {...resendFeedback({ line: { fact: held.fact, reason: UNKNOWN_OUTCOME_REASON },
         resend: { label: "retry", commandKey: held.id, run: held.retry, busy: held.busy },
         secondary: held.stopTracking === null ? undefined : { label: "stop tracking", commandKey: `stop:${held.id}`, run: held.stopTracking, busy: held.busy },
@@ -526,10 +519,10 @@ export function LibraryPlacementControllerProvider({ children }: { children: Rea
         disabled={external.pending || controller.hasPendingExternalCreation(external.target)}
         onSet={({ destination, included }) => included && chooseExternal(destination, external)}
         create={{ available: !external.pending && !controller.hasPendingExternalCreation(external.target), pendingNames: creation.pendingNames,
-          onCreate: name => {
+          onCreate: (name, outcome) => {
             const captured = external;
             if (captured.pending || externalRef.current !== captured || controller.hasPendingExternalCreation(captured.target)) return false;
-            return creation.admit({ name, scope: captured.target,
+            return creation.admit({ name, scope: captured.target, outcome,
               onCreated: destination => {
                 if (externalRef.current === captured) chooseExternal(destination, captured);
                 else captured.choose(destination, captured.key);
@@ -556,7 +549,7 @@ export function useLibraryPlacements(targets: readonly LibraryPlacementTarget[])
   useFailedReadRepair(retry !== null, view.reading, () => retry?.());
   return {
     ...view,
-    onToggle: ({ id, included }: { id: string; included: boolean }) => owner.admit(targets, id, included),
-    onCreate: (name: string) => owner.create(targets, name),
+    onToggle: ({ id, included }: { id: string; included: boolean }, outcome: Outcome) => owner.admit(targets, id, included, outcome),
+    onCreate: (name: string, outcome: Outcome) => owner.create(targets, name, outcome),
   };
 }

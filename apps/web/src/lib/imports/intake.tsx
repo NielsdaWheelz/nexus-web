@@ -820,7 +820,7 @@ const IntakeContext = createContext<Intake | null>(null);
 /** The `into` chooser's creation. A created library joins `into` through the intake, so
  * `admit` takes no `onCreated`. */
 type ImportCreation = Omit<ReturnType<typeof useDestinationCreation>, "admit"> & {
-  admit(input: { name: string; scope: string }): boolean;
+  admit(input: { name: string; scope: string; outcome: Outcome }): boolean;
 };
 const CreationContext = createContext<ImportCreation | null>(null);
 
@@ -893,7 +893,7 @@ export function ImportIntakeHost({ openPage, children }: { openPage: () => void;
   const state = useSyncExternalStore(intake.subscribe, intake.snapshot, intake.snapshot);
   if (state.defect !== null) throw state.defect.error;
   const destinations = useDestinationCreation("import-intake", intake.creation);
-  const creation: ImportCreation = { ...destinations, admit: ({ name, scope }) => destinations.admit({ name, scope, onCreated: intake.created() }) };
+  const creation: ImportCreation = { ...destinations, admit: input => destinations.admit({ ...input, onCreated: intake.created() }) };
   const { digest, observation, retainObserver } = useImports();
   const outcome = useOutcome();
   const workspace = useLatestWorkspace();

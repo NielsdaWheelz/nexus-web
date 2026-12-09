@@ -106,7 +106,7 @@ const listeners = new Set<() => void>();
 let interactionGeneration = 0;
 
 const isModal = (layer: Layer) => layer.options.current.kind === "modal";
-/** The topmost open modal; the stage reads it at raise and on every stack change. */
+/** The topmost open modal. */
 export function topModal(): Layer | null {
   return layers.findLast(isModal) ?? null;
 }

@@ -10,6 +10,7 @@ import { readSharedValue } from "@/lib/api/serverState";
 import { PASSIVE_OBSERVATION_MS, WORK_OBSERVATION_MS } from "@/lib/api/observationPolicy";
 import { useObservationDemand } from "@/lib/api/useObservationDemand";
 import type { Retract } from "@/components/feedback/stage";
+import type { Layer } from "@/lib/ui/overlay";
 import { publishChange } from "@/lib/api/changes";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { installedApp, remoteReady, subscribeAdmission } from "@/lib/native/admission";
@@ -255,6 +256,7 @@ export interface MetadataPresentation {
   readonly title: string;
   readonly purpose: Schema<"MetadataRetryAllowed">["purpose"];
   readonly originPaneId: string | null;
+  readonly originModal: Layer | null;
 }
 export type SettledMetadataOperation = Extract<MetadataOperation, { status: "completed" | "failed" }>;
 export type MetadataOperationObservation =
@@ -403,7 +405,7 @@ export function presentMetadataFeedback(present: (feedback: MetadataFeedback) =>
     if (entry.defect !== null) throw entry.defect;
     const snapshot = entry.snapshot;
     if (snapshot === interest.reported) continue;
-    const identity = { accountId: entry.accountId, title: interest.title, purpose: interest.purpose, originPaneId: interest.originPaneId,
+    const identity = { accountId: entry.accountId, title: interest.title, purpose: interest.purpose, originPaneId: interest.originPaneId, originModal: interest.originModal,
       mediaId: entry.mediaId, jobId: entry.jobId, retract: interest.retract };
     if (snapshot.status === "settled") {
       entry.interest = null;

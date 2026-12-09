@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
@@ -15,7 +15,7 @@ import type { CollectionTarget } from "@/lib/consumption/api";
 import { prepareCollectionLectern } from "@/lib/lectern/api";
 import { LecternReadFailure } from "@/lib/lectern/lectern";
 import { remoteAdmission, subscribeAdmission } from "@/lib/native/admission";
-import type { ReturnFocusTarget } from "@/lib/ui/overlay";
+import type { Layer, ReturnFocusTarget } from "@/lib/ui/overlay";
 import styles from "@/components/feeds/FeedCommands.module.css";
 
 /** One complete, fixed-order append enters the existing account lectern lane. An unknown append
@@ -34,7 +34,8 @@ export default function CollectionLecternDialog({ target, title, returnFocusTo, 
   const { ctx } = useActionRuntime();
   const resendFeedback = useResendFeedback();
   const fail = useThrowLater();
-  const outcome = useOutcome();
+  const feedback = useOutcome();
+  const interactionLayer = useRef<Layer | null>(null);
   const pending = ctx.lectern.collectionPending;
   const ownPending = pending !== null && JSON.stringify(pending.target) === JSON.stringify(target);
   // The owner sends only while admission is ready, in either host. Subscribed, so the reasons
@@ -59,6 +60,7 @@ export default function CollectionLecternDialog({ target, title, returnFocusTo, 
       : lectern.status === "ready" && lectern.error !== null ? "the lectern couldn’t refresh." : null;
   const submit = async () => {
     if (!armed || prepared === null) return;
+    const outcome = feedback.at(interactionLayer.current);
     const fact = `couldn’t add “${prepared.label}” to the lectern.`;
     const reread = () => { lectern.refetch(); source.refetch(); };
     setSending(true);
@@ -71,7 +73,7 @@ export default function CollectionLecternDialog({ target, title, returnFocusTo, 
       reread();
     } finally { setSending(false); }
   };
-  return <Dialog open title="add unfinished items to lectern" onClose={onClose} returnFocusTo={returnFocusTo} returnFocusFallback={returnFocusFallback}>
+  return <Dialog open interactionLayer={interactionLayer} title="add unfinished items to lectern" onClose={onClose} returnFocusTo={returnFocusTo} returnFocusFallback={returnFocusFallback}>
     <div className={styles.form}>
       {source.status === "loading" ? <Ruling /> : source.status === "failed"
         ? isApiError(source.error) && source.error.status === 404

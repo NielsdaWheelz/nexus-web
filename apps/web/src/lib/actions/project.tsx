@@ -634,7 +634,7 @@ export function projectResourceActions(
       if (ctx.feeds.pending(`episode-save:${id}`) !== null) return;
       const snapshot = await placements({ kind: "Media", id }, ctx.sessionSignal());
       if (!ctx.isActive() || snapshot.all_membership.included) return;
-      await ctx.feeds.submit({ subject: `episode-save:${id}`, title: facts.label, library: null, command: {
+      await ctx.feeds.submit({ subject: `episode-save:${id}`, title: facts.label, library: null, outcome: ctx.feedback, command: {
         kind: "EpisodeSave", mediaId: id, libraryId: snapshot.all_membership.library_id,
         body: { included: true, expected_order_revision: snapshot.all_membership.order_revision,
           expected_removal_revision: snapshot.removal_revision },
