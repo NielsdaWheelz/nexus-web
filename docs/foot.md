@@ -1,6 +1,6 @@
 # the foot: notices beside the nexus
 
-nexus baseline `ecb19f703`. [prototype](https://claude.ai/artifact/1e6kt97QhCLsPZjSmZMYLK), approved by the owner 2026-12-09 and since revised to this document (the bead's turns, the verb floor, desktop frames); the revisions await the owner's signature. it covers nexus web and its installed webview, and adds one op to the android bridge. no wire, server, schema or format change. the stage's store (owners, handoff, weights, rooms, speech, one settle pass) is kept; its phone rendering, its clocks and three of its rules are replaced.
+nexus baseline `ecb19f703`. [prototype](https://claude.ai/artifact/1e6kt97QhCLsPZjSmZMYLK), approved by the owner 2026-12-09 and since revised to this document (the bead's turns, the verb floor, desktop frames); the owner signed those three revisions on 2026-12-09. it covers nexus web and its installed webview, and adds one op to the android bridge. no wire, server, schema or format change. the stage's store (owners, handoff, weights, rooms, speech, one settle pass) is kept; its phone rendering, its clocks and three of its rules are replaced.
 
 **the grammar.** a notice is a sentence at the foot of the page, drawn out of the nexus disc and returned to it. what passes is unsigned. what is kept wears a dagger: † unsettled, ‡ at risk. what the reader did and could see happen says nothing.
 
@@ -121,7 +121,7 @@ export function haptic(kind: "Tick" | "Knock"): void;
 
 ## boundaries
 
-ranks: a ∥ b, then c, then d, then e, then f, then g. prs of one rank share no file. a pr may edit another's file; every such crossing is named. each pr leaves typecheck, lint, `check-icons` and the android bundle green, and the product coherent: after c the new grammar stands in the shipped places; after e it stands at the foot. c does not start until the owner has signed the prototype's revisions.
+ranks: a ∥ b, then c, then d, then e, then f, then g. prs of one rank share no file. a pr may edit another's file; every such crossing is named. each pr leaves typecheck, lint, `check-icons` and the android bundle green, and the product coherent: after c the new grammar stands in the shipped places; after e it stands at the foot. the owner signed the three revisions before c started.
 
 an in-flight [player stow](player-stow.md), not on main, also edits `NexusButton.tsx`, `Switchboard.module.css`, `Nexus.tsx` and `viewport.tsx`; the two land independently and the second resolves those files. its ring lives in the disc's 3px margin and the foot begins 8px from the face. [bottom-docks-lifted-above-nexus](issues/bottom-docks-lifted-above-nexus.md) proposes seating the disc in a dock's foot row; rule 3 holds either way, and if it lands the outline command row becomes a dock and mounts a brow.
 
@@ -172,7 +172,7 @@ dependencies run one way: producers → `Feedback.tsx` → `stage.ts`; `Slips.ts
 - **the swipe's pane name stands by the reading clock,** 2.5 s for a short title, not the prototype's 0.9 s or the chip's 0.6 s. a shorter clock is a fourth weight.
 - **feel follows weight, not meaning.** a landed swipe and a refusal tick alike. telling yes from no needs a tone on `say` and a pass over its ~170 call sites.
 - **the bead retreats with the disc,** as approved. cost: in a reader with its chrome hidden a folded row, an at-risk one included, is unseen until the chrome returns.
-- **desktop changes without having been approved** (owner chose one grammar). the prototype now has a desk form; c waits on the owner's signature.
+- **desktop uses the new grammar.** the owner signed the desktop frames along with the bead's turns and the verb floor.
 - **ios's overlay keyboard is handled by one css expression and is not qualified.** no ios device is in the matrix.
 - **the 5× cut is not met.** this is a small net deletion, by my estimate under 100 lines of 1,466. the remainder is owners, handoff, speech and modal placement, which earn their size and are out of scope.
 - **an apk older than f feels nothing** and fails nothing.
@@ -196,6 +196,7 @@ modal placement and the tall sheet ([issue](issues/phone-slip-covers-reopened-sh
 2. a pane's notices stand on its dock's brow, not over the dock and not capped to the band.
 3. one grammar everywhere.
 4. haptics ship in this cut, as its last pr.
+5. signed the bead and frame taking turns, the eight-second verb floor, and the new desktop frames.
 
 ## review
 
