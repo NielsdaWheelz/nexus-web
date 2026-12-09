@@ -9,11 +9,10 @@ import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
 import {useLocalOutlineRoot, type LocalOutlineHandle} from "@/components/notes/LocalOutline";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {Fact} from "@/components/feedback/Fact";
+import { Leaf } from "@/components/notes/Leaf";
 import type { NoteInspection } from "@/components/notes/NoteEditor";
 import { useResourceInspector } from "@/components/resource-inspector/useResourceInspector";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { readerType } from "@/lib/reader/typography";
 import { usePaneEntryDelivery, usePaneParam, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { useSourceArrival } from "@/lib/reader/sourceArrival";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
@@ -29,7 +28,6 @@ export default function NotePaneBody() {
   const read = useLocalOutlineRoot({rootRef: ref, apiRef: outline, rootField, entering});
   const resource = read.rootRead.resource;
   const {say} = useOutcome();
-  const type = readerType(useReaderProfile());
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
   usePaneReturnReady(read.ready || read.error !== null || read.rootRead.known && !resource);
   const { delivery, claim } = usePaneEntryDelivery();
@@ -100,8 +98,8 @@ export default function NotePaneBody() {
   if (defect) throw defect.error;
   // The paper's type stands under every read state. Until the root is known, the outline's view owns the
   // empty region: its ruling or its failure.
-  return <div {...type}>
+  return <Leaf>
     {resource ? <>{read.rootEditor}{read.view}</>
-      : read.rootRead.known ? <Fact line={{fact: "this note is no longer available."}}/> : read.view}
-  </div>;
+      : read.rootRead.known ? <div data-leaf-prose=""><Fact line={{fact: "this note is no longer available."}}/></div> : read.view}
+  </Leaf>;
 }

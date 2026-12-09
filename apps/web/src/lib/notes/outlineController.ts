@@ -657,10 +657,10 @@ export class OutlineController {
       path.unshift(parent.link?.link_id ?? parent.row_id);
     return path.join("/");
   }
-  /** The root's computed line height in px. The reader role gives every outline a numeric leading. */
+  /** One line and its two row pads, in pixels. */
   private rootPitch(view: EditorView): number {
-    const pitch = parseFloat(getComputedStyle(view.dom).lineHeight);
-    if (!(pitch > 0)) throw new Error("an outline's root must stand in the reader role, with a computed line height");
+    const pitch = parseFloat(getComputedStyle(view.dom).getPropertyValue("--outline-row-pitch"));
+    if (!(pitch > 0)) throw new Error("an outline's root must stand in the reader role, with a computed row pitch");
     return pitch;
   }
   private invalidateMeasurements = (): void => {

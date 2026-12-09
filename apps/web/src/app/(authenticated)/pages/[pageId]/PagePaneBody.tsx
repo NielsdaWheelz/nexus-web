@@ -11,13 +11,12 @@ import { useOutcome } from "@/components/feedback/Feedback";
 import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+import { Leaf } from "@/components/notes/Leaf";
 import { useLocalOutlineRoot, type LocalOutlineHandle } from "@/components/notes/LocalOutline";
 import { useResourceInspector } from "@/components/resource-inspector/useResourceInspector";
 import { useAuthoredAccountId } from "@/lib/authored/provider";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { readerType } from "@/lib/reader/typography";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { usePaneInputLease, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
@@ -64,10 +63,11 @@ function PageContent({createdId, pageId}: {createdId: string; pageId: string | n
   const mayFocus = interaction === null && read.error === null && arrival !== null && arrival.activation === delivery?.activationId ? arrival.valid : null;
   usePaneReturnReady(ready || read.error !== null);
   // The paper's type stands under every read state, so the ruling, a refusal and the page share one pitch.
-  return <div {...readerType(useReaderProfile())}>{!ready
-    ? read.error === null ? <Ruling /> : <AuthoredReadFailure error={read.error} pending={read.pending} retry={read.retry} noun="this page" />
-    : gone ? <Fact line={{fact: "this page is no longer available."}} speak />
-    : <PageEditing rootRef={ref} id={ref.slice("page:".length)} page={page} date={page?.local_date ?? null} newPage={newPage} prelude={prelude} mayFocus={mayFocus} />}</div>;
+  return <Leaf>{ready && !gone
+    ? <PageEditing rootRef={ref} id={ref.slice("page:".length)} page={page} date={page?.local_date ?? null} newPage={newPage} prelude={prelude} mayFocus={mayFocus} />
+    : <div data-leaf-prose="">{gone ? <Fact line={{fact: "this page is no longer available."}} speak />
+      : read.error === null ? <Ruling /> : <AuthoredReadFailure error={read.error} pending={read.pending} retry={read.retry} noun="this page" />}</div>}
+  </Leaf>;
 }
 
 function PageEditing({rootRef, id, page, date, newPage, prelude, mayFocus}: {

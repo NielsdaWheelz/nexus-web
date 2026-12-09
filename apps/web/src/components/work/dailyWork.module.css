@@ -2,7 +2,7 @@
    Its labels, tails and receipts are apparatus. Rows are one pitch: the sign and the menu each take one line.
    Its columns are the outline's: the disclose column is the agenda's inline padding, the sign column each row's
    sign, so every word starts at the rows' text start. */
-.work { padding-inline: var(--outline-disclose) var(--space-6); }
+.work { padding-inline-start: var(--outline-disclose); }
 .header,
 .capture,
 .controls {
@@ -93,7 +93,7 @@
 .muted { color: var(--ink-muted); font-size: var(--text-sm); }
 .completed {
   margin-block-start: .5lh;
-  padding-inline: calc(var(--outline-disclose) + var(--outline-sign)) var(--space-6);
+  padding-inline-start: var(--outline-text-start);
   --control-min-size: 0;
 }
 .completedLabel { margin-inline-end: var(--space-2); }

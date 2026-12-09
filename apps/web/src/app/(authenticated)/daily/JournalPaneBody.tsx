@@ -6,6 +6,7 @@ import type { DailyIndexEntry, DailyIndexSource, QueryResult } from "@nexus/auth
 import { Ruling, RulingRegion } from "@/components/feedback/Ruling";
 import { useOutcome } from "@/components/feedback/Feedback";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+import { Leaf } from "@/components/notes/Leaf";
 import { useLocalOutlineRoot, type LocalOutlineHandle } from "@/components/notes/LocalOutline";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import Button from "@/components/ui/Button";
@@ -129,7 +130,7 @@ function Journal({ arrival }: { arrival: string }) {
   const error = index.error ?? ranked.error;
   const retry = index.error === null ? ranked.retry : index.retry;
   const indexState = error !== null ? "failed" : admitted === null ? "pending" : "ready";
-  const window = useJournalWindow(order, root, indexState, presentationAllowance.pressured ? 0 : 1, type, held);
+  const window = useJournalWindow(order, root, indexState, presentationAllowance.pressured ? 0 : 1, profile, held);
   const { opening, settle } = window;
   useLayoutEffect(() => {
     if (opening !== null && current.rankOf(opening) === null && !retained.has(opening)) settle(opening);
@@ -239,13 +240,13 @@ function Journal({ arrival }: { arrival: string }) {
   const port = window.geometry.read()?.scrollport;
   const portBand = port && paneVisibleBand(port);
   const bandVisible = Boolean(today && bandBox && portBand && bandBox.bottom > portBand.top && bandBox.top < portBand.bottom);
-  return <WorkHistoryContext.Provider value={work.history}><div {...type}>
+  return <WorkHistoryContext.Provider value={work.history}><Leaf>
     {today === null ? null : <div ref={bandRef} tabIndex={-1} data-row-focusable="true" className={styles.band} data-pane-return-scope="journal-band" data-collection-row-id="band">
       <p className={cx(styles.bandDate, "reader-display")}><time dateTime={today}>{formatDay(today, today)}</time></p>
       <JournalBandMenu key={today} date={today} refId={byDate.get(today)?.ref ?? null} visible={bandVisible} />
     </div>}
     {work.history ? <WorkSection history={work.history} /> : null}
-    <AuthoredReadFailure error={error} pending={index.pending} retry={retry} noun="your journal" />
+    <div data-leaf-prose=""><AuthoredReadFailure error={error} pending={index.pending} retry={retry} noun="your journal" /></div>
     <PaneRefreshAnchor identity="journal" value={order.observation ?? order.dates} ready={directoryReady}><div ref={root} role="feed" aria-label="journal" data-pane-return-scope="journal"
       className={styles.feed} style={{ height: admitted === null ? undefined : window.height }}>
       {indexState === "pending" ? <Ruling /> : null}
@@ -269,7 +270,7 @@ function Journal({ arrival }: { arrival: string }) {
     {pickerDate === null ? null : <JournalDates readingDate={pickerDate} today={today}
       directory={{ dates: recordedDates, error: index.error, pending: index.pending, retry: index.retry }}
       choose={choose} dismiss={() => setPickerDate(null)} returnFocusTo={() => datesTrigger.current} />}
-  </div></WorkHistoryContext.Provider>;
+  </Leaf></WorkHistoryContext.Provider>;
 }
 
 function JournalDay({ day, date, arrival, today, window, rank, count, visible, attached, headless, menuInBand, forced, headRef,
@@ -373,7 +374,7 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
       }}>
       <div className={styles.natural} ref={natural}>
         <div ref={headRef} data-journal-heading={headless ? undefined : ""} className={cx(styles.heading, headless && "sr-only")}>
-          <h2 id={heading}><time dateTime={date} className={styles.dayName}>{name}</time></h2>
+          <h2 id={heading}><time dateTime={date} className="reader-heading">{name}</time></h2>
           {!headless && (!menuInBand || menuOpen) && value !== null ? <DayMenu date={date} name={name} refId={value.ref} onOpen={setMenuOpen} edit={() => setEditTitle(true)} /> : null}
         </div>
         {outlineStarted && value !== null ? <DayWriting binding={value} date={date} arrival={arrival} attached={started}

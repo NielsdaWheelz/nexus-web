@@ -1,0 +1,29 @@
+.leaf {
+  --leaf-start: clamp(var(--space-2), 3%, var(--space-6));
+  --leaf-end: clamp(var(--space-4), 6%, var(--space-10));
+  box-sizing: content-box;
+  inline-size: calc(100% - var(--leaf-start) - var(--leaf-end));
+  max-inline-size: var(--reader-measure);
+  /* Centre the words, bounded by the room to their right and left. */
+  margin-inline: clamp(0px,
+    calc((100% - var(--reader-measure) - var(--outline-text-start)) / 2 - var(--leaf-start)),
+    calc(100% - var(--reader-measure) - var(--leaf-start) - var(--leaf-end))) auto;
+  padding-block: 1lh 4lh;
+  padding-inline: var(--leaf-start) var(--leaf-end);
+  overflow-wrap: anywhere;
+}
+
+.leaf :global([data-leaf-prose]) {
+  margin-inline-start: var(--outline-text-start);
+}
+
+.leaf a[href] {
+  color: var(--ink);
+  text-decoration: underline 1px var(--accent);
+  text-underline-offset: .2em;
+}
+
+.leaf a[href]:hover {
+  background-color: var(--accent-muted);
+  text-decoration-thickness: 2px;
+}

@@ -9,6 +9,7 @@ import { INDEX_WINDOW_THRESHOLD, type RankedIndex } from "@/lib/collections/meas
 import { useVariableIndex } from "@/lib/collections/variableIndex";
 import AccountCalendarUnavailable from "@/components/notes/AccountCalendarUnavailable";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
+import { Leaf } from "@/components/notes/Leaf";
 import ResourceRow from "@/components/ui/ResourceRow";
 import Button from "@/components/ui/Button";
 import HabitYear, { HabitYearLegend } from "@/components/work/HabitYear";
@@ -20,8 +21,6 @@ import { useRankedAuthoredWindow } from "@/lib/notes/rankedAuthoredWindow";
 import { useWorkHistory, useOpenHabitHistory, WorkHistoryContext } from "@/lib/notes/work";
 import { usePaneChrome, usePaneTitleYield } from "@/lib/panes/paneChrome";
 import { usePaneUrlState } from "@/lib/panes/usePaneUrlState";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { readerType } from "@/lib/reader/typography";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import styles from "./habits.module.css";
 
@@ -50,7 +49,6 @@ export default function HabitsPaneBody() {
   const returnOrder = useMemo(() => shownOrder === null ? undefined : {...shownOrder, prefix: []}, [shownOrder]);
   const {history, error} = useWorkHistory();
   usePaneReturnReady(admitted !== null || read.error !== null || order.error !== null, revision);
-  const type = readerType(useReaderProfile());
   const title = useRef<HTMLParagraphElement>(null);
   usePaneTitleYield(title);
   usePaneChrome({displayTitle: "habits"});
@@ -87,7 +85,7 @@ export default function HabitsPaneBody() {
   }, [currentYear, readLatest, opened]);
   if (error) throw error;
   const failure = read.error ? read : order.error ? order : window;
-  return <WorkHistoryContext.Provider value={history}><div {...type}>
+  return <WorkHistoryContext.Provider value={history}><Leaf className={styles.pane}>
     <div className={styles.head}>
       <p ref={title} className="reader-display">{year === null ? "habits" : `habits, ${year}`}</p>
       {year === null ? null : <div role="group" aria-label="habit years" className={styles.step}>
@@ -99,7 +97,7 @@ export default function HabitsPaneBody() {
     {today === null ? <AccountCalendarUnavailable/> : null}
     <AuthoredReadFailure {...latest} noun="the latest habit year"/>
     <div data-pane-return-scope="Habits">
-      <PaneSurface measured={index.windowed} state={description === null && failure.error === null ? <Ruling/> : <AuthoredReadFailure {...failure} noun="habits"/>}
+      <PaneSurface className={styles.rows} state={description === null && failure.error === null ? <Ruling/> : <AuthoredReadFailure {...failure} noun="habits"/>}
         empty={description !== null && index.count === 0 ? <p>no daily habits yet. choose “make daily habit” on a note.</p> : null}>
         {index.count > 0 ? <ResourceList ref={list} ariaLabel="habits" busy={read.pending || admitted === null && order.error === null} height={index.height} windowed={index.windowed}>
           {index.slots.map(({id, rank, top, size}) => {
@@ -115,7 +113,7 @@ export default function HabitsPaneBody() {
       </PaneSurface>
     </div>
     <div className={styles.foot}><HabitYearLegend/></div>
-  </div></WorkHistoryContext.Provider>;
+  </Leaf></WorkHistoryContext.Provider>;
 }
 
 function HabitRow({item, today, year, history}: {
