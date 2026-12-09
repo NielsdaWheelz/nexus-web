@@ -117,10 +117,9 @@ strict layout check produced counterexamples. swapping the retry command,
 blocking retry after clearing the field, and opening the card field during a
 pending deletion also produced counterexamples.
 
-the model abstracts colours, the first-note draft, the submitted frame and
-subsequent edits, focus, desktop, the nexus hand-off and wall time. the press
-properties check modeled transitions. qualification measures delivery and
-timing in the browser and webview.
+the draft-custody refinement represents two field bodies, one independent first-note body and whether the field revision changed after admission. `FrameShape` and `FrameKept` check the frame's custody through failure and retry. `LaterWordsKept` protects a later edit or clear, including same-text retyping. `IndependentDrafts` keeps a first note and a field submission from consuming each other. enter and the note sign share admission. tlc 2.19 on desktop checked 80,584 distinct states, 517,297 generated, to depth 27. all 14 mutations reached their intended counterexamples, including reconstructing a retry from current words, ignoring a later revision, cross-consumption and page release of a dirty first note.
+
+the model abstracts colours, storage bytes, account recovery after the bar leaves, focus, multiple panes, desktop, the nexus handoff and wall time. the press properties check modeled transitions. the browser and webview journeys measure delivery and timing.
 
 ## contracts
 
@@ -278,6 +277,22 @@ ranks: a ∥ b ∥ c, then d, then e ∥ f, then g. prs of one rank share no fil
 | 16. desktop | the same five as bare glyphs in order; the field open, lit note on a selection and ask on a mark; right-click and hold open the fan; copy and share are in `more`; a click on the page with words leaves the popover standing; a press on the pane strip acts at once, and the popover neither blocked it nor closed; in another pane and back, the popover stands; with focus in a chrome field, `escape` does not close it and the player's keys still work. |
 | 17. presentation | press, study, solar; 320, 360, 384, 412 portrait; text at 200% (the row keeps its height, a caption that cannot fit is absent, every sign is reachable and named); forced colours; a screen-reader pass of 1–6: each sign's name, its lit state, a refusal's reason. |
 
+### source size after review
+
+physical lines and typescript syntax sites at runtime revision `24e7bbb37`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
+
+| file | lines | sites |
+| --- | ---: | ---: |
+| `SelectionDock.tsx` | 541 → 567 | 366 → 377 |
+| `useSelectionComposer.ts` | 602 → 718 | 435 → 498 |
+| `HighlightColourPicker.tsx` | 137 → 0 | 39 → 0 |
+| `LinkedTodoDialog.tsx` | 86 → 0 | 33 → 0 |
+| `media.module.css` | 458 → 401 | — |
+| `SwitchboardTask.tsx` | 446 → 364 | 257 → 209 |
+| `rows.ts` | 484 → 477 | 158 → 156 |
+| `CompactAnnotations.tsx` | 328 → 329 | 208 → 199 |
+| total | 3,082 → 2,856 | 1,496 → 1,439 |
+
 ## decisions and their costs
 
 - **one row of five everywhere.** cost: desktop loses one-click copy and share; they are in `more`. `mod+c` still copies a live selection.
@@ -301,7 +316,7 @@ ranks: a ∥ b ∥ c, then d, then e ∥ f, then g. prs of one rank share no fil
 - **`Still` has two exemptions.** a note that settles while a finger rests on another sign takes the bar away under it, and a mark deleted elsewhere changes the slip. local commits settle in milliseconds; deferring either to the lift costs a pointer ledger in the engine.
 - **the engine is cut in two prs.** c adds and d deletes, so the shipped dock stands on the new engine for one pr. cost: for that pr the engine carries `setColor`, `chatIssue` and the outside-click reason beside their replacements.
 - **this lands last of four.** foot, stow and seat each edit a file this cut rewrites. cost: it waits. landed first, the seat's band row and the foot's brow would need rewording, and stow's legend sign would land on a moved strip.
-- **the 5× cut is not met.** by my estimate the cut ends between 80 lines lighter and 120 heavier across some 3,400 touched, ink and held included. the dock's platform forks and the todo path go; the table, the fan, the port and the stroke arrive. the remainder is the draft engine, which earns its size.
+- **the 5× cut remains unmet.** the eight measured files lose 226 source lines. the complete web change adds 611, including shared press admission, ink, held passage routing and exact draft recovery. a stronger cut needs a smaller feature surface or a separate simplification of the shipped selection and authored-writing machinery.
 - **no handset in red.** the fan's hold-and-slide is proven on the emulator and once on the phone. if a webview cancels the pointer after its own long press, the fan stays open and is tapped: rule 2 survives, the slide does not.
 - **the share page keeps `add to today`.** it is a fourth surface and not in this cut. cost: the today act has two names until it is.
 - **journey 10 may be half manual.** the lab cannot fault a local commit today and no product seam is added for it.
