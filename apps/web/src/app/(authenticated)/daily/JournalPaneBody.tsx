@@ -316,8 +316,9 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
     begin(date);
     return () => release(date);
   }, [date, ownsOpening, begin, release]);
-  const completed = useWorkRegister(useMemo(() => started && day !== null && today !== null
-    ? {kind:"work_record", local_date:date, today} : null, [started, day, date, today]));
+  const recordDate = started && day !== null ? date : null;
+  const completed = useWorkRegister(useMemo(() => recordDate !== null && today !== null
+    ? {kind:"work_record", local_date:recordDate, today} : null, [recordDate, today]));
   const completedError = completed.read.error ?? completed.error;
   const completedFirst = today === null || completed.presentation !== null || completedError !== null;
   const bindingFailed = value === null && bound.error !== null;
