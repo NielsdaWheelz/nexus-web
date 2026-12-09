@@ -3,7 +3,7 @@
 // The thumb index reads down: a page above a fixed legend and field. A tap follows;
 // a held target opens beside. Open panes own their separate hold-and-drag gesture.
 import * as Icon from "@/lib/ui/icons";
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent, type KeyboardEvent } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent, type KeyboardEvent } from "react";
 import AccountMenu from "@/components/appnav/AccountMenu";
 import { isAccountDestinationId } from "@/components/appnav/navModel";
 import AsterismMark from "@/components/AsterismMark";
@@ -146,9 +146,11 @@ function usePalettePress({ open, query, page }: { open: boolean; query: string; 
 
 function NowPlayingSign({ onClick }: { onClick(): void }) {
   const { failed, sounding, description } = playerStatus(usePlayerSession());
+  const statusId = useId();
   return <button type="button" className={styles.sign} aria-label="now playing" aria-haspopup="dialog"
-    aria-description={description ?? undefined} onClick={onClick}>
+    aria-describedby={description === null ? undefined : statusId} onClick={onClick}>
     <PlayerGlyph failed={failed} sounding={sounding} />
+    {description !== null ? <span id={statusId} className="sr-only">{description}</span> : null}
   </button>;
 }
 
