@@ -142,8 +142,14 @@ page state and appends after the page's observed tail. an in-memory store
 port probe ran the real writing runtime and history through three ordered
 captures, restoration of a tombstoned canonical page, exact-frame retry,
 undo and redo, an empty day, and capture with a reusable share id. the web
-and extension typechecks and touched lint passed. the live timing replays
-are pending for this candidate.
+and extension typechecks and touched lint passed. the firefox replay
+recorded all 25 warm samples at 220 ms or less.
+four of 25 cold samples exceeded 400 ms, with captures at 628 and 1,005 ms,
+facts at 452 ms, and date arrival at 710 ms. the date probe measured 191 ms
+to dispatch, a further 415 ms to the authored worker's reply, and 104 ms
+from reply to the usable frame. the one-minute macbook load was 49.37 for
+that sample. the measured worker interval includes queueing, execution and
+delivery. the raw samples are in `nexus-work-margin-firefox-final-ordinary`.
 
 an additional command probe at `5c0b3c712` used a 1,572,544-character line.
 its note initializer fit within 2 mib, and the complete batch exceeded it.
@@ -199,7 +205,8 @@ on the development workstation. the firefox replay for this case is pending.
 - the first `5c0b3c712` paired run stopped at preflight because its launcher
   omitted the staged caddy path. the independent custody check removed the
   clean checkout and reopened the log and receipt. the corrected launcher
-  uses `nexus-work-margin-webview-5c0b3c712-caddy`.
+  waited for an ordinary slot under `nexus-work-margin-webview-5c0b3c712-caddy`.
+  it was superseded before admission by the exact `bc519c7ef` paired replay.
 - finish the installed nexus phone checks in [daily work](release-daily-work.md)
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
