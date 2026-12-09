@@ -113,8 +113,13 @@ placed. their measured replay remains open.
   proof for both jarvis clients.
 - the first 5,000-row firefox replay saw all 100 agenda rows and the correct
   4,900 backlog tally. its waiting list disappeared before the windowed
-  assertion. the seek remains open. the driver log and cleanup outcome were
-  reopened under `nexus-work-margin-scale-firefox`.
+  assertion. the instrumented replay confirmed that the journal crashed
+  before opening waiting. the empty inspection clear dispatched a
+  transaction for every mounted editor and exhausted react's nested update
+  limit. `da9cd7541` skips that empty transaction and still clears a previous
+  inspection. the exact scale replay remains open. the driver logs and
+  cleanup outcomes were reopened under `nexus-work-margin-scale-firefox`
+  and `nexus-work-margin-scale-observed-retry`.
 - the first ordinary-capacity handset timing run stopped in docker stores,
   before the driver. the work-margin terminal group subsequently closed
   during the handset retry, shared-slot firefox timing, standalone sparse
@@ -132,6 +137,12 @@ placed. their measured replay remains open.
 - the paired timing fixture measures facts from shift+f10. the shared touch
   hold recognizer arms at 500 ms. phone qualification still needs to establish
   the budget from touch hold recognition to usable facts.
+- the paired rehearsal at `99a45389c` built the apk and read the desktop-seeded
+  14-todo, four-habit register on the handset. a row selector in the timing
+  fixture stopped it before the first sample. the trace and receipt are in
+  `nexus-work-margin-webview-99a45389`. the corrected `da9cd7541` replay
+  initially hit an occupied port before its driver started. its retry
+  preserves separate logs for predriver admission attempts.
 - finish the installed nexus phone checks in [daily work](release-daily-work.md)
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
