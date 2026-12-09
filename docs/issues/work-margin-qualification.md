@@ -74,7 +74,7 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   the model's choice of proposal remains open. api, container and checkout
   cleanup passed. evidence is in `work-margin-jarvis-59f266ef/tool-reopen`.
 - within the specified nexus runtime scope, executable source lines grew from
-  804 to 905 and explicit branch sites from 383 to 452 at `18d647941`.
+  804 to 904 and explicit branch sites from 383 to 452 at `5c0b3c712`.
   the count skips type declarations, type-only imports and comments. branch
   sites include conditionals, case clauses, loops, catches and short-circuit
   expressions. the added flows outweighed the deleted receipt and dialog.
