@@ -31,7 +31,7 @@ replace `PageEditing`’s router effect. when its provisional page becomes local
 
 ## red → green → refactor → delete
 
-use the signed-in macbook lab, disposable account and fresh persistent chromium profile. focus red is the served bundle from `b06f509d4`. width red is main `f9f322d7a`. distinguish observed reds, passing controls and setup failures. fail on unexpected dialogs.
+use the signed-in lab, disposable account and fresh persistent chromium profile. focus red is the served bundle from `b06f509d4`. width red is main `f9f322d7a`. distinguish observed reds, passing controls and setup failures. fail on unexpected dialogs.
 
 | journey | observable acceptance |
 | --- | --- |
@@ -41,11 +41,11 @@ use the signed-in macbook lab, disposable account and fresh persistent chromium 
 | menus | hold the first write and open the shell’s `account` menu by keyboard. release. expect dismissal on pre-change main and a working, still-focused item on the candidate. for pane scope use a temporary browser integration with a fixed immediate-action menu beside the page under the real `PaneRuntimeProvider`. hold subject, trigger, actions and geometry constant. prove dismissal on main, continuity through save, then dismissal on genuine navigation. a header whose resource actions change cannot prove this. |
 | controls | in a temporary store check assert equal `foregroundGeneration`, identical pending focus/delivery objects and zero effects on wrong/repeated calls. count canonical uses at the injected `recordUse`. expect zero on background save and one on subsequent activation. the device-local list deduplicates. check blank abandon, body-first creation, title undo/redo and offline reopen after provisioning. hold the first write through desktop ime preedit, release and confirm once. selected text is replaced once. if runtime changes, force one local failure and retry under the same uuid. |
 
-the verifier uses `openLabBrowser` and `./scripts/lab`. release locks in fixture teardown. if a destination needs the held lock, use an already-loaded read-only destination and verify the original visit is reachable. for detached runs use dev-server’s `scripts/rehearse-worktree REPO REV NEW_EVIDENCE_DIR --expect FILE -- COMMAND`. obtain green, refactor, replay final code and run `./scripts/test`.
+the verifier uses `openLabBrowser` and `./scripts/lab`. release locks in fixture teardown. if a destination needs the held lock, use an already-loaded read-only destination and verify the original visit is reachable. obtain green, refactor, replay final code and run `./scripts/test`.
 
 **release owner.** integrate on main. for focused delivery, carry both fixes onto the then-live release line through the matched backend/web pipeline. serve the sealed archive’s public client assets under the disposable lab origin with its normal shell and authenticated backend. replay the live journeys in a fresh profile. identify the candidate by manifest digest, source revision and served asset digests. distinguish the temporary provider/store integrations from sealed-artifact evidence. after authorized rollout, match the public workspace entry and `/version`.
 
-delete **all** task-specific tests and timing controls after verification. retain named red/green/final evidence outside scratch, reopen and hash it, and report inner fixture and checkout cleanup separately.
+delete **all** task-specific tests and timing controls after verification.
 
 **trade-offs.** lazy creation costs one address change and avoids empty pages. visit memory avoids durable draft tracking at the cost of the restart history link. transient menu keys preserve interaction through a verified save. a focused release costs a port and exact-artifact replay. deleting tests leaves the replay contract and receipts without continuous regression coverage.
 
