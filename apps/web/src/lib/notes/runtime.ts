@@ -811,7 +811,7 @@ export class WritingRuntime {
   private async evict(): Promise<void> {
     const opened = await Promise.allSettled([...this.documents.values()].map(entry=>entry.promise));
     const entries=opened.flatMap(entry=>entry.status==="fulfilled"?[entry.value]:[]);
-    const unmounted = entries.filter(d => d.pins === 0).sort((a, b) => a.last_used - b.last_used);
+    const unmounted = entries.filter(d => d.pins === 0 && this.documents.get(d.ref)?.value === d).sort((a, b) => a.last_used - b.last_used);
     let count = unmounted.length;
     let bytes = unmounted.reduce((n, d) => n + d.bytes, 0);
     for (const entry of unmounted) {
