@@ -2,7 +2,7 @@
 
 // The media pane's chrome around the reader: the header, document navigation,
 // find, the inspector (Contents and Connections), the view menu, the document map rail, the pane width
-// a pdf asks for, and the reader's keys (g chords, focus mode).
+// a pdf asks for, and the reader's g chords.
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { creditNamesForRole } from "@/lib/contributors/credits";
@@ -30,7 +30,6 @@ import { hasActiveInteractionOwner, isTopmostInteractionOwner } from "@/lib/ui/o
 import { isEditableTarget } from "@/lib/ui/eventTarget";
 
 const ReaderSettingsIcon = getPaneRouteIcon(getDestination("reader").href);
-const FOCUS_CYCLE = { off: "distraction_free", distraction_free: "paragraph", paragraph: "sentence", sentence: "off" } as const;
 
 export function useReaderChrome(input: {
   readonly media: MediaDetail;
@@ -52,7 +51,7 @@ export function useReaderChrome(input: {
   const { ctx } = useActionRuntime();
   const runtime = requirePaneRuntime(usePaneRuntime(), "useReaderChrome");
   const { requestSecondarySurface, toggleSecondaryPane, paneId } = runtime;
-  const { profile, editable, setTheme, setFocusMode } = useReaderContext();
+  const { profile, editable, setTheme } = useReaderContext();
   const documentFailed = useReaderState(reader, (s) => s.document.status === "failed");
   const kind = useReaderState(reader, (s) => (s.document.status === "ready" ? s.document.doc.kind : null));
   const sectioned = useReaderState(reader, (s) => s.document.status === "ready" && s.document.doc.kind === "text" && s.document.doc.sections.length > 0);
@@ -144,8 +143,7 @@ export function useReaderChrome(input: {
     ),
   );
 
-  // Keys: g (inspector), g e (evidence), g c or shift+G (chat), cmd/ctrl+shift+F
-  // (cycle focus mode), shift+Esc (focus off).
+  // g opens the inspector, g e opens evidence, and g c or shift+g opens chat.
   useEffect(() => {
     if (!paneActive) return;
     const region = paneSecondaryRegionId(paneId);
@@ -154,20 +152,7 @@ export function useReaderChrome(input: {
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isEditableTarget(event.target)) return;
       const owned = !hasActiveInteractionOwner() || isTopmostInteractionOwner(region);
-      if (event.shiftKey && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && owned) {
-        event.preventDefault();
-        return setFocusMode(FOCUS_CYCLE[profile.focus_mode]);
-      }
-      // Escape belongs to an open layer (the inspector sheet included): one press, one action.
-      if (event.key === "Escape") {
-        if (hasActiveInteractionOwner()) return;
-        if (event.shiftKey && profile.focus_mode !== "off") {
-          event.preventDefault();
-          setFocusMode("off");
-        }
-        return;
-      }
-      if (!owned || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!owned || event.key === "Escape" || event.metaKey || event.ctrlKey || event.altKey) return;
       if (pending !== null) {
         window.clearTimeout(pending);
         pending = null;
@@ -189,6 +174,6 @@ export function useReaderChrome(input: {
       if (pending !== null) window.clearTimeout(pending);
       document.removeEventListener("keydown", keydown);
     };
-  }, [ctx, id, media.title, paneActive, paneId, profile.focus_mode, requestSecondarySurface, setFocusMode, toggleSecondaryPane]);
+  }, [ctx, id, media.title, paneActive, paneId, requestSecondarySurface, toggleSecondaryPane]);
   return { head: isMobile ? undefined : navigation, summary };
 }

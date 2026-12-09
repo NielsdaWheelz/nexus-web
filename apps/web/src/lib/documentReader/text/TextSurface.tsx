@@ -70,7 +70,6 @@ export default function TextSurface({
   viewRef.current = view;
   const hovered = useRef("");
   const linkDestinations = useRef(new WeakMap<HTMLAnchorElement, ReaderDestination>());
-  const selecting = useRef(false);
   const [embeds, setEmbeds] = useState<
     readonly (readonly [string, HTMLElement])[]
   >([]);
@@ -86,12 +85,6 @@ export default function TextSurface({
     placement.current = { ...capture.placement, identity: doc.identity };
     runtime.viewport(capture.viewport, capture.placement, cause, null);
     if (finder.current) runtime.updateFind(finder.current.update(inputs.current.doc, inputs.current.structure));
-    const { primary } = capture.viewport;
-    painter.current?.focus(
-      viewRef.current.profile.focus_mode,
-      primary.kind === "text" ? primary : null,
-      selecting.current || viewRef.current.activePassage?.identity === doc.identity,
-    );
   }, [doc.identity, runtime]);
   const { geometryChanged, retireReflow } = useScrollport(scrollport, runtime, measure, { placement, change: () => measure("Geometry") }, scrollIndicator, feedback);
   const { input: selectionInput, captureSelection } = useReaderSelection(scrollport, {
@@ -101,11 +94,6 @@ export default function TextSurface({
       return geometry.current?.selection(selection) ?? null;
     },
     onSelection: view.onSelection,
-    onSelecting(inside) {
-      if (inside === selecting.current) return;
-      selecting.current = inside;
-      measure("Geometry");
-    },
   });
 
   const textMarksAt = useCallback((x: number, y: number, target: EventTarget | null) => {
@@ -229,7 +217,6 @@ export default function TextSurface({
   }, [doc, structure, runtime]);
 
   useLayoutEffect(() => painter.current?.paint(decorations, activePassage, view.inspection), [decorations, activePassage, view.inspection]);
-  useLayoutEffect(() => measure("Geometry"), [measure, profile.focus_mode, activePassage]);
 
   // Per-unit dom work once a unit nears the viewport (public: token-authorised images).
   useEffect(() => {

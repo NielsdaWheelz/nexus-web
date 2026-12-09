@@ -11,21 +11,28 @@ import { usePins } from "@/lib/offline/PinProvider";
 import { drainCursors, observePinCursors } from "./deviceProgress";
 import { ReaderProfileProvider } from "./ReaderProfileContext";
 
-export type ReaderProfile = Schema<"ReaderProfileOut">;
-type Field = keyof ReaderProfile;
+const FIELDS = ["theme", "font_family", "font_size_px", "line_height", "column_width_ch", "hyphenation"] as const;
+type Field = (typeof FIELDS)[number];
+export type ReaderProfile = Pick<Schema<"ReaderProfileOut">, Field>;
 type Value = ReaderProfile[Field];
 type Preference = {value: Value; base: Value; conflict: Value | null; edit: string};
 interface SavedProfile {
   account: ReaderProfile;
   edits: Partial<Record<Field, Preference>>;
 }
+
+function profileFields<T extends Partial<Record<Field, unknown>>>(source: T): Pick<T, Field> {
+  const keys = Object.keys(source).filter((key): key is Field => FIELDS.some(field => field === key));
+  // justify-type-assertion: picking existing keys preserves each field's type and optionality.
+  return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<T, Field>;
+}
+
 export interface ReaderProfileCapability {
   readonly profile: ReaderProfile;
   readonly editable: boolean;
   readonly unavailableReason: string | null;
   setTheme(value: ReaderProfile["theme"]): void;
   setFontFamily(value: ReaderProfile["font_family"]): void;
-  setFocusMode(value: ReaderProfile["focus_mode"]): void;
   setHyphenation(value: ReaderProfile["hyphenation"]): void;
   setFontSize(value: number): void;
   setLineHeight(value: number): void;
@@ -59,7 +66,7 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
     return () => {controller.abort(); unsubscribe();};
   },[local,pins.rows]);
   const {fail} = useOutcome();
-  const [state, setState] = useState<SavedProfile>({account: initialProfile, edits: {}});
+  const [state, setState] = useState<SavedProfile>(() => ({account: profileFields(initialProfile), edits: {}}));
   const [optimistic, setOptimistic] = useState<Partial<ReaderProfile>>({});
   const [opened, setOpened] = useState(false);
   const initial = useRef(initialProfile);
@@ -70,11 +77,21 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
   const channel = useRef<BroadcastChannel | null>(null);
   const commit = useCallback(async (change: (state: SavedProfile) => SavedProfile | null) => {
     if (!local) return null;
+    const signal = life.current?.signal;
     const saved = await updateDeviceWork<SavedProfile>(local, "profile", "preferences", previous => {
-      const value = change(previous ?? { account: initial.current, edits: {} });
-      return value === null ? null : {value, status: status(value)};
+      const current = previous === null
+        ? {account: profileFields(initial.current), edits: {}}
+        : {account: profileFields(previous.account), edits: profileFields(previous.edits)};
+      const value = change(current);
+      const retiredFields = previous !== null && (
+        Object.keys(current.account).length !== Object.keys(previous.account).length ||
+        Object.keys(current.edits).length !== Object.keys(previous.edits).length
+      );
+      if (value === null && !retiredFields) return null;
+      const next = value ?? current;
+      return {value: next, status: status(next)};
     });
-    if (saved && !life.current?.signal.aborted) setState(saved);
+    if (saved && !signal?.aborted) setState(saved);
     return saved;
   }, [local]);
   useEffect(() => {
@@ -86,12 +103,6 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
     channel.current = updates;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let sending = false, requested = false, readAccount = true;
-    async function refreshLocal() {
-      const [row] = await store.deviceRows("profile", {key: "preferences"});
-      if (abort.signal.aborted) return;
-      if (row) setState(JSON.parse(row.body));
-      setOpened(true);
-    }
     function schedule(ms = 250) {
       if (abort.signal.aborted || !remoteReady()) return;
       requested = true;
@@ -106,25 +117,27 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
           if (readAccount) {
             const {data} = await apiFetch<ApiJson<"/me/reader-profile","get">>("/api/me/reader-profile", {signal: abort.signal});
             if (abort.signal.aborted) return;
-            await commit(current => JSON.stringify(current.account) === JSON.stringify(data) ? null : {...current, account: data});
+            const account = profileFields(data);
+            await commit(current => JSON.stringify(current.account) === JSON.stringify(account) ? null : {...current, account});
             readAccount = false;
           }
           for (;;) {
             const [row] = await store.deviceRows("profile", {key: "preferences"});
             if (!row || abort.signal.aborted || !remoteReady()) break;
             const current: SavedProfile = JSON.parse(row.body);
-            const field = (Object.keys(current.edits) as Field[]).find(name => current.edits[name]?.conflict === null);
+            const queued = profileFields(current.edits);
+            const field = (Object.keys(queued) as Field[]).find(name => queued[name]?.conflict === null);
             if (!field) break;
-            const edit = current.edits[field]!;
+            const edit = queued[field]!;
             let account: ReaderProfile, conflict = false;
             try {
               const response = await apiFetch<ApiJson<"/me/reader-profile","patch">>("/api/me/reader-profile", {
                 method: "PATCH", signal: abort.signal, body: JSON.stringify({expected:{[field]:edit.base}, changes:{[field]:edit.value}}),
               });
-              account = response.data;
+              account = profileFields(response.data);
             } catch (error) {
               if (!isApiError(error) || error.code !== "E_READER_PROFILE_CONFLICT" || !error.details?.current) throw error;
-              account = error.details.current as ReaderProfile;
+              account = profileFields(error.details.current as ReaderProfile);
               conflict = true;
             }
             if (abort.signal.aborted) return;
@@ -150,7 +163,9 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
       }
     }
     const resume = () => { readAccount = true; schedule(0); };
-    const refresh = () => void refreshLocal().catch(error => fail(error, "couldn’t read settings on this device."));
+    const refresh = () => void commit(() => null).then(() => {
+      if (!abort.signal.aborted) setOpened(true);
+    }).catch(error => fail(error, "couldn’t read settings on this device."));
     const broadcastPosition = (event:Event) => updates.postMessage({position:(event as CustomEvent<string>).detail});
     window.addEventListener("nexus:reader-position-stored",broadcastPosition);
     updates.onmessage = ({data}) => {
@@ -200,7 +215,7 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
   const profile = {...state.account, ...Object.fromEntries(Object.entries(state.edits).map(([name,edit]) => [name,edit.value])), ...optimistic};
   const value = {profile, editable: opened, unavailableReason: opened ? null : "opening settings on this device.",
     setTheme: (v: ReaderProfile["theme"]) => change("theme",v), setFontFamily: (v: ReaderProfile["font_family"]) => change("font_family",v),
-    setFocusMode: (v: ReaderProfile["focus_mode"]) => change("focus_mode",v), setHyphenation: (v: ReaderProfile["hyphenation"]) => change("hyphenation",v),
+    setHyphenation: (v: ReaderProfile["hyphenation"]) => change("hyphenation",v),
     setFontSize: (v: number) => change("font_size_px",v), setLineHeight: (v: number) => change("line_height",v),
     setColumnWidth: (v: number) => change("column_width_ch",v)};
   return <ReaderContext.Provider value={value}><ReaderProfileProvider profile={profile}>{children}

@@ -108,7 +108,7 @@ the light set is material-design primaries. the dark set is catppuccin-mocha pas
 | body on blue | 11.48 | 77.5 | 6.93 | −77.6 |
 | body on pink | 9.64 | 68.3 | 7.25 | −78.5 |
 | body on purple | 9.31 | 66.4 | 6.80 | −77.2 |
-| focus-mode dimmed text | 2.19 | 41.6 | 2.39 | −14.6 |
+| former focus-mode dimmed text | 2.19 | 41.6 | 2.39 | −14.6 |
 | find-active hit, body text | 12.34 | 81.8 | 2.75 | −50.6 |
 | focus underline vs paper | 5.61 | 75.6 | 3.09 | −21.4 |
 | selection wash, body text | 11.19 | 76.1 | 8.61 | −82.3 |
@@ -176,7 +176,7 @@ desktop and phone diverge in only three places: hyphenation (≤600px), the avai
 
 ## 4. reader profile settings surface
 
-seven fields: theme, font_family, font_size_px, line_height, column_width_ch, focus_mode, hyphenation (python/nexus/schemas/reader.py:105-114). the controls are in `settings/reader/SettingsReaderPaneBody.tsx`.
+six controls remain in `settings/reader/SettingsReaderPaneBody.tsx`. the server profile still has a seventh field for the removed dimming modes.
 
 | control | widget | bounds and step | default | line |
 |---|---|---|---|---|
@@ -185,15 +185,13 @@ seven fields: theme, font_family, font_size_px, line_height, column_width_ch, fo
 | Font size | `<input type=range>`, label "Font size (16px)" | 12–28, step 1 | 16 | :56-66 |
 | Line height | range | 1.2–2.2, step .1 | 1.5 | :67-78 |
 | Column width | range | 40–120 ch, step 1 | 65 | :79-91 |
-| Focus mode | segmented: Off, Distraction-free, Paragraph, Sentence | | off | :92-98 |
 | Hyphenation on narrow screens | toggle | auto/off | auto | :99-103 |
 
 the labels are 12px in `--ink-muted`, weight 500, and the form is `max-content` wide (settings/reader/page.module.css:13-24).
 
 - **where it lives:** a separate settings pane that replaces the document (reader-settings-leave-the-document.md). you tune it blind.
-- **from the reader:** the pane's view menu offers only Reader theme (light/dark) and a link to Reader settings (media/[id]/chrome.tsx:80-100). cmd/ctrl+shift+F cycles focus mode (:157-159).
+- **from the reader:** the pane's view menu offers only Reader theme (light/dark) and a link to Reader settings (media/[id]/chrome.tsx:80-100).
 - **save behaviour:** every slider `onChange` queues a server patch with optimistic apply and conflict holds across devices (lib/reader/ReaderContext.tsx:169-202). edits are refused offline (reader-profile-refuses-changes-offline.md).
-- **Distraction-free does nothing.** `data-focus-mode` is written on the layout (MediaPaneBody.tsx:951), but no stylesheet or script reads `distraction_free`. only paragraph and sentence dim text (text/paint.ts:184-227).
 - the public share reader uses **18px / 1.6 / 68ch** (s/PublicShareReader.tsx:49-57). a logged-out reader gets more generous type than the owner's own default.
 
 ## 5. layout and chrome
@@ -261,8 +259,6 @@ the labels are 12px in `--ink-muted`, weight 500, and the form is `max-content` 
 |---|---|---|
 | Space / shift+Space, arrows, PageUp/PageDown | native scroll. the runtime only records direction | lib/documentReader/scrollport.ts:225-250 |
 | Home / End | jump to the document's start or end | scrollport.ts:237-241 |
-| cmd/ctrl+shift+F | cycle focus mode: off → distraction-free → paragraph → sentence | media/[id]/chrome.tsx:33,157-160 |
-| shift+Esc | focus mode off | chrome.tsx:162-168 |
 | `g`, then 500ms | toggle the inspector (contents) | chrome.tsx:178-184 |
 | `g e` / `g c` | connections / chat about this document | chrome.tsx:171-177 |
 | shift+G | chat | chrome.tsx:180 |
@@ -337,7 +333,7 @@ grouped by cause:
 - **selection and dock lifecycle:** 11, 22, 31, 21, 29.
 - **pdf coordinates and measurement timing:** 12, 13, 30, 32, 33.
 - **state semantics and accessibility:** 15, 16, 17.
-- **settings ergonomics:** 3, and the dead Distraction-free option found here.
+- **settings ergonomics:** 3.
 
 ## 8. a typographer's and interaction designer's read
 
@@ -355,7 +351,7 @@ grouped by cause:
 
 6. **highlights are poorly tuned to the paper.** the light set is material primaries at 35–40% alpha over cream. yellow, the default colour, separates from the paper by ΔE 9 and luminance 1.07:1, so it is the faintest mark in the set. dark yellow cuts body contrast to 4.5:1. on pdfs in dark rooms the marks nearly vanish. the swatch that is already applied renders as disabled. the palette should be designed in oklch at equal visual weight per theme, so body text stays at or above about 7:1 on every mark.
 
-7. **settings are remote, coarse and partly fictional.** tuning happens in another pane, slider by slider, with a server write per step. "Distraction-free" does nothing. the ranges permit illegible extremes (12px, 1.2 leading, 120ch), while the levers that matter for books are absent: justification with hyphenation, indented paragraphs, a second face, and a size ramp in optical rather than linear steps. an in-place "Aa" sheet with a live preview and fewer, better-bounded choices is the conventional and correct answer.
+7. **settings are remote and coarse.** tuning happens in another pane, slider by slider, with a server write per step. the ranges permit illegible extremes (12px, 1.2 leading, 120ch), while the levers that matter for books are absent: justification with hyphenation, indented paragraphs, a second face, and a size ramp in optical rather than linear steps. an in-place "Aa" sheet with a live preview and fewer, better-bounded choices is the conventional and correct answer.
 
 8. **hyphenation is keyed to the wrong thing.** it turns on below a 600px *viewport*, not a narrow *measure*, so a 360px desktop pane never hyphenates and a 1400px pane holding a 40ch column never does either. the language is hard-coded through `<html lang="en">`, so a french epub is hyphenated as english or not at all. it should key on measure and the document's language.
 
@@ -370,12 +366,12 @@ grouped by cause:
 
    a book wants indented paragraphs (or space, by document class), quotations as indented type, superior figures via `font-variant-position`, and verse that survives wrapping.
 
-10. **the passage tools speak in icons, and the dim mode hurts.** the desktop dock is a row of seven or more glyphs explained by tooltips, against the owner's stated preference for labelled, minimal controls, and invisible on touch. focus mode dims the surrounding text to about 2.2:1, which defeats rereading and regression saccades. transcripts mark the playing segment but do not follow it, and the speaker sits in 13px muted sans after the timestamp, so speaker changes do not scan.
+10. **the passage tools speak in icons.** the desktop dock is a row of seven or more glyphs explained by tooltips, against the owner's stated preference for labelled, minimal controls, and invisible on touch. transcripts mark the playing segment but do not follow it, and the speaker sits in 13px muted sans after the timestamp, so speaker changes do not scan.
 
 ### five things done unusually well that a redesign should keep
 
 1. **typography as a typed contract.** size, leading and measure in `ch` are server-bounded profile fields, projected as `--reader-*` properties, and inherited by the reader and margin roles. notes, chat and excerpts speak in the reader's voice at a calculated scale (globals.css:155-185). it is a single typographic authority. redesign the values, not the mechanism.
-2. **marks without dom surgery.** highlights, find, focus dimming and source inspection all use the css custom highlight api with static ranges that survive reflow. forced-colours is handled (documentReader.module.css:256-261; globals.css:668-674). this is the right substrate for a beautiful mark system.
+2. **marks without dom surgery.** highlights, find and source inspection all use the css custom highlight api with static ranges that survive reflow. forced-colours is handled (documentReader.module.css:256-261; globals.css:668-674). this is the right substrate for a beautiful mark system.
 3. **a real running head.** an italic section title in the text face, a tabular folio, a hairline progress gauge, and container queries that drop elements by priority (ReaderNavigation.module.css). it is a book's head, not an app toolbar.
 4. **phone chrome that respects the reader.** a tap toggles the chrome and scrolling never does. chrome moves by transform without reflowing the text. safe areas are consumed once. reduced motion zeroes every duration token. that is better than most e-reading apps.
 5. **ritual and plain speech.** the ruling at line pitch while loading, "here ends" with a reading record, position facts as sentences with verbs ("you're away from your place · return · read from here"), and the two-lane map rail of passages. this is the part of the design that already feels like a private press. keep it, and bring the text column up to its standard.
