@@ -109,8 +109,11 @@ and jarvis candidates. this issue tracks the remaining [acceptance gates](../wor
   returned in agenda with the same id and deadline. an identical local replay
   used the stored receipt, and a later explicit blocked proposal put the same
   todo in waiting. this exercised the tool write after a supplied proposal.
-  the model's choice of proposal remains open. api, container and checkout
-  cleanup passed. evidence is in `work-margin-jarvis-59f266ef/tool-reopen`.
+  the model's choice and native action admission still need a real provider
+  identity and authorized host for the synthetic jarvis owner and nexus
+  grant. the disposable lab has no such route. api, container and checkout
+  cleanup passed. the reopened receipt is in
+  `work-margin-jarvis-59f266ef/tool-reopen` (`b910f85ed486`).
 - within the specified nexus runtime scope, executable source lines grew from
   804 to 904 and explicit branch sites from 383 to 452 at `2a96b04ff`.
   the count skips type declarations, type-only imports and comments. branch
@@ -310,12 +313,31 @@ volumes were absent. macos virtualization held the clean detached checkout.
 | waiting | 67.4 | 66.9 |
 | day | 269.7 | 236.1 |
 
+the `2a96b04ff` firefox matrix with the same 14 todos and four habits
+completed all 50 samples without page errors. two exceeded 400 ms. the
+first warm capture opened its editor at 445 ms. its commit replied at 277 ms
+and its agenda read at 280 ms. the later snapshot from 299 to 425 ms
+preceded the usable frame by 20 ms. the passive trace omits refs. the slow
+cold date arrived at 464 ms, including 366 ms for the record round trip;
+the focus was in place at 105 ms. one-minute macbook load was 21.66–33.24.
+the reopened evidence is in `nexus-work-margin-firefox-2a96-exact` (receipt
+`979385032ce1`, samples `4f3120f50790`, custody `0e8d0cf9a9d2`). the
+owned runtime was removed and macos virtualization held the clean checkout.
+
+| input | worst warm ms | worst cold ms |
+| --- | ---: | ---: |
+| press | 93 | 14 |
+| capture | 445 | 365 |
+| facts | 75 | 212 |
+| waiting | 50 | 24 |
+| day | 183 | 464 |
+
 ## acceptance still open
 
 - run the complete firefox and paired webview journeys against the final
-  candidate. finish the warm and cold samples for every input in rule 9 and
-  the live shared-account journey with a conversational reopen. the rendered
-  jarvis clients have matched a replay of the recorded nexus journal seed.
+  candidate. pass rule 9 on both platforms and the live shared-account journey
+  with a conversational reopen. the rendered jarvis clients have matched a
+  replay of the recorded nexus journal seed.
 - the first 5,000-row firefox replay saw all 100 agenda rows and the correct
   4,900 backlog tally. its waiting list disappeared before the windowed
   assertion. the instrumented replay confirmed that the journal crashed
