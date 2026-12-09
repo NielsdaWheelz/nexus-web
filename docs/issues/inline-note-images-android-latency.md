@@ -39,4 +39,6 @@ opus reviewed the paint failure and the mounted decode experiment. use a bounded
 
 the owner approved a fitted rendition for fresh captures. candidate `a68f391b` uses a bitmap from the validated frame and limits its backing to 2 million pixels. verify a faithful rendition, editable caret and durable receipt together within 400 ms. the handoff model's reopened manifest has sha256 `5c0105c6d9af60b2a3cdb8c685e19e3ad322d44a26839f15ef303ca74d7ce3f5`.
 
+on `a68f391b`, both exact-limit png pilot trials corroborated pixels and caret within 355 ms and acknowledged within 296.5 ms. six separate screenshot, png and webp phase trials spent 8.0–34.7 ms resizing and acknowledged within 323.1 ms. the reopened manifests have sha256 `7f2dc9a090b7c76c2b6e787f1b3dd4b79aa1ce8c2b778c606e66109231cf61a9` and `095661a33877f261a6e31e46fac536cda189f8f0ade1ba4533da758c3104ca83`. a separate [orientation defect](inline-note-images-fitted-orientation.md) holds the full handset replay.
+
 resolved when the final desktop and handset builds pass every cold and warm row in the [qualification matrix](../inline-note-images.md) at 400 ms or less, including original pixels, editable caret and durable save. keep the release fenced until that result.
