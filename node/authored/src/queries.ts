@@ -715,11 +715,15 @@ export function compileQuery(query: Exclude<AuthoredQuery, {kind: "search_previe
             (r.role='habit' AND (?1<>?2 OR r.enabled=0) AND ${checkedHabit(" AND h.local_date=?1")})`;
           break;
       }
-      const ordered = query.kind === "work_agenda" || query.kind === "work_waiting";
-      const keys = ordered ? ["doing", "due", "lamport", "replica", "ref"] : ["lamport", "replica", "ref"];
+      const priority: [name: string, sql: string][] = query.kind === "work_record" ? [["is_habit", "r.role='habit'"]]
+        : query.kind === "work_habits" ? [] : [
+          ["doing", "r.lifecycle_state<>'doing_now'"],
+          ["due", `coalesce(${WORK_DUE},'9999-12-31')`],
+        ];
+      const keys = [...priority.map(([name]) => name), "lamport", "replica", "ref"];
       const order = keys.join(",");
-      const fieldsByDeadline = ordered ? `,r.lifecycle_state<>'doing_now' AS doing,coalesce(${WORK_DUE},'9999-12-31') AS due` : "";
-      const members = `SELECT ${WORK_KEYS}${fieldsByDeadline} FROM work_index r WHERE (${matches})`;
+      const keyFields = priority.map(([name, sql]) => `,${sql} AS ${name}`).join("");
+      const members = `SELECT ${WORK_KEYS}${keyFields} FROM work_index r WHERE (${matches})`;
       const eligible = `eligible AS NOT MATERIALIZED (${members})`;
       const rankable = `eligible AS MATERIALIZED (${members})`;
       const first = params.length + 1;

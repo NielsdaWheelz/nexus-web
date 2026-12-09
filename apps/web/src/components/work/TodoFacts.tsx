@@ -58,6 +58,7 @@ function DateFact({label, value, latest, tabIndex, disabled, onCommit, onDiscard
     const message = input.validity.badInput || date !== "" && !isLocalDate(date) ? "enter a full date"
       : latest !== null && !date ? "keep a completion date"
       : latest !== null && date > latest ? "choose today or earlier" : "";
+    input.setCustomValidity(message);
     setError(message);
     if (message) return;
     finished.current = true;
@@ -68,7 +69,7 @@ function DateFact({label, value, latest, tabIndex, disabled, onCommit, onDiscard
     <Input aria-label={label} type="date" size="sm" min="0001-01-01" max={latest ?? undefined}
       data-menu-field aria-invalid={error ? true : undefined} aria-describedby={errorId}
       defaultValue={value ?? ""} disabled={disabled} tabIndex={tabIndex}
-      onChange={() => setError("")}
+      onChange={event => {event.currentTarget.setCustomValidity(""); setError("");}}
       onKeyDown={event => {
         // The input owns its segments. Native Tab may leave the field and commit via blur.
         if (event.key !== "Tab" || tabIndex === -1) event.stopPropagation();

@@ -172,6 +172,11 @@ interface FocusOwner {
   publish(documents: readonly WritingDocument[], target: InputBookmark, source: InputBookmark, mayFocus: () => boolean, committed: Promise<LocalCommit>, action: "undo" | "redo"): void;
 }
 
+export type WorkReplay = {
+  admitted?(redo: boolean, committed: Promise<LocalCommit>): void;
+  settled?(receipt: LocalCommit): void;
+};
+
 export class OutlineHistory {
   private readonly past: Group[] = [];
   private readonly future: Group[] = [];
@@ -369,7 +374,7 @@ export class OutlineHistory {
 
   /** One work gesture owns its exact conditional inverse, including any typed prefix. */
   work(command: WorkIntent | readonly WorkIntent[], prefix: {document: WritingDocument; body_state: string} | null = null,
-    onReplay?: (receipt: LocalCommit) => void): AdmittedStructure {
+    onReplay?: WorkReplay): AdmittedStructure {
     const intents = "kind" in command ? [command] : command;
     this.boundary();
     const bookmark = this.focus?.capture() ?? null;
@@ -403,10 +408,12 @@ export class OutlineHistory {
           try {await lower;} catch (error) {if (error instanceof WorkConversionError || error instanceof WorkUnavailableError) return []; throw error;}
           return inverse;
         }});
-      return {result: applied.result, committed: this.track(group, applied.result, eligible, receipt => {
+      const committed = this.track(group, applied.result, eligible, receipt => {
         inverse = inverseWork(receipt);
-        if (!this.closed) onReplay?.(receipt);
-      })};
+        if (!this.closed) onReplay?.settled?.(receipt);
+      });
+      if (!this.closed) onReplay?.admitted?.(redo, committed);
+      return {result:applied.result, committed};
     };
     const committed = this.track(group, admitted.result, eligible, receipt => {inverse = inverseWork(receipt); if (!inverse.length && !manager?.undoStack.length && !manager?.redoStack.length) this.release(group);});
     void admitted.result.catch(error => {

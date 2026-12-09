@@ -108,7 +108,7 @@
 .view {
   position: relative;
   max-inline-size: var(--reader-measure, 76ch);
-  color: var(--ink);
+  color: var(--note-ink, var(--ink));
   font-size: var(--content-font-size, calc((var(--text-sm) + var(--text-base)) / 2));
   line-height: var(--content-line-height, var(--leading-normal));
   outline: none;
