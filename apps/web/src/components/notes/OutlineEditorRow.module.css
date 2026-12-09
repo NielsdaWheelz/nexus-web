@@ -153,6 +153,11 @@
   cursor: pointer;
 }
 
+.action,
+.returnLine {
+  touch-action: manipulation;
+}
+
 .leading:focus-visible,
 .control:focus-visible {
   outline: var(--focus-ring-width) solid var(--accent);
