@@ -57,7 +57,18 @@ verifies the source, fixture cleanup and raw samples.
 
 firefox's `3f87615e3` profile posted four or five snapshot reads before each
 cold fold became usable. the three folds took 220, 181 and 437 ms. that profile
-exercised leaf and fold paths. the complete timing gate uses separate samples.
+exercised leaf and fold paths. the separate strict replay completed all 40
+samples in each browser. chromium's worst was 284.1 ms. firefox missed eight
+samples, including five doors. its slowest door took 920 ms, 850 ms after
+click. `batch-v1-web/evidence-final.sha256` verifies both reports and the
+rehearsal receipt.
+
+on `84ada9343` the paired webview completed 40 eligible samples with no
+setup failures. 27 missed. the maxima were 1,590.9 ms for leaf open,
+2,393.1 ms for direct fold, 2,094.2 ms for door and 351.3 ms for dates.
+the macbook's one-minute load average at start was 49.2 across 18 logical
+cpus. `android-merged-84ada9343/timing-phase.sha256` verifies the raw samples,
+host observation and successful phase teardown.
 
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
