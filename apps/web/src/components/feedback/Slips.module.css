@@ -263,8 +263,11 @@
 .frame[data-leaving],
 .row[data-leaving] { animation: fade-out 110ms var(--ease-glide) forwards; }
 
-.frame:is([data-leaving="Expired"], [data-leaving="Tucking"]),
+.frame[data-leaving="Expired"],
 .row:is([data-leaving="Expired"], [data-leaving="Tucking"]) { animation-duration: 80ms; }
+
+/* Allow the input and next paint to fit in the same put-away budget. */
+.frame:is([data-leaving="Dismissed"], [data-leaving="Tucking"]) { animation-duration: 40ms; }
 
 @keyframes fade-in {
   from { opacity: 0.75; }
