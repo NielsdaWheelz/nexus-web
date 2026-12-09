@@ -162,6 +162,9 @@ jarvis draws the same items from the same nexus wire fields (`kind`, `state`, `d
 - **an attached past-date arrival reads its record while placing focus.** this
   can spend one local read if the reader cancels placement.
 - **journal capture creates next up.** other creation paths keep backlog.
+  the standing capture mints a fresh note id and reads only the page's tail
+  to place its first link. captures with a caller-supplied id still resolve
+  existing bindings so a replay can reuse the original note and link.
 - **reopen goes to next up,** in nexus and in jarvis. a reopened backlog item would vanish from the page it was pressed on. keyboard undo still restores the exact prior state, so an undone backlog item does return to waiting.
 - **a todo's press records today, wherever its row stands.** today the outline records the page's day, so a todo carried from monday and pressed on wednesday is dated monday. backdating is now two gestures, through `done on`.
 - **lozenges for habits,** in both products. the year view keeps its dots. jarvis shows no week.

@@ -117,6 +117,34 @@ the driver and its checkout was removed. its receipt was reopened in
 `nexus-work-margin-firefox-da9cd754-exclusive`. the ordinary-capacity
 replay records the host load with every sample.
 
+the paired galaxy s22+ webview at `da9cd7541` recorded all 50 samples
+using the same seed and production web assets. each cold sample force-stopped
+and relaunched the provisioned disposable app. one warm capture exceeded
+400 ms. the maxima below are rounded to one decimal place.
+
+| input | worst warm ms | worst cold ms |
+| --- | ---: | ---: |
+| press | 76.1 | 54.7 |
+| capture | 512.3 | 369.9 |
+| facts | 326.5 | 390.4 |
+| waiting | 53.0 | 80.2 |
+| day | 384.8 | 248.3 |
+
+the timing check exited 1. the driver removed its package, mappings and
+isolated runtime. fixture cleanup passed and the detached checkout stayed in
+macos virtualization custody. `nexus-work-margin-webview-da9cd754-hold-reset`
+contains the reopened log (`1c1619820c6f`), receipt (`03306cf1a2ae`) and
+trace (`5aa09eee8033`).
+
+`5c0b3c712` removes the binding, existing link and target-end reads from
+new todo link preparation. it still reads the canonical daily binding and
+page state and appends after the page's observed tail. an in-memory store
+port probe ran the real writing runtime and history through three ordered
+captures, restoration of a tombstoned canonical page, exact-frame retry,
+undo and redo, an empty day, and capture with a reusable share id. the web
+and extension typechecks and touched lint passed. the live timing replays
+are pending for this candidate.
+
 ## acceptance still open
 
 - run the complete firefox and paired webview journeys against the final
@@ -156,8 +184,8 @@ replay records the host load with every sample.
   measured a warm press at 35.8 ms and stopped while the fixture tried to
   reset through an offscreen record. the driver removed its package and
   mappings. the trace and receipt were reopened in
-  `nexus-work-margin-webview-da9cd754-retry`. the next replay resets with an
-  in-hold undo and preserves separate logs for predriver admission attempts.
+  `nexus-work-margin-webview-da9cd754-retry`. the full matrix above used an
+  in-hold undo to reset and preserved separate logs for predriver admission.
 - finish the installed nexus phone checks in [daily work](release-daily-work.md)
   and the installed jarvis exact-link and conversational reopen journey.
   keep the installed identity and data throughout that check.
