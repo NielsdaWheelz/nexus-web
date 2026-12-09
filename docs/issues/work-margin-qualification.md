@@ -186,9 +186,10 @@ the route and focused the correct article. the loaded record sat below
 the pane, with a top of 1,577 px and a pane bottom of 643 px after the
 keyboard closed. a separate cold capture saw its trusted enter and matching
 editor at the probe deadline without observing a usable animation frame.
-the paired facts and record-move case passed in this lab. the paired habit
-history journey remains open. evidence is in
-`nexus-work-margin-webview-bc519c7ef-diagnostic`.
+the paired facts and record-move case passed in this lab. its habit replay
+stopped at sign-in before reaching the habit. the two owned runtimes were
+removed and the package absence checks and evidence hashes were reopened.
+evidence is in `nexus-work-margin-webview-bc519c7ef-diagnostic`.
 
 `5c0b3c712` removes the binding, existing link and target-end reads from
 new todo link preparation. it still reads the canonical daily binding and
@@ -250,6 +251,22 @@ misses spent most of their time in the worker round trip. the driver removed
 its owned runtime. the receipt, samples and custody hashes were reopened in
 `nexus-work-margin-firefox-bc519c7ef-timing`. the macos virtualization
 process still held the detached checkout.
+
+a separate diagnostic instrumented the worker in a detached `bc519c7ef`
+checkout and restored its exact bytes at teardown. the real authored api
+seeded the same 14 todos and four habits. nine cold inputs completed.
+captures took 726, 463 and 337 ms, facts took 220, 244 and 199 ms, and day
+arrivals took 408, 94 and 561 ms. for the 561 ms arrival, the record query
+waited 66 ms in the worker, ran for 29 ms, and its posted reply took
+287 ms to reach browser-side execution. the usable frame followed 20 ms
+later. another refresh finished inside the worker in 4 ms and waited
+391 ms for browser-side delivery. its record was already drawn, so that
+refresh was outside the input's critical path. the data narrow the delay
+without separating browser main-thread work from process scheduling.
+owned resources were removed and the detached checkout stayed in macos
+virtualization custody. the reopened diagnostic and phase summary are in
+`nexus-work-margin-firefox-bc519c7ef-worker-diagnostic-canonical`
+(`4376a601c1c0`, `995432df0e01`).
 
 ## acceptance still open
 
