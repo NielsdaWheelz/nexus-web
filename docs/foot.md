@@ -26,7 +26,7 @@ copy is unchanged. which acts earn a sentence at all is the next round's work: [
 
 ## rules
 
-1. **place.** `anchorOf` decides, in this order. under a modal: as today. where a foot exists and the row's pane has no dock: the foot. otherwise as today. a foot exists exactly where the disc is mounted, so desktop, share capture and the public reader keep their rooms.
+1. **place.** `anchorOf` decides, in this order. the top modal draws risks and notices from its own layer. notices from the pane or a different layer wait. where a foot exists and the row's pane has no dock: the foot. otherwise as today. a foot exists exactly where the disc is mounted, so desktop, share capture and the public reader keep their rooms.
 2. **the foot** is the disc's own box. the frame's block end is the face's; its inline end is 8px from the face; its inline start never passes 8px from the far safe edge. it reserves no space and moves no content. a frame does not retreat with chrome; the bead does, with the disc. under an overlay keyboard that covers the disc it stands 8px above the keyboard.
 3. **docks.** a dock is a full-width control at a pane's floor. it mounts one brow, a pane anchor at its top edge, and that pane's notices stand there. the list is closed: the chat composer, on every platform, as shipped; and on a phone the reader's status stack while it has content, and the selection band. a new dock adds one line.
 4. **turns.** in every room the bead is drawn only while no frame is, in the frame's place. so feedback never shoves or overlaps feedback, and a frame has one inline end for its whole life.
@@ -95,7 +95,8 @@ export function createStage(deps: { feel: (kind: Feel) => void }): Stage;
 - `feel` is called once after `settle`'s speech pass, for the rows that pass marked spoken that are not folded, when `!document.hidden`.
 - deleted: `tuck`; `TYPING_PAUSE_MS`, `TYPING_WAIT_MS`, `typing`, `typed`, `pause`, the `yields` clause, `Slip.raised`, the `input` and `focusout` listeners, `StageView.typing`, and the `pause()` in `workspace`. `Slip.shown` stays: it orders arrivals.
 - `sweep(room, motion)` puts away all standing rows in one settlement. `Immediate` completes their exits in the same settlement and applies the same guard to ownerless rows. `Animated` leaves completion to the existing animation handler.
-- unchanged contracts: `say`, `hold`, `own`, `dismiss`, `restore`, `gone`, `holdRoom`, `releaseRoom`, `anchor`, `workspace`, `delivered`, `connect`, and the notice producers (`useOutcome`, `<Hold>`). no call site of `say` or `hold` changes except the two in rule 7.
+- `say` accepts the initiating modal or the page, alongside the pane address. `useOutcome` binds the rendered layer. a controller outside its dialog binds the exact layer at admission and asynchronous owners retain that outcome with their command. a `Hold` takes its mounted owner's layer or the exact layer supplied by an account-owned command. `topModal` decides exposure when the stage settles.
+- unchanged stage contracts: `own`, `dismiss`, `restore`, `gone`, `holdRoom`, `releaseRoom`, `anchor`, `workspace`, `delivered`, and `connect`.
 
 **presentation** (`components/feedback/Slips.tsx`, `Slips.module.css`).
 
@@ -199,7 +200,7 @@ dependencies run one way: producers → `Feedback.tsx` → `stage.ts`; `Slips.ts
 - **a stationary tap has an immediate exit.** swipes, escape and the control retain the animation. a tap's fold and bead appear in the same settlement, without waiting for a webview animation callback.
 - **a word wider than a full line can break.** at 320px and 200% text, this keeps the entire sentence readable and its verbs reachable.
 - **a pane's brow has to mount before it owns a notice.** a cold chat body can show the swipe name at the foot while loading, then take the same notice onto its composer.
-- **modal attribution follows the shipped producer.** an existing held pane occurrence waits behind the sheet. a fresh plain result can adopt a sheet that opened after it started. [issue](issues/background-notice-modal-origin.md)
+- **modal attribution follows the operation or holder.** async replies retain the initiating layer even after it closes. a result from a closed layer can stand in its pane or workspace once the modal stack clears. risk still goes to the top modal.
 
 ## non-goals
 
@@ -250,7 +251,19 @@ across the post-refactor, focused player and focused dock runs. both played the 
 episode, landed in the reader and measured unchanged reader, header, player and
 disc boxes through the frame and bead turns. the modal cases cover a real sheet
 write refusal, a held pane occurrence's updated attempt, risk and the
-switchboard. a newly raised background refusal remains an open issue.
+switchboard.
+
+on macbook firefox at 390 × 844, a fresh plain refusal and a fresh held
+reading-brief notice both entered the unrelated nexus sheet on `576e88bb7`.
+on `c34c18475` both waited while the sheet was open and drew at the foot after
+it closed. a real 409 library creation refusal drew in its own sheet on both
+revisions.
+
+runtime `c34c18475` also passes `./scripts/test` on macbook. a bounded
+notice-origin model checked 111 distinct states across the page and two sheet
+identities. sampling the visible sheet at completion reproduces the leak in
+a four-state trace. the model and repository-check receipts confirm both
+checkouts were removed.
 
 the exact `576e88bb7` firefox replay passed 13 cases, skipped two platform
 cases and recorded an outdent expiry deviation of 234.62 ms. the refusal had

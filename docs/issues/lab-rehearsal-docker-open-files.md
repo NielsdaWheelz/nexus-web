@@ -53,3 +53,10 @@ while docker virtualization pid 5791 retained detached checkouts, including
 `rehearsal-5dmop22g` and `rehearsal-2cftow2l`. the receipts are under
 `~/.local/state/dev-server/evidence/` in `nexus-foot-red-paste-ecb19f703-01`
 and `nexus-foot-player-41bbc523d-02`. clean checkout removal is still open.
+
+the same macbook process held the modal-origin red and green checkouts
+`rehearsal-fovkxpv3` and `rehearsal-jvv0y1qu` after their owned runtimes
+were removed. the browser verdicts and reopened hashes are under
+`~/.local/state/dev-server/evidence/` in
+`nexus-background-modal-red-576e88bb7-03` and
+`nexus-background-modal-green-c34c18475`.
