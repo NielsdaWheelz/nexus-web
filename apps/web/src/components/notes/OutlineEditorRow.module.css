@@ -111,7 +111,7 @@
   min-height: 1lh;
 }
 
-.trailing[hidden] {
+.trailing:empty {
   display: none;
 }
 
@@ -153,10 +153,29 @@
   cursor: pointer;
 }
 
+.action,
+.returnLine {
+  touch-action: manipulation;
+}
+
 .leading:focus-visible,
 .control:focus-visible {
   outline: var(--focus-ring-width) solid var(--accent);
   outline-offset: var(--focus-ring-offset);
+}
+
+/* the return occupies one child line in the owner's measured box. */
+.returnLine {
+  display: flex;
+  inline-size: 100%;
+  min-block-size: var(--outline-row-pitch);
+  padding-inline-start: calc(var(--outline-indent) + var(--outline-disclose));
+  text-align: start;
+  user-select: none;
+}
+
+.returnLine > .glyph {
+  margin-inline: calc((var(--outline-sign) - var(--outline-glyph)) / 2);
 }
 
 /* the chevron holds its slot on every pointer. it shows when usable (row hover, its own focus, selection)
@@ -285,11 +304,15 @@
 }
 
 @media (any-pointer: coarse) {
-  /* the slot shows a shut branch and takes no press: folding is in the row's menu. */
-  .row .leading > [data-outline-disclose] > .control {pointer-events: none;}
-  .row .leading > [data-outline-disclose] > .control[aria-expanded="true"] {opacity: 0;}
-  /* the bullet spans its row: the line and both pads, the pads given back so adjacent targets abut. */
-  .bullet {height: calc(1lh + 2 * var(--outline-pad)); margin-block: calc(-1 * var(--outline-pad));}
+  .row .leading > [data-outline-disclose] > .control:not([data-outline-touch-disclose]) {pointer-events: none;}
+  .row .leading > [data-outline-disclose] > .control:not([data-outline-touch-disclose])[aria-expanded="true"] {opacity: 0;}
+  .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {opacity: 1;}
+  /* the controls span the first line and both pads without changing row height. */
+  .bullet,
+  .leading > [data-outline-disclose] > .control[data-outline-touch-disclose] {
+    height: calc(1lh + 2 * var(--outline-pad));
+    margin-block: calc(-1 * var(--outline-pad));
+  }
   .row > [data-outline-guides] > span {pointer-events: none;}
 }
 

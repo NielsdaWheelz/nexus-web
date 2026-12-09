@@ -16,6 +16,7 @@ import type {TextEditorHandle} from "./NoteEditor";
 import AuthoredNoteEditor from "./AuthoredNoteEditor";
 import BoundPageTitleEditor from "./BoundPageTitleEditor";
 import styles from "./AuthoredPaneRoot.module.css";
+import outlineStyles from "./LocalOutline.module.css";
 import WorkCheckbox from "./WorkCheckbox";
 import Button from "@/components/ui/Button";
 import {useActionRuntime} from "@/lib/actions/ResourceActionsProvider";
@@ -25,7 +26,7 @@ import {useAccountToday} from "@/lib/notes/accountDay";
 
 export type RootPresentation = "paper" | "inline";
 
-export function useAuthoredPaneRoot(controller: OutlineController | null, field: RootField | undefined, presentation: RootPresentation) {
+export function useAuthoredPaneRoot(controller: OutlineController | null, field: RootField | undefined, presentation: RootPresentation, primaryWriting: boolean) {
   const today = useAccountToday();
   const inline = presentation === "inline";
   const region = useRef<HTMLDivElement>(null);
@@ -145,7 +146,7 @@ export function useAuthoredPaneRoot(controller: OutlineController | null, field:
   // A note is always on the paper, whatever its presentation: no host folds a note's body.
   const resource = controller.windows.get(controller.pending.root_id)?.rootResource ?? null;
   const isCard = resource?.work?.designation.kind === "card";
-  return {showTitle: reveal, rootTitle: title, rootReady: handle !== null, rootEditor: <PaperRoot>
+  return {showTitle: reveal, rootTitle: title, rootReady: handle !== null, rootEditor: <PaperRoot className={primaryWriting ? outlineStyles.primaryWriting : undefined}>
     <RootAttachment controller={controller} handle={handle} visible ownsFocus={ownsFocus} reveal={reveal}><div ref={region} className={styles.note} data-outline-session={controller.pending.root_id} onFocusCapture={focus} onBlurCapture={blur}>
       {resource && !isCard ? <span className={styles.sign}><WorkCheckbox resource={resource} today={today} history={controller.history}/></span> : null}
       <AuthoredNoteEditor document={root} history={history} label="note body" allowTaskPrefix={!isCard}
@@ -173,10 +174,10 @@ function TodoDetails({controller, facts}: {controller: OutlineController; facts:
 
 /** The paper's root yields the header's title while its top is in view. It owns the element it
  * measures, so the yield starts when the root first mounts, however late its read arrives. */
-function PaperRoot({children}: {children: ReactNode}) {
+function PaperRoot({children, className}: {children: ReactNode; className?: string}) {
   const name = useRef<HTMLDivElement>(null);
   usePaneTitleYield(name);
-  return <div ref={name}>{children}</div>;
+  return <div ref={name} className={className}>{children}</div>;
 }
 
 /** Register the committed editor and its current visibility with the outline. */

@@ -11,11 +11,11 @@ import {Ruling} from "@/components/feedback/Ruling";
 import {useStage, type CommandVerb} from "@/components/feedback/stage";
 import {OutlineEmbeddingOccurrence, useEditorDraft} from "@/lib/notes/editorHost";
 import {useWordsAtRisk, useWritingRuntime} from "@/lib/notes/hooks";
-import {useAuthoredAccountId} from "@/lib/authored/provider";
+import {useAuthoredAccountId, useAuthoredStore} from "@/lib/authored/provider";
 import {OutlineController, OutlineActionRefusal, type BranchRequest, type OutlineSession, type RootField} from "@/lib/notes/outlineController";
 import {OutlinePendingInput} from "@/lib/notes/outlinePending";
 import {OutlineHistory} from "@/lib/notes/structure";
-import {useOutlineWindows, type OutlineWindow} from "@/lib/notes/useOutlineWindow";
+import {projectOutlineWindow, type OutlineWindow} from "@/lib/notes/outlineWindow";
 import {OutlinePresentationAllowance} from "@/lib/notes/outlinePresentationAllowance";
 import {OutlineHistoryAllowance} from "@/lib/notes/outlineHistoryAllowance";
 import {OpenOutlineScopes, type OpenOutlineScope} from "@/lib/resourceGraph/openOutlineScopes";
@@ -54,9 +54,7 @@ export interface LocalOutlineHandle {
 }
 type Props = {rootRef: string; workPageRef?: string | null; rootField?: RootField; prelude?: readonly Intent[]; apiRef?: React.RefObject<LocalOutlineHandle | null>;
   filter?: string; occurrencePrefix?: string; attached?: boolean; historyAllowance?: OutlineHistoryAllowance | null; presentationAllowance?: OutlinePresentationAllowance | null; rootPresentation?: RootPresentation; initialRows?: 1 | 32;
-  onControllerReady?(controller: OutlineController | null): void; childrenVisible?: boolean; quietOpening?: boolean;
-  /** The link the pane was opened through; the outline omits it, so the parent is not listed as a child. */
-  entering?: string};
+  onControllerReady?(controller: OutlineController | null): void; childrenVisible?: boolean; quietOpening?: boolean; revealHostRoot?(): void};
 const EMPTY_INTENTS: readonly Intent[] = [];
 const SharedOutline = createContext<OutlineController | null>(null);
 type Session = OutlineSession & {input: OutlinePendingInput; revision: number; remoteScopes: ReadonlyMap<string, OpenOutlineScope>};
@@ -87,12 +85,12 @@ export interface LocalOutlineRoot {
   showTitle(): void;
   view: ReactNode;
 }
-function OutlineRoot(props: Props) {return useLocalOutlineRoot(props).view;}
+function OutlineRoot(props: Props) {return useLocalOutlineRoot({...props, primaryWriting: false}).view;}
 
 /** The route and editing host consume one root read; descendants retain their
  * own collectors. Canonical root metadata survives paging and refresh failure. */
-export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, entering, onControllerReady, childrenVisible = true,
-  attached = true, historyAllowance = null, presentationAllowance = null, rootPresentation = "paper", initialRows = 32, quietOpening = false}: Props): LocalOutlineRoot {
+export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, onControllerReady, childrenVisible = true,
+  attached = true, historyAllowance = null, presentationAllowance = null, rootPresentation = "paper", initialRows = 32, quietOpening = false, revealHostRoot, primaryWriting}: Props & {primaryWriting: boolean}): LocalOutlineRoot {
   const runtime = useWritingRuntime();
   const stage = useStage(), workspace = useLatestWorkspace();
   const {say: reportRefusal} = useOutcome("immediate");
@@ -123,10 +121,8 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   useLayoutEffect(() => {pane.current = {beforeLayout, revealAnchor, paneInputLease};}, [beforeLayout, revealAnchor, paneInputLease]);
   const retained = usePaneVisitRetained();
   const inherited = useContext(ResourceBranch);
-  const branch = useMemo(() => {
-    const rooted = inherited.ancestors.has(rootRef) ? inherited : {...inherited, ancestors: new Map(inherited.ancestors).set(rootRef, {kind: "root"} as const)};
-    return entering ? {...rooted, traversedEdgeIds: new Set(rooted.traversedEdgeIds).add(entering)} : rooted;
-  }, [inherited, rootRef, entering]);
+  const branch = useMemo(() => inherited.ancestors.has(rootRef) ? inherited
+    : {...inherited, ancestors: new Map(inherited.ancestors).set(rootRef, {kind: "root"} as const)}, [inherited, rootRef]);
   const [revision, setRevision] = useState(0);
   const notify = useCallback(() => setRevision(value => value + 1), []);
   const pending = useEditorDraft<Session>(`Outline.Session:${occurrencePrefix}`, () => ({input: new OutlinePendingInput(), revision: 0, opened: new Set(), identities: new Map(), remoteScopes: new Map()}), pendingRisk);
@@ -150,20 +146,21 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   useLayoutEffect(() => {
     const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify, workPageRef);
     const controller = new OutlineController(runtime, history, input, rootRef, branch, configuredField, prelude, notify, changed, guard, pending.value, presentationAllowance ?? new OutlinePresentationAllowance(notify),
-      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, reportRefusal, onDisplacedNote);
+      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, primaryWriting, reportRefusal, onDisplacedNote);
     controller.beforeLayout = () => pane.current.beforeLayout();
     setMounted({id: crypto.randomUUID(), controller});
     if (apiRef) apiRef.current = controller;
     return () => {if (apiRef?.current === controller) apiRef.current = null; controller.close(); history.close();};
     // Presentation and latent-page props update the mounted session below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, reportRefusal, onDisplacedNote]);
+  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, primaryWriting, reportRefusal, onDisplacedNote]);
   const controller = current?.controller ?? null;
+  useLayoutEffect(() => {if (controller) controller.revealHostRoot = revealHostRoot ?? null;}, [controller, revealHostRoot]);
   useLayoutEffect(() => {
     if (attached) setPresented(true);
     else if (!controller || controller.releasePresentation()) setPresented(false);
   }, [attached, controller, revision]);
-  const presentation = useAuthoredPaneRoot(controller, configuredField, rootPresentation);
+  const presentation = useAuthoredPaneRoot(controller, configuredField, rootPresentation, primaryWriting);
   const type = readerType(useReaderProfile());
   usePaneAnchorGeometry({scope: `outline:${occurrencePrefix}`, geometry: controller?.readLayout().geometry ?? null, ready: true});
   useLayoutEffect(() => {onControllerReady?.(controller); return () => onControllerReady?.(null);}, [controller, onControllerReady]);
@@ -173,7 +170,7 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   const view = current && presented ? <div hidden={!childrenVisible} className={rootField && rootPresentation === "paper" ? styles.paper : undefined}>
     <MountedOutline key={current.id} controller={current.controller} pending={pending}
     rootRef={rootRef} rootField={configuredField} filter={filter} occurrencePrefix={occurrencePrefix} failure={failure} setFailure={setFailure}
-    received={received} onReady={setEditor} quietOpening={quietOpening}/></div>
+    received={received} onReady={setEditor} quietOpening={quietOpening} primaryWriting={primaryWriting}/></div>
     // Before the session mounts, its ruling stands in the session's own type, whatever hosts the outline.
     : presented && !quietOpening ? <div {...type}><Ruling/></div> : null;
   if (current && painted !== current.controller && editor === current.controller && current.controller.structureReady &&
@@ -185,11 +182,11 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
     retainSession: controller?.retainsSession() ?? false, showTitle: presentation.showTitle, view};
 }
 
-function MountedOutline({controller, pending, rootRef, rootField, filter, occurrencePrefix, failure, setFailure, received, onReady, quietOpening}: {
+function MountedOutline({controller, pending, rootRef, rootField, filter, occurrencePrefix, failure, setFailure, received, onReady, quietOpening, primaryWriting}: {
   controller: OutlineController; pending: ReturnType<typeof useEditorDraft<Session>>;
   rootRef: string; rootField: RootField | undefined; filter: string; occurrencePrefix: string; failure: unknown | null;
   setFailure: React.Dispatch<React.SetStateAction<unknown | null>>;
-  received(window: OutlineWindow): void; onReady(controller: OutlineController | null): void; quietOpening: boolean;
+  received(window: OutlineWindow): void; onReady(controller: OutlineController | null): void; quietOpening: boolean; primaryWriting: boolean;
 }) {
   const resources = useContext(ResourceOutlineContext);
   const motion = usePaneScrollMotion();
@@ -214,7 +211,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
     return () => {frame.scrollport.removeEventListener("scroll", update); resize.disconnect();};
   }, [controller]);
   const editorReady = useCallback((handle: NoteEditorHandle | null) => {controller.setHandle(handle); onReady(handle ? controller : null);}, [controller, onReady]);
-  useLayoutEffect(() => {controller.filter = filter; controller.revealExternal = resources?.reveal ?? null; controller.rootField = rootField; controller.refresh();}, [controller, filter, pending.value.revision, rootField, resources?.reveal]);
+  useLayoutEffect(() => {controller.setFilter(filter); controller.revealExternal = resources?.reveal ?? null; controller.rootField = rootField; controller.refresh();}, [controller, filter, pending.value.revision, rootField, resources?.reveal]);
   const filterText = filter.trim(), disclosure = controller.disclosureKey();
   const setPending = pending.set;
   const remember = useCallback((id: string, scope: OpenOutlineScope) => setPending(value => {
@@ -297,7 +294,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   }};
   return <WorkHistoryContext value={history}><SharedOutline value={controller}>
     <OpenOutlineScopes value={{filter: filterText, results: remote.results, remember, close, retry: remote.retry}}>
-    <div {...type} className={styles.session} data-outline-session={pending.value.input.root_id} data-pane-return-scope={`outline:${occurrencePrefix}`} onFocusCapture={event => {
+    <div {...type} className={primaryWriting ? `${styles.session} ${styles.primaryWriting}` : styles.session} data-outline-session={pending.value.input.root_id} data-pane-return-scope={`outline:${occurrencePrefix}`} onFocusCapture={event => {
       if (event.target instanceof Element && event.target.matches('.ProseMirror') && event.target.closest("[data-reference-editor]")?.getAttribute("data-reference-editor") === `outline:${occurrencePrefix}`) controller.setFocused(true);
     }} onBlurCapture={event => {
       const next = event.relatedTarget;
@@ -324,14 +321,34 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
 }
 
 function BranchCollector({controller, request, received}: {controller: OutlineController; request: BranchRequest; received: ((window: OutlineWindow) => void) | null}) {
-  const traversed = [...request.branch.traversedEdgeIds];
-  const read = useOutlineWindows({ref: request.ref, ranges: request.ranges ?? [{start_rank: null, cursor: request.cursor, anchor_link_id: request.anchor, limit: request.limit}],
-    excluded_link_ids: traversed, entering_link_id: traversed.at(-1) ?? null}, request.branch, controller.runtime);
-  useLayoutEffect(() => controller.publishRead(request, {pending: read.loading, error: read.error, occurrence: read.occurrence, retry: read.retry}),
-    [controller, request, read.loading, read.error, read.occurrence, read.retry]);
+  const store = useAuthoredStore();
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
   useLayoutEffect(() => {
-    if (read.windows && controller.acceptWindows(request, read.windows)) received?.(read.windows[0]!);
-  }, [controller, request, read.windows, received]);
+    const {ref, branch} = request;
+    const traversed = [...branch.traversedEdgeIds];
+    const ranges = request.ranges ?? [{start_rank: null, cursor: request.cursor, anchor_link_id: request.anchor, limit: request.limit}];
+    let occurrence: object | null = null;
+    let release: (() => void) | undefined;
+    const publish = (pending: boolean, error: unknown | null) => {
+      occurrence = error === null ? null : occurrence ?? {};
+      release = controller.publishRead(request, {pending, error, occurrence, retry});
+    };
+    const invalidated = () => {controller.invalidate(request); publish(true, null);};
+    const failed = (error: unknown) => publish(false, error);
+    invalidated();
+    const stop = store.subscribe({kind: "outline_windows", ref, ranges, excluded_link_ids: traversed, entering_link_id: traversed.at(-1) ?? null},
+      data => {
+        try {
+          if (data.outline_windows?.length !== ranges.length) throw new Error("outline windows result length mismatch");
+          const windows = ranges.map((_, index) => projectOutlineWindow(data, ref, branch, index));
+          if (!controller.acceptWindows(request, windows)) return;
+          publish(false, null);
+          received?.(windows[0]!);
+        } catch (error) {failed(error);}
+      }, failed, invalidated);
+    return () => {stop(); release?.();};
+  }, [store, controller, request, retry, received, attempt]);
   return null;
 }
 

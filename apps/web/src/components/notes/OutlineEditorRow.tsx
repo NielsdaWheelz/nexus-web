@@ -20,6 +20,7 @@ import {catalogLine} from "@/lib/catalog/copy";
 import {useActionFocusRecovery} from "@/lib/ui/useActionFocusRecovery";
 import * as Icon from "@/lib/ui/icons";
 import type {BranchRead, OutlineAnnotationCapability} from "@/lib/notes/outlineController";
+import type {OutlineTarget} from "@/lib/resources/outlineProjection";
 import AuthoredReadFailure from "./AuthoredReadFailure";
 import {resolveResourceItem, type ResourceItem} from "@/lib/resources/items";
 import {usePaneFreeServerValue} from "@/lib/api/serverState";
@@ -107,8 +108,10 @@ export interface OutlineRowChrome {
   parentRef: string;
   parentLabel: string;
   childrenAvailable: boolean;
+  touchDisclose: boolean;
   read: BranchRead;
   open: boolean;
+  returnLine: {kind: "absent"} | {kind: "return"; label: string; target: OutlineTarget};
   terminal: boolean;
   oversized: boolean;
   selected: boolean;
@@ -124,12 +127,22 @@ export interface OutlineRowChrome {
   extend: (() => void) | null;
   answerToParent: (() => void) | null;
   unlink(): void;
-  reveal(): void;
+  reveal(target?: OutlineTarget): void;
 }
 /** `openMenu` is the bullet menu's opener while the bullet is mounted; a touch hold released in place calls it. */
 export interface OutlineRowMount {row_id: string; dom: HTMLElement; leading: HTMLElement; disclose: HTMLElement; trailing: HTMLElement; content: HTMLElement; presentation: HTMLElement; annotation: HTMLElement; openMenu: (() => void) | null}
 
-export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history:OutlineHistory}) {
+function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["returnLine"], {kind: "return"}>; mount: OutlineRowMount; reveal(target: OutlineTarget): void}) {
+  const button = useRef<HTMLButtonElement>(null);
+  useActionFocusRecovery(button, () => mount.leading.querySelector<HTMLElement>("[data-outline-bullet]"));
+  return <button ref={button} type="button" contentEditable={false} data-outline-return=""
+    className={`${styles.control} ${styles.returnLine}`} aria-label={`show earlier occurrence of ${back.label}`}
+    onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); reveal(back.target);}}>
+    <Icon.Locate className={styles.glyph} aria-hidden="true"/><span className={styles.content}>{back.label}</span><span className={styles.tail}>see above</span>
+  </button>;
+}
+
+export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history: OutlineHistory}) {
   const runtime = usePaneRuntime();
   const today = useAccountToday();
   const coarse = useTouchCapable();
@@ -164,7 +177,8 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       ? {kind: "command", id: "Outline.CollapseBlock", label: "collapse", icon: null, restoreFocusOnClose: false, onSelect: row.toggle}
       : {kind: "command", id: "Outline.ExpandBlock", label: "expand", icon: null, restoreFocusOnClose: false, onSelect: row.toggle});
     if (row.ref !== null) actions.push({kind: "command", id: "Resource.Relation.unlink", label: row.parentRef.startsWith("page:") ? "remove from this page" : `unlink from ${row.parentLabel}`, icon: <Icon.Remove aria-hidden="true" />, restoreFocusOnClose: false, onSelect: row.unlink});
-    const control = `${styles.control} ${styles.bullet}`;
+    const control = row.touchDisclose ? `${styles.control} ${styles.action}` : styles.control;
+    const bullet = `${control} ${styles.bullet}`;
     // a touch tap on a bullet extends a standing selection to its row; a fine pointer keeps click to open and shift-click to range.
     const extended = (event: ReactMouseEvent) => {
       if (!row.extend || !(event.nativeEvent instanceof PointerEvent) || event.nativeEvent.pointerType !== "touch") return false;
@@ -179,21 +193,28 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
         omitResourceActions={check && row.href ? ["Open"] : undefined} linkSource={resource?.visible && !sourceMissing ? directLinkSource(resource.ref, row.label) : null} title={row.label} subjectKey={`outline:${row.row_id}`} label={`actions for ${row.label}`} hold="external"
         sections={[{id: "Occurrence", actions}]} renderContextAnchor={(context, menu) => {
           const ref = (node: HTMLElement | null) => {context.ref(node); mount.openMenu = node ? menu.open : null;};
-          return row.terminal ? <button {...context} ref={ref} type="button" className={control} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
+          return row.terminal ? <button {...context} ref={ref} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
             aria-label={`show earlier occurrence of ${row.label}`} onClick={event => {event.stopPropagation(); if (!extended(event)) row.reveal();}}>{glyph}</button>
-          : check ? <WorkSign resource={resource!} today={today} date={row.day ?? today} history={history} context={context} anchorRef={ref} className={control} marker={marker}
+          : check ? <WorkSign resource={resource!} today={today} date={row.day ?? today} history={history} context={context} anchorRef={ref} className={bullet} marker={marker}
             href={row.href} label={row.label} extended={extended}/>
-          : row.href ? <a {...context} ref={ref} className={control} href={row.href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
+          : row.href ? <a {...context} ref={ref} className={bullet} href={row.href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
             aria-label={`open ${identity}: ${row.label}`} data-workspace-rich-target="true"
             onClick={event => {if (!extended(event)) activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}});}}
             onKeyDown={event => {context.onKeyDown(event); if (!event.defaultPrevented) activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}});}}>{glyph}</a>
-          : <button {...context} ref={ref} type="button" className={control} tabIndex={0} data-outline-bullet="true" data-marker={marker}
+          : <button {...context} ref={ref} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-marker={marker}
             data-row-focusable="true" aria-label={`actions for ${identity}: ${row.label}`} onClick={extended}>{glyph}</button>;
         }}/>
     </span>;
-    const disclose = row.childrenAvailable ? <button type="button" className={styles.control} inert={coarse} data-row-focusable={coarse ? undefined : "true"}
+    const discloseInert = coarse && !row.touchDisclose;
+    const disclose = row.childrenAvailable ? <button type="button" className={control} inert={discloseInert} data-row-focusable={discloseInert ? undefined : "true"}
+      data-outline-touch-disclose={row.touchDisclose ? "" : undefined}
       aria-label={`${row.open ? "collapse" : "expand"} ${row.label}`} aria-expanded={row.open} aria-busy={row.read.pending}
       onKeyDown={event => event.stopPropagation()} onClick={event => {event.stopPropagation(); row.toggle();}}><Icon.Disclose open={row.open} size={12}/></button> : null;
+    const back = row.returnLine;
+    const returnLine = back.kind === "return" && (row.parentRef.startsWith("message:")
+      ? <LinkedMessage subject={row.parentRef}>{item =>
+        <ReturnLine back={item ? {...back, label: item.label} : back} mount={mount} reveal={row.reveal}/>}</LinkedMessage>
+      : <ReturnLine back={back} mount={mount} reveal={row.reveal}/>);
     // tails never change on hover. a repeat's figure is a floor: the links loaded here, not all there are.
     const due = resource?.work?.card?.due_on;
     const trailing = <>
@@ -212,6 +233,7 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       citations.get(resource.source_ref)!.push(citation);
     }
     return [createPortal(leading, mount.leading, `${row.row_id}:leading`), createPortal(disclose, mount.disclose, `${row.row_id}:disclose`), createPortal(trailing, mount.trailing, `${row.row_id}:trailing`),
+      ...(returnLine ? [createPortal(returnLine, mount.dom, `${row.row_id}:return`)] : []),
       ...(row.kind === "reference" && row.ref !== null ? [createPortal(<>
         {!row.oversized && resource?.kind === "highlight" ? <div className={styles.excerpt}><FullResourceBody item={authoredItem(resource, null, row.href)}/></div> : resource?.excerpt ? <FullResourceBody item={authoredItem(resource, null, row.href)} /> : row.href ? <a href={row.href} data-workspace-rich-target="true" onClick={event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})}>{row.label}</a> : row.label}
         {scheme === "media" ? <EpisodeBibliography mediaId={parsed!.id} returnFocus={() => mount.leading.querySelector<HTMLElement>("[data-row-focusable]")}/> : null}
