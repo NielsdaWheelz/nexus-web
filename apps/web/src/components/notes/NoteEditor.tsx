@@ -1316,7 +1316,10 @@ function NoteEditorContent(props: NoteEditorProps) {
             ignoreMutation: () => true,
             stopEvent: event => event.target instanceof Element && !!event.target.closest("button,input,dialog,[role=dialog]"),
             destroy: () => {
-              if (fitted) fitted.width = 0;
+              if (fitted) {
+                fitted.width = 0;
+                fitted.getContext("bitmaprenderer")?.transferFromImageBitmap(null);
+              }
               setImages(previous => {const next = new Map(previous); next.delete(dom); return next;});
             }};
         },
