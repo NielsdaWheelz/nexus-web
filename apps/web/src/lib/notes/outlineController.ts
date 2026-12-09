@@ -2219,6 +2219,7 @@ export class OutlineController {
       const id = binding.binding_id ?? edge.link_id;
       const {states, replica} = await store.readSnapshot({refs: [], link_ids: [id], anchor_ids: [], source_refs: []});
       if (this.active) {
+        if (binding.store_revision !== replica.store_revision) {this.refuse("the relationship changed. repeat the command when ready."); return;}
         this.notePair(edge.link_id, id, states.links.find(link => link.link_id === id) ?? null, replica.store_revision);
         this.announce("relationship ready");
       }
