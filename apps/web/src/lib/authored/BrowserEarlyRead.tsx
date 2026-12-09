@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { OpenReadLink } from "@/components/resources/ResourceReference";
 import { isApiError } from "@/lib/api/client";
 import NoteReadPage from "./NoteReadPage";
 import LibraryReadPage from "@/lib/libraries/LibraryReadPage";
@@ -11,20 +12,21 @@ import { readNoteView, type startNoteView } from "./noteView";
 import styles from "./browserWorkspace.module.css";
 
 export type EarlyRead =
-  | { kind: "note"; entry: ReturnType<typeof startNoteView>; placement: ReturnType<typeof createSelectedReadPlacement>; local: boolean; proceed(): void }
-  | { kind: "libraries"; entry: ReturnType<typeof startLibraryView>; proceed(): void };
+  | { kind: "note"; entry: ReturnType<typeof startNoteView>; placement: ReturnType<typeof createSelectedReadPlacement>; local: boolean; proceed(): void; open: OpenReadLink }
+  | { kind: "libraries"; entry: ReturnType<typeof startLibraryView>; proceed(): void; open: OpenReadLink };
 
 export default function BrowserEarlyRead({ early }: { early: EarlyRead }) {
   return early.kind === "note"
-    ? <EarlyNote entry={early.entry} placement={early.placement} local={early.local} proceed={early.proceed} />
-    : <EarlyLibraries entry={early.entry} proceed={early.proceed} />;
+    ? <EarlyNote entry={early.entry} placement={early.placement} local={early.local} proceed={early.proceed} open={early.open} />
+    : <EarlyLibraries entry={early.entry} proceed={early.proceed} open={early.open} />;
 }
 
-function EarlyNote({ entry, placement, local, proceed }: {
+function EarlyNote({ entry, placement, local, proceed, open }: {
   entry: ReturnType<typeof startNoteView>;
   placement: ReturnType<typeof createSelectedReadPlacement>;
   local: boolean;
   proceed(): void;
+  open: OpenReadLink;
 }) {
   const page = useSyncExternalStore(placement.subscribe, placement.getSnapshot, placement.getSnapshot);
   const waiting = useSyncExternalStore(placement.subscribe, placement.getWaiting, placement.getWaiting);
@@ -52,16 +54,17 @@ function EarlyNote({ entry, placement, local, proceed }: {
   useUsablePaint(page !== null, proceed);
   useEffect(() => { if (failed && page === null) proceed(); }, [failed, page, proceed]);
   return <SelectedReadHome placement={placement} className={styles.firstRead}>
-    {page !== null ? <NoteReadPage page={page} open={placement.open} waiting={waiting ?? (local ? null : "device storage is unavailable in this tab.")}
+    {page !== null ? <NoteReadPage page={page} open={(...args) => { if (!placement.open(...args)) open(...args); }} waiting={waiting ?? (local ? null : "device storage is unavailable in this tab.")}
       reading={reading} navigate={setCursor} />
       : !failed ? <p role="status">opening note…</p> : null}
     {failed ? <p role="status">couldn’t open this note. <button type="button" onClick={() => setAttempt(n => n + 1)}>retry</button></p> : null}
   </SelectedReadHome>;
 }
 
-function EarlyLibraries({ entry, proceed }: {
+function EarlyLibraries({ entry, proceed, open }: {
   entry: ReturnType<typeof startLibraryView>;
   proceed(): void;
+  open: OpenReadLink;
 }) {
   const [data, setData] = useState<{
     libraries: Awaited<typeof entry.libraries>;
@@ -79,6 +82,6 @@ function EarlyLibraries({ entry, proceed }: {
   useUsablePaint(data !== null, proceed);
   useEffect(() => { if (failed) proceed(); }, [failed, proceed]);
   return <main ref={entry.mountEarly} className={styles.firstRead}>
-    {data ? <LibraryReadPage {...data} /> : <p role="status">{failed ? "couldn’t open your libraries." : "opening libraries…"}</p>}
+    {data ? <LibraryReadPage {...data} open={open} /> : <p role="status">{failed ? "couldn’t open your libraries." : "opening libraries…"}</p>}
   </main>;
 }

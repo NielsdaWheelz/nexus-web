@@ -20,7 +20,11 @@ export function createSelectedReadPlacement(entry: object) {
 
   return {
     entry, target, matches,
-    open(...args: Parameters<OpenReadLink>) { follow?.(...args); },
+    open(...args: Parameters<OpenReadLink>) {
+      if (follow === null) return false;
+      follow(...args);
+      return true;
+    },
     getSnapshot: () => page,
     getWaiting: () => waiting,
     setWaiting(next: string | null) {

@@ -1,5 +1,6 @@
 "use client";
 
+import type { OpenReadLink } from "@/components/resources/ResourceReference";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { apiFetch, bindApiAccount, isApiError } from "@/lib/api/client";
 import { staleBuild, TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
@@ -178,19 +179,25 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
         return;
       }
       opened = { accountId, lifetime };
-      let proceeded = false;
+      let continuing: Promise<boolean> | null = null;
       const proceed = () => {
-        if (proceeded || signal.aborted) return;
-        proceeded = true;
-        void finish(early).catch(() => {
-          if (signal.aborted) return;
-          proceeded = false;
-          setState({ kind: "first_read", early, failed: true });
+        if (signal.aborted) return Promise.resolve(false);
+        return continuing ??= finish(early).then(() => !signal.aborted, () => {
+          if (!signal.aborted) {
+            continuing = null;
+            setState({ kind: "first_read", early, failed: true });
+          }
+          return false;
         });
       };
+      const activate: OpenReadLink = (href, event) => {
+        if (!("button" in event) || event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        void proceed().then(opened => { if (opened && !signal.aborted) location.assign(href); });
+      };
       const early: EarlyRead = selected.note !== null
-        ? { kind: "note", entry: selected.note, placement: createSelectedReadPlacement(selected.note), local, proceed }
-        : { kind: "libraries", entry: selected.libraries!, proceed };
+        ? { kind: "note", entry: selected.note, placement: createSelectedReadPlacement(selected.note), local, proceed, open: activate }
+        : { kind: "libraries", entry: selected.libraries!, proceed, open: activate };
       setState({ kind: "first_read", early });
     };
 

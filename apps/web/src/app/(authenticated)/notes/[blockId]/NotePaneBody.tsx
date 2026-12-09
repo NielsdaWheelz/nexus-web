@@ -53,6 +53,7 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
   const [localError, setLocalError] = useState<unknown>(null), [attempt, retry] = useState(0);
   const remote = useRef<HTMLDivElement>(null);
   const selection = useRef<{saved: NoteViewSelection; find(id: string): HTMLElement | null} | null>(null);
+  const focusedLink = useRef<HTMLAnchorElement | null>(null);
   const scroll = useRef<{pane: HTMLElement; top: number} | null>(null);
   const mayFetch = active && !placement && !installedApp && !local && (store === null || hasShown.current);
   useEffect(() => {
@@ -141,11 +142,21 @@ function Note({account, visit, block, via}: {account: string; visit: string; blo
       if (pane) scroll.current = {pane, top: pane.scrollTop};
       const saved = captureNoteSelection(remote.current);
       if (saved) selection.current = {saved, find};
+      const anchor = document.activeElement;
+      const source = anchor?.closest<HTMLElement>("[data-note-occurrence]");
+      if (anchor instanceof HTMLAnchorElement && source && remote.current.contains(source)) {
+        const field = find(source.dataset.noteOccurrence!);
+        const target = field?.closest("[data-outline-row]") ?? field;
+        const links = (scope: Element) => [...scope.querySelectorAll<HTMLAnchorElement>("a[href]")].filter(link => link.href === anchor.href);
+        focusedLink.current = target ? links(target)[links(source).indexOf(anchor)] ?? null : null;
+      }
     }
     setPresented(true);
   }, [presented]);
   useLayoutEffect(() => {
     if (!presented) return;
+    if (document.activeElement === document.body && focusedLink.current?.isConnected) focusedLink.current.focus({preventScroll: true});
+    focusedLink.current = null;
     const pending = selection.current;
     if (pending) { selection.current = null; restoreNoteSelection(pending.saved, pending.find); }
     if (scroll.current) { scroll.current.pane.scrollTop = scroll.current.top; scroll.current = null; }
