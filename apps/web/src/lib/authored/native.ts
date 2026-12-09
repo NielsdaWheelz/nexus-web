@@ -156,6 +156,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
   let lease: string | null = null;
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
+  let passiveOutlines: Promise<unknown> = Promise.resolve();
   const serialize = <T,>(work: () => Promise<T>): Promise<T> => { const next = queue.then(work); queue = next.catch(() => undefined); return next; };
   const queries = new Set<(corpusChanged: boolean, resourceRefs: readonly string[] | null, ownsCommit: boolean) => void>();
   const evidence = new Set<() => void>();
@@ -389,19 +390,23 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
       }
       finally { sync.facts.saving = false; changed(); }
     }),
-    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void) {
+    subscribe<K extends AuthoredQuery["kind"]>(query: AuthoredQuery & {kind: K}, listener: (value: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void, passiveOutline?: () => boolean) {
       let live = true, queued = false, generation = 0;
       const read = (corpusChanged: boolean, resourceRefs: readonly string[] | null) => {
-        if (!live || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
+        if (closed || !live || !invalidatesQuery(query, corpusChanged, resourceRefs)) return;
         if (generation > 0) invalidated?.();
         if (queued) return;
         const current = ++generation;
         queued = true;
-        void serialize(async () => {
+        const run = () => serialize(async () => {
           queued = false;
-          return live ? queryLocal(query) : null;
-        }).then(value => { if (live && current === generation && value !== null) listener(value); },
-          error => { if (live && current === generation) failed(error); });
+          return !closed && live ? queryLocal(query) : null;
+        });
+        const passive = query.kind === "outline_windows" && passiveOutline?.();
+        const result = passive ? passiveOutlines.then(() => !closed && live ? run() : null) : run();
+        if (passive) passiveOutlines = result.catch(() => undefined);
+        void result.then(value => { if (!closed && live && current === generation && value !== null) listener(value); },
+          error => { if (!closed && live && current === generation) failed(error); });
       };
       queries.add(read); read(true, null);
       return () => { live = false; queries.delete(read); };

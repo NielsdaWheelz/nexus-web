@@ -287,8 +287,9 @@ export interface AuthoredStore {
   readStates(selection: StateSelection): Promise<Corpus>;
   whenUploaded(commandSeq: Counter, signal: AbortSignal): Promise<void>;
   query<K extends QueryKind>(query: AuthoredQuery & {kind: K}): Promise<QueryResult<K>>;
-  /** The next delivery after invalidated includes the change that retired the prior read. */
-  subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void): () => void;
+  /** The next delivery after invalidated includes the change that retired the prior read.
+   * Passive outline reads may wait before entering the store queue. Priority is sampled when scheduling each read. */
+  subscribe<K extends QueryKind>(query: AuthoredQuery & {kind: K}, listener: (result: QueryResult<K>) => void, failed: (error: unknown) => void, invalidated?: () => void, passiveOutline?: () => boolean): () => void;
   /** Causal state changed outside this document's own command receipts. The caller owns the initial read. */
   onResourceChange(ref: string, listener: () => void): () => void;
   commit(frame: CommitFrame): Promise<CommitResult>;

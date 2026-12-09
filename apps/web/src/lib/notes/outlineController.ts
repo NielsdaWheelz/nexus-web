@@ -376,6 +376,9 @@ export class OutlineController {
     this.notify();
     return () => {if (this.reads.get(request.parent_id)?.token === token) {this.reads.delete(request.parent_id); if (this.active) this.notify();}};
   }
+  isDirectRequest(request: BranchRequest): boolean {
+    return request.parent_id === this.pending.root_id || request.explicit === true || request.navigation?.lease() === true;
+  }
   branchRead(parent_id: string): BranchRead {
     const request = this.requests.get(parent_id);
     const collected = this.reads.get(parent_id);
@@ -1218,7 +1221,7 @@ export class OutlineController {
       for (const parent_id of this.scheduled) {
         const request = this.requests.get(parent_id), window = this.proposals.get(parent_id);
         if (!request || !window || this.observed.get(request) !== window) {this.scheduled.delete(parent_id); continue;}
-        if (parent_id === this.pending.root_id || request.explicit || request.navigation?.lease()) {next = {parent_id, window}; break;}
+        if (this.isDirectRequest(request)) {next = {parent_id, window}; break;}
         next ??= {parent_id, window};
       }
       if (this.scheduled.size !== pending) this.notify();

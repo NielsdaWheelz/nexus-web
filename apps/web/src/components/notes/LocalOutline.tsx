@@ -326,7 +326,7 @@ function BranchCollector({controller, request, received}: {controller: OutlineCo
           publish(false, null);
           received?.(windows[0]!);
         } catch (error) {failed(error);}
-      }, failed, invalidated);
+      }, failed, invalidated, () => !controller.isDirectRequest(request));
     return () => {stop(); release?.();};
   }, [store, controller, request, retry, received, attempt]);
   return null;

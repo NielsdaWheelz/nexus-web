@@ -29,9 +29,17 @@ each produced a counterexample. the new timing gate is pending.
 the paired transport trace in
 `android-profile-wire-567b520a5/observations/leaf-native-windows-profile.json`
 also showed a 29.7 ms explicit fold read and a 2,592.8 ms post-click
-result. the root window read took 247.9 ms cold and 277.9 ms warm, before
-snapshot admission and paint. page and note now start with the existing
-one-row window used by the journal. viewport reads fill the remaining space.
+result. the request reached the bridge 372 ms after click. native passive
+outline subscriptions now enter the store queue one at a time. explicit
+reads still wait for work already in that queue, including writes and the
+active passive read. passive branches can take longer to fill during direct
+work. the read dispatch model checked 131,413 states. allowing multiple
+passive reads into the store queue or allowing a cancelled read to publish
+produced counterexamples.
+
+the root window read took 247.9 ms cold and 277.9 ms warm, before snapshot
+admission and paint. page and note now start with the existing one-row
+window used by the journal. viewport reads fill the remaining space.
 
 on `d94a8a065`, firefox's profiled cold folds took 151–226 ms. the strict replay
 still measured a 2,326 ms cold fold and a 529 ms cold door. passive sibling
