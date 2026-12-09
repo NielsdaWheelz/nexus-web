@@ -533,6 +533,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       referenceRef.current.close();
       literalSuppressed.current = {row_id: field.row_id};
       view.updateState(EditorState.create({doc: view.state.doc, selection: view.state.selection, plugins: view.state.plugins}));
+      bindingRef.current?.refresh();
     }
     return true;
   };
@@ -547,7 +548,6 @@ function NoteEditorContent(props: NoteEditorProps) {
       bindingRef.current?.handoff(edit.before, edit.after, target ?? undefined);
       if (target !== null && target !== undefined) latest.current.projection?.onEdit(target, edit);
       else latest.current.onEdit(edit);
-      queueMicrotask(() => bindingRef.current?.refresh());
       return true;
     } catch (error) { warn(error instanceof CommandTooLargeError ? WRITING_LIMIT : NOT_INSERTED); return false; }
   }, [warn]);
@@ -1620,7 +1620,7 @@ function NoteEditorContent(props: NoteEditorProps) {
           notifySelection(view.state);
         refreshMarks(view.state);
         if (view.hasFocus()) {setToolbar(!view.state.selection.empty); placeToolbar();}
-        if (binding && !external) queueMicrotask(() => binding.refresh());
+        if (binding && tr.docChanged && !external) binding.refresh();
       },
     });
     viewRef.current = view;

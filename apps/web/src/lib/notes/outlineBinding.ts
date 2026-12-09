@@ -4,20 +4,21 @@
 import * as Y from "yjs";
 import {TextSelection, type Transaction} from "prosemirror-state";
 import type {EditorView} from "prosemirror-view";
-import {bodyText, docFromBody, emptyBody, sameBody, type InlineNode, type NoteBody} from "@nexus/authored/body";
-import {applyBodyEdits, bodyInline, decodeBytes, encodeBytes, readBody, type BodyEdit} from "@nexus/authored/documents";
+import {bodyText, docFromBody, emptyBody, sameBody, type NoteBody} from "@nexus/authored/body";
+import {bodyInline, decodeBytes, encodeBytes, readBody} from "@nexus/authored/documents";
 import {advanceCoverage, mergeVector} from "@nexus/authored/merge";
 import type {Vector} from "@nexus/authored/types";
 import type {DisplayedWriting} from "./structure";
-import type {EditorBinding} from "./editorBinding";
+import {bodyEdits, type EditorBinding} from "./editorBinding";
 import type {LocalCommit, WritingDocument} from "./runtime";
-import {canonicalBody, fieldAt, fieldById, outlineEditedField, outlineEditorSchema, outlineTransactionSource, plainTitle, routeInlineTransaction, type OutlineField} from "./outlineEditorModel";
+import type {DisplayedTextEdit} from "./textAdmission";
+import {canonicalBody, fieldAt, fieldById, outlineEditedField, outlineEditorSchema, outlineTransactionSource, plainTitle, routeInlineTransaction, rowField, type OutlineField} from "./outlineEditorModel";
 
 export interface OutlineBindingField {
   kind: "body" | "title";
   document: WritingDocument | null;
   origin: unknown;
-  admitText(baseline: Y.Doc, write: (doc: Y.Doc) => void): void;
+  admitText(baseline: Y.Doc, edit: DisplayedTextEdit): void;
   checkFirstNote(body: NoteBody): void;
   body(): NoteBody;
   deferRefresh?(): boolean;
@@ -51,6 +52,9 @@ export function snapshotIncludesDocument(body_state: string, document: Y.Doc): b
 export class OutlineBinding implements EditorBinding {
   beforeLayout: () => () => void = () => () => {};
   private readonly fields = new Map<string, BoundField>();
+  /** One update applies directly. Coalesced or held fields catch up from their own document. */
+  private readonly dirty = new Map<string, Uint8Array | null>();
+  private scheduled = false;
   private view: EditorView | null = null;
   private deferred: () => boolean = () => false;
   private updating = false;
@@ -115,7 +119,12 @@ export class OutlineBinding implements EditorBinding {
       });
       void observed.catch(() => {});
     });
-    const proof = this.captureDocument(entry).then(() => observed).then(covered => {
+    // A receipt or store read can advance touch without changing a single Yjs
+    // item. Acquire that paired frontier only when the frozen field includes it.
+    const proof = this.captureDocument(entry).then(async current => {
+      const covered = await observed;
+      return snapshotIncludesDocument(body_state, document.doc) ? mergeVector(covered, current) : covered;
+    }).then(covered => {
       entry.safe = mergeVector(entry.safe, covered); return covered;
     }).finally(() => {stop(); release(); this.releaseCapture(entry, encoded.byteLength);});
     void proof.catch(() => {});
@@ -191,9 +200,19 @@ export class OutlineBinding implements EditorBinding {
     // capture without an unobserved admission/refresh promise rejection.
     void frontier.catch(() => {});
     const unpin = document.retain();
-    const receive = () => this.refresh();
+    const receive = (update: Uint8Array) => {
+      this.dirty.set(row_id, this.dirty.has(row_id) ? null : update);
+      if (this.scheduled) return;
+      this.scheduled = true;
+      queueMicrotask(() => {
+        this.scheduled = false;
+        this.refresh();
+        // A long-lived composition or read only needs the invalidation bit.
+        for (const id of this.dirty.keys()) this.dirty.set(id, null);
+      });
+    };
     document.doc.on("update", receive);
-    const entry: BoundField = {row_id, captureBytes: 0, retiring: false, field, baseline, frontier, safe: {}, release: () => {document.doc.off("update", receive); stop(); baseline.destroy(); unpin();}};
+    const entry: BoundField = {row_id, captureBytes: 0, retiring: false, field, baseline, frontier, safe: {}, release: () => {document.doc.off("update", receive); this.dirty.delete(row_id); stop(); baseline.destroy(); unpin();}};
     entry.frontier = this.captureDocument(entry);
     void entry.frontier.catch(() => {});
     const stop = document.onCommitted((receipt, origin) => {
@@ -208,38 +227,23 @@ export class OutlineBinding implements EditorBinding {
     });
     return entry;
   }
-  attach(view: EditorView, deferred: () => boolean): void {this.view = view; this.deferred = deferred;}
+  attach(view: EditorView, deferred: () => boolean): void {this.view = view; this.deferred = deferred; this.refresh();}
   detach(): void {this.view = null; this.deferred = () => false;}
   apply(transaction: Transaction): void {
     const route = routeInlineTransaction(transaction);
     if (route.kind === "refused") throw new Error(route.reason);
-    if (route.kind !== "edit" || !route.edits.length) return;
-    const row_id = route.edits[0]!.field.row_id;
+    if (route.kind !== "edit") return;
+    const {row_id, change} = route;
     transaction.setMeta(outlineEditedField, row_id);
     const entry = this.fields.get(row_id);
-    if (!entry) throw new Error("outline field has no writing owner");
+    if (!entry || entry.field.kind !== change.kind) throw new Error("outline field has no matching writing owner");
     if (!entry.baseline || !entry.field.document) {
       const next = fieldById(transaction.doc, row_id);
       if (next?.kind === "body") entry.field.checkFirstNote(canonicalBody(next));
       return;
     }
     this.updating = true;
-    try {entry.field.admitText(entry.baseline, doc => {
-      if (entry.field.kind === "body") {
-        const edits: BodyEdit[] = [];
-        for (const edit of route.edits) {if (edit.kind !== "body") throw new Error("a body cannot receive title edits"); edits.push(edit.edit);}
-        applyBodyEdits(doc, edits);
-      } else {
-        const title = doc.getText("title");
-        doc.transact(() => {
-          for (const edit of route.edits) {
-            if (edit.kind !== "title") throw new Error("a title cannot receive body edits");
-            title.delete(edit.from, edit.to - edit.from);
-            if (edit.text) title.insert(edit.from, edit.text);
-          }
-        });
-      }
-    });} finally {this.updating = false;}
+    try {entry.field.admitText(entry.baseline, change);} finally {this.updating = false;}
   }
   /** Ordinary input already applied through apply(); explicit attachment/link
    * insertion uses the same observed baseline, while raw input stays retained. */
@@ -251,68 +255,64 @@ export class OutlineBinding implements EditorBinding {
     if (!applied && !sameBody(current, before)) throw new Error("the field changed. review this insertion before applying it.");
     if (!entry.baseline || !entry.field.document) {entry.field.checkFirstNote(after); return;}
     if (applied) return;
-    const old = docFromBody(before).firstChild!, next = docFromBody(after).firstChild!;
-    const start = old.content.findDiffStart(next.content);
+    let change: DisplayedTextEdit;
+    if (entry.field.kind === "title") {
+      const old = docFromBody(before).firstChild!, next = docFromBody(after).firstChild!;
+      let plain = next.attrs.presentation === "prose";
+      next.forEach(node => {if (!node.isText || node.marks.length) plain = false;});
+      if (!plain) throw new Error("page titles accept plain text only");
+      const start = old.content.findDiffStart(next.content);
+      if (start === null) return;
+      const end = old.content.findDiffEnd(next.content)!, overlap = Math.max(0, start - Math.min(end.a, end.b));
+      change = {kind: "title", edits: [{from: start, to: end.a + overlap, text: next.textContent.slice(start, end.b + overlap)}]};
+    } else change = {kind: "body", edits: bodyEdits(before, after)};
     this.updating = true;
-    try {entry.field.admitText(entry.baseline, doc => {
-      if (entry.field.kind === "title") {
-        let plain = next.attrs.presentation === "prose";
-        next.forEach(node => {if (!node.isText || node.marks.length) plain = false;});
-        if (!plain) throw new Error("page titles accept plain text only");
-        if (start !== null) {
-          const end = old.content.findDiffEnd(next.content)!, overlap = Math.max(0, start - Math.min(end.a, end.b));
-          const title = doc.getText("title");
-          doc.transact(() => {title.delete(start, end.a + overlap - start); title.insert(start, next.textContent.slice(start, end.b + overlap));});
-        }
-      } else {
-        const edits: BodyEdit[] = [];
-        if (start !== null) {
-          const end = old.content.findDiffEnd(next.content)!, overlap = Math.max(0, start - Math.min(end.a, end.b));
-          const content: InlineNode[] = [];
-          next.content.cut(start, end.b + overlap).forEach(node => {
-            // justify-type-assertion: both nodes came from the canonical body grammar.
-            content.push(node.toJSON() as InlineNode);
-          });
-          edits.push({kind: "replace", from: start, to: end.a + overlap, content});
-        }
-        if (old.attrs.presentation !== next.attrs.presentation) edits.push({kind: "presentation", value: next.attrs.presentation});
-        applyBodyEdits(doc, edits);
-      }
-    });} finally {this.updating = false;}
+    try {entry.field.admitText(entry.baseline, change);} finally {this.updating = false;}
     this.refresh();
   }
   refresh(): void {
     const view = this.view;
-    if (!view || view.isDestroyed || this.updating || view.composing || this.deferred()) return;
+    if (!this.dirty.size || !view || view.isDestroyed || this.updating || view.composing || this.deferred()) return;
     const selected = this.active(), active = selected && this.fields.get(selected.row_id);
     const selection = view.state.selection;
-    const textSelection = selection instanceof TextSelection && selected && selection.from >= selected.from && selection.to <= selected.to;
+    const textSelection = selection instanceof TextSelection && selected && this.dirty.has(selected.row_id) && selection.from >= selected.from && selection.to <= selected.to;
     const inline = textSelection && active?.baseline ? active.field.kind === "body" ? bodyInline(active.baseline) : active.baseline.getText("title") : null;
     const relative = (position: number) => inline && selected ? Y.createRelativePositionFromTypeIndex(inline, Math.max(0, Math.min(inline.length, position - selected.from))) : null;
     const anchor = relative(view.state.selection.anchor), head = relative(view.state.selection.head);
+    const changed = new Map<string, Y.Doc>();
+    for (const [id, update] of this.dirty) {
+      const entry = this.fields.get(id);
+      if (!entry?.baseline || !entry.field.document || entry.field.deferRefresh?.()) continue;
+      Y.applyUpdate(entry.baseline, update ?? Y.encodeStateAsUpdate(entry.field.document.doc, Y.encodeStateVector(entry.baseline)));
+      this.dirty.delete(id);
+      changed.set(id, entry.baseline);
+    }
+    // Changes below an occurrence leave its original positions valid. One pass
+    // also accounts for visible mirrors and retained rows outside this window.
     const transaction = view.state.tr.setMeta(outlineTransactionSource, "projection").setMeta("noteEditSource", "external");
-    const ordered = [...this.fields].map(([id, entry]) => ({entry, field: fieldById(view.state.doc, id)})).filter(item => item.field !== null).sort((a, b) => b.field!.from - a.field!.from);
-    for (const {entry, field} of ordered) {
-      if (!entry.baseline || !entry.field.document || !field) continue;
-      if (entry.field.deferRefresh?.()) continue;
-      const captured = this.captureDocument(entry);
-      Y.applyUpdate(entry.baseline, Y.encodeStateAsUpdate(entry.field.document.doc, Y.encodeStateVector(entry.baseline)));
-      entry.frontier = captured;
-      void entry.frontier.catch(() => {});
-      const text = entry.field.kind === "title" ? entry.baseline.getText("title").toString() : "";
-      const next = entry.field.kind === "body" ? outlineEditorSchema.nodeFromJSON(readBody(entry.baseline).body_pm_json)
-        : outlineEditorSchema.nodes.title_row!.create(field.node.attrs, text ? outlineEditorSchema.text(text) : null);
+    let at = view.state.doc.content.size;
+    for (let i = view.state.doc.childCount - 1; i >= 0 && changed.size; i--) {
+      const row = view.state.doc.child(i);
+      at -= row.nodeSize;
+      const baseline = changed.get(row.attrs.row_id);
+      if (!baseline) continue;
+      changed.delete(row.attrs.row_id);
+      const field = rowField(row, at);
+      if (!field || field.kind === "reference") continue;
+      const text = field.kind === "title" ? baseline.getText("title").toString() : "";
+      const next = field.kind === "body" ? outlineEditorSchema.nodeFromJSON(readBody(baseline).body_pm_json)
+        : field.node.type.create(field.node.attrs, text ? outlineEditorSchema.text(text) : null);
       const start = field.node.content.findDiffStart(next.content);
       if (start !== null) {
         const end = field.node.content.findDiffEnd(next.content)!, overlap = Math.max(0, start - Math.min(end.a, end.b));
         transaction.replaceWith(field.from + start, field.from + end.a + overlap, next.content.cut(start, end.b + overlap));
       }
-      if (entry.field.kind === "body" && field.node.attrs.presentation !== next.attrs.presentation)
+      if (field.kind === "body" && field.node.attrs.presentation !== next.attrs.presentation)
         transaction.setNodeMarkup(field.from - 1, undefined, next.attrs);
     }
     if (!transaction.docChanged) return;
-    const nextField = selected && fieldById(transaction.doc, selected.row_id);
-    if (nextField && active?.baseline && anchor && head) {
+    if (selected && active?.baseline && anchor && head) {
+      const nextField = fieldById(transaction.doc, selected.row_id)!;
       const a = Y.createAbsolutePositionFromRelativePosition(anchor, active.baseline), b = Y.createAbsolutePositionFromRelativePosition(head, active.baseline);
       if (a && b) transaction.setSelection(TextSelection.create(transaction.doc, nextField.from + a.index, nextField.from + b.index));
     }

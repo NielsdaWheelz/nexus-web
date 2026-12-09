@@ -1,6 +1,49 @@
 /** Selection names displayed occurrences; plans change their incoming placements. */
 import type {FocusSelection} from "./editorTypes";
 import type {WritingDocument} from "./runtime";
+import type {LocalCommit} from "./runtime";
+import {insertionPositions, type OrderedLink} from "@nexus/authored/commands";
+import type {LinkState} from "@nexus/authored/types";
+
+/** Order for the two ends of a relationship. Local positions have values immediately,
+ * while membership and register stamps belong to the writer's eventual receipt. */
+export interface PositionedEdge {link_id: string; endpoint_a: string; endpoint_b: string; position_a: string; position_b: string}
+export function positionedEdge(link: LinkState): PositionedEdge {
+  if (!link.position_a || !link.position_b) throw new Error("a stored outline relationship is missing its order");
+  return {...link, position_a: link.position_a.value, position_b: link.position_b.value};
+}
+export interface PlacementOrder {edges: readonly PositionedEdge[]; first: boolean; last: boolean}
+export interface ObservedEdge {edge: PositionedEdge; membership: LinkState | Promise<LinkState | null>}
+export type EdgeEdit = {kind: "unfile"; source: ObservedEdge} | {kind: "file"; edge: PositionedEdge; previous: PositionedEdge | null}
+  | {kind: "position"; edge: PositionedEdge; endpoint: string; value: string};
+export type EdgeView = {link_id: string; edge: PositionedEdge | null};
+export interface PreparedRange {
+  plan: RangePlan;
+  edits: readonly EdgeEdit[];
+  requiredRefs: readonly string[];
+  required: readonly ObservedEdge[];
+  dependencies: readonly Promise<LocalCommit>[];
+  rows: readonly {before: Placement; after: Placement | null; original: ObservedEdge; placed: PositionedEdge | null; mirror: boolean}[];
+}
+export function rangeEdges(edit: EdgeEdit, forward: boolean): EdgeView {
+  if (edit.kind === "unfile") return {link_id: edit.source.edge.link_id, edge: forward ? null : edit.source.edge};
+  if (edit.kind === "file") return {link_id: edit.edge.link_id, edge: forward ? edit.edge : null};
+  const key = edit.endpoint === edit.edge.endpoint_a ? "position_a" : "position_b";
+  return {link_id: edit.edge.link_id, edge: forward ? {...edit.edge, [key]: edit.value} : edit.edge};
+}
+export function positionInOrder(order: PlacementOrder, endpoint: string, link_id: string, after: string | null, before: string | null): OrderedLink[] | null {
+  const siblings = order.edges.filter(edge => edge.link_id !== link_id).map(edge => ({link_id: edge.link_id,
+    position: edge.endpoint_a === endpoint ? edge.position_a : edge.position_b}))
+    .sort((a, b) => a.position < b.position ? -1 : a.position > b.position ? 1 : a.link_id < b.link_id ? -1 : 1);
+  const anchor = before ?? after, at = anchor === null ? siblings.length : siblings.findIndex(peer => peer.link_id === anchor);
+  if (at < 0) return null;
+  const index = after !== null && before === null ? at + 1 : at;
+  const left = siblings[index - 1]?.position, right = siblings[index]?.position;
+  if (left === undefined && !order.first || right === undefined && !order.last) return null;
+  // Rekeying a tie requires both outside bounds, including the start/end of the whole order.
+  if (left !== undefined && left === right && (!order.first && siblings[0]!.position === left || !order.last && siblings.at(-1)!.position === left)) return null;
+  return insertionPositions(siblings, index, link_id);
+}
 
 export const ACROSS_FIELDS = {fact: "couldn’t change text across fields.", reason: "select the items to change them together."};
 

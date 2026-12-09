@@ -5,6 +5,7 @@ import {Fragment, Schema, Slice, type Node as PMNode} from "prosemirror-model";
 import type {Transaction} from "prosemirror-state";
 import {noteBodySchema, parseBody, type NoteBody} from "@nexus/authored/body";
 import type {BodyEdit} from "@nexus/authored/documents";
+import type {DisplayedTextEdit} from "./textAdmission";
 
 export const outlineTransactionSource = "outlineTransactionSource";
 export const outlineEditedField = "outlineEditedField";
@@ -45,24 +46,31 @@ export interface OutlineField {
  * References remain ephemeral fields, independent of authored body binding. */
 export function fieldAt(doc: PMNode, position: number, assoc: -1 | 1 = 1): OutlineField | null {
   if (position < 0 || position > doc.content.size) return null;
-  let field: OutlineField | null = null;
-  doc.forEach((row, at) => {
-    if (position < at || position > at + row.nodeSize ||
-      position === at && assoc < 0 || position === at + row.nodeSize && assoc > 0) return;
-    if (row.type.name === "note_row") {
-      const body = row.firstChild!;
-      field = {row_id: row.attrs.row_id, kind: "body", from: at + 2, to: at + 2 + body.content.size, node: body};
-    } else if (row.type.name === "title_row" || row.type.name === "reference_row") {
-      field = {row_id: row.attrs.row_id, kind: row.type.name === "title_row" ? "title" : "reference", from: at + 1, to: at + 1 + row.content.size, node: row};
-    }
-  });
-  return field;
+  const resolved = doc.resolve(position);
+  if (resolved.depth) return rowField(resolved.node(1), resolved.before(1));
+  const index = resolved.index(0) - (assoc < 0 ? 1 : 0);
+  const row = doc.maybeChild(index);
+  return row ? rowField(row, assoc < 0 ? position - row.nodeSize : position) : null;
+}
+
+export function rowField(row: PMNode, at: number): OutlineField | null {
+  if (row.type.name === "note_row") {
+    const body = row.firstChild!;
+    return {row_id: row.attrs.row_id, kind: "body", from: at + 2, to: at + 2 + body.content.size, node: body};
+  }
+  if (row.type.name === "title_row" || row.type.name === "reference_row")
+    return {row_id: row.attrs.row_id, kind: row.type.name === "title_row" ? "title" : "reference", from: at + 1, to: at + 1 + row.content.size, node: row};
+  return null;
 }
 
 export function fieldById(doc: PMNode, row_id: string): OutlineField | null {
-  let field: OutlineField | null = null;
-  doc.forEach((row, at) => {if (row.attrs.row_id === row_id) field = fieldAt(doc, at, 1);});
-  return field;
+  let at = 0;
+  for (let i = 0; i < doc.childCount; i++) {
+    const row = doc.child(i);
+    if (row.attrs.row_id === row_id) return rowField(row, at);
+    at += row.nodeSize;
+  }
+  return null;
 }
 
 export function canonicalBody(field: OutlineField): NoteBody {
@@ -82,8 +90,8 @@ export type OutlineStepRoute =
   | {kind: "edit"; edit: OutlineFieldEdit}
   | {kind: "refused"; reason: string};
 export type OutlineTransactionRoute =
-  | {kind: "edit"; edits: OutlineFieldEdit[]}
-  | {kind: "projection" | "semantic"}
+  | {kind: "edit"; row_id: string; change: DisplayedTextEdit}
+  | {kind: "projection" | "semantic" | "unchanged"}
   | {kind: "refused"; reason: string};
 
 /** Positions belong to the document BEFORE this step, never the transaction's
@@ -121,15 +129,19 @@ export function routeInlineStep(before: PMNode, step: Transaction["steps"][numbe
 export function routeInlineTransaction(transaction: Transaction): OutlineTransactionRoute {
   const source = transaction.getMeta(outlineTransactionSource);
   if (source === "projection" || source === "semantic") return {kind: source};
-  const edits: OutlineFieldEdit[] = [];
+  let row_id: string | null = null;
+  const body: BodyEdit[] = [], title: {from: number; to: number; text: string}[] = [];
   for (const [index, step] of transaction.steps.entries()) {
     const routed = routeInlineStep(transaction.docs[index]!, step);
     if (routed.kind === "refused") return routed;
-    if (edits.length && edits[0]!.field.row_id !== routed.edit.field.row_id)
+    const edit = routed.edit;
+    if (row_id !== null && row_id !== edit.field.row_id)
       return {kind: "refused", reason: "text editing must stay within one field"};
-    edits.push(routed.edit);
+    row_id = edit.field.row_id;
+    if (edit.kind === "body") body.push(edit.edit);
+    else title.push({from: edit.from, to: edit.to, text: edit.text});
   }
-  return {kind: "edit", edits};
+  return row_id === null ? {kind: "unchanged"} : {kind: "edit", row_id, change: title.length ? {kind: "title", edits: title} : {kind: "body", edits: body}};
 }
 
 /** Clipboard wrappers describe a view, never resource identity. Flatten text

@@ -50,6 +50,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
   const previousFrame = useRef(readingFrame);
   const latest = useRef({onEditorReady, onSelectionChange, onEnter, editable, suppliedHistory, structuralKeys, readingFrame});
   latest.current = {onEditorReady, onSelectionChange, onEnter, editable, suppliedHistory, structuralKeys, readingFrame};
+  const enter = useCallback(() => {nativeRelease.current(); latest.current.onEnter?.();}, []);
   const selection = useCallback(() => ({anchor: (ref.current?.selectionStart ?? 0) + 1, head: (ref.current?.selectionEnd ?? 0) + 1}), [ref]);
   const step = useCallback((redo: boolean) => {
     if (latest.current.readingFrame !== null) return;
@@ -122,7 +123,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
       inputIntent.current++;
       beforeSelection.current = selection();
       if (!event.cancelable) return;
-      if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {event.preventDefault(); latest.current.onEnter?.();}
+      if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {event.preventDefault(); enter();}
       else if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {event.preventDefault(); step(event.inputType === "historyRedo");}
       else if (input.value.length === 0 && latest.current.structuralKeys?.emptyDelete && (event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward")) {
         event.preventDefault(); latest.current.structuralKeys.emptyDelete(event.inputType === "deleteContentBackward" ? "backward" : "forward");
@@ -138,7 +139,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
       input.removeEventListener("keyup", release); input.removeEventListener("blur", release);
       input.removeEventListener("beforeinput", beforeInput); nativeFlight.current = false;
     };
-  }, [document, ref, selection, step]);
+  }, [document, ref, selection, step, enter]);
   useLayoutEffect(() => {
     if (!document || !ref.current) return;
     const handle: TextEditorHandle = {
@@ -177,12 +178,9 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
     const editingOrigin = history.current?.origin ?? origin.current;
     applying.current = true;
     try {
-      const write = (target: Y.Doc) => target.transact(() => {
-        const title = target.getText("title");
-        title.delete(edit.from, edit.to - edit.from); title.insert(edit.from, edit.text);
-      });
-      if (history.current) history.current.admitText(doc, write);
-      else admitDisplayedText(document, doc, editingOrigin, write, manager.current);
+      const change = {kind: "title" as const, edits: [edit]};
+      if (history.current) history.current.admitText(doc, change);
+      else admitDisplayedText(document, doc, editingOrigin, change, manager.current);
     } catch (error) {
       if (!(error instanceof CommandTooLargeError)) throw error;
       if (ref.current) {
@@ -217,7 +215,7 @@ export default function BoundPageTitleEditor({ pageRef, document: suppliedDocume
       if (value.length === 0 && structuralKeys?.emptyDelete && (event.key === "Backspace" || event.key === "Delete")) {event.preventDefault(); structuralKeys.emptyDelete(event.key === "Backspace" ? "backward" : "forward"); return;}
       const historyCommand = outlineHistoryCommand(event, platform);
       if (historyCommand) {event.preventDefault(); step(historyCommand === "redo");}
-      else if (event.key === "Enter") {event.preventDefault(); onEnter?.();}
+      else if (event.key === "Enter") {event.preventDefault(); if (!event.repeat) enter();}
     }}/>
     {error === null ? null : <Field id={failureId} line={{fact: "couldn’t open this page’s title on this device."}} verbs={[{label: "retry", commandKey: "RetryPageTitle", run: retry, busy: pending}]}/>}
   </>;

@@ -8,7 +8,7 @@ import {useCopyFeedback} from "@/components/ui/useCopyFeedback";
 import {Hold, useOutcome} from "@/components/feedback/Feedback";
 import {Fact} from "@/components/feedback/Fact";
 import {Ruling} from "@/components/feedback/Ruling";
-import type {CommandVerb} from "@/components/feedback/stage";
+import {useStage, type CommandVerb} from "@/components/feedback/stage";
 import {OutlineEmbeddingOccurrence, useEditorDraft} from "@/lib/notes/editorHost";
 import {useWordsAtRisk, useWritingRuntime} from "@/lib/notes/hooks";
 import {useAuthoredAccountId} from "@/lib/authored/provider";
@@ -24,6 +24,9 @@ import {WorkHistoryContext} from "@/lib/notes/work";
 import {WorkConversionError, WorkJoinError, WorkUnavailableError} from "@nexus/authored/types";
 import {usePaneAnchorGeometry, usePaneBeforeLayout, usePaneInputLease, usePaneRevealAnchor, usePaneScrollMotion, usePaneVisitRetained} from "@/lib/workspace/paneReturnMemento";
 import {usePaneOutlineCommands} from "@/lib/panes/paneChrome";
+import {activateTargetLink} from "@/lib/panes/targetLinkActivation";
+import {useLatestWorkspace} from "@/lib/workspace/store";
+import {routeFor} from "@/lib/resources/localResource";
 import {useNativeKeyboardVisibility} from "@/lib/ui/useKeyboardInset";
 import {ClipboardWriteUnavailableError} from "@/lib/ui/copyText";
 import {useRenderEnvironment} from "@/lib/renderEnvironment/provider";
@@ -92,6 +95,24 @@ function OutlineRoot(props: Props) {return useLocalOutlineRoot(props).view;}
 export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, prelude = EMPTY_INTENTS, apiRef, filter = "", occurrencePrefix = rootRef, entering, onControllerReady, childrenVisible = true,
   attached = true, historyAllowance = null, presentationAllowance = null, rootPresentation = "paper", initialRows = 32, quietOpening = false}: Props): LocalOutlineRoot {
   const runtime = useWritingRuntime();
+  const stage = useStage(), workspace = useLatestWorkspace();
+  const onDisplacedNote = useCallback((ref: string, reason: string) => {
+    const href = routeFor(ref);
+    if (href === null) throw new Error("Displaced writing needs a permanent address");
+    const key = `displaced-note:${ref}`;
+    stage.hold({key, owner: {address: {kind: "Workspace"}}, frame: null, risk: false, attempt: 0,
+      line: {fact: "the note is saved on this device.", reason}, verbs: [
+        {label: "open note", href, onActivate: event => {
+          const current = workspace();
+          const result = activateTargetLink({event, target: {href}, runtime: {
+            activateTarget: input => current.activateWorkspaceTarget({...input, originPaneId: current.state.active_primary_pane_id}),
+          }});
+          if (result === "handled-default" || result === "handled-new-pane") stage.dismiss(key);
+          return result;
+        }},
+        {label: "dismiss", commandKey: "DismissDisplacedNote", run: () => stage.dismiss(key)},
+      ]});
+  }, [stage, workspace]);
   const guard = useWorkGuard();
   const accountId = useAuthoredAccountId();
   const beforeLayout = usePaneBeforeLayout();
@@ -129,14 +150,14 @@ export function useLocalOutlineRoot({rootRef, workPageRef = null, rootField, pre
   useLayoutEffect(() => {
     const history = new OutlineHistory(runtime, setFailure, historyAllowance ?? new OutlineHistoryAllowance(), notify, workPageRef);
     const controller = new OutlineController(runtime, history, input, rootRef, branch, configuredField, prelude, notify, changed, guard, pending.value, presentationAllowance ?? new OutlinePresentationAllowance(notify),
-      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows);
+      (anchor, focus) => pane.current.revealAnchor(`outline:${occurrencePrefix}`, anchor, focus), retained ? () => pane.current.paneInputLease() : null, initialRows, onDisplacedNote);
     controller.beforeLayout = () => pane.current.beforeLayout();
     setMounted({id: crypto.randomUUID(), controller});
     if (apiRef) apiRef.current = controller;
     return () => {if (apiRef?.current === controller) apiRef.current = null; controller.close(); history.close();};
     // Presentation and latent-page props update the mounted session below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows]);
+  }, [runtime, input, rootRef, workPageRef, branch, notify, changed, guard, historyAllowance, presentationAllowance, occurrencePrefix, retained, initialRows, onDisplacedNote]);
   const controller = current?.controller ?? null;
   useLayoutEffect(() => {
     if (attached) setPresented(true);

@@ -1,7 +1,7 @@
 "use client";
 /** Saved notes reuse the existing contextual formatting, references and attachment
  * UI. Supplied history joins the containing outline; standalone surfaces own theirs. */
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useIndexRowWindow } from "@/lib/collections/indexRowWindow";
 import * as Y from "yjs";
 import { bodyInline, readBody } from "@nexus/authored/documents";
@@ -32,7 +32,7 @@ export default function AuthoredNoteEditor({ document, label, editable = true, a
     const unsubscribe = document.subscribePendingEdits(update); update();
     return () => {unsubscribe(); release?.();};
   }, [document, row]);
-  const [body, setBody] = useState(() => readBody(document.doc));
+  const body = useMemo(() => readBody(document.doc), [document]);
   const [own,setOwn]=useState<{document:WritingDocument;origin:symbol;manager:Y.UndoManager}|null>(null);
   useEffect(()=>{
     if(history)return;
@@ -42,16 +42,11 @@ export default function AuthoredNoteEditor({ document, label, editable = true, a
     return()=>{manager.clear();manager.destroy();};
   },[document,history]);
   useEffect(() => history?.retain(), [history]);
-  useEffect(() => {
-    const update = () => setBody(readBody(document.doc));
-    document.doc.on("update", update); update();
-    return () => document.doc.off("update", update);
-  }, [document]);
   const wordsAtRisk = useWordsAtRisk([document.ref]);
   const {say} = useOutcome();
   if(!history && own?.document!==document)return null;
   const step = (redo: boolean) => replayLocalText(document, own!.manager, redo, () => say({fact: TEXT_LIMIT}));
-  return <NoteEditor wordsAtRisk={wordsAtRisk} embedding={embedding} focus={focus} onAttachmentActiveChange={onAttachmentActiveChange} onLinkInputActiveChange={onLinkInputActiveChange} onSelectionChange={onSelectionChange} onEditorReady={onEditorReady} reference={reference} writing={{document, admitText: history?.admitText ?? ((baseline, write) => admitDisplayedText(document, baseline, own!.origin, write, own!.manager))}} body={body} revision={0} editorKey={document.ref}
+  return <NoteEditor wordsAtRisk={wordsAtRisk} embedding={embedding} focus={focus} onAttachmentActiveChange={onAttachmentActiveChange} onLinkInputActiveChange={onLinkInputActiveChange} onSelectionChange={onSelectionChange} onEditorReady={onEditorReady} reference={reference} writing={{document, admitText: history?.admitText ?? ((baseline, edit) => admitDisplayedText(document, baseline, own!.origin, edit, own!.manager))}} body={body} revision={0} editorKey={document.ref}
     containingNoteRef={document.ref} inspection={inspection} label={label} editable={editable}
     history={history ?? { undo: () => step(false), redo: () => step(true), boundary: () => own!.manager.stopCapturing() }}
     keys={{ ...structuralKeys, ...(allowTaskPrefix && document.ref.startsWith("note_block:") && history?.taskPrefix ? {taskPrefix:history.taskPrefix} : {}), ...(onSplit ? { split: (_left,_right,displayed) => {if(!displayed)throw new Error("bound note split requires its displayed baseline");onSplit(displayed);} } : {}), ...(onJoin ? { join: direction => onJoin(direction,document.capture()) } : {}) }}
