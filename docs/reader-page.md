@@ -55,7 +55,7 @@ a css pixel is about 0.021° on a desk and 0.028° in the phone's hand; the floo
 
 the page set, `--highlight-page-*` and `--find-page`, is paper's marks and paper's find, declared once and by no room.
 
-**find is told from a mark by form, not hue.** a hit is a 3px line in `--find` at the door's offset, with no fill. the current hit is inverse: a `--find` fill under `--ink-on-find`. on a pdf a fill would hide the page's glyphs, so both are drawn in `--find-page`: a hit is the line, the current hit the line in a 2px box. in forced colours a hit keeps its line and the current hit alone takes the system's highlight.
+**find is told from a mark by form, not hue.** a hit is a 3px line in `--find` at the door's offset, with no fill. the current hit is inverse: a `--find` fill under `--ink-on-find`. on a pdf a fill would hide the page's glyphs, so both are drawn in `--find-page`: a hit is the line, the current hit the line in a 2px box. in forced colours the browser decides: chromium fills every highlight with the system's colour and draws no line on it, and firefox paints only what is declared in system colours, so both find highlights are declared so and a hit is not told from the current hit there (`docs/issues/forced-colours-flatten-highlights.md`).
 
 **marks never compose.** in a text a crossing is painted in the topmost mark's colour, as `text/paint.ts` paints it now. on a pdf one layer per page holds every mark and multiplies once against the page; the marks inside do not blend, so a crossing is the topmost mark's own colour and the page's black holds its floor on it. a hovered pdf mark gains a 1px accent line, not a filter. a hovered mark in a text reads `--accent-muted`, a focused one a 2px `--accent` underline.
 
