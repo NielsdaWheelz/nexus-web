@@ -137,6 +137,11 @@ internal class AuthoredBridge(
         require(it.toString() == value && it.version() == 4 && it.variant() == 2)
     }
 
+    private fun requireLease(token: String) {
+        val held = requireNotNull(lease)
+        require(token == held && preparations.holdsLock(held))
+    }
+
     private fun requireImageOwner(request: JSONObject, message: OwnedWebMessage, account: UUID) {
         require(boundAccount == account && documentOwner?.first?.replyProxy === message.replyProxy)
         require(request.getString("account_id") == account.toString() && current(message, account))
@@ -166,8 +171,7 @@ internal class AuthoredBridge(
                 val result = when (frame.getString("op")) {
                     "stage_image" -> {
                         requireImageOwner(frame, message, account)
-                        val token = frame.getString("lease")
-                        require(token == lease && preparations.holdsLock(token))
+                        requireLease(frame.getString("lease"))
                         val bytes = requireNotNull(pixels)
                         require(bytes.size <= imageLimits.getInt("bytes"))
                         val width = frame.getInt("width")
@@ -265,8 +269,7 @@ internal class AuthoredBridge(
                                 JSONObject()
                             }
                             "commit" -> {
-                                val token = request.getString("lease")
-                                require(lease == token && preparations.holdsLock(token))
+                                requireLease(request.getString("lease"))
                                 val frame = request.getJSONObject("frame")
                                 val ids = frame.getJSONArray("image_ids")
                                 val images = List(ids.length()) { stagedImages.getValue(imageId(ids.getString(it))) }
