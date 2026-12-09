@@ -38,8 +38,19 @@ paired webview, with the photographs and timings it names.
 
 ## 2026-12-09 qualification
 
-the seven implementation slices are on `feat/leaf`. chromium and firefox
-passed all 27 applicable temporary cases on `567b520a5` across the full and
-focused replays. in both browsers the page and past journal reading lines moved
-0 px while new branches opened. the [latency gate](leaf-action-latency.md) and
-the paired webview's remaining journeys keep this issue open.
+the seven implementation slices are on `feat/leaf`. on the `b392f14c6`
+runtime, chromium passed 35 applicable cases. firefox passed 31 in the full
+run and both remaining journal cases in focused replays. the corrected firefox
+reading-line case measured 0 px displacement and zero missing frames over
+1,695 frames. the full paired functional replay and focused follow-ups span
+`84ada9343`, `aac8879b2` and `b392f14c6`. the paired page and past-journal
+reading-line probes measured 0 px displacement.
+
+`./scripts/test` passed on `eeae85eb1`. the 98 browser photographs and the
+focused case receipts were reopened and checked against their hashes. see
+`final-b392-1-web`, `journal-fold-replay-1-web`, `journal-reading-replay-1-web`
+and `repo-check-eeae85eb1` in the macbook leaf evidence directory.
+
+the paired webview missed eight of 40 strict samples. the
+[latency gate](leaf-action-latency.md) remains open and the temporary journeys
+are retained.

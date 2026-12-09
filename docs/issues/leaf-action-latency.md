@@ -114,6 +114,15 @@ logical cpus. `android-merged-b392-focused/timing-phase.sha256` verifies that
 run. the separate ten-door firefox profile on the same build measured
 80–145 ms. see `owners-door-profile-1-web/evidence-final.sha256`.
 
+the strict browser replay on `eeae85eb1` used the same runtime. chromium
+and firefox each passed all 40 samples, with maxima of 60.6 ms and 352 ms.
+see `final-b392-1-web/evidence-final.sha256`.
+
+the separate paired cold-leaf replay on `b392f14c6` measured 190.8 and
+368.0 ms in its two uninstrumented controls, and 170.7 and 308.1 ms in
+its two traced samples. the host started at one-minute load 15.75. the
+1,355.3 ms strict tail remains unexplained. see `android-merged-b392-leaf-probe`.
+
 resolve when five cold and five warm runs of leaf open, fold, door and dates
 each take at most 400 ms on chromium, firefox and the paired webview.
 the owner authorized focused `outline_windows` batching on 2026-12-09 if
