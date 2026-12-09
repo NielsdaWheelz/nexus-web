@@ -171,6 +171,11 @@ jarvis draws the same items from the same nexus wire fields (`kind`, `state`, `d
   a visible daily page resolves its canonical ref and liveness in one read.
   an empty day or a deleted page pays an extra point read before the usual
   creation or restoration path.
+- **a new linked capture opens its committed note in the writing cache.**
+  the editor reuses the same note state and subscription as any open editor.
+  the command warms one cache entry even when no row asks for it. an existing
+  note, an already opened entry or a receipt without an exact revision uses
+  the ordinary document owner.
 - **reopen goes to next up,** in nexus and in jarvis. a reopened backlog item would vanish from the page it was pressed on. keyboard undo still restores the exact prior state, so an undone backlog item does return to waiting.
 - **a todo's press records today, wherever its row stands.** today the outline records the page's day, so a todo carried from monday and pressed on wednesday is dated monday. backdating is now two gestures, through `done on`.
 - **lozenges for habits,** in both products. the year view keeps its dots. jarvis shows no week.
