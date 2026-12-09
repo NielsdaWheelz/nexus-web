@@ -29,6 +29,8 @@ join consumes only an ordinary leaf with one live incident link and eligible wor
 
 when only neighboring rows disappear, keep the accepted order key and link-id tie-break. undo owns only actual changes, including the exact added membership or position stamp. redo records its own fresh membership. an independent re-add survives. the displayed ancestor path has no role in saving.
 
+a complete covering read may withdraw a live edge from the outline while keeping its known link id. the writer checks the endpoints, membership and previous positions at commit. a truly unknown link still needs its first lookup. a completed load tells the writer to repeat the command.
+
 ## small cuts
 
 paths start at `apps/web/src`. each designer supplies starting content, keystrokes, final content and caret. replace one complete gesture per pr and delete its former path.
@@ -53,5 +55,7 @@ paths start at `apps/web/src`. each designer supplies starting content, keystrok
 keep a displaced draft until focus leaves it. retain ownership of a skipped move until its repair finishes. the handoff model checks 24 states across these paths. to reproduce the counterexamples, set `Policy` to `"prune"` in a scratch copy of the cfg. use `Kinds = {FALSE}` to isolate the skipped move. this model abstracts newer gestures and the exact window contents. [editor handoff](models/editor-input/EditorHandoff.tla)
 
 an admitted empty branch keeps its subscription. an offscreen branch with rows may become dormant, then resume when its placeholder enters view. tlc checked eight states at a fixed viewport and store revision. set `KeepEmpty = FALSE` to reproduce the old cycle through dormancy and two identical requests. [branch dormancy](models/editor-input/BranchDormancy.tla)
+
+a separate retained-binding check explored 120 states with permanent ids and a revision-matched write snapshot. without the write check, an apparently empty destination could lose the source after a peer re-add or a hidden endpoint. the model checks placement ownership. live checks cover presentation and measured latency.
 
 **costs.** a saved standalone note keeps its address and loses its former placement. a displaced caret stays in the current field until focus leaves or its original filing returns, even when a mirror is visible elsewhere. the “open note” action is session-local. a photo-only note left unfiled can be hard to find after closing. unsaved writing can be lost in a crash before local commit. existing failure recovery copies plain text. prepared neighbors cost bounded memory. a newer destination window can require another press for a cold move, including during continuous edits in that parent. a vault conversion, new recovery inbox and sync rewrite are outside this change.
