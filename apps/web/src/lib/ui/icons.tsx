@@ -286,18 +286,6 @@ export function Speed({ rate, className, size }: PlaybackGlyphProps & { readonly
     style={{ "--dial-angle": (90 * Math.log2(rate)).toFixed(2) } as CSSProperties} />;
 }
 
-const EFFORT_RIM: IconNode[number] = ["path", { d: "M4 15.5a8 8 0 0 1 16 0", key: "rim" }];
-const EFFORT_HUB: IconNode[number] = ["circle", { cx: "12", cy: "15.5", r: "1.5", fill: "currentColor", stroke: "none", key: "hub" }];
-
-/** The effort picker's own dial on the 24 grid: a half rim from nine to three over the pivot
- * (12, 15.5). The needle spans nine to three across the choices; null draws none. */
-export function Effort({ position, className, size }: PlaybackGlyphProps & { readonly position: number | null }) {
-  const needle: IconNode = position === null ? [] : [["path", {
-    d: "M12 15.5V8.5", transform: `rotate(${(-90 + 180 * position).toFixed(2)} 12 15.5)`, className: styles.needle, key: "needle",
-  }]];
-  return <LucideGlyph iconNode={[EFFORT_RIM, ...needle, EFFORT_HUB]} size={size} className={cx(styles.effort, className)} />;
-}
-
 const WORK_RING: IconNode[number] = ["circle", { cx: "12", cy: "12", r: "6.5", key: "ring" }];
 const TODO_SIGNS: Record<Extract<WorkSign, {kind: "todo"}>["state"], IconNode> = {
   backlog: [["circle", {...WORK_RING[1], strokeDasharray: "6.4 3.81", strokeDashoffset: "3.2", strokeLinecap: "butt"}]],

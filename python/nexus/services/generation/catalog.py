@@ -53,7 +53,8 @@ from nexus.schemas.llm import (
     CodexPersonalSelection,
     GenerationCatalog,
     GenerationCatalogRoute,
-    GenerationModelDefault,
+    GenerationFamily,
+    GenerationMaker,
     GenerationModelRow,
     GenerationReasoningRow,
     GenerationRoute,
@@ -78,7 +79,6 @@ from nexus.services.generation.policy import (
     CHAT_CONTEXT_BUDGET_TOKENS,
     CHAT_OUTPUT_BUDGET_TOKENS,
     chat_effort_default,
-    chat_model_default,
     policy,
 )
 
@@ -93,7 +93,7 @@ _READ_SECONDS = 8.0
 _FETCH_SECONDS = 5.0
 _CLEANUP_SECONDS = 2.0
 _TIMEOUT_MESSAGE = "model discovery did not finish before its deadline."
-_PROVIDERS: dict[GenerationApiProvider, tuple[str, str]] = {
+_PROVIDERS: dict[GenerationApiProvider, tuple[str, GenerationMaker]] = {
     "openai": ("OpenAI", "OpenAI"),
     "anthropic": ("Anthropic", "Anthropic"),
     "gemini": ("Gemini", "Google"),
@@ -364,28 +364,16 @@ def _reasoning_labels(
     row: AgentReasoningFacts | ApiReasoningFacts,
 ) -> tuple[str | None, str, str]:
     if row.mode is None and row.effort == "default":
-        return None, "default", row.label
+        return None, "default", row.label.lower()
     mode = (
         {
-            "standard": "Standard",
-            "pro": "Pro",
-            "adaptive": "Adaptive",
-            "between_tools": "Between tools",
-            "disabled": "Thinking Off",
-        }.get(row.mode, row.mode)
+            "between_tools": "between tools",
+            "disabled": "thinking off",
+        }.get(row.mode, row.mode.lower())
         if row.mode is not None
         else None
     )
-    effort = {
-        "none": "None",
-        "minimal": "Minimal",
-        "low": "Low",
-        "medium": "Medium",
-        "high": "High",
-        "xhigh": "Extra High",
-        "max": "Max",
-        "ultra": "Ultra",
-    }.get(row.effort, row.effort)
+    effort = "extra high" if row.effort == "xhigh" else row.effort.lower()
     return mode, effort, effort if mode is None else f"{mode} · {effort}"
 
 
@@ -409,27 +397,22 @@ def _compose(
         else None
     )
     api = api_model_catalog()
-    sources: list[tuple[GenerationRoute, Readiness, list[_Model]]] = [
+    family_labels = {row.model_ref.split(":", maxsplit=1)[-1]: row.label for row in api.models}
+    sources: list[tuple[GenerationRoute, GenerationMaker, Readiness, list[_Model]]] = [
         (
             CodexPersonalRoute(),
+            "OpenAI",
             codex_readiness,
             []
             if codex is None
             else [_codex_model(codex, row) for row in codex.models if row.offered],
-        ),
-        *(
-            (
-                ProviderApiRoute(provider=provider),
-                Ready(last_checked=now),
-                [_api_model(row) for row in api.models if row.offered and row.provider == provider],
-            )
-            for provider in providers
         ),
     ]
     if antigravity:
         sources.append(
             (
                 AntigravityPersonalRoute(),
+                "Google",
                 Ready(last_checked=now),
                 [
                     _Model(
@@ -461,9 +444,18 @@ def _compose(
                 ],
             )
         )
+    sources.extend(
+        (
+            ProviderApiRoute(provider=provider),
+            _PROVIDERS[provider][1],
+            Ready(last_checked=now),
+            [_api_model(row) for row in api.models if row.offered and row.provider == provider],
+        )
+        for provider in providers
+    )
     rows: dict[GenerationSelection, Row] = {}
     routes: list[GenerationCatalogRoute] = []
-    for route, readiness, models in sources:
+    for route, maker, readiness, models in sources:
         provider = route.provider if isinstance(route, ProviderApiRoute) else None
         label, billing, privacy, chain = _disclosure(route)
         model_rows: list[GenerationModelRow] = []
@@ -531,10 +523,15 @@ def _compose(
                     )
                 )
             context, output = _budgets(model.context_window, model.max_output_tokens)
+            family_key = model.key.split(":", maxsplit=1)[-1]
             model_rows.append(
                 GenerationModelRow(
                     key=model.key,
                     label=model.label,
+                    maker=maker,
+                    family=GenerationFamily(
+                        key=family_key, label=family_labels.get(family_key, model.label)
+                    ),
                     description=model.description,
                     source_context_window=model.context_window,
                     source_max_output_tokens=model.max_output_tokens,
@@ -553,11 +550,6 @@ def _compose(
                 billing=billing,
                 privacy=privacy,
                 processor_chain=chain,
-                default_model=(
-                    GenerationModelDefault(model_key=models[0].key, mode=None)
-                    if isinstance(route, AntigravityPersonalRoute)
-                    else chat_model_default(provider)
-                ),
                 models=tuple(model_rows),
             )
         )
@@ -628,7 +620,7 @@ def _disclosure(
 ) -> tuple[str, SubscriptionBilling | MeteredApiBilling, PrivacyDisclosure, ProcessorChain]:
     if isinstance(route, AntigravityPersonalRoute):
         return (
-            "Antigravity subscription",
+            "Antigravity",
             SubscriptionBilling(label="Antigravity subscription"),
             PrivacyDisclosure(
                 summary="Google receives the current question, its attachments and approved tool results. "
