@@ -1,8 +1,8 @@
 # reader connections chord can reset during chrome updates
 
 the `g e` pending timer lives inside the keyboard effect in
-`apps/web/src/app/(authenticated)/media/[id]/chrome.tsx:149-193`. cleanup clears it;
-dependencies include media title and focus mode. a dependency change between the
+`apps/web/src/app/(authenticated)/media/[id]/chrome.tsx`. cleanup clears it.
+dependencies include the media title. a dependency change between the
 two keys can therefore discard the chord. this is source inference, not a
 confirmed causal reproduction.
 

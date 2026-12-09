@@ -6,21 +6,10 @@ import PaneSurface from "@/components/ui/PaneSurface";
 import RadioGroup from "@/components/ui/RadioGroup";
 import Toggle from "@/components/ui/Toggle";
 import { READER_FONT_STACKS } from "@/lib/reader/typography";
-import { useReaderContext, type ReaderProfile } from "@/lib/reader/ReaderContext";
+import { useReaderContext } from "@/lib/reader/ReaderContext";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import styles from "./page.module.css";
 
-const FOCUS_MODES: readonly {
-  value: ReaderProfile["focus_mode"];
-  label: string;
-}[] = [
-  { value: "off", label: "Off" },
-  { value: "distraction_free", label: "Distraction-free" },
-  { value: "paragraph", label: "Paragraph" },
-  { value: "sentence", label: "Sentence" },
-];
-
-/** The reader profile's seven fields; ReaderProvider owns and saves them. */
 export default function SettingsReaderPaneBody() {
   const reader = useReaderContext();
   const p = reader.profile;
@@ -89,13 +78,6 @@ export default function SettingsReaderPaneBody() {
               onChange={(e) => reader.setColumnWidth(Number(e.target.value))}
             />
           </label>
-          <RadioGroup
-            label="Focus mode"
-            presentation="Segmented"
-            value={p.focus_mode}
-            choices={FOCUS_MODES}
-            onChange={reader.setFocusMode}
-          />
           <Toggle
             checked={p.hyphenation === "auto"}
             onCheckedChange={(on) => reader.setHyphenation(on ? "auto" : "off")}

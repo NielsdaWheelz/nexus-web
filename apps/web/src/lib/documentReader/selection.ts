@@ -14,14 +14,12 @@ export function useReaderSelection(
     readonly textSelector: string;
     readonly capture: (selection: Selection) => SelectionCandidate | null;
     readonly onSelection: ((notice: SelectionNotice) => void) | undefined;
-    readonly onSelecting?: (selecting: boolean) => void;
   },
 ) {
   const input = useRef<SelectionEvent["input"]>("pointer");
   const current = useRef(options);
   current.current = options;
   const enabled = options.onSelection !== undefined;
-  const observing = enabled || options.onSelecting !== undefined;
   const sourceElement = useCallback((target: EventTarget | null) => {
     const node = target instanceof Node ? target : null;
     const element = node instanceof Element ? node : node?.parentElement;
@@ -45,7 +43,7 @@ export function useReaderSelection(
   }, [selected]);
 
   useEffect(() => {
-    if (!observing) return;
+    if (!enabled) return;
     let pointer: { id: number; input: "pointer" | "touch"; range: Range | null; changed: boolean; reengaged: boolean; admit: boolean } | null = null;
     let keyboard = false;
     // Completed gestures can precede each other's native clicks. Missing clicks
@@ -88,10 +86,6 @@ export function useReaderSelection(
     const selectionchange = () => {
       const selection = selected();
       if (pointer && !sameRange(pointer.range, selection?.getRangeAt(0) ?? null)) pointer.changed = true;
-      const native = document.getSelection();
-      current.current.onSelecting?.(Boolean(
-        native && !native.isCollapsed && inText(native.anchorNode),
-      ));
       observe();
       if (!selection) {
         touchOwned = false;
@@ -190,17 +184,15 @@ export function useReaderSelection(
     };
     const port = root.current;
     document.addEventListener("selectionchange", selectionchange);
-    if (enabled) {
-      window.addEventListener("pointerdown", down, true);
-      window.addEventListener("pointerup", up, true);
-      window.addEventListener("pointercancel", cancel, true);
-      window.addEventListener("contextmenu", contextmenu, true);
-      window.addEventListener("click", click, true);
-      window.addEventListener("keydown", keydown, true);
-      window.addEventListener("keyup", keyup, true);
-      window.addEventListener("blur", blur);
-      port?.addEventListener("scroll", scroll, { capture: true, passive: true });
-    }
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("contextmenu", contextmenu, true);
+    window.addEventListener("click", click, true);
+    window.addEventListener("keydown", keydown, true);
+    window.addEventListener("keyup", keyup, true);
+    window.addEventListener("blur", blur);
+    port?.addEventListener("scroll", scroll, { capture: true, passive: true });
     return () => {
       blur();
       document.removeEventListener("selectionchange", selectionchange);
@@ -214,7 +206,7 @@ export function useReaderSelection(
       window.removeEventListener("blur", blur);
       port?.removeEventListener("scroll", scroll, true);
     };
-  }, [root, options.identity, options.textSelector, enabled, observing, sourceElement, selected, captureSelection]);
+  }, [root, options.identity, options.textSelector, enabled, sourceElement, selected, captureSelection]);
 
   return { input, captureSelection };
 }
