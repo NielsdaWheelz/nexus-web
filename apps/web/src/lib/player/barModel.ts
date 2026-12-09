@@ -93,6 +93,21 @@ export function barMode(session: PlayerSession, read: SubjectRead): BarMode {
   }
 }
 
+/** The rail still presents a failed initial queue read in its bar. The phone sign can be its only witness. */
+export function playerStatus(
+  { state, queue, preferences, pendingPlayback }: PlayerSession,
+  surface?: "Rail",
+): { failed: boolean; sounding: boolean; description: string | null } {
+  const failed = state.kind === "Unavailable"
+    || (state.kind === "Loaded" && (state.error !== null || state.playbackFailed))
+    || queue.error !== null || preferences?.application.kind === "Failed"
+    || (surface !== "Rail" && state.kind === "Absent" && pendingPlayback === null && !queue.known && queue.index.kind === "Failed");
+  const sounding = state.kind === "Loaded" && (state.phase === "Playing" || state.phase === "Buffering");
+  const description = failed ? "playback needs attention" : sounding
+    ? `${state.phase === "Buffering" ? "buffering" : "playing"}: ${state.source.descriptor.title}` : null;
+  return { failed, sounding, description };
+}
+
 const ALL: readonly BarKey[] = ["previous", "back", "disc", "forward", "next", "speed", "chapters", "upNext", "more"];
 
 /** The keys a mode offers, each enabled unless its precondition fails. A key absent from the map
@@ -143,13 +158,13 @@ export function liveKeys(mode: BarMode, session: PlayerSession): ReadonlyMap<Bar
 
 type MiniKey = Extract<BarKey, "upNext" | "disc">;
 
-/** The mini's two keys: the disc rightmost, up next beside it only while nothing sounds. */
-export function miniKeys(mode: BarMode): ReadonlySet<MiniKey> {
+/** Null when there is no mini. Otherwise the disc is rightmost, with up next beside it while quiet. */
+export function miniKeys(mode: BarMode): ReadonlySet<MiniKey> | null {
   const keys = (...names: MiniKey[]): ReadonlySet<MiniKey> => new Set(names);
   switch (mode.kind) {
-    case "Unknown": return mode.read === "Failed" ? keys("upNext") : keys();
+    case "Unknown": return mode.read === "Failed" ? keys("upNext") : null;
     case "UpdateRequired": case "NotResponding": return keys();
-    case "Empty": case "Finished": return keys("upNext");
+    case "Empty": case "Finished": return null;
     case "Starting": case "Advancing": return keys("disc");
     case "Stopped": return keys("upNext", "disc");
     case "Active":

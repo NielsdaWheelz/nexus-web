@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Account-lifetime desktop visibility, independent of playback and mobile chrome.
+ * The desktop choice and the phone's sheet, independent of playback.
  * Only explicit choices write the tab's optional session preference. Rail-open
  * focus waits for the visible region's commit; later commands retire that request.
  */
@@ -18,11 +18,17 @@ import {
   type RefObject,
 } from "react";
 import { getInteractionOwner } from "@/lib/ui/overlay";
+import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
+
+type SheetTarget = "Player" | "Queue";
 
 interface PlayerPresentation {
   visible: boolean;
+  sheet: SheetTarget | null;
   show(options: { focus: boolean }): void;
   hide(): void;
+  openSheet(target: SheetTarget): void;
+  closeSheet(): void;
   regionId: string;
   railRef: RefObject<HTMLButtonElement | null>;
   regionRef: RefObject<HTMLElement | null>;
@@ -32,6 +38,12 @@ const PlayerPresentationContext = createContext<PlayerPresentation | null>(null)
 
 export function PlayerPresentationProvider({ accountId, children }: { accountId: string; children: ReactNode }) {
   const [visible, setVisible] = useState(false);
+  const isMobile = useIsMobileViewport();
+  const [target, setTarget] = useState<SheetTarget | null>(null);
+  const sheet = isMobile ? target : null;
+  const openSheet = useCallback((next: SheetTarget) => { if (isMobile) setTarget(next); }, [isMobile]);
+  const closeSheet = useCallback(() => setTarget(null), []);
+  useLayoutEffect(closeSheet, [accountId, isMobile, closeSheet]);
   const regionId = useId();
   const railRef = useRef<HTMLButtonElement>(null);
   const regionRef = useRef<HTMLElement>(null);
@@ -80,7 +92,8 @@ export function PlayerPresentationProvider({ accountId, children }: { accountId:
     regionRef.current?.focus({ preventScroll: true });
   }, [visible]);
 
-  const value = useMemo(() => ({ visible, show, hide, regionId, railRef, regionRef }), [visible, show, hide, regionId]);
+  const value = useMemo(() => ({ visible, sheet, show, hide, openSheet, closeSheet, regionId, railRef, regionRef }),
+    [visible, sheet, show, hide, openSheet, closeSheet, regionId]);
   return <PlayerPresentationContext value={value}>{children}</PlayerPresentationContext>;
 }
 
