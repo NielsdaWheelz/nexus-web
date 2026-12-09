@@ -118,10 +118,18 @@ export default defineConfig({
         rmSync(nativeOutDir, { recursive: true, force: true });
         mkdirSync(nativeOutDir, { recursive: true });
         cpSync(outDir, nativeOutDir, { recursive: true });
+        // Only the hosted shell advertises installation. Hash the exact bytes it serves.
+        cpSync(path.resolve(__dirname, "../android/ic_launcher-playstore.png"), path.join(outDir, "brand/launcher.png"));
+        const hostedHead = [
+          '<link rel="manifest" href="/manifest.webmanifest">',
+          '<link rel="apple-touch-icon" href="/_nexus/app/brand/launcher.png">',
+          '<meta name="nexus-offline-package" content="__NEXUS_PACKAGE__">',
+        ].join("\n");
+        writeFileSync(entry, readFileSync(entry, "utf8").replace("</head>", hostedHead + "\n</head>"));
         function closure(directory: string, prefix: string): string[] {
           return readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? closure(path.join(directory, entry.name), `${prefix}/${entry.name}`) : [`${prefix}/${entry.name}`]);
         }
-        const assets = [...closure(outDir, "/_nexus/app"), ...closure(path.resolve(__dirname, "public/_nexus/authored"), "/_nexus/authored")].filter(asset => !asset.endsWith("security-headers.json"));
+        const assets = ["/manifest.webmanifest", ...closure(outDir, "/_nexus/app"), ...closure(path.resolve(__dirname, "public/_nexus/authored"), "/_nexus/authored")].filter(asset => !asset.endsWith("security-headers.json"));
         const policy = appCsp({ workspace: true, nonce: "__NEXUS_NONCE__", dev: false, https: true, ws: [], connect });
         const routing = await build({ configFile: false, publicDir: false, build: {
           write: false,
@@ -130,7 +138,7 @@ export default defineConfig({
         const bundle = Array.isArray(routing) ? routing[0] : routing;
         if (!bundle || !("output" in bundle) || bundle.output[0]?.type !== "chunk")
           throw new Error("workspace member route was not bundled");
-        writeFileSync(path.resolve(__dirname, "public/workspace-sw.js"), bundle.output[0].code + "\n" + serviceWorker(assets, policy));
+        writeFileSync(path.resolve(__dirname, "public/workspace-sw.js"), bundle.output[0].code + "\n" + serviceWorker(assets, policy, entry, bundle.output[0].code));
       },
     },
   ],
@@ -138,8 +146,8 @@ export default defineConfig({
 });
 
 
-function serviceWorker(assets: string[], policy: string): string {
-  const revision = createHash("sha256").update(assets.map(asset => readFileSync(path.join(__dirname, "public", asset))).reduce((hash, value) => hash + createHash("sha256").update(value).digest("hex"), "")).digest("hex");
+function serviceWorker(assets: string[], policy: string, entry: string, routeCode: string): string {
+  const checksums = Object.fromEntries(assets.map(asset => [asset, createHash("sha256").update(readFileSync(path.join(__dirname, "public", asset))).digest("base64")]));
   // The cached document also admits the historical bare and unmatched settings paths.
   // Pane parameter validity remains with the pane model after the document opens.
   const paths = [
@@ -151,20 +159,28 @@ function serviceWorker(assets: string[], policy: string): string {
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     .replace(/\/:[^/]+/g, "/[^/]+")
   ).join("|")})$`);
-  return String.raw`const CACHE=${JSON.stringify("nexus-workspace-" )}+${JSON.stringify(revision)};
-const ASSETS=${JSON.stringify(assets)};
+  // Normalize the package's self-reference before hashing, then seal the final HTML.
+  const revision = createHash("sha256").update(JSON.stringify([checksums, policy, navigation.source, routeCode])).digest("hex");
+  const html = readFileSync(entry, "utf8").replace("__NEXUS_PACKAGE__", revision);
+  writeFileSync(entry, html);
+  checksums["/_nexus/app/index.html"] = createHash("sha256").update(html).digest("base64");
+  return String.raw`const REVISION=${JSON.stringify(revision)};
+const CACHE="nexus-workspace-"+REVISION;
+const CHECKSUMS=${JSON.stringify(checksums)};
+const ASSETS=Object.keys(CHECKSUMS);
+const staticRequest=asset=>new Request(asset,{cache:"reload",credentials:"omit",redirect:"error",integrity:"sha256-"+CHECKSUMS[asset]});
 const POLICY=${JSON.stringify(policy)};
 self.addEventListener("install",event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   // Bound the cold install's network fan-out. Activation still waits for the full closure.
   const batchSize=32;
   for(let start=0;start<ASSETS.length;start+=batchSize)
-    await cache.addAll(ASSETS.slice(start,start+batchSize));
+    await cache.addAll(ASSETS.slice(start,start+batchSize).map(staticRequest));
 })()));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith("nexus-workspace-")&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
-self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{const cache=await caches.open(CACHE);const ready=(await Promise.all(ASSETS.map(asset=>cache.match(asset)))).every(Boolean);event.ports[0]?.postMessage({ready});})());});
+self.addEventListener("message",event=>{if(event.data?.op==="ready")event.waitUntil((async()=>{const cache=await caches.open(CACHE);const ready=event.data.revision===REVISION&&(await Promise.all(ASSETS.map(asset=>cache.match(asset)))).every(Boolean);event.ports[0]?.postMessage({ready,revision:REVISION});})());});
 self.addEventListener("fetch",event=>{const request=event.request,url=new URL(request.url);if(request.method!=="GET"||url.origin!==self.location.origin)return;
-if(ASSETS.includes(url.pathname)){event.respondWith((async()=>{const cache=await caches.open(CACHE);return await cache.match(url.pathname)||fetch(request);})());return;}
+if(ASSETS.includes(url.pathname)){event.respondWith((async()=>{const cache=await caches.open(CACHE);return await cache.match(url.pathname)||fetch(staticRequest(url.pathname));})());return;}
 if(request.mode!=="navigate"||!${navigation}.test(url.pathname))return;
 event.respondWith((async()=>{const cached=await(await caches.open(CACHE)).match("/_nexus/app/index.html");if(!cached)throw Error("offline workspace shell incomplete");const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));const html=(await cached.text()).replaceAll("__NEXUS_NONCE__",nonce);return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":POLICY.replaceAll("__NEXUS_NONCE__",nonce),"Cache-Control":"no-store"}});})());});`;
 }
