@@ -4,8 +4,8 @@ CONSTANTS KeepEmpty, UseCurrentGeometry
 VARIABLES rawEmpty, projectedEmpty, near, phase, requests
 vars == <<rawEmpty, projectedEmpty, near, phase, requests>>
 
-\* One branch at a fixed viewport. Its last read and projected children can
-\* differ after a local move. A branch with rows may begin asleep after a scroll.
+\* One branch at a fixed viewport. The projection's rows and gaps count even
+\* without mounted DOM. An asleep branch keeps an estimate until it can read.
 Init == /\ rawEmpty \in BOOLEAN /\ projectedEmpty \in BOOLEAN /\ near \in BOOLEAN
         /\ phase \in IF projectedEmpty THEN {"loaded"} ELSE {"loaded", "dormant"}
         /\ requests = 0
@@ -18,7 +18,11 @@ Wake == /\ phase = "dormant" /\ near
         /\ UNCHANGED <<rawEmpty, projectedEmpty, near>>
 Receive == /\ phase = "reading" /\ phase' = "loaded"
            /\ UNCHANGED <<rawEmpty, projectedEmpty, near, requests>>
-Next == Sleep \/ Wake \/ Receive \/ UNCHANGED vars
+MoveLastChild == /\ phase = "loaded" /\ ~projectedEmpty /\ projectedEmpty'=TRUE
+                 /\ UNCHANGED <<rawEmpty, near, phase, requests>>
+ObserveEmpty == /\ projectedEmpty /\ ~rawEmpty /\ rawEmpty'=TRUE
+                /\ UNCHANGED <<projectedEmpty, near, phase, requests>>
+Next == Sleep \/ Wake \/ Receive \/ MoveLastChild \/ ObserveEmpty \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars
 
 OneReadAtFixedViewport == requests <= 1
