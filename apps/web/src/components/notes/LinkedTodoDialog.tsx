@@ -24,7 +24,7 @@ export function useLinkedWorkCapture(scope: string | object | null, fallback: Re
   const { platform } = useRenderEnvironment();
   const [request, setRequest] = useState<{scope: string | object; kind: LinkedWorkKind; passage: LinkedTodoPassage; anchor: ReturnFocusTarget} | null>(null);
   if (request && request.scope !== scope) setRequest(null);
-  if (error && !(error instanceof CommandTooLargeError)) throw error;
+  if (error) throw error;
   return {
     history,
     open(kind: LinkedWorkKind, passage: LinkedTodoPassage, anchor: ReturnFocusTarget) {if (scope !== null) setRequest({scope, kind, passage, anchor});},

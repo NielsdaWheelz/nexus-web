@@ -152,8 +152,15 @@ export class WritingRuntime {
   run(intent: Intent, selection: Partial<StateSelection> = {}, credit: PageCredit = null, highlight_registers: ReadonlyMap<string, HighlightRegisters> = new Map()): Promise<LocalCommit> {
     return this.enqueue(intent, { selection, credit, highlight_registers, foldOrigin: null });
   }
-  private enqueue(intent: Intent, { selection, credit, highlight_registers, foldOrigin }: {
+  /** A capture has no live document mutation to recover if admission refuses its size. */
+  runCapture(intents: readonly Intent[]): Promise<LocalCommit> {
+    return this.enqueue({kind: "batch", intents: [...intents]}, {
+      selection: {}, credit: null, highlight_registers: null, foldOrigin: null, refuseOversize: true,
+    });
+  }
+  private enqueue(intent: Intent, { selection, credit, highlight_registers, foldOrigin, refuseOversize = false }: {
     selection: Partial<StateSelection>; credit: PageCredit; highlight_registers: ReadonlyMap<string, HighlightRegisters> | null; foldOrigin: unknown;
+    refuseOversize?: boolean;
   }): Promise<LocalCommit> {
     if (this.retired) return Promise.reject(new Error("Writing account is closed"));
     if (this.capture_scope) {
@@ -170,7 +177,7 @@ export class WritingRuntime {
     const owner = this.reserve(credit);
     if (highlight_registers !== null) owner.highlight_registers = new Map(highlight_registers);
     const capturesExcerpt = (command: Intent): boolean => command.kind === "batch" ? command.intents.some(capturesExcerpt) : command.kind === "create_highlight" || command.kind === "update_highlight" && command.selection !== null || command.kind === "capture_passage";
-    owner.reject_oversize = frozen.kind === "create_page" || capturesExcerpt(frozen);
+    owner.reject_oversize = refuseOversize || frozen.kind === "create_page" || capturesExcerpt(frozen);
     owner.intent = frozen;
     owner.selection = inferred;
     if (waiting && foldOrigin !== null && foldOrigin !== undefined && frozen.kind === "edit_title") this.queuedTitle = {owner, origin: foldOrigin};
