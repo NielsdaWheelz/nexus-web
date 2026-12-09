@@ -117,7 +117,8 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
       const settled = submitted.open?.kind !== "selection" || selectionEditor.current?.settleNativeInput() === true;
       const current = draft.read();
       const sameDraft = settled && !current.hyperlink && !current.attachment && current.revision === submitted.revision;
-      if (sameDraft) {setIssue(null); setNote(emptyBody());}
+      setIssue(current => current === recovery ? null : current);
+      if (sameDraft) setNote(emptyBody());
       done(receipt, sameDraft);
     };
     setBusy(true);
