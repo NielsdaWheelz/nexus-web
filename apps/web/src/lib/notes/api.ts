@@ -46,7 +46,7 @@ export async function captureTodoToday(history: OutlineHistory, localDate: strin
     ...page.prelude, createNoteIntent(ref, bodyText(text)), link,
     {kind:"set_work_designation", ref, designation:{kind:"todo", enabled:true}},
     {kind:"set_todo", ref, lifecycle:{state:"next_up", completed_on:null}, due_date:due, today:localDate},
-  ]);
+  ]).result;
 }
 export type DailyLocator = { readonly kind: "Today" } | { readonly kind: "LocalDate"; readonly value: string };
 export function dailyDateFor(locator: DailyLocator, calendarTimeZone: string): string | null {

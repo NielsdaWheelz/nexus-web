@@ -10,7 +10,7 @@ import type { Retract, Verb, Verbs } from "@/components/feedback/stage";
 import NoteEditor, { type NoteEditorHandle } from "@/components/notes/NoteEditor";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
-import {useLinkedWorkCapture} from "@/components/notes/LinkedTodoDialog";
+import {useCardDialog} from "@/components/notes/CardDialog";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import FloatingActionSurface from "@/components/ui/FloatingActionSurface";
@@ -33,6 +33,7 @@ import { useOverlay } from "@/lib/ui/overlay";
 import { isTextEntryTarget } from "@/lib/ui/eventTarget";
 import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import { bodyHasContent } from "@nexus/authored/body";
+import type { Settled } from "./useSelectionComposer";
 import type { MediaAnnotations } from "./annotations";
 import type { AnnotationVerbs, MobileSelection } from "./useAnnotationVerbs";
 import HighlightColourPicker, { Colours } from "./HighlightColourPicker";
@@ -122,7 +123,8 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   const viewport = useMobileViewport();
   const { draft, opening, annotation } = composer;
   const {say} = useOutcome();
-  const linkedWork = useLinkedWorkCapture(opening?.id ?? null, returnFocus);
+  const card = useCardDialog(opening?.id ?? null, composer.cardHistory, composer.cardAdded, returnFocus);
+  const report = (result: Settled) => {if (result.kind === "Refused") say(result.line);};
   const copying = usePassageCopy(draft?.id);
   const copy = copying.copy;
   const fieldId = useId();
@@ -343,11 +345,12 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     const failed = draft.issue?.kind === "Failed" ? draft.issue : null;
     const refused = draft.issue?.kind === "Capture" || draft.issue?.kind === "Capacity" ? draft.issue : null;
     const saving = failed ? draft.operation !== null : draft.operation?.kind === "Save" || draft.operation?.kind === "Ensure";
-    const localReason = failed ? "retry saving first."
+    const localReason = draft.operation ? "the last action is still running."
+      : draft.issue?.kind === "Orphaned" ? draft.issue.line.fact
+      : failed ? "retry saving first."
       : draft.attachmentActive ? "finish the attachment first."
       : draft.linkInputActive ? "finish the link first."
-      : draft.referenceActive ? "finish the reference first."
-      : draft.operation ? "the last action is still running." : null;
+      : draft.referenceActive ? "finish the reference first." : null;
     const blockedReason = localReason ?? composer.selectionBlocked
       ?? (sourceChanged && draft.highlightId === null ? "the text changed. select the passage again."
         : refused ? refused.line.fact : unavailable && !draft.highlightId ? "this passage is no longer available." : null);
@@ -368,7 +371,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     // A failed local commit retries its retained command, never a second save.
     const saveAction = failed ? command("RetryPassageSave", "retry saving", <Icon.Again size={16} aria-hidden="true" />, failed.retry, saving ? "saving." : null)
       : command("SavePassageNote", hasNote ? "save annotation" : "save highlight", <Icon.Save size={16} aria-hidden="true" />,
-        ({ triggerEl }) => { if (settleInput(triggerEl)) composer.save(); }, blockedReason);
+        ({ triggerEl }) => { if (settleInput(triggerEl)) void composer.save().then(report); }, blockedReason);
     const chatAction = command("AskLibrarian", "ask librarian", <Icon.Chat size={16} aria-hidden="true" />,
       ({ triggerEl }) => { if (settleInput(triggerEl)) composer.askLibrarian(); }, blockedReason);
     const highlightId = draft.highlightId;
@@ -384,20 +387,14 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       : command(draft.highlightId ? "ShareHighlight" : "SharePassage", draft.highlightId ? "share highlight" : "share passage", <Icon.Share aria-hidden="true" />,
         ({ triggerEl }) => verbs.share(triggerEl), draft.highlightId ? null : blockedReason)), hasPopup: "dialog" as const };
     const options: ActionDescriptor[] = isMobile ? [copyAction, shareAction] : [];
-    for (const kind of ["todo", "card"] as const) {
-      if (kind === "card" && draft.highlightId !== null) continue;
-      options.push({kind: "command", id: kind === "todo" ? "AddLinkedTodo" : "AddLinkedCard", label: `add linked ${kind}`, icon: null,
-        hasPopup: "dialog", restoreFocusOnClose: false, disabled: blockedReason !== null || !linkedWork.history,
-        disabledReason: blockedReason ?? (!linkedWork.history ? "opening local writing." : undefined),
-        onSelect: () => {
-          const passage = composer.linkedTodoPassage();
-          if (passage && (kind === "todo" || passage.kind === "selection")) linkedWork.open(kind, passage, () => moreTrigger.current ? {element: moreTrigger.current, preventScroll: true} : null);
-          else say({fact: "select the passage again."});
-        }});
-    }
-    const history = linkedWork.history;
-    if (history?.canUndo()) options.push({kind: "command", id: "UndoLinkedWork", label: "undo linked item", icon: null, onSelect: () => history.undo()});
-    if (history?.canRedo()) options.push({kind: "command", id: "RedoLinkedWork", label: "redo linked item", icon: null, onSelect: () => history.redo()});
+    options.push({kind: "command", id: "MakeCard", label: "card", icon: null,
+      hasPopup: "dialog", restoreFocusOnClose: false, disabled: blockedReason !== null || !composer.cardAvailable,
+      disabledReason: blockedReason ?? (!composer.cardAvailable ? "opening local writing." : undefined),
+      onSelect: () => {
+        const answer = composer.cardAnswer();
+        if (answer) card.open(answer, () => moreTrigger.current ? {element: moreTrigger.current, preventScroll: true} : null);
+        else say({fact: "select the passage again."});
+      }});
     if (isMobile && draft.highlightId === null) options.push({ kind: "command", id: "RefinePassage", label: "adjust selection", icon: null,
       onSelect: composer.reselect, disabled: localReason !== null || confirming, disabledReason: localReason ?? (confirming ? "apply or cancel the selection first." : undefined) });
     if (draft.highlightId) {
@@ -421,9 +418,12 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       describedBy={[passageField ? fieldId : null, inputIssue ? inputFieldId : null].filter(Boolean).join(" ") || undefined} />;
     const chatDescription = [chatField ? chatFieldId : null, inputIssue ? inputFieldId : null].filter(Boolean).join(" ") || undefined;
     const toolbar = <div className={styles.dock} data-selection-composer={opening.id} data-mobile={isMobile} data-passage-interaction>
-      <HighlightColourPicker key={opening.id} active={!isMobile || paneActive} selected={isMobile && fresh ? draft.color : annotation?.color ?? "yellow"} persisted={isMobile ? !fresh : draft.highlightId !== null}
+      <HighlightColourPicker key={opening.id} active={!isMobile || paneActive} selected={isMobile && fresh ? draft.color : annotation?.color ?? draft.color} persisted={isMobile ? !fresh : draft.highlightId !== null}
         disabledReason={fresh ? blockedReason : localReason ?? (confirming ? "apply or cancel the selection first." : null)} busy={draft.operation?.kind === "Highlight"}
-        onSelect={isMobile && fresh ? composer.setColor : verbs.highlight} primaryAction={isMobile && fresh ? save : undefined} size={isMobile ? "comfortable" : undefined} />
+        onSelect={(color, picked) => {
+          if (isMobile && fresh) composer.setColor(color);
+          else void composer.highlight(color, picked).then(report);
+        }} primaryAction={isMobile && fresh ? save : undefined} size={isMobile ? "comfortable" : undefined} />
       {annotateAction ? <RecoverableSelectionAction action={annotateAction} help={annotateAction.label} busy={false}
         returnFocus={() => copyTrigger.current ?? moreTrigger.current ?? returnFocus()} onBlur={event => {
           const trigger = event.currentTarget;
@@ -455,7 +455,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         ? <Hold id={`preparation:${draft.id}`} attempt={failed.attempt} risk line={UNSAVED} verbs={[retrySave(failed.retry, saving), copyText]} /> : null}
       {canQuote && chatField ? <Field id={chatFieldId} line={chatField.line} verbs={chatField.verbs} /> : null}
     </>;
-    return <div data-mobile={isMobile} className={styles.selectionComposer} onKeyDown={linkedWork.onKeyDown}>
+    return <div data-mobile={isMobile} className={styles.selectionComposer}>
       {toolbar}
       {isMobile ? <div className={styles.selectionDetails} data-fresh={fresh}>{refinementControls}{savedAnnotation}{feedback}</div> : <>{savedAnnotation}</>}
       <div className={isMobile ? styles.selectionInputRow : undefined}
@@ -470,7 +470,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
               focus={!isMobile && placed && opening.focus ? { selection: draft.selection ?? "end", serial: opening.serial, preventScroll: true } : null}
               onEdit={edit => { setInputRefusal(null); composer.edit(edit); }} onSelectionChange={composer.selection} onAttachmentActiveChange={composer.attachmentActive} onLinkInputActiveChange={composer.linkInputActive}
               history={{ undo: composer.undo, redo: composer.redo, boundary: composer.historyBoundary }}
-              onSave={!isMobile && fresh ? composer.save : undefined} onAskLibrarian={canQuote ? () => composer.askLibrarian() : undefined} />
+              onSave={!isMobile && fresh ? () => void composer.save().then(report) : undefined} onAskLibrarian={canQuote ? () => composer.askLibrarian() : undefined} />
           </PaneReturnVisitScope>
         </div>
         {isMobile ? <div className={styles.selectionSecondary}>
@@ -480,7 +480,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
       </div>
       {!isMobile ? feedback : null}
       {copying.notice}
-      {linkedWork.dialog}
+      {card.dialog}
     </div>;
   };
   const recolouring = verbs.recolouring ? store.annotation(verbs.recolouring) : null;

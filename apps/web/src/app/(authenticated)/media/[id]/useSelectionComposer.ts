@@ -14,10 +14,11 @@ import { noteEditorAttachmentOwnerId } from "@/components/notes/NoteEditor";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import type { Line } from "@/components/feedback/stage";
+import { useOutcome } from "@/components/feedback/Feedback";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
-import { getInteractionGeneration, getInteractionOwner, type Layer } from "@/lib/ui/overlay";
+import { getInteractionGeneration, getInteractionOwner } from "@/lib/ui/overlay";
 import { useServerValue, type Visit } from "@/lib/api/serverState";
 import { convertReaderQuestion } from "@nexus/authored/markdown";
 import { useChatSelection } from "@/lib/chat/selectionMemory";
@@ -27,15 +28,17 @@ import { createRandomId } from "@/lib/createRandomId";
 import { rejectedSelectionFact, useReaderState, type DraftAnchor, type Mark, type SelectionCapture, type SelectionEvent, type SelectionNotice } from "@/lib/documentReader/DocumentReader";
 import type { Reader } from "@/lib/documentReader/runtime";
 import { type HighlightColor } from "@/lib/documentReader/model";
-import { captureSelection, createHighlight, recolorHighlight, type SourceLabel, type Capture } from "@/lib/documentReader/annotations";
+import { captureSelection, createHighlight, recolorHighlight, type SourceLabel, type Capture, type ReaderAnnotation } from "@/lib/documentReader/annotations";
+import { keepColour, stickyColour } from "@/lib/documentReader/stickyColour";
 import { LocalCommitError, isAuthoredStorageFailure, type LocalCommit } from "@/lib/notes/runtime";
-import { createLink, prepareTarget, type LinkedTodoPassage } from "@/lib/resourceGraph/links";
+import { useCardNotice, useLocalWorkHistory } from "@/lib/notes/work";
+import { captureCard, createLink, LinkInputRefusal, prepareTarget, type CardAnswer } from "@/lib/resourceGraph/links";
 import type { ReferenceInputHost } from "@/lib/resourceGraph/useReferenceInput";
 import { bodyHasContent, emptyBody } from "@nexus/authored/body";
 import { useAuthoredQuery, useWritingRuntime } from "@/lib/notes/hooks";
 import { definePaneVisitDataKey, usePaneVisitIdentity } from "@/lib/workspace/paneReturnMemento";
 import type { MediaAnnotations } from "./annotations";
-import { emptyDraftHistory, recordDraftEdit, samePassage, type ComposerDraft, type NoteEdit } from "./selectionDrafts";
+import { emptyDraftHistory, recordDraftEdit, samePassage, type ComposerDraft, type DraftIssue, type NoteEdit } from "./selectionDrafts";
 
 const CATALOG_VISIT = definePaneVisitDataKey<Visit<Catalog>>("Reader.ChatCatalog");
 type Opening = { id: string; draftId: string; focus: boolean; ownsFocus: boolean; serial: number };
@@ -44,7 +47,12 @@ type SelectionSubject = { readonly id: string; readonly capture: SelectionCaptur
 type Command =
   | { kind: "Save" }
   | { kind: "Ensure" }
-  | { kind: "Highlight"; color: HighlightColor };
+  | { kind: "Highlight"; color: HighlightColor; picked: boolean; onMarked?: (id: string) => void }
+  | { kind: "Card" };
+export type Settled =
+  | { kind: "Done"; id: string }
+  | { kind: "Refused"; line: Line }
+  | { kind: "Held" };
 
 export const SOURCE_CHANGED: Line = { fact: "the text changed.", reason: "your words are kept." };
 const HIGHLIGHT_DELETED: Line = { fact: "this highlight was deleted.", reason: "your words are kept." };
@@ -67,6 +75,9 @@ export function useSelectionComposer(input: {
   const { ctx } = useActionRuntime();
   const pane = requirePaneRuntime(usePaneRuntime(), "useSelectionComposer");
   const writing = useWritingRuntime();
+  const {history: cardHistory, error: historyError} = useLocalWorkHistory();
+  const cardAdded = useCardNotice();
+  const {say: onRefused} = useOutcome();
   const catalogRead = useServerValue({ ...memory.catalog, visit: CATALOG_VISIT });
   const refreshCatalog = catalogRead.status === "ready" && !catalogRead.error ? () => catalogRead.revalidate() : catalogRead.refetch;
   const retained = useResourceDraft<ComposerDraft | null>("Reader.SelectionComposer", () => null,
@@ -149,21 +160,41 @@ export function useSelectionComposer(input: {
   const copyQuote = draft?.highlightId ? copyResource?.capture_revision === copyAnnotation?.projection.capture_revision && copyResource?.excerpt?.kind === "content" ? fullCopyText : null : draft?.passage.quote ?? null;
   const copyUnavailable = draft?.highlightId && copyQuote === null ? copyRead.error ? "couldn’t load this passage." : copyRead.data ? "this passage isn’t in this reading." : "loading the passage." : copyQuote?.trim() ? null : "this highlight has no text to copy.";
   const annotationOwners = useRef<readonly string[]>([]);
+  const owners = useCallback((id: string) => ({scopes: [], ownerIds: [...annotationOwners.current, draftOwner, noteEditorAttachmentOwnerId(visitId, `reader-draft:${id}`)]}), [draftOwner, visitId]);
   const canAbandon = () => {
     const id = read()?.id;
-    return id === undefined || guard.confirmLoss({ scopes: [], ownerIds: [...annotationOwners.current, draftOwner, noteEditorAttachmentOwnerId(visitId, `reader-draft:${id}`)] });
+    return id === undefined || guard.confirmLoss(owners(id));
   };
-  // Deleted highlights retain their independent question until deliberate discard.
+  const close = useCallback((id: string | null) => {
+    if (id === null) return;
+    store.remove(id);
+    if (current.current?.draftId === id) show(null);
+    if (refining.current?.draftId === id) cancelReselection();
+  }, [store, show, cancelReselection]);
+  const release = (openingId?: string) => {
+    const entry = read();
+    if (!entry || (openingId !== undefined && current.current?.id !== openingId) ||
+        refining.current || input.boundsActive || entry.operation || guard.hasWork(owners(entry.id))) return false;
+    close(entry.id);
+    return true;
+  };
+
   const annotationState = useSyncExternalStore(annotations.subscribe, annotations.getState, annotations.getState);
   const seen = useRef(new Set<string>());
+  const deleted = useRef<string | null>(null);
+  const markIsGone = useCallback((id: string) => deleted.current === id ||
+    (seen.current.has(id) && annotations.getState().local.status === "ready" && !annotations.annotation(id)), [annotations]);
+  const loseMark = useCallback((entry: ComposerDraft) => {
+    if (entry.operation) return;
+    if (!guard.hasWork(owners(entry.id))) close(entry.id);
+    else if (entry.issue?.kind !== "Orphaned") store.update(entry.id, value => ({...value, issue: {kind: "Orphaned", line: HIGHLIGHT_DELETED}}));
+  }, [close, guard, owners, store]);
   useEffect(() => {
     if (annotationState.local.status !== "ready") return;
     for (const annotation of annotationState.local.annotations) seen.current.add(annotation.id);
-    const entry = read(), id = entry?.highlightId;
-    if (!entry || !id || !seen.current.has(id) || annotations.annotation(id) || entry.operation) return;
-    seen.current.delete(id);
-    store.update(entry.id, value => ({...value, issue: {kind: "Source", line: HIGHLIGHT_DELETED}}));
-  }, [annotationState, annotations, read, store]);
+    const entry = read();
+    if (entry?.highlightId && markIsGone(entry.highlightId)) loseMark(entry);
+  }, [annotationState, retained.value?.operation, loseMark, markIsGone, read]);
 
   // Opening fixes the exact capture before any command; commands reuse that frozen target.
   const prepare = (selected: ComposerDraft["passage"], highlightId: string | null, carried: ComposerDraft | null): ComposerDraft => {
@@ -185,6 +216,7 @@ export function useSelectionComposer(input: {
     }
     const shown = reader.getState().document;
     const annotation = highlightId ? annotations.annotation(highlightId) : null;
+    if (annotation) seen.current.add(annotation.id);
     const anchor: DraftAnchor = passage.anchor.kind === "pdf" ? { ...passage.anchor, exact: selected.quote } : passage.anchor;
     let capture: Capture | null = null;
     let refused = false;
@@ -194,7 +226,7 @@ export function useSelectionComposer(input: {
     }
     const entry: ComposerDraft = {
       id: carried?.id ?? createRandomId(), passage: annotation ? { ...passage, quote: "" } : passage,
-      capture, highlightId, color: carried?.color ?? annotation?.color ?? "yellow", bodyRole: carried?.bodyRole ?? (highlightId ? "question" : "annotation_or_question"), annotationBase: carried?.annotationBase ?? null,
+      capture, highlightId, color: carried?.color ?? annotation?.color ?? stickyColour(ctx.accountId), bodyRole: carried?.bodyRole ?? (highlightId ? "question" : "annotation_or_question"), annotationBase: carried?.annotationBase ?? null,
       body: carried?.body ?? emptyBody(), revision: (carried?.revision ?? -1) + 1, selection: carried?.selection ?? null, history: carried?.history ?? emptyDraftHistory(),
       operation: null, issue: highlightId || capture ? null : { kind: "Capture", line: { fact: refused ? "nexus can’t capture some text in this passage." : "couldn’t capture this passage.", reason: "your words are kept." } },
       referenceActive: false, linkInputActive: false, attachmentActive: false,
@@ -218,15 +250,10 @@ export function useSelectionComposer(input: {
 
   const highlightDeleted = useCallback((id: string) => {
     const entry = read();
-    if (entry?.highlightId === id) store.update(entry.id, value => ({...value, issue: {kind: "Source", line: HIGHLIGHT_DELETED}}));
-  }, [read, store]);
-
-  const close = (id: string | null) => {
-    if (id === null) return;
-    store.remove(id);
-    if (current.current?.draftId === id) show(null);
-    if (refining.current?.draftId === id) cancelReselection();
-  };
+    if (entry?.highlightId !== id) return;
+    deleted.current = id;
+    loseMark(entry);
+  }, [read, loseMark]);
 
   const currentSource = (capture: SelectionCapture) => {
     const shown = reader.getState().document;
@@ -285,6 +312,10 @@ export function useSelectionComposer(input: {
     // A control's own focus may collapse its range after the pre-focus capture.
     if (notice.kind === "Observed" && held && !inputHeld && (next === null || next.kind === "Captured" &&
       samePassage(held.capture, next) && held.capture.quote === next.quote)) return;
+    if (notice.kind === "Observed" && !session.explicit && !held && !next && !inputHeld) {
+      cancelReselection();
+      return;
+    }
     selectionActivation.current = null;
     showRefinement({...session, candidate: next, inputHeld});
   };
@@ -295,54 +326,98 @@ export function useSelectionComposer(input: {
         : refinement.candidate.kind === "Rejected" ? rejectedSelectionFact(refinement.candidate.reason, selectionDocument.status === "ready" ? selectionDocument.doc : null)
           : refinement.inputHeld ? "finish adjusting the selection." : null;
 
+  const cardAnswer = (entry: ComposerDraft, id: string, annotation: ReaderAnnotation | null): CardAnswer | null => {
+    if (annotation) {
+      const revision = annotation.projection.capture_revision;
+      return revision ? {kind: "highlight", ref: annotation.ref, revision} : null;
+    }
+    const capture = entry.capture;
+    return capture ? {kind: "selection", id, capture, color: entry.color, source: sourceLabel(capture.sourceRef)} : null;
+  };
+
   /** One local command for the opened draft; the input stays until its commit is durable. */
-  const submit = async ({ command, opened, recovery = null }: { command: Command; opened: Opening | null; recovery?: Extract<ComposerDraft["issue"], {kind: "Failed"}> | null }): Promise<{ id: string } | null> => {
-    if (recovery === null && !prepareInteraction()) return null;
+  const submit = async (command: Command, opened: Opening | null): Promise<Settled> => {
+    const refuse = (fact: string): Settled => ({kind: "Refused", line: {fact}});
+    if (!prepareInteraction()) return refuse(selectionBlocked ?? "select a passage first.");
     const entry = opened && get(opened.draftId);
-    // a failed frame is retried, never resubmitted under a new identity.
-    if (!opened || !entry || !writing || entry.operation || entry.referenceActive || entry.linkInputActive || entry.attachmentActive ||
-      (command.kind === "Save" && entry.bodyRole === "question") || (entry.issue !== null && entry.issue !== recovery)) return null;
+    if (!opened || !entry) return refuse("select a passage first.");
+    if (entry.operation) return refuse("the last action is still running.");
+    if (entry.attachmentActive) return refuse("finish the attachment first.");
+    if (entry.linkInputActive) return refuse("finish the link first.");
+    if (entry.referenceActive) return refuse("finish the reference first.");
+    if (entry.issue) return entry.issue.kind === "Failed" ? refuse("retry saving first.") : {kind: "Refused", line: entry.issue.line};
+    if (command.kind === "Save" && entry.bodyRole === "question") return refuse("open its note.");
+    if (command.kind === "Card" && !bodyHasContent(entry.body)) return refuse("write a question first.");
     const annotation = entry.highlightId ? annotations.annotation(entry.highlightId) : null;
-    // a just-committed highlight joins the local reads a moment after its commit.
-    if (entry.highlightId && !annotation) return null;
+    if (entry.highlightId && !annotation) return refuse(markIsGone(entry.highlightId) ? HIGHLIGHT_DELETED.fact : "loading the passage.");
     const shown = reader.getState().document;
-    if (!annotation && (!entry.capture || shown.status !== "ready" || shown.doc.identity !== entry.passage.identity)) {
+    const capture = entry.capture;
+    if (!annotation && (!capture || shown.status !== "ready" || shown.doc.identity !== entry.passage.identity)) {
       store.update(entry.id, value => ({ ...value, issue: { kind: "Source", line: SOURCE_CHANGED } }));
-      return null;
+      return {kind: "Refused", line: SOURCE_CHANGED};
     }
     const submitted = entry;
-    const operationId = createRandomId();
-    store.update(entry.id, value => ({ ...value, operation: { id: operationId, kind: command.kind }, issue: recovery }));
-    const note = command.kind === "Save" && bodyHasContent(submitted.body) ? submitted.body : null;
     const id = submitted.highlightId ?? crypto.randomUUID();
-    let intent: { openingId: string; attention: number; layer: Layer | null; generation: number } | null = command.kind === "Save"
-      ? { openingId: opened.id, attention: attention.current, layer: getInteractionOwner(), generation: getInteractionGeneration() } : null;
+    const answer = command.kind === "Card" ? cardAnswer(submitted, id, annotation) : null;
+    if (command.kind === "Card" && !cardHistory) return refuse("opening local writing.");
+    if (command.kind === "Card" && !answer) return refuse("select the passage again.");
+    const admitCard = cardHistory && answer ? () => captureCard(cardHistory, answer, submitted.body) : null;
+    const captureSource = capture ? sourceLabel(capture.sourceRef) : null;
+    const consumeWords = command.kind === "Save" || command.kind === "Card";
+    const operation = {id: createRandomId(), kind: command.kind};
+    const note = command.kind === "Save" && bodyHasContent(submitted.body) ? submitted.body : null;
+    const focusIntent = () => ({ openingId: opened.id, attention: attention.current, layer: getInteractionOwner(), generation: getInteractionGeneration() });
+    let intent: ReturnType<typeof focusIntent> | null = consumeWords ? focusIntent() : null;
     let createdBody: string | null = null;
-    let failed: Extract<ComposerDraft["issue"], { kind: "Failed" }> | null = recovery;
-    const finish = (receipt?: LocalCommit) => {
+    let failed: Extract<DraftIssue, {kind: "Failed"}> | null = null;
+    let undoCard: (() => boolean) | null = null;
+    const unchanged = (value: ComposerDraft) => value.revision === submitted.revision &&
+      !value.referenceActive && !value.linkInputActive && !value.attachmentActive;
+    const endOperation = (issue: DraftIssue | null) => store.update(entry.id, value =>
+      value.operation?.id === operation.id ? {...value, operation: null, issue} : value);
+    const finish = (receipt?: LocalCommit): Settled => {
       const created = receipt?.change.resources.find(resource => resource.ref === `highlight:${id}`);
-      if (submitted.highlightId === null && created?.kind === "highlight" && created.body_update !== null) createdBody = created.body_update;
-      if (ctx.sessionSignal().aborted) return { id };
+      if (!annotation) {
+        if (created?.kind !== "highlight" || created.body_update === null) throw new Error("highlight creation receipt has no permanent body");
+        createdBody = created.body_update;
+      }
+      const done = {kind: "Done", id} as const;
+      if (ctx.sessionSignal().aborted) return done;
+      if (command.kind === "Highlight" && command.picked) keepColour(ctx.accountId, command.color);
+      if (undoCard) cardAdded(undoCard);
       const value = get(entry.id);
-      if (!value) return { id };
-      const unchanged = value.revision === submitted.revision && !value.referenceActive && !value.linkInputActive && !value.attachmentActive;
-      const complete = command.kind === "Save" && unchanged && current.current?.id === opened.id && current.current.draftId === entry.id;
+      if (!value) return done;
+      if (submitted.highlightId && markIsGone(submitted.highlightId)) {
+        endOperation(null);
+        const remaining = get(entry.id);
+        if (remaining) loseMark(remaining);
+        return done;
+      }
+      const consume = consumeWords && unchanged(value);
+      const complete = consume && current.current?.id === opened.id && current.current.draftId === entry.id;
       const restoreFocus = complete && !isMobile && intent !== null && activeRef.current &&
         current.current?.id === intent.openingId &&
         attention.current === intent.attention && getInteractionOwner() === intent.layer && getInteractionGeneration() === intent.generation;
       store.update(entry.id, value => ({ ...value, highlightId: id, capture: null, annotationBase: createdBody ?? value.annotationBase,
         ...(command.kind === "Highlight" && value.color === submitted.color ? {color: command.color} : {}),
-        operation: value.operation?.id === operationId ? null : value.operation,
+        operation: value.operation?.id === operation.id ? null : value.operation,
         issue: failed !== null && value.issue === failed ? null : value.issue,
-        ...(note && unchanged ? { body: emptyBody(), revision: value.revision + 1, selection: null, history: emptyDraftHistory() } : {}) }));
-      if (complete) {
-        close(entry.id);
-        if (restoreFocus) reader.focusSource();
-      }
-      return { id };
+        ...(consume ? { body: emptyBody(), revision: value.revision + 1, selection: null, history: emptyDraftHistory() } : {}) }));
+      if (complete && release(opened.id) && restoreFocus) reader.focusSource();
+      if (!annotation && command.kind === "Highlight") command.onMarked?.(id);
+      return done;
     };
-    try {
-      if (annotation) {
+    const attempt = async (): Promise<Settled> => {
+      store.update(entry.id, value => ({...value, operation}));
+      try {
+        if (admitCard) {
+          const admitted = await admitCard();
+          undoCard = admitted.undo;
+          return finish(await admitted.result);
+        }
+        if (!annotation && capture) return finish(await createHighlight(writing, {id, capture,
+          color: command.kind === "Highlight" ? command.color : submitted.color, annotation: note, source: captureSource}));
+        if (!annotation) throw new Error("the passage command has no capture");
         if (command.kind === "Highlight") {
           if (annotation.color !== command.color) await recolorHighlight(writing, annotation, command.color);
         } else if (command.kind === "Save") {
@@ -363,53 +438,46 @@ export function useSelectionComposer(input: {
           } else if (annotation.color !== submitted.color) await writing.run(colour);
         }
 
-      } else {
-        const receipt = await createHighlight(writing, { id, capture: submitted.capture!,
-          color: command.kind === "Highlight" ? command.color : submitted.color, annotation: note, source: sourceLabel(submitted.capture!.sourceRef) });
-        const created = receipt.change.resources.find(resource => resource.ref === `highlight:${id}`);
-        if (created?.kind !== "highlight" || created.body_update === null) throw new Error("highlight creation receipt has no permanent body");
-        createdBody = created.body_update;
-      }
-      return finish();
-    } catch (error) {
-      if (ctx.sessionSignal().aborted) return null;
-      if (error instanceof CommandTooLargeError) {
-        store.update(entry.id, value => value.operation?.id === operationId ? { ...value, operation: null, issue: { kind: "Capacity", line: { fact: "this passage is too long to save." } } } : value);
-        return null;
-      }
-      if (error instanceof LocalCommitError) {
-        intent = null;
-        failed = { kind: "Failed", phase: "Commit", retry: () => {
+        return finish();
+      } catch (error) {
+        if (ctx.sessionSignal().aborted) return {kind: "Held"};
+        if (error instanceof CommandTooLargeError) {
+          const line = {fact: "this passage is too long to save."};
+          endOperation({kind: "Capacity", line});
+          return {kind: "Refused", line};
+        }
+        if (error instanceof LinkInputRefusal) {
+          endOperation(null);
+          return refuse("the passage changed. select it again.");
+        }
+        const retrying = () => {
           const value = get(entry.id);
-          if (!value || value.issue !== failed || value.operation) return;
-          if (command.kind === "Save" && current.current?.id === opened.id && activeRef.current &&
-            value.revision === submitted.revision && !value.referenceActive && !value.linkInputActive && !value.attachmentActive) {
-            intent = { openingId: opened.id, attention: attention.current, layer: getInteractionOwner(), generation: getInteractionGeneration() };
-          }
-          store.update(entry.id, value => ({ ...value, operation: { id: operationId, kind: command.kind } }));
-          void error.retry().catch(() => {
-            intent = null;
-            store.update(entry.id, value => value.issue === failed && value.operation?.id === operationId ? { ...value, operation: null } : value);
-          });
-        } };
-        store.update(entry.id, value => value.operation?.id === operationId ? { ...value, operation: null, issue: failed } : value);
-        void error.completion.then(finish, () => undefined);
-        return null;
+          if (!value || value.issue !== failed || value.operation) return false;
+          intent = consumeWords && current.current?.id === opened.id && activeRef.current && unchanged(value) ? focusIntent() : null;
+          return true;
+        };
+        if (error instanceof LocalCommitError) {
+          intent = null;
+          failed = {kind: "Failed", phase: "Commit", retry: () => {
+            if (!retrying()) return;
+            store.update(entry.id, value => ({...value, operation}));
+            void error.retry().catch(() => {intent = null; endOperation(failed);});
+          }};
+          endOperation(failed);
+          void error.completion.then(finish, () => undefined).catch(error => onError(error, "couldn’t save the passage."));
+        } else if (isAuthoredStorageFailure(error)) {
+          failed = {kind: "Failed", phase: "Preparation", attempt: (failed?.phase === "Preparation" ? failed.attempt : 0) + 1, retry: () => {
+            if (retrying()) void attempt().then(result => {if (result.kind === "Refused") onRefused(result.line);});
+          }};
+          endOperation(failed);
+        } else {
+          endOperation(null);
+          onError(error, command.kind === "Card" ? "couldn’t save the card." : "couldn’t save the highlight.");
+        }
+        return {kind: "Held"};
       }
-      if (isAuthoredStorageFailure(error)) {
-        failed = {kind: "Failed", phase: "Preparation", attempt: (recovery?.phase === "Preparation" ? recovery.attempt : 0) + 1, retry: () => {
-          const value = get(entry.id);
-          if (!value || value.issue !== failed || value.operation) return;
-          void submit({command, opened, recovery: failed});
-        }};
-        store.update(entry.id, value => value.operation?.id === operationId ? {...value, operation: null, issue: failed} : value);
-        return null;
-      }
-      // Nothing committed; unexpected failures retain their defect boundary.
-      store.update(entry.id, value => value.operation?.id === operationId ? { ...value, operation: null } : value);
-      onError(error, "couldn’t save the highlight.");
-      return null;
-    }
+    };
+    return attempt();
   };
 
   const quoteFor = (entry: ComposerDraft) => {
@@ -454,20 +522,18 @@ export function useSelectionComposer(input: {
     if (current.current?.ownsFocus) show({ ...current.current, focus: true, serial: ++serial.current });
   };
   const hidden = retained.value?.id !== draft?.id && retained.value?.issue?.kind === "Failed" && retained.value.issue.phase === "Preparation" ? retained.value : null;
+  if (historyError) throw historyError;
   return {
     protectOwners(owners: readonly string[]) {annotationOwners.current = owners;},
     draft, opening, copyQuote, copyUnavailable, prepareInteraction, selectionBlocked,
-    linkedTodoPassage(): LinkedTodoPassage | null {
+    release,
+    cardAvailable: cardHistory !== null,
+    cardHistory, cardAdded,
+    cardAnswer(): CardAnswer | null {
       if (!prepareInteraction() || !activeRef.current) return null;
       const entry = read(), shown = reader.getState().document;
       if (!entry || entry.operation || entry.issue || shown.status !== "ready" || shown.doc.identity !== entry.passage.identity) return null;
-      if (entry.highlightId) {
-        const highlight = annotations.annotation(entry.highlightId), revision = highlight?.projection.capture_revision;
-        return highlight && revision ? {kind: "highlight", ref: highlight.ref, revision} : null;
-      }
-      const capture = entry.capture;
-      return capture ? {kind: "selection", sourceRef: capture.sourceRef, selection: capture.selection,
-        color: entry.color, sourceLabel: sourceLabel(capture.sourceRef)?.label ?? null} : null;
+      return cardAnswer(entry, entry.highlightId ?? crypto.randomUUID(), entry.highlightId ? annotations.annotation(entry.highlightId) : null);
     },
     hiddenPreparationFailures: hidden && hidden.issue?.kind === "Failed" && hidden.issue.phase === "Preparation"
       ? [{id: hidden.id, issue: hidden.issue, busy: hidden.operation !== null, text: bodyHasContent(hidden.body) ? hidden.body.body_text : null}] : [],
@@ -523,8 +589,9 @@ export function useSelectionComposer(input: {
         onSelected(target, item) {
           store.update(id, entry => ({ ...entry, referenceActive: false }));
           // a captured passage target materializes its own binding in the same command as the link.
-          void submit({ command: { kind: "Ensure" }, opened: current.current }).then(async result => {
-            if (!result) return;
+          void submit({kind: "Ensure"}, current.current).then(async result => {
+            if (result.kind === "Refused") onRefused(result.line);
+            if (result.kind !== "Done") return;
             const link = async () => {
               const prepared = await prepareTarget(writing, target);
               await createLink(writing, {source_ref: `highlight:${result.id}`, target_ref: prepared.ref, source_label: null,
@@ -582,19 +649,31 @@ export function useSelectionComposer(input: {
         history: { undo: [...entry.history.undo, edit], redo: entry.history.redo.slice(0, -1), group: entry.history.group + 1 } } : entry; });
       restoreHistoryFocus();
     },
-    save() { if (draft) void submit({ command: { kind: "Save" }, opened: current.current }); },
+    clear() {
+      const entry = read();
+      if (!entry || !bodyHasContent(entry.body)) return;
+      store.update(entry.id, value => ({...value, body: emptyBody(), revision: value.revision + 1, selection: null, history: emptyDraftHistory(),
+        issue: value.issue?.kind === "Capacity" ? null : value.issue}));
+      if (entry.issue?.kind === "Orphaned") release();
+    },
+    save: () => submit({kind: "Save"}, current.current),
+    card: () => submit({kind: "Card"}, current.current),
     askLibrarian: sendChat,
     setColor(color: HighlightColor) {
       if (!prepareInteraction()) return;
       const entry = read();
-      if (!entry || entry.bodyRole !== "annotation_or_question" || entry.operation || entry.color === color) return;
-      store.update(entry.id, value => ({...value, color, revision: value.revision + 1}));
+      if (!entry || entry.bodyRole !== "annotation_or_question" || entry.operation) return;
+      keepColour(ctx.accountId, color);
+      if (entry.color !== color) store.update(entry.id, value => ({...value, color, revision: value.revision + 1}));
     },
-    highlight(color: HighlightColor) { void submit({ command: { kind: "Highlight", color }, opened: current.current }); },
+    highlight(color: HighlightColor, picked = false, onMarked?: (id: string) => void) {
+      return submit({kind: "Highlight", color, picked, onMarked}, current.current);
+    },
     async ensure(): Promise<{ id: string; isCurrent: () => boolean } | null> {
       const opened = current.current;
-      const result = await submit({ command: { kind: "Ensure" }, opened });
-      return result && opened ? { id: result.id, isCurrent: () => activeRef.current && interaction.current === opened.id } : null;
+      const result = await submit({kind: "Ensure"}, opened);
+      if (result.kind === "Refused") onRefused(result.line);
+      return result.kind === "Done" && opened ? {id: result.id, isCurrent: () => activeRef.current && interaction.current === opened.id} : null;
     },
   };
 }

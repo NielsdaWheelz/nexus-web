@@ -440,7 +440,7 @@ export class OutlineHistory {
   }
 
   /** Undo covers only the new writing, its placement, and any newly created passage highlight. */
-  captureLinkedNote(ref: string, link_id: string, intents: readonly Intent[]): Promise<LocalCommit> {
+  captureLinkedNote(ref: string, link_id: string, intents: readonly Intent[]): {result: Promise<LocalCommit>; undo(): boolean} {
     this.boundary();
     const group = this.reserve({before: this.focus?.capture() ?? null, after: null});
     const created = [ref, ...intents.flatMap(intent => intent.kind === "create_highlight" ? [intent.ref] : [])];
@@ -460,7 +460,11 @@ export class OutlineHistory {
     };
     // Keep the retry barrier in history. The caller owns first-attempt feedback.
     void this.track(group, result, eligible).catch(() => this.release(group));
-    return result;
+    return {result, undo: () => {
+      if (group.receipt === null || this.nextGroup(this.past) !== group) return false;
+      this.replay(false);
+      return true;
+    }};
   }
 
   editor(document: WritingDocument, suppliedOrigin?: unknown): EditorHistory {

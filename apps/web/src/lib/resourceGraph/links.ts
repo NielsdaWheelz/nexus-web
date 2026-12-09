@@ -4,18 +4,19 @@
 import { apiFetch } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import type { Line } from "@/components/feedback/stage";
-import { createHighlightIntent, createNoteIntent, insertionPositions, type Intent } from "@nexus/authored/commands";
-import { bodyText, emptyBody, parseBody, type InlineNode } from "@nexus/authored/body";
+import { createNoteIntent, insertionPositions, type Intent } from "@nexus/authored/commands";
+import type { NoteBody } from "@nexus/authored/body";
 import { isVisible } from "@nexus/authored/merge";
 import { linkId, sortedEndpoints, normalizeQuote, passageId, passageKey } from "@nexus/authored/identity";
 import type { ResourceItem } from "@/lib/resources/items";
-import type { HighlightColor, PassageCapture, SelectionCapture } from "@nexus/authored/types";
+import type { HighlightColor, PassageCapture } from "@nexus/authored/types";
 import type { LinkState } from "@nexus/authored/types";
 import { type WritingRuntime, selectStates } from "@/lib/notes/runtime";
 import { parseResourceRef, resourceTypeLabel } from "./resourceRef";
 import { RESOURCE_CAPABILITIES } from "@/lib/resources/resourceCapabilities";
 import { createRandomId } from "@/lib/createRandomId";
 import type { OutlineHistory } from "@/lib/notes/structure";
+import { highlightIntents, type Capture, type SourceLabel } from "@/lib/documentReader/annotations";
 export type ResolvedConnection = Schema<"ResolvedConnectionOut">;
 export type ConnectionMutation = NonNullable<ResolvedConnection["mutation"]>;
 export type ConnectionCommand = { kind: "unlink"; link_id: string } | { kind: "remove_fact"; edge_id: string };
@@ -167,43 +168,23 @@ export async function createLink(runtime: WritingRuntime, input: LinkRequest): P
   return prepared.link_id;
 }
 
-export type LinkedTodoPassage =
+export type CardAnswer =
   | { kind: "highlight"; ref: string; revision: string }
-  | { kind: "selection"; sourceRef: string; selection: SelectionCapture; color: HighlightColor; sourceLabel: string | null };
-export type LinkedWorkKind = "todo" | "card";
+  | { kind: "selection"; id: string; capture: Capture; color: HighlightColor; source: SourceLabel | null };
 
 /** Equal quotations can have the same semantic key on different pages. A highlight
  * addresses the selected occurrence, including its fragment offsets or PDF quads. */
-export async function captureLinkedWork(history: OutlineHistory, passage: LinkedTodoPassage, kind: LinkedWorkKind, text: string): Promise<void> {
-  if (!text.trim()) return;
+export async function captureCard(history: OutlineHistory, answer: CardAnswer, question: NoteBody): Promise<ReturnType<OutlineHistory["captureLinkedNote"]>> {
   const runtime = history.runtime;
   const ref = `note_block:${createRandomId()}`;
-  const source = passage.kind === "highlight" ? passage.ref : `highlight:${createRandomId()}`;
-  const intents: Intent[] = [];
-  if (passage.kind === "selection") {
-    const store = await runtime.store;
-    const known = await store.readStates(selectStates({source_refs: [passage.sourceRef]}));
-    if (!known.source_stubs.length) {
-      const owner = parseResourceRef(passage.sourceRef);
-      if (!owner) throw new TypeError("invalid reader source");
-      intents.push({kind: "capture_source", source_ref: passage.sourceRef, capture: {kind: owner.scheme,
-        label: passage.sourceLabel ?? resourceTypeLabel(owner.scheme), publication: passage.selection.publication}});
-    }
-    intents.push(createHighlightIntent(source, passage.sourceRef, passage.selection, passage.color, emptyBody()));
-  } else {
-    const row = (await (await runtime.store).query({kind: "resource", ref: source})).rows[0];
-    if (row?.resource.capture_revision !== passage.revision) throw new LinkInputRefusal();
-  }
+  const source = answer.kind === "highlight" ? answer.ref : `highlight:${answer.id}`;
+  const store = await runtime.store;
+  const intents = answer.kind === "selection" ? await highlightIntents(store, runtime.accountId, {...answer, annotation: null}) : [];
   const link = await prepareLink(runtime, {source_ref: ref, target_ref: source, source_label: null, target_label: null, after: null});
-  const content: InlineNode[] = [];
-  if (kind === "card") for (const [index, line] of text.split(/\r\n?|\n/u).entries()) {
-    if (index > 0) content.push({type: "hard_break"});
-    if (line !== "") content.push({type: "text", text: line});
-  }
-  const body = kind === "card" ? parseBody({type: "body", content}) : bodyText(text);
-  intents.push(createNoteIntent(ref, body), {kind: "set_work_designation", ref, designation: {kind, enabled: true},
-    ...(kind === "card" ? {answer: source} : {})}, ...link.intents);
-  await history.captureLinkedNote(ref, link.link_id, intents);
+  if (answer.kind === "highlight" && (await store.query({kind: "resource", ref: source})).rows[0]?.resource.capture_revision !== answer.revision)
+    throw new LinkInputRefusal();
+  intents.push(createNoteIntent(ref, question), {kind: "set_work_designation", ref, designation: {kind: "card", enabled: true}, answer: source}, ...link.intents);
+  return history.captureLinkedNote(ref, link.link_id, intents);
 }
 export async function deleteLink(runtime: WritingRuntime, { linkId }: { linkId: string }): Promise<void> {
   const state = await (await runtime.store).readStates(selectStates({ link_ids: [linkId] }));

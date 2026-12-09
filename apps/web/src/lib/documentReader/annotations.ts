@@ -529,8 +529,7 @@ async function boundCapture(store: AuthoredStore, accountId: string, capture: Ca
     capture: { quote_exact: selection.quote_exact, publication: selection.publication, locator: selection.locator, excerpt: selection.excerpt } }] };
 }
 
-/** Commits one new highlight, its passage, its source stub and its annotation atomically. */
-export async function createHighlight(runtime: WritingRuntime, input: {
+type NewHighlight = {
   /** Minted by the caller so a retried local commit keeps the same highlight. */
   readonly id: string;
   readonly capture: Capture;
@@ -538,20 +537,26 @@ export async function createHighlight(runtime: WritingRuntime, input: {
   /** The literal label this host knows for the capture's source, if any. */
   readonly source: SourceLabel | null;
   readonly annotation: NoteBody | null;
-}): Promise<LocalCommit> {
-  const frozen = structuredClone(input);
-  const initializer = createHighlightIntent(highlightRef(frozen.id), frozen.capture.sourceRef, frozen.capture.selection, frozen.color, frozen.annotation ?? emptyBody());
-  const store = await runtime.store;
-  const { account_id } = await store.readReplica();
-  const ref = highlightRef(frozen.id);
-  const { sourceRef } = frozen.capture;
-  const passage = await boundCapture(store, account_id, frozen.capture);
+};
+
+export async function highlightIntents(store: AuthoredStore, accountId: string, input: NewHighlight): Promise<Intent[]> {
+  const {id, capture, color, source, annotation} = input;
+  const {sourceRef} = capture;
+  const passage = await boundCapture(store, accountId, capture);
   const intents: Intent[] = [...passage.intents];
   // a known label refreshes the stub; an unknown source keeps its captured label or its type.
-  const known = frozen.source !== null || (await store.query({ kind: "resource", ref: sourceRef })).rows.length > 0;
-  if (frozen.source || !known) intents.push({ kind: "capture_source", source_ref: sourceRef,
-    capture: { kind: frozen.source?.kind ?? "media", label: frozen.source?.label ?? "source", publication: passage.selection.publication } });
-  intents.push({ ...initializer, ref, selection: passage.selection });
+  const known = source !== null || (await store.query({ kind: "resource", ref: sourceRef })).rows.length > 0;
+  if (source || !known) intents.push({ kind: "capture_source", source_ref: sourceRef,
+    capture: { kind: source?.kind ?? "media", label: source?.label ?? "source", publication: passage.selection.publication } });
+  intents.push(createHighlightIntent(highlightRef(id), sourceRef, passage.selection, color, annotation ?? emptyBody()));
+  return intents;
+}
+
+/** Commits one new highlight, its passage, its source stub and its annotation atomically. */
+export async function createHighlight(runtime: WritingRuntime, input: NewHighlight): Promise<LocalCommit> {
+  const frozen = structuredClone(input);
+  const store = await runtime.store;
+  const intents = await highlightIntents(store, runtime.accountId, frozen);
   return runtime.run({ kind: "batch", intents });
 }
 

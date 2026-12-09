@@ -28,6 +28,7 @@ export function recordDraftEdit(history: DraftHistory, edit: NoteEdit): DraftHis
 
 export type DraftIssue =
   | { kind: "Source" | "Capture" | "Capacity"; line: Line }
+  | { kind: "Orphaned"; line: Line }
   /** Preparation retries its retained gesture and says so in the composer. Commit retries its
    * frozen account command; its one home is the writing runtime's risk slip. */
   | { kind: "Failed"; phase: "Preparation"; attempt: number; retry: () => void }
@@ -51,7 +52,7 @@ export interface ComposerDraft {
   revision: number;
   selection: NoteEdit["selectionAfter"] | null;
   history: DraftHistory;
-  operation: { id: string; kind: "Save" | "Ensure" | "Highlight" } | null;
+  operation: { id: string; kind: "Save" | "Ensure" | "Highlight" | "Card" } | null;
   issue: DraftIssue | null;
   referenceActive: boolean;
   linkInputActive: boolean;

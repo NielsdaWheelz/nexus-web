@@ -6,13 +6,12 @@ import * as Icon from "@/lib/ui/icons";
 import Button from "@/components/ui/Button";
 import Tooltip from "@/components/ui/Tooltip";
 import type { HighlightColor } from "@/lib/documentReader/model";
+import { HIGHLIGHT_COLOURS } from "@/lib/documentReader/stickyColour";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { cx } from "@/lib/ui/cx";
 import { useOverlay, useOverlayContainer } from "@/lib/ui/overlay";
 import { useAnchoredPosition } from "@/lib/ui/useAnchoredPosition";
 import styles from "./media.module.css";
-
-const COLOURS: readonly HighlightColor[] = ["yellow", "green", "blue", "pink", "purple"];
 
 export function Colours({ selected, onSelect, disabledReason = null, persisted = true, size }: {
   readonly selected: HighlightColor | null;
@@ -23,7 +22,7 @@ export function Colours({ selected, onSelect, disabledReason = null, persisted =
 }) {
   const id = useId();
   return <div className={styles.colours} data-size={size} role="group" aria-label="highlight colours">
-    {COLOURS.map((color) => {
+    {HIGHLIGHT_COLOURS.map((color) => {
       const reason = disabledReason;
       const label = `${color} highlight`;
       const reasonId = `${id}-${color}`;
@@ -70,7 +69,7 @@ export default function HighlightColourPicker({ active, selected, persisted, dis
   readonly persisted: boolean;
   readonly disabledReason: string | null;
   readonly busy: boolean;
-  readonly onSelect: (color: HighlightColor) => void;
+  readonly onSelect: (color: HighlightColor, picked: boolean) => void;
   /** The fresh mobile composer saves the note and colour with one command. */
   readonly primaryAction?: ReactElement;
   readonly size?: "comfortable";
@@ -116,7 +115,7 @@ export default function HighlightColourPicker({ active, selected, persisted, dis
   }, [shown]);
 
   return <div className={styles.highlightControl}>
-    {primaryAction ?? <HighlightButton selected={selected} persisted={persisted} disabledReason={disabledReason} busy={busy} onClick={() => onSelect(selected)} />}
+    {primaryAction ?? <HighlightButton selected={selected} persisted={persisted} disabledReason={disabledReason} busy={busy} onClick={() => onSelect(selected, false)} />}
     <Button ref={trigger} iconOnly className={styles.selectionIcon}
         aria-label="choose highlight colour" aria-expanded={shown} aria-controls={shown ? id : undefined}
         aria-disabled={disabledReason !== null || undefined}
@@ -129,7 +128,7 @@ export default function HighlightColourPicker({ active, selected, persisted, dis
     {shown && container ? createPortal(
       <div id={id} ref={position.ref} className={styles.colourPopover} style={{ ...position.style, maxBlockSize: "var(--anchored-max-height)" }}>
         <Colours selected={selected} persisted={persisted} disabledReason={disabledReason} size={size}
-          onSelect={(color) => { setOpen(false); onSelect(color); }} />
+          onSelect={(color) => { setOpen(false); onSelect(color, true); }} />
       </div>,
       container,
     ) : null}
