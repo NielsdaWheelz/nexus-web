@@ -2,7 +2,7 @@
 
 **promise.** what you hold goes where you tap. in a reader you hold a passage; in the nexus you hold words, or a passage brought from a reader. a legend of signs names the places and a field takes your words. on a phone a held passage costs one row, 48 px beside the disc, where it cost 158 px lifted 60. the row is the same five signs in the same order on every platform. nothing in it moves for feedback, and nothing in it asks to be dismissed.
 
-**baseline.** this lands after [the foot](foot.md) pr g, [player stow](player-stow.md) pr 2 and [the seat](seat.md) pr d. until they merge those specs live on `feat/foot`, `feat/player-legend` and in this tree. read against main `8af5dd060` and their stated final states, so it names symbols and selectors, never lines. step 0 of the proof rebaselines. [prototype](https://claude.ai/artifact/EzfbxpNLLSTZyKhRpTUwSp): the grammar is the owner's; the prototype's faked undo, its remove in the fan, its release on scroll and its `whole sentence` are not in this cut.
+**baseline.** this lands after [the foot](foot.md) pr g, [player stow](player-stow.md) pr 2 and [the seat](seat.md) pr d. until they merge those specs live on `feat/foot`, `feat/player-stow` and `feat/seat`. read against main `8af5dd060` and their stated final states, so it names symbols and selectors, never lines. step 0 of the proof rebaselines. [baseline blocker](issues/legend-predecessors.md). [prototype](https://claude.ai/artifact/EzfbxpNLLSTZyKhRpTUwSp): the grammar is the owner's; the prototype's faked undo, its remove in the fan, its release on scroll and its `whole sentence` are not in this cut.
 
 **scope.** nexus web and its installed webview. no wire, server, schema, format or native change. kept whole: the composer's draft engine and its failure taxonomy (`useSelectionComposer`), the capture-freezing protocol (`prepareInteraction`, `selectionActivation`, the dock's `applyPress`, `transfer`, `selectionFocus`), `NoteEditor`, bounds sessions, the phone band's escape and back handling (`dismissMobile`). `HighlightAnnotation` gains one prop, `FloatingActionSurface` one, and the reader's `MarkEvent` one meaning. replaced: the dock's presentation on both platforms, its vocabulary, the phone's colour popover, the card dialog in the reader, the nexus `use this text` page.
 
@@ -105,7 +105,22 @@ the [model](models/Legend.tla) is the phone's instrument with a finger, a page, 
 
 three mutations fail, which is why three rules exist. with a refusal or failure given a row inside the bar, `Still` fails in five steps: select, press, tap highlight, press again, the commit fails under the finger. the shipped band avoids this by reserving 44 px forever; rule 6 avoids it by giving feedback no room. with a tap that cannot act allowed to do nothing, `Answers` fails in two: select, then press on a range that will not fix. that is `submit`'s silent return today (rule 7). with a tap on the page releasing a bar that holds words, `Kept` fails in five (rule 5). the checker also found a hole in this spec's first draft: on a mark deleted under words, `note` tried to open a note that no longer existed. rule 11 closes it. the second review found the model looking away from a deletion during a commit. modelled, it needs the engine to look again when the commit settles, which the shipped effect never does.
 
-abstracted: colours, why a capture fails, the first note's own draft in the slip (`Kept` says nothing of it; the guard that protects the field's words protects it, and journey 4 checks), the desktop surface (the same machine with the field always open), the nexus slip and its hand-off, wall time. the journeys cover those.
+adversarial review strengthened the model. `SameRetry` preserves the failed
+command kind and `RetryAvailable` keeps retry available after clearing the
+field. `LossReasons` distinguishes a pending deletion's busy
+reason from a settled orphan's deletion reason. `Answers` requires completion
+of the modeled press, and `BlockedAnswers` requires a reason from the pressed
+sign. asynchronous departure keeps physical contact until lift, so `Still`
+checks its departure exemption explicitly. tlc 2026.12.06 on desktop checked
+6,537 distinct states (36,466 generated). the original three mutations and
+strict layout check produced counterexamples. swapping the retry command,
+blocking retry after clearing the field, and opening the card field during a
+pending deletion also produced counterexamples.
+
+the model abstracts colours, the first-note draft, the submitted frame and
+subsequent edits, focus, desktop, the nexus hand-off and wall time. the press
+properties check modeled transitions. qualification measures delivery and
+timing in the browser and webview.
 
 ## contracts
 
