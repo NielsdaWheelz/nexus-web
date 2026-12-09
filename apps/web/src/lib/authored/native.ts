@@ -50,11 +50,13 @@ function nativePort(): Port {
       if (length > 2048 || length + 4 >= data.byteLength || data.byteLength-4-length > MAX_IMAGE_BYTES) {refuseNativeProtocol(); return;}
       try {
         const header = JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,length)));
-        if (Object.keys(header).length !== 2 || !Number.isSafeInteger(header.id) || !["image/png","image/jpeg","image/webp"].includes(header.mime)) {refuseNativeProtocol(); return;}
+        const mime = header.mime;
+        if (Object.keys(header).length !== 2 || !Number.isSafeInteger(header.id) ||
+          !["image/png","image/jpeg","image/webp","application/octet-stream"].includes(mime)) {refuseNativeProtocol(); return;}
         const waiting = pending.get(header.id);
         if (!waiting) return;
-        if (waiting.op !== "read_image") {refuseNativeProtocol(); return;}
-        waiting.resolve({mime:header.mime, bytes:new Uint8Array(data,4+length)});
+        if (waiting.op !== "pick_image" && (waiting.op !== "read_image" || mime === "application/octet-stream")) {refuseNativeProtocol(); return;}
+        waiting.resolve({mime, bytes:new Uint8Array(data,4+length)});
       } catch {refuseNativeProtocol();}
       return;
     }
@@ -71,7 +73,7 @@ function nativePort(): Port {
   }
   return port;
 }
-async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?: AbortSignal, timeout = 30_000, pixels?: ArrayBuffer): Promise<T> {
+async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?: AbortSignal, timeout: number | null = 30_000, pixels?: ArrayBuffer): Promise<T> {
   signal?.throwIfAborted();
   const id = ++nextId;
   const port = nativePort();
@@ -79,7 +81,7 @@ async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?
     const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); pending.delete(id); };
     const cancel = () => port.postMessage(JSON.stringify({ id: ++nextId, op: "cancel", target_id: id }));
     const abort = () => { cleanup(); cancel(); reject(signal?.reason ?? new DOMException("cancelled", "AbortError")); };
-    const timer = setTimeout(() => { cleanup(); cancel(); reject(Object.assign(new Error("native authored operation did not acknowledge completion"), { status: 504 })); }, timeout);
+    const timer = timeout === null ? undefined : setTimeout(() => { cleanup(); cancel(); reject(Object.assign(new Error("native authored operation did not acknowledge completion"), { status: 504 })); }, timeout);
     pending.set(id, { op, resolve: value => { cleanup(); resolve(value as T); }, reject: error => { cleanup(); reject(error); } });
     signal?.addEventListener("abort", abort, { once: true });
     const json = JSON.stringify({id, op, ...input});
@@ -89,6 +91,24 @@ async function frame<T>(op: string, input: Record<string, unknown> = {}, signal?
     payload.set(header,4); payload.set(new Uint8Array(pixels),4+header.length);
     port.postMessage(payload.buffer);
   });
+}
+
+export type NativeNoteImagePick =
+  | {kind:"original"; bytes:ArrayBuffer; mime:string}
+  | {kind:"cancelled"}
+  | {kind:"refused"; reason:"too_large" | "malformed"};
+
+export async function pickNativeNoteImage(account: string, signal: AbortSignal): Promise<NativeNoteImagePick> {
+  const result = await frame<unknown>("pick_image", {account_id:account}, signal, null);
+  signal.throwIfAborted();
+  if (result && typeof result === "object") {
+    if ("bytes" in result && result.bytes instanceof Uint8Array && "mime" in result && typeof result.mime === "string")
+      return {kind:"original", bytes:result.bytes.slice().buffer, mime:result.mime};
+    if ("kind" in result && result.kind === "cancelled") return {kind:"cancelled"};
+    if ("kind" in result && result.kind === "refused" && "reason" in result && (result.reason === "too_large" || result.reason === "malformed"))
+      return {kind:"refused", reason:result.reason};
+  }
+  throw refuseNativeProtocol();
 }
 function base64(bytes: Uint8Array): string { return btoa(String.fromCharCode(...bytes)); }
 function unbase64(value: string): Uint8Array { return Uint8Array.from(atob(value), char => char.charCodeAt(0)); }

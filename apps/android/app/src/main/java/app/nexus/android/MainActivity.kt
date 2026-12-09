@@ -137,6 +137,43 @@ class MainActivity : AppCompatActivity() {
         result.await()
     }
 
+    private sealed interface NoteImagePicker {
+        object Idle : NoteImagePicker
+        class Awaiting(val result: CompletableDeferred<Uri?>) : NoteImagePicker
+        object Draining : NoteImagePicker
+    }
+    private var noteImagePicker: NoteImagePicker = NoteImagePicker.Idle
+    private val noteImageLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val request = noteImagePicker as? NoteImagePicker.Awaiting
+            noteImagePicker = NoteImagePicker.Idle
+            request?.result?.complete(uri)
+        }
+
+    private suspend fun chooseNoteImage(): Uri? {
+        check(noteImagePicker === NoteImagePicker.Idle) { "a note image picker is already open" }
+        val request = NoteImagePicker.Awaiting(CompletableDeferred())
+        noteImagePicker = request
+        try {
+            noteImageLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+        } catch (error: Exception) {
+            noteImagePicker = NoteImagePicker.Idle
+            throw error
+        }
+        return try {
+            request.result.await()
+        } finally {
+            // A retired editor cannot receive a later Android result. The
+            // launcher stays reserved until its callback consumes that result.
+            if (noteImagePicker === request) noteImagePicker = NoteImagePicker.Draining
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("noteImageLaunched", noteImagePicker !== NoteImagePicker.Idle)
+        super.onSaveInstanceState(outState)
+    }
+
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -148,11 +185,13 @@ class MainActivity : AppCompatActivity() {
             ),
         )
         super.onCreate(savedInstanceState)
+        // A restored platform result belongs to the previous Activity's editor.
+        if (savedInstanceState?.getBoolean("noteImageLaunched") == true) noteImagePicker = NoteImagePicker.Draining
 
         webView = WebView(this)
         NexusWebView.configure(webView)
         appBridge = AppBridge(webView, deviceSession, ::signIn, ::flushAppLink, ::requestCardsPermission)
-        authoredBridge = app.nexus.android.authored.AuthoredBridge(webView, deviceSession, ::chooseRecoveryArchive)
+        authoredBridge = app.nexus.android.authored.AuthoredBridge(webView, deviceSession, ::chooseRecoveryArchive, ::chooseNoteImage)
         val bridgeAvailable = appBridge.install() && authoredBridge.install()
         if (Build.VERSION.SDK_INT >= 34) {
             val store = OfflineStore.get(this)
@@ -524,6 +563,10 @@ class MainActivity : AppCompatActivity() {
         authAttempt = null
         appBridge.close()
         authoredBridge.close()
+        (noteImagePicker as? NoteImagePicker.Awaiting)?.let { request ->
+            noteImagePicker = NoteImagePicker.Draining
+            request.result.cancel()
+        }
         playerBridge.close()
         playerController?.release()
         playerController = null

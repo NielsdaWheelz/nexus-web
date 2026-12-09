@@ -18,7 +18,7 @@ export function forgetNoteImages(account: string) {
   lifetimes.delete(account);
 }
 
-export async function decodeNoteImage(account: string, file: File, gesture: AbortSignal) {
+export async function decodeNoteImage(account: string, original: File | {bytes:ArrayBuffer; mime:string}, gesture: AbortSignal) {
   gesture.throwIfAborted();
   let lifetime = lifetimes.get(account);
   if (!lifetime) {
@@ -36,9 +36,14 @@ export async function decodeNoteImage(account: string, file: File, gesture: Abor
         if ("failure" in event.data) reject(new NoteImageRefusal(event.data.failure));
         else resolve(event.data);
       };
-      // File.size can synchronously query the Android provider. Bound the original during its one read.
+      const decode = (bytes:ArrayBuffer, declaredMime:string) => {
+        signal.throwIfAborted();
+        worker.postMessage({bytes,declaredMime} satisfies DecodeRequest,[bytes]);
+      };
+      if ("mime" in original) {decode(original.bytes, original.mime); return;}
+      // Bound clipboard and browser file inputs during their one read.
       let length = 0;
-      const bounded = file.stream().pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      const bounded = original.stream().pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, output) {
           length += chunk.byteLength;
           if (length > MAX_IMAGE_BYTES) {
@@ -48,10 +53,8 @@ export async function decodeNoteImage(account: string, file: File, gesture: Abor
           output.enqueue(chunk);
         },
       }), {signal});
-      void new Response(bounded).arrayBuffer().then(bytes => {
-        signal.throwIfAborted();
-        worker.postMessage({bytes,declaredMime:file.type} satisfies DecodeRequest,[bytes]);
-      }, () => {throw new NoteImageRefusal("malformed");}).catch(reject);
+      void new Response(bounded).arrayBuffer().then(bytes => decode(bytes, original.type),
+        () => {throw new NoteImageRefusal("malformed");}).catch(reject);
     });
     signal.throwIfAborted();
     const id = crypto.randomUUID();

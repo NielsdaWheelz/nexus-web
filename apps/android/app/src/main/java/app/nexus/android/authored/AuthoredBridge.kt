@@ -1,6 +1,9 @@
 package app.nexus.android.authored
 
+import android.content.ContentResolver
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import android.os.CancellationSignal
 import android.util.Base64
 import android.util.Log
 import android.webkit.WebView
@@ -14,12 +17,16 @@ import app.nexus.android.NexusNetworkError
 import app.nexus.android.webkit.OwnedOriginWebMessage
 import app.nexus.android.webkit.OwnedWebMessage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -29,6 +36,8 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Closed authored operations only. Frames reuse 24-kib raw chunks; renderer
  * inputs never select an account, file, URL or SQL. Source mainframes and all
@@ -55,6 +64,7 @@ internal class AuthoredBridge(
     private val webView: WebView,
     private val session: DeviceSession,
     private val chooseImageArchive: (suspend () -> Uri?)? = null,
+    private val chooseNoteImage: (suspend () -> Uri?)? = null,
 ) {
     private val context = webView.context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -189,13 +199,15 @@ internal class AuthoredBridge(
                         remoteOperation = true
                         val image = readImage(frame, message, account)
                         if (current(message, account) && image != null) {
-                            val metadata = JSONObject().put("id", id).put("mime", image.mime.value).toString().toByteArray()
-                            val binaryReply = ByteBuffer.allocate(4 + metadata.size + image.bytes.size)
-                                .putInt(metadata.size).put(metadata).put(image.bytes).array()
-                            message.replyProxy.postMessage(binaryReply)
+                            message.replyProxy.postMessage(imageHeader(id, image.mime.value) + image.bytes)
                             return@launch
                         }
                         JSONObject.NULL
+                    }
+                    "pick_image" -> {
+                        try {
+                            pickImage(id, frame, message, account) ?: return@launch
+                        } catch (_: CancellationException) { return@launch }
                     }
                     "begin" -> {
                         val size = frame.getInt("byte_count"); require(size in 0..(AUTHORED_TRANSFER_BYTES))
@@ -370,6 +382,73 @@ internal class AuthoredBridge(
                 bound(context, account).work()
             }
         }
+
+    private fun imageHeader(id: Long, mime: String): ByteArray {
+        val metadata = JSONObject().put("id", id).put("mime", mime).toString().toByteArray()
+        return ByteBuffer.allocate(4 + metadata.size).putInt(metadata.size).put(metadata).array()
+    }
+
+    private suspend fun pickImage(id: Long, frame: JSONObject, message: OwnedWebMessage, account: UUID): JSONObject? {
+        requireImageOwner(frame, message, account)
+        val uri = requireNotNull(chooseNoteImage).invoke()
+        requireImageOwner(frame, message, account)
+        if (uri == null) return JSONObject().put("kind", "cancelled")
+        var refusal = "too_large"
+        val packet = try { readPickedImage(id, uri) } catch (_: Exception) { refusal = "malformed"; null }
+        currentCoroutineContext().ensureActive()
+        requireImageOwner(frame, message, account)
+        if (packet == null) return JSONObject().put("kind", "refused").put("reason", refusal)
+        message.replyProxy.postMessage(packet)
+        return null
+    }
+
+    /** Read the selected stream directly into its reply. Null means the first byte over the limit was present. */
+    private suspend fun readPickedImage(id: Long, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+        val resolver = context.contentResolver
+        val limit = imageLimits.getInt("bytes")
+        suspendCancellableCoroutine { continuation ->
+            val cancellation = CancellationSignal()
+            val opened = AtomicReference<AssetFileDescriptor?>()
+            continuation.invokeOnCancellation {
+                Dispatchers.IO.dispatch(EmptyCoroutineContext) {
+                    val descriptor = opened.get()
+                    if (descriptor == null) cancellation.cancel()
+                    else try { descriptor.close() } catch (_: IOException) {}
+                }
+            }
+            try {
+                continuation.context.ensureActive()
+                val descriptor = resolver.openAssetFileDescriptor(uri, "r", cancellation) ?: throw IOException("unreadable image")
+                val packet = descriptor.use {
+                    opened.set(it)
+                    continuation.context.ensureActive()
+                    it.createInputStream().use { input ->
+                        val header = imageHeader(id, "application/octet-stream")
+                        val buffer = header.copyOf(header.size + limit)
+                        var offset = header.size
+                        while (offset < buffer.size) {
+                            continuation.context.ensureActive()
+                            val count = input.read(buffer, offset, minOf(64 * 1024, buffer.size - offset))
+                            if (count < 0) break
+                            if (count == 0) throw IOException("empty provider read")
+                            offset += count
+                        }
+                        continuation.context.ensureActive()
+                        when {
+                            offset == header.size -> throw IOException("empty image")
+                            offset < buffer.size -> buffer.copyOf(offset)
+                            input.read() < 0 -> buffer
+                            else -> null
+                        }
+                    }
+                }
+                continuation.resumeWith(Result.success(packet))
+            } catch (error: Exception) {
+                continuation.resumeWith(Result.failure(error))
+            } finally { opened.set(null) }
+        }
+    }
 
     private suspend fun readImage(frame: JSONObject, message: OwnedWebMessage, account: UUID): AuthoredImage? {
         val id = imageId(frame.getString("image_id"))

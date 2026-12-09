@@ -5,6 +5,8 @@ import Button from "@/components/ui/Button";
 import NoteImage, {noteImageMount} from "./NoteImage";
 import {useAuthoredAccountId} from "@/lib/authored/provider";
 import {NoteImageRefusal, prepareNoteImage} from "@/lib/authored/noteImages";
+import {pickNativeNoteImage} from "@/lib/authored/native";
+import {installedApp} from "@/lib/native/admission";
 
 // One editing engine for a standalone body or a flat outline projection. Rich
 // formatting, links, uploads, references and source inspection share its native
@@ -1132,11 +1134,17 @@ function NoteEditorContent(props: NoteEditorProps) {
         target.from = mapped; target.to = end;
       }
     };
-    const insertImage = async (current: EditorView, target: ImageTarget, file: File): Promise<void> => {
+    const insertImage = async (current: EditorView, target: ImageTarget, input: File | "native-picker"): Promise<void> => {
       const signal = target.controller.signal;
-      target.decoding = true;
       try {
-        const prepared = await prepareNoteImage(account, file, signal);
+        const original = input === "native-picker" ? await pickNativeNoteImage(account, signal) : input;
+        if (signal.aborted) return;
+        if ("kind" in original) {
+          if (original.kind === "cancelled") {retireImage(target); return;}
+          if (original.kind === "refused") throw new NoteImageRefusal(original.reason);
+        }
+        target.decoding = true;
+        const prepared = await prepareNoteImage(account, original, signal);
         if (signal.aborted) {prepared.cancel(); return;}
         if (current.composing || compositionBase.current !== null) await new Promise<void>(resolve => {
           const finish = () => {current.dom.removeEventListener("compositionend", finish); signal.removeEventListener("abort", finish); setTimeout(resolve, 0);};
@@ -1185,6 +1193,7 @@ function NoteEditorContent(props: NoteEditorProps) {
       commandSelection(view, true);
       const target = captureImageTarget(view);
       if (!target) return;
+      if (installedApp) {void insertImage(view, target, "native-picker"); return;}
       const input = document.createElement("input");
       input.type = "file"; input.accept = "image/png,image/jpeg,image/webp";
       input.onchange = () => {const file = input.files?.[0]; if (file && !target.controller.signal.aborted) void insertImage(view, target, file); else retireImage(target);};
