@@ -146,7 +146,7 @@ after the second round, the same day. the recommendation was taken unless noted.
 27. **an unplaced mark keeps its last span;** placed is asked where its words are shown, and never stored. no schema change. (the recommendation was a nullable column. the option first offered, a zero-width span, is refused by the table's own check and was withdrawn.)
 28. **the cut** runs with the app closed and waits on any family it cannot prove.
 29. **surroundings.** the words are trusted where they still sit or occur once.
-30. **a changed capture or transcript** stops the cut and reopens the contract. read since as text or tree: the new serializer respells nearly every one (`it&#x27;s` becomes `it's`), and a respelling is rewritten in place. the owner has not ruled on that reading.
+30. **a changed capture or transcript** stops the cut and reopens the contract. read since as text or tree: the new serializer respells nearly every one (`it&#x27;s` becomes `it's`), and a respelling is rewritten in place. the owner confirmed that reading on 2026-12-09.
 31. **the stored profile** is dropped, not carried into a step.
 32. **find** paints and does not move when its source changes.
 33. **the core's edge is cut** after all. (the recommendation was to leave it.) a capture keeps its list of highlights.
