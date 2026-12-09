@@ -1179,7 +1179,6 @@ export class OutlineController {
     const id = request.parent_id;
     if (!this.active || this.requests.get(id) !== request) return false;
     const window = mergeOutlineWindows(windows);
-    if (!this.compatibleWindow(id, window)) return false;
     this.observed.set(request, window);
     this.proposedSlices.set(window, windows);
     this.accept(id, window);
@@ -1412,10 +1411,10 @@ export class OutlineController {
     } catch (error) {this.error = error; this.notify();}
     finally {if (this.preparing === preparation) this.preparing = null;}
   }
-  /** A childless empty field may take a reference. The write rechecks its proof in the store. */
+  /** An empty field may take a reference. The write proves it has no children in the store. */
   private consumable(row: OutlineRow): boolean {
     return !row.root && !row.seed && !row.gap && row.kind === "body" && row.ref !== null && !this.filter.trim() && this.editableReady(row) &&
-      !bodyHasContent(this.body(row.row_id)) && this.leaf(row) === "empty";
+      !bodyHasContent(this.body(row.row_id)) && this.leaf(row) !== "has-children";
   }
   /** The store's question for an occurrence's children: the links on its resource, but for the edges that led to it. */
   private childQuery(row: OutlineRow, ref: string, link: LinkState): OutlineChildrenOccurrence {

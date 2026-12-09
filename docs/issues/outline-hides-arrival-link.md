@@ -48,7 +48,7 @@ on 2026-12-08, macbook rehearsal `20261208-231853-02438adc47d6` reached
 the baseline web build. it failed before chromium started. free space fell
 to 124 mib and docker reported a read-only filesystem on cleanup and a
 separate volume-write probe. the checkout was removed. docker still listed
-the owned lab. the corrected inventory and hashes are under
-`~/.local/state/dev-server/evidence/outline-links-532a20f2c/red-v2/`.
-the owner is restoring macbook capacity and docker. keep the temporary
+the owned lab. after the owner restored capacity and restarted docker, the
+scoped cleanup verified both disposable namespaces empty. the earlier
+on-host prep receipts disappeared during that recovery. keep the temporary
 journeys through the live baseline, candidate, timing, and final checks.
