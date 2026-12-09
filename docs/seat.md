@@ -146,6 +146,8 @@ the disc's placement, gestures, ring and foot; the outline row; the mini-player'
 
 ## qualification notes
 
+the paths below identify the reports checked on macbook before integration cleanup. the final manifest's sha256 was `f6692b5da16e6ca700e3ff660905eccae5f651c6590c3be797340bfc966ecf07`. this section records the results for after the temporary files are removed.
+
 - the macbook rehearsals ran through the retired dev-server wrapper pinned at `82647221b5`, restored into the task directory. each lab owned its synthetic account, stores and browsers.
 - tlc rechecked 13,802 foot states and 1,180 stow states. the reader uses two existing facts, content present and brow mounted. presenting or dismissing a fact changes the content bit. a measurement copies that bit to the brow bit. all four pairs are reachable because content can change between measurements. under weak fairness for measurement, once the last fact stays absent, the brow eventually retires. counting the brow as content violates the invariant that an empty strip has no content after dismissal. the model, passing checks and counterexample were reopened and hashed in `~/.local/state/dev-server/evidence/nexus-seat-model-2320c0ce` on macbook.
 - the cold librarian initially stopped before its authored store opened on the merged baseline. `87651b60f` adds librarian to the existing store-gated pane list. a separate fresh-profile smoke verified the direct route mounts both transcript and composer.
