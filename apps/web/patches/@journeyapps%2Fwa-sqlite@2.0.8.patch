@@ -1,5 +1,5 @@
 diff --git a/src/examples/IDBBatchAtomicVFS.js b/src/examples/IDBBatchAtomicVFS.js
-index 4b9193705ba5e5525f3e77af64c47b4507200503..0c989f452fe106a3d058975cc1c45110da2df491 100644
+index 4b9193705ba5e5525f3e77af64c47b4507200503..2594b42a82cfc28118653aad4f531634cc57dfc1 100644
 --- a/src/examples/IDBBatchAtomicVFS.js
 +++ b/src/examples/IDBBatchAtomicVFS.js
 @@ -427,39 +427,47 @@ export class IDBBatchAtomicVFS extends WebLocksMixin(FacadeVFS) {
@@ -104,7 +104,54 @@ index 4b9193705ba5e5525f3e77af64c47b4507200503..0c989f452fe106a3d058975cc1c45110
    }
  
    /**
-@@ -769,7 +784,7 @@ export class IDBContext {
+@@ -627,6 +642,7 @@ function extractString(dataView, offset) {
+ 
+ export class IDBContext {
+   /** @type {IDBDatabase} */ #database;
++  #disconnected = false;
+ 
+   /** @type {Promise} */ #chain = null;
+   /** @type {Promise<any>} */ #txComplete = Promise.resolve();
+@@ -696,10 +712,18 @@ export class IDBContext {
+   }
+ 
+   constructor(database) {
++    this.#attach(database);
++  }
++
++  #attach(database) {
+     this.#database = database;
++    this.#disconnected = false;
++    database.onclose = () => { this.#disconnected = true; };
+   }
+ 
+   close() {
++    this.#database.onclose = null;
++    this.#disconnected = false;
+     this.#database.close();
+   }
+ 
+@@ -756,6 +780,19 @@ export class IDBContext {
+         // transaction to complete so the lifetimes do not overlap.
+         await this.#txComplete;
+ 
++        // Chromium can force-close this connection when its disk fills.
++        // Reopen only its existing database, before starting new work.
++        if (this.#disconnected) {
++          const request = indexedDB.open(this.#database.name);
++          request.onupgradeneeded = () => request.transaction.abort();
++          const database = await wrap(request);
++          if (database.version !== this.#database.version) {
++            database.close();
++            throw new Error("IndexedDB version changed while disconnected");
++          }
++          this.#attach(database);
++        }
++
+         // Create the new transaction.
+         // @ts-ignore
+         tx = this.#database.transaction(this.#database.objectStoreNames, mode, options);
+@@ -769,7 +806,7 @@ export class IDBContext {
            });
            tx.addEventListener('abort', () => {
              this.#txPending.delete(tx);
@@ -113,7 +160,7 @@ index 4b9193705ba5e5525f3e77af64c47b4507200503..0c989f452fe106a3d058975cc1c45110
            });
          });
        }
-@@ -825,12 +840,8 @@ export class IDBContext {
+@@ -825,12 +862,8 @@ export class IDBContext {
                // Save the request.
                this.#request = maybeRequest;
  
@@ -128,7 +175,7 @@ index 4b9193705ba5e5525f3e77af64c47b4507200503..0c989f452fe106a3d058975cc1c45110
                // Return a Promise.
                return wrap(maybeRequest);
              }
-@@ -847,13 +858,20 @@ export class IDBContext {
+@@ -847,13 +880,20 @@ export class IDBContext {
     */
    async sync(durable) {
      if (this.#chain) {
