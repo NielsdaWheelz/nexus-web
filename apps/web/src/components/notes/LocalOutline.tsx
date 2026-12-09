@@ -5,6 +5,7 @@ import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useM
 import {ResourceBranch, ResourceOutlineContext} from "@/components/resources/ResourceOutlineList";
 import Dialog from "@/components/ui/Dialog";
 import {useCopyFeedback} from "@/components/ui/useCopyFeedback";
+import {Announcement} from "@/components/feedback/Announcement";
 import {Hold, useOutcome} from "@/components/feedback/Feedback";
 import {Fact} from "@/components/feedback/Fact";
 import {Ruling} from "@/components/feedback/Ruling";
@@ -258,12 +259,9 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
     if (refusal === null || pendingError !== null) return;
     return say(refusal instanceof OutlineActionRefusal ? refusal.line : {fact: "couldn’t change this outline on this device."});
   }, [refusal, pendingError, say]);
-  // One slip per announced occurrence. Caret movement can clear the controller's text during its dwell.
+  // Caret movement can clear the controller's text without making a new occurrence.
   const announcementId = controller.announcementId;
-  useEffect(() => {
-    const text = controller.announcement;
-    if (text) return say({fact: text});
-  }, [controller, announcementId, say]);
+  const announcement = useMemo(() => ({id: announcementId, text: controller.announcement}), [controller, announcementId]);
   const type = readerType(useReaderProfile());
   const defect = [pendingError, failed, refusal].find(error => error !== null && !(error instanceof OutlineActionRefusal) && !(error instanceof WorkConversionError) && !(error instanceof WorkJoinError) && !(error instanceof WorkUnavailableError) && !isAuthoredStorageFailure(error));
   if (defect !== undefined) throw defect;
@@ -281,6 +279,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
       const next = event.relatedTarget;
       if (!(next instanceof Element && (next.closest(`[data-outline-session="${pending.value.input.root_id}"]`) || next.closest("[data-outline-commands]")))) controller.setFocused(false);
     }}><OutlineDrag controller={controller}>
+      <Announcement text={announcement.text} level="Polite" occurrence={announcement}/>
       {pendingError !== null ? <Hold id={`outline-pending:${occurrencePrefix}`} attempt={pending.value.input.failures} risk line={{fact: "this note isn’t saved yet."}}
         verbs={pendingCopyAvailable ? [retryPending, copyPending] : [retryPending]}/> : null}
       <Dialog open={manualCopy !== null} title="copy text" onClose={() => setManualCopy(null)}>
