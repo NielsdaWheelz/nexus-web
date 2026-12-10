@@ -143,13 +143,6 @@
   forced-color-adjust: none;
 }
 
-.legendRow .moreSign {
-  display: flex;
-  flex: var(--legend-sign-flex);
-  min-inline-size: var(--legend-sign-min-width, 0px);
-}
-.moreSign .readerSign { inline-size: 100%; }
-
 @container passage-sign (inline-size < 7ch) {
   .readerSign[data-reader-sign="highlight"] [data-legend-caption] { display: none; }
 }

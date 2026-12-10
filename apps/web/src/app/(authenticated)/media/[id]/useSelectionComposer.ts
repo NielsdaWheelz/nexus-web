@@ -587,6 +587,12 @@ export function useSelectionComposer(input: {
   return {
     protectFirstNote,
     draft, opening, copyQuote, copyUnavailable, prepareInteraction, selectionBlocked,
+    passageStillShown(openingId: string, observed: Pick<ComposerDraft, "id" | "highlightId" | "passage">) {
+      const entry = get(observed.id);
+      return activeRef.current && current.current?.id === openingId && entry !== null
+        && entry.highlightId === observed.highlightId && samePassage(entry.passage, observed.passage)
+        && entry.passage.quote === observed.passage.quote;
+    },
     release,
     cardAvailable: cardHistory !== null,
     canAsk: input.canQuote,

@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import * as Icon from "@/lib/ui/icons";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
-import { usePassageCommitNotice } from "@/lib/authored/provider";
+import { useOptionalAuthoredStore, usePassageCommitNotice } from "@/lib/authored/provider";
 import { Announcement } from "@/components/feedback/Announcement";
 import { StageAnchor } from "@/components/feedback/Slips";
 import type { Retract, Verb } from "@/components/feedback/stage";
 import NoteEditor, { type NoteEditorHandle } from "@/components/notes/NoteEditor";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
@@ -24,7 +24,7 @@ import { PlacementNote } from "@/lib/documentReader/chrome/ReaderAnnotation";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import { localResourceLabel } from "@/lib/resources/localResource";
 import { PaneReturnVisitScope, usePaneVisitWorkScope } from "@/lib/workspace/paneReturnMemento";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import type { HereRow, Subject as MenuSubject } from "@/lib/menus/subject";
 import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
 import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
@@ -42,6 +42,21 @@ import { samePassage, selectionAnnotationOccurrence } from "./selectionDrafts";
 import { SOURCE_CHANGED, type SelectionComposer, type Settled } from "./useSelectionComposer";
 import styles from "./media.module.css";
 
+function PassageMore({ build, returnFocus, ...sign }: ComponentProps<typeof LegendSign> & {
+  build(opener: HTMLElement): MenuSubject | null;
+  returnFocus(): HTMLElement | null;
+}) {
+  const { thing, more, openByKey } = useThingMenu(build, { returnFocus });
+  return <LegendSign {...more} {...sign} onKeyDown={event => {
+    thing.onKeyDown?.(event);
+    more.onKeyDown?.(event);
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
+      || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) openByKey(event.currentTarget);
+  }} />;
+}
 
 /** A refused clipboard says so once and offers the passage to copy by hand. */
 function usePassageCopy(target: unknown) {
@@ -76,6 +91,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   readonly onMarked?: (id: string, passage: Passage, color: HighlightColor) => void;
 }) {
   const { composer, menu } = verbs;
+  const authored = useOptionalAuthoredStore();
   const { platform } = useRenderEnvironment();
   const visitScope = usePaneVisitWorkScope();
   const paneActive = usePaneIsActive();
@@ -105,7 +121,6 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
   }, [protectFirstNote]);
   const [fieldChoice, setFieldChoice] = useState<{ draftId: string; lit: Lit | null } | null>(null);
   const [fan, setFan] = useState<{ openingId: string; gesture: FanOpening } | null>(null);
-  const moreTrigger = useRef<HTMLButtonElement | null>(null);
   const highlightTrigger = useRef<HTMLButtonElement | null>(null);
   const openFan = useRef<(gesture: FanOpening) => void>(() => {});
   const composerContent = useRef<HTMLDivElement | null>(null);
@@ -237,14 +252,18 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     if (!event.target.closest("[data-passage-interaction]")) return;
     composer.prepareInteraction();
   };
+  const settlePressedEditor = (button: HTMLElement, root: HTMLElement | null) => {
+    const active = document.activeElement;
+    if (!isTextEntryTarget(active) || !root?.contains(active)) return true;
+    const editor = active?.closest("[data-highlight-annotation]") ? annotationEditor.current : questionEditor.current;
+    button.focus({ preventScroll: true });
+    return settleEditor(editor);
+  };
   const click = (event: MouseEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
-    const button = event.target.closest("button"), active = document.activeElement;
-    if (!button || !isTextEntryTarget(active) || !event.currentTarget.contains(active)) return;
-    const editor = active?.closest("[data-highlight-annotation]") ? annotationEditor.current : questionEditor.current;
+    const button = event.target.closest("button");
     // The press kept the control still; its semantic click now owns native focus.
-    button.focus({ preventScroll: true });
-    if (!settleEditor(editor)) { event.preventDefault(); event.stopPropagation(); }
+    if (button && !settlePressedEditor(button, event.currentTarget)) { event.preventDefault(); event.stopPropagation(); }
   };
   const focus = (event: FocusEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
@@ -383,7 +402,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         case "MakeCard":
           if (settleEditor(questionEditor.current)) void composer.card().then(complete);
           break;
-        case "OpenMenu": break; // ActionMenu owns its invocation and focus.
+        case "OpenMenu": break;
       }
     };
     const admits = (sign: Sign): sign is Extract<Sign, { state: "Ready" }> => {
@@ -400,22 +419,29 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     const hasWork = words || firstNote?.changed === true;
     const copyText: Verb = { label: "copy text", commandKey: "CopyDraftText",
       run: () => { if (words) copy(draft.body.body_text); else firstNote?.copy?.(); } };
-    const options: ActionDescriptor[] = [
-      { kind: "command", id: "CopyPassage", label: "copy passage", icon: <Icon.Copy />, disabled: composer.copyUnavailable !== null,
-        disabledReason: composer.copyUnavailable ?? undefined,
-        onSelect: () => { if (composer.copyQuote !== null) copy(composer.copyQuote); } },
-      { kind: "command", id: "SharePassage", label: "share", icon: <Icon.Share />, hasPopup: "dialog",
-        onSelect: ({ triggerEl }) => sharePiece ? sharePiece(triggerEl) : verbs.share(triggerEl) },
-    ];
     const id = draft.highlightId;
+    const stillShown = () => {
+      if (composer.passageStillShown(opening.id, draft)) return true;
+      say(SOURCE_CHANGED);
+      return false;
+    };
+    const here: HereRow[] = [
+      composer.copyUnavailable !== null ? { kind: "Blocked", verb: "CopyPassage", reason: composer.copyUnavailable }
+        : { kind: "Available", verb: "CopyPassage", run() { if (composer.copyQuote !== null) copy(composer.copyQuote); } },
+      { kind: "Available", verb: "SharePassage", run({ opener }) {
+        if (sharePiece) sharePiece(opener);
+        else if (stillShown()) verbs.share(opener);
+      } },
+    ];
     if (id === null || annotation?.placement.kind === "placed") {
-      options.push({ kind: "command", id: "EditHighlightBounds", label: "adjust selection", icon: null,
-        onSelect: () => id === null ? composer.reselect() : verbs.editBounds(id) });
+      here.push({ kind: "Available", verb: "AdjustSelection", run() {
+        if (id !== null) verbs.editBounds(id);
+        else if (stillShown()) composer.reselect();
+      } });
     } else if (annotation?.placement.kind === "unlocated") {
-      options.push({ kind: "command", id: "RelocateHighlight", label: "relocate", icon: null, onSelect: () => verbs.relocate(id) });
+      here.push({ kind: "Available", verb: "Relocate", run: () => verbs.relocate(id) });
     }
-    if (id !== null) options.push({ kind: "command", id: "DeleteHighlight", label: "delete highlight", icon: null, tone: "danger",
-      onSelect: () => verbs.remove(id) });
+    if (id !== null) here.push({ kind: "Available", verb: "DeleteHighlight", run: () => verbs.remove(id) });
 
     const row = <div className={styles.legendRow} ref={isMobile && !fieldOpen ? viewport.registerSeat : undefined}
       data-dock-foot={isMobile && !fieldOpen || undefined} data-passage-interaction>
@@ -436,21 +462,13 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
             busy: sign.state === "Refused" && sign.busy || undefined,
             refused, title: isMobile ? undefined : refused ?? label,
           };
-          if (index === 4) return <ContextualActionMenu key={caption} subjectKey={`${opening.id}:${sign.state}`} title="more for this passage" label={label}
-            className={styles.moreSign} navigation={null} placement="above" triggerRef={node => { moreTrigger.current = node; }} returnFocusTo={() => {
-              const target = moreTrigger.current ?? returnFocus();
-              return target ? { element: target, preventScroll: true } : null;
-            }}
-            linkSource={id === null ? null : directLinkSource(`highlight:${id}`, composer.copyQuote ?? "highlight")}
-            sections={[{ id: "Occurrence", actions: options }]}
-            renderTrigger={trigger => <LegendSign {...trigger} {...props} onClick={event => {
-              if (admits(sign)) trigger.onClick(event);
-            }} onKeyDown={event => {
-              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                if (!admits(sign)) return;
-              }
-              trigger.onKeyDown(event);
-            }} />} />;
+          if (index === 4) return <PassageMore key={caption} {...props} returnFocus={returnFocus}
+            build={opener => admits(sign) && settlePressedEditor(opener, composerContent.current) && stillShown() ? {
+              head: { title: composer.copyQuote || (id === null ? "passage" : "highlight") },
+              thing: { kind: "Ref" }, open: null, here,
+              link: id === null ? null : directLinkSource(`highlight:${id}`, composer.copyQuote ?? "highlight"),
+              revalidate() { if (id !== null) authored?.wake(); },
+            } : null} />;
           const button = <LegendSign key={caption} {...props}
             {...(index === 0 ? fanGesture : {})}
             ref={index === 0 ? highlightTrigger : undefined}
