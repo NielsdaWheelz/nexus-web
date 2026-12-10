@@ -15,7 +15,7 @@ paths are relative to `apps/web/src/extension/` unless they start elsewhere.
 | click | the toolbar button, `add link to nexus` on a link and x's share row each make one record, and the popup opens on it. a click on a url whose record is still unsettled shows that record and makes no second. |
 | reading | a web page is read in its tab **(owner)**. until that read is stored the slip says `reading` and the tab must stay. a link, an x post and a tab firefox lets no script read (its pdf viewer) store the url alone and say `added` at once. |
 | added | the record is in indexeddb. sending needs sign-in and a network; a click made without either waits and says which. |
-| first glance | title, byline, date and picture from the page's own metadata, shown before the read ends. the read's title and byline replace them; nexus's summary replaces those once the item is kept. no picture: a cloth cover. |
+| first glance | title, byline, date and picture from the page's own metadata, shown before the read ends. the read's title and byline replace them; nexus's summary replaces those once the item is readable; until then nexus titles it with a placeholder. no picture: a cloth cover. |
 | three discs | on this device · in nexus · readable, lit in order. the words carry the state; the discs never carry it alone. |
 | undo | on the open slip only **(owner)**, while the click is its own doing: before nexus answers, while it sends, and once kept if this click created the item. closing the popup ends the offer. an undo already pressed is finished by the background. |
 | already | nexus found the url: `already in your library` and `open`. if that item had no readable copy, this page's copy is sent to it, as today. |
@@ -33,7 +33,7 @@ each owner fixes what good looks like before green, as one table in the pr descr
 
 | state | discs | word | tail | verbs |
 | --- | --- | --- | --- | --- |
-| a read in progress (no record yet) | breathing · off · off | `reading` | host | none |
+| a read in progress (no record yet) | breathing · off · off | `reading` | `keep this tab open` | none |
 | `Held` `Bound` `Asked`, gate open | on · breathing · off | `added` | `sending`; `Bound`: `fetching the file` | undo† |
 | same, offline | on · off · off | `added` | `will send when it can reach nexus` | undo† |
 | same, signed out | on · off · off | `added` | `sign in to send` | undo†, sign in |
@@ -50,13 +50,13 @@ each owner fixes what good looks like before green, as one table in the pr descr
 | part | paint |
 | --- | --- |
 | surface | `--surface-canvas`, padding `--space-4`, `html, body { width: 360px }` as now |
-| cover | 72 × 96, `--radius-xs`. the picture with `object-fit: cover`; else cloth `--cloth-<n>` under `--cloth-ink-<n>`, `n = 1 + fnv1a(url) % 8` (`app/(authenticated)/stats/material.ts:2`), set with the title in `--font-serif` `--text-2xs` |
+| cover | 72 × 96, `--radius-xs`. the picture with `object-fit: cover`; else cloth `--cloth-<n>`, `n = 1 + fnv1a(url) % 8` (`app/(authenticated)/stats/material.ts:2`), untitled, its joint a 1 px rule of `--ink` at 20% set 6 px in from the left edge: the title stands beside it |
 | title | `--font-serif` `--text-md` `--ink`, three lines at most |
 | byline | `--text-sm` `--ink-muted` |
 | date · site | `--apparatus-font` `--ink-faint`; the date as `toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })`, omitted when it does not parse |
 | discs | 8 px; on `--accent`, off `--edge-strong`, breathing pulses between them |
 | word, tail | `--apparatus-font`; word `--ink`, `Refused` word `--danger-ink`; tail `--ink-muted` |
-| verbs | `components/ui/Button.tsx`; `sign in` takes `emphasis="strong"`, the rest are plain |
+| verbs | plain `<button>`s in Button's own styles, `components/ui/Control.module.css`: `Button.tsx` drags route drawings into the popup chunk. `sign in` takes `.strong`, the rest are plain |
 | drop rows | title `--text-sm` `--ink`, one line; word and tail as above |
 | motion | a disc lights in `--duration-base` `--ease-snap`; breathing runs at `--duration-deliberate`. reduced motion already zeroes both (`app/globals.css:474`) |
 
@@ -66,15 +66,15 @@ roles: `<main>`; the slip an `<article aria-labelledby>` its title; word and tai
 
 | file | content |
 | --- | --- |
-| `article.html` | about 1,200 words in `<article>`; `og:title`, `meta[name=author]`, `article:published_time`, `og:site_name`, `og:image` → `cover.png` |
-| `heavy.html` | one article of at least 1.5 MB of paragraphs |
+| `article.html` | about 1,200 words in `<article>`; `og:title`, `meta[name=author]`, `article:published_time`, `og:site_name`, `og:image` → `cover.png`; a `<title>` unlike its `og:title` |
+| `heavy.html` | one article of at least 1.5 MB of paragraphs, with its own metadata of `article.html`'s kinds, the unlike `<title>` included |
 | `empty.html` | a heading and no article text |
 | `paper.pdf`, `book.epub` | small valid files |
 | `gate.html`, `gated.pdf` | the page sets cookie `k=1`; the pdf answers 403 without it |
 | `slow.pdf` | headers at once, body held until the case releases it |
 | `links.html` | links to the three pdfs, the epub, `article.html` and `https://x.com/nexus/status/1` |
 
-**doherty.** every press paints its response in the frame it lands. toolbar click to a slip showing a title or `reading`: 400 ms. link, x and pdf-tab clicks to `added`: 400 ms. `article.html` to `added`: 400 ms. `undo` to `undoing` or `undone`: 400 ms. `heavy.html` must show `reading` within 400 ms; its time to `added` is measured and reported, not bounded, because the read stays in the tab **(owner)**. an observation over a bound fails the case.
+**doherty.** every press paints its response in the frame it lands. toolbar click to a slip showing a title or `reading`: 400 ms. link, x and pdf-tab clicks to `added`: 400 ms. `article.html` to `added`: 400 ms. `undo` to `undoing` or `undone`, `add again` to `added`: 400 ms. `heavy.html` must show `reading` within 400 ms; its time to `added` is measured and reported, not bounded, because the read stays in the tab **(owner)**. an observation over a bound fails the case.
 
 ## the drop
 
@@ -123,8 +123,9 @@ export function handover(record: DropRecord): DropRecord;             // rule 7:
 // what the popup is told
 export type Disc = "off" | "on" | "breathing";
 export interface Read { readable: boolean; summary: ReceiptSummary | null }   // learnt while a popup is open; never stored
-export interface Slip { id: string; card: Card; cover: { bytes: ArrayBuffer; type: string } | null; discs: [Disc, Disc, Disc];
-                        word: string; tail: string | null; verbs: ("undo" | "open" | "sign in" | "add again")[]; open_url: string | null }
+export interface Slip { id: string; url: string; card: Card; cover: { bytes: ArrayBuffer; type: string } | null; discs: [Disc, Disc, Disc];
+                        word: "reading" | "added" | "in nexus" | "already in your library" | "undoing" | "undone" | "not added";
+                        tail: string | null; verbs: ("undo" | "open" | "sign in" | "add again")[]; open_url: string | null }
 export interface ViewMessage { primary: string | null; slips: Slip[] }   // the primary, then refusals, then the rest, newest first
 export type ViewCommand = { kind: "hello"; window_id: number } | { kind: "undo"; id: string } | { kind: "again"; id: string } | { kind: "sign_in" };
 export function slip(record: DropRecord, gate: Gate, read: Read | null): Slip;   // the designer's table, as code; cover null
@@ -178,7 +179,7 @@ a write is *own* when it binds no existing item: `Source.request.expected_target
 | question | asked how | answer |
 | --- | --- | --- |
 | did the world move under the write? | `GET /extension/save-target` again. compare `target` (both fields) and `expected_removal_revision` with the write's; for `Retain`, the item's `placements.all_membership.order_revision` and the removal revision | nothing moved → resend, after the schedule's wait |
-| did the write land? | `Source`: `GET /extension/sources/{id}`; 200 yes, 404 no. `Capture`: `DELETE /extension/captures/{id}`; 409 `E_UPLOAD_ALREADY_PUBLISHED` yes; 204 no, and the session is gone. `Retain`: no | landed → resend; the replay reads it |
+| did the write land? | `Source`: `GET /extension/sources/{id}`; 200 yes, 404 `E_IMPORT_NOT_FOUND` no. `Capture`: `DELETE /extension/captures/{id}`; 409 `E_UPLOAD_ALREADY_PUBLISHED` yes; 204 no, and the session is gone. `Retain`: no | landed → resend; the replay reads it |
 | moved, and not landed | | `Conflict`, with `target_moved` when the `target` differed; a `Retain` write has no target, so never |
 
 any other answer to either question is nothing known: resend later. a resend after a refusal waits on the schedule below, indexed by the count of refusals running; the seventh without a verdict, about two minutes in, becomes `Refused` with the last failure, so a refusal that is permanent and names no cause the questions can see (an ambiguous target, a pinned part) ends. an answer the record already holds is no evidence, because it may be older than the write. the verdict rests on one premise: the removal revision only advances, and what a reader can see at a url changes back only through that reader's own removal, which advances it. then a write that has not landed once the world has moved never will. the premise is a single reader's; see trade-offs.
@@ -188,11 +189,11 @@ any other answer to either question is nothing known: resend later. a resend aft
 | answer | meaning |
 | --- | --- |
 | 2xx | the outcome |
-| none (network, timeout), 408, 429, ≥ 500 | nothing known: resend after `[1, 2, 4, 8, 15, 30, 60]` s, then every 60 s (`justify-retry-schedule`) |
-| the put | no response: nothing known. storage refused it: back to create, counted as a refusal without a verdict. it outlived its capability (`E_UPLOAD_EXPIRED`): back to create once; a second expiry running is `Refused` (`this file took too long to upload.`) |
+| none (network, timeout), 408, 429, ≥ 500 | nothing known: resend after `[1, 2, 4, 8, 15, 30, 60]` s, then every 60 s (`justify-retry-schedule`). while `navigator.onLine` is false every resend waits the last step, 60 s, because a file's fetch counts no try then and would resend each second; `online` is the prompt wake |
+| the put | no response: nothing known. storage refused it: back to create, counted as a refusal without a verdict. that holds for any status storage answers, 5xx, 408 and 429 included, since they are storage's and not nexus's: a storage outage that outlasts seven refusals refuses the record. it outlived its capability (`E_UPLOAD_EXPIRED`): back to create once; a second expiry running is `Refused` (`this file took too long to upload.`) |
 | 401 | clear the credential if it is still the one this request carried (`background.ts:220` clears whichever is current); gate `signed_out`; no outcome |
 | 426 | gate `outdated`; no outcome |
-| 409 `E_UPLOAD_GENERATION_STALE`, `E_UPLOAD_CAPABILITY_EXPIRED`; 404 `E_UPLOAD_SESSION_NOT_FOUND` | the upload is gone: forget its confirm, resend from create |
+| 409 `E_UPLOAD_GENERATION_STALE`, `E_UPLOAD_CAPABILITY_EXPIRED`; 404 `E_UPLOAD_SESSION_NOT_FOUND` | the upload is gone: forget its confirm and resend from create; count this toward the seven refusals without a verdict, shared with other refusals without a verdict, so an upload session nexus keeps losing cannot cause re-uploads for ever; these are nexus's answers about its upload session, not storage's |
 | any other 404 or 409 in `Deliver` | the two questions |
 | 409 `E_RESOURCE_CONFLICT` in `Lookup` or `Remove` | busy: resend. in `Remove` the resend reads the preview again |
 | 404 in `Remove` | `Removed` |
@@ -208,8 +209,8 @@ a refusal touches its own record and stops nothing else. the gate is what stands
 4. a record leaves `Asked` or `Retracting` only on a verdict: its write landed; or it is dead, having not landed while the world moved under it; or a replay of its bytes would be refused again. nothing else moves it, but rule 7.
 5. nexus alone decides identity. the device never compares urls to decide what is new, only to avoid a second record for an unsettled one.
 6. undo never forgets. while `Asked` it lets the write land, then removes what landed. removal advances the viewer's removal revision (`media_deletion.py:446`), and every write carries the revision it was made under (`users.py:42-48`), so a copy of the request still in the network is refused when it arrives.
-7. the drop serves one account. `browser.storage.local["nexusDropAccount"]` holds its user id. when a session reads another id, every record passes through `handover`: `Held` and `Bound` become `Held` for the new account, every other unsettled record becomes `Refused` (`signed in to another account before this finished. it may be in the first.`), and the key is rewritten.
-8. memory holds only derived things: the credential's session, reads in progress, open ports and what each has shown, claims, counts, the confirm whose bytes are up, item reads and pictures. losing all of it loses work, never a click.
+7. the drop serves one account. `browser.storage.local["nexusDropAccount"]` holds its user id. when a session reads another id, every record passes through `handover`: `Held` and `Bound` become `Held` for the new account, every other unsettled record becomes `Refused` (`signed in to another account before this finished. it may be in the first.`); a `Kept` record remains kept with `mine: false`, so the new account cannot undo the first account's item; the key is rewritten.
+8. memory holds only derived things: the credential's session, reads in progress, open ports and what each has shown, click admissions awaiting their store turn, claims, counts, the confirm whose bytes are up, item reads and pictures. losing all of it loses work, never a click.
 
 **storage.** indexeddb database `nexus-drop`, version 1, one store `records` keyed by `id`; blobs are stored as blobs. every transition is one readwrite transaction: get, apply, put. a later schema change bumps the version and empties the store; there is no migration. the credential key `nexusCaptureCredential` is unchanged, so 1.1.8's pairing survives.
 
@@ -227,15 +228,18 @@ async function pump(id: string): Promise<void> {
     let outcome: Outcome | null = null;
     try { outcome = await run(record, next, control.signal); }      // run asks the two questions itself
     catch (error) { if (!control.signal.aborted) outcome = classify(id, next, error); }   // null: nothing known
-    if (outcome !== null) { counts.delete(id); await commit(id, now => effect(now)?.kind === next.kind ? settle(now, outcome) : now); }
+    if (outcome !== null) { await commit(id, now => effect(now)?.kind === next.kind ? settle(now, outcome) : now); counts.delete(id); }
     else if (!control.signal.aborted) { later(id); return; }
     again = true;
-  } finally { claims.delete(id); }
+  } catch { later(id); }                                           // a failed store step is nothing known
+  finally { claims.delete(id); }
   if (again) { push(); void pump(id); }
 }
-// undo:  claims.get(id)?.abort(); await commit(id, undo); push(); void pump(id);
+// undo:  await commit(id, record => { const next = undo(record); if (next !== record) claims.get(id)?.abort(); return next; }); push(); void pump(id);
 // again: await commit(id, again); push(); void pump(id);
 ```
+
+a rejected store `get` or `commit` in `pump` keeps the stored stage and waits on the retry schedule; it advances the unanswered count.
 
 `classify` keeps three counts a record, in memory: sends without an answer and refusals without a verdict, each indexing the schedule, and expiries running.
 
@@ -247,11 +251,11 @@ and a 409 while `Asked { Source }`, expecting no target at revision 7. look agai
 
 popup ⇄ background, one port `VIEW_PORT`, the two types above. the popup never fetches and never stores.
 
-`hello` is sent on the popup's first focus, never on load: firefox preloads the document on mousedown (`popup.tsx:1-3`, `:72`). the background answers it once per port. a presentation pending for that window is consumed: a link or x add names its record as primary, a peek names none. otherwise it is a toolbar click on the window's active tab. a port already focused in that window takes a new presentation as its primary (`background.ts:200-202`).
+`hello` is sent once on the popup's first focus, since firefox can preload the document on mousedown. a direct toolbar click opens the default popup url and adds the active tab on hello. a programmatic open gives the popup a tagged url for dispatch, then restores the default. a hello with the matching window and tag consumes its presentation: a link or x add names its record as primary, a peek names none. a tagged hello with no matching presentation shows the drop alone. a port already focused in that window takes a new presentation as its primary.
 
-what a port is sent: its primary; then every `Refused` record; then every unsettled record, newest first. a record a port has shown stays in its list until the port closes, whatever becomes of it. a read in progress has no record; the shell sends its slip itself, under the id its record will take: the card so far, `breathing · off · off`, `reading`, the host.
+what a port is sent: its primary; then every `Refused` record; then every unsettled record, newest first. a record a port has shown stays in its list until the port closes, whatever becomes of it. a read in progress has no record; the shell sends its slip itself, under the id and url its record will take: the card so far, `breathing · off · off`, `reading`, `keep this tab open`.
 
-what is deleted: when a port closes, every settled record it showed. when a record settles as `Kept` or `Undone` and no open port shows it, that record, at once, unless a pending presentation names it; a presentation unclaimed after five seconds is dropped, and its record swept by the same rule. a `Refused` record stays until a port has shown it and closed.
+what is deleted: when a port closes, every settled record it showed. when a record settles as `Kept` or `Undone` and no open port shows it, that record, at once, unless a pending presentation names it. after five seconds an unclaimed presentation releases its pin and the same sweep applies. its url still identifies the popup as programmatic. a `Refused` record stays until a port has shown it and closed.
 
 a toolbar click, in the background (`click`):
 
@@ -259,6 +263,8 @@ a toolbar click, in the background (`click`):
 2. an unsettled record or a read in progress for the same url → that one.
 3. `xTarget(url)?.kind === "status"` → an `XStatus` record.
 4. otherwise inject `content.js` into the tab. firefox refuses (`E_CAPTURE_INJECTION`) → a `File` record. accepted → send `take` and hold a read in memory until it ends.
+
+clicks run one at a time through the url check and birth commit, so overlapping clicks cannot both create a record.
 
 a link click (`menuClick`) makes `XStatus` for an x status and `File` for anything else, with no injection. `addX` keeps its validation (`background.ts:675-686`): an x status makes `XStatus` with the share's preview as its card; an x article is step 4 on the sender's tab, because only its tab can read it (`xShare.ts:87`). it answers `{ accepted: true, message: null }` once the record or the read exists, else the failure's message, as `xShare.ts:153-154` expects.
 
@@ -270,7 +276,7 @@ type ContentReply = { kind: "card"; card: Card } | { kind: "article"; packet: Ar
                   | { kind: "unreadable"; message: string } | { kind: "failed"; failure: CaptureFailure };
 ```
 
-`card` is posted before extraction starts. the read ends in a `Page` record (`article`), a `Refused` record (`unreadable`, `failed`), or, when the port drops first, a `Refused` record saying `the page closed before nexus finished reading it.` reads run side by side, one a tab: the single `contentWaiter` (`background.ts:74`, `:88-90`) becomes a map keyed by tab id. the packet's size is nexus's to refuse (413); the session's limit is not known to a signed-out click.
+`card` is posted before extraction starts. the read ends in a `Page` record (`article`), a `Refused` record (`unreadable`, `failed`), or, when the port drops first, a `Refused` record saying `the page closed before nexus finished reading it.` tab removal also ends a read while `executeScript` still waits. reads run side by side, one a tab: the single `contentWaiter` (`background.ts:74`, `:88-90`) becomes a map keyed by tab id. the packet's size is nexus's to refuse (413); the session's limit is not known to a signed-out click.
 
 ## the wire it stands on
 
@@ -357,13 +363,13 @@ core, `drop.ts`:
 
 1. the contract above, verbatim. import `SaveTarget`, `CaptureFailure` and `ReceiptSummary` as types, `Schema` from `@/lib/api/wire` as a type, and the constant `CONTENT_TYPE` (`capture.ts:152`).
 2. `held` and `refused` build the two births (`laps: 0`; `refused` takes origin `None`); `effect`, `undo`, `canUndo`, `again` from the stage table; `handover` from rule 7; `settle` from its table, one `switch` on `stage.at` with an inner test of `outcome.kind`.
-3. `slip` from the designer's table. card precedence: the read's summary, then the stored card.
+3. `slip` from the designer's table. once readable, the read's summary precedes the stored card; until then nexus supplies a placeholder title, so the page read's title and byline remain.
 4. `badge`: `!` when a `Refused` record is in no port's shown set, or when an unsettled record exists and the gate is `signed_out` or `outdated`.
 5. no helper is exported that the shell or the slip does not call. target 220 lines.
 
 shell:
 
-1. `capture.ts`: delete `CapturePhase`, `ViewState`, `ViewCommand`, `ItemCommand`, `ViewMessage` (`:34-80`) and rewrite the header (`:1-3`). add `original_published_date` to `ReceiptSummary`'s pick (`:30`). keep `Preview`, `AddXCommand`, `xTarget`, the packet, `sha256Hex`, `readDocument`, `CONTENT_TYPE` and the limits. it gains nothing.
+1. `capture.ts`: delete `CapturePhase`, `ViewState`, `ViewCommand`, `ItemCommand`, `ViewMessage` (`:34-80`) and rewrite the header (`:1-3`). add `original_published_date` to `ReceiptSummary`'s pick (`:30`). keep `Preview`, `AddXCommand`, `xTarget`, the packet, `sha256Hex`, `readDocument`, `CONTENT_TYPE` and the limits. response types project only fields this client consumes. the content script constructs the packet in canonical key order; the shell serializes it directly.
 2. `nexusClient.ts`: add `discard: (id, signal) => call(token, "DELETE", `/captures/${id}`, undefined, signal)` beside `confirm` (`:190`); decode `original_published_date` with `nullable` in `item` (`:56`). `putBytes` (`:199-207`) tells its three failures apart: an expiry already past or the capability's own timeout firing → `E_UPLOAD_EXPIRED`; a response that is not ok → `E_UPLOAD_TRANSPORT` carrying its status; no response → `E_UPLOAD_TRANSPORT`, status null. nothing else changes.
 3. `content.ts`: `ContentRequest` and `ContentReply` (`:30-42`) become the two unions above. `serve` (`:78-103`) posts `card` first, then the result of `extract`, then disconnects. `extract` (`:107-152`) takes `{ source_url }`, decides `x_article` itself as `xTarget(location.href)?.kind === "article"`, and drops `previewText`. add `card()`: first non-blank of `meta[property="og:title"]`, `document.title`; `meta[name="author"]`, `meta[property="article:author"]`; `meta[property="article:published_time"]`, `meta[name="date"]`, `time[datetime]`; `meta[property="og:site_name"]`, `location.hostname`; `meta[property="og:image"]`, `meta[name="twitter:image"]`, kept only when it resolves to http(s). delete `bind`, `download` and their section (`:292-325`), `content` (`:28`), `PREVIEW_MAX_CHARS` (`:44`) and the imports only they used.
 4. `background.ts`, rewritten around the pump. keep, moved: the credential load (`:78-81`); the two menus and their listener (`:83-85`) plus a third, `show the drop`, in `contexts: ["browser_action"]`; `present` (`:198-211`), its pending value now `{ window_id, primary: string | null }`; the session read of `ensureSession` (`:256-261`); the fetch of `acquire` (`:378-381`); `inject` and `outsideContract` (`:389-448`) without `documentIds`, its waiter in a map by tab id; the receipt poll (`:449-487`) reduced to: while a focused port's primary is `Kept`, read `sourceAttempt` then `item` on `RECEIPT_POLL_MS`, keep a `Read` in memory; the sign-in flow (`:618-630`), which afterwards applies rule 7, wakes every record and presents again; the revoke of `disconnect` (`:643-648`), which no longer refuses while work is in flight; `addX`'s validation (`:675-686`) and its reply.
@@ -376,18 +382,20 @@ shell:
 slip:
 
 1. `popup.html`: `:3` loses `data-theme`; `:6` becomes `content="light dark"`; `:9` gains `blob:` in `img-src`; rewrite the comment (`:2`, `:7-8`).
-2. `popup.tsx`, rewritten, about 120 lines. first statement after the css imports: set `document.documentElement.dataset.theme` from `matchMedia("(prefers-color-scheme: dark)")` and on its `change`. keep the port, `connect` and the external store (`:21-56`, `:88-89`) cut down to the two view types; `hello` on focus (`:57-72`) without the tab query. one `Slip` component and one row component; the first slip is the primary when the message names one. the cover makes a blob and its object url from the bytes in an effect and revokes it on cleanup. imports: `Announcement`, `Button`, `fnv1a`, the two css files, the module css, the view types. no `Fact`, no chooser, no removal copy.
-3. `popup.module.css`: rewritten from the paint table. tokens only; `lint:css-tokens` closes the bundle.
+2. `popup.tsx`, rewritten, about 120 lines. first statement after the css imports: set `document.documentElement.dataset.theme` from `matchMedia("(prefers-color-scheme: dark)")` and on its `change`. keep the port, `connect` and the external store (`:21-56`, `:88-89`) cut down to the two view types; `hello` on focus (`:57-72`) without the tab query. one `Slip` component and one row component; the first slip is the primary when the message names one. the cover makes a blob and its object url from the bytes in an effect and revokes it on cleanup. imports: `Announcement`, `fnv1a`, `components/ui/Control.module.css` styles, the two css files, the module css, the view types. no `Fact`, no chooser, no removal copy.
+3. `popup.module.css`: rewritten from the paint table. the popup scrolls above 560 px because refusals never fold. tokens only; `lint:css-tokens` closes the bundle.
 
 **hard cut.** no flag, no fallback, no second owner, no reader of an old shape. 1.1.8 keeps working against the same wire until it is replaced; nothing of it is stored, so nothing is migrated.
 
-**budget, not estimate.** pr 1 at most +200. pr 2 ends at no more than 1,900 handwritten lines across the ten client files it touches and `drop.ts` (today 1,981, without `drop.ts`); report the count and explain any excess. `xShare.ts` and the server are untouched. the popup chunk was 335,322 bytes with 32 drawings at `7abe4fb9a`; record both again, and no drawing may remain.
+**budget.** pr 1 met its +200 cap. pr 2 has 2,015 handwritten lines across the ten client files and `drop.ts`, against the original cap of 1,900. the original implementation counted 2,004 before the popup identity fix. the budget decision remains open.
 
-**records to change with the code.** before deleting `docs/issues/release-extension-uncertain-filing-refusal.md` (its interface is gone), carry its stopped-oracle paragraph and the lines that keep it prohibited (`:6-10`, `:21`) into a new `extension-lost-answer-oracle-stopped.md`: that file is the prohibition's only home. delete `popup-ships-unreachable-route-glyphs.md` once no drawing ships, and `extension-popup-pointer-qualification.md` (the scrolling list is gone and the driver exists). rewrite `capture-confirmation-exceeds-client-deadline.md` to its backend half: the client resends the same confirm. amend `capture-conflicts-share-one-code.md`: the extension no longer reviews; it takes the independent evidence that record asks for, and the record stays open for the wire. in `docs/reauthoring.md`, add this cut to the firefox extension row (`:1094`) and a decision-log line that the 2026-12-09 outbox supersedes the 2026-10-13 crash-resume drop. amend `firefox-1-1-0-installed-qualification.md` for 1.2.0's owner checks. add `book-drop-server-phase.md` and `book-drop-handset.md` (the owner's signed-build checks: the permission prompt on update, one x share-row add of a post and one of an article, a pdf behind a real login).
+the popup chunk was 335,322 bytes with 32 drawings at `7abe4fb9a`; record both again, and no drawing may remain.
+
+**records to change with the code.** before deleting `docs/issues/release-extension-uncertain-filing-refusal.md` (its interface is gone), carry its stopped-oracle paragraph and the lines that keep it prohibited (`:6-10`, `:21`) into a new `extension-lost-answer-oracle-stopped.md`: that file is the prohibition's only home. delete `popup-ships-unreachable-route-glyphs.md` once no drawing ships, and amend `extension-popup-pointer-qualification.md` for the slip and drop's shared scrolling surface; refusals remain uncapped. rewrite `capture-confirmation-exceeds-client-deadline.md` to its backend half: the client resends the same confirm. amend `capture-conflicts-share-one-code.md`: the extension no longer reviews; it takes the independent evidence that record asks for, and the record stays open for the wire. in `docs/reauthoring.md`, add this cut to the firefox extension row (`:1094`) and a decision-log line that the 2026-12-09 outbox supersedes the 2026-10-13 crash-resume drop. amend `firefox-1-1-0-installed-qualification.md` for 1.2.0's owner checks. add `book-drop-server-phase.md` and `book-drop-handset.md` (the owner's signed-build checks: the permission prompt on update, one x share-row add of a post and one of an article, a pdf behind a real login).
 
 ## acceptance
 
-real firefox, headless, through pr 1's driver. cases name controls by role and accessible name, never by class. an absence is asserted once, after a presence anchor on the same slip. each case times its own gestures against the doherty bounds: from the dispatch time `click_toolbar` or `press` returns to the popup's `Date.now()` in a `MutationObserver`, armed before a press with the awaited text asserted absent; a toolbar click makes a new document, so text already there at the first read is bounded by that read. a measured interval understates by under 4 ms and overstates by under 6 ms (pr 1's probe). items are counted with `held`.
+real firefox, headless, through pr 1's driver. cases name controls by role and accessible name, never by class. an absence is asserted once, after a presence anchor on the same slip. each case times its own gestures against the doherty bounds: from the dispatch time `click_toolbar`, `press`, `link_menu` or `toolbar_menu` returns to the popup's `Date.now()` in a `MutationObserver`, armed before a press with the awaited text asserted absent; a toolbar click makes a new document, so text already there at the first read is bounded by that read. a gesture that opens the popup is seen no sooner than chrome's `popupshown` on its panel, which ends the panel's opening transition, so its time is the later of the two. a measured interval understates by under 4 ms and overstates by under 6 ms (pr 1's probe). items are counted with `held`.
 
 1. **red.** write pr 2's cases first and record each failing on the baseline. the controls must pass there, pressing `allow access` when 1.1.8 offers it.
    - *not blocked.* add `slow.pdf` from `links.html` and hold its body. in a second tab click the toolbar on `article.html`. the second slip reaches `in nexus` while the first still says `added`. release the body; the first follows.
@@ -396,10 +404,10 @@ real firefox, headless, through pr 1's driver. cases name controls by role and a
    - *undo.* click, and at `in nexus` press `undo`: `undone`, zero items. again offline: `added`, `undo`, `undone`; online: zero items. again online, pressed the moment it is offered: `undone` in the end and zero items, whichever stage the press caught. an undo against a write held unanswered is not staged (see the oracle note); the model carries it.
    - *again.* `add link to nexus` on `paper.pdf`, `undo`, `add again`: one item, and it is the pdf's.
    - *already.* with the item present, click: `already in your library`, a control named `open`, none named `undo`, still one item. the same through `add link to nexus` on a link to it: the popup opens on that slip.
-   - *first glance.* `article.html`: its title, author, date and a loaded picture (`naturalWidth > 0`) within 400 ms. the pdf link: its link text on a cloth cover, no `img`.
+   - *first glance.* `article.html`: its title, author, date and a loaded picture (`naturalWidth > 0`) within 400 ms. the pdf link: a cloth cover in `--cloth-<n>` with no text and no `img`, titled beside it with its link text.
    - *reading.* `heavy.html`: `reading` within 400 ms, then `added`. close the tab while it says `reading`: on the next open the drop lists it as `not added` with its reason, and zero items.
    - *refused unseen.* go offline, `add link to nexus` on the link to `article.html`, close the popup at `added`, go online: the badge shows `!`. `show the drop`: the row says `not added` with its reason. close: the badge is empty and the row is gone.
-   - *peek.* `show the drop` on `article.html` with nothing waiting: the popup opens, zero items.
+   - *peek.* `show the drop` on `article.html` with nothing waiting: the popup opens, zero items. the same holds when its first focus arrives after five seconds. after dismissing a peek before it focuses, a direct toolbar click still adds the active tab.
    - *signed out.* on a fresh profile, click: `added`, `sign in to send`. sign in: one item.
    - *refused.* click on `empty.html`: `not added` and its reason, zero items.
    - *x link.* `add link to nexus` on the x link: `added`, then `in nexus`; one item for that url.
@@ -434,14 +442,19 @@ stated, not absorbed.
 - **the verdict assumes one reader.** leaving a shared library, or another reader's unpublished x work resolving, can take an item out of sight without moving the removal revision (`users.py:3-5`). a write judged dead could then land: an item under a slip that said `already`, `undone` or `not added`. the `Leave` mutation is that trace. nothing in this cut closes it; the tombstone would.
 - **a 5xx is waited out.** a write nexus answers with 5xx is resent every minute for as long as it does. the drop shows it; the badge does not. today's client stops everything on `E_INTERNAL`.
 - **an upload must fit one capability.** a file that cannot be put inside 300 s (`python/nexus/config.py:160`) is refused on its second expiry; today's client fails on the first.
-- **an undo nexus refuses, and a change of account, leave what they found.** each says so in its refusal. neither is silent.
+- **an undo nexus refuses, and a change of account, leave what they found.** a refused undo or an unsettled write handed over says so in its refusal; a handed-over `Kept` instead says `already in your library` to the new account while the item remains in the first.
 - **undo re-reads the removal guard.** `Remove` takes the acquisition revision in the effect that uses it, on every try. an item saved again elsewhere in those seconds is removed with it.
 - **a defect is not a verdict.** an answer the client cannot decode refuses its record without knowing what landed. that is a bug to fix when seen, not a state to design for.
 - **one all-sites permission.** firefox asks once when 1.2.0 replaces 1.1.8. the page-principal download of a same-origin link is deleted; every file is fetched by the background with the browser's cookies, as pdf tabs and cross-origin links already are. *control: cookie* is the proof.
 - **a file's bytes are fetched after `added`.** a link that later proves not to be a pdf or epub, or to be too large, becomes `not added` after the popup may have closed. so does an article too large for nexus. the badge and the drop are how the reader learns.
 - **readable is not the drop's business.** a record is settled once nexus holds the item. extraction failing afterwards shows in imports, and on the slip only while it is open.
+- **the cloth is untitled.** the 16 px title beside it names the book; a bare board can look like a picture still on its way.
 - **the picture costs one request.** the background fetches the page's declared image, without cookies or referrer, only while a popup shows that slip. it is never stored and never reaches nexus, which has no cover column for these kinds.
-- **the drop needs indexeddb.** with firefox set never to remember history the store cannot open, and every click is refused with that reason.
+- **a failed page-read store write can lose the click.** a page read whose `put` fails for any cause but quota ends with no record; rule 1 holds because it never said `added`.
+- **a toolbar birth can fail silently.** if its store write fails, `hello` opens the drop without a reason specific to that click.
+- **a link birth can fail silently.** if its store write fails, the link menu opens the drop without a reason specific to that click.
+- **the drop needs indexeddb.** a store that cannot open stops the drop; failure messages do not infer firefox's privacy settings. a failed drop read shows a lone `not added` slip in place of the drop until the next read succeeds; stored records are untouched.
+- **a stalled body holds its fetch.** after headers, the read waits until the browser ends it, an offered undo aborts it, or a restart discards the run; the header timeout does not bound the body.
 - **no lost-answer oracle in the lab.** an earlier one was stopped by automatic review and its record forbids retrying or rerouting it. the property rests on the model and on the seven server facts above. the owner may lift this; nothing here assumes it.
-- **five times fewer lines was not reached.** the owner's mutable fields go from 19 to none, its phases and flags to eight stages and four effects, the popup's controls to four verbs. the ten files lose about 80 of 1,981 lines: what remains is reduction, decoding, readability and x's share menu, which this design does not touch, and the verdict costs what the modal review used to.
+- **five times fewer lines was not reached.** the owner's mutable fields go from 19 to none, its phases and flags to eight stages and four effects, the popup's controls to four verbs.
 - not in this cut: any server change; a cover or added date in nexus; admitting at create so `in nexus` precedes the upload; fetching article links on the server; undo until the first highlight or note; distinct conflict codes and the tombstone; the lit toolbar mark; chrome; android. all but the last three are the server phase, which waits on the rust acquisition milestone (`docs/rust-migration-prs.md` rows 16 and 18) **(owner)**.
