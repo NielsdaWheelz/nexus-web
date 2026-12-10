@@ -147,16 +147,18 @@ function TooltipSurface({ id, text, placement, phase, trigger, close, leave, onP
   readonly onPointerEnter: PointerEventHandler<HTMLDivElement>;
   readonly report: (visible: boolean) => void;
 }) {
+  const eligible = () => phase === "Visible" && trigger.current?.getAttribute("aria-expanded") !== "true";
+  const shown = eligible();
   const position = useAnchoredPosition<HTMLDivElement>(trigger, {
-    enabled: phase === "Visible", placement, align: placement === "right" ? "center" : "end", gap: 0, flip: placement === "below",
+    enabled: shown, placement, align: placement === "right" ? "center" : "end", gap: 0, flip: placement === "below",
   });
   const { topmost } = useOverlay(true, {
     kind: "tooltip", trigger: () => trigger.current,
-    eligible: () => phase === "Visible", inside: () => [trigger.current, position.ref.current], onDismiss: close,
+    eligible, inside: () => [trigger.current, position.ref.current], onDismiss: close,
   });
   const container = useOverlayContainer();
-  const visible = phase === "Visible" && topmost && container !== null;
-  useLayoutEffect(() => { if (!topmost) close(); }, [topmost, close]);
+  const visible = shown && topmost && container !== null;
+  useLayoutEffect(() => { if (!topmost || (phase === "Visible" && !shown)) close(); }, [topmost, phase, shown, close]);
   useLayoutEffect(() => { report(visible); });
   useLayoutEffect(() => {
     if (!visible) return;
