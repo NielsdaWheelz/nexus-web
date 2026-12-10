@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { suppressPointerReleaseClick } from "./dragGesture";
+import { isPointerClick, suppressPointerReleaseClick } from "./dragGesture";
 import { getInteractionGeneration } from "./overlay";
 import { HOLD_MS, HOLD_SLOP_PX } from "./hold";
 
@@ -149,7 +149,7 @@ export function usePress({ active, admits, resetOn }: {
       suppressPointerReleaseClick(start.pointer);
       pending.current = { ...start, kind: "Tap", run: () => run(start.element) };
     },
-    onClick(event: MouseEvent<HTMLElement>) { if (event.detail === 0 && eligible(event.currentTarget)) run(event.currentTarget); },
+    onClick(event: MouseEvent<HTMLElement>) { if (!isPointerClick(event.nativeEvent) && eligible(event.currentTarget)) run(event.currentTarget); },
     onContextMenu(event: MouseEvent<HTMLElement>) { event.preventDefault(); },
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if ((event.key === "Enter" || event.key === " ") && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();

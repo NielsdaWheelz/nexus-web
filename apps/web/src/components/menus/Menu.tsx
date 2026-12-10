@@ -9,6 +9,7 @@ import type { HostState, Target } from "@/lib/menus/machine";
 import type { MenuHead } from "@/lib/menus/subject";
 import type { Menu as MenuModel, Row } from "@/lib/menus/verbs";
 import { cx } from "@/lib/ui/cx";
+import { isPointerClick } from "@/lib/ui/dragGesture";
 import { nextRovingIndexForKey } from "@/lib/ui/rovingIndex";
 import styles from "./Menu.module.css";
 
@@ -161,7 +162,7 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
       if (!target) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.detail === 0) onActivate(target, false);
+      if (!isPointerClick(event.nativeEvent)) onActivate(target, false);
     }}>
     <div className={cx(sheet ? styles.sheet : styles.panel, retiring && styles.retiring)}
       role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title}

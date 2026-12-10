@@ -7,6 +7,7 @@ import type { Point } from "@/lib/menus/machine";
 import type { Subject, MenuOrigin } from "@/lib/menus/subject";
 import type { Menu } from "@/lib/menus/verbs";
 import { haptic } from "@/lib/native/client";
+import { isPointerClick } from "@/lib/ui/dragGesture";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { MenuContext, type Source, type Start } from "./MenuHost";
 
@@ -98,7 +99,7 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
     },
     onClick(event) {
       event.stopPropagation();
-      if (event.detail === 0) start(event.currentTarget, { kind: "Open", by: "Key" }, "Control");
+      if (!isPointerClick(event.nativeEvent)) start(event.currentTarget, { kind: "Open", by: "Key" }, "Control");
     },
   };
   return { thing, more };
