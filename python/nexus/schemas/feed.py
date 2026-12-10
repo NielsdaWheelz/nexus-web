@@ -48,12 +48,23 @@ class FeedListItemOut(BaseModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
+class FeedVerbsOut(Closed):
+    """The facts the viewer's verbs on a feed decide on: an active subscription, entries in
+    their All, and its links (the feed's own only where they may export it)."""
+
+    subscribed: bool
+    has_entries: bool
+    feed_url: str | None
+    website_url: str | None
+
+
 class FeedIndexItemOut(Closed):
     id: UUID
     kind: FeedKind
     title: str
     contributors: list[ContributorCreditOut]
     image_url: str | None
+    verbs: FeedVerbsOut
 
 
 class FeedEntryCountsOut(Closed):
@@ -95,7 +106,8 @@ class FeedActionCanonicalResolutionOut(Closed):
     kind: Literal["Canonical"] = "Canonical"
     feed_id: UUID
     feed_kind: FeedKind
-    subscribed: bool
+    title: str
+    verbs: FeedVerbsOut
 
 
 class FeedActionDiscoveryResolutionOut(Closed):
@@ -251,6 +263,7 @@ class LibraryFeedOut(Closed):
 
 class FeedDetailOut(Closed):
     feed: FeedListItemOut
+    verbs: FeedVerbsOut
     destinations: list[FeedDestinationOut]
     recurring: FeedRecurringOut
     imports: list[FeedImportOut]

@@ -53,5 +53,6 @@ export function mediaSummaryFromDetail(media: MediaDetail): MediaSummary {
     consumption: media.consumption,
     x_article_content: media.x_article_content,
     can_play: media.playerDescriptor !== null,
+    verbs: media.verbs,
   };
 }

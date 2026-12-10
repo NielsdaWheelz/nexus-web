@@ -165,7 +165,7 @@ def read_catalog(db: Session, viewer_id: UUID) -> wire.OfflineCatalogOut:
         for row in followed_rows
     }
     return wire.OfflineCatalogOut(
-        format_version=5,
+        format_version=6,
         wire_revision=WIRE_REVISION,
         account_id=viewer_id,
         snapshot_id=uuid4(),

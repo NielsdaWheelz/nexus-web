@@ -234,7 +234,8 @@ def build_reader_evidence(
             suffix=highlight.suffix,
         )
         unresolved = (
-            isinstance(highlight.anchor, FragmentAnchorOut) and highlight.anchor.fragment_id is None
+            isinstance(highlight.anchor, FragmentAnchorOut)
+            and highlight.anchor.start_offset is None
         )
         resolution = (
             ReaderEvidenceUnavailableOut(reason="Stale")

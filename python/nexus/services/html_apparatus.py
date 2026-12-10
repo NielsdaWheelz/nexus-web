@@ -45,7 +45,7 @@ from nexus.services.html_tree import inner_html, parse_html_document, serialize_
 from nexus.services.parser_temp import nested_utf8_byte_length, utf8_byte_length
 from nexus.services.reader_apparatus import stable_token
 from nexus.services.sanitize_html import hides
-from nexus.services.text_quote import NormalizedText, find_quote_candidates, match_text
+from nexus.services.text_quote import OwnerSource, OwnerSources, place
 from nexus.text import normalize_whitespace
 
 _ENDNOTE_TOKENS = frozenset({"endnote", "endnotes", "doc-endnote", "doc-endnotes"})
@@ -2377,7 +2377,7 @@ def attach_fragment_locators(
         or (item["kind"] not in body_kinds and str(item["stable_key"]) not in accepted_spans)
     }
     locator_text_by_key = _apparatus_locator_texts(html_sanitized, stamped_text_keys)
-    normalized_text: NormalizedText | None = None
+    whole: OwnerSources | None = None
     result: list[dict[str, object]] = []
     for item in items:
         item = dict(item)
@@ -2406,22 +2406,24 @@ def attach_fragment_locators(
                     else None
                 )
             if span is None and locator_text:
-                if normalized_text is None:
-                    normalized_text = match_text(canonical_text)
-                candidates = find_quote_candidates(
-                    normalized_text,
-                    exact=normalize(locator_text).text,
-                    prefix="",
-                    suffix="",
+                start, end = (
+                    span_with_text[:2] if span_with_text is not None else (0, len(canonical_text))
                 )
-                if span_with_text is not None:
-                    candidates = [
-                        candidate
-                        for candidate in candidates
-                        if candidate.raw_start == span_with_text[0]
-                    ]
-                if len(candidates) == 1:
-                    span = (candidates[0].raw_start, candidates[0].raw_end)
+                hint = None
+                if span_with_text is None:
+                    if whole is None:
+                        whole = OwnerSources.literal(canonical_text)
+                    sources = whole
+                else:
+                    words = canonical_text[start:end]
+                    sources = OwnerSources([OwnerSource(None, None, None, words, base=start)])
+                    exact_length = len(normalize(locator_text).text)
+                    bounds = normalize(words).bounds
+                    if exact_length < len(bounds):
+                        hint = (None, start, start + bounds[exact_length])
+                hit = place(sources, exact=locator_text, hint=hint).span
+                if hit is not None and (span_with_text is None or hit.start == start):
+                    span = hit.start, hit.end
                     locator_text = canonical_text[span[0] : span[1]]
         elif span_with_text is not None:
             start, end, locator_text = span_with_text

@@ -241,7 +241,7 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
     facts: headError !== null
       ? { kind: "Failed", observedSubscribed: ready?.source.kind === "live" ? following : null, error: headError, retry: head.refetch, retrying: head.status === "failed" ? head.retrying : head.status === "ready" && head.refreshing }
       : head.status !== "ready" || head.refreshing || !head.fresh
-        ? { kind: "Resolving", observedSubscribed: ready?.source.kind === "live" ? following : null } : { kind: "Ready", resolution: { kind: "Canonical", feed_id: feedId, feed_kind: kind, subscribed: following } },
+        ? { kind: "Resolving", observedSubscribed: ready?.source.kind === "live" ? following : null } : { kind: "Ready", resolution: { kind: "Canonical", feed_id: feedId, feed_kind: kind, title: head.data.feed.title, verbs: head.data.verbs } },
   };
   usePaneChrome({
     displayTitle: podcast?.title,

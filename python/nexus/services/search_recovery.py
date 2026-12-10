@@ -8,7 +8,7 @@ index writers or reader apparatus. The write owner reauthorizes the same facts w
 from dataclasses import dataclass
 from uuid import UUID
 
-from nexus.schemas.imports import RepairSearchOffer
+from nexus.schemas.media_summary import RepairSearchOffer
 from nexus.services.capabilities import SearchRecoveryAnswer
 
 

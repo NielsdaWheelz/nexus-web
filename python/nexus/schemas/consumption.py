@@ -187,6 +187,12 @@ class ConsumptionOverrideOut(Closed):
     override_revision: int = Field(strict=True, ge=1)
 
 
+class UnreadOut(Closed):
+    """The register revision unread leaves, if one exists."""
+
+    override_revision: Annotated[int, Field(strict=True, ge=1)] | None
+
+
 class NaturalEndIn(Closed):
     terminal_listening: ListeningIn
     expected_override_revision: _Int32 | None

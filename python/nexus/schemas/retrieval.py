@@ -52,8 +52,8 @@ class XCaptureOffsetsLocator(Closed):
     type: Literal["x_capture_offsets"]
     capture_id: UUID
     fragment_id: UUID
-    start_offset: int = Field(ge=0)
-    end_offset: int = Field(ge=0)
+    start_offset: int = Field(ge=0, le=2**31 - 1)
+    end_offset: int = Field(ge=0, le=2**31 - 1)
     text_quote_selector: TextQuoteSelector | None = None
 
     @model_validator(mode="after")
@@ -67,8 +67,8 @@ class WebTextOffsetsLocator(Closed):
     type: Literal["web_text_offsets"]
     media_id: UUID | str
     fragment_id: UUID | str
-    start_offset: int = Field(ge=0)
-    end_offset: int = Field(ge=0)
+    start_offset: int = Field(ge=0, le=2**31 - 1)
+    end_offset: int = Field(ge=0, le=2**31 - 1)
     media_kind: str | None = None
     text_quote_selector: TextQuoteSelector | None = None
 
@@ -84,8 +84,8 @@ class EpubFragmentOffsetsLocator(Closed):
     media_id: UUID | str
     section_id: UUID | str | None = None
     fragment_id: UUID | str
-    start_offset: int = Field(ge=0)
-    end_offset: int = Field(ge=0)
+    start_offset: int = Field(ge=0, le=2**31 - 1)
+    end_offset: int = Field(ge=0, le=2**31 - 1)
     media_kind: str | None = None
     text_quote_selector: TextQuoteSelector | None = None
 
@@ -99,8 +99,8 @@ class EpubFragmentOffsetsLocator(Closed):
 class NoteBlockOffsetsLocator(Closed):
     type: Literal["note_block_offsets"]
     block_id: UUID | str
-    start_offset: int = Field(ge=0)
-    end_offset: int = Field(ge=0)
+    start_offset: int = Field(ge=0, le=2**31 - 1)
+    end_offset: int = Field(ge=0, le=2**31 - 1)
     text_quote_selector: TextQuoteSelector | None = None
     body_version: int | None = Field(default=None, ge=1)
 
@@ -114,8 +114,8 @@ class NoteBlockOffsetsLocator(Closed):
 class HighlightAnnotationOffsetsLocator(Closed):
     type: Literal["highlight_annotation_offsets"]
     highlight_id: UUID
-    start_offset: int = Field(ge=0)
-    end_offset: int = Field(ge=0)
+    start_offset: int = Field(ge=0, le=2**31 - 1)
+    end_offset: int = Field(ge=0, le=2**31 - 1)
     text_quote_selector: TextQuoteSelector
     body_sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")
 
@@ -189,8 +189,8 @@ class MessageOffsetsLocator(Closed):
 
     type: Literal["message_offsets"]
     message_id: UUID | str
-    start_offset: int = Field(ge=0)
-    end_offset: int = Field(ge=0)
+    start_offset: int = Field(ge=0, le=2**31 - 1)
+    end_offset: int = Field(ge=0, le=2**31 - 1)
     message_seq: int | None = Field(default=None, ge=1)
     text_quote_selector: TextQuoteSelector | None = None
 

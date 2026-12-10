@@ -7,7 +7,7 @@ decided here: the source and search owners make the offer.
 
 from typing import Literal
 
-from nexus.schemas.imports import (
+from nexus.schemas.media_summary import (
     RepairSearchOffer,
     RepairSourceOffer,
     RetrySourceOffer,
