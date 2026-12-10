@@ -56,7 +56,7 @@ export interface ProgressSync {
   revalidate(): Promise<void>;
   prepareFence(): Promise<void>;
   reconcileFence(): Promise<void>;
-  install(snapshot: CursorSnapshot): void;
+  holdAfterVisit(revision: number): void;
   resolve(choice: "Canonical" | "Device"): Promise<void>;
   retry(): void;
   stop(): void;
@@ -67,6 +67,10 @@ export function savedLocator(view: ProgressView): Locator | null {
   if (unresolvedPosition(view)) return null;
   if (view.kind !== "Canonical") return view.device;
   return view.snapshot.state === "Positioned" ? view.snapshot.locator : null;
+}
+
+export function progressSnapshot(view: ProgressView): CursorSnapshot {
+  return view.kind === "Canonical" ? view.snapshot : view.kind === "Conflict" ? view.canonical : view.baseline;
 }
 
 /** Unresolved evidence stays authoritative even when an offline device has a stale position. */
@@ -167,14 +171,7 @@ export function createProgressSync(
           };
     hooks.changed();
   };
-  const base = (): CursorSnapshot =>
-    view === null
-      ? { state: "Empty", revision: 0 }
-      : view.kind === "Canonical"
-        ? view.snapshot
-        : view.kind === "Conflict"
-          ? view.canonical
-          : view.baseline;
+  const base = (): CursorSnapshot => view === null ? { state: "Empty", revision: 0 } : progressSnapshot(view);
   const adopt = (next: ProgressView) => {
     view = next;
     handoff =
@@ -485,23 +482,11 @@ export function createProgressSync(
       publish();
     },
     reconcileFence,
-    install(snapshot) {
-      const sourceBinding = needsSourceBinding();
-      generation += 1;
-      window.clearTimeout(timer);
-      if (sourceBinding) requireSourceReload();
-      else {
-        view = { kind: "Canonical", snapshot };
-        fenced = false;
+    holdAfterVisit(revision) {
+      if (view?.kind === "Canonical" && view.snapshot.revision > revision && handoff === null) {
+        handoff = { kind: "Newer", snapshot: view.snapshot };
+        publish();
       }
-      handoff = null;
-      unsaved = null;
-      adopting = false;
-      failure = null;
-      activitySaved = false;
-      observation = null;
-      movementPaused = false;
-      publish();
     },
     async resolve(choice) {
       if (fenced || observation !== null) return;

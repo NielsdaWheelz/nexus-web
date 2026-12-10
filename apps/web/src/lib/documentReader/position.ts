@@ -30,14 +30,29 @@ export interface NavState {
   readonly failure: NavigationFailure | null;
 }
 export type NavSnapshot = Pick<NavState, "mode" | "origin" | "originUnavailable">;
+export interface ReaderVisit {
+  readonly identity: string;
+  readonly revision: number | null;
+  readonly placement: Placement;
+  readonly navigation: NavSnapshot;
+}
+
+export function admitVisit(visit: ReaderVisit | null, identity: string, revision: number | null):
+  { readonly visit: ReaderVisit; readonly hold: number | null } | null {
+  if (visit?.identity !== identity) return null;
+  if (visit.revision === null || revision === null || revision <= visit.revision) return { visit, hold: null };
+  return visit.navigation.mode === "Exploring" ? { visit, hold: visit.revision } : null;
+}
+
 type To = ReaderTarget | Placement;
 type PositionCommand = To | { readonly kind: "shift"; readonly by: number };
+type PositionTarget = PositionCommand | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
 export interface Positioner {
   capture(): Placement | null;
   /** Position cancellation ends with movement; inspection paint retains its host's lifetime. */
   position(to: PositionCommand, signal: AbortSignal, inspectionSignal: AbortSignal | null): Promise<NavOutcome>;
 }
-export interface Navigator {
+export interface Position {
   state(): NavState;
   inspect(input: {
     readonly target: ReaderTarget | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
@@ -46,6 +61,7 @@ export interface Navigator {
   /** A fresh entry (deep link): exploring from the start, origin = the saved cursor. */
   enter(target: ReaderTarget, saved: Locator | null): Promise<NavOutcome>;
   restore(placement: Placement, state: NavSnapshot, signal?: AbortSignal): Promise<NavOutcome>;
+  restoreSaved(locator: Locator, signal?: AbortSignal): Promise<NavOutcome>;
   seek(): { settle(moved: boolean): void; cancel(): void } | null;
   shift(by: number): Promise<NavOutcome>;
   returnToSpot(): Promise<NavOutcome>;
@@ -54,13 +70,14 @@ export interface Navigator {
   /** Adopt an explicitly supplied reading point; its caller owns the cursor. */
   readFrom(): void;
   /** Restore, remote, reset: fenced, ends Reading. */
-  apply(to: To, purpose: "Open" | "Restore"): Promise<NavOutcome>;
+  apply(to: To, purpose: "Open" | "Restore", signal?: AbortSignal): Promise<NavOutcome>;
   /** Preserve the last explicit target, or measured passage, through a layout change. */
   reflow(input: {
     readonly placement: Placement | null;
     change(): void;
   }): Promise<NavOutcome>;
   cancel(): void;
+  interrupt(early?: NavState["origin"]): void;
   dismissNavigationFailure(expected: NavigationFailure): void;
   retireNavigationAttempt(): void;
   invalidateOrigin(identity: string): void;
@@ -80,10 +97,61 @@ interface Request {
   readonly departure: Placement | null;
   readonly previous: NavSnapshot;
   readonly operation: NavigationFailure["operation"];
+  readonly inputOrigin: NavState["origin"] | undefined;
   inspectionSignal: AbortSignal | null;
 }
 
-export function createNavigator(
+type PositionEvent =
+  | { readonly kind: "Begin"; readonly command: Request["kind"]; readonly saved: Locator | null; readonly departure: Placement | null }
+  | { readonly kind: "Settle"; readonly command: Request["kind"]; readonly operation: NavigationFailure["operation"];
+      readonly previous: NavSnapshot; readonly outcome: NavOutcome; readonly returned: boolean }
+  | { readonly kind: "Input"; readonly origin: NavState["origin"] | undefined };
+
+export function decide(state: NavState, event: PositionEvent): NavState {
+  switch (event.kind) {
+    case "Begin": {
+      const { command, saved, departure } = event;
+      const exploring = command === "inspect" || command === "entry";
+      return {
+        ...state,
+        mode: exploring ? "Exploring" : state.mode,
+        origin: command === "entry" ? saved && { kind: "saved", locator: saved }
+          : command === "inspect" && state.mode === "Reading" && departure !== null
+            ? { kind: "placement", placement: departure } : state.origin,
+        originUnavailable: command === "entry" ? false : state.originUnavailable,
+        positioning: true,
+        failure: command === "reflow" ? state.failure : null,
+      };
+    }
+    case "Settle": {
+      const { command, operation, previous, outcome, returned } = event;
+      switch (outcome.kind) {
+        case "Arrived":
+        case "Unchanged":
+          if (command === "return" || command === "apply") return READING;
+          return {
+            ...(outcome.kind === "Unchanged" && command !== "entry" && command !== "inspect" ? previous : state),
+            positioning: false, failure: state.failure,
+          };
+        case "Cancelled": return { ...previous, positioning: false, failure: state.failure };
+        case "Unavailable": return {
+          ...(returned ? previous : state),
+          positioning: false,
+          failure: { operation, reason: outcome.reason },
+          originUnavailable: state.originUnavailable || command === "return" && outcome.reason === "TargetUnavailable",
+        };
+        default: return assertNever(outcome);
+      }
+    }
+    case "Input":
+      return event.origin === undefined ? { ...state, positioning: false }
+        : event.origin === null ? READING
+          : { ...state, mode: "Exploring", origin: event.origin, originUnavailable: false, positioning: false };
+    default: return assertNever(event);
+  }
+}
+
+export function createPosition(
   surface: () => Positioner | null,
   hooks: {
     changed(): void;
@@ -91,7 +159,7 @@ export function createNavigator(
     beforeExplore(): void;
     locate(locator: Locator): ReaderTarget | null;
   },
-): Navigator {
+): Position {
   let state = READING;
   let request: Request | null = null;
   // A completed jump can be clamped before late layout expands. Keep its
@@ -110,6 +178,7 @@ export function createNavigator(
     kind: Request["kind"],
     operation: NavigationFailure["operation"],
     saved: Locator | null = null,
+    inputOrigin: NavState["origin"] | undefined = undefined,
   ): Request | null {
     if (kind !== "reflow") reflowTarget = null;
     // A superseded request keeps its departure: the viewport may be mid-move.
@@ -136,23 +205,11 @@ export function createNavigator(
       departure,
       previous,
       operation,
+      inputOrigin,
       inspectionSignal: null,
     };
     request = next;
-    const origin: NavState["origin"] =
-      kind === "entry"
-        ? saved && { kind: "saved", locator: saved }
-        : state.mode === "Exploring" || kind !== "inspect"
-          ? state.origin
-          : departure && { kind: "placement", placement: departure };
-    publish({
-      ...state,
-      mode: kind === "inspect" || kind === "entry" ? "Exploring" : state.mode,
-      origin,
-      originUnavailable: kind === "entry" ? false : state.originUnavailable,
-      positioning: true,
-      failure: kind === "reflow" ? state.failure : null,
-    });
+    publish(decide(state, { kind: "Begin", command: kind, saved, departure }));
     return next;
   }
 
@@ -174,33 +231,14 @@ export function createNavigator(
       restored = back?.kind === "Arrived" || back?.kind === "Unchanged";
     }
     request = null;
-    if (outcome.kind === "Arrived" || outcome.kind === "Unchanged") {
-      publish(
-        req.kind === "return" || req.kind === "apply"
-          ? READING
-          : outcome.kind === "Unchanged" && req.kind !== "entry" && req.kind !== "inspect"
-            ? { ...req.previous, positioning: false, failure: state.failure }
-            : { ...state, positioning: false },
-      );
-    } else if (outcome.kind === "Cancelled") {
-      publish({ ...state, positioning: false });
-    } else if (outcome.kind === "Unavailable") {
-      publish({
-        ...(restored ? req.previous : state),
-        positioning: false,
-        failure: { operation: req.operation, reason: outcome.reason },
-        originUnavailable:
-          state.originUnavailable ||
-          (req.kind === "return" && failure === "TargetUnavailable"),
-      });
-    } else {
-      assertNever(outcome.kind);
-    }
+    publish(decide(state, { kind: "Settle", command: req.kind, operation: req.operation,
+      previous: req.previous, outcome, returned: restored }));
     return outcome;
   }
 
-  async function run(req: Request | null, target: PositionCommand | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>)): Promise<NavOutcome> {
+  async function run(req: Request | null, target: PositionTarget): Promise<NavOutcome> {
     if (req === null) return { kind: "Unavailable", reason: "CaptureUnavailable" };
+    if (request !== req || req.controller.signal.aborted) return { kind: "Cancelled" };
     try {
       const to = typeof target === "function" ? await target(req.controller.signal) : target;
       if (request !== req || req.controller.signal.aborted) return { kind: "Cancelled" };
@@ -225,8 +263,23 @@ export function createNavigator(
       return await settle(req, req.controller.signal.aborted ? { kind: "Cancelled" } : outcome);
     } catch (error) {
       if (req.controller.signal.aborted) return { kind: "Cancelled" };
-      if (request === req) navigatorCancel();
+      if (request === req) cancel();
       throw error;
+    }
+  }
+
+  async function ownedRun(req: Request | null, target: PositionTarget, signal: AbortSignal | undefined): Promise<NavOutcome> {
+    if (req === null || signal === undefined) return run(req, target);
+    const abort = () => {
+      req.controller.abort();
+      if (request === req) cancel();
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    try {
+      return await run(req, target);
+    } finally {
+      signal.removeEventListener("abort", abort);
     }
   }
 
@@ -237,36 +290,25 @@ export function createNavigator(
       const req = begin(kind, "Open");
       if (req === null) return { kind: "Unavailable", reason: "CaptureUnavailable" };
       req.inspectionSignal = signal ?? null;
-      // The signal owns this request, never whichever request is current later.
-      const abort = () => {
-        req.controller.abort();
-        if (request === req) navigatorCancel();
-      };
-      signal?.addEventListener("abort", abort, { once: true });
-      if (signal?.aborted) abort();
-      try {
-        return await run(req, target);
-      } finally {
-        signal?.removeEventListener("abort", abort);
-      }
+      return ownedRun(req, target, signal);
     },
-    enter: (target, saved) => run(begin("entry", "Open", saved), target),
+    enter: (target, saved) => run(begin("entry", "Open", saved, saved && { kind: "saved", locator: saved }), target),
     async restore(placement, previous, signal) {
       if (signal?.aborted) return { kind: "Cancelled" };
-      navigatorCancel();
+      cancel();
       publish({ mode: previous.mode, origin: previous.origin, originUnavailable: previous.originUnavailable, positioning: false, failure: null });
-      const req = begin("reflow", "Restore");
-      if (!req) return { kind: "Unavailable", reason: "PositioningFailed" };
-      const abort = () => {
-        req.controller.abort();
-        if (request === req) navigatorCancel();
-      };
-      signal?.addEventListener("abort", abort, { once: true });
-      if (signal?.aborted) abort();
-      try { return await run(req, placement); }
-      finally { signal?.removeEventListener("abort", abort); }
+      const req = begin("reflow", "Restore", null, previous.mode === "Exploring" ? previous.origin : { kind: "placement", placement });
+      return ownedRun(req, placement, signal);
     },
-    apply: (to, purpose) => run(begin("apply", purpose), to),
+    restoreSaved(locator, signal) {
+      if (signal?.aborted) return Promise.resolve({ kind: "Cancelled" });
+      const target = hooks.locate(locator);
+      if (target === null) return Promise.resolve({ kind: "Unavailable", reason: "TargetUnavailable" });
+      return ownedRun(begin("apply", "Restore", null, { kind: "saved", locator }), target, signal);
+    },
+    apply(to, purpose, signal) {
+      return signal?.aborted ? Promise.resolve({ kind: "Cancelled" }) : ownedRun(begin("apply", purpose), to, signal);
+    },
     shift: (by) => run(begin("shift", "Open"), { kind: "shift", by }),
     reflow({ placement, change }) {
       const to = reflowTarget ?? placement;
@@ -318,10 +360,18 @@ export function createNavigator(
       return placement;
     },
     readFrom() {
-      navigatorCancel();
+      cancel();
       publish(READING);
     },
-    cancel: navigatorCancel,
+    cancel,
+    interrupt(early) {
+      reflowTarget = null;
+      if (request === null && early === undefined) return;
+      const next = decide(state, { kind: "Input", origin: request === null ? early : request.inputOrigin });
+      request?.controller.abort();
+      request = null;
+      publish(next);
+    },
     dismissNavigationFailure(expected) {
       if (state.failure === expected) publish({ ...state, failure: null });
     },
@@ -337,16 +387,17 @@ export function createNavigator(
     },
   };
 
-  function navigatorCancel() {
+  function cancel() {
     reflowTarget = null;
     if (request === null) return;
+    const previous = request.previous;
     request.controller.abort();
     request = null;
-    publish({ ...state, positioning: false });
+    publish({ ...previous, positioning: false, failure: state.failure });
   }
 
   function retireNavigationAttempt() {
-    navigatorCancel();
+    cancel();
     if (state.failure !== null) publish({ ...state, failure: null });
   }
 }

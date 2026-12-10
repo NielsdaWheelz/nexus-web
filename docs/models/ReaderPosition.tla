@@ -1,6 +1,6 @@
 --------------------------- MODULE ReaderPosition ---------------------------
 \* one reader in one pane, one publication, one other device. who may move it, and what survives.
-\* spec: docs/reader-position.md. layout, paint, two panes on one work and a visit change inside one mount are not modelled.
+\* spec: docs/reader-position.md. pixel offsets, paint, two panes on one work and a visit change inside one mount are not modelled.
 EXTENDS Naturals
 CONSTANTS Places, Acts,
           Resettle,        \* a restored session offers its address target as a fresh link (store.tsx:218-225 today)
@@ -10,7 +10,8 @@ CONSTANTS Places, Acts,
           SaveOverHandoff, \* a held place from elsewhere does not block saving
           ForgetOrigin,    \* a restored excursion keeps its place and loses its way back
           StaleClaim,      \* a new unresolved press leaves the old link's claim standing
-          LateLink         \* the user's movement does not retire a link still resolving
+          LateLink,        \* the user's movement does not retire a link still resolving
+          OldLayout        \* a delayed layout effect reuses its earlier physical anchor
 None == 99
 Start == 0
 Spot == Places \cup {None}
@@ -28,9 +29,9 @@ VARIABLES mode,    \* unbound | settling | reading | exploring
           owned,   \* the reader has moved since bind
           away,    \* hidden
           handoff, \* a newer place from elsewhere, held for the reader to rule on
-          next,
+          next, layoutAnchor,
           since, moves, mark, left, held, bad   \* history, for the invariants only
-vars == <<mode, claim, stood, place, origin, cursor, link, visit, owned, away, handoff, next, since, moves, mark, left, held, bad>>
+vars == <<mode, claim, stood, place, origin, cursor, link, visit, owned, away, handoff, next, since, moves, mark, left, held, bad, layoutAnchor>>
 
 Auto == IF visit.live THEN "visit" ELSE IF cursor # None THEN "saved" ELSE "start"
 Best == IF link.fresh /\ link.ready THEN "link" ELSE Auto
@@ -44,11 +45,11 @@ Spent == IF LateLink THEN link ELSE [link EXCEPT !.fresh = FALSE]
 Init == /\ mode = "unbound" /\ claim = "none" /\ stood = FALSE /\ place = Start /\ origin = None
         /\ cursor \in Spot /\ link = [act |-> 0, to |-> Start, fresh |-> FALSE, ready |-> FALSE] /\ visit = NoVisit
         /\ owned = FALSE /\ away = FALSE /\ handoff = None /\ next = 1
-        /\ since = 1 /\ moves = [a \in Acts |-> 0] /\ mark = None /\ left = NoVisit /\ held = None /\ bad = FALSE
+        /\ layoutAnchor = None /\ since = 1 /\ moves = [a \in Acts |-> 0] /\ mark = None /\ left = NoVisit /\ held = None /\ bad = FALSE
 
 \* the document is ready to place. a link still resolving does not hold the reader back.
 Bind == /\ mode = "unbound" /\ mode' = "settling" /\ claim' = Best /\ stood' = FALSE
-        /\ UNCHANGED <<place, origin, cursor, link, visit, owned, away, handoff, next, since, moves, mark, left, held, bad>>
+        /\ UNCHANGED <<place, origin, cursor, link, visit, owned, away, handoff, next, since, moves, mark, left, held, bad, layoutAnchor>>
 
 \* the positioner lands the claim. the only automatic writer of place.
 Settle == /\ mode = "settling"
@@ -64,7 +65,7 @@ Settle == /\ mode = "settling"
                 /\ left' = IF claim = "link" THEN NoVisit ELSE left
                 /\ bad' = (bad \/ (owned /\ ~away /\ claim # "link") \/ (claim = "link" /\ link.act < since))
           /\ claim' = "none" /\ stood' = FALSE
-          /\ UNCHANGED <<cursor, owned, away, handoff, next, since, held>>
+          /\ UNCHANGED <<cursor, owned, away, handoff, next, since, held, layoutAnchor>>
 
 \* a link's claim is withdrawn: the reader stands where it stood, or the next claim is placed
 Withdraw == IF stood THEN /\ mode' = visit.mode /\ origin' = visit.origin /\ claim' = "none" /\ stood' = FALSE
@@ -77,7 +78,7 @@ Miss == /\ mode = "settling" /\ claim # "start"
            ELSE /\ visit' = NoVisit /\ left' = NoVisit
                 /\ claim' = IF claim = "visit" /\ cursor # None THEN "saved" ELSE "start"
                 /\ UNCHANGED <<mode, origin, stood, link>>
-        /\ UNCHANGED <<place, cursor, owned, away, handoff, next, since, moves, mark, held, bad>>
+        /\ UNCHANGED <<place, cursor, owned, away, handoff, next, since, moves, mark, held, bad, layoutAnchor>>
 
 \* wheel, touch, key, scrollbar, a page turn, a cursor step. an interrupted claim is an excursion from the place it sought.
 Input(p) == /\ mode # "unbound" /\ ~away /\ owned' = TRUE /\ place' = p /\ left' = NoVisit /\ since' = next /\ link' = Spent
@@ -89,10 +90,10 @@ Input(p) == /\ mode # "unbound" /\ ~away /\ owned' = TRUE /\ place' = p /\ left'
                     IN /\ mode' = m /\ origin' = o /\ claim' = "none" /\ stood' = FALSE /\ visit' = Seen(p, m, o)
                        /\ cursor' = IF m = "reading" /\ Saves THEN p ELSE cursor
                        /\ mark' = IF m = "exploring" THEN cursor ELSE mark
-               ELSE /\ UNCHANGED <<mode, origin, claim, stood, mark>>
+               ELSE /\ UNCHANGED <<mode, origin, claim, stood, mark, layoutAnchor>>
                     /\ cursor' = IF (mode = "reading" /\ Saves) \/ (mode = "exploring" /\ ExcursionWrites) THEN p ELSE cursor
                     /\ visit' = IF mode = "settling" THEN visit ELSE Seen(p, mode, origin)
-            /\ UNCHANGED <<away, handoff, next, moves, held, bad>>
+            /\ UNCHANGED <<away, handoff, next, moves, held, bad, layoutAnchor>>
 
 \* a jump inside the reader: contents, find, a footnote, a mark, the map
 Jump(t) == /\ mode \in {"reading","exploring"} /\ ~away
@@ -100,18 +101,18 @@ Jump(t) == /\ mode \in {"reading","exploring"} /\ ~away
            /\ origin' = IF mode = "exploring" THEN origin ELSE place
            /\ mark' = IF mode = "exploring" THEN mark ELSE cursor
            /\ visit' = Seen(t, "exploring", origin')
-           /\ UNCHANGED <<claim, stood, cursor, away, handoff, next, moves, held, bad>>
+           /\ UNCHANGED <<claim, stood, cursor, away, handoff, next, moves, held, bad, layoutAnchor>>
 Return == /\ mode = "exploring" /\ origin # None /\ ~away
           /\ place' = origin /\ mode' = "reading" /\ owned' = TRUE /\ left' = NoVisit /\ since' = next /\ link' = Spent
           /\ origin' = IF StickyOrigin THEN origin ELSE None
           /\ visit' = Seen(origin, "reading", origin')
-          /\ UNCHANGED <<claim, stood, cursor, away, handoff, next, moves, mark, held, bad>>
+          /\ UNCHANGED <<claim, stood, cursor, away, handoff, next, moves, mark, held, bad, layoutAnchor>>
 \* continue, read from here
 Adopt == /\ mode = "exploring" /\ ~away
          /\ mode' = "reading" /\ origin' = None /\ owned' = TRUE /\ left' = NoVisit
          /\ cursor' = IF Saves THEN place ELSE cursor
          /\ visit' = Seen(place, "reading", None)
-         /\ UNCHANGED <<claim, stood, place, link, away, handoff, next, since, moves, mark, held, bad>>
+         /\ UNCHANGED <<claim, stood, place, link, away, handoff, next, since, moves, mark, held, bad, layoutAnchor>>
 
 \* an activation: a press in the app, an explicit open, an address opened afresh. it replaces any link before it.
 Press(t, r) == /\ next \in Acts /\ ~away
@@ -122,14 +123,14 @@ Press(t, r) == /\ next \in Acts /\ ~away
                     [] mode = "settling" /\ ~r /\ (claim # "link" \/ StaleClaim) -> UNCHANGED <<mode, claim, origin, stood>>
                     [] mode \in {"reading","exploring"} /\ r -> mode' = "settling" /\ claim' = "link" /\ origin' = None /\ stood' = TRUE
                     [] OTHER -> UNCHANGED <<mode, claim, origin, stood>>
-               /\ UNCHANGED <<place, cursor, visit, owned, away, handoff, since, moves, mark, left, held, bad>>
+               /\ UNCHANGED <<place, cursor, visit, owned, away, handoff, since, moves, mark, left, held, bad, layoutAnchor>>
 Resolve == /\ link.fresh /\ ~link.ready /\ link' = [link EXCEPT !.ready = TRUE]
            /\ CASE mode = "unbound" -> UNCHANGED <<mode, claim, origin, stood>>
                 [] mode = "settling" -> claim' = "link" /\ UNCHANGED <<mode, origin, stood>>
                 [] OTHER -> mode' = "settling" /\ claim' = "link" /\ origin' = None /\ stood' = TRUE
-           /\ UNCHANGED <<place, cursor, visit, owned, away, handoff, next, since, moves, mark, left, held, bad>>
+           /\ UNCHANGED <<place, cursor, visit, owned, away, handoff, next, since, moves, mark, left, held, bad, layoutAnchor>>
 Fail == /\ link.fresh /\ ~link.ready /\ link' = [link EXCEPT !.fresh = FALSE]
-        /\ UNCHANGED <<mode, claim, stood, place, origin, cursor, visit, owned, away, handoff, next, since, moves, mark, left, held, bad>>
+        /\ UNCHANGED <<mode, claim, stood, place, origin, cursor, visit, owned, away, handoff, next, since, moves, mark, left, held, bad, layoutAnchor>>
 
 \* unmount keeps the visit. reload and reopening the app keep only the saved place, and read its newest value.
 Leave(reload) == /\ mode # "unbound"
@@ -142,13 +143,13 @@ Leave(reload) == /\ mode # "unbound"
                  /\ link' = IF reload THEN [link EXCEPT !.fresh = (Resettle /\ link.act # 0), !.ready = (link.act # 0)] ELSE link
                  /\ left' = CASE reload -> Seen(IF cursor' = None THEN Start ELSE cursor', "reading", None)
                               [] mode \in {"reading","exploring"} -> Seen(place, mode, origin) [] OTHER -> left
-                 /\ UNCHANGED <<next, since, moves, mark, bad>>
+                 /\ UNCHANGED <<next, since, moves, mark, bad, layoutAnchor>>
 
 Hide == /\ mode # "unbound" /\ ~away /\ away' = TRUE
         /\ cursor' = IF mode = "reading" /\ owned /\ Saves THEN place ELSE cursor
-        /\ UNCHANGED <<mode, claim, stood, place, origin, link, visit, owned, handoff, next, since, moves, mark, left, held, bad>>
+        /\ UNCHANGED <<mode, claim, stood, place, origin, link, visit, owned, handoff, next, since, moves, mark, left, held, bad, layoutAnchor>>
 Show == /\ away /\ away' = FALSE
-        /\ UNCHANGED <<mode, claim, stood, place, origin, cursor, link, visit, owned, handoff, next, since, moves, mark, left, held, bad>>
+        /\ UNCHANGED <<mode, claim, stood, place, origin, cursor, link, visit, owned, handoff, next, since, moves, mark, left, held, bad, layoutAnchor>>
 
 \* a newer place arrives from elsewhere. an unmounted reader learns of it at its next bind, by the revision its visit saw.
 Elsewhere(p) ==
@@ -156,25 +157,37 @@ Elsewhere(p) ==
     /\ CASE handoff # None ->                                    \* a newer one replaces the place already held
               handoff' = p /\ UNCHANGED <<place, cursor, visit, left, held>>
          [] handoff = None /\ mode = "reading" /\ away ->        \* hidden and reading: followed
-              place' = p /\ cursor' = p /\ visit' = Seen(p, "reading", None) /\ left' = NoVisit /\ UNCHANGED <<handoff, held>>
+              place' = p /\ cursor' = p /\ visit' = Seen(p, "reading", None) /\ left' = NoVisit /\ UNCHANGED <<handoff, held, layoutAnchor>>
          [] handoff = None /\ mode = "unbound" /\ ~(visit.live /\ visit.mode = "exploring") ->   \* unmounted and reading: the visit yields
               cursor' = p /\ visit' = NoVisit /\ left' = NoVisit /\ UNCHANGED <<place, handoff, held>>
          [] OTHER ->                                             \* shown, settling, or on an excursion: held
               handoff' = p /\ held' = cursor /\ UNCHANGED <<place, cursor, visit, left>>
-    /\ UNCHANGED <<mode, claim, stood, origin, link, owned, away, next, since, moves, mark, bad>>
+    /\ UNCHANGED <<mode, claim, stood, origin, link, owned, away, next, since, moves, mark, bad, layoutAnchor>>
 GoThere == /\ handoff # None /\ mode \in {"reading","exploring"} /\ ~away
            /\ place' = handoff /\ cursor' = handoff /\ mode' = "reading" /\ origin' = None /\ owned' = TRUE
            /\ handoff' = None /\ held' = None /\ left' = NoVisit /\ visit' = Seen(handoff, "reading", None)
            /\ since' = next /\ link' = Spent
-           /\ UNCHANGED <<claim, stood, away, next, moves, mark, bad>>
+           /\ UNCHANGED <<claim, stood, away, next, moves, mark, bad, layoutAnchor>>
 \* the user's ruling, not an excursion's movement: reading keeps this place; an excursion keeps its way back
 StayHere == /\ handoff # None /\ mode \in {"reading","exploring"} /\ ~away
             /\ cursor' = IF mode = "exploring" /\ origin # None THEN origin ELSE place
             /\ mark' = IF mode = "exploring" THEN cursor' ELSE mark
             /\ handoff' = None /\ held' = None
-            /\ UNCHANGED <<mode, claim, stood, place, origin, link, visit, owned, away, next, since, moves, left, bad>>
+            /\ UNCHANGED <<mode, claim, stood, place, origin, link, visit, owned, away, next, since, moves, left, bad, layoutAnchor>>
 
-Next == Bind \/ Settle \/ Miss \/ Return \/ Adopt \/ Hide \/ Show \/ Resolve \/ Fail
+
+\* Resize and a late font may write the physical port. The post-layout command keeps the current
+\* logical place, even if an observed user scroll separated this request from its writer.
+QueueLayout == /\ layoutAnchor = None /\ mode \in {"reading","exploring"}
+               /\ layoutAnchor' = place
+               /\ UNCHANGED <<mode, claim, stood, place, origin, cursor, link, visit, owned, away, handoff, next, since, moves, mark, left, held, bad>>
+ApplyLayout == /\ layoutAnchor # None /\ mode \in {"reading","exploring"}
+               /\ place' = IF OldLayout THEN layoutAnchor ELSE place
+               /\ bad' = (bad \/ (owned /\ ~away /\ place' # place))
+               /\ layoutAnchor' = None
+               /\ UNCHANGED <<mode, claim, stood, origin, cursor, link, visit, owned, away, handoff, next, since, moves, mark, left, held>>
+
+Next == QueueLayout \/ ApplyLayout \/ Bind \/ Settle \/ Miss \/ Return \/ Adopt \/ Hide \/ Show \/ Resolve \/ Fail
         \/ GoThere \/ StayHere \/ Leave(TRUE) \/ Leave(FALSE)
         \/ \E p \in Places : Input(p) \/ Jump(p) \/ Elsewhere(p) \/ Press(p, TRUE) \/ Press(p, FALSE)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Settle)
@@ -185,6 +198,7 @@ TypeOK == /\ mode \in {"unbound","settling","reading","exploring"}
           /\ handoff \in Spot /\ held \in Spot /\ left \in Visit
           /\ link \in [act : Acts \cup {0}, to : Places, fresh : BOOLEAN, ready : BOOLEAN] /\ visit \in Visit
           /\ owned \in BOOLEAN /\ away \in BOOLEAN /\ bad \in BOOLEAN /\ stood \in BOOLEAN
+          /\ layoutAnchor \in Spot
           /\ (claim # "none") = (mode = "settling")
 \* a way back exists only during an excursion
 OriginOnlyExploring == mode # "exploring" => origin = None

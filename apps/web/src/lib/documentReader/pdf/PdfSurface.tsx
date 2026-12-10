@@ -32,7 +32,7 @@ import type {
   ReaderPoint,
   ReaderTarget,
 } from "../model";
-import type { NavOutcome } from "../navigator";
+import type { NavOutcome } from "../position";
 import type { ReaderDestination } from "../location";
 import { activateReaderDestination } from "../navigation";
 import type { PdfState, ReaderRuntime, SurfaceHandle } from "../runtime";
