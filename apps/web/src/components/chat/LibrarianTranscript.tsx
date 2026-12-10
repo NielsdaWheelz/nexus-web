@@ -10,7 +10,7 @@ import type { ServerValue } from "@/lib/api/serverState";
 import { codepointLength, codepointToUtf16 } from "@nexus/authored/codepoints";
 import type { Timeline, Turn, TurnKey } from "@/lib/chat/wire";
 import { useChatDraft } from "@/lib/chat/drafts";
-import { requirePaneRuntime, usePaneIsVisible, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
+import { requirePaneRuntime, usePaneIsPresented, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
 import { useSourceArrival, useArrivalFailure } from "@/lib/reader/sourceArrival";
 import { useHydratedBrowserTimeZone } from "@/lib/time/browserTimeZone";
 import * as Icon from "@/lib/ui/icons";
@@ -49,7 +49,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
 }) {
   const { accountId } = useAuthenticatedAccount();
   const runtime = requirePaneRuntime(usePaneRuntime(), "librarian transcript");
-  const visible = usePaneIsVisible();
+  const visible = usePaneIsPresented();
   const scope = `${accountId}:${runtime.visitId}:${queryKey}`;
   const router = usePaneRouter();
   const timeZone = useHydratedBrowserTimeZone();

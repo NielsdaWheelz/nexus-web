@@ -14,7 +14,6 @@ from nexus.config import Settings, get_settings
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.nexus_ranking import NexusSelectionRecordRequest, NexusUsageMapOut
-from nexus.schemas.reader import ReaderProfileOut, ReaderProfilePatch
 from nexus.schemas.user import UpdateProfileRequest, UserProfileOut
 from nexus.schemas.workspace_presentations import (
     WorkspacePresentationsOut,
@@ -23,7 +22,6 @@ from nexus.schemas.workspace_presentations import (
 from nexus.schemas.workspace_session import WorkspaceSessionsOut, WorkspaceState
 from nexus.services import libraries as libraries_service
 from nexus.services import nexus_ranking as nexus_ranking_service
-from nexus.services import reader_profile as reader_profile_service
 from nexus.services import users as users_service
 from nexus.services import workspace_presentations as workspace_presentations_service
 from nexus.services import workspace_sessions as workspace_sessions_service
@@ -66,25 +64,6 @@ def patch_me(
     """Update supplied user profile fields."""
     users_service.update_user_profile(db, viewer.user_id, body)
     return Data(data=_profile(db, viewer, settings))
-
-
-@router.get("/me/reader-profile")
-def get_reader_profile(
-    viewer: ViewerDep,
-    db: DbSession,
-) -> Data[ReaderProfileOut]:
-    """Get reader profile (per-user defaults). Returns defaults when none exists."""
-    return Data(data=reader_profile_service.get_reader_profile(db, viewer.user_id))
-
-
-@router.patch("/me/reader-profile")
-def patch_reader_profile(
-    body: ReaderProfilePatch,
-    viewer: ViewerDep,
-    db: DbSession,
-) -> Data[ReaderProfileOut]:
-    """Update reader profile (partial)."""
-    return Data(data=reader_profile_service.patch_reader_profile(db, viewer.user_id, body))
 
 
 @router.get("/me/nexus-ranking")

@@ -32,6 +32,7 @@ import {
   companionWidthPx,
   type WorkspaceSecondarySurfaceId,
 } from "@/lib/panes/paneSecondaryModel";
+import { resized, settle, shown, slots, used, type Desk, type Resize } from "@/lib/workspace/desk";
 import {
   moveTo,
   newPane,
@@ -89,13 +90,15 @@ export type SecondaryPanePatch = Partial<
 >;
 interface Data {
   state: WorkspaceState;
-  /** Provider-local desktop mode; mobile suspends its projection. Never saved. */
-  desktopMaximized: boolean;
+  readonly desk: Desk | null;
+  readonly lastUsed: readonly string[];
+  readonly shown: readonly string[];
+  readonly slots: ReadonlyMap<string, number>;
   /** Session-local: leaving a foreground source permanently revokes its async opening. */
   readonly foregroundGeneration: number;
   /** Menu lifetimes follow real navigation, including query and fragment changes. */
   readonly navigationKeys: { shell: number; panes: ReadonlyMap<string, number> };
-  columnWidthPx: number;
+  readonly columnWidthPx: number;
   recentlyClosedPanes: readonly ClosedPane[];
   pendingPaneEntryDeliveryByPaneId: ReadonlyMap<string, PaneEntryDelivery>;
   /** A destination owns focus after its initiating overlay has closed.
@@ -156,7 +159,7 @@ function reachableVisits(state: WorkspaceState): Map<string, string> {
 }
 
 /** Closing navigation retains no authored memory, including on a later reopen. */
-function withoutPane(state: WorkspaceState, paneId: string): WorkspaceState {
+function withoutPane(state: WorkspaceState, paneId: string, shown: readonly string[]): WorkspaceState {
   const index = state.panes.findIndex(pane => pane.id === paneId);
   if (index < 0) return state;
   let panes = state.panes.filter(pane => pane.id !== paneId);
@@ -165,9 +168,9 @@ function withoutPane(state: WorkspaceState, paneId: string): WorkspaceState {
     panes = [newPane(WORKSPACE_DEFAULT_FALLBACK_HREF)];
     active = panes[0]!.id;
   } else if (active === paneId) {
-    const visible = (pane: WorkspacePane) => pane.visibility === "visible";
-    active = (panes.slice(index).find(visible) ?? panes.slice(0, index).findLast(visible) ?? panes[Math.min(index, panes.length - 1)]!).id;
-    panes = panes.map(pane => pane.id === active ? { ...pane, visibility: "visible" } : pane);
+    active = shown.find(id => panes.some(pane => pane.id === id)) ?? panes[Math.min(index, panes.length - 1)]!.id;
+    panes = panes.map(pane => pane.id === active && pane.visibility !== "visible"
+      ? { ...pane, visibility: "visible" } : pane);
   }
   return { active_primary_pane_id: active, panes };
 }
@@ -207,9 +210,13 @@ function createWorkspaceStore(
     if (pane && recentValueForHref(pane.current_visit.href, pane.current_visit.title_hint)) record(pane, undefined, true);
     else void recordInitialUse(null);
   }
+  const lastUsed = used(initial, []);
   let data: Data = {
     state: initial,
-    desktopMaximized: false,
+    desk: null,
+    lastUsed,
+    shown: shown(initial, lastUsed, null),
+    slots: new Map(),
     foregroundGeneration: 0,
     navigationKeys: { shell: 0, panes: new Map(initial.panes.map(pane => [pane.id, 0])) },
     columnWidthPx,
@@ -227,7 +234,11 @@ function createWorkspaceStore(
   let value: Data & typeof commands;
 
   function set(patch: Partial<Data>): void {
-    data = { ...data, ...patch };
+    const next = { ...data, ...patch };
+    if (next.state !== data.state || next.desk !== data.desk) {
+      const visible = shown(next.state, next.lastUsed, next.desk);
+      data = { ...next, shown: visible, slots: next.desk ? slots(next.state, visible, next.desk, columnWidthPx) : new Map() };
+    } else data = next;
     value = { ...data, ...commands };
     for (const listener of listeners) listener();
   }
@@ -273,8 +284,9 @@ function createWorkspaceStore(
   }
 
   /** Admission has succeeded: capture, retire, arrive, then publish synchronously. */
-  function commit(next: WorkspaceState, patch: Partial<Data> = {}, sourceArrival: string | null = null,
+  function commit(proposal: WorkspaceState, patch: Partial<Data> = {}, sourceArrival: string | null = null,
     materializedPage: { visitId: string; previousRoute: string; routeKey: string } | null = null): void {
+    const next = settle(data.state, proposal, data.lastUsed, data.desk);
     if (next === data.state && Object.keys(patch).length === 0) return;
     for (const pane of data.state.panes) {
       const current = next.panes.find(value => value.id === pane.id);
@@ -330,6 +342,7 @@ function createWorkspaceStore(
     set({
       ...patch,
       state: next,
+      lastUsed: next === data.state ? data.lastUsed : used(next, data.lastUsed),
       foregroundGeneration,
       navigationKeys,
       pendingPaneEntryDeliveryByPaneId: deliveries,
@@ -342,8 +355,8 @@ function createWorkspaceStore(
     return data.state.panes.find((p) => p.id === paneId);
   }
 
-  function selection(): WorkspaceSelection {
-    const pane = find(data.state.active_primary_pane_id)!;
+  function selection(state: WorkspaceState = data.state): WorkspaceSelection {
+    const pane = state.panes.find(pane => pane.id === state.active_primary_pane_id)!;
     return { paneId: pane.id, visitId: pane.current_visit.id };
   }
 
@@ -404,15 +417,35 @@ function createWorkspaceStore(
     });
   }
 
-  /** Also restores a minimized pane. */
+  /** Also opens a shelved pane. */
   function activatePane(paneId: string): void {
     const pane = find(paneId);
     const previous = find(data.state.active_primary_pane_id);
     if (pane) { commit(activated(data.state, paneId)); record(pane, previous); }
   }
 
+  function withResizedPanes(state: WorkspaceState, change: Resize): WorkspaceState {
+    const drawn = resized(data.slots, state, change);
+    const panes = state.panes.map(pane => {
+      const width = drawn.get(pane.id);
+      if (!width || width.primaryPx <= 0) return pane;
+      const secondary = pane.secondary && width.companionPx !== null && pane.secondary.width_px !== width.companionPx
+        ? { ...pane.secondary, width_px: width.companionPx }
+        : pane.secondary;
+      return pane.primary_width_px === width.primaryPx && secondary === pane.secondary
+        ? pane : { ...pane, primary_width_px: width.primaryPx, secondary };
+    });
+    return panes.every((pane, index) => pane === state.panes[index]) ? state : { ...state, panes };
+  }
+
   const commands = {
     activatePane,
+    setDesk(desk: Desk | null): void {
+      const previous = data.desk;
+      if (desk === previous || (desk && previous && desk.widthPx === previous.widthPx &&
+        desk.spinePx === previous.spinePx && desk.shortPx === previous.shortPx)) return;
+      set({ desk });
+    },
     /** Select this exact pane, or fork its current visit after it, without href matching. */
     activateWorkspacePane(input: {
       paneId: string;
@@ -430,32 +463,26 @@ function createWorkspaceStore(
       record(pane, previous);
       return { kind, paneId: pane.id };
     },
-    maximizePane(paneId: string): WorkspaceSelection | null {
-      if (!find(paneId)) return null;
+    openPaneAlone(paneId: string): WorkspaceSelection | null {
+      if (!data.desk || !find(paneId)) return null;
       const previous = find(data.state.active_primary_pane_id);
-      const next = activated(data.state, paneId);
-      if (next !== data.state || !data.desktopMaximized) {
-        commit(next, { desktopMaximized: true });
-        record(find(paneId), previous);
-      }
-      return selection();
-    },
-    restoreCanvas(paneId: string): WorkspaceSelection | null {
-      if (!find(paneId)) return null;
-      const previous = find(data.state.active_primary_pane_id);
-      const next = activated(data.state, paneId);
-      if (next !== data.state || data.desktopMaximized) {
-        commit(next, { desktopMaximized: false });
-        record(find(paneId), previous);
-      }
-      return selection();
+      const panes = data.state.panes.map((pane): WorkspacePane => {
+        const visibility = pane.id === paneId ? "visible" : "minimized";
+        return pane.visibility === visibility ? pane : { ...pane, visibility };
+      });
+      const next = panes.every((pane, index) => pane === data.state.panes[index])
+        ? data.state : { panes, active_primary_pane_id: paneId };
+      const focus = selection(next);
+      commit(next, { pendingPaneFocus: focus });
+      record(find(paneId), previous);
+      return focus;
     },
     activateAdjacentPane(input: { direction: WorkspaceAdjacentPaneDirection }) {
-      const visible = data.state.panes.filter((p) => p.visibility === "visible");
-      const index = visible.findIndex(
+      const { panes } = data.state;
+      const index = panes.findIndex(
         (p) => p.id === data.state.active_primary_pane_id,
       );
-      const pane = visible[index + (input.direction === "Next" ? 1 : -1)];
+      const pane = panes[index + (input.direction === "Next" ? 1 : -1)];
       if (!pane) return { kind: "Unchanged" } as const;
       const previous = find(data.state.active_primary_pane_id);
       commit(activated(data.state, pane.id));
@@ -620,10 +647,11 @@ function createWorkspaceStore(
         { pane: data.state.panes[index]!, index },
         ...data.recentlyClosedPanes,
       ].slice(0, MAX_RECENTLY_CLOSED);
-      const state = withoutPane(data.state, paneId);
+      const state = withoutPane(data.state, paneId, data.shown);
       if (!admit(state, options.discardOwnerIds)) return null;
-      commit(state, { recentlyClosedPanes });
-      return selection();
+      const focus = selection(state);
+      commit(state, { recentlyClosedPanes, ...(data.shown.includes(paneId) ? { pendingPaneFocus: focus } : {}) });
+      return focus;
     },
     /** A deletion's display cleanup is one loss decision over every affected pane. */
     settleDeletedPanes(input: {
@@ -639,7 +667,7 @@ function createWorkspaceStore(
         if (!pane) continue;
         next = paneId === input.fallbackPaneId
           ? moved(next, paneId, replaceVisit(pane.current_visit, href), true)
-          : withoutPane(next, paneId);
+          : withoutPane(next, paneId, data.shown);
       }
       next = trimHistory(next);
       if (!admit(next)) return "cancelled";
@@ -662,24 +690,18 @@ function createWorkspaceStore(
       record(find(paneId));
       return "committed";
     },
-    minimizePane(paneId: string): WorkspaceSelection {
-      const visible = data.state.panes.filter((p) => p.visibility === "visible");
-      const index = visible.findIndex((p) => p.id === paneId);
-      if (index < 0 || visible.length < 2) return selection();
-      let active = data.state.active_primary_pane_id;
-      if (active === paneId) {
-        active = (visible[index + 1] ?? visible[index - 1]!).id;
-      }
-      const next = updatePane(data.state, paneId, (p) => ({
-        ...p,
-        visibility: "minimized",
+    shelvePane(paneId: string): "Shelved" | "OnlyShownPane" | "NotShown" {
+      if (!data.desk || !data.shown.includes(paneId)) return "NotShown";
+      const active = data.shown.find(id => id !== paneId);
+      if (!active) return "OnlyShownPane";
+      const next = updatePane({ ...data.state, active_primary_pane_id: active }, paneId, pane => ({
+        ...pane, visibility: "minimized",
       }));
-      commit({ ...next, active_primary_pane_id: active });
-      return selection();
+      commit(next, { pendingPaneFocus: selection(next) });
+      return "Shelved";
     },
-    /** Stores the user's width; the host clamps it to the column and route. */
-    resizePrimaryPane(paneId: string, widthPx: number): void {
-      commit(updatePane(data.state, paneId, (p) => ({ ...p, primary_width_px: Math.round(widthPx) })));
+    resizePanes(change: Resize): void {
+      commit(withResizedPanes(data.state, change));
     },
     requestSecondarySurface(
       paneId: string,
@@ -694,7 +716,10 @@ function createWorkspaceStore(
       const next = { ...pane.secondary, ...patch };
       if (getSecondaryGroupForSurface(next.active_surface_id) !== next.group_id) return;
       const secondary = { ...next, width_px: companionWidthPx(next.width_px) };
-      commit(updatePane(data.state, paneId, (p) => ({ ...p, secondary })));
+      const state = updatePane(data.state, paneId, (p) => ({ ...p, secondary }));
+      commit(patch.width_px !== undefined
+        ? withResizedPanes(state, { kind: "Companion", paneId, companionPx: secondary.width_px })
+        : state);
     },
     setVisitTitleHint(input: {
       paneId: string;
@@ -803,9 +828,6 @@ function createWorkspaceStore(
       return () => listeners.delete(listener);
     },
     value: () => value,
-    setColumnWidth(px: number): void {
-      if (px !== data.columnWidthPx) set({ columnWidthPx: px });
-    },
     /** After hydration: fold the location hash into the active pane, then own the address. */
     mount(): () => void {
       // Another path's entry never moves the active pane; the address goes
@@ -889,10 +911,6 @@ export function WorkspaceStoreProvider(props: {
     }),
   );
   useLayoutEffect(() => { zone.current = calendarTimeZone; }, [calendarTimeZone]);
-  useLayoutEffect(
-    () => store.setColumnWidth(props.columnWidthPx),
-    [store, props.columnWidthPx],
-  );
   // After every child's layout effect (the nexus url ingress runs first).
   useLayoutEffect(() => store.mount(), [store]);
   const sessionNotice = useWorkspaceSession(store, props.browserLifetime);

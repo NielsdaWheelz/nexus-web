@@ -170,14 +170,13 @@
   inset-inline: 0;
   inset-block-end: 0;
   block-size: var(--stroke-hairline);
-  background: var(--pane-header-rule-ink, transparent);
   content: "";
   pointer-events: none;
   transition: background-color var(--duration-fast) var(--ease-glide);
 }
 
 :global([data-pane-shell][data-scrolled]:not([data-controls-shown])) .mobile::after {
-  background: var(--pane-header-rule-ink, var(--edge-subtle));
+  background: var(--edge-subtle);
 }
 
 .mobile .navigation,

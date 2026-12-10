@@ -32,9 +32,10 @@ another's projection rows; this is not capture-media teardown. logs do not attac
 request ids to successful postgres statements, so the individual successful
 backend/request pairing is inferred from this closed writer path and burst.
 
-reproduce with a fresh real auth account and simultaneous initial `/me`,
-`/me/reader-profile`, `/me/workspace-session` requests before middleware records
-it as seen. use actual auth/database/projection, no source acquisition required.
+reproduce with a fresh real auth account and simultaneous initial `/me` and
+`/me/workspace-session` requests before middleware records it as seen. the
+recorded burst had a third request, to `/me/reader-profile`, a route since
+deleted; whether two suffice is untested. use actual auth/database/projection, no source acquisition required.
 fix bootstrap's ownership of its ready-state transition: re-read the complete
 ready state inside each owned attempt before repeating repair/projection writes,
 or establish equivalent serialization at that boundary. keep cross-account email

@@ -1,4 +1,4 @@
-"""Reader target, profile, persisted resume-state, reading-copy, file and navigation schemas."""
+"""Reader target, persisted resume-state, reading-copy, file and navigation schemas."""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -15,10 +15,6 @@ from pydantic import (
 from nexus.schemas.closed import Closed
 from nexus.schemas.source_issues import SourceIssue
 
-ThemeValue = Literal["light", "dark"]
-FontFamilyValue = Literal["serif", "sans"]
-FocusModeValue = Literal["off", "distraction_free", "paragraph", "sentence"]
-HyphenationValue = Literal["auto", "off"]
 QUOTE_MAX_CODE_POINTS = 256
 QUOTE_CONTEXT_MAX_CODE_POINTS = 128
 
@@ -100,54 +96,6 @@ ResolvedHighlightReaderTarget = Annotated[
     | PdfPageGeometryTargetOut,
     Field(discriminator="kind"),
 ]
-
-
-class ReaderProfileOut(BaseModel):
-    """Exactly the seven preference fields; ``created_at`` never appears here."""
-
-    theme: ThemeValue
-    font_size_px: int = Field(ge=12, le=28)
-    line_height: float = Field(ge=1.2, le=2.2)
-    font_family: FontFamilyValue
-    column_width_ch: int = Field(ge=40, le=120)
-    focus_mode: FocusModeValue
-    hyphenation: HyphenationValue
-
-    model_config = ConfigDict(from_attributes=True, frozen=True)
-
-
-class ReaderProfileFields(BaseModel):
-    """Partial update; numeric strings must fail rather than silently coerce."""
-
-    theme: ThemeValue | None = None
-    font_size_px: int | None = Field(default=None, ge=12, le=28)
-    line_height: float | None = Field(default=None, ge=1.2, le=2.2)
-    font_family: FontFamilyValue | None = None
-    column_width_ch: int | None = Field(default=None, ge=40, le=120)
-    focus_mode: FocusModeValue | None = None
-    hyphenation: HyphenationValue | None = None
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    @model_validator(mode="after")
-    def validate_patch(self) -> "ReaderProfileFields":
-        if not self.model_fields_set:
-            raise ValueError("at least one field is required")
-        for field_name in self.model_fields_set:
-            if getattr(self, field_name) is None:
-                raise ValueError(f"{field_name} cannot be null")
-        return self
-
-
-class ReaderProfilePatch(Closed):
-    expected: ReaderProfileFields
-    changes: ReaderProfileFields
-
-    @model_validator(mode="after")
-    def same_fields(self) -> "ReaderProfilePatch":
-        if self.expected.model_fields_set != self.changes.model_fields_set:
-            raise ValueError("expected and changed fields must match")
-        return self
 
 
 class ReaderTextLocations(Closed):
