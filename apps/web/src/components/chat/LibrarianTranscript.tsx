@@ -59,7 +59,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   history: ServerValue<Timeline>;
   adopted: readonly Turn[];
   retryBlocked: string | null;
-  onRetry(runId: string): void;
+  onRetry(runId: string, question: string): void;
   scrollport: HTMLDivElement;
   actionSlot: HTMLDivElement | null;
   reveal: LibrarianReveal | null;
@@ -304,7 +304,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
                   imprint={newDay || (previous !== null && imprintOf(previous) !== imprint) ? imprint : ""}
                   retry={retryLabel(turn, view.shown, formats)} retried={next?.retry_of_run_id === turn.run_id}
                   time={formats.time(date)} refresh={history.revalidate} onInspect={scroll.handle.inspectDisclosure}
-                  onRetry={() => onRetry(turn.run_id)} retryBlocked={retryBlocked} inlineAttachments={references.inlineAttachments}
+                  onRetry={() => onRetry(turn.run_id, turn.user_message.content)} retryBlocked={retryBlocked} inlineAttachments={references.inlineAttachments}
                   citationPassages={references.passagesByMessage.get(turn.assistant_message.id) ?? EMPTY_CITATION_PASSAGES}
                   onReadTurn={bodies.adopt} onRevealReferences={references.reveal} />
               : error ? <Failed error={error} noun="messages" retry={{ run: bodies.retry, busy: false }} />

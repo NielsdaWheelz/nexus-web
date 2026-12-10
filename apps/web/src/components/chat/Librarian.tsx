@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Fact } from "@/components/feedback/Fact";
+import { Announcement } from "@/components/feedback/Announcement";
 import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { StageAnchor } from "@/components/feedback/Slips";
 import Button from "@/components/ui/Button";
@@ -140,14 +141,14 @@ export default function Librarian() {
 
   const slips = useOutcome();
   const resend = useResendFeedback();
-  const retryTurn = (sourceRunId: string) => {
+  const retryTurn = (sourceRunId: string, question: string) => {
     const selected = currentSelection();
     if (retryBlocked !== null || !selected || !commandOwner.canExecute()) return;
     const runId = createRandomId();
     const element = document.activeElement;
     retryFocus.current = element instanceof HTMLButtonElement && port?.contains(element) ? { runId, element } : null;
     draft.armReveal(visitId, runId);
-    void commandOwner.execute({ kind: "RetryTurn", sourceRunId, runId, selection: selected, viewId: runtime.paneId },
+    void commandOwner.execute({ kind: "RetryTurn", sourceRunId, question, runId, selection: selected, viewId: runtime.paneId, visitId },
       receipt => {
         const visit = workspace().state.panes.find(pane => pane.id === runtime.paneId)?.current_visit;
         const currentVisit = visit?.id === visitId && new URL(visit.href, "https://nexus.invalid").pathname === "/librarian";
@@ -175,6 +176,11 @@ export default function Librarian() {
   const hold = recovery && command.kind !== "Idle" ? <Hold id={commandKey(command.command)} attempt={command.attempt} {...recovery} /> : null;
   const commandFeedback = defect ? <ChatOperationBoundary failure={defect} paneId={runtime.paneId} visitId={runtime.visitId}
     fallback={hold ?? <Fact line={{ fact: "this librarian action stopped unexpectedly." }} verbs={[{ label: "dismiss", commandKey: "dismiss librarian defect", run: commandOwner.clearDefect }]} />} /> : hold;
+  const sending = command.kind === "Busy" && command.command.kind !== "DeleteTurn" ? command.command : null;
+  const admissionText = sending !== null && sending.viewId === runtime.paneId && sending.visitId === visitId
+    && !timeline?.order.some(turn => turn.run_id === sending.runId)
+    && !draft.adopted.some(turn => turn.run_id === sending.runId)
+    ? sending.kind === "Send" ? sending.request.content : sending.question : null;
   const searching = reads.query.kind === "Search";
   const composer = composerEntry?.visitId === visitId ? composerEntry : null;
   return <div className={styles.surface}>
@@ -190,6 +196,11 @@ export default function Librarian() {
             </div> : null}
       </LibrarianVisit>
       <div className={styles.dock} data-pane-dock="" data-has-messages={searching || (timeline?.order.length ?? 0) > 0 || adopted.length > 0 || undefined}>
+        {admissionText !== null ? <div className={styles.admission} role="group" aria-label="question being sent">
+          <div className={styles.questionLine}><p className={styles.question}>{admissionText}</p></div>
+          <div className={styles.pendingRuling} data-lines={3} aria-hidden="true" />
+          <Announcement text="sending this question." level={active ? "Polite" : "None"} />
+        </div> : null}
         <div className={styles.dockAction} ref={setActionSlot} />
         <StageAnchor kind="Pane" paneId={runtime.paneId} below={actionSlot} />
         <div className={styles.composerSlot}>

@@ -60,7 +60,7 @@ export default function ChatComposer({ catalog: catalogRead, command, owner, foc
     refuse(null);
     const runId = createRandomId();
     entry.armReveal(runtime.visitId, runId);
-    void owner.execute({ kind: "Send", runId, viewId: runtime.paneId,
+    void owner.execute({ kind: "Send", runId, viewId: runtime.paneId, visitId: runtime.visitId,
       request: { content: submitted.text, selection: selected, attachments: submitted.quote ? [submitted.quote.attachment] : [] } }, receipt => {
       const visit = workspace().state.panes.find(pane => pane.id === runtime.paneId)?.current_visit;
       const currentVisit = visit?.id === runtime.visitId && new URL(visit.href, "https://nexus.invalid").pathname === "/librarian";

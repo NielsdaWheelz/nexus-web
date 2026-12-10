@@ -14,9 +14,10 @@ import { failureOf, rejected, refusal, type AcceptedReceipt, type Refusal, type 
 
 export type DraftRequest = Omit<RunCreateRequest, "expected_deletion_revision">;
 export type CommandDefect = Readonly<{ error: unknown; occurrence: number }>;
+type AdmissionOrigin = { readonly runId: string; readonly viewId: string; readonly visitId: string };
 export type ChatCommand =
-  | { readonly kind: "Send"; readonly request: DraftRequest; readonly runId: string; readonly viewId: string }
-  | { readonly kind: "RetryTurn"; readonly sourceRunId: string; readonly selection: Selection; readonly runId: string; readonly viewId: string }
+  | (AdmissionOrigin & { readonly kind: "Send"; readonly request: DraftRequest })
+  | (AdmissionOrigin & { readonly kind: "RetryTurn"; readonly sourceRunId: string; readonly question: string; readonly selection: Selection })
   | { readonly kind: "DeleteTurn"; readonly runId: string; readonly viewId: string };
 export type CommandOutcome =
   | { readonly kind: "Settled" | "Pending" | "Handled" }

@@ -216,7 +216,18 @@
   background: var(--surface-canvas);
 }
 .dock[data-has-messages] { max-block-size: 50%; }
-.dockAction { flex: none; height: 0; }
+/* Admission feedback belongs to the dock, without moving the reading band. */
+.admission {
+  composes: transcript;
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  background: var(--surface-canvas);
+  pointer-events: none;
+}
+.admission .questionLine { margin-block-end: calc(.6 * var(--reader-line)); }
+.admission .question { max-block-size: calc(2lh + 6px); overflow: clip; }
+.dockAction { position: relative; flex: none; height: 0; }
 .composerSlot { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 
 :global([data-theme="elvish"]) .day::before {
