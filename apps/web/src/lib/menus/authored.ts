@@ -1,6 +1,7 @@
 import type { LocalDate, ResourceProjection, WorkDesignation, WorkIndexItem } from "@nexus/authored/types";
 import type { ActionId } from "@/lib/actions/command";
 import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
+import type { WritingRuntime } from "@/lib/notes/runtime";
 import type { OutlineHistory } from "@/lib/notes/structure";
 import type { TodoChoice } from "@/lib/notes/work";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
@@ -37,32 +38,38 @@ type AuthoredAct =
 export type AuthoredChoice = Readonly<{ kind: "Authored"; ref: string; title: string }> & AuthoredAct;
 export const authoredPending = "an earlier change isn’t saved yet.";
 export const workConversion = "use a new note to change work type while completion history exists.";
-const tracking = {
-  todo: ["StopTracking", "StopTask", "ResumeTracking", "ResumeTask"],
-  habit: ["StopTracking", "StopDaily", "ResumeTracking", "RepeatDaily"],
-  card: ["StopReviewing", "StopCard", "ResumeReviewing", "ResumeCard"],
+export const todoAction = { Status: "TodoStatus", DueDate: "TodoDueDate" } as const;
+export function authoredWritePending({ error, error_refs }: ReturnType<WritingRuntime["snapshot"]>, ref: string): boolean {
+  return error !== null && error_refs.includes(ref);
+}
+
+const workActions = {
+  todo: { stop: ["StopTracking", "StopTask"], resume: ["ResumeTracking", "ResumeTask"], remove: "DeleteTodo" },
+  habit: { stop: ["StopTracking", "StopDaily"], resume: ["ResumeTracking", "RepeatDaily"], remove: "DeleteHabit" },
+  card: { stop: ["StopReviewing", "StopCard"], resume: ["ResumeReviewing", "ResumeCard"], remove: "DeleteCard" },
 } as const;
-const deleteWork = { todo: "DeleteTodo", habit: "DeleteHabit", card: "DeleteCard" } as const;
-type RemovalVerb = RemoveAction | typeof deleteWork[keyof typeof deleteWork];
-type DesignationVerb = typeof tracking[keyof typeof tracking][0 | 2] | "MakeTodo" | "MakeHabit";
+const createWork = [["todo", "MakeTodo", "MakeTask"], ["habit", "MakeHabit", "RepeatDaily"]] as const;
+type WorkActions = typeof workActions[keyof typeof workActions];
+type DesignationVerb = WorkActions["stop" | "resume"][0] | typeof createWork[number][1];
 
 export function authoredChoices(thing: AuthoredThing, title: string, device: Device, add: AddRow, block: BlockRow) {
   const { record, pending, today, history, onCommitted } = thing;
-  const { ref } = record;
-  const parsed = parseResourceRef(ref);
-  if (parsed === null) return;
-  const { id } = parsed;
+  const { ref, work } = record;
+  const id = parseResourceRef(ref)?.id;
+  if (id === undefined) return;
   const offer = (verb: VerbId, act: AuthoredAct, reason?: string) => add(verb, { kind: "Authored", ref, title, ...act }, reason);
   const blocked = (id: ActionId, reason?: string) => device.busy.has(id) ? "in progress." : pending ? authoredPending : reason;
-  const href = "kind" in record ? localResourceHref(record) : routeFor(ref);
+  const resource = "kind" in record ? record : null;
+  const href = resource ? localResourceHref(resource) : routeFor(ref);
   const edit = (verb: VerbId, entry: AuthoredEditor, destination = href) => {
     if (thing.editor?.kind === entry.kind) add(verb, { kind: "Here", run: thing.editor.open });
     else if (destination !== null) offer(verb, { act: "Edit", href: destination, entry });
   };
-  const remove = (id: RemoveAction, verb: RemovalVerb = id) => offer(verb, { act: "Remove", id, done: VERBS[verb].done, onCommitted }, blocked(id));
-  if ("kind" in record && record.kind === "highlight") {
-    const source = highlightSourceHref(record);
-    edit(record.body_pm_json === null ? "Annotate" : "EditAnnotation", { kind: "EditHighlightAnnotation", highlightId: id });
+  const remove = (id: RemoveAction, verb: RemoveAction | WorkActions["remove"] = id) =>
+    offer(verb, { act: "Remove", id, done: VERBS[verb].done, onCommitted }, blocked(id));
+  if (resource?.kind === "highlight") {
+    const source = highlightSourceHref(resource);
+    edit(resource.body_pm_json === null ? "Annotate" : "EditAnnotation", { kind: "EditHighlightAnnotation", highlightId: id });
     if (source?.startsWith("/media/")) {
       edit("ChangeColour", { kind: "EditHighlight", highlightId: id }, source);
       edit("AdjustSelection", { kind: "EditHighlightBounds", highlightId: id }, source);
@@ -72,38 +79,38 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
   }
   add("Chat", { kind: "Resource", ref, title, act: "Chat" }, device.admissionReason);
   add("Share", { kind: "Resource", ref, title, act: "Share" }, device.admissionReason);
-  if ("kind" in record && record.kind === "page") {
+  if (resource?.kind === "page") {
     edit("EditTitle", { kind: "EditPageTitle", pageId: id });
     remove("DeletePage");
     return;
   }
   edit("EditNote", { kind: "EditNoteBody", noteBlockId: id });
-  const work = record.work;
   const designation = work?.designation;
-  const recorded = work !== null && (work.lifecycle?.state === "done" || work.habit_dates.length > 0 || work.card?.first_on != null);
+  const lastHabit = work?.habit_dates.at(-1);
+  const conversion = work?.lifecycle?.state === "done" || lastHabit !== undefined || work?.card?.first_on != null ? workConversion : undefined;
   const designate = (verb: DesignationVerb, id: ActionId, designation: WorkDesignation, reason?: string) =>
     offer(verb, { act: "Designate", id, history, designation, done: VERBS[verb].done, onCommitted }, blocked(id, reason));
   if (designation) {
-    const [stop, stopId, resume, resumeId] = tracking[designation.kind];
-    designate(designation.enabled ? stop : resume, designation.enabled ? stopId : resumeId, { ...designation, enabled: !designation.enabled });
-  }
-  if (designation?.kind !== "todo") designate("MakeTodo", "MakeTask", { kind: "todo", enabled: true }, recorded ? workConversion : undefined);
-  if (designation?.kind !== "habit") designate("MakeHabit", "RepeatDaily", { kind: "habit", enabled: true }, recorded ? workConversion : undefined);
+    const { stop, resume, remove: removal } = workActions[designation.kind];
+    const [verb, id] = designation.enabled ? stop : resume;
+    designate(verb, id, { ...designation, enabled: !designation.enabled });
+    remove("DeleteNote", removal);
+  } else remove("DeleteNote");
+  for (const [kind, verb, id] of createWork)
+    if (designation?.kind !== kind) designate(verb, id, { kind, enabled: true }, conversion);
   if (work?.designation.kind === "todo" && work.designation.enabled) {
-    const reason = device.busy.has("TodoStatus") || device.busy.has("TodoDueDate") ? "in progress."
-      : pending ? authoredPending : undefined;
-    if (today === null) {
-      block("Status", reason ?? ACCOUNT_DAY_UNAVAILABLE);
-      block("DueDate", reason ?? ACCOUNT_DAY_UNAVAILABLE);
-    } else {
-      offer("Status", { act: "Todo", history, today, value: { kind: "Status", lifecycle: work.lifecycle ?? { state: "backlog", completed_on: null } } }, reason);
-      offer("DueDate", { act: "Todo", history, today, value: { kind: "DueDate", date: work.due_date } }, reason);
+    const reason = device.busy.has(todoAction.DueDate) ? "in progress." : blocked(todoAction.Status);
+    for (const value of [
+      { kind: "Status", lifecycle: work.lifecycle ?? { state: "backlog", completed_on: null } },
+      { kind: "DueDate", date: work.due_date },
+    ] satisfies TodoChoice[]) {
+      if (today === null) block(value.kind, reason ?? ACCOUNT_DAY_UNAVAILABLE);
+      else offer(value.kind, { act: "Todo", history, today, value }, reason);
     }
   }
-  if (history && work && (designation?.kind === "habit" || work.habit_dates.length > 0)) {
-    const date = today ?? work.habit_dates.at(-1);
+  if (history && (designation?.kind === "habit" || lastHabit !== undefined)) {
+    const date = today ?? lastHabit;
     if (date) offer("HabitHistory", { act: "History", history, date });
     else block("HabitHistory", ACCOUNT_DAY_UNAVAILABLE);
   }
-  remove("DeleteNote", designation ? deleteWork[designation.kind] : "DeleteNote");
 }

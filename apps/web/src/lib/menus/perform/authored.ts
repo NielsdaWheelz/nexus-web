@@ -6,20 +6,17 @@ import { getWritingRuntime, LocalCommitError } from "@/lib/notes/runtime";
 import { type TodoChoice, type WorkIntent, workCommand } from "@/lib/notes/work";
 import type { OutlineHistory } from "@/lib/notes/structure";
 import { deleteResource } from "@/lib/resourceGraph/links";
-import { authoredPending, type AuthoredChoice, workConversion } from "../authored";
+import { authoredPending, authoredWritePending, type AuthoredChoice, todoAction, workConversion } from "../authored";
 import { todoSaved } from "../catalog";
 import type { MenuOrigin } from "../subject";
 import { menuCommands, type Run } from "./command";
 
-const todoId = { Status: "TodoStatus", DueDate: "TodoDueDate" } as const;
-
 export function performAuthored(choice: AuthoredChoice, ctx: ActionContext, run: Run, origin: MenuOrigin, revalidate: () => void) {
   const { ref } = choice;
-  const { command, focus, navigate, say } = menuCommands(ctx, run, origin, choice.ref);
+  const { command, focus, navigate, say } = menuCommands(ctx, run, origin, ref);
   const writer = () => {
     const writing = getWritingRuntime(ctx.accountId);
-    const state = writing.snapshot();
-    if (state.error !== null && state.error_refs.includes(ref)) throw new ResourceActionFailure({ fact: authoredPending });
+    if (authoredWritePending(writing.snapshot(), ref)) throw new ResourceActionFailure({ fact: authoredPending });
     return writing;
   };
   const write = async (intent: WorkIntent, history: OutlineHistory | null) => {
@@ -44,14 +41,14 @@ export function performAuthored(choice: AuthoredChoice, ctx: ActionContext, run:
     }, focus));
     case "Todo": {
       const { today, value, history } = choice;
-      const choose = (next: TodoChoice) => command(todoId[next.kind], async () => {
+      const choose = (next: TodoChoice) => command(todoAction[next.kind], async () => {
         try {
           await write(next.kind === "Status" ? { kind: "set_todo", ref, today, lifecycle: next.lifecycle }
             : { kind: "set_todo", ref, today, lifecycle: null, due_date: next.date }, history);
           say(todoSaved(next));
         } finally { revalidate(); }
       }, { tracked: true });
-      return command(todoId[value.kind], () => ctx.overlays.open({ kind: "TodoChooser", chooser: { ...value, today, choose } }, focus));
+      return command(todoAction[value.kind], () => ctx.overlays.open({ kind: "TodoChooser", chooser: { ...value, today, choose } }, focus));
     }
     case "Remove": return command(choice.id, async () => {
       const writing = writer();
