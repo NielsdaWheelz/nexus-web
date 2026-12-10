@@ -34,6 +34,12 @@ export function readScrollport(port: HTMLElement | null): { bounds: DOMRect; rea
   } : null;
 }
 
+/** Phone chrome and mark activation agree on the visible lower third. */
+export function inReaderTurnZone(port: HTMLElement | null, y: number): boolean {
+  const bounds = readScrollport(port)?.bounds;
+  return !!bounds && y >= bounds.bottom - bounds.height / 3 && y < bounds.bottom;
+}
+
 export function measureScrollport(port: HTMLElement | null): DOMRect | null {
   return readScrollport(port)?.bounds ?? null;
 }
@@ -240,13 +246,14 @@ export function useScrollport(
         void runtime.inspect({
           target: { kind: "edge", edge: event.key === "Home" ? "start" : "end" },
         });
-      } else if (event.key === " ") {
-        const button =
-          event.target instanceof Element && event.target.closest("button");
-        if (!button) input(event.shiftKey ? "backward" : "forward");
-      } else if (event.key === "ArrowDown" || event.key === "PageDown") {
+      } else if (event.key === " " || event.key === "PageDown" || event.key === "PageUp") {
+        if (event.target instanceof Element && event.target.closest("button, [role=button]")) return;
+        const direction = event.shiftKey || event.key === "PageUp" ? "backward" : "forward";
+        if (runtime.turn(direction)) event.preventDefault();
+        else input(direction);
+      } else if (event.key === "ArrowDown") {
         input("forward");
-      } else if (event.key === "ArrowUp" || event.key === "PageUp") {
+      } else if (event.key === "ArrowUp") {
         input("backward");
       }
     };

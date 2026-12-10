@@ -118,6 +118,8 @@ export interface Reader {
     readonly target: ReaderTarget | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
     readonly signal?: AbortSignal;
   }): Promise<NavOutcome>;
+  /** Accept one turn if the mounted surface has text lines. */
+  turn(direction: "forward" | "backward"): boolean;
   returnToSpot(): Promise<NavOutcome>;
   continueHere(): void;
   dismissNavigationFailure(expected: NavigationFailure): void;
@@ -146,6 +148,7 @@ export interface SurfaceHandle extends Positioner {
   measureBounds(): DOMRect | null;
   captureSelection(): SelectionEvent | null;
   focusSource(): void;
+  turn?(direction: "forward" | "backward"): void;
   /** A newer intent retires geometry queued before the navigator admitted work. */
   retireReflow(): void;
   setZoom?(zoom: number | null): void;
@@ -429,6 +432,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     subscribeGeometry(listener) {
       geometryListeners.add(listener);
       return () => geometryListeners.delete(listener);
+    },
+    turn(direction) {
+      if (!surface?.turn || surface.identity !== ready()?.doc.identity) return false;
+      surface.turn(direction);
+      return true;
     },
     measurePassage(passage) {
       return passage.identity === ready()?.doc.identity &&

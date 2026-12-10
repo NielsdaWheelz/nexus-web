@@ -98,7 +98,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
   const reader = useDocumentReader(id, useMemo(() => ({ source, progress, entry: { fresh: null, cold: null, view: savedView }, host: {
     scrollport: (element: HTMLElement, geometryChanged: (reason: "Occlusion" | "Layout") => void) => {
       const releaseScroll = publishPaneScroll(element);
-      const releaseChrome = chrome.registerReaderScrollport(element);
+      const releaseChrome = chrome.registerReaderScrollport(element, () => readerRef.current?.turn("forward") ?? false);
       const releaseViewport = viewport.registerReaderScrollport(element, geometryChanged);
       return () => { releaseScroll(); releaseChrome(); releaseViewport(); };
     },

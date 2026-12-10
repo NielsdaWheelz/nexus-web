@@ -32,7 +32,7 @@ import { groupUnits, sourceTarget, type Placement, type Structure, type TextDocu
 import type { NavOutcome } from "../navigator";
 import type { ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
-import { measureScrollport, nextFrame, useScrollport } from "../scrollport";
+import { inReaderTurnZone, measureScrollport, nextFrame, useScrollport } from "../scrollport";
 import { createTextFind, type TextFind } from "./find";
 import { createTextGeometry, type TextGeometry } from "./geometry";
 import { createPainter, type Painter } from "./paint";
@@ -76,6 +76,7 @@ export default function TextSurface({
   const scrollport = useRef<HTMLDivElement>(null);
   const lead = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
+  const turnTick = useRef<HTMLSpanElement>(null);
   const geometry = useRef<TextGeometry | null>(null);
   const painter = useRef<Painter | null>(null);
   // A resize is observed after layout. Keep the last measured point and
@@ -158,6 +159,29 @@ export default function TextSurface({
       retireReflow,
       find: find.update(inputs.current.doc, inputs.current.structure),
       textMarksAt,
+      turn(direction) {
+        const bounds = measureScrollport(port);
+        const tick = turnTick.current;
+        const body = column.current;
+        if (!bounds || !tick || !body) return;
+        const linePitch = Number.parseFloat(getComputedStyle(body).lineHeight);
+        const lines = text.pageLines(bounds, linePitch);
+        const forward = direction === "forward";
+        const carried = forward ? lines?.last : lines?.first;
+        const nominal = carried
+          ? forward ? carried.top - bounds.top : carried.bottom - bounds.bottom
+          : Math.max(0, bounds.height - linePitch) * (forward ? 1 : -1);
+        // When the port rounds to pixels, keep the carried line fully inside.
+        const distance = Math.trunc(nominal);
+        if (!distance) return;
+        const tickTop = carried && (carried.top + carried.bottom) / 2 - body.getBoundingClientRect().top;
+        void runtime.shift(distance).then(outcome => {
+          if (outcome.kind !== "Arrived" || tickTop === undefined || !tick.isConnected) return;
+          for (const animation of tick.getAnimations()) animation.cancel();
+          tick.style.top = `${tickTop}px`;
+          tick.animate({ opacity: [1, 1] }, 600);
+        });
+      },
       measurePassage(passage) {
         return passage.identity === identity && passage.anchor.kind === "text"
           ? text.measurePassage(passage.anchor)
@@ -340,6 +364,8 @@ export default function TextSurface({
     const { onMarks } = viewRef.current;
     if (!onMarks || isInteractiveTarget(event.target, event.currentTarget)) return;
     const marks = textMarksAt(event.clientX, event.clientY, event.target);
+    if (viewRef.current.isMobile && event.detail > 0 && marks.length &&
+      marks.every(mark => mark.ink.kind === "pencil") && inReaderTurnZone(scrollport.current, event.clientY)) return;
     if (marks.length) event.preventDefault();
     onMarks({
       kind: "activate", identity, marks,
@@ -499,6 +525,7 @@ export default function TextSurface({
           .map((embed) => <div key={embed.occurrence_key} className={styles.postMeta}>{renderEmbed(embed.occurrence_key)}</div>)}
         {renderCitations(doc.citationOccurrences.filter(occurrence => occurrence.at === null), doc.title)}
         {view.end ? <section className={styles.end}>{view.end}</section> : null}
+        <span key={identity} ref={turnTick} className={styles.turnTick} data-reader-turn-tick="" aria-hidden="true" />
         {embeds.map(([id, slot]) => {
           const parent = slot.closest<HTMLElement>("[data-reader-unit]")?.dataset.readerUnit;
           const children = unitTree.byEmbed.get(id)?.filter((unit) => unit.xPost?.parent_unit_id === parent) ?? [];
