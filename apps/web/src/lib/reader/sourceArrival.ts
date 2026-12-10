@@ -230,7 +230,11 @@ export function useSourceArrival(input: {
     const visitId = runtime.visitId;
     const previous = currentStatus.current;
     const admitted = previous?.visitId === visitId && previous.activationId === intent.activationId;
+    const post = intent.target.kind === "x_post";
     if (admitted && previous.failure !== null && previous.sourceIdentity === sourceIdentity) return;
+    // The post resolver names the primary of the currently mounted publication.
+    if (post && sourceIdentity === null) return;
+    const primaryChanged = post && admitted && previous.sourceIdentity !== sourceIdentity;
     if (intent.purpose === "RestoreVisit") {
       if (!ready) return;
       const decision = latest.current.input.restoreVisit;
@@ -243,7 +247,8 @@ export function useSourceArrival(input: {
         return;
       }
     }
-    if (!work.current || work.current.visitId !== visitId || work.current.activationId !== activationId ||
+    if (primaryChanged && previous.failure !== null) remember({ ...intent, phase: "PaintPending" });
+    if (primaryChanged || !work.current || work.current.visitId !== visitId || work.current.activationId !== activationId ||
         work.current.controller.signal.aborted) {
       work.current?.controller.abort();
       work.current = { visitId, activationId, controller: new AbortController(), resolution: null, application: null };
@@ -253,7 +258,7 @@ export function useSourceArrival(input: {
     const { signal } = controller;
     const pending: ArrivalStatus = { visitId, activationId: intent.activationId, sourceIdentity, pending: true, failure: null };
     const paintOnly = () => intent.purpose === "PaintAddress" || captured.current?.phase === "PaintPending" ||
-      intent.phase === "Applied" && intent.sourceIdentity === sourceIdentity;
+      intent.phase === "Applied" && (post || intent.sourceIdentity === sourceIdentity);
     const refuse = (failure: NonNullable<ArrivalStatus["failure"]>) => {
       spend(intent);
       if (paintOnly()) {
@@ -266,9 +271,6 @@ export function useSourceArrival(input: {
       if (intent.purpose !== "PaintAddress") latest.current.input.onAttempt?.(signal, intent.target);
     }
     if (signal.aborted || captured.current?.phase === "Retired") return;
-    // A post names its current primary, which can arrive after failed work is
-    // retried. Until a document exists, its import owns the visible outcome.
-    if (intent.target.kind === "x_post" && sourceIdentity === null) return;
     if (waitingForPassage || !ready && !resolveBeforeReady && intent.target.kind !== "invalid_destination") return;
     if (intent.target.kind === "invalid_destination") {
       refuse({ title: intent.target.reason === "location_too_long" ? "this link is too long to open." : "this link is broken.", error: null });
@@ -283,7 +285,7 @@ export function useSourceArrival(input: {
       refuse({ title, error: null });
       return;
     }
-    if (intent.target.kind !== "x_post" && intent.sourceIdentity !== null && intent.sourceIdentity !== sourceIdentity) {
+    if (!post && intent.sourceIdentity !== null && intent.sourceIdentity !== sourceIdentity) {
       controller.abort();
       refuse({ title: sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.", error: null });
       return;
