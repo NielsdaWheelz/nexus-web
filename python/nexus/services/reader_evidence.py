@@ -15,10 +15,8 @@ from itertools import batched, chain
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.auth.permissions import can_read_media
 from nexus.db.models import ResourceEdge
 from nexus.schemas.document_embeds import DocumentEmbedOut
 from nexus.schemas.highlights import FragmentAnchorOut, TypedHighlightOut
@@ -36,7 +34,6 @@ from nexus.schemas.reader_document_map import (
     ReaderEvidenceSourceReferenceOut,
     ReaderEvidenceUnavailableOut,
 )
-from nexus.schemas.resource_evidence import LocationQuote
 from nexus.schemas.resource_items import (
     CitationSourceTargetKey,
     LocatedSourceLocationOut,
@@ -45,7 +42,6 @@ from nexus.schemas.resource_items import (
     UnavailableSourceLocationOut,
 )
 from nexus.schemas.retrieval import EpubFragmentOffsetsLocator, WebTextOffsetsLocator
-from nexus.services.locator_resolver import read_passage_sources
 from nexus.services.reader_apparatus import ReaderApparatusResponse, apparatus_resolution
 from nexus.services.reader_document import AdmittedReading
 from nexus.services.reader_evidence_markers import build_markers, evidence_root_key
@@ -68,7 +64,7 @@ from nexus.services.resource_items.items import (
     resource_items_out,
     source_attributions,
 )
-from nexus.services.resource_items.locations import media_passages, resolve_quote
+from nexus.services.resource_items.locations import media_passages, read_linked_passage_locators
 from nexus.services.resource_items.routing import activations_from_resolved_passages
 
 ReaderRootOrder = tuple[int, str, int, str]
@@ -106,7 +102,6 @@ def build_reader_evidence(
     apparatus: ReaderApparatusResponse,
     connections: list[IncidentConnection],
     passage_connections: list[tuple[ResourceEdge, ResourceRef, ResourceRef]],
-    source_generation: int | None,
     fragment_indexes: dict[str, int],
     fragment_ranges: dict[str, tuple[int, int]],
     fragment_times: dict[str, tuple[int, int]],
@@ -348,9 +343,10 @@ def build_reader_evidence(
                 fragment_ranges=fragment_ranges,
                 fragment_times=fragment_times,
             )
-            for anchor_id, locator in _work_passage_locators(
-                db, reading, source_generation, {near.id for _, near, _ in passage_connections}
+            for anchor_id, (_, locator) in read_linked_passage_locators(
+                db, viewer_id=viewer_id, anchors={near.id for _, near, _ in passage_connections}
             ).items()
+            if locator is not None
         }
         occurrences = []
         for edge, near, other in passage_connections:
@@ -435,59 +431,6 @@ def build_reader_evidence(
         roots=packed_roots,
         markers=packed_markers,
     )
-
-
-def _work_passage_locators(
-    db: Session, reading: AdmittedReading, source_generation: int | None, anchors: set[UUID]
-) -> dict[UUID, dict[str, object]]:
-    """Prove an occurrence in its owner before the reading applies its own bounds."""
-    locators: dict[UUID, dict[str, object]] = {}
-    unresolved = []
-    for row in db.execute(
-        text("""SELECT p.id, p.owner_id, p.selector,
-                    a.state #>> '{capture,value,publication,generation}' AS generation,
-                    a.state #> '{capture,value,locator}' AS locator
-                FROM passage_anchors p LEFT JOIN authored_passages a
-                  ON a.account_id=p.user_id AND a.anchor_id=p.id::text
-                WHERE p.id=ANY(:anchors) AND p.user_id=:viewer AND p.owner_scheme='media'"""),
-        {"anchors": list(anchors), "viewer": reading.viewer_id},
-    ):
-        locator = row.locator
-        if (
-            source_generation is not None
-            and row.generation == str(source_generation)
-            and locator is not None
-            and locator["type"] in ("epub_fragment_offsets", "web_text_offsets")
-        ):
-            # A publication owns its fragment offsets. Clipping the surrounding context
-            # to a part must never reselect a different copy of the same words.
-            locators[row.id] = {
-                key: value for key, value in locator.items() if key != "text_quote_selector"
-            }
-        else:
-            unresolved.append(row)
-    owners = {row.owner_id for row in unresolved}
-    if reading.source_media_id != reading.media_id and reading.source_media_id in owners:
-        if not can_read_media(db, reading.viewer_id, reading.source_media_id):
-            owners.remove(reading.source_media_id)
-    if owners:
-        sources = read_passage_sources(
-            db, [("media", owner) for owner in owners], viewer_id=reading.viewer_id
-        )
-        for row in unresolved:
-            if row.owner_id not in owners:
-                continue
-            locator = resolve_quote(
-                db,
-                ResourceRef("media", row.owner_id),
-                LocationQuote.model_validate({"color": None, **row.selector["quote"]}),
-                row.selector.get("locator_hint"),
-                sources,
-            )
-            if locator is not None:
-                locator.pop("text_quote_selector", None)
-                locators[row.id] = locator
-    return locators
 
 
 def _resource_resolution(
