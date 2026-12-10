@@ -261,10 +261,10 @@ function createAdmissions(accountId: string, guard: WorkGuard, stage: Stage) {
       entries.set(key, entry);
       return send(entry, true, scope);
     },
-    async retry(key: string): Promise<void> {
+    async retry(captured: AdmissionEntry): Promise<void> {
       const scope = lifetime;
-      const entry = entries.get(key);
-      if (scope === null || entry === undefined || entry.kind === "sending" || isStaleBuild(entry.error)) return;
+      const entry = entries.get(captured.key);
+      if (scope === null || entry !== captured || entry.kind === "sending" || isStaleBuild(entry.error)) return;
       await send(entry, false, scope);
     },
   };
@@ -331,5 +331,5 @@ function AdmissionReport({ entry }: { entry: AdmissionEntry }) {
   return <Hold id={entry.key} attempt={entry.unconfirmed}
     {...resendFeedback({ line: { fact: unsure, reason: UNKNOWN_OUTCOME_REASON },
       resend: { label: "retry", commandKey: `retry ${entry.key}`, busy: entry.kind === "sending",
-        run: () => { void owner.retry(entry.key).catch(error => throwLater({ error })); } } })} />;
+        run: () => { void owner.retry(entry).catch(error => throwLater({ error })); } } })} />;
 }

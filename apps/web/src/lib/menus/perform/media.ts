@@ -143,11 +143,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
       if (ctx.remedy !== "Reload") throw new ResourceActionFailure({ fact: staleBuild() });
       return window.location.reload();
     }
-    if (refresh.kind === "Retry") {
-      if (ctx.admissions.pending("SourceRefresh", id) === refresh.pending)
-        await ctx.admissions.retry(refresh.pending.key);
-      return;
-    }
+    if (refresh.kind === "Retry") return ctx.admissions.retry(refresh.pending);
     const result = await ctx.admissions.admit({
       kind: "SourceRefresh", mediaId: id, request: { expected_attempt_id: refresh.attemptId },
     });

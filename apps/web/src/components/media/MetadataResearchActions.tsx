@@ -109,7 +109,7 @@ export default function MetadataResearchActions({
   const pendingFeedback = pending === null ? null : resendFeedback({ line: { fact: metadataOperationName(retry.purpose) },
     resend: { label: "retry", commandKey: `RetryMetadata:${pending.key}`, busy: pending.kind === "sending",
       run: () => run({ ref, id: "RetryMetadata", label: "retry", feedbackLabel: "retry", title: "", confirmation: null, tracked: false,
-        execute: () => admissions.retry(pending.key) }) } });
+        execute: () => admissions.retry(pending) }) } });
   return (
     <>
       <span id={reasonId} className="sr-only">{pendingFeedback !== null ? sentence(pendingFeedback.line) : ctx.online ? metadataOperationName(retry.purpose) : BLOCKED_COPY.RequiresOnline}</span>

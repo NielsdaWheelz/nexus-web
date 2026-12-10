@@ -623,7 +623,7 @@ export function projectResourceActions(
       });
     }
     const sending = pending.kind === "sending";
-    return make(actionId, null, () => ctx.admissions.retry(pending.key), {
+    return make(actionId, null, () => ctx.admissions.retry(pending), {
       state: { label: "retry", icon: Icon.Again },
       tracked: false,
       disabledReason: sending ? "already sending." : !ctx.online ? admissionReason() : undefined,
