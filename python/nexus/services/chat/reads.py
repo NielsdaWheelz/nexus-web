@@ -93,30 +93,16 @@ class TurnActions:
     needs_reconciliation: bool
 
 
-def _turn_actions(db: Session, runs: Sequence[ChatRun]) -> dict[UUID, TurnActions]:
-    if not runs:
-        return {}
-    native = {
-        turn.run_id: turn
-        for turn in db.scalars(
-            select(AgyChatTurn)
-            .options(load_only(AgyChatTurn.run_id, AgyChatTurn.state, AgyChatTurn.reconciled_at))
-            .where(AgyChatTurn.run_id.in_([run.id for run in runs]))
-        )
-    }
-    actions = {}
-    for run in runs:
-        turn = native.get(run.id)
-        unknown = turn is not None and turn.state == "unknown"
-        unresolved = turn is not None and unknown and turn.reconciled_at is None
-        actions[run.id] = TurnActions(
-            run.id,
-            run.user_message_id,
-            can_retry(run) and not unknown,
-            run.status in events.TERMINAL and not unresolved,
-            unresolved,
-        )
-    return actions
+def _turn_actions(run: ChatRun, native: AgyChatTurn | None) -> TurnActions:
+    unknown = native is not None and native.state == "unknown"
+    unresolved = native is not None and unknown and native.reconciled_at is None
+    return TurnActions(
+        run.id,
+        run.user_message_id,
+        can_retry(run) and not unknown,
+        run.status in events.TERMINAL and not unresolved,
+        unresolved,
+    )
 
 
 def message_turns(
@@ -124,30 +110,46 @@ def message_turns(
 ) -> dict[UUID, TurnActions]:
     if not message_ids:
         return {}
-    runs = list(
-        db.scalars(
-            select(ChatRun)
-            .options(
-                load_only(
-                    ChatRun.id,
-                    ChatRun.user_message_id,
-                    ChatRun.assistant_message_id,
-                    ChatRun.status,
-                )
-            )
-            .where(
-                ChatRun.owner_user_id == viewer_id,
-                ChatRun.user_message_id.in_(message_ids)
-                | ChatRun.assistant_message_id.in_(message_ids),
-            )
+    rows = db.execute(
+        select(ChatRun, AgyChatTurn)
+        .outerjoin(AgyChatTurn, AgyChatTurn.run_id == ChatRun.id)
+        .options(
+            load_only(
+                ChatRun.id, ChatRun.user_message_id, ChatRun.assistant_message_id, ChatRun.status
+            ),
+            load_only(AgyChatTurn.run_id, AgyChatTurn.state, AgyChatTurn.reconciled_at),
+        )
+        .where(
+            ChatRun.owner_user_id == viewer_id,
+            ChatRun.user_message_id.in_(message_ids)
+            | ChatRun.assistant_message_id.in_(message_ids),
         )
     )
-    actions = _turn_actions(db, runs)
+    actions = {}
+    for run, native in rows:
+        action = _turn_actions(run, native)
+        for identity in (run.user_message_id, run.assistant_message_id):
+            if identity in message_ids:
+                actions[identity] = action
+    return actions
+
+
+def _native_turns(db: Session, runs: list[ChatRun]) -> dict[UUID, AgyChatTurn]:
+    columns = (AgyChatTurn.run_id, AgyChatTurn.state, AgyChatTurn.reconciled_at)
+    if any(run.status not in events.TERMINAL for run in runs):
+        columns = (
+            *columns,
+            AgyChatTurn.attached_until,
+            AgyChatTurn.activity,
+            AgyChatTurn.permissions,
+        )
     return {
-        identity: actions[run.id]
-        for run in runs
-        for identity in (run.user_message_id, run.assistant_message_id)
-        if identity in message_ids
+        native.run_id: native
+        for native in db.scalars(
+            select(AgyChatTurn)
+            .options(load_only(*columns))
+            .where(AgyChatTurn.run_id.in_([run.id for run in runs]))
+        )
     }
 
 
@@ -169,7 +171,9 @@ def advisory(db: Session, *, run_id: UUID) -> ChatRunExecutionOut | None:
     """The stream's unsequenced liveness frame; None once the run is over."""
 
     run = db.get(ChatRun, run_id)
-    return _executions(db, [run])[run.id] if run is not None else None
+    if run is None or run.status in events.TERMINAL:
+        return None
+    return _executions(db, [run], _native_turns(db, [run]))[run.id]
 
 
 def run_response(db: Session, *, viewer_id: UUID, run_id: UUID) -> ChatRunResponse:
@@ -186,7 +190,8 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
         return []
     ids = [identity for run in runs for identity in (run.user_message_id, run.assistant_message_id)]
     messages = list(db.scalars(select(Message).where(Message.id.in_(ids)).order_by(Message.seq)))
-    executions = _executions(db, runs)
+    native = _native_turns(db, runs)
+    executions = _executions(db, runs, native)
     calls = list(
         db.scalars(
             select(ToolCall)
@@ -357,7 +362,7 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
         )
         for message in messages
     }
-    actions = _turn_actions(db, runs)
+    actions = {run.id: _turn_actions(run, native.get(run.id)) for run in runs}
     return [
         ChatRunResponse(
             run_id=run.id,
@@ -374,7 +379,9 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
     ]
 
 
-def _executions(db: Session, runs: list[ChatRun]) -> dict[UUID, Execution]:
+def _executions(
+    db: Session, runs: list[ChatRun], agy_turns: Mapping[UUID, AgyChatTurn]
+) -> dict[UUID, Execution]:
     """A live run projects its one ``chat_run:{id}`` job's phase and the stop intent."""
 
     live = {f"chat_run:{run.id}": run for run in runs if run.status not in events.TERMINAL}
@@ -391,14 +398,9 @@ def _executions(db: Session, runs: list[ChatRun]) -> dict[UUID, Execution]:
             {"keys": list(live)},
         )
     }
-    agy_turns = {
-        turn.run_id: turn
-        for turn in db.scalars(
-            select(AgyChatTurn).where(AgyChatTurn.run_id.in_([run.id for run in live.values()]))
-        )
-    }
     for key, run in live.items():
         job = jobs.get(key)
+        turn = agy_turns.get(run.id)
         if job is None:
             assert run.status == "queued", "a running turn requires its job"
             phase = DurableExecutionPhase.Queued
@@ -409,12 +411,10 @@ def _executions(db: Session, runs: list[ChatRun]) -> dict[UUID, Execution]:
         out[run.id] = ChatRunExecutionOut(
             phase=phase,
             cancel_requested=run.cancel_requested_at is not None,
-            permission=agy.pending_permission(agy_turns.get(run.id)),
-            native_activity=agy_turns[run.id].activity if run.id in agy_turns else None,
+            permission=agy.pending_permission(turn),
+            native_activity=turn.activity if turn is not None else None,
             waiting_for_viewer=(
-                (turn := agy_turns.get(run.id)) is not None
-                and turn.state == "prepared"
-                and not agy.attached(turn)
+                turn is not None and turn.state == "prepared" and not agy.attached(turn)
             ),
         )
     return out
