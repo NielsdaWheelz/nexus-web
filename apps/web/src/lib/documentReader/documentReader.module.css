@@ -407,13 +407,13 @@
   font-size: .85em;
   line-height: calc(.85 * var(--reader-line));
 }
-.frame[data-form] .unit > [data-reader-text] figcaption:first-child:not([data-document-embed-ui] *) {
+.frame[data-form] .unit > [data-reader-text] figcaption:is(:first-child:has(+ table), table + figcaption):not([data-document-embed-ui] *) {
   margin: 0;
   font-size: 1em;
   line-height: var(--reader-line);
   font-style: italic;
 }
-.frame[data-form] .unit > [data-reader-text] figure > :is(table, pre, blockquote, ul, ol, dl):not([data-document-embed-ui] *) {
+.frame[data-form] .unit > [data-reader-text] figure > table:not([data-document-embed-ui] *) {
   margin-block: 0;
 }
 .frame[data-form] .unit > [data-reader-text] table:not([data-document-embed-ui] *) {
@@ -543,15 +543,6 @@
     justify-self: end;
     padding-inline-end: 1em;
     text-align: end;
-  }
-}
-
-/* Hyphenation is for phone-class book and essay text that names a language. */
-@media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
-  .frame:is([data-form="book"], [data-form="essay"]) .unit > [data-reader-text][lang]:not([lang=""], [data-document-embed-ui] *) {
-    -webkit-hyphens: auto;
-    hyphens: auto;
-    hyphenate-limit-chars: 6 3 2;
   }
 }
 

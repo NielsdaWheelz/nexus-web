@@ -18,6 +18,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { formatClock } from "@/lib/formatClock";
 import { readerType } from "@/lib/reader/typography";
 import { useTypeKey } from "@/lib/theme/size";
 import HtmlRenderer from "@/components/HtmlRenderer";
@@ -27,7 +28,7 @@ import { isInteractiveTarget } from "@/lib/ui/eventTarget";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import type { DocumentReaderViewProps } from "../DocumentReader";
 import { ArticleContentNotice } from "../chrome/ArticleContentNotice";
-import { clock, groupUnits, sourceTarget, type Placement, type Structure, type TextDocument, type TextUnit } from "../model";
+import { groupUnits, sourceTarget, type Placement, type Structure, type TextDocument, type TextUnit } from "../model";
 import type { NavOutcome } from "../navigator";
 import type { ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
@@ -410,7 +411,7 @@ export default function TextSurface({
     return <>{card}{renderCitations(citations, doc.title)}</>;
   }
 
-  function renderUnit(unit: TextUnit, lang?: string) {
+  function renderUnit(unit: TextUnit) {
     const playback = view.playback?.identity === identity && view.playback.unit === unit.id ? view.playback : null;
     const citations = doc.citationOccurrences.filter(({ at }) => at !== null && at.unit === unit.id && !doc.embeds.some(embed =>
       embed.locator.unit_id === at.unit && embed.locator.canonical_end_offset === at.offset));
@@ -458,15 +459,15 @@ export default function TextSurface({
                       view.onSeekTime?.(unit.time!.startMs);
                     }}
                   >
-                    {clock(unit.time.startMs)}
+                    {formatClock(unit.time.startMs / 1000)}
                   </ReaderLink>
                 ) : (
                   <span aria-current={playback !== null ? "time" : undefined}
-                    aria-label={playback !== null ? "playback position" : undefined}>{clock(unit.time.startMs)}</span>
+                    aria-label={playback !== null ? "playback position" : undefined}>{formatClock(unit.time.startMs / 1000)}</span>
                 )}
               </p>
             ) : null}
-            <div data-reader-text="" lang={lang}>
+            <div data-reader-text="" lang={unit.xPost?.parent_unit_id == null ? view.lang : undefined}>
               <HtmlRenderer htmlSanitized={unit.html} headingLevelOffset={1} />
             </div>
             {doc.embeds.filter((embed) => embed.locator.unit_id === unit.id && !embeds.some(([id]) => id === embed.occurrence_key)).map((embed) =>
@@ -484,7 +485,7 @@ export default function TextSurface({
                 {reference.availability === "unavailable" ? " · post unavailable on x" : reference.availability === "not_captured" ? " · not captured" : null}
               </p>)}
             </div> : null}
-            {unitTree.childrenOf(unit.id).filter((child) => child.xPost?.embed_occurrence_key === null).map((child) => renderUnit(child))}
+            {unitTree.childrenOf(unit.id).filter((child) => child.xPost?.embed_occurrence_key === null).map(renderUnit)}
           </section>
     );
   }
@@ -517,7 +518,7 @@ export default function TextSurface({
         {doc.xArticleContent ? <div className={styles.capture} data-reader-metadata="">
           <ArticleContentNotice content={doc.xArticleContent} />
         </div> : null}
-        {unitTree.childrenOf(null).map((unit) => renderUnit(unit, view.lang))}
+        {unitTree.childrenOf(null).map(renderUnit)}
         {doc.embeds.filter((embed) => embed.provider === "x" && embed.locator.unit_id === null && !embeds.some(([id]) => id === embed.occurrence_key))
           .map((embed) => <div key={embed.occurrence_key} className={styles.postMeta}>{renderEmbed(embed.occurrence_key)}</div>)}
         {renderCitations(doc.citationOccurrences.filter(occurrence => occurrence.at === null), doc.title)}
@@ -525,7 +526,7 @@ export default function TextSurface({
         {embeds.map(([id, slot]) => {
           const parent = slot.closest<HTMLElement>("[data-reader-unit]")?.dataset.readerUnit;
           const children = unitTree.byEmbed.get(id)?.filter((unit) => unit.xPost?.parent_unit_id === parent) ?? [];
-          return createPortal(<>{children.map((child) => renderUnit(child))}{renderEmbed(id)}</>, slot, id);
+          return createPortal(<>{children.map(renderUnit)}{renderEmbed(id)}</>, slot, id);
         })}
       </div>
     </div>

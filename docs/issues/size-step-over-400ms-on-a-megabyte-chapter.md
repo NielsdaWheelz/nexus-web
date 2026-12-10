@@ -2,7 +2,7 @@
 
 **problem.** rule 8 of [reader-page](../reader-page.md) allows 400 ms to change a step. a step restyles and lays out every mounted unit whole, and an epub chapter is one unit whatever its length (an xhtml file is admitted up to 16 MB). `content-visibility: auto` on the unit skips nothing while any of the unit is on screen. the time grows with the chapter.
 
-**impact.** chapters of about a megabyte and more on a desk. everything that restyles the column pays the same: a room switch, a pane resize, the open itself.
+**impact.** chapters of about a megabyte and more on a desk and a handset. opening the book, switching rooms and resizing the pane also restyle the mounted chapter.
 
 **evidence.** 2026-12-09, desk chromium, generated single-chapter epubs. the restored corpus was unavailable. the two megabyte runs use the same 1,184,402 characters and 2,203 paragraphs in one unit, with a saved 720px reader width. restored panes add a mounted journal and note. the old slider needs its settings pane in both cases.
 
@@ -41,7 +41,7 @@ the unprofiled pairs reproduced fast and slow steps on the same build. the faste
 
 raw trace, both cdp time domains, per-sample unit cpu counters and the five pairs are in the size review's `green/review-3` evidence.
 
-**2026-12-10 forms review.** in the original desk rendering experiment, one same-build pair took 498.3 ms with geometric precision and 402.4 ms with auto. their renderer thread times were 398.4 and 421.0 ms. the separate baseline run peaked at 367.9 ms. the review compared builds in interleaved order on the same 1,000,000-character chapter, with the book alone. the desk chromium port was 720 css px at device pixel ratio 1. android webview 133 on the emulator used a 412 css px port. cold opened the chapter in a fresh process with fonts loaded, and warm reversed the step.
+**2026-12-10 forms review, synthetic upper bound for long-word opportunities.** the generated chapter repeats unusually long polysyllables. in its original desk rendering experiment, one same-build pair took 498.3 ms with geometric precision and 402.4 ms with auto. their renderer thread times were 398.4 and 421.0 ms. the separate baseline run peaked at 367.9 ms. the review compared builds in interleaved order on the same 1,000,000-character chapter, with the book alone. the desk chromium port was 720 css px at device pixel ratio 1. android webview 133 on the emulator used a 412 css px port. cold opened the chapter in a fresh process with fonts loaded, and warm reversed the step.
 
 | run | cold wall, ms | warm wall, ms |
 | --- | --- | --- |
@@ -59,8 +59,36 @@ three interleaved control and override pairs on the installed candidate isolate 
 | `hyphens: auto` | 679.9–817.8 | 1223.1–2022.4 | 1371.6–1582.8 | 1419.4–1706.3 |
 | `hyphens: manual` | 528.1–630.9 | 528.5–956.6 | 529.5–568.2 | 539.5–663.0 |
 
-the override cut the thread cost in every pair, and even its fastest wall sample exceeded 400 ms. the rule stays. raw samples, cpu load and pressure, and the paired comparison are in `~/.local/state/nexus-web/reader/page-6-forms/{red,green}/review-1`.
+the override cut the thread cost in every pair, and even its fastest wall sample exceeded 400 ms. that review left the rule in place. raw samples, cpu load and pressure, and the paired comparison are in `~/.local/state/nexus-web/reader/page-6-forms/{red,green}/review-1`.
+
+**2026-12-10 forms review, ordinary prose.** these synthetic units used real prose from the local gutenberg transcription of mark twain's *the adventures of tom sawyer*. the larger fixtures repeat the original paragraphs to reach the target length. each step used one unit and five interleaved pairs on the android 16 emulator with webview 133 at 412 css px. the forward step began from a fresh process and the reverse ran in the same process. settled is the first unchanged style and layout counter read, confirmed by a second read at least 100 ms later. the sampler records the reading line again after confirmation. a bound marks a sample whose counters kept growing through the observation window. these ranges are wall milliseconds.
+
+| fixture and build | forward (cold process), first frame | forward settled | reverse, first frame | reverse settled |
+| --- | --- | --- | --- | --- |
+| 260 kb main | 301.3–363.7 | 653.0–1356.0 | 243.5–498.5 | 516.4–1210.0 |
+| 260 kb forms with auto | 348.2–459.5 | 557.1–1281.3 | 337.6–506.7 | 629.5–1177.9 |
+| 520 kb main | 502.2–640.7 | 683.7–1477.5 | 529.5–641.4 | 771.6–1389.2 |
+| 520 kb forms with auto | 627.7–804.4 | 897.6–1571.1 | 576.9–803.2 | 858.4–1645.7 |
+| 1,000 kb main | 890.0–1282.8 | no plateau by 27245–28346 | 2217.0–3214.7 | 2373.9–3924.7 |
+| 1,000 kb forms with auto | 1211.8–1483.3 | no plateau by 29953–31451 | 3199.7–4487.4 | 3844.8–4807.8 |
+| 1,000 kb main, rerun | 1002.2–1294.0 | 12709.6 (4 with no plateau by 26856–28269) | 2401.9–2936.3 | 2709.5–3457.1 |
+| 1,000 kb forms with hyphenation held, rerun | 980.7–1062.3 | 1318.3–1532.4 (2 with no plateau by 28864–29998) | 1011.8–2901.0 | 1285.7–1495.7 (2 with no plateau by 31638–31698) |
+
+after the hold, every candidate first frame was at or below its main direction's maximum. the reverse settlement comparison failed in two pairs. the candidate saw no plateau by 31.64 and 31.70 s, against 2.71 and 2.84 s on main. style recalculation took 26.77 and 27.22 s of renderer thread time in those candidate samples. the reading line still held at the cutoff.
+
+the 1,000 kb open starts navigation from a fresh process. its first frame, settled and renderer thread ranges are in ms.
+
+| build | open first frame | open settled | open thread to settled or cutoff |
+| --- | --- | --- | --- |
+| main | 4650.7–5686.3 | 5069.3–6191.8 | 3155.4–3418.5 |
+| forms with auto | 5108.4–5646.4 | 5480.4–6165.6 | 3459.7–3746.5 |
+| main, rerun | 4317.9–7357.0 | 4632.3–8288.8 | 3259.8–3687.9 |
+| forms with hyphenation held | 5254.7–5409.9 | no plateau by 30512–31152 | 26351.6–27091.9 |
+
+all five opens after the hold also failed the settlement comparison. style recalculation used 21.62–22.20 s of renderer thread time in each candidate open. every paired main open settled.
+
+per-sample thread, load and pressure, the traces and the paired verdicts are in `~/.local/state/nexus-web/reader/page-6-forms/{red,green}/review-2/`. no physical phone was measured.
 
 **owner.** none yet: it needs a design, with reader-position, which owns the port. two shapes are open. blocks inside a unit skip their own layout off screen, by containment with a remembered size, and the port's owner holds the place while the estimates settle. or a long chapter is cut into several units, which changes addresses and what a selection may cross.
 
-**resolved when** five cold and five warm steps on that chapter each take under 400 ms on a desk and on a handset, with the reading line held.
+**resolved when** five forward steps from a cold process and five reverses on that chapter each take under 400 ms on a desk and on a handset, with the reading line held.
