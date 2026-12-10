@@ -64,7 +64,7 @@ const PaneContent = memo(function PaneContent(props: {
   useEffect(() => {
     if (active && needsStore) window.dispatchEvent(new Event("nexus:authored-needed"));
   }, [active, needsStore]);
-  const local = props.routeId === "unsupported" || ["downloads", "settingsAccount", "settingsAppearance", "settingsReader", "settingsKeybindings",
+  const local = props.routeId === "unsupported" || ["downloads", "settingsAccount", "settingsAppearance", "settingsKeybindings",
     "notes", "pageNew", "page", "dailyDate", "habits", "cards", "note", "highlight", "search"].includes(props.routeId);
   // Covered bodies own saved-data and coverage states; mounting grants no remote
   // capability. Other cold server panes still require credential admission.
@@ -92,6 +92,10 @@ const PaneContent = memo(function PaneContent(props: {
 export default function WorkspaceHost() {
   const store = useWorkspaceStore();
   const { state, columnWidthPx } = store;
+  const [paneDefaults, setPaneDefaults] = useState(() => new Map(state.panes.map(pane => [pane.id, columnWidthPx])));
+  if (paneDefaults.size !== state.panes.length || state.panes.some(pane => !paneDefaults.has(pane.id))) {
+    setPaneDefaults(new Map(state.panes.map(pane => [pane.id, paneDefaults.get(pane.id) ?? columnWidthPx])));
+  }
   const presentations = useWorkspacePresentations();
   const activeId = state.active_primary_pane_id;
   const isMobile = useIsMobileViewport();
@@ -328,9 +332,10 @@ export default function WorkspaceHost() {
           onWheel={canvas.onWheel}
         >
           {rendered.map(({ pane, route, label, bodyKey, isVisible }) => {
+            const defaultWidth = paneDefaults.get(pane.id) ?? columnWidthPx;
             const slot = primaryWidth({
               storedPx: pane.primary_width_px,
-              columnPx: columnWidthPx,
+              columnPx: defaultWidth,
               routeMaxPx: route.width.maxWidthPx,
               intrinsicPx: null,
             });
@@ -376,7 +381,7 @@ export default function WorkspaceHost() {
                     isPresented={isVisible && (pane.id === activeId || canvas.inViewPaneIds.has(pane.id))}
                     isMaximized={maximized}
                     availableWidthPx={canvas.availableWidthPx}
-                    columnWidthPx={columnWidthPx}
+                    columnWidthPx={defaultWidth}
                     onChromeMouseDown={canvas.onChromeMouseDown}
                   >
                     <PaneContent

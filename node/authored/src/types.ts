@@ -298,7 +298,7 @@ export interface CommitPreparation {
 }
 export type CommitResult = { kind: "committed"; command_seq: Counter; store_revision: Counter } | { kind: "stale"; store_revision: Counter };
 export interface StateSelection { refs: string[]; link_ids: string[]; anchor_ids: string[]; source_refs: string[]; incident_refs?: string[] }
-export type DeviceLane = "profile" | "cursor" | "activity" | "activity_device" | "playback" | "fold";
+export type DeviceLane = "cursor" | "activity" | "activity_device" | "playback" | "fold";
 export interface DeviceRow {
   key: string;
   revision: string;

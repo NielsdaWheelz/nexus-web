@@ -33,7 +33,7 @@ the checkout contains 13 `page.tsx` files, 32 `route.ts` files and 33 registered
 | 1 · resume | inside the player | — | — |
 | 2 · library and access | `libraries`, `library`, `settingsAccount`, `settingsAppearance`, `settingsKeybindings` | `(authenticated)/**`, `account/**`, `auth/**`, `forgot-password`, `login` | `auth/**`, `extension/connect/start`, `api/me/**`, `api/native/**`, `api/integrations/jarvis/library/**` |
 | 3 · acquisition and curation | `feeds`, `feedDetail`, `podcasts`, `podcastDetail`, `imports` | `share` | `api/extension/**`, `api/feeds/opml`, `api/x/**` |
-| 4 · reading and listening | `downloads`, `lectern`, `media`, `xCapture`, `settingsReader` | `s` | `api/media/**`, `api/public/resource-share/**` |
+| 4 · reading and listening | `downloads`, `lectern`, `media`, `xCapture` | `s` | `api/media/**`, `api/public/resource-share/**` |
 | 5 · writing and work | `notes`, `note`, `pageNew`, `page`, `dailyDate`, `highlight`, `habits`, `cards` | — | `api/authored/**`, `api/integrations/jarvis/work/**` |
 | 6 · discovery and retrieval | `browse`, `browsePreview`, `search`, `author`, `stats`, `atlas` | — | — |
 | 7 · agents and oracle | `librarian`, `oracle`, `oracleReading`, `settingsLibrarian` | — | `api/stream/**` |

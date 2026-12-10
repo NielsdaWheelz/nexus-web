@@ -44,7 +44,7 @@
   transform: translateX(var(--indicator-start, 0px));
   border-radius: var(--radius-sm);
   background: var(--surface-2);
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-1), 0 0 0 1px var(--edge);
   pointer-events: none;
 }
 

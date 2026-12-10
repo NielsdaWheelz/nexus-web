@@ -15,9 +15,9 @@ the reader's face.
 - the row reflows a little when the caret enters and leaves, because the two
   faces differ in width. at 12.5px mono against a 16px serif the average line is
   close; individual lines are not.
-- it needs a setting and an owner for it (device or reader profile).
-- a whole-leaf mono face was also drawn and is not proposed: mono is not a value
-  of the reader profile's `font_family` (`apps/web/src/lib/reader/typography.ts:5-8`).
+- it needs a setting and an owner for it.
+- a whole-leaf mono face was also drawn and is not proposed: the reader step changes size while keeping the reading face
+  (`apps/web/src/lib/theme/size.ts` and `apps/web/src/app/globals.css`).
 
 ## resolved when
 

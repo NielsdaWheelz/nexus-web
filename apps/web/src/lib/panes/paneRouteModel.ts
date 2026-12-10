@@ -50,7 +50,6 @@ const PRESENTATION = {
   cards: [getDestination("cards").label, Icon.Note],
   settingsAccount: [getDestination("account").label, Icon.Account],
   settingsLibrarian: [getDestination("librarianSettings").label, Icon.Settings],
-  settingsReader: [getDestination("reader").label, Icon.ReaderSettings],
   settingsAppearance: [getDestination("appearance").label, Icon.Appearance],
   settingsKeybindings: [getDestination("keybindings").label, Icon.Keyboard],
   atlas: ["The Atlas", Icon.Atlas],
@@ -63,7 +62,6 @@ const SETTINGS_SECTIONS = {
   settingsAccount: "account",
   settingsLibrarian: "librarian",
   settingsAppearance: "appearance",
-  settingsReader: "reader",
   settingsKeybindings: "keyboard",
 } as const satisfies Partial<Record<PaneRouteId, string>>;
 const settingsSections = (Object.keys(SETTINGS_SECTIONS) as (keyof typeof SETTINGS_SECTIONS)[]).map(id => ({

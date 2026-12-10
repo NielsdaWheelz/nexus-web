@@ -16,7 +16,6 @@ import NoteReadPage from "@/lib/authored/NoteReadPage";
 import {activateTargetLink} from "@/lib/panes/targetLinkActivation";
 import {isApiError} from "@/lib/api/client";
 import { installedApp } from "@/lib/native/admission";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
 import { readerType } from "@/lib/reader/typography";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 const noPlacement = () => null;
@@ -34,7 +33,7 @@ function Note({account, visit, block}: {account: string; visit: string; block: s
   const availability = useAuthoredAvailability();
   const store = availability.kind === "ready" ? availability.store : null;
   const active = usePaneIsActive(), entry = useContext(NoteViewEntryContext);
-  const type = readerType(useReaderProfile()), runtime = usePaneRuntime();
+  const runtime = usePaneRuntime();
   const open: OpenReadLink = (href,event,labelHint) => { activateTargetLink({runtime,event,target:{href,labelHint}}); };
   const [received, setPage] = useState<Exclude<NoteView, {kind: "changed"}> | null>(null);
   const [request, setRequest] = useState<{cursor: string | null}>({cursor: null});
@@ -149,7 +148,7 @@ function Note({account, visit, block}: {account: string; visit: string; block: s
   usePaneReturnReady(presented || showRemote || error !== null || localError !== null);
   useUsablePaint(active && (presented || showRemote));
   return <>
-    {!presented && <div {...type} ref={remote}>
+    {!presented && <div {...readerType} ref={remote}>
       {placement && (showRemote || !local) ? <SelectedReadSlot placement={placement} entry={entry} visit={visit} open={open} waiting={waiting}/> : showRemote ? <NoteReadPage page={page} open={open} waiting={waiting}
         reading={reading} navigate={cursor => setRequest({cursor})}/>
         : !error && !localError && !local && <Ruling/>}
