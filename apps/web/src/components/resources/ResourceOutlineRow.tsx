@@ -83,6 +83,7 @@ type Shared = {
   /** Occurrence verbs for the right menu; `omitResourceActions` drops any resource verb they replace. */
   rowActions?: ContextActionSection["actions"];
   resourceDetails?: ReactNode;
+  lead?: { readonly content: ReactNode; readonly replacesQuote: boolean };
   details?: ReactNode;
   omitResourceActions?: readonly string[];
   rootProps?: HTMLAttributes<HTMLElement> & {"data-active"?: boolean; "data-selected"?: boolean; "data-index"?: number; "data-collection-row-id"?: string};
@@ -196,7 +197,8 @@ function remotePresentation(item: Item, props: Shared): Presentation {
   const activation = item.activation, body = item.preview.body;
   const unavailable = activation.unavailable_reason === "location_unavailable" ? "quoted location unavailable"
     : activation.unavailable_reason === "source_unavailable" ? "source unavailable" : null;
-  const content = body.kind === "passage" ? <OutlinePassage item={item} historical={props.historical}/>
+  const content = body.kind === "passage"
+    ? props.lead?.replacesQuote ? null : <OutlinePassage item={item} historical={props.historical}/>
     : <ResourceBody body={body} full/>;
   const quote = props.inSource && body.kind === "passage" ? body : null;
   const title = item.preview.source?.title?.trim();
@@ -267,7 +269,7 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
       : <NoteBodyPreview body={parseBody(resource.body_pm_json)}/>
     : resource.kind === "page" ? editable ? <BoundPageTitleEditor pageRef={props.subject} label={`edit page title: ${label}`} editable
       placeholder={resource.local_date ?? "untitled page"}/> : <span data-resource-primary className={factualStyles.named}>{label}</span>
-    : resource.excerpt !== null ? <div className={props.inSource ? undefined : styles.reference}>
+    : resource.excerpt !== null ? props.lead?.replacesQuote ? null : <div className={props.inSource ? undefined : styles.reference}>
       {sourceLabel ? <span dir="auto">{localResourceLabel(sourceLabel)}</span> : null}
       <OutlinePassage item={authoredItem(resource, props.readingRef ?? null, href)} alreadyRead={excerptAlreadyRead || props.inSource}/>
     </div>
@@ -442,6 +444,7 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
       <div className={styles.head}>
         {inRow ? null : anchor}
         <div className={styles.content}>
+          {props.lead?.content}
           {presentation.primary}
           {presentation.annotation ? <HighlightAnnotation highlightRef={ref} resource={presentation.annotation.resource}
             rest={rested.current} occurrenceKey={occurrenceKey} editable={presentation.annotation.editable}

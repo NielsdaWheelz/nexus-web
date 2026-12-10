@@ -22,6 +22,7 @@ import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import type { Line, Retract } from "@/components/feedback/stage";
 import ReaderCitation from "@/components/ui/ReaderCitation";
+import { useCompanionPresentation } from "@/components/workspace/companionPresentation";
 import HostedContents from "./HostedContents";
 import { useShareController } from "@/lib/sharing/controller";
 import { resourceShareTarget } from "@/lib/sharing/targets";
@@ -39,7 +40,7 @@ import { usePinnedEdition } from "@/lib/offline/PinProvider";
 import { editionHtml, editionMember, editionReader, readEdition } from "@/lib/offline/readerEdition";
 import { EditionOverlay, useEditionOverlay } from "@/lib/offline/EditionOverlay";
 import type { EditionLease } from "@/lib/offline/pins";
-import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
+import { definePaneVisitDataKey, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { paneScrollRef, publishPaneScroll } from "@/lib/panes/paneScroll";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
@@ -50,16 +51,18 @@ import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneFreeServerValue, useSettled, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import type { ApiJson } from "@/lib/api/wire";
-import { localRange, readingPublicationIdentity, sourceUnit, type CursorSnapshot } from "@/lib/documentReader/model";
+import { localRange, readingPublicationIdentity, sourceTarget, sourceUnit, type CursorSnapshot, type ReaderTarget } from "@/lib/documentReader/model";
 import { PositionRibbon } from "@/lib/documentReader/chrome/MapRail";
 import {
   ReaderRuling,
   useDocumentReader,
   useReaderState,
   type Decorations,
+  type MarkAnchor,
   type Reader,
 } from "@/lib/documentReader/DocumentReader";
 import { sameAnchor } from "@/lib/documentReader/anchors";
+import { activateReaderDestination } from "@/lib/documentReader/navigation";
 import type { ReaderOptions } from "@/lib/documentReader/runtime";
 import { useFind } from "@/lib/find/useFind";
 import { holdProgress } from "@/lib/consumption/state";
@@ -83,7 +86,7 @@ import { useArrivalFailure, useSourceArrival, type SourceArrivalContext, type So
 import { deviceProgress, retainedProgress } from "@/lib/reader/deviceProgress";
 import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
-import type { OpenIntent, TargetActivationEvent } from "@/lib/ui/targetActivation";
+import { workspaceTargetActivationIntent, type OpenIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { openAsyncResult } from "@/lib/panes/openResult";
 import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
 import { useIntervalPoll } from "@/lib/useIntervalPoll";
@@ -103,7 +106,7 @@ import { usePostSaveStates } from "@/lib/media/xPostSaves";
 import EvidencePane from "./evidence/EvidencePane";
 import type { EvidenceActions } from "./evidence/EvidenceRow";
 import type { EvidenceOpenRequest } from "./evidence/EvidenceRow";
-import { matches as matchesEvidence, near } from "./evidence/model";
+import { matches as matchesEvidence, near, type Filter } from "./evidence/model";
 import type { ReaderDestination } from "@/lib/documentReader/location";
 import {
   hostedProgress,
@@ -123,6 +126,9 @@ import SelectionDock from "./SelectionDock";
 import { HostedReaderView, TranscriptChrome, TranscriptState } from "./Transcript";
 import { useAnnotationVerbs, type AnnotationVerbs } from "./useAnnotationVerbs";
 import styles from "./media.module.css";
+
+const FACETS = definePaneVisitDataKey<ReadonlySet<Filter>>("Reader.Facets");
+const EMPTY_FACETS: ReadonlySet<Filter> = new Set();
 
 export default function MediaPaneBody() {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
@@ -298,6 +304,17 @@ function MediaPane({ record, lease, overlay }: {
 }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
   const { requestSecondarySurface } = runtime;
+  const companion = useCompanionPresentation();
+  const capturedFacets = useRef<ReadonlySet<Filter>>(EMPTY_FACETS);
+  const savedFacets = usePaneVisitData(FACETS, () => capturedFacets.current);
+  const facetScope = `${runtime.visitId}:${runtime.routeKey}`;
+  const [facetsVisit, setFacetsVisit] = useState(facetScope);
+  const [hidden, setHidden] = useState(() => savedFacets ?? EMPTY_FACETS);
+  if (facetsVisit !== facetScope) {
+    setFacetsVisit(facetScope);
+    setHidden(savedFacets ?? EMPTY_FACETS);
+  }
+  capturedFacets.current = hidden;
   const paneActive = usePaneIsActive();
   const presented = usePaneIsPresented();
   const observing = useObservationDemand(presented);
@@ -861,17 +878,52 @@ function MediaPane({ record, lease, overlay }: {
   findRef.current = find;
 
   // ---- evidence and chrome ----
+  const showLemma = useCallback((anchor: MarkAnchor, event: TargetActivationEvent) => {
+    if (!doc) return;
+    const target: ReaderTarget = anchor.kind === "text"
+      ? { ...anchor, kind: "range" } : { ...anchor, kind: "quads" };
+    const paint = () => {
+      const current = reader.getState().document;
+      if (current.status === "ready" && current.doc.identity === doc.identity && current.doc.generation === doc.generation)
+        setInspection({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact", activationId: "lemma" });
+    };
+    const show = () => {
+      if (companion !== "Column") {
+        runtime.closeSecondaryPane({ restoreFocus: false });
+        reader.focusSource();
+      }
+      const bounds = reader.measureBounds();
+      const geometry = reader.measurePassage({ identity: doc.identity, anchor });
+      if (bounds && geometry && geometry.rect.bottom > bounds.top && geometry.rect.top < bounds.bottom) {
+        reader.retireNavigationAttempt();
+        paint();
+      } else void reader.inspect({ target }).then(outcome => {
+        if (outcome.kind === "Arrived" || outcome.kind === "Unchanged") paint();
+      });
+    };
+    const portable = sourceTarget(doc, target);
+    if (portable) activateReaderDestination(reader, { source_identity: doc.identity, target: portable }, event, show);
+    else {
+      const activation = workspaceTargetActivationIntent(event);
+      if (activation.kind === "Open" && activation.intent === "default") {
+        event.preventDefault();
+        show();
+      }
+    }
+  }, [companion, doc, reader, runtime]);
   const { noteEdit, annotate, hovered, hover, closeNoteEdit, relocate } = verbs;
   const actions = useMemo<EvidenceActions>(
     () => ({
       verbs: { noteEdit, annotate, hovered, hover, closeNoteEdit, relocate },
       sourceContext: media.kind !== "text_part",
       mediaLabel: media.title,
+      mediaLanguage: media.language ?? undefined,
+      show: showLemma,
       refresh: store.refresh,
       wantNotes: store.wantNotes,
       pressNote: store.pressNote,
     }),
-    [annotate, closeNoteEdit, hover, hovered, media.kind, media.title, noteEdit, relocate, store],
+    [annotate, closeNoteEdit, hover, hovered, media.kind, media.language, media.title, noteEdit, relocate, showLemma, store],
   );
   const evidence = useMemo(
     () => (
@@ -884,10 +936,12 @@ function MediaPane({ record, lease, overlay }: {
           openKey={openKey}
           onRetry={store.refresh}
           sourceAbsent={sourceAbsent}
+          hidden={hidden}
+          setHidden={setHidden}
         />
       </EditionOverlay>
     ),
-    [actions, annotations, openKey, overlay, reader, runtime.visitId, sourceAbsent, store],
+    [actions, annotations, hidden, openKey, overlay, reader, runtime.visitId, sourceAbsent, store],
   );
   const contents = useMemo(
     () =>

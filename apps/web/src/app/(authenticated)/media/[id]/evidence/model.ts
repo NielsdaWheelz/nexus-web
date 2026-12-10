@@ -73,6 +73,23 @@ export function revealFacet(root: EvidenceRoot, id: string, hidden: ReadonlySet<
   return FILTERS.find((facet) => facets(root).has(facet) && !hidden.has(facet)) ?? markerFacet(root);
 }
 
+/** Only exact text ranges and PDF quads name words on the page. */
+export function passageAnchor(resolution: EvidenceRoot["resolution"], doc: ReaderDocument): MarkAnchor | null {
+  if (!resolution) return null;
+  const target = targetOfResolution(resolution, doc);
+  if (target?.kind === "range") return { kind: "text", unit: target.unit, start: target.start, end: target.end };
+  if (target?.kind === "quads" && doc.kind === "pdf") return { kind: "pdf", page: target.page, quads: target.quads };
+  return null;
+}
+
+/** A run of entries names one extent, regardless of the source order of PDF quads. */
+export function extentKey(anchor: MarkAnchor): string {
+  return anchor.kind === "text"
+    ? JSON.stringify(["text", anchor.unit, anchor.start, anchor.end])
+    : JSON.stringify(["pdf", anchor.page, anchor.quads.map(quad =>
+      [quad.x1, quad.y1, quad.x2, quad.y2, quad.x3, quad.y3, quad.x4, quad.y4].join(",")).sort()]);
+}
+
 /** Text extents carry reading points; PDF anchors retain page-space quads.
  * Time ranges use intersecting units only. */
 export function inViewportSpan(at: number, viewport: Pick<Viewport, "start" | "end">): boolean {
