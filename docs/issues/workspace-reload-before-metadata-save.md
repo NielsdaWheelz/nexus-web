@@ -26,3 +26,12 @@ server mirror blocked a subsequent local pane edit, and reader-column measuremen
 restarted the edit debounce. local and mirror writes now advance independently.
 the matched control reopens the same pane id and size after its local commit.
 the original duplicate-pane sequence still needs its immediate-reload comparison.
+
+apparatus reproduced the save boundary at `49cdde0f1` on 2026-12-10. in a
+1368 px column, the inspector close was visible and reload started about
+2 ms later. the last pre-close workspace write and the first post-reload
+write both contained the open inspector. the first post-reload write preceded
+the document-map response by over a second. the address repainted and all
+six remote rows were inactive. the saved workspace restored its old column.
+the trace is under `apparatus-browser-focused-49cd/column/arrival-artifacts`
+in the private macbook evidence directory.
