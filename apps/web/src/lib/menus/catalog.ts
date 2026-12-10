@@ -193,7 +193,7 @@ export const VERBS = {
   BrowsePodcasts: verb("Here", "Navigate", "browse podcasts"),
   BrowseFeeds: verb("Here", "Navigate", "browse feeds"),
   EditReadingBrief: verb("Here", "Chooser", "edit reading brief…"),
-  EditReadingBriefBeside: verb("Here", "Chooser", "edit reading brief beside…"),
+  EditReadingBriefBeside: verb("Here", "Chooser", "edit brief beside…"),
   MarkView: verb("Here", "Chooser", "mark selection…"),
   TranscribeView: verb("Here", "Chooser", "transcribe selection…"),
   DiscardCapture: destroy("discard capture…", cannotUndo, "Here"),
