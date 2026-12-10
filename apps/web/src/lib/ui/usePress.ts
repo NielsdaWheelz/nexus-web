@@ -14,7 +14,7 @@ type Contact = {
 };
 type Track = (element: HTMLElement, phase: "Waiting" | "Held" | "Ended") => void;
 type Press = Contact & (
-  | { kind: "Hold"; timer: ReturnType<typeof setTimeout> | null; run(opening: HoldOpening): void;
+  | { kind: "Hold"; frame: number | null; run(opening: HoldOpening): void;
       phase: "Waiting" | "Armed" | "Opened"; track?: Track }
   | { kind: "Tap"; run(): void }
 );
@@ -36,7 +36,7 @@ export function usePress({ active, admits, resetOn }: {
     const press = pending.current;
     pending.current = null;
     if (press?.kind === "Hold") {
-      if (press.timer !== null) clearTimeout(press.timer);
+      if (press.frame !== null) cancelAnimationFrame(press.frame);
       press.track?.(press.element, "Ended");
     }
   }, []);
@@ -72,8 +72,8 @@ export function usePress({ active, admits, resetOn }: {
         return;
       }
       const held = event.timeStamp - press.began >= HOLD_MS;
-      if (press.kind === "Hold" && held && press.timer !== null && press.phase !== "Opened") {
-        // The release beat the timer to dispatch. There is no down pointer to hand off.
+      if (press.kind === "Hold" && held && press.frame !== null && press.phase !== "Opened") {
+        // The release beat the completing frame to dispatch. There is no down pointer to hand off.
         if (press.phase === "Waiting") press.track?.(press.element, "Held");
         cancel();
         press.run({ by: "Tap", contact: press });
@@ -106,9 +106,20 @@ export function usePress({ active, admits, resetOn }: {
     onPointerDown(event: PointerEvent<HTMLElement>) {
       const start = contact(event);
       if (!start) return;
-      const timed = event.pointerType === "touch" || mouse && event.pointerType === "mouse";
-      const press: Extract<Press, { kind: "Hold" }> = { ...start, kind: "Hold", run, track, phase: "Waiting", timer: timed ? setTimeout(() => {
+      const press: Extract<Press, { kind: "Hold" }> = {
+        ...start, kind: "Hold", run, track, phase: "Waiting", frame: null,
+      };
+      pending.current = press;
+      press.track?.(press.element, "Waiting");
+      if (event.pointerType !== "touch" && !(mouse && event.pointerType === "mouse")) return;
+
+      const deadline = start.began + HOLD_MS;
+      const finishHold = () => {
         if (pending.current !== press) return;
+        if (performance.now() < deadline) {
+          press.frame = requestAnimationFrame(finishHold);
+          return;
+        }
         if (!current(press)) { cancel(); return; }
         press.track?.(press.element, "Held");
         if (releaseInPlace || press.track) {
@@ -116,9 +127,8 @@ export function usePress({ active, admits, resetOn }: {
           press.phase = releaseInPlace ? "Armed" : "Opened";
         } else cancel();
         if (!releaseInPlace) run({ by: "Hold", pointer: press.pointer, contact: press });
-      }, Math.max(0, Math.ceil(start.began + HOLD_MS - performance.now()))) : null };
-      pending.current = press;
-      press.track?.(press.element, "Waiting");
+      };
+      press.frame = requestAnimationFrame(finishHold);
     },
     onContextMenu(event: MouseEvent<HTMLElement>) {
       event.preventDefault();
