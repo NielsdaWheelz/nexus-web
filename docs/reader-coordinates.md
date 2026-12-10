@@ -206,7 +206,6 @@ timing: rule 11, five cold and five warm, desk and handset, on a web article at 
 
 | decision | cost |
 | --- | --- |
-| a literal passage in a note is matched under the rule alone | a note body that is not nfc, with a quote boundary inside marks nfc reorders, reads unavailable until pr 3's `place`. main remapped it through the browser's own unicode tables, which differ between a desk and a handset. ordinary decomposed text is unaffected: its composed letters map back whole |
 | the html5 parser whatever the count says | a one-way migration whose size is unknown until the count runs. the owner ruled it twice, the second time with the first review's bill in view. the second review lengthened the bill: a serializer of our own, a schema change, a closed app, eight more server files and a second proof pass. the recommendation both times was to let the count decide |
 | the app is closed for the cut | no reading or writing while it runs; the rehearsal prints how long. a mixed corpus under the new server would fail to open |
 | a family that cannot be proved stops the release | one unprovable part cut or one lost epub file holds everything until the owner disposes of it |

@@ -207,12 +207,7 @@ export function matchScopeQuote(slices: Iterable<NormalizedScopeQuoteSlice>, exa
  * normalized base and sparse edits. Overlapping windows/notes count once. */
 export class ScopeQuoteScanner {
   private readonly hits = new Map<string, ScopeQuoteMatch>();
-  private readonly prefixCodepoints: number;
-  private readonly suffixCodepoints: number;
-  constructor(private readonly exact: string, private readonly prefix: string, private readonly suffix: string) {
-    this.prefixCodepoints = Array.from(prefix).length;
-    this.suffixCodepoints = Array.from(suffix).length;
-  }
+  constructor(private readonly exact: string, private readonly prefix: string, private readonly suffix: string) {}
   get ambiguous(): boolean { return this.hits.size > 1; }
   get result(): ScopeQuoteMatch | null { return this.hits.size === 1 ? this.hits.values().next().value! : null; }
   add(slice: NormalizedScopeQuoteSlice): void {
@@ -222,8 +217,8 @@ export class ScopeQuoteScanner {
     for (let at = normalized.text.indexOf(exact); at >= 0; at = normalized.text.indexOf(exact, at + 1)) {
       const end = at + exact.length;
       const before = normalized.text.slice(0, at).replace(TRAILING_WHITE, ""), after = normalized.text.slice(end).replace(LEADING_WHITE, "");
-      if (prefix && !before.endsWith(prefix) && !(slice.start_cut && Array.from(before).length < this.prefixCodepoints && prefix.endsWith(before.replace(LEADING_WHITE, "")))) continue;
-      if (suffix && !after.startsWith(suffix) && !(slice.end_cut && Array.from(after).length < this.suffixCodepoints && suffix.startsWith(after.replace(TRAILING_WHITE, "")))) continue;
+      if (!before.endsWith(prefix) && !(slice.start_cut && prefix.endsWith(before))) continue;
+      if (!after.startsWith(suffix) && !(slice.end_cut && suffix.startsWith(after))) continue;
       const lo = Array.from(normalized.text.slice(0, at)).length, hi = lo + Array.from(exact).length;
       const match = { fragment_id: slice.fragment_id, start_offset: slice.start_offset + scopeRawBoundary(slice.edits, slice.normalized_start_offset + lo), end_offset: slice.start_offset + scopeRawBoundary(slice.edits, slice.normalized_start_offset + hi) };
       this.hits.set(JSON.stringify([match.fragment_id, match.start_offset, match.end_offset]), match);

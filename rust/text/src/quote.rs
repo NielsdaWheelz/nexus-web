@@ -186,11 +186,17 @@ pub fn place(
             if s.fragment != hint.fragment || hint.start < s.base || hint.start >= hint.end {
                 return false;
             }
-            let bytes = raw_bytes(s.text);
-            bytes.get((hint.end - s.base) as usize).is_some_and(|&end| {
-                let start = bytes[(hint.start - s.base) as usize];
-                normalize(&s.text[start..end]).text == exact
-            })
+            let mut bytes = s
+                .text
+                .char_indices()
+                .map(|(byte, _)| byte)
+                .chain([s.text.len()]);
+            let Some(start) = bytes.nth((hint.start - s.base) as usize) else {
+                return false;
+            };
+            bytes
+                .nth((hint.end - hint.start - 1) as usize)
+                .is_some_and(|end| normalize(&s.text[start..end]).text == exact)
         })
     {
         return Placed::One(hint);

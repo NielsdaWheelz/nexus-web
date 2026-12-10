@@ -45,3 +45,36 @@ export function quote_context(text: string, start: number, end: number) {
 export function passage_id(account: string, sourceRef: string, exact: string, prefix: string, suffix: string): string {
   return wasm.passage_id(account, scalarText(sourceRef), scalarText(exact), scalarText(prefix), scalarText(suffix));
 }
+
+export interface Source {
+  text: string;
+  fragment: number;
+  base: number;
+  start_cut: boolean;
+  end_cut: boolean;
+}
+
+export interface Span {
+  fragment: number;
+  start: number;
+  end: number;
+}
+
+export type Placed = { kind: "one"; span: Span } | { kind: "many" } | { kind: "none" } | { kind: "empty" };
+
+export function place(sources: readonly Source[], hint: Span | null, exact: string, prefix: string, suffix: string): Placed {
+  for (const source of sources) scalarText(source.text);
+  const result = wasm.place(
+    sources.map(s => new wasm.Source(s.text, s.fragment, s.base, s.start_cut, s.end_cut)),
+    hint === null ? undefined : new wasm.Span(hint.fragment, hint.start, hint.end),
+    scalarText(exact), scalarText(prefix), scalarText(suffix),
+  );
+  const [kind, fragment, start, end] = result;
+  switch (kind) {
+    case 0: return {kind: "one", span: {fragment: fragment!, start: start!, end: end!}};
+    case 1: return {kind: "many"};
+    case 2: return {kind: "none"};
+    case 3: return {kind: "empty"};
+    default: throw new Error("Invalid text placement result");
+  }
+}

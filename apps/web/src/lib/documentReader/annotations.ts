@@ -9,7 +9,7 @@ import type { SourceArrivalApplyTarget, SourceArrivalContext, SourceArrivalOutco
 import { createHighlightIntent, type Intent } from "@nexus/authored/commands";
 import { emptyBody, type NoteBody, type BodyJson } from "@nexus/authored/body";
 import { captureExcerpt, createPlainExcerpt, excerptCanonicalProof, excerptClipped, type ExcerptBody, type ExcerptView } from "@nexus/authored/excerpt";
-import { Normalizer, normalize, passage_id, quote_context } from "@nexus/authored/rules";
+import { Normalizer, normalize, passage_id, place, quote_context, type Span } from "@nexus/authored/rules";
 import type { AuthoredStore, HighlightColor, Locator, PassageState, QueryResult, SelectionCapture, SelectionLocation, ResourceProjection } from "@nexus/authored/types";
 import type { PreparedResource, PreparedResources } from "@/lib/resources/preparedResources";
 import type { LocalCommit, WritingRuntime } from "@/lib/notes/runtime";
@@ -139,47 +139,49 @@ export function placeSelection(doc: ReaderDocument, mediaId: string, selection: 
     return publication?.kind === "reader" && doc.generation !== null && publication.generation === doc.generation
       ? { kind: "placed", anchor: { kind: "pdf", page: locator.page_number, quads: locator.quads } } : { kind: "unlocated" };
   }
-  if (doc.kind === "text" && locator.type === "x_capture_offsets") {
-    const unit = doc.units.find(candidate => candidate.xPost?.owner?.capture_id === locator.capture_id && candidate.xPost.owner.fragment_id === locator.fragment_id);
-    if (!unit) return null;
-    const text = chars(unit.text);
-    return locator.start_offset >= 0 && locator.end_offset <= text.length && locator.start_offset < locator.end_offset && text.slice(locator.start_offset, locator.end_offset).join("") === selection.quote_exact
-      ? { kind: "placed", anchor: { kind: "text", unit: unit.id, start: locator.start_offset, end: locator.end_offset } } : { kind: "unlocated" };
-  }
-  if (doc.kind !== "text" || !("media_id" in locator)) return null;
-  const units = sourceUnits(doc, mediaId, locator.media_id);
-  if ("fragment_id" in locator) {
-    const mounted = units.find(entry => entry.fragment === locator.fragment_id);
-    if (mounted) {
-      const text = chars(mounted.unit.text);
-      const start = locator.start_offset - mounted.unit.sourceStartOffset;
-      const end = locator.end_offset - mounted.unit.sourceStartOffset;
-      const same = publication?.kind === "reader" && publication.generation === mounted.generation;
-      // a part mounts a slice of its source fragment; offsets outside it belong to another part.
-      if (doc.part && (start < 0 || end > text.length)) return null;
-      if (start >= 0 && end <= text.length && start < end && (same || text.slice(start, end).join("") === selection.quote_exact))
-        return { kind: "placed", anchor: { kind: "text", unit: mounted.unit.id, start, end } };
-    } else if (doc.part || locator.media_id !== mediaId) return null;
-  }
-  // Relocation reads only the whole owning publication; parts and threads show their own slice.
-  if (doc.part || locator.media_id !== mediaId || !selection.quote_exact) return { kind: "unlocated" };
-  const found: MarkAnchor[] = [];
-  const prefix = normalize(selection.prefix ?? "").text, suffix = normalize(selection.suffix ?? "").text;
-  for (const { unit } of units) {
-    for (let at = unit.text.indexOf(selection.quote_exact); at >= 0; at = unit.text.indexOf(selection.quote_exact, at + 1)) {
-      const start = chars(unit.text.slice(0, at)).length, end = start + chars(selection.quote_exact).length;
-      found.push({ kind: "text", unit: unit.id, start, end });
-    }
-  }
-  const fits = (anchor: Extract<MarkAnchor, { kind: "text" }>) => {
-    const text = doc.units.find(unit => unit.id === anchor.unit)!.text;
-    const {prefix: before, suffix: after} = quote_context(text, anchor.start, anchor.end);
-    // saved context must overlap real text; an empty edge never vouches for a candidate.
-    return (!prefix || before !== "" && (prefix.endsWith(before) || before.endsWith(prefix))) &&
-      (!suffix || after !== "" && (suffix.startsWith(after) || after.startsWith(suffix)));
+  if (doc.kind !== "text") return null;
+  const capture = locator.type === "x_capture_offsets";
+  if (!capture && !("media_id" in locator)) return null;
+  const units = capture
+    ? doc.units.flatMap(unit => unit.xPost?.owner?.capture_id === locator.capture_id && unit.xPost.owner.fragment_id === locator.fragment_id
+      ? [{unit, generation: null, fragment: locator.fragment_id}] : [])
+    : sourceUnits(doc, mediaId, locator.media_id);
+  const fragment = "fragment_id" in locator ? units.findIndex(entry => entry.fragment === locator.fragment_id) : -1;
+  const mounted = units[fragment];
+  const whole = capture || doc.part === null && locator.media_id === mediaId;
+  if (!mounted && (capture || !whole)) return null;
+
+  const span = mounted && "start_offset" in locator
+    ? {fragment, start: locator.start_offset, end: locator.end_offset} : null;
+  const inUnit = span && mounted
+    && span.start >= mounted.unit.sourceStartOffset
+    && span.end <= mounted.unit.sourceStartOffset + mounted.unit.length
+    && span.start < span.end;
+  if (!capture && doc.part && !inUnit) return null;
+
+  const offer = ({unit}: {unit: TextUnit}, fragment: number) => ({
+    text: unit.text, fragment, base: unit.sourceStartOffset,
+    start_cut: unit.sourceStartOffset > 0, end_cut: !capture && doc.part !== null,
+  });
+  const quoted = [selection.quote_exact, selection.prefix ?? "", selection.suffix ?? ""] as const;
+  const anchor = (span: Span): Placement => {
+    const unit = units[span.fragment]!.unit;
+    return {kind: "placed", anchor: {kind: "text", unit: unit.id,
+      start: span.start - unit.sourceStartOffset, end: span.end - unit.sourceStartOffset}};
   };
-  const unique = found.length === 1 ? found : found.filter(anchor => anchor.kind === "text" && fits(anchor));
-  return unique.length === 1 ? { kind: "placed", anchor: unique[0]! } : { kind: "unlocated" };
+  if (mounted && span) {
+    const result = place([offer(mounted, fragment)], span, ...quoted);
+    if (result.kind === "one" && result.span.start === span.start && result.span.end === span.end)
+      return anchor(result.span);
+    if (result.kind === "empty")
+      return inUnit && mounted.generation !== null && publication?.kind === "reader" && publication.generation === mounted.generation
+        ? anchor(span) : {kind: "unlocated"};
+    if (capture)
+      return result.kind === "one" ? anchor(result.span) : {kind: "unlocated"};
+  }
+  if (!whole) return {kind: "unlocated"};
+  const found = place(units.map(offer), null, ...quoted);
+  return found.kind === "one" ? anchor(found.span) : {kind: "unlocated"};
 }
 
 /** A saved passage uses only this mounted source. Capture hints stay immutable;

@@ -2,7 +2,7 @@
 /** A note's canonical body and relationships always read the device corpus. Source
  * arrivals inspect exact canonical text; whole-note arrival admits the loaded
  * resource locally. Neither arrival edits or replaces writing. */
-import { matchLiteralScopeQuote } from "@nexus/authored/scope";
+import { place } from "@nexus/authored/rules";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isAuthoredStorageFailure, LocalCommitError } from "@/lib/notes/runtime";
 import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
@@ -66,8 +66,10 @@ export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: st
       if (arrival.kind === "passage") {
         const passage = arrival.passage;
         if (passage.source_ref !== ref) return "Unavailable";
-        range = matchLiteralScopeQuote(text, blockId, passage.normalized_exact, passage.prefix, passage.suffix);
-        if (!range) return "Unavailable";
+        const hit = place([{text, fragment:0, base:0, start_cut:false, end_cut:false}],
+          null, passage.normalized_exact, passage.prefix, passage.suffix);
+        if (hit.kind !== "one") return "Unavailable";
+        range = {startOffset:hit.span.start, endOffset:hit.span.end};
       } else {
         if (arrival.kind !== "source") return "Unavailable";
         const location = arrival.source.location;
