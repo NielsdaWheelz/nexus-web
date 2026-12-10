@@ -88,6 +88,7 @@ export function createPainter(
             : [],
         )
       : [];
+    const hover = decorations?.hovered;
     const bounds = [...new Set(marks.flatMap((m) => [m.start, m.end]))].sort(
       (a, b) => a - b,
     );
@@ -109,7 +110,7 @@ export function createPainter(
       const ranges = pieces(unit, start, end);
       const fill = over.find(mark => mark.ink.kind === "fill")?.ink;
       add(fill?.kind === "fill" ? `hl-${fill.color}` : "hl-pencil", ranges);
-      if (ids.includes(decorations?.hovered ?? "")) add("hl-hover", ranges);
+      if (hover?.kind === "mark" && ids.includes(hover.id)) add("hl-hover", ranges);
       if (ids.includes(decorations?.focused ?? "")) add("hl-focus", ranges);
       for (const r of ranges) {
         const list = nodes.get(r.startContainer) ?? [];
@@ -117,6 +118,8 @@ export function createPainter(
         list.push({ start: r.startOffset, end: r.endOffset, ids });
       }
     }
+    if (near.has(unit) && hover?.kind === "passage" && hover.anchor.kind === "text" && hover.anchor.unit === unit)
+      add("hl-hover", pieces(unit, hover.anchor.start, hover.anchor.end));
     if (near.has(unit) && passage?.unit === unit) {
       const ranges = pieces(unit, passage.start, passage.end);
       add("hl-focus", ranges);
