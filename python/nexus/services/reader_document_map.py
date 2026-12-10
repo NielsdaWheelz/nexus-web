@@ -254,7 +254,7 @@ def get_capture_document_map(
     from sqlalchemy import select
 
     from nexus.auth.permissions import highlight_visibility_filter
-    from nexus.db.models import Highlight, HighlightFragmentAnchor
+    from nexus.db.models import Fragment, Highlight, HighlightFragmentAnchor
     from nexus.schemas.reader_document_map import (
         ReaderDocumentMapMarkerOut,
         ReaderEvidenceAnchorOut,
@@ -262,11 +262,13 @@ def get_capture_document_map(
         ReaderEvidenceResolvedOut,
         ReaderEvidenceResourceOut,
         ReaderEvidenceRootOut,
+        ReaderEvidenceUnavailableOut,
     )
     from nexus.schemas.retrieval import XCaptureOffsetsLocator
     from nexus.services.reader_document import read_capture_document, reading_source_ranges
     from nexus.services.reader_evidence_markers import build_markers
     from nexus.services.resource_items.items import resource_items_out
+    from nexus.services.text_quote import reads
 
     document = read_capture_document(db, viewer_id, capture_id)
     owners = {
@@ -283,32 +285,41 @@ def get_capture_document_map(
         total += end - start
     indexes = {key: index for index, key in enumerate(ranges)}
     rows = db.execute(
-        select(Highlight, HighlightFragmentAnchor)
+        select(Highlight, HighlightFragmentAnchor, highlights.fragment_anchor_slice)
         .join(HighlightFragmentAnchor, HighlightFragmentAnchor.highlight_id == Highlight.id)
+        .join(Fragment, Fragment.id == HighlightFragmentAnchor.fragment_id)
         .where(
             HighlightFragmentAnchor.fragment_id.in_(owners), highlight_visibility_filter(viewer_id)
         )
         .order_by(Highlight.created_at, Highlight.id)
     ).all()
-    refs = [ResourceRef("highlight", highlight.id) for highlight, _ in rows]
+    refs = [ResourceRef("highlight", highlight.id) for highlight, _, _ in rows]
     items = {item.ref: item for item in resource_items_out(db, viewer_id=viewer_id, refs=refs)}
     roots: dict[str, ReaderEvidenceRootOut] = {}
-    for highlight, anchor in rows:
+    for highlight, anchor, words in rows:
         ref = f"highlight:{highlight.id}"
         if ref not in items or anchor.fragment_id not in owners:
             continue
-        locator = XCaptureOffsetsLocator(
-            type="x_capture_offsets",
-            capture_id=owners[anchor.fragment_id],
-            fragment_id=anchor.fragment_id,
-            start_offset=anchor.start_offset,
-            end_offset=anchor.end_offset,
-            text_quote_selector={
-                "exact": highlight.exact,
-                "prefix": highlight.prefix,
-                "suffix": highlight.suffix,
-            },
-        )
+        order_key = f"fragment:{indexes[str(anchor.fragment_id)]:010d}:{anchor.start_offset:010d}"
+        resolution: ReaderEvidenceResolvedOut | ReaderEvidenceUnavailableOut
+        if words is not None and reads(words, highlight.exact):
+            locator = XCaptureOffsetsLocator(
+                type="x_capture_offsets",
+                capture_id=owners[anchor.fragment_id],
+                fragment_id=anchor.fragment_id,
+                start_offset=anchor.start_offset,
+                end_offset=anchor.end_offset,
+                text_quote_selector={
+                    "exact": highlight.exact,
+                    "prefix": highlight.prefix,
+                    "suffix": highlight.suffix,
+                },
+            )
+            resolution = ReaderEvidenceResolvedOut(
+                anchor=ReaderEvidenceAnchorOut(locator=locator), order_key=order_key
+            )
+        else:
+            resolution = ReaderEvidenceUnavailableOut(reason="Stale", sort_order_key=order_key)
         roots[ref] = ReaderEvidenceRootOut(
             ref=ref,
             content=ReaderEvidenceHighlightOut(
@@ -323,10 +334,7 @@ def get_capture_document_map(
                 author_user_id=highlight.user_id,
                 is_owner=highlight.user_id == viewer_id,
             ),
-            resolution=ReaderEvidenceResolvedOut(
-                anchor=ReaderEvidenceAnchorOut(locator=locator),
-                order_key=f"fragment:{indexes[str(anchor.fragment_id)]:010d}:{anchor.start_offset:010d}",
-            ),
+            resolution=resolution,
         )
     for fragment_id in owners:
         endpoint = ResourceRef("fragment", fragment_id)

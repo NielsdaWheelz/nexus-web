@@ -54,9 +54,8 @@ def resolve_quote(
         )
     except UnicodeEncodeError as error:
         raise ApiError(ApiErrorCode.E_INVALID_REQUEST, "Quote contains a lone surrogate") from error
-    match = text_quote.resolve_owner_quote(
-        db, owner_scheme="media", owner_id=media.id, exact=exact, prefix=prefix, suffix=suffix
-    )
+    sources = text_quote.load_media_sources(db, media_id=media.id)
+    match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix)
     if match.status is not text_quote.QuoteStatus.unique:
         code, message = {
             text_quote.QuoteStatus.ambiguous: (
@@ -70,9 +69,8 @@ def resolve_quote(
             text_quote.QuoteStatus.empty_exact: (ApiErrorCode.E_INVALID_REQUEST, "quote is blank"),
         }[match.status]
         raise ApiError(code, message)
-    assert match.fragment_id is not None and match.raw_start is not None
-    assert match.raw_end is not None
-    start, end = match.raw_start, match.raw_end
+    assert match.fragment_id is not None and match.span is not None
+    start, end = match.span.start, match.span.end
     fragment = db.get(Fragment, match.fragment_id)
     if fragment is None:
         raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
@@ -129,7 +127,8 @@ def resolve_quote(
         if source.kind == "epub":
             locator["section_id"] = None
     words = fragment.canonical_text[start:end]
-    prefix, suffix = match.prefix, match.suffix
+    context = sources.prepared.context(match.span)
+    prefix, suffix = context.prefix, context.suffix
     locator["text_quote_selector"] = {"exact": words, "prefix": prefix, "suffix": suffix}
     frozen = source_excerpts(
         db,

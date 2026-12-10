@@ -6,8 +6,7 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {Passage, PassageSource} from "@/components/resources/Passage";
 import type {ExcerptView} from "@nexus/authored/excerpt";
-import {normalize} from "@nexus/authored/rules";
-import {matchLiteralScopeQuote} from "@nexus/authored/scope";
+import {Sources} from "@nexus/authored/rules";
 import {Fact} from "@/components/feedback/Fact";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {Ruling} from "@/components/feedback/Ruling";
@@ -47,8 +46,9 @@ export default function HighlightPaneBody() {
     const text = resource.body_text ?? "";
     if (target.kind === "passage") {
       if (target.passage.source_ref !== ref) return "Unavailable";
-      range = matchLiteralScopeQuote(text, id, target.passage.normalized_exact, target.passage.prefix, target.passage.suffix);
-      if (!range) return "Unavailable";
+      const hit = Sources.literal(text).place(null, target.passage.normalized_exact, target.passage.prefix, target.passage.suffix);
+      if (hit.kind !== "one") return "Unavailable";
+      range = {startOffset:hit.span.start, endOffset:hit.span.end};
     } else if (target.kind === "source") {
       const location = target.source.location;
       const field = target.source.source_activation?.field;
@@ -72,10 +72,10 @@ export default function HighlightPaneBody() {
         }
         else {
           const selector = locator.text_quote_selector;
-          range = matchLiteralScopeQuote(text, id, normalize(selector.exact).text,
-            normalize(selector.prefix ?? "").text, normalize(selector.suffix ?? "").text);
-          if (!range) {setUnresolved(selector.exact); return "Unavailable";}
-
+          const hint = {fragment: 0, start: locator.start_offset, end: locator.end_offset};
+          const hit = Sources.literal(text).place(hint, selector.exact, selector.prefix ?? "", selector.suffix ?? "");
+          if (hit.kind !== "one") {setUnresolved(selector.exact); return "Unavailable";}
+          range = {startOffset:hit.span.start, endOffset:hit.span.end};
         }
       } else if (location.kind !== "resource") return "Unavailable";
     } else {

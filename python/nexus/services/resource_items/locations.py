@@ -20,11 +20,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field, replace
+from typing import Any
 from uuid import UUID
 
-from nexus_text import normalize, quote_context
+from nexus_text import Sources, Span, normalize
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -59,9 +59,6 @@ from nexus.services.reader_excerpts import (
 )
 from nexus.services.reader_publication import ready_publication_rows_sql
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
-
-if TYPE_CHECKING:
-    from nexus.services.note_bodies import NoteRead
 
 # The index writer emits the same native occurrence in both rows.
 CHUNK_PRIMARY_SPAN_SQL = """s.id=c.primary_evidence_span_id AND s.owner_kind=c.owner_kind
@@ -180,6 +177,7 @@ class _PassageScopeReads:
     sources: locator_resolver.PassageSourceReads
     identities: Mapping[UUID, str]
     partial_tables: Mapping[tuple[UUID, UUID], tuple[tuple[int, int], ...]]
+    context_sources: dict[tuple[UUID, int, int], Sources] = field(default_factory=dict)
 
     def readings(self, source: UUID, reading: UUID | None) -> list[UUID]:
         return [id for id in self.candidates.get(source, ()) if reading is None or id == reading]
@@ -432,6 +430,7 @@ def _resolve_scoped_media_passage(
     apparatus_item_id: UUID | None = None,
     admitted_reading_media_ids: Sequence[UUID] | None = None,
     capture_generation: int | None = None,
+    unplaced: bool = False,
 ) -> ScopedMediaPassage | None:
     """Resolve only from explicit snapshot proofs; no database reads or authority fallback."""
     metadata = reads.media.get(source_media_id)
@@ -450,7 +449,9 @@ def _resolve_scoped_media_passage(
             or source_media_id not in reads.candidates.get(source_media_id, ())
         ):
             return None
-        return ScopedMediaPassage(ResourceRef("media", source_media_id), quote, locator)
+        return ScopedMediaPassage(
+            ResourceRef("media", source_media_id), quote, None if unplaced else locator
+        )
     candidates = [
         id
         for id in reads.readings(source_media_id, reading_media_id)
@@ -494,6 +495,10 @@ def _resolve_scoped_media_passage(
     excerpt_scope: dict[str, Any] = (
         {"kind": "capture"} if owner_id == source_media_id else {"kind": "selection"}
     )
+    if unplaced:
+        if owner_id != source_media_id:
+            quote = quote.model_copy(update={"prefix": None, "suffix": None})
+        return ScopedMediaPassage(ResourceRef("media", owner_id), quote, None, excerpt_scope)
     incomplete_tables: tuple[tuple[int, int], ...] = ()
     if locator is not None and locator.get("type") in ("web_text_offsets", "epub_fragment_offsets"):
         fragment_id = UUID(str(locator["fragment_id"]))
@@ -560,11 +565,15 @@ def _resolve_scoped_media_passage(
         else:
             # Current source matching evidence is not a historical capture. Its proved
             # publication supplies canonical affixes inside this exact reading.
-            context = (
-                quote_context(words[bounds[0] : bounds[1]], start - bounds[0], end - bounds[0])
-                if words is not None and bounds is not None
-                else None
-            )
+            context = None
+            if words is not None and bounds is not None:
+                left, right = bounds
+                key = (fragment_id, left, right)
+                prepared = reads.context_sources.get(key)
+                if prepared is None:
+                    prepared = text_quote.OwnerSources.literal(words[left:right]).prepared
+                    reads.context_sources[key] = prepared
+                context = prepared.context(Span(fragment=0, start=start - left, end=end - left))
             quote = quote.model_copy(
                 update={
                     "prefix": context.prefix if context else None,
@@ -707,18 +716,22 @@ def media_passages(
                       AND es.selector->>'fragment_id'=f.id::text
                 )
                 SELECT scheme,capture_candidates.id,fragment_id,capture_candidates.capture_id,exact,prefix,suffix,color,lo,hi,
+                    CASE WHEN scheme='highlight' AND lo>=0 AND lo<hi AND hi<=char_length(retained.canonical_text)
+                        THEN substring(retained.canonical_text FROM lo+1 FOR hi-lo) END AS span_text,
                     CASE WHEN scheme='highlight' THEN (SELECT jsonb_build_object('value',r.state #> '{{selection,value}}')
                         FROM authored_resources r WHERE r.account_id=highlight_author
                           AND r.ref='highlight:'||capture_candidates.id::text AND r.state->>'kind'='highlight')
                     ELSE passage_capture END AS authored_capture
                 FROM capture_candidates JOIN readable ON readable.capture_id=capture_candidates.capture_id
                 JOIN fragments retained ON retained.id=capture_candidates.fragment_id
-                WHERE lo>=0 AND lo<hi AND hi<=char_length(retained.canonical_text)
+                WHERE (scheme='highlight' OR (
+                    lo>=0 AND lo<hi AND hi<=char_length(retained.canonical_text)
+                    AND substring(retained.canonical_text FROM lo+1 FOR hi-lo)=capture_candidates.exact
+                ))
                   AND (CAST(:audience AS uuid[]) IS NULL OR EXISTS (
                     SELECT 1 FROM ({x_capture_scope_rows_sql("SELECT unnest(CAST(:audience AS uuid[])) AS media_id")}) audience_occurrence
                     WHERE audience_occurrence.capture_id=capture_candidates.capture_id
                   ))
-                  AND substring(retained.canonical_text FROM lo+1 FOR hi-lo)=capture_candidates.exact
                   AND (CAST(:owners AS jsonb)->>(capture_candidates.scheme||':'||capture_candidates.id::text) IS NULL OR EXISTS (
                     SELECT 1 FROM ({x_capture_scope_rows_sql("SELECT (CAST(:owners AS jsonb)->>(capture_candidates.scheme||':'||capture_candidates.id::text))::uuid AS media_id")}) occurrence
                     WHERE occurrence.capture_id=capture_candidates.capture_id
@@ -777,7 +790,12 @@ def media_passages(
             "end_offset": row["hi"],
             "text_quote_selector": selector,
         }
-        out[uri] = ScopedMediaPassage(ResourceRef("fragment", row["fragment_id"]), quote, locator)
+        placed = row["scheme"] != "highlight" or (
+            row["span_text"] is not None and text_quote.reads(row["span_text"], quote.exact)
+        )
+        out[uri] = ScopedMediaPassage(
+            ResourceRef("fragment", row["fragment_id"]), quote, locator if placed else None
+        )
 
     highlights = (
         {
@@ -836,11 +854,7 @@ def media_passages(
             for id, row in highlight_rows.items()
         ],
         admitted_reading_media_ids=admitted_reading_media_ids,
-        fragment_ids=[
-            UUID(str(id))
-            for row in highlight_rows.values()
-            if (id := getattr(row.target, "fragment_id", None)) is not None
-        ],
+        fragment_ids=[row.span[0] for row in highlight_rows.values() if row.span is not None],
     )
     for id, row in highlight_rows.items():
         fields = {
@@ -887,6 +901,19 @@ def media_passages(
                     "start_offset": raw["start_offset"],
                     "end_offset": raw["end_offset"],
                 }
+        unplaced = raw is None
+        if unplaced and row.span is not None:
+            fragment_id, start, end = row.span
+            words = highlight_scopes.words.get((row.media_id, fragment_id))
+            if words is not None and 0 <= start < end <= len(words):
+                locator = {
+                    "type": "epub_fragment_offsets"
+                    if row.media_kind == "epub"
+                    else "web_text_offsets",
+                    "fragment_id": str(fragment_id),
+                    "start_offset": start,
+                    "end_offset": end,
+                }
         scoped = _resolve_scoped_media_passage(
             highlight_scopes,
             source_media_id=row.media_id,
@@ -901,6 +928,7 @@ def media_passages(
                 .get("publication")
                 or {}
             ).get("generation"),
+            unplaced=unplaced,
         )
         if scoped is not None:
             if scoped.owner.id == row.media_id:
@@ -1218,10 +1246,10 @@ class LocationReads:
     changed: set[UUID]
     identities: dict[UUID, str]
     fragments: list[Any]
-    pdfs: dict[UUID, Any]
+    pdfs: dict[UUID, tuple[int | None, text_quote.OwnerSources | None]]
     pages: list[Any]
-    notes: dict[UUID, NoteRead]
-    annotations: dict[UUID, Any]
+    notes: dict[UUID, text_quote.OwnerSources]
+    annotations: dict[UUID, text_quote.OwnerSources]
     messages: dict[UUID, Any]
     passages: locator_resolver.PassageSourceReads
 
@@ -1301,7 +1329,10 @@ def location_reads(
     ]
     pdfs = (
         {
-            row.id: row
+            row.id: (
+                row.page_count,
+                text_quote.OwnerSources.literal(row.plain_text) if row.plain_text else None,
+            )
             for row in db.execute(
                 text(
                     "SELECT id, page_count, CASE WHEN id=ANY(:relocate) THEN plain_text END AS plain_text FROM media WHERE id = ANY(:ids)"
@@ -1327,14 +1358,20 @@ def location_reads(
     )
     from nexus.services.note_bodies import read_notes
 
-    notes = read_notes(db, viewer_id=viewer_id, note_ids=note_ids)
+    notes = {
+        id_: text_quote.OwnerSources.literal(row.body_text)
+        for id_, row in read_notes(db, viewer_id=viewer_id, note_ids=note_ids).items()
+    }
     from nexus.services.highlights import read_highlight_annotations
 
-    annotations = read_highlight_annotations(
-        db,
-        viewer_id=viewer_id,
-        highlight_ids=[ref.id for ref in owners if ref.scheme == "highlight"],
-    )
+    annotations = {
+        id_: text_quote.OwnerSources.literal(row.body_text)
+        for id_, row in read_highlight_annotations(
+            db,
+            viewer_id=viewer_id,
+            highlight_ids=[ref.id for ref in owners if ref.scheme == "highlight"],
+        ).items()
+    }
 
     messages = (
         {
@@ -1431,44 +1468,26 @@ def current_locator(
             return None
         start, end = raw["start_offset"], raw["end_offset"]
         words = fragment["canonical_text"][start:end]
-        if owner.id in reads.passages.canonical_media:
-            if not locator_resolver.admits_passage(
-                reads.passages, owner.id, fragment["id"], start, end
-            ):
-                return None
-            bounds = next(
-                (
-                    (left, right)
-                    for id, left, right in reads.passages.ranges[owner.id]
-                    if id == fragment["id"] and left <= start and end <= right
-                ),
-                None,
-            )
-            if bounds is None:
-                return None
-            context = quote_context(
-                fragment["canonical_text"][bounds[0] : bounds[1]],
-                start - bounds[0],
-                end - bounds[0],
-            )
-            selector = {**selector, "prefix": context.prefix, "suffix": context.suffix}
-            raw = {**raw, "text_quote_selector": selector}
-        if not 0 <= start < end <= len(fragment["canonical_text"]) or _normal(words) != _normal(
-            exact
+        if owner.id in reads.passages.canonical_media and not locator_resolver.admits_passage(
+            reads.passages, owner.id, fragment["id"], start, end
+        ):
+            return None
+        if not 0 <= start < end <= len(fragment["canonical_text"]) or not text_quote.reads(
+            words, exact
         ):
             return None
         return _with_words(raw, words)
     if kind == "highlight_annotation_offsets":
-        annotation = reads.annotations.get(owner.id)
+        sources = reads.annotations.get(owner.id)
         if (
             owner.scheme != "highlight"
             or target.field != "annotation"
             or str(owner.id) != raw["highlight_id"]
-            or annotation is None
+            or sources is None
             or exact is None
         ):
             return None
-        words = annotation.body_text
+        words = sources.entries[0].words
         digest = hashlib.sha256(words.encode("utf-8")).hexdigest()
         start, end = raw["start_offset"], raw["end_offset"]
         if (
@@ -1477,48 +1496,44 @@ def current_locator(
             and words[start:end] == exact
         ):
             return raw
-        match = text_quote.match_quote_in_sources(
-            [text_quote.NormalizedOwnerSource(None, None, None, text_quote.match_text(words))],
-            exact=_normal(exact),
-            prefix=_normal(prefix),
-            suffix=_normal(suffix),
-        )
-        match = text_quote.project_note_match(words, match, exact=_normal(exact))
-        if match.status is not text_quote.QuoteStatus.unique:
+        span = text_quote.place(
+            sources,
+            exact=exact,
+            prefix=prefix,
+            suffix=suffix,
+            hint=(None, start, end),
+        ).span
+        if span is None:
             return None
         return _with_words(
             {
                 **raw,
-                "start_offset": match.raw_start,
-                "end_offset": match.raw_end,
+                "start_offset": span.start,
+                "end_offset": span.end,
                 "body_sha256": digest,
             },
-            words[match.raw_start : match.raw_end],
+            words[span.start : span.end],
         )
     if kind == "note_block_offsets":
-        note = reads.notes.get(owner.id)
-        if note is None or exact is None:
+        sources = reads.notes.get(owner.id)
+        if sources is None or exact is None:
             return None
-        match = text_quote.match_quote_in_sources(
-            [
-                text_quote.NormalizedOwnerSource(
-                    None, None, None, text_quote.match_text(note.body_text)
-                )
-            ],
-            exact=_normal(exact),
-            prefix=_normal(prefix),
-            suffix=_normal(suffix),
-        )
-        match = text_quote.project_note_match(note.body_text, match, exact=_normal(exact))
-        if match.status is not text_quote.QuoteStatus.unique:
+        span = text_quote.place(
+            sources,
+            exact=exact,
+            prefix=prefix,
+            suffix=suffix,
+            hint=(None, raw["start_offset"], raw["end_offset"]),
+        ).span
+        if span is None:
             return None
         located = {
             **raw,
-            "start_offset": match.raw_start,
-            "end_offset": match.raw_end,
+            "start_offset": span.start,
+            "end_offset": span.end,
             "body_version": None,
         }
-        return _with_words(located, note.body_text[match.raw_start : match.raw_end])
+        return _with_words(located, sources.entries[0].words[span.start : span.end])
     if kind == "message_offsets":
         message = reads.messages.get(UUID(raw["message_id"]))
         if (
@@ -1527,7 +1542,7 @@ def current_locator(
             or exact is None
             or raw["start_offset"] != 0
             or raw["end_offset"] != len(message.content)
-            or _normal(message.content) != _normal(exact)
+            or not text_quote.reads(message.content, exact)
         ):
             return None
         return _with_words(raw, message.content)
@@ -1536,35 +1551,32 @@ def current_locator(
         media = reads.pdfs.get(owner.id)
         if media is None:
             return None
+        page_count, sources = media
         if (
             target.source_identity is not None
             and identity == target.source_identity
-            and media.page_count
-            and raw["page_number"] <= media.page_count
+            and page_count
+            and raw["page_number"] <= page_count
         ):
             return raw
-        if not exact:
+        if not exact or sources is None:
             return None
         # Historical geometry has no publication proof: a unique current quote can recover
         # its page, never the old boxes.
-        words = media.plain_text or ""
-        normalized = _normal(exact)
-        hit = text_quote.match_quote_in_sources(
-            [text_quote.NormalizedOwnerSource(None, None, None, text_quote.match_text(words))],
-            exact=normalized,
-            prefix=_normal(prefix),
-            suffix=_normal(suffix),
-        )
-        hit = text_quote.project_note_match(words, hit, exact=normalized)
-        start, end = hit.raw_start, hit.raw_end
-        if start is None or end is None:
+        span = text_quote.place(
+            sources,
+            exact=exact,
+            prefix=prefix,
+            suffix=suffix,
+        ).span
+        if span is None:
             return None
         pages = [
             page
             for page in reads.pages
             if page["media_id"] == owner.id
-            and page["start_offset"] <= start < page["end_offset"]
-            and end <= page["end_offset"]
+            and page["start_offset"] <= span.start < page["end_offset"]
+            and span.end <= page["end_offset"]
         ]
         if len(pages) != 1:
             return None
@@ -1589,7 +1601,7 @@ def current_locator(
             and units[0]["t_start_ms"] == raw["t_start_ms"]
             and units[-1]["t_end_ms"] == raw["t_end_ms"]
             and exact is not None
-            and _normal(words) == _normal(exact)
+            and text_quote.reads(words, exact)
         )
         if not proven:
             return None

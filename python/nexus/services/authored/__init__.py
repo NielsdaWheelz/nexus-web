@@ -352,24 +352,19 @@ def _validate_capture_sources(db: Session, account_id: UUID, changes: list[Chang
                 raise InvalidRequestError(
                     ApiErrorCode.E_INVALID_REQUEST, "Capture identity mismatch"
                 )
-            source = db.scalar(
+            if not db.scalar(
                 text(
-                    "SELECT f.canonical_text FROM fragments f JOIN x_post_capture_admissions a ON a.capture_id=f.x_post_capture_id AND a.user_id=:a WHERE f.id=:f AND f.x_post_capture_id=:c"
+                    "SELECT EXISTS (SELECT 1 FROM fragments f JOIN x_post_capture_admissions a ON a.capture_id=f.x_post_capture_id AND a.user_id=:a WHERE f.id=:f AND f.x_post_capture_id=:c)"
                 ),
                 {"a": account_id, "f": locator.fragment_id, "c": locator.capture_id},
-            )
-            if source is None:
+            ):
                 raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Capture not found")
             if (
-                source[locator.start_offset : locator.end_offset] != capture.quote_exact
-                or locator.end_offset > len(source)
-                or (
-                    locator.text_quote_selector is not None
-                    and locator.text_quote_selector["exact"] != capture.quote_exact
-                )
+                locator.text_quote_selector is not None
+                and locator.text_quote_selector["exact"] != capture.quote_exact
             ):
                 raise InvalidRequestError(
-                    ApiErrorCode.E_INVALID_REQUEST, "Capture quote disagrees with source"
+                    ApiErrorCode.E_INVALID_REQUEST, "Capture quote disagrees with selector"
                 )
         for stub in change.source_stubs:
             publication = stub.capture.value.publication
@@ -493,7 +488,12 @@ def _accept(
     )
 
 
-def _persist(db: Session, account_id: UUID, result: MergeResult, changes: list[Change]) -> None:
+def _persist(
+    db: Session,
+    account_id: UUID,
+    result: MergeResult,
+    changes: list[Change],
+) -> None:
     markers: set[str] = set()
     substantive_pages: set[str] = set()
     for change in changes:
@@ -509,7 +509,10 @@ def _persist(db: Session, account_id: UUID, result: MergeResult, changes: list[C
 
 
 def _persist_unchecked(
-    db: Session, account_id: UUID, result: MergeResult, marker_only_pages: set[str]
+    db: Session,
+    account_id: UUID,
+    result: MergeResult,
+    marker_only_pages: set[str],
 ) -> None:
     for table, identities in (
         (

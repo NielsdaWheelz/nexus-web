@@ -3,9 +3,10 @@
 A highlight is an independently identified authored annotation whose canonical
 selection lives in ``authored_resources``; these rows are its projection. Readers
 see only ``authored_visible`` highlights through the shared highlight predicates.
-Overlapping highlights stay distinct; each owns one private rich annotation. Projected changes invalidate the readable audience's document maps
-through the media ``annotations`` lane that grants and libraries also bump. A missing fragment cache stays locator-less: relocation belongs to
-the client that holds the saved quote, never to a server rewrite of the projection.
+Overlapping highlights stay distinct; each owns one private rich annotation.
+Projected changes invalidate the readable audience's document maps through the
+media ``annotations`` lane that grants and libraries also bump. A stale span
+keeps its quote and membership, with no display offsets.
 """
 
 import hashlib
@@ -15,7 +16,7 @@ from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, case, func, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from nexus.auth.permissions import (
@@ -36,6 +37,18 @@ from nexus.schemas.highlights import (
 from nexus.services.media_text_scope import highlight_in_reading_scope_sql, text_scope_rows_sql
 from nexus.services.reader_document import AdmittedReading
 from nexus.services.resource_grants import invalidate_annotation_visibility
+from nexus.services.text_quote import reads
+
+fragment_anchor_slice = case(
+    (
+        HighlightFragmentAnchor.end_offset <= func.char_length(Fragment.canonical_text),
+        func.substr(
+            Fragment.canonical_text,
+            HighlightFragmentAnchor.start_offset + 1,
+            HighlightFragmentAnchor.end_offset - HighlightFragmentAnchor.start_offset,
+        ),
+    )
+)
 
 
 def read_highlight_annotations(
@@ -289,8 +302,7 @@ def _project_anchored(
 def list_highlights_for_media(db: Session, reading: AdmittedReading) -> list[TypedHighlightOut]:
     """Project visible PDF geometry or fragment anchors in the admitted snapshot.
 
-    Missing fragment caches stay locator-less; repair belongs to the preceding
-    writable phase, never this snapshot.
+    A span that no longer reads its quote stays in order with null offsets.
     """
     viewer_id, media_id = reading.viewer_id, reading.media_id
     visible = highlight_visibility_filter(viewer_id)
@@ -334,9 +346,15 @@ def list_highlights_for_media(db: Session, reading: AdmittedReading) -> list[Typ
 
     source_media_id = reading.source_media_id
     rows = db.execute(
-        select(Highlight, HighlightFragmentAnchor, Fragment.id)
+        select(Highlight, HighlightFragmentAnchor, fragment_anchor_slice)
         .join(HighlightFragmentAnchor, Highlight.id == HighlightFragmentAnchor.highlight_id)
-        .outerjoin(Fragment, Fragment.id == HighlightFragmentAnchor.fragment_id)
+        .outerjoin(
+            Fragment,
+            and_(
+                Fragment.id == HighlightFragmentAnchor.fragment_id,
+                Fragment.media_id == source_media_id,
+            ),
+        )
         .where(
             Highlight.anchor_media_id == source_media_id,
             text(highlight_in_reading_scope_sql("highlights.id", f"'{media_id}'::uuid"))
@@ -352,25 +370,18 @@ def list_highlights_for_media(db: Session, reading: AdmittedReading) -> list[Typ
             Highlight.id,
         )
     ).all()
-    unresolved = FragmentAnchorOut(
-        media_id=media_id, fragment_id=None, start_offset=None, end_offset=None
-    )
-    return _project_anchored(
-        db,
-        viewer_id,
-        [
+    anchored = []
+    for item, anchor, words in rows:
+        placed = words is not None and reads(words, item.exact)
+        anchored.append(
             (
                 item,
-                unresolved
-                if live is None
-                else FragmentAnchorOut(
+                FragmentAnchorOut(
                     media_id=source_media_id,
                     fragment_id=anchor.fragment_id,
-                    start_offset=anchor.start_offset,
-                    end_offset=anchor.end_offset,
+                    start_offset=anchor.start_offset if placed else None,
+                    end_offset=anchor.end_offset if placed else None,
                 ),
             )
-            for item, anchor, live in rows
-        ],
-        media_id,
-    )
+        )
+    return _project_anchored(db, viewer_id, anchored, media_id)
