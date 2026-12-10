@@ -162,7 +162,7 @@ def _write[T: BaseModel](effect: Callable[[Any, Call], T]) -> Callable[[Any, Cal
             if declared is None and exc.code not in _UNAVAILABLE:
                 raise
             refuse(declared or "ResourceUnavailable")
-        if call.tool_id == "nexus.library.add":
+        if isinstance(value, LibraryAddInput):
             projection.refresh_viewer_contributors(
                 call.db,
                 list(

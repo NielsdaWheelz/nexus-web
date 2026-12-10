@@ -17,7 +17,8 @@ from datetime import datetime
 from typing import NoReturn, cast
 from uuid import UUID
 
-from sqlalchemy import and_, delete, or_, select, text
+from sqlalchemy import and_, bindparam, delete, or_, select, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import requested_media_ids_cte_sql
@@ -25,10 +26,12 @@ from nexus.db.models import Fragment, ResourceEdge, ResourceViewState, XPostMedi
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas.resource_graph import EDGE_KINDS, CitationSnapshot, EdgeKind, EdgeOrigin
 from nexus.services.media_text_scope import text_scope_rows_sql
+from nexus.services.reader_publication import ready_publication_rows_sql
 from nexus.services.resource_graph.liveness import AUTHORED_LINK_ORIGINS, edge_live_sql
 from nexus.services.resource_graph.refs import ResourceRef, ResourceScheme, assert_resource_ref
 from nexus.services.resource_graph.resolve import assert_ref_visible
 from nexus.services.resource_items.capabilities import capability
+from nexus.services.resource_items.locations import read_linked_passage_locators
 from nexus.services.resource_items.versions import invalidate_evidence
 
 Pair = tuple[str, UUID]
@@ -173,37 +176,50 @@ def invalidate_assistant_edge_evidence(
 ) -> None:
     """Wake exact media incidences and the readings that can show a passage end."""
     media = {ref.id for ref in endpoints if ref.scheme == "media"}
-    passages = [ref.id for ref in endpoints if ref.scheme == "passage_anchor"]
+    passages = {ref.id for ref in endpoints if ref.scheme == "passage_anchor"}
     if passages:
+        locations = read_linked_passage_locators(db, viewer_id=viewer_id, anchors=passages)
+        extents = [
+            {
+                "owner_id": str(owner),
+                "fragment_id": locator["fragment_id"],
+                "start_offset": locator["start_offset"],
+                "end_offset": locator["end_offset"],
+            }
+            for owner, locator in locations.values()
+            if locator is not None
+            and locator["type"] in ("web_text_offsets", "epub_fragment_offsets")
+        ]
         scope = text_scope_rows_sql("SELECT DISTINCT media_id FROM candidates")
         media.update(
             db.scalars(
                 text(f"""
-                    WITH anchors AS (
-                        SELECT p.owner_id, p.selector->'locator_hint' AS hint,
-                               a.state #>> '{{capture,value,publication,generation}}' AS captured
-                        FROM passage_anchors p JOIN authored_passages a
-                          ON a.account_id=p.user_id AND a.anchor_id=p.id::text
-                        WHERE p.id=ANY(:passages) AND p.user_id=:viewer_id AND p.owner_scheme='media'
-                    ), readable AS ({requested_media_ids_cte_sql()}),
+                    WITH readable AS ({requested_media_ids_cte_sql()}),
+                    ready AS ({ready_publication_rows_sql()}),
                     candidates AS (
-                        SELECT part.media_id, part.source_generation, anchor.hint, anchor.captured
-                        FROM anchors anchor JOIN media_parts part ON part.source_media_id=anchor.owner_id
+                        SELECT part.media_id, extent.fragment_id, extent.start_offset, extent.end_offset
+                        FROM jsonb_to_recordset(:extents) AS extent(
+                            owner_id uuid, fragment_id uuid, start_offset integer, end_offset integer
+                        )
+                        JOIN media_parts part ON part.source_media_id=extent.owner_id
+                        JOIN ready publisher ON publisher.media_id=part.source_media_id
+                          AND publisher.generation=part.source_generation
+                        JOIN ready reading ON reading.media_id=part.media_id
                         JOIN readable ON readable.media_id=part.media_id
                     )
-                    SELECT owner_id FROM anchors JOIN readable ON readable.media_id=owner_id
+                    SELECT media_id FROM readable WHERE media_id=ANY(:owners)
                     UNION
                     SELECT candidate.media_id FROM candidates candidate
-                    WHERE candidate.captured IS DISTINCT FROM candidate.source_generation::text
-                       OR EXISTS (
-                           SELECT 1 FROM ({scope}) bounded
-                           WHERE bounded.reading_media_id=candidate.media_id
-                             AND bounded.fragment_id::text=candidate.hint->>'fragment_id'
-                             AND bounded.start_offset<=(candidate.hint->>'start_offset')::integer
-                             AND bounded.end_offset>=(candidate.hint->>'end_offset')::integer
-                       )
-                """),
-                {"viewer_id": viewer_id, "passages": passages},
+                    JOIN ({scope}) bounded ON bounded.reading_media_id=candidate.media_id
+                      AND bounded.fragment_id=candidate.fragment_id
+                      AND bounded.start_offset<=candidate.start_offset
+                      AND bounded.end_offset>=candidate.end_offset
+                """).bindparams(bindparam("extents", type_=JSONB)),
+                {
+                    "viewer_id": viewer_id,
+                    "owners": list({owner for owner, _ in locations.values()}),
+                    "extents": extents,
+                },
             )
         )
     invalidate_evidence(
