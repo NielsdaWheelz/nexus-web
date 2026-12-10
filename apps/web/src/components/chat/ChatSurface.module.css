@@ -235,7 +235,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.dockAction { position: relative; flex: none; height: 0; }
+.dockAction { flex: none; height: 0; }
 .composerSlot { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 
 :global([data-theme="elvish"]) .day::before {
