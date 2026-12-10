@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from nexus.db.session import open_async_session
 from nexus.errors import ApiError, ApiErrorCode, InvalidRequestError
 from nexus.logging import get_logger
+from nexus.schemas.resource_items import ResourceItemOut
 from nexus.schemas.search import (
     NameMatch,
     PreviewPhase,
@@ -79,6 +80,10 @@ logger = get_logger(__name__)
 
 _SAVED = frozenset({"highlight", "highlight_annotation", "passage_anchor"})
 _PASSAGES = GENERATED_FAMILIES | _SAVED | {"note_block", "message"}
+_MATCHED_FIELD: dict[str, Literal["annotation", "quote"]] = {
+    "highlight_annotation": "annotation",
+    "highlight": "quote",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,18 +182,45 @@ def _retrieval(
         logger.info("search.retrieval_setup.end", mono_ns=time.monotonic_ns())
 
 
-def _neighbours(
-    db: Session, r: Retrieval, families: Sequence[str]
-) -> dict[str, list[tuple[UUID, float]]]:
-    if r.embedding is None:
-        return {}
-    logger.info("search.initial_neighbours.begin", mono_ns=time.monotonic_ns())
+def _indexed_window(
+    db: Session, r: Retrieval, families: Sequence[str], *, group: bool, defer_chunks: bool
+) -> IndexedRead:
+    neighbours = {}
+    if r.embedding is not None:
+        logger.info("search.initial_neighbours.begin", mono_ns=time.monotonic_ns())
+        try:
+            neighbours = {
+                family: discovery_neighbours(db, r, family)
+                for family in families
+                if family in SEMANTIC and not (defer_chunks and family == "content_chunk")
+            }
+        finally:
+            logger.info("search.initial_neighbours.end", mono_ns=time.monotonic_ns())
+    logger.info("search.indexed.begin", mono_ns=time.monotonic_ns())
     try:
-        return {
-            family: discovery_neighbours(db, r, family) for family in families if family in SEMANTIC
-        }
+        return indexed_read(db, r, families, neighbours, group_owners=group)
     finally:
-        logger.info("search.initial_neighbours.end", mono_ns=time.monotonic_ns())
+        logger.info("search.indexed.end", mono_ns=time.monotonic_ns())
+
+
+def _semantic_chunks(db: Session, r: Retrieval, facts: IndexedRead) -> IndexedRead:
+    logger.info("search.extra_semantic.begin", mono_ns=time.monotonic_ns())
+    try:
+        return facts.with_semantic(
+            db, r, {"content_chunk": discovery_neighbours(db, r, "content_chunk")}
+        )
+    finally:
+        logger.info("search.extra_semantic.end", mono_ns=time.monotonic_ns())
+
+
+def _can_enrich_children(db: Session, r: Retrieval, rows: Sequence[_Resource]) -> bool:
+    assert r.embedding is not None
+    missing = [
+        row.ref.id
+        for row in rows
+        if row.ref.scheme == "media" and (row.passage is None or not row.passage.lexical)
+    ]
+    return bool(missing and has_media_vectors(db, r.embedding[0], missing, r.viewer_id))
 
 
 def _rank(
@@ -287,24 +319,30 @@ def _present(
         keys = [(hit.ref.uri, hit.reading_media_id) for hit in occurrences] + [
             (row.ref.uri, row.own.reading_media_id if row.own else None) for row in resources
         ]
-        media_refs = {}
-        for key in keys:
-            item, _ = shown[key]
-            if (
-                not item.missing
-                and item.ref != item.action_ref
-                and item.action_ref.startswith("media:")
-            ):
-                media_refs[key] = assert_resource_ref(item.action_ref)
-        media = media_summaries(
-            db, viewer_id=viewer_id, media_ids=sorted({ref.id for ref in media_refs.values()})
-        )
-        media_by_occurrence = {
-            key: SearchMediaActionOwnerOut(kind="Media", summary=media[ref.id])
-            for key, ref in media_refs.items()
-            if ref.id in media
-        }
         items = [shown[key][0] for key in keys]
+        media = {
+            item.ref: item.preview.body.media_summary
+            for item in items
+            if not item.missing
+            and item.preview.body.kind == "media"
+            and item.ref == f"media:{item.preview.body.media_summary.media_id}"
+        }
+        unresolved_media = {
+            assert_resource_ref(item.action_ref).id
+            for item in items
+            if not item.missing
+            and item.ref != item.action_ref
+            and item.action_ref.startswith("media:")
+            and item.action_ref not in media
+        }
+        media.update(
+            {
+                f"media:{identity}": summary
+                for identity, summary in media_summaries(
+                    db, viewer_id=viewer_id, media_ids=sorted(unresolved_media)
+                ).items()
+            }
+        )
         library_owners = navigation.library_action_owners(db, viewer_id=viewer_id, items=items)
         turns = message_turns(
             db,
@@ -326,47 +364,43 @@ def _present(
             for identity, turn in turns.items()
         }
 
-        def action_owner(key: tuple[str, UUID | None]) -> SearchActionOwnerOut | None:
-            return media_by_occurrence.get(key) or ref_owners.get(shown[key][0].action_ref)
+        def action_owner(item: ResourceItemOut) -> SearchActionOwnerOut | None:
+            if item.missing:
+                return None
+            if item.ref != item.action_ref and (summary := media.get(item.action_ref)) is not None:
+                return SearchMediaActionOwnerOut(kind="Media", summary=summary)
+            return ref_owners.get(item.action_ref)
 
         def occurrence(hit: DiscoveryHit, *, nested: bool = False) -> SearchOccurrenceOut:
             key = hit.ref.uri, hit.reading_media_id
             item, match = shown[key]
             return SearchOccurrenceOut(
                 item=item,
-                action_owner=None if nested else action_owner(key),
+                action_owner=None if nested else action_owner(item),
                 match=match,
                 match_method="lexical" if hit.lexical else "semantic",
-                matched_field="annotation"
-                if hit.family == "highlight_annotation"
-                else "quote"
-                if hit.family == "highlight"
-                else None,
+                matched_field=_MATCHED_FIELD.get(hit.family),
             )
 
         presented_resources = []
         for row in resources:
-            key = row.ref.uri, row.own.reading_media_id if row.own else None
-            item, match = shown[key]
+            own = row.own
+            item, match = shown[(row.ref.uri, own.reading_media_id if own else None)]
             presented_resources.append(
                 SearchResourceOut(
                     section=row.section,
                     item=item,
-                    action_owner=action_owner(key),
+                    action_owner=action_owner(item),
                     name_match=cast(
-                        NameMatch | None, (None, "substring", "prefix", "exact")[row.own.name_tier]
+                        NameMatch | None, (None, "substring", "prefix", "exact")[own.name_tier]
                     )
-                    if row.own
+                    if own
                     else None,
-                    match=match if row.own and terms else None,
-                    match_method=("lexical" if row.own.lexical else "semantic")
-                    if row.own and terms
+                    match=match if own and terms else None,
+                    match_method=("lexical" if own.lexical else "semantic")
+                    if own and terms
                     else None,
-                    matched_field="annotation"
-                    if row.own and row.own.family == "highlight_annotation"
-                    else "quote"
-                    if row.own and row.own.family == "highlight"
-                    else None,
+                    matched_field=_MATCHED_FIELD.get(own.family) if own else None,
                     matching_passage=occurrence(row.passage, nested=True) if row.passage else None,
                 )
             )
@@ -461,42 +495,20 @@ async def search_projected[T](
         defer_chunks = (
             view == "resources" and r.embedding is not None and "content_chunk" in families
         )
-        neighbour_families = (
-            tuple(f for f in families if f != "content_chunk") if defer_chunks else families
+        facts = _indexed_window(
+            db, r, families, group=view == "resources", defer_chunks=defer_chunks
         )
-        neighbours = _neighbours(db, r, neighbour_families)
-        logger.info("search.indexed.begin", mono_ns=time.monotonic_ns())
-        try:
-            facts = indexed_read(db, r, families, neighbours, group_owners=view == "resources")
-        finally:
-            logger.info("search.indexed.end", mono_ns=time.monotonic_ns())
         hits = _rank(facts, r, families, group=view == "resources")
         if view == "resources":
             rows = _resources(_classify_owners(facts, hits, families))
             selected = _enrich(facts, rows[offset : offset + limit], families)
-            if defer_chunks:
-                assert r.embedding is not None
-                missing = [
-                    row.ref.id
-                    for row in selected
-                    if row.ref.scheme == "media"
-                    and (row.passage is None or not row.passage.lexical)
-                ]
-                # Known rows dominate new semantic-only inside owners. Only a
-                # selected media's missing child can still change this full page.
-                if len(rows) < r.k or (
-                    missing and has_media_vectors(db, r.embedding[0], missing, r.viewer_id)
-                ):
-                    logger.info("search.extra_semantic.begin", mono_ns=time.monotonic_ns())
-                    try:
-                        facts = facts.with_semantic(
-                            db, r, {"content_chunk": discovery_neighbours(db, r, "content_chunk")}
-                        )
-                    finally:
-                        logger.info("search.extra_semantic.end", mono_ns=time.monotonic_ns())
-                    hits = _rank(facts, r, families, group=True)
-                    rows = _resources(_classify_owners(facts, hits, families))
-                    selected = _enrich(facts, rows[offset : offset + limit], families)
+            # Known rows dominate new semantic-only inside owners. Only a
+            # selected media's missing child can still change this full page.
+            if defer_chunks and (len(rows) < r.k or _can_enrich_children(db, r, selected)):
+                facts = _semantic_chunks(db, r, facts)
+                hits = _rank(facts, r, families, group=True)
+                rows = _resources(_classify_owners(facts, hits, families))
+                selected = _enrich(facts, rows[offset : offset + limit], families)
             more = len(rows) > offset + limit
             resources, _ = _present(db, facts, viewer_id, query.text, selected, ())
             return SearchResourcesResponse(
@@ -555,15 +567,7 @@ async def preview(
                 semantic_status=status,
             )
         defer_chunks = r.embedding is not None and "content_chunk" in families
-        neighbour_families = (
-            tuple(f for f in families if f != "content_chunk") if defer_chunks else families
-        )
-        neighbours = _neighbours(db, r, neighbour_families)
-        logger.info("search.indexed.begin", mono_ns=time.monotonic_ns())
-        try:
-            facts = indexed_read(db, r, families, neighbours, group_owners=True)
-        finally:
-            logger.info("search.indexed.end", mono_ns=time.monotonic_ns())
+        facts = _indexed_window(db, r, families, group=True, defer_chunks=defer_chunks)
         primary = [f for f in families if f not in GENERATED_FAMILIES | _SAVED]
         saved_families = [f for f in families if f in _SAVED]
 
@@ -595,26 +599,12 @@ async def preview(
             return rows, saved, list(distinct.values())[:8]
 
         rows, saved, inside = compose(facts)
-        if defer_chunks:
-            assert r.embedding is not None
-            missing = [
-                row.ref.id
-                for row in rows
-                if row.ref.scheme == "media" and (row.passage is None or not row.passage.lexical)
-            ]
-            if (
-                len(inside) < 8
-                or any(not hit.lexical for hit in inside)
-                or (missing and has_media_vectors(db, r.embedding[0], missing, r.viewer_id))
-            ):
-                logger.info("search.extra_semantic.begin", mono_ns=time.monotonic_ns())
-                try:
-                    facts = facts.with_semantic(
-                        db, r, {"content_chunk": discovery_neighbours(db, r, "content_chunk")}
-                    )
-                finally:
-                    logger.info("search.extra_semantic.end", mono_ns=time.monotonic_ns())
-                rows, saved, inside = compose(facts)
+        if defer_chunks and (
+            len(inside) < 8
+            or any(not hit.lexical for hit in inside)
+            or _can_enrich_children(db, r, rows)
+        ):
+            rows, saved, inside = compose(_semantic_chunks(db, r, facts))
         resources, passages = _present(db, facts, viewer_id, query.text, rows + saved, inside)
         return SearchPreviewResponse(
             phase=phase,

@@ -15,7 +15,6 @@ from typing import Literal, assert_never
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.engine import MappingResult
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import can_read_media, can_restore_media
@@ -111,9 +110,11 @@ class LibraryAccess:
 
 def _access_rows(
     db: Session, viewer_id: UUID, library_ids: Sequence[UUID], *, lock: bool
-) -> MappingResult:
+) -> list[LibraryAccess]:
+    if not library_ids:
+        return []
     # an owner's delete capability is the role-independent mutability decision.
-    return db.execute(
+    rows = db.execute(
         text(f"""
                 SELECT l.id, l.name, l.owner_user_id, l.is_default, l.system_key,
                        l.order_revision, m.role, caps.*, owner_caps.can_delete AS mutable
@@ -129,27 +130,23 @@ def _access_rows(
             """),
         {"library_ids": list(library_ids), "viewer_id": viewer_id},
     ).mappings()
+    return [LibraryAccess(**row) for row in rows]
 
 
 def access(db: Session, viewer_id: UUID, library_id: UUID, *, lock: bool) -> LibraryAccess:
     """The library and the viewer's role; E_LIBRARY_NOT_FOUND for a non-member.
     `lock` takes the library row lock (READ COMMITTED writers only)."""
-    row = _access_rows(db, viewer_id, [library_id], lock=lock).first()
-    if row is None:
+    rows = _access_rows(db, viewer_id, [library_id], lock=lock)
+    if not rows:
         raise NotFoundError(ApiErrorCode.E_LIBRARY_NOT_FOUND, "Library not found")
-    return LibraryAccess(**row)
+    return rows[0]
 
 
 def library_summaries(
     db: Session, *, viewer_id: UUID, library_ids: Sequence[UUID]
 ) -> dict[UUID, LibraryOut]:
     """Current viewer facts for the requested libraries they may see."""
-    if not library_ids:
-        return {}
-    return {
-        row["id"]: LibraryAccess(**row).out()
-        for row in _access_rows(db, viewer_id, library_ids, lock=False)
-    }
+    return {row.id: row.out() for row in _access_rows(db, viewer_id, library_ids, lock=False)}
 
 
 def lock_library_rows_in_order(db: Session, library_ids: Sequence[UUID]) -> list[UUID]:
