@@ -190,6 +190,7 @@ function createWorkspaceStore(
 ) {
   const listeners = new Set<() => void>();
   let mounted = false;
+  let lastNativeSequence = 0;
   let initialRequested = false;
   const pendingUses = new Map<string, Promise<RecentEntry | null>>();
   function record(pane: WorkspacePane | undefined, previous?: WorkspacePane, initial = false): void {
@@ -225,10 +226,12 @@ function createWorkspaceStore(
     pendingPaneFocus: null,
     pendingPaneEntryDeliveryByPaneId: new Map(initial.panes.flatMap((pane) => {
       const { href } = pane.current_visit;
-      const target = bootHref !== null && pane.id === initial.active_primary_pane_id ? sourceTargetFromHref(href) : null;
+      const incoming = bootHref !== null && pane.id === initial.active_primary_pane_id;
+      const reader = readerRoute(href);
+      const target = incoming || !reader ? sourceTargetFromHref(href) : null;
       const entry: WorkspacePaneEntry | null = resolvePaneRouteModel(href).id === "dailyDate"
         ? {kind: "RevealDailyDate"} : target ? {kind: "InspectSource", target,
-          purpose: bootHref !== null && readerRoute(href) && browser.hasSourceOffer(bootHref) ? "PaintAddress" : "Open"} : null;
+          purpose: !incoming ? "RestoreVisit" : reader && browser.hasSourceOffer(bootHref) ? "PaintAddress" : "Open"} : null;
       return entry ? [[pane.id, {
         activationId: crypto.randomUUID(), paneId: pane.id, visitId: pane.current_visit.id, entry,
       }]] : [];
@@ -881,7 +884,12 @@ function createWorkspaceStore(
       project(true);
       const navigate = (event: Event) => {
         event.preventDefault();
-        const href = normalizeWorkspaceHref((event as CustomEvent<{ href: string }>).detail.href);
+        const request = (event as CustomEvent<{ href: string; nativeSequence?: number }>).detail;
+        if (request.nativeSequence !== undefined) {
+          if (request.nativeSequence <= lastNativeSequence) return;
+          lastNativeSequence = request.nativeSequence;
+        }
+        const href = normalizeWorkspaceHref(request.href);
         if (href) commands.activateWorkspaceTarget({ originPaneId: data.state.active_primary_pane_id, target: { href }, disposition: { kind: "Follow" } });
       };
       window.addEventListener("nexus:navigate", navigate);
