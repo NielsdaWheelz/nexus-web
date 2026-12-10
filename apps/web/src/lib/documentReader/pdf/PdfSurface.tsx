@@ -39,7 +39,7 @@ import type { PdfState, ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
 import { measureScrollport, readScrollport, nextFrame, useScrollport } from "../scrollport";
 import { createPdfFind } from "./find";
-import { pageSize, quadContains, quadRects, rangeQuads, toPage } from "./geometry";
+import { pageSize, quadContains, quadRects, rangeQuads, toPage, uncoveredPencil } from "./geometry";
 import { loadPdfJs, PDF_ASSETS } from "./pdfjs";
 import { preparePdfDestination, type PreparedPdfDestination, type PdfSourceView } from "./destination";
 import styles from "../documentReader.module.css";
@@ -274,18 +274,27 @@ export default function PdfSurface({
       const below = shown.div.querySelector(".textLayer");
       const layer = document.createElement("div");
       layer.className = styles.pdfMarks;
-      for (const mark of current?.identity === doc.identity ? current.marks.toReversed() : []) {
-        if (mark.anchor.kind !== "pdf" || mark.anchor.page !== page) continue;
-        for (const rect of quadRects(mark.anchor.quads, shown.viewport)) {
-          const element = document.createElement("div");
-          element.className = styles.pdfMark;
-          element.toggleAttribute("data-focused", mark.id === current?.focused);
-          element.toggleAttribute("data-hovered", mark.id === current?.hovered);
-          element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
-          if (mark.ink.kind === "fill") element.style.background = `var(--highlight-page-${mark.ink.color})`;
-          else element.setAttribute("data-pencil", "");
-          layer.append(element);
+      const marks = (current?.identity === doc.identity ? current.marks : []).flatMap(mark =>
+        mark.anchor.kind === "pdf" && mark.anchor.page === page
+          ? quadRects(mark.anchor.quads, shown.viewport).map(rect => ({ mark, rect })) : []);
+      const fills = marks.filter(({ mark }) => mark.ink.kind === "fill").map(({ rect }) => rect);
+      for (const { mark, rect } of marks.toReversed()) {
+        const element = document.createElement("div");
+        element.className = styles.pdfMark;
+        element.toggleAttribute("data-focused", mark.id === current?.focused);
+        element.toggleAttribute("data-hovered", mark.id === current?.hovered);
+        element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+        if (mark.ink.kind === "fill") element.style.background = `var(--highlight-page-${mark.ink.color})`;
+        else {
+          element.setAttribute("data-pencil", "");
+          for (const gap of uncoveredPencil(rect, fills)) {
+            const stroke = document.createElement("div");
+            stroke.className = styles.pdfPencil;
+            stroke.style.cssText = `left:${gap.left}px;width:${gap.width}px`;
+            element.append(stroke);
+          }
         }
+        layer.append(element);
       }
       if (layer.hasChildNodes()) shown.div.insertBefore(layer, below);
       const passage = viewRef.current.activePassage;

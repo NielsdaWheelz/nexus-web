@@ -489,7 +489,11 @@
   pointer-events: none;
 }
 
-.pdfMark[data-pencil] { border-block-end: 1px dotted var(--ink-machine-page); }
+.pdfPencil {
+  position: absolute;
+  bottom: 0;
+  border-block-end: 1px dotted var(--ink-machine-page);
+}
 .pdfMark[data-hovered] {
   outline: 1px solid var(--accent-page);
 }
