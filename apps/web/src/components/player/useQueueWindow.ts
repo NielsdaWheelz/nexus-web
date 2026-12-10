@@ -10,14 +10,14 @@ import { flushSync } from "react-dom";
 import type { QueueManifest } from "@/lib/player/queue";
 import { windowRange, windowRanks } from "@/lib/collections/collectionWindow";
 import { scrollFrame } from "@/lib/collections/scrollFrame";
+import type { IndexWindowPlan } from "@/lib/collections/measuredIndexWindow";
 
-export function useQueueWindow({ manifest, root, scrollport, openingEntryId, focusedEntryId, menuEntryId, recoveryEntryIds }: {
+export function useQueueWindow({ manifest, root, scrollport, openingEntryId, focusedEntryId, recoveryEntryIds }: {
   readonly manifest: QueueManifest | null;
   readonly root: RefObject<HTMLElement | null>;
   readonly scrollport: (section: HTMLElement) => HTMLElement | null;
   readonly openingEntryId: string | null;
   readonly focusedEntryId: string | null;
-  readonly menuEntryId: string | null;
   readonly recoveryEntryIds: readonly string[];
 }) {
   const byId = useMemo(() => new Map(manifest?.entries.map((entry, index) => [entry.id, { entry, index }]) ?? []), [manifest]);
@@ -25,13 +25,20 @@ export function useQueueWindow({ manifest, root, scrollport, openingEntryId, foc
   const [view, setView] = useState<{ height: number | null; start: number; end: number }>({ height: null, start: 0, end: 0 });
   const nodes = useRef(new Map<string, HTMLElement>());
   const anchor = useRef<{ queueId: string; id: string; offset: number } | null>(null);
-  const measured = useRef<{ manifest: QueueManifest | null; height: number; width: number; viewport: number; listTop: number } | null>(null);
+  const measured = useRef<{ manifest: QueueManifest; epoch: number; height: number; width: number; viewport: number; listTop: number } | null>(null);
   const pendingScroll = useRef<number | null>(null);
   const work = useRef<((height: number | null) => void) | null>(null);
   const observer = useRef<ResizeObserver | null>(null);
   const ownedPort = useRef<HTMLElement | null>(null);
   const probe = useRef<HTMLElement | null>(null);
   const initialized = useRef(false);
+  const [pinned, setPinned] = useState<{ readonly id: string } | null>(null);
+  const pin = useCallback((id: string) => {
+    const owner = { id };
+    setPinned(owner);
+    return () => setPinned(current => current === owner ? null : current);
+  }, []);
+  const readGeometry = useCallback<() => { epoch: number; height: number } | null>(() => measured.current, []);
   const rowElement = useCallback((id: string) => nodes.current.get(id) ?? null, []);
   let start = Math.min(view.start, count);
   let end = Math.min(view.end, count);
@@ -42,11 +49,14 @@ export function useQueueWindow({ manifest, root, scrollport, openingEntryId, foc
     const position = byId.get(saved.id)?.index;
     if (position !== undefined) ({ start, end } = windowRange({ top: position * view.height - saved.offset, viewport: previous?.viewport ?? 0, height: view.height, count }));
   }
-  const pinnedRanks = [openingEntryId, focusedEntryId, menuEntryId, ...recoveryEntryIds]
+  const pinnedRanks = [openingEntryId, focusedEntryId, pinned?.id ?? null, ...recoveryEntryIds]
     .flatMap(id => { const index = id === null ? undefined : byId.get(id)?.index; return index === undefined ? [] : [index]; });
   const { rows: ranks, demand } = windowRanks({ start, end, count, pinnedRanks,
     retainedRanks: view.height === null && count > 0 && pinnedRanks.length === 0 && start === end ? [0] : [] });
-  const rows = ranks.map(({ index, gap }) => ({ entry: manifest!.entries[index], index, gap }));
+  const slots = ranks.map(({ index, gap }) => ({ index, id: manifest!.entries[index].id,
+    headId: undefined, gapBeforePx: gap * (view.height ?? 0) }));
+  const plan: IndexWindowPlan = view.height === null ? { kind: "Intrinsic", slots }
+    : { kind: "Ready", slots, epoch: previous?.epoch ?? 0, height: view.height, totalHeight: count * view.height, tailGapPx: 0 };
 
   useLayoutEffect(() => {
     const section = root.current;
@@ -68,10 +78,16 @@ export function useQueueWindow({ manifest, root, scrollport, openingEntryId, foc
       }
       const height = observedHeight ?? view.height;
       if (height === null || height <= 0 || port.clientHeight === 0) return;
-      // The composition shares one offset parent. Far-offscreen DOMRects lose
-      // fractional precision; only local layout offsets and observed box size own geometry.
-      if (list.offsetParent !== port.offsetParent) throw new Error("queue list and scrollport must share an offset parent");
-      const listTop = list.offsetTop - port.offsetTop - port.clientTop;
+      // Far-offscreen DOMRects lose fractional precision. The sortable wrapper
+      // adds one local layout origin between the list and the scrollport.
+      const parent = list.offsetParent;
+      const origin = port.offsetParent;
+      let listTop = list.offsetTop - port.offsetTop - port.clientTop;
+      if (parent !== origin) {
+        if (!(parent instanceof HTMLElement) || parent.offsetParent !== origin)
+          throw new Error("queue list and scrollport must share a layout origin");
+        listTop += parent.offsetTop + parent.clientTop;
+      }
       const before = measured.current;
       const retained = anchor.current;
       const changed = before !== null && (before.manifest !== manifest || before.height !== height
@@ -85,7 +101,8 @@ export function useQueueWindow({ manifest, root, scrollport, openingEntryId, foc
         if (index !== undefined) top = Math.max(0, listTop + index * height - (port.clientHeight - height) / 2);
       }
       const bounds = windowRange({ top: top - listTop, viewport: port.clientHeight, height, count });
-      measured.current = { manifest, height, width: port.clientWidth, viewport: port.clientHeight, listTop };
+      measured.current = { manifest, height, epoch: (before?.epoch ?? 0) + Number(changed),
+        width: port.clientWidth, viewport: port.clientHeight, listTop };
       if (height !== view.height || bounds.start !== view.start || bounds.end !== view.end) {
         pendingScroll.current = top;
         setView({ height, ...bounds });
@@ -123,6 +140,6 @@ export function useQueueWindow({ manifest, root, scrollport, openingEntryId, foc
     };
   }, [root]);
 
-  return { byId, rows, demand: demand.map(index => manifest!.entries[index]),
-    height: view.height, geometryReady: view.height !== null || count === 0, rowElement };
+  return { byId, demand: demand.map(index => manifest!.entries[index]), plan, pin, readGeometry,
+    geometryReady: view.height !== null || count === 0, rowElement };
 }

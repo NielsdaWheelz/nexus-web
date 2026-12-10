@@ -28,13 +28,13 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import ResourceList from "@/components/ui/ResourceList";
-import type { CollectionRowView, OrderPresentation } from "@/lib/collections/types";
-import { moveBefore, type OrderRevision } from "@/lib/collections/order";
+import type { OrderPresentation } from "@/lib/collections/types";
+import type { OrderRevision } from "@/lib/collections/order";
 import { useOverlayContainer } from "@/lib/ui/overlay";
 import { isInteractiveTarget } from "@/lib/ui/eventTarget";
 import { suppressPointerReleaseClick, TOUCH_DRAG_CLAIMED } from "@/lib/ui/dragGesture";
 import styles from "./SortableList.module.css";
-import type { MeasuredIndexWindow } from "@/lib/collections/measuredIndexWindow";
+import type { IndexWindowFrame, MeasuredIndexWindow } from "@/lib/collections/measuredIndexWindow";
 
 // The list owns truthful announcements, including the asynchronous acknowledgement.
 const SILENT = {
@@ -43,6 +43,11 @@ const SILENT = {
   onDragOver: () => undefined,
   onDragEnd: () => undefined,
   onDragCancel: () => undefined,
+};
+
+type ItemId = { readonly id: string };
+type SortableWindow = Pick<MeasuredIndexWindow, "plan" | "pin"> & {
+  readGeometry(): Pick<IndexWindowFrame, "height" | "epoch"> | null;
 };
 
 type Point = { readonly x: number; readonly y: number };
@@ -59,6 +64,7 @@ type Drag = {
   readonly title: string;
   readonly ids: readonly string[];
   readonly revision: OrderRevision;
+  readonly firstMovableIndex: number;
   readonly scopeKey: string;
   readonly port: HTMLElement;
   readonly scrollTop: number;
@@ -74,7 +80,7 @@ type Drag = {
   point: Point;
   release: Point | null;
 };
-type Press = Pick<Drag, "id" | "ids" | "revision" | "scopeKey" | "port" | "epoch"> & {
+type Press = Pick<Drag, "id" | "ids" | "revision" | "firstMovableIndex" | "scopeKey" | "port" | "epoch"> & {
   readonly contact: PointerEvent;
   touchId: number | null;
   invalidated: boolean;
@@ -104,11 +110,12 @@ function acceptsTarget(node: HTMLLIElement, target: EventTarget | null): boolean
     : !isInteractiveTarget(target, row);
 }
 
-const Row = memo(function Row({ item, enabled, dragging, renderItem, nodes, position }: {
-  readonly item: CollectionRowView;
+function SortableRow<Item extends ItemId>({ item, current, enabled, dragging, renderItem, nodes, position }: {
+  readonly item: Item;
+  readonly current: boolean;
   readonly enabled: boolean;
   readonly dragging: boolean;
-  readonly renderItem: (item: CollectionRowView) => ReactNode;
+  readonly renderItem: (item: Item) => ReactNode;
   readonly nodes: Map<string, HTMLLIElement>;
   readonly position: { readonly index: number; readonly count: number } | null;
 }) {
@@ -116,11 +123,13 @@ const Row = memo(function Row({ item, enabled, dragging, renderItem, nodes, posi
     if (node) nodes.set(item.id, node);
     else nodes.delete(item.id);
   }} className={styles.item} data-sortable-row-id={item.id}
-    aria-posinset={position ? position.index + 1 : undefined} aria-setsize={position?.count}
+    aria-current={current || undefined} aria-posinset={position ? position.index + 1 : undefined} aria-setsize={position?.count}
     data-draggable={enabled || undefined} data-dragging={dragging || undefined}>
     {renderItem(item)}
   </li>;
-});
+}
+// justify-type-assertion: memo preserves this row's item and renderer relationship.
+const Row = memo(SortableRow) as typeof SortableRow;
 
 /** One registered actor binds the admitted row before the unchanged sensor starts. */
 function GestureSurface({ rootRef, begin, admitted, canActivate, children }: {
@@ -159,24 +168,28 @@ function GestureSurface({ rootRef, begin, admitted, canActivate, children }: {
  * their intent. A physical press outlives semantic cancellation. Rows stay put,
  * and release commits only the painted insertion boundary in its captured order.
  */
-export default function SortableList({ items, order, renderItem, ariaLabel, busy, scrollport = null, onAnnouncement = null, window: indexWindow, listRef }: {
-  readonly items: readonly CollectionRowView[];
+export default function SortableList<Item extends ItemId>({ items, order, renderItem, title, currentIndex, ariaLabel, busy, scrollport = null, onAnnouncement = null, window: indexWindow, listRef }: {
+  readonly items: readonly Item[];
+  readonly title: (item: Item) => string;
+  /** Omit when all entries can move. A queue with an exhausted cursor passes null. */
+  readonly currentIndex?: number | null;
   readonly order: OrderPresentation;
-  readonly renderItem: (item: CollectionRowView) => ReactNode;
+  readonly renderItem: (item: Item) => ReactNode;
   readonly ariaLabel: string;
   readonly busy?: boolean;
   readonly scrollport?: (() => HTMLElement | null) | null;
   readonly onAnnouncement?: ((message: string) => void) | null;
-  readonly window: MeasuredIndexWindow;
-  readonly listRef: RefObject<HTMLUListElement | null>;
+  readonly window: SortableWindow;
+  readonly listRef?: RefObject<HTMLUListElement | null>;
 }) {
+  const firstMovableIndex = currentIndex === undefined ? 0 : currentIndex === null ? items.length : currentIndex + 1;
   const { readGeometry } = indexWindow;
   const root = useRef<HTMLDivElement>(null);
   const nodes = useRef(new Map<string, HTMLLIElement>()).current;
   const held = useRef<Press | null>(null);
   const admitted = useCallback((event: PointerEvent) => held.current?.contact === event, []);
-  const current = useRef({ items, order });
-  useLayoutEffect(() => { current.current = { items, order }; });
+  const current = useRef({ items, order, firstMovableIndex, title });
+  useLayoutEffect(() => { current.current = { items, order, firstMovableIndex, title }; });
   const [drag, setDrag] = useState<Drag | null>(null);
   const active = useRef<Drag | null>(null);
   const [destination, setDestination] = useState<Destination | null>(null);
@@ -225,12 +238,12 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     cancel();
   }, [cancel]);
 
-  const valid = (session: Pick<Drag, "id" | "scopeKey" | "revision" | "ids" | "epoch">) => {
+  const valid = (session: Pick<Drag, "id" | "scopeKey" | "revision" | "ids" | "epoch" | "firstMovableIndex">) => {
     const latest = current.current;
     return visible() && nodes.get(session.id)?.isConnected === true && latest.order.scopeKey === session.scopeKey &&
       (session.epoch === null || readGeometry()?.epoch === session.epoch) &&
       latest.order.state.kind === "Ready" && latest.order.state.revision === session.revision &&
-      latest.items.length === session.ids.length &&
+      latest.firstMovableIndex === session.firstMovableIndex && latest.items.length === session.ids.length &&
       latest.items.every((item, index) => item.id === session.ids[index]);
   };
 
@@ -244,10 +257,11 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
         indexWindow.plan.kind === "Measure" ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         (event.pointerType !== "mouse" && event.pointerType !== "touch") ||
-        latest.order.state.kind !== "Ready" || latest.items.length < 2 || !port || !visible() ||
+        latest.order.state.kind !== "Ready" || latest.items.length - latest.firstMovableIndex < 2 ||
+        latest.items.findIndex(item => item.id === id) < latest.firstMovableIndex || !port || !visible() ||
         !acceptsTarget(node, event.target)) return null;
     held.current = { id, contact: event.nativeEvent, port,
-      scopeKey: latest.order.scopeKey, revision: latest.order.state.revision,
+      scopeKey: latest.order.scopeKey, revision: latest.order.state.revision, firstMovableIndex: latest.firstMovableIndex,
       ids: latest.items.map((item) => item.id), touchId: null, invalidated: false,
       epoch: readGeometry()?.epoch ?? null, releasePin: indexWindow.pin(id) };
     return node;
@@ -318,38 +332,34 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     const top = Math.max(bounds.top, port.top + session.port.clientTop);
     const bottom = Math.min(bounds.bottom, port.top + session.port.clientTop + session.port.clientHeight);
     if (pointer.x < left || pointer.x > right || pointer.y < top || pointer.y > bottom) return null;
-    const remaining = session.ids.filter((id) => id !== session.id);
-    let beforeId: string | null = null;
+    const sourceRank = session.ids.indexOf(session.id);
+    let rank = session.ids.length;
     let edge = 0;
     const frame = readGeometry();
     if (frame !== null) {
-      const sourceRank = session.ids.indexOf(session.id);
-      let rank = Math.max(0, Math.floor((pointer.y - bounds.top) / frame.height + 0.5));
+      rank = Math.max(0, Math.floor((pointer.y - bounds.top) / frame.height + 0.5));
       if (rank === sourceRank) rank += 1;
-      if (rank < session.ids.length) {
-        beforeId = session.ids[rank]!;
-        edge = bounds.top + rank * frame.height;
-      } else {
-        const last = sourceRank === session.ids.length - 1 ? session.ids.length - 2 : session.ids.length - 1;
-        edge = bounds.top + (last + 1) * frame.height;
-      }
+      edge = bounds.top + Math.min(rank, session.ids.length) * frame.height;
     } else {
-      for (const id of remaining) {
+      for (const [index, id] of session.ids.entries()) {
+        if (index === sourceRank) continue;
         const rect = nodes.get(id)?.getBoundingClientRect();
         if (!rect) return null;
         edge = rect.bottom;
         if (pointer.y < rect.top + rect.height / 2) {
-          beforeId = id;
+          rank = index;
           edge = rect.top;
           break;
         }
       }
     }
+    const beforeId = session.ids[rank] ?? null;
     if (beforeId === null ? edge <= top || edge > bottom : edge < top || edge >= bottom) return null;
-    const next = moveBefore(session.ids, session.id, beforeId);
-    if (next === session.ids) return null;
+    // Removing the source shifts every later insertion boundary back one position.
+    const position = Math.min(rank, session.ids.length) - Number(rank > sourceRank) + 1;
+    if (rank < session.firstMovableIndex || position === sourceRank + 1) return null;
     const origin = root.current!.getBoundingClientRect();
-    return { beforeId, position: next.indexOf(session.id) + 1,
+    return { beforeId, position,
       top: edge - origin.top, left: left - origin.left, width: right - left };
   };
 
@@ -359,7 +369,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     if (next && (!previous || next.beforeId !== previous.beforeId)) {
       const target = current.current.items.find((item) => item.id === next.beforeId);
       setAnnouncement(target
-        ? `before “${target.title.text}”, position ${next.position} of ${session.ids.length}.`
+        ? `before “${current.current.title(target)}”, position ${next.position} of ${session.ids.length}.`
         : `last, position ${session.ids.length} of ${session.ids.length}.`);
     }
     setDestination(previous => {
@@ -369,20 +379,15 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     });
   };
 
-  const move = (id: string, beforeId: string | null) => {
-    const latest = current.current;
-    if (latest.order.state.kind !== "Ready" || !visible()) return;
-    const ids = latest.items.map((item) => item.id);
-    const next = moveBefore(ids, id, beforeId);
-    if (next === ids) return;
-    const title = latest.items.find((item) => item.id === id)!.title.text;
-    const scopeKey = latest.order.scopeKey;
+  const move = (session: Drag, target: Destination) => {
+    const { id, revision, scopeKey, title, ids } = session;
+    const order = current.current.order.state;
+    if (order.kind !== "Ready") return;
     setAnnouncement("");
-    void latest.order.state.move({ itemId: id, beforeId,
-      expectedRevision: latest.order.state.revision }).then((outcome) => {
+    void order.move({ itemId: id, beforeId: target.beforeId, expectedRevision: revision }).then((outcome) => {
       if (outcome === "Acknowledged" && visible() &&
           current.current.order.scopeKey === scopeKey && nodes.get(id)?.isConnected) {
-        setAnnouncement(`“${title}” moved to position ${next.indexOf(id) + 1} of ${next.length}.`);
+        setAnnouncement(`“${title}” moved to position ${target.position} of ${ids.length}.`);
       }
     }, (error: unknown) => setDefect({ error }));
   };
@@ -414,8 +419,8 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     const font = getComputedStyle(title);
     const titleRect = title.getBoundingClientRect();
     const session: Drag = {
-      id, title: latest.items.find((item) => item.id === id)!.title.text,
-      ids: press.ids, revision: press.revision,
+      id, title: latest.title(latest.items.find((item) => item.id === id)!),
+      ids: press.ids, revision: press.revision, firstMovableIndex: press.firstMovableIndex,
       scopeKey: press.scopeKey, port, scrollTop: port.scrollTop,
       epoch: press.epoch,
       phase: "Armed", origin, point: origin, release: null, source,
@@ -527,7 +532,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
         painted.current = null;
         setDrag(null);
         setDestination(null);
-        move(session.id, shown.beforeId);
+        move(session, shown);
       }}
     >
       <GestureSurface rootRef={root} begin={begin} admitted={admitted} canActivate={canActivate}>
@@ -536,7 +541,8 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
             const item = items[slot.index];
             return item ? <Fragment key={item.id}>
               {slot.gapBeforePx > 0 ? <li role="presentation" aria-hidden="true" style={{ height: slot.gapBeforePx, flexShrink: 0 }} /> : null}
-              <Row item={item} enabled={order.state.kind === "Ready" && items.length > 1 && indexWindow.plan.kind !== "Measure"}
+              <Row item={item} current={slot.index === currentIndex} enabled={order.state.kind === "Ready" && items.length - firstMovableIndex > 1 &&
+                  slot.index >= firstMovableIndex && indexWindow.plan.kind !== "Measure"}
                 dragging={drag?.id === item.id} renderItem={renderItem} nodes={nodes}
                 position={indexWindow.plan.kind === "Intrinsic" ? null : { index: slot.index, count: items.length }} />
             </Fragment> : null;

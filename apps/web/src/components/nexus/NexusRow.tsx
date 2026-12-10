@@ -202,7 +202,7 @@ export function useNexusMenu(controller: NexusController, rows: readonly NexusRo
       head: { title: summary?.title ?? library?.name ?? row.label,
         cover: remoteArtwork(summary?.show?.image_url ?? (body?.kind === "named" ? body.image_url : null)) },
       thing,
-      open: row.action.kind === "Unavailable" ? null : { kind: "Nexus", activate(disposition) {
+      open: row.action.kind === "Unavailable" ? null : { kind: "Activate", activate(disposition) {
         const shown = stillShown();
         if (!shown || shown.candidate.action.kind !== "Available" || row.action.kind !== "Available"
           || shown.candidate.action.target.kind !== row.action.target.kind) return;

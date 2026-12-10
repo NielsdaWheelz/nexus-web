@@ -27,7 +27,7 @@ export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: M
       const disposition = { kind: choice.disposition };
       const { target } = choice;
       if (!("kind" in target)) ctx.workspace().activateWorkspaceTarget({ ...target, disposition });
-      else if (target.kind === "Nexus") target.activate(disposition);
+      else if (target.kind === "Activate") target.activate(disposition);
       else openExternalResource(target.href, disposition);
       break;
     }
