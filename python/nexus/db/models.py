@@ -1099,22 +1099,6 @@ class FragmentTable(Base):
     end_offset: Mapped[int]
 
 
-class ReaderProfile(Base):
-    """Per-user reader defaults."""
-
-    __tablename__ = "reader_profiles"
-    user_id: Mapped[UUID] = mapped_column(primary_key=True)
-    theme: Mapped[str]
-    font_size_px: Mapped[int]
-    line_height: Mapped[Decimal]
-    font_family: Mapped[str]
-    column_width_ch: Mapped[int]
-    focus_mode: Mapped[str]
-    hyphenation: Mapped[str]
-    # creation metadata only; READER_PROFILE_DEFAULTS owns preference defaults.
-    created_at: Mapped[datetime] = mapped_column(server_default=FetchedValue())
-
-
 class WorkspaceSession(Base):
     """Per user + device persisted workspace pane set."""
 

@@ -238,10 +238,10 @@ internal class DeviceSession private constructor(private val context: Context) {
             require(boundAccount.getString("calendar_time_zone").isNotEmpty())
             val newCardsPerDay = boundAccount.get("cards_new_per_day")
             require(newCardsPerDay is Int && newCardsPerDay in 0..100)
-            binding.getJSONObject("reader_profile")
             binding.getJSONObject("workspace")
             require(binding.get("workspace_revision") is String)
             require(Regex("0|[1-9][0-9]*").matches(binding.getString("workspace_revision")))
+            value.put("binding", JSONObject(binding, arrayOf("account", "workspace", "workspace_revision")))
         }
         return value
     }
@@ -378,7 +378,6 @@ internal class DeviceSession private constructor(private val context: Context) {
             if (expected != null && expected != remoteAccount) throw NexusOriginError(409, "E_DIFFERENT_ACCOUNT")
             val previous = envelope?.optJSONObject("binding")
             val binding = JSONObject().put("account", data.getJSONObject("account"))
-                .put("reader_profile", data.getJSONObject("reader_profile"))
                 .put("workspace", previous?.getJSONObject("workspace") ?: data.getJSONObject("workspace"))
                 .put("workspace_revision", previous?.getString("workspace_revision") ?: "0")
             persist(validate(JSONObject().put("format_version", 1).put("binding", binding)))

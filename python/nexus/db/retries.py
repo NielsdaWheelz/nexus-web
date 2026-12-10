@@ -40,7 +40,6 @@ RETRYABLE_UNIQUE_CONSTRAINTS = frozenset(
         "uix_resource_versions_lane",
         "uix_resource_view_states_endpoint_order",
         "uix_resource_view_states_edge_occurrence",
-        "reader_profiles_pkey",
         "uq_reader_media_state_user_media",
         "uq_consumption_queue_items_user_media",
         "uq_consumption_completion_facts_user_media",

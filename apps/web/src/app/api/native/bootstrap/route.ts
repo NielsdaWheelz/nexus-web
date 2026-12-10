@@ -30,14 +30,12 @@ export async function GET(request: Request): Promise<NextResponse> {
   const effect = { kind: 'Write', writes: [...live.writes, ...device.writes] } as const;
   try {
     const context = { accessToken: live.accessToken, deviceId: device.deviceId };
-    const [me, profile, sessions] = await Promise.all([
+    const [me, sessions] = await Promise.all([
       callFastAPI<ApiJson<'/me', 'get'>>('/me', { context }),
-      callFastAPI<ApiJson<'/me/reader-profile', 'get'>>('/me/reader-profile', { context }),
       callFastAPI<ApiJson<'/me/workspace-session', 'get'>>('/me/workspace-session', { context }),
     ]);
     const data: NativeBootstrap = {
       account: { account_id: me.data.user_id, calendar_time_zone: me.data.calendar_time_zone, cards_new_per_day: me.data.cards_new_per_day },
-      reader_profile: profile.data,
       workspace: enterWorkspace(sessions.data.own, sessions.data.most_recent_elsewhere, null),
       refresh_after_ms: refreshAfterMs(live.cookies),
     };
