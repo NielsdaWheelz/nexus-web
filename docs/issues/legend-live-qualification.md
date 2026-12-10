@@ -10,4 +10,6 @@ an isolated android 16 avd booted and installed the debug apk. `dumpsys window w
 
 the same runtime passed all 40 warm chromium measurements, with a maximum of 345.8 ms. two separate replays each proved the loaded stale model refusal before handoff and the typed admission refusal after handoff. the latter left the exact question and quote editable, with no accepted run or authored write.
 
+the first hardware-rendered run could not initialize egl because the runner lacked the display connection. a private boot probe verified host graphics when supplied the desktop display. the next exact build signed in, focused the note field in 72.2 ms during its trusted tap, and reported the native keyboard. the emulator then reported a bad colour buffer and adb went offline. its package and mapping cleanup could not be confirmed. the read-only emulator, private adb server and checkout were removed. named diagnostics were reopened and hashed. the next run uses stock-resolution software rendering and the same timing gates.
+
 resolve when the targeted chromium cases pass, the exact packaged build passes both journey repetitions and all eight timing gates, and the remaining subcases in the legend table have evidence. installed-phone checks have their own owner-deferred record. [journeys](../legend.md#proof-and-delivery)
