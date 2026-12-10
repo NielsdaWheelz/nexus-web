@@ -53,7 +53,8 @@ let outdated = false;                                        // a 426 seen
 let unreachable = false;                                     // the last request to nexus got no response
 let misses = 0;                                              // session reads without an answer, running
 let pushes = 0;
-const presentations = new Map<number, { primary: string | null }>();   // by window: a popup opened on a record, awaiting its hello
+const presentations = new Map<number, { tag: string; primary: string | null }>();
+let presenting = Promise.resolve();                          // each native open owns its popup URL until dispatch
 let clicks = Promise.resolve();                               // serialize the url check through birth, including its store commit
 const reads = new Map<number, Reading>();                     // by tab id: one read a tab
 const waiters = new Map<number, (port: browser.runtime.Port) => void>();   // content ports awaited, by tab id
@@ -142,7 +143,8 @@ browser.runtime.onConnect.addListener(port => {
     void Promise.all([...view.shown].map(id => sweep(id, view.refusals.has(id)))).then(push);
   });
   // justify-type-assertion: the port reaches our same-build popup only.
-  port.onMessage.addListener(raw => { void act(view, raw as ViewCommand); });
+  const presentation = port.sender.url?.split("#")[1];
+  port.onMessage.addListener(raw => { void act(view, raw as ViewCommand, presentation); });
 });
 browser.runtime.onMessage.addListener((raw: unknown, sender) => addX(raw, sender));
 addEventListener("online", () => { void wake(); });
@@ -539,14 +541,19 @@ async function addX(raw: unknown, sender: browser.runtime.MessageSender): Promis
 
 // --- popups ----------------------------------------------------------------------
 
-async function act(view: View, command: ViewCommand): Promise<void> {
+async function act(view: View, command: ViewCommand, presentation: string | undefined): Promise<void> {
   await ready;
   switch (command.kind) {
     case "hello": {
       const pending = presentations.get(command.window_id);
       let primary: string | null;
-      if (pending !== undefined) { presentations.delete(command.window_id); primary = pending.primary; }
-      else {   // a toolbar click on the window's active tab
+      if (presentation !== undefined) {
+        primary = null;
+        if (pending?.tag === presentation) {
+          presentations.delete(command.window_id);
+          primary = pending.primary;
+        }
+      } else {   // a toolbar click on the window's active tab
         const [tab] = await browser.tabs.query({ active: true, windowId: command.window_id });
         // justify-ignore-error: a failed birth opens the drop without the click; see the contract's trade-offs.
         primary = tab?.id === undefined ? null : await click(tab.url ?? "", cardOf(tab.url ?? ""), tab.id).catch(() => null);
@@ -576,22 +583,26 @@ function show(view: View, primary: string | null): void {
   void push();
 }
 
-/** Open the popup in a window on a record, or on the drop alone. A port already
-    answered there takes it as its primary; else it waits, one a window, for the
-    popup's hello, pinning its record five seconds at most. */
-async function present(windowId: number, primary: string | null): Promise<void> {
-  const open = [...views.values()].find(view => view.window_id === windowId);
-  if (open !== undefined) { show(open, primary); return; }
-  const pending = { primary };
-  presentations.set(windowId, pending);
-  const unpin = () => {
-    if (presentations.get(windowId) === pending) presentations.delete(windowId);
-    if (primary !== null) void sweep(primary, false);
-  };
-  setTimeout(unpin, PRESENTATION_MS);
-  try {
-    if ((await browser.windows.get(windowId)).focused) await browser.browserAction.openPopup({ windowId }); else unpin();
-  } catch { unpin(); } // justify-ignore-error: presentation is optional; the record is stored and the badge speaks for it.
+/** A programmatic popup carries its own tag even if its record's pin expires. */
+function present(windowId: number, primary: string | null): Promise<void> {
+  presenting = presenting.then(async () => {
+    const open = [...views.values()].find(view => view.window_id === windowId);
+    if (open !== undefined) { show(open, primary); return; }
+    const pending = { tag: crypto.randomUUID(), primary };
+    presentations.set(windowId, pending);
+    const unpin = () => {
+      if (presentations.get(windowId) === pending) presentations.delete(windowId);
+      if (primary !== null) void sweep(primary, false);
+    };
+    setTimeout(unpin, PRESENTATION_MS);
+    try {
+      if (!(await browser.windows.get(windowId)).focused) { unpin(); return; }
+      await browser.browserAction.setPopup({ windowId, popup: `popup.html#${pending.tag}` });
+      try { await browser.browserAction.openPopup({ windowId }); }
+      finally { await browser.browserAction.setPopup({ windowId, popup: null }); }
+    } catch { unpin(); } // justify-ignore-error: presentation is optional; the record is stored and the badge speaks for it.
+  });
+  return presenting;
 }
 
 /** Tell every answered popup what it shows, and the badge what waits. */

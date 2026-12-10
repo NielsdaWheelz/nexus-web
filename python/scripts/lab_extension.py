@@ -136,7 +136,7 @@ return at;"""
 let popup = document.querySelector('browser[webextension-view-type="popup"]');
 if (popup === null) throw new Error("lab: no extension popup is open");
 // justify-polling: firefox swaps the preload browser into the shown panel; re-query until popup.html commits.
-while (!popup.browsingContext?.currentWindowGlobal?.documentURI?.spec.endsWith("/popup.html")) {
+while (!popup.browsingContext?.currentWindowGlobal?.documentURI?.filePath.endsWith("/popup.html")) {
   await new Promise(r => setTimeout(r, 10));
   if (!(popup = document.querySelector('browser[webextension-view-type="popup"]'))) throw new Error("lab: the extension popup closed");
 }

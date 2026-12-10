@@ -251,11 +251,11 @@ and a 409 while `Asked { Source }`, expecting no target at revision 7. look agai
 
 popup ⇄ background, one port `VIEW_PORT`, the two types above. the popup never fetches and never stores.
 
-`hello` is sent on the popup's first focus, never on load: firefox preloads the document on mousedown (`popup.tsx:1-3`, `:72`). the popup sends it once per document (`popup.tsx:40-43`); a second would be read as a toolbar click. a presentation pending for that window is consumed: a link or x add names its record as primary, a peek names none. otherwise it is a toolbar click on the window's active tab. a port already focused in that window takes a new presentation as its primary (`background.ts:200-202`).
+`hello` is sent once on the popup's first focus, since firefox can preload the document on mousedown. a direct toolbar click opens the default popup url and adds the active tab on hello. a programmatic open gives the popup a tagged url for dispatch, then restores the default. a hello with the matching window and tag consumes its presentation: a link or x add names its record as primary, a peek names none. a tagged hello with no matching presentation shows the drop alone. a port already focused in that window takes a new presentation as its primary.
 
 what a port is sent: its primary; then every `Refused` record; then every unsettled record, newest first. a record a port has shown stays in its list until the port closes, whatever becomes of it. a read in progress has no record; the shell sends its slip itself, under the id and url its record will take: the card so far, `breathing · off · off`, `reading`, `keep this tab open`.
 
-what is deleted: when a port closes, every settled record it showed. when a record settles as `Kept` or `Undone` and no open port shows it, that record, at once, unless a pending presentation names it; a presentation unclaimed after five seconds is dropped, and its record swept by the same rule. a `Refused` record stays until a port has shown it and closed.
+what is deleted: when a port closes, every settled record it showed. when a record settles as `Kept` or `Undone` and no open port shows it, that record, at once, unless a pending presentation names it. after five seconds an unclaimed presentation releases its pin and the same sweep applies. its url still identifies the popup as programmatic. a `Refused` record stays until a port has shown it and closed.
 
 a toolbar click, in the background (`click`):
 
@@ -407,7 +407,7 @@ real firefox, headless, through pr 1's driver. cases name controls by role and a
    - *first glance.* `article.html`: its title, author, date and a loaded picture (`naturalWidth > 0`) within 400 ms. the pdf link: a cloth cover in `--cloth-<n>` with no text and no `img`, titled beside it with its link text.
    - *reading.* `heavy.html`: `reading` within 400 ms, then `added`. close the tab while it says `reading`: on the next open the drop lists it as `not added` with its reason, and zero items.
    - *refused unseen.* go offline, `add link to nexus` on the link to `article.html`, close the popup at `added`, go online: the badge shows `!`. `show the drop`: the row says `not added` with its reason. close: the badge is empty and the row is gone.
-   - *peek.* `show the drop` on `article.html` with nothing waiting: the popup opens, zero items.
+   - *peek.* `show the drop` on `article.html` with nothing waiting: the popup opens, zero items. the same holds when its first focus arrives after five seconds. after dismissing a peek before it focuses, a direct toolbar click still adds the active tab.
    - *signed out.* on a fresh profile, click: `added`, `sign in to send`. sign in: one item.
    - *refused.* click on `empty.html`: `not added` and its reason, zero items.
    - *x link.* `add link to nexus` on the x link: `added`, then `in nexus`; one item for that url.
