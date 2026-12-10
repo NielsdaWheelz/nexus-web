@@ -94,7 +94,7 @@ class EdgeCreateInput(_Closed): kind: EdgeKind | None; rationale: str; source: E
   `edge_create` locks the account, lowers each quote with `prepare_citation` as `card_create` does, commits the captures in one `authored.server_command`, then `create_edge`. `_ASSISTANT_ENDPOINTS` gains `passage_anchor`. the receipt's subjects come from the result's `source_uri` and `target_uri` (`presentation.py:191-197`); quote text is never a stored target key. the input limit and the refusals become `card.create`'s. `edge_create` and its undo call `invalidate_evidence` for each near owner. a passage outlives an undone link, in search too, as a card's does.
 - **composition.** the map is the one read. the store turns roots into entries and marks. the host owns facets and filters marks. the reader paints. the pane draws entries. `Passage` draws quotes. no layer reads another's state.
 
-**models.** none for the fold, the marks or the facets: each is a pure function over the map and one set. the reveal request keeps its shape and gains the arrival's fence. the rewrite has [one](models/Rewrite.tla).
+**models.** mark precedence and facet filtering are pure. the [arrival reveal](models/ApparatusReveal.tla) moves from inspection to an exact landing, then to an offered and settled reveal. an offer can open a column so its row can mount. a newer arrival, a closed pane, or a restored visit retires the offer. settlement can mark a row only for the current activation. the rewrite has [its own model](models/Rewrite.tla).
 
 ## boundaries
 
@@ -133,6 +133,15 @@ each pr passes `./scripts/test` alone and reports net handwritten lines and bran
 - on a restore: no database check refuses `passage_anchor` on an assistant edge (`0306:1833` should have gone with its column in `0340`).
 - pencil in the handset's webview and in webkit. it painted in firefox 157 and chromium 156 (`~/.cache/nexus-reader/pencil-check/`); webkit did not launch on the desk.
 - whether a press on `more` closes an open menu (`overlay.ts` was not read).
+
+**production census, 2026-12-10.** schema `0364` has no assistant edges, passage-end
+edges, or highlight-create receipts. the rewrite is skipped. 797 discovery
+facts end at spans. the 100 ordinal citations include 14 outgoing media
+citations, which place a point, and two incoming media citations, which open
+the whole work. there are no frozen incoming media citations. the x-only
+incidence cannot resolve to media text or pdf quads. the production density is
+zero pencilled words per 1,000. the counts-only queries and verified results
+are in `~/.local/state/nexus-web/apparatus/census/`.
 
 | # | journey | red today |
 | --- | --- | --- |
@@ -221,7 +230,7 @@ a second panel, for pr 3 and 4, found that near words are a slice of the page an
 
 the first draft also kept unit and server tests. the repository tracks none and runs none; that sentence is cut.
 
-unverified still: every claim under step 0; that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
+unverified still: the restore check and webkit paint under step 0; that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
 
 ## owner answers
 
