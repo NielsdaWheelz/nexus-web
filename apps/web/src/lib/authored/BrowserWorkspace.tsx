@@ -36,7 +36,7 @@ type EntryState =
   | { kind: "retiring"; pending: BrowserRetirementPending | null; error?: unknown }
   | { kind: "unavailable"; error: unknown }
   | { kind: "first_read"; early: EarlyRead; failed?: boolean }
-  | { kind: "open"; early: EarlyRead | null; binding: BrowserBinding; lifetime: string | null; locationFailure: LocationFailure; cardsPacingPending: boolean; selected: SelectedEntry | null };
+  | { kind: "open"; early: EarlyRead | null; binding: BrowserBinding; lifetime: string | null; locationFailure: LocationFailure; bootHref: string | null; cardsPacingPending: boolean; selected: SelectedEntry | null };
 
 function storageUnavailable(error: unknown) {
   if (!("indexedDB" in globalThis)) return true;
@@ -158,7 +158,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       if (opened === null && selected === null) { releaseAccount(); releaseAccount = bindApiAccount(binding.account.account_id); }
       opened = { accountId: binding.account.account_id, lifetime };
       const cardsPacingPending = restored && lifetime !== null && navigator.onLine && navigator.locks !== undefined;
-      setState({ kind: "open", early, binding: { ...binding, workspace: enterWorkspace(binding.workspace, null, href) }, lifetime, locationFailure, selected, cardsPacingPending });
+      setState({ kind: "open", early, binding: { ...binding, workspace: enterWorkspace(binding.workspace, null, href) }, lifetime, locationFailure, bootHref: href, selected, cardsPacingPending });
       if (cardsPacingPending) {
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
         void navigator.locks.request(browserSettingsRefreshLock, { signal: deadline }, async () => {
@@ -282,7 +282,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       {state.kind === "open" ? <Suspense fallback={early ? null : <EntryNotice fact="opening workspace…" />}>
         <AuthenticatedShell key={state.lifetime ?? state.binding.account.account_id}
           binding={state.binding} lifetime={state.lifetime} note={state.selected?.note ?? null} libraries={state.selected?.libraries ?? null}
-          renderEnvironment={renderEnvironment} cardsPacingPending={state.cardsPacingPending} locationFailure={state.locationFailure} />
+          renderEnvironment={renderEnvironment} cardsPacingPending={state.cardsPacingPending} locationFailure={state.locationFailure} bootHref={state.bootHref} />
       </Suspense> : null}
     </SelectedReadPlacementContext>;
   }

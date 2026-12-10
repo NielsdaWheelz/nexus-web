@@ -69,6 +69,7 @@ export default function AuthenticatedShell(props: {
   account: AuthenticatedAccount;
   renderEnvironment: RenderEnvironment;
   initialState: WorkspaceState;
+  bootHref?: string | null;
   initialPresentations?: InitialPresentations;
   deviceContent?: ReactNode;
   locationLinkFailure: "TooLong" | "CalendarUnavailable" | null;
@@ -100,7 +101,7 @@ export default function AuthenticatedShell(props: {
                     <ActivityCapture />
                     <ServerArrivalsProvider>
                       <ReaderProvider>
-                        <Workspace accountId={props.account.accountId} initialState={props.initialState}
+                        <Workspace accountId={props.account.accountId} initialState={props.initialState} bootHref={props.bootHref ?? null}
                           browserLifetime={props.browserLifetime} initialPresentations={props.initialPresentations} locationLinkFailure={props.locationLinkFailure} bindSignIn={bindSignIn} />
                       </ReaderProvider>
                     </ServerArrivalsProvider>
@@ -122,6 +123,7 @@ export default function AuthenticatedShell(props: {
 function Workspace(props: {
   accountId: string;
   initialState: WorkspaceState;
+  bootHref: string | null;
   browserLifetime?: string;
   initialPresentations?: InitialPresentations;
   locationLinkFailure: "TooLong" | "CalendarUnavailable" | null;
@@ -157,7 +159,7 @@ function Workspace(props: {
         className={styles.columnProbe}
       />
       {columnWidthPx !== null && <WorkspaceStoreProvider
-        browserLifetime={props.browserLifetime} initialState={props.initialState}
+        browserLifetime={props.browserLifetime} initialState={props.initialState} bootHref={props.bootHref}
         columnWidthPx={columnWidthPx}
       >
         <ChatWorkOwners />

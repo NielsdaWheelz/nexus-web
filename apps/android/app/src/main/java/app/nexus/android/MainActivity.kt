@@ -449,10 +449,11 @@ class MainActivity : AppCompatActivity() {
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             return
         }
+        val launch = intent
         lifecycleScope.launch {
             try { deviceSession.initialize() } catch (_: LocalStateError) { /* entry owns visible repair state */ }
             CardsReminder.ensureArmed(this@MainActivity)
-            loadUrlFromIntent(intent)
+            loadUrlFromIntent(launch.takeIf { intent === it })
             deviceSession.setForeground(true)
         }
     }
@@ -674,9 +675,12 @@ class MainActivity : AppCompatActivity() {
         if (current != null && appRouter.isAppRoute(current)) {
             pendingAppLink = uri
             flushAppLink()
-        } else {
+        } else if (isShareRoute(uri)) {
             pendingAppLink = null
             webView.loadUrl(uri.toString())
+        } else {
+            pendingAppLink = uri
+            webView.loadUrl(BuildConfig.NEXUS_BASE_URL)
         }
     }
 
@@ -700,7 +704,8 @@ class MainActivity : AppCompatActivity() {
             (uri.encodedFragment?.let { "#$it" } ?: "")
         webView.evaluateJavascript(
             "(function(){var event=new CustomEvent('nexus:navigate',{cancelable:true,detail:{href:" +
-                JSONObject.quote(href) + "}});window.dispatchEvent(event);return event.defaultPrevented;})()",
+                JSONObject.quote(href) + ",nativeSequence:" + sequence +
+                "}});window.dispatchEvent(event);return event.defaultPrevented;})()",
         ) { handled ->
             if (handled == "true" && stillCurrent()) pendingAppLink = null
         }
