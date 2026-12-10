@@ -118,7 +118,11 @@ export interface Reader {
     readonly target: ReaderTarget | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
     readonly signal?: AbortSignal;
   }): Promise<NavOutcome>;
+  /** Accept one turn if the mounted surface has text lines. */
+  turn(direction: "forward" | "backward"): boolean;
   returnToSpot(): Promise<NavOutcome>;
+  /** A measured relative movement has the same ownership and progress as a wheel. */
+  shift(by: number): Promise<NavOutcome>;
   continueHere(): void;
   dismissNavigationFailure(expected: NavigationFailure): void;
   retireNavigationAttempt(): void;
@@ -146,6 +150,7 @@ export interface SurfaceHandle extends Positioner {
   measureBounds(): DOMRect | null;
   captureSelection(): SelectionEvent | null;
   focusSource(): void;
+  turn?(direction: "forward" | "backward"): void;
   /** A newer intent retires geometry queued before the navigator admitted work. */
   retireReflow(): void;
   setZoom?(zoom: number | null): void;
@@ -291,6 +296,15 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     navigator.retireNavigationAttempt();
   }
 
+  function takeInput(direction: "forward" | "backward" | "none") {
+    surface?.retireReflow();
+    options.host?.onIntent?.({ kind: "Read" });
+    input = { at: performance.now(), direction };
+    inputCount += 1;
+    isAway = false;
+    navigator.cancel();
+  }
+
   async function applySnapshot(snapshot: CursorSnapshot) {
     input = { at: -Infinity, direction: "none" };
     const doc = ready();
@@ -430,6 +444,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       geometryListeners.add(listener);
       return () => geometryListeners.delete(listener);
     },
+    turn(direction) {
+      if (!surface?.turn || surface.identity !== ready()?.doc.identity) return false;
+      surface.turn(direction);
+      return true;
+    },
     measurePassage(passage) {
       return passage.identity === ready()?.doc.identity &&
         surface?.identity === passage.identity
@@ -538,13 +557,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
         }),
       );
     },
-    input(direction) {
-      surface?.retireReflow();
-      options.host?.onIntent?.({ kind: "Read" });
-      input = { at: performance.now(), direction };
-      inputCount += 1;
-      isAway = false;
-      navigator.cancel();
+    input: takeInput,
+    shift(by) {
+      if (!Number.isFinite(by) || by === 0) return Promise.resolve({ kind: "Unchanged" });
+      takeInput(by > 0 ? "forward" : "backward");
+      return navigator.shift(by);
     },
     async reflow(change) {
       if (state.navigation.positioning) return navigator.reflow(change);

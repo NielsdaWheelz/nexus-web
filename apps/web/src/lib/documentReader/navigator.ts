@@ -31,10 +31,11 @@ export interface NavState {
 }
 export type NavSnapshot = Pick<NavState, "mode" | "origin" | "originUnavailable">;
 type To = ReaderTarget | Placement;
+type PositionCommand = To | { readonly kind: "shift"; readonly by: number };
 export interface Positioner {
   capture(): Placement | null;
   /** Position cancellation ends with movement; inspection paint retains its host's lifetime. */
-  position(to: To, signal: AbortSignal, inspectionSignal: AbortSignal | null): Promise<NavOutcome>;
+  position(to: PositionCommand, signal: AbortSignal, inspectionSignal: AbortSignal | null): Promise<NavOutcome>;
 }
 export interface Navigator {
   state(): NavState;
@@ -46,6 +47,7 @@ export interface Navigator {
   enter(target: ReaderTarget, saved: Locator | null): Promise<NavOutcome>;
   restore(placement: Placement, state: NavSnapshot, signal?: AbortSignal): Promise<NavOutcome>;
   seek(): { settle(moved: boolean): void; cancel(): void } | null;
+  shift(by: number): Promise<NavOutcome>;
   returnToSpot(): Promise<NavOutcome>;
   /** The placement to adopt as the cursor, or null when there is none. */
   continueHere(): Placement | null;
@@ -73,7 +75,7 @@ const READING: NavState = {
 };
 
 interface Request {
-  readonly kind: "inspect" | "entry" | "return" | "apply" | "reflow";
+  readonly kind: "inspect" | "entry" | "return" | "apply" | "reflow" | "shift";
   readonly controller: AbortController;
   readonly departure: Placement | null;
   readonly previous: NavSnapshot;
@@ -112,9 +114,9 @@ export function createNavigator(
     if (kind !== "reflow") reflowTarget = null;
     // A superseded request keeps its departure: the viewport may be mid-move.
     const departure =
-      kind === "entry" || kind === "apply" || kind === "reflow"
-        ? null
-        : (surface()?.capture() ?? request?.departure ?? null);
+      kind === "inspect" || kind === "return"
+        ? surface()?.capture() ?? request?.departure ?? null
+        : null;
     const previous = request?.previous ?? {
       mode: state.mode, origin: state.origin, originUnavailable: state.originUnavailable,
     };
@@ -197,7 +199,7 @@ export function createNavigator(
     return outcome;
   }
 
-  async function run(req: Request | null, target: To | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>)): Promise<NavOutcome> {
+  async function run(req: Request | null, target: PositionCommand | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>)): Promise<NavOutcome> {
     if (req === null) return { kind: "Unavailable", reason: "CaptureUnavailable" };
     try {
       const to = typeof target === "function" ? await target(req.controller.signal) : target;
@@ -209,7 +211,7 @@ export function createNavigator(
           ? await handle.position(to, req.controller.signal, req.inspectionSignal)
           : { kind: "Unavailable", reason: "PositioningFailed" };
       if (
-        to !== null && request === req && !req.controller.signal.aborted &&
+        to !== null && !("kind" in to && to.kind === "shift") && request === req && !req.controller.signal.aborted &&
         (req.kind !== "reflow" || req.operation === "Restore") &&
         (outcome.kind === "Arrived" || outcome.kind === "Unchanged")
       ) {
@@ -265,6 +267,7 @@ export function createNavigator(
       finally { signal?.removeEventListener("abort", abort); }
     },
     apply: (to, purpose) => run(begin("apply", purpose), to),
+    shift: (by) => run(begin("shift", "Open"), { kind: "shift", by }),
     reflow({ placement, change }) {
       const to = reflowTarget ?? placement;
       if (state.positioning || to === null) {

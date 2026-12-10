@@ -411,7 +411,7 @@ function MediaPane({ record, lease, overlay }: {
         host: { scrollport: (element: HTMLElement, geometryChanged: (reason: "Occlusion" | "Layout") => void) => {
           const releaseScroll = publishPaneScroll(element);
           readerScrollport.current = element;
-          const releaseChrome = chrome.registerReaderScrollport(element);
+          const releaseChrome = chrome.registerReaderScrollport(element, () => readerRef.current?.turn("forward") ?? false);
           const releaseViewport = viewport.registerReaderScrollport(element, geometryChanged);
           return () => {
             if (readerScrollport.current === element) readerScrollport.current = null;

@@ -176,6 +176,7 @@
 }
 
 .column[data-type-role] {
+  position: relative;
   box-sizing: content-box;
   max-width: var(--reader-column);
   margin-inline: auto;
@@ -183,6 +184,20 @@
   line-height: var(--reader-line);
   /* Keep fractional advances for the web face at a device pixel ratio of 1. */
   text-rendering: geometricPrecision;
+}
+
+.turnTick {
+  position: absolute;
+  inset-inline-start: var(--space-2);
+  inline-size: var(--space-2);
+  block-size: 2px;
+  transform: translateY(-50%);
+  background: var(--rubric);
+  opacity: 0;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .turnTick { background: Highlight; }
 }
 
 .unit > [data-reader-text] {

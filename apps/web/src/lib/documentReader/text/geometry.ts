@@ -39,6 +39,7 @@ export interface TextCapture {
   readonly placement: Omit<Placement, "identity">;
 }
 export interface TextGeometry {
+  pageLines(bounds: DOMRectReadOnly, linePitch: number): PageLines | null;
   capture(): TextCapture | null;
   /** Keep one destination laid out; a new position releases the previous one. */
   realize(to: ReaderTarget | Placement): () => void;
@@ -61,6 +62,29 @@ export interface TextGeometry {
 
 const CACHE = 8;
 const TOLERANCE_PX = 2;
+
+type Line = Pick<DOMRectReadOnly, "top" | "bottom">;
+type PageLines = { readonly first: Line; readonly last: Line };
+
+/** Whole visual lines, including inline fragments raised above their baseline. */
+export function lineEdges(
+  rects: readonly Pick<DOMRectReadOnly, "top" | "bottom" | "width">[],
+  top: number,
+  bottom: number,
+): PageLines | null {
+  const lines: Line[] = [];
+  for (const rect of rects.filter(rect => rect.width > 0 && rect.bottom > rect.top).sort((a, b) => a.top - b.top)) {
+    const tail = lines.at(-1);
+    if (tail &&
+      Math.min(tail.bottom, rect.bottom) - rect.top > Math.min(tail.bottom - tail.top, rect.bottom - rect.top) / 2) {
+      lines[lines.length - 1] = { top: tail.top, bottom: Math.max(tail.bottom, rect.bottom) };
+    } else {
+      lines.push({ top: rect.top, bottom: rect.bottom });
+    }
+  }
+  const whole = lines.filter(line => line.top >= top && line.bottom <= bottom);
+  return whole.length < 2 ? null : { first: whole[0], last: whole[whole.length - 1] };
+}
 
 export function createTextGeometry(
   scrollport: HTMLElement,
@@ -139,7 +163,7 @@ export function createTextGeometry(
   }
 
   /** Source boundaries, not enclosing parent boxes: a parent can surround another source. */
-  function rangeBelow(y: number, view: DOMRect): SourceRange | null {
+  function rangeBelow(y: number, view: DOMRectReadOnly): SourceRange | null {
     let [lo, hi] = [0, doc.ranges.length];
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
@@ -262,6 +286,29 @@ export function createTextGeometry(
       };
       releaseRealized = release;
       return release;
+    },
+    pageLines(bounds, linePitch) {
+      // Include the fragments of both boundary lines before testing which are whole.
+      const top = bounds.top - linePitch;
+      const bottom = bounds.bottom + linePitch;
+      const first = rangeBelow(top, bounds);
+      const last = rangeBelow(bottom, bounds);
+      if (!first || !last) return null;
+      const rects: DOMRect[] = [];
+      const stop = doc.ranges.indexOf(last);
+      for (let i = doc.ranges.indexOf(first); i <= stop; i++) {
+        const range = doc.ranges[i];
+        const start = range === first ? offsetAt(range, top) : range.start;
+        const end = range === last ? Math.min(range.end, offsetAt(range, bottom) + 1) : range.end;
+        const found = entry(range.unit);
+        if (!found || start >= end) continue;
+        for (const span of resolveDomTextRanges(found.cursor, start, end) ?? []) {
+          probe.setStart(span.startContainer, span.startOffset);
+          probe.setEnd(span.endContainer, span.endOffset);
+          rects.push(...probe.getClientRects());
+        }
+      }
+      return lineEdges(rects, bounds.top, bounds.bottom);
     },
     capture() {
       const snapshot = readScrollport(scrollport);
