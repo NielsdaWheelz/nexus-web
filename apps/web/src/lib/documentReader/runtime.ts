@@ -19,12 +19,13 @@ import {
   type Viewport,
 } from "./model";
 import {
+  admitVisit,
   createPosition,
   type NavOutcome,
   type NavigationFailure,
-  type NavSnapshot,
   type NavState,
   type Positioner,
+  type ReaderVisit,
 } from "./position";
 import type { FindSource } from "@/lib/find/find";
 import type { Mark, Passage, PassageGeometry, SelectionEvent } from "./DocumentReader";
@@ -40,12 +41,12 @@ import {
 export type ReaderEntry =
   | { readonly kind: "Visit"; readonly visit: ReaderVisit | null }
   | { readonly kind: "Public"; readonly target: ReaderTarget | null };
-export interface ReaderVisit {
-  readonly identity: string;
-  readonly revision: number | null;
-  readonly placement: Placement;
-  readonly navigation: NavSnapshot;
-}
+export type { ReaderVisit } from "./position";
+type InitialClaim =
+  | { readonly kind: "Visit"; readonly visit: ReaderVisit }
+  | { readonly kind: "Public"; readonly target: ReaderTarget }
+  | { readonly kind: "Saved"; readonly locator: Locator }
+  | { readonly kind: "Start" };
 export interface ReaderOptions {
   readonly source: ReaderSource;
   /** null: read-only, no status strip. */
@@ -216,7 +217,8 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
   let surface: SurfaceHandle | null = null;
   let loading: AbortController | null = null;
   let binding: {
-    entry: ReaderEntry | null;
+    claim: InitialClaim;
+    remembered: ReaderVisit | null;
     saved: Locator | null;
     inputCount: number;
   } | null = null;
@@ -242,13 +244,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
   const ready = () =>
     state.document.status === "ready" ? state.document : null;
   const revision = () => state.progress?.kind === "Ready" ? progressSnapshot(state.progress.view).revision : null;
-  function admitVisit(visit: ReaderVisit | null, identity: string): ReaderVisit | null {
-    if (visit?.identity !== identity) return null;
-    const current = revision();
-    if (visit.revision === null || current === null || current <= visit.revision) return visit;
-    if (visit.navigation.mode === "Reading") return null;
-    sync?.holdAfterVisit(visit.revision);
-    return visit;
+  function visitFor(remembered: ReaderVisit | null, identity: string): ReaderVisit | null {
+    const admitted = admitVisit(remembered, identity, revision());
+    if (!admitted) return null;
+    if (admitted.hold !== null) sync?.holdAfterVisit(admitted.hold);
+    return admitted.visit;
   }
   const locator = (placement: Placement, terminal = false): Locator | null => {
     const doc = ready();
@@ -302,10 +302,12 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     input = { at: performance.now(), direction };
     inputCount += 1;
     isAway = false;
-    const visit = binding?.entry?.kind === "Visit" ? binding.entry.visit : null;
-    const early = visit && visit.identity === surface?.identity
-      ? visit.navigation.mode === "Exploring" ? visit.navigation.origin : { kind: "placement" as const, placement: visit.placement }
-      : binding?.saved ? { kind: "saved" as const, locator: binding.saved } : undefined;
+    const waiting = binding?.claim;
+    const early = waiting?.kind === "Visit" ?
+      waiting.visit.navigation.mode === "Exploring" ? waiting.visit.navigation.origin
+        : { kind: "placement" as const, placement: waiting.visit.placement }
+      : waiting?.kind === "Saved" ? { kind: "saved" as const, locator: waiting.locator }
+        : waiting === undefined ? undefined : null;
     position.interrupt(early);
     options.host?.onIntent?.({ kind: "Read" });
   }
@@ -373,11 +375,14 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
         }
         input = { at: -Infinity, direction: "none" };
       }
-      binding = {
-        entry: previous === null ? options.entry : null,
-        saved: view && savedLocator(view),
-        inputCount: inputAtLoad,
-      };
+      const entry = previous === null ? options.entry : null;
+      const saved = view && savedLocator(view);
+      const remembered = entry?.kind === "Visit" ? entry.visit : null;
+      const visit = visitFor(remembered, doc.identity);
+      const claim: InitialClaim = entry?.kind === "Public" && entry.target !== null ? { kind: "Public", target: entry.target }
+        : visit !== null ? { kind: "Visit", visit }
+          : saved !== null ? { kind: "Saved", locator: saved } : { kind: "Start" };
+      binding = { claim, saved, remembered, inputCount: inputAtLoad };
       set({
         document: current?.doc.identity === doc.identity
           ? { ...current, doc: displayed, structure: displayed.kind === "text" ? structureOf(displayed, null) : current.structure, refreshFailed: false }
@@ -413,29 +418,27 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     const pending = binding;
     if (!doc || !pending || surface?.identity !== doc.doc.identity) return;
     binding = null;
-    const visit = pending.entry?.kind === "Visit" ? pending.entry.visit : null;
+    const { claim, saved, remembered } = pending;
     let outcome: "Restored" | "Absent" | "Failed" = "Absent";
     if (inputCount === pending.inputCount) {
-      const { entry, saved } = pending;
       if (saved?.kind === "pdf")
         surface.setZoom?.(saved.zoom === null ? null : clampZoom(saved.zoom));
-      const admitted = admitVisit(visit, doc.doc.identity);
-      const initial = entry?.kind === "Public" ? entry.target : null;
-      const placed = initial !== null ? await position.enter(initial, saved)
-        : admitted !== null ? await position.restore(admitted.placement, admitted.navigation)
-          : null;
-      if (admitted !== null && placed !== null)
+      const placed = claim.kind === "Public" ? await position.enter(claim.target, saved)
+        : claim.kind === "Visit" ? await position.restore(claim.visit.placement, claim.visit.navigation)
+          : claim.kind === "Saved" ? await position.restoreSaved(claim.locator)
+            : await position.apply({ kind: "edge", edge: "start" }, "Restore");
+      if (claim.kind === "Visit")
         outcome = placed.kind === "Arrived" || placed.kind === "Unchanged" ? "Restored" : "Failed";
-      if (inputCount === pending.inputCount && (placed === null || placed.kind === "Unavailable")) {
-        const restored = saved && await position.restoreSaved(saved);
-        if (inputCount === pending.inputCount && (restored === null || restored.kind === "Unavailable")) {
+      if (inputCount === pending.inputCount && placed.kind === "Unavailable" && claim.kind !== "Start") {
+        const fallback = saved && (claim.kind === "Saved" ? placed : await position.restoreSaved(saved));
+        if (inputCount === pending.inputCount && (fallback === null || fallback.kind === "Unavailable")) {
           if (saved) set({ savedSpotUnavailable: true });
           await position.apply({ kind: "edge", edge: "start" }, "Restore");
         }
       }
     }
     // A title reread keeps this restoration; a different publication retires it.
-    if (ready()?.doc.identity === doc.doc.identity) set({ restored: true, viewRestoration: { snapshot: visit, sourceIdentity: doc.doc.identity, outcome } });
+    if (ready()?.doc.identity === doc.doc.identity) set({ restored: true, viewRestoration: { snapshot: remembered, sourceIdentity: doc.doc.identity, outcome } });
   }
 
   return {
@@ -487,11 +490,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       input = { at: -Infinity, direction: "none" };
       const identity = ready()?.doc.identity;
       if (identity === undefined || identity !== snapshot.identity) return { kind: "Unavailable", reason: "SourceChanged" };
-      const visit = admitVisit(snapshot, identity);
+      const visit = visitFor(snapshot, identity);
       set({ viewRestoration: null });
       const saved = state.progress?.kind === "Ready" ? savedLocator(state.progress.view) : null;
       const outcome = visit !== null ? await position.restore(visit.placement, visit.navigation, signal)
-        : saved ? await position.restoreSaved(saved) : await position.apply({ kind: "edge", edge: "start" }, "Restore");
+        : saved ? await position.restoreSaved(saved, signal) : await position.apply({ kind: "edge", edge: "start" }, "Restore", signal);
       if (ready()?.doc.identity === identity && !signal?.aborted)
         set({ viewRestoration: { snapshot, sourceIdentity: identity, outcome: visit === null ? "Absent"
           : outcome.kind === "Arrived" || outcome.kind === "Unchanged" ? "Restored" : "Failed" } });

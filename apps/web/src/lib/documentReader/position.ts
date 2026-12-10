@@ -30,8 +30,23 @@ export interface NavState {
   readonly failure: NavigationFailure | null;
 }
 export type NavSnapshot = Pick<NavState, "mode" | "origin" | "originUnavailable">;
+export interface ReaderVisit {
+  readonly identity: string;
+  readonly revision: number | null;
+  readonly placement: Placement;
+  readonly navigation: NavSnapshot;
+}
+
+export function admitVisit(visit: ReaderVisit | null, identity: string, revision: number | null):
+  { readonly visit: ReaderVisit; readonly hold: number | null } | null {
+  if (visit?.identity !== identity) return null;
+  if (visit.revision === null || revision === null || revision <= visit.revision) return { visit, hold: null };
+  return visit.navigation.mode === "Exploring" ? { visit, hold: visit.revision } : null;
+}
+
 type To = ReaderTarget | Placement;
 type PositionCommand = To | { readonly kind: "shift"; readonly by: number };
+type PositionTarget = PositionCommand | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
 export interface Positioner {
   capture(): Placement | null;
   /** Position cancellation ends with movement; inspection paint retains its host's lifetime. */
@@ -46,7 +61,7 @@ export interface Position {
   /** A fresh entry (deep link): exploring from the start, origin = the saved cursor. */
   enter(target: ReaderTarget, saved: Locator | null): Promise<NavOutcome>;
   restore(placement: Placement, state: NavSnapshot, signal?: AbortSignal): Promise<NavOutcome>;
-  restoreSaved(locator: Locator): Promise<NavOutcome>;
+  restoreSaved(locator: Locator, signal?: AbortSignal): Promise<NavOutcome>;
   seek(): { settle(moved: boolean): void; cancel(): void } | null;
   shift(by: number): Promise<NavOutcome>;
   returnToSpot(): Promise<NavOutcome>;
@@ -55,7 +70,7 @@ export interface Position {
   /** Adopt an explicitly supplied reading point; its caller owns the cursor. */
   readFrom(): void;
   /** Restore, remote, reset: fenced, ends Reading. */
-  apply(to: To, purpose: "Open" | "Restore"): Promise<NavOutcome>;
+  apply(to: To, purpose: "Open" | "Restore", signal?: AbortSignal): Promise<NavOutcome>;
   /** Preserve the last explicit target, or measured passage, through a layout change. */
   reflow(input: {
     readonly placement: Placement | null;
@@ -221,8 +236,9 @@ export function createPosition(
     return outcome;
   }
 
-  async function run(req: Request | null, target: PositionCommand | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>)): Promise<NavOutcome> {
+  async function run(req: Request | null, target: PositionTarget): Promise<NavOutcome> {
     if (req === null) return { kind: "Unavailable", reason: "CaptureUnavailable" };
+    if (request !== req || req.controller.signal.aborted) return { kind: "Cancelled" };
     try {
       const to = typeof target === "function" ? await target(req.controller.signal) : target;
       if (request !== req || req.controller.signal.aborted) return { kind: "Cancelled" };
@@ -252,6 +268,21 @@ export function createPosition(
     }
   }
 
+  async function ownedRun(req: Request | null, target: PositionTarget, signal: AbortSignal | undefined): Promise<NavOutcome> {
+    if (req === null || signal === undefined) return run(req, target);
+    const abort = () => {
+      req.controller.abort();
+      if (request === req) cancel();
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    try {
+      return await run(req, target);
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  }
+
   return {
     state: () => state,
     async inspect({ target, signal }, kind = "inspect") {
@@ -259,18 +290,7 @@ export function createPosition(
       const req = begin(kind, "Open");
       if (req === null) return { kind: "Unavailable", reason: "CaptureUnavailable" };
       req.inspectionSignal = signal ?? null;
-      // The signal owns this request, never whichever request is current later.
-      const abort = () => {
-        req.controller.abort();
-        if (request === req) cancel();
-      };
-      signal?.addEventListener("abort", abort, { once: true });
-      if (signal?.aborted) abort();
-      try {
-        return await run(req, target);
-      } finally {
-        signal?.removeEventListener("abort", abort);
-      }
+      return ownedRun(req, target, signal);
     },
     enter: (target, saved) => run(begin("entry", "Open", saved, saved && { kind: "saved", locator: saved }), target),
     async restore(placement, previous, signal) {
@@ -278,22 +298,17 @@ export function createPosition(
       cancel();
       publish({ mode: previous.mode, origin: previous.origin, originUnavailable: previous.originUnavailable, positioning: false, failure: null });
       const req = begin("reflow", "Restore", null, previous.mode === "Exploring" ? previous.origin : { kind: "placement", placement });
-      if (!req) return { kind: "Unavailable", reason: "PositioningFailed" };
-      const abort = () => {
-        req.controller.abort();
-        if (request === req) cancel();
-      };
-      signal?.addEventListener("abort", abort, { once: true });
-      if (signal?.aborted) abort();
-      try { return await run(req, placement); }
-      finally { signal?.removeEventListener("abort", abort); }
+      return ownedRun(req, placement, signal);
     },
-    restoreSaved(locator) {
+    restoreSaved(locator, signal) {
+      if (signal?.aborted) return Promise.resolve({ kind: "Cancelled" });
       const target = hooks.locate(locator);
       if (target === null) return Promise.resolve({ kind: "Unavailable", reason: "TargetUnavailable" });
-      return run(begin("apply", "Restore", null, { kind: "saved", locator }), target);
+      return ownedRun(begin("apply", "Restore", null, { kind: "saved", locator }), target, signal);
     },
-    apply: (to, purpose) => run(begin("apply", purpose), to),
+    apply(to, purpose, signal) {
+      return signal?.aborted ? Promise.resolve({ kind: "Cancelled" }) : ownedRun(begin("apply", purpose), to, signal);
+    },
     shift: (by) => run(begin("shift", "Open"), { kind: "shift", by }),
     reflow({ placement, change }) {
       const to = reflowTarget ?? placement;
