@@ -162,7 +162,7 @@
   --highlight-page-pink: #fcc5d6;
   --highlight-page-purple: #ddccfb;
   --find-page: #06717a;
-
+  --accent-page: var(--brand-fg-on-light);
 }
 
 /* A host beside a text uses margin type; a full-screen companion keeps page type. */
