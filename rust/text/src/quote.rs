@@ -20,7 +20,6 @@ pub struct Normalizer {
     normalized: u32,
     delta: i64,
     space: Option<(u32, u32)>,
-    last_end: u32,
 }
 
 impl Normalizer {
@@ -37,7 +36,7 @@ impl Normalizer {
             bounds.push(lo);
         });
         if last {
-            bounds.push(self.last_end);
+            bounds.push(self.raw);
         }
         let mut edits = Vec::new();
         for (i, raw) in bounds.into_iter().enumerate() {
@@ -57,7 +56,6 @@ impl Normalizer {
             raw,
             normalized,
             space,
-            last_end,
             ..
         } = self;
         let mut output = |s: Scalar| {
@@ -65,9 +63,7 @@ impl Normalizer {
             let lo = sources[0];
             let hi = sources[sources.len() - 1] + 1;
             if whitespace(s.ch) {
-                if *normalized != 0 {
-                    *space = Some((space.map_or(lo, |s| s.0), hi));
-                }
+                *space = Some((space.map_or(lo, |s| s.0), hi));
             } else {
                 if let Some((lo, hi)) = space.take() {
                     emit(' ', lo, hi);
@@ -75,7 +71,6 @@ impl Normalizer {
                 }
                 emit(s.ch, lo, hi);
                 *normalized += 1;
-                *last_end = (*last_end).max(hi);
             }
         };
         for ch in text.chars() {
@@ -84,8 +79,31 @@ impl Normalizer {
         }
         if last {
             nfc.finish(&mut output);
+            if let Some((lo, hi)) = space.take() {
+                emit(' ', lo, hi);
+                *normalized += 1;
+            }
         }
     }
+}
+
+fn visit_trimmed(text: &str, mut emit: impl FnMut(char, u32, u32)) -> u32 {
+    let mut end = 0;
+    let mut space = None;
+    Normalizer::default().visit(text, true, |ch, lo, hi| {
+        if ch == ' ' {
+            space = Some((lo, hi));
+        } else {
+            if let Some((lo, hi)) = space.take()
+                && end != 0
+            {
+                emit(' ', lo, hi);
+            }
+            emit(ch, lo, hi);
+            end = end.max(hi);
+        }
+    });
+    end
 }
 
 pub fn normalize(text: &str) -> Norm {
@@ -93,12 +111,11 @@ pub fn normalize(text: &str) -> Norm {
         text: String::new(),
         bounds: Vec::new(),
     };
-    let mut normalizer = Normalizer::default();
-    normalizer.visit(text, true, |ch, lo, _| {
+    let end = visit_trimmed(text, |ch, lo, _| {
         result.text.push(ch);
         result.bounds.push(lo);
     });
-    result.bounds.push(normalizer.last_end);
+    result.bounds.push(end);
     result
 }
 
@@ -106,7 +123,7 @@ pub fn quote_context(text: &str, start: u32, end: u32) -> (String, String) {
     let mut prefix = std::collections::VecDeque::with_capacity(64);
     let mut suffix = String::new();
     let mut suffix_len = 0;
-    Normalizer::default().visit(text, true, |ch, lo, hi| {
+    visit_trimmed(text, |ch, lo, hi| {
         if hi <= start {
             if prefix.len() == 64 {
                 prefix.pop_front();
@@ -188,7 +205,7 @@ pub fn place(
         let trailing_space = s.text.ends_with(whitespace);
         let mut text = String::new();
         let mut chars = Vec::new();
-        Normalizer::default().visit(s.text, true, |ch, lo, hi| {
+        visit_trimmed(s.text, |ch, lo, hi| {
             chars.push((text.len(), lo, hi));
             text.push(ch);
         });

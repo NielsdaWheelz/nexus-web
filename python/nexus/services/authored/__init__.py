@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID, uuid5
 
+from nexus_text import normalize, passage_id
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -677,19 +678,8 @@ def passage_ref(
 ) -> tuple[str, dict[str, str], bool]:
     """Resolve the canonical binding before lowering a capture under the same lock."""
     lock_account(db, account_id)
-    binding = helper.call(
-        {
-            "op": "passage_binding",
-            "account_id": str(account_id),
-            "source_ref": source_ref,
-            "exact": exact,
-            "prefix": prefix,
-            "suffix": suffix,
-        }
-    )
-    semantic_key = compute_anchor_key(
-        exact=binding["normalized_exact"], prefix=binding["prefix"], suffix=binding["suffix"]
-    )
+    normalized_exact = normalize(exact).text
+    semantic_key = compute_anchor_key(exact=normalized_exact, prefix=prefix, suffix=suffix)
     known = db.scalar(
         text(
             "SELECT anchor_id FROM authored_passages WHERE account_id=:a "
@@ -697,9 +687,19 @@ def passage_ref(
         ),
         {"a": account_id, "source": source_ref, "key": semantic_key},
     )
-    if known is not None:
-        binding["anchor_id"] = str(known)
-    return f"passage_anchor:{binding['anchor_id']}", binding, known is None
+    anchor_id = str(
+        known or passage_id(str(account_id), source_ref, normalized_exact, prefix, suffix)
+    )
+    return (
+        f"passage_anchor:{anchor_id}",
+        {
+            "anchor_id": anchor_id,
+            "normalized_exact": normalized_exact,
+            "prefix": prefix,
+            "suffix": suffix,
+        },
+        known is None,
+    )
 
 
 def append_link(owner: str, item: str) -> dict[str, Any]:

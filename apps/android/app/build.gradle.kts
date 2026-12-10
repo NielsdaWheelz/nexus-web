@@ -217,14 +217,15 @@ val buildPackagedUi = tasks.register<BuildPackagedUi>("buildPackagedUi") {
     description = "Builds the installed workspace."
     workingDir = webDir
     commandLine("bun", "run", "build:android")
-    inputs.dir(webDir.resolve("src"))
+    inputs.files(fileTree(webDir.resolve("src")) { exclude("lib/player/generated-resume/**") })
     inputs.dir(webDir.resolve("scripts"))
     inputs.file(webDir.resolve("vite.android.config.ts"))
     inputs.file(webDir.resolve("vite.authored.config.ts"))
-    inputs.dir(rootProject.projectDir.resolve("../../node/authored"))
+    inputs.files(fileTree(rootProject.projectDir.resolve("../../node/authored")) { exclude("dist/**") })
     inputs.files(fileTree(rootProject.projectDir.resolve("../../rust/podcast-resume")) {
         exclude("target/**", "model/**")
     })
+    inputs.files(fileTree(rootProject.projectDir.resolve("../../rust/text")) { exclude("target/**") })
     inputs.files(fileTree(webDir.resolve("public")) { exclude("pdfjs/**", "_nexus/**", "workspace-sw.js") })
     inputs.property("storageOrigin", providers.environmentVariable("R2_S3_API_ORIGIN").orElse(""))
     inputs.file(webDir.resolve("package.json"))

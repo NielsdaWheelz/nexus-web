@@ -1,3 +1,6 @@
+[workspace]
+members = ["build-wasm"]
+
 [package]
 name = "nexus-text"
 version = "0.1.0"

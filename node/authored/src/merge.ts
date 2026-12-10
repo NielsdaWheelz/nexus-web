@@ -111,7 +111,7 @@ function resourceMerge(old:ResourceState|null,patch:ResourcePatch):ResourceState
     }
   }
 }
-function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh" | "accepted_feed", complete?: Change): Corpus {
+function mergeStates(states: Corpus, changes: readonly Change[], complete?: Change): Corpus {
   const resources=new Map(states.resources.map(r=>[r.ref,r]));
   const links=new Map(states.links.map(l=>[l.link_id,l]));
   const passages=new Map(states.passages.map(p=>[p.anchor_id,p]));
@@ -125,7 +125,7 @@ function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh"
   const reviewKey = (row: CardReview) => `${row.ref}/${row.id}`;
   const reviews = new Map(states.card_reviews.map(row => [reviewKey(row), row]));
   for(const change of changes) {
-    validateChange(change, origin);
+    validateChange(change);
     if(encodedAuthoredBytes(complete ?? change)>MAX_COMMAND_BYTES) throw new CommandTooLargeError();
     for(const patch of change.resources) resources.set(patch.ref,resourceMerge(resources.get(patch.ref)??null,patch));
     for (const row of change.work_selections) {
@@ -213,13 +213,13 @@ function mergeStates(states: Corpus, changes: readonly Change[], origin: "fresh"
 }
 
 export function mergeChanges(states: Corpus, changes: readonly Change[]): MergeResult {
-  return project(mergeStates(states, changes, "fresh"));
+  return project(mergeStates(states, changes));
 }
 
 /** The account feed already admitted each passage under its writer's normalization. */
 export async function mergeAcceptedFeed(accountId: string, states: Corpus, changes: readonly Change[]): Promise<MergeResult> {
   await validateBindings(accountId, states, changes);
-  return project(mergeStates(states, changes, "accepted_feed"));
+  return project(mergeStates(states, changes));
 }
 
 function project(merged: Corpus): MergeResult {
@@ -256,7 +256,7 @@ export function readChangePrefix(base: Corpus, change: Change): () => Corpus {
       work_selections:change.work_selections.slice(selections), todos:change.todos.slice(todos),
       habits:change.habits.slice(habits), habit_checks:change.habit_checks.slice(checks),
       cards:change.cards.slice(cards), card_reviews:change.card_reviews.slice(reviews)};
-    current = mergeStates(current, [suffix], "fresh", change);
+    current = mergeStates(current, [suffix], change);
     for (const row of current.resources) if (!checked.has(row)) {
       projectResource(row);
       checked.add(row);

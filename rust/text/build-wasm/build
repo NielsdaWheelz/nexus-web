@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 1 ]]; then
+  echo 'usage: build-wasm/build <output-directory>' >&2
+  exit 2
+fi
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+cd "$(dirname "$0")"
+
+if [[ $(wasm-bindgen --version) != 'wasm-bindgen 0.2.105' ]]; then
+  echo 'build-wasm requires wasm-bindgen 0.2.105' >&2
+  exit 2
+fi
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-../target}"
+# Remap paths recorded by rustc. Cargo hashes workspace-relative package paths
+# for symbols. Host-built dependencies still affect those hashes, so the
+# helper's byte comparison uses the pinned toolchain on x86_64 gnu linux.
+crate=$(cd .. && pwd)
+cargo_home=${CARGO_HOME:-"$HOME/.cargo"}
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$crate=rust/text"$'\x1f'"--remap-path-prefix=$cargo_home=/cargo"
+cargo build --locked --release --lib --target wasm32-unknown-unknown
+wasm-bindgen --target web --remove-name-section --out-dir "$out" "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/nexus_text_wasm.wasm"

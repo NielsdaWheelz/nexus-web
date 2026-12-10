@@ -11,21 +11,18 @@ part inside the slice must agree; the quote itself never leaves the slice.
 from __future__ import annotations
 
 import unicodedata
-from array import array
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from enum import Enum
 from uuid import UUID
 
+from nexus_text import normalize, quote_context
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from nexus.db.models import NoteBlock
 from nexus.services.media_text_scope import text_scope_rows_sql
-
-# The codepoint window of context stored either side of a matched quote.
-PREFIX_SUFFIX_WINDOW = 64
 
 
 class QuoteStatus(str, Enum):
@@ -40,7 +37,8 @@ class NormalizedText:
     """Normalized character ``i`` spans ``[boundaries[i], boundaries[i + 1])`` in the NFC source."""
 
     text: str
-    boundaries: array[int]
+    boundaries: list[int]
+    source: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,22 +82,20 @@ _NO_MATCH = OwnerQuoteMatch(QuoteStatus.no_match, None, None, None, "", "", None
 _EMPTY_EXACT = OwnerQuoteMatch(QuoteStatus.empty_exact, None, None, None, "", "", None, None)
 
 
-def normalize_for_match(text: str) -> NormalizedText:
+def match_text(text: str) -> NormalizedText:
+    # The existing matcher addresses NFC coordinates. Note projection still
+    # maps those coordinates to its stored text until placement replaces it.
     nfc = unicodedata.normalize("NFC", text)
-    chars: list[str] = []
-    boundaries = array("Q", [0])
-    i = 0
-    while i < len(nfc):
-        j = i + 1
-        if nfc[i].isspace():
-            while j < len(nfc) and nfc[j].isspace():
-                j += 1
-            chars.append(" ")
-        else:
-            chars.append(nfc[i])
-        boundaries.append(j)
-        i = j
-    return NormalizedText(text="".join(chars), boundaries=boundaries)
+    norm = normalize(nfc)
+    words, bounds = norm.text, norm.bounds
+    # The legacy matcher compares the length of context at cuts before trimming.
+    if bounds[0] > 0:
+        words = " " + words
+        bounds.insert(0, 0)
+    if bounds[-1] < len(nfc):
+        words += " "
+        bounds.append(len(nfc))
+    return NormalizedText(words, bounds, nfc)
 
 
 def find_quote_candidates(
@@ -154,13 +150,6 @@ def _quote_candidates(
         start = normalized.text.find(exact, start + 1)
 
 
-def context_window(normalized: NormalizedText, *, start: int, end: int) -> tuple[str, str]:
-    """Nearest 64 normalized scalars each side, trimmed (shorter at boundaries)."""
-    prefix = normalized.text[max(0, start - PREFIX_SUFFIX_WINDOW) : start].strip()
-    suffix = normalized.text[end : end + PREFIX_SUFFIX_WINDOW].strip()
-    return prefix, suffix
-
-
 def load_normalized_media_sources(
     db: Session, *, media_id: UUID, cache: MediaSourceCache | None = None
 ) -> list[NormalizedOwnerSource]:
@@ -183,7 +172,7 @@ def load_normalized_media_sources(
             fragment_id,
             t_start,
             t_end,
-            normalize_for_match(words[start:end]),
+            match_text(words[start:end]),
             start,
             start > 0,
             end < len(words),
@@ -228,16 +217,14 @@ def match_quote_in_sources(
     if hit is None:
         return _NO_MATCH
     source, candidate = hit
-    context_prefix, context_suffix = context_window(
-        source.normalized, start=candidate.normalized_start, end=candidate.normalized_end
-    )
+    context = quote_context(source.normalized.source, candidate.raw_start, candidate.raw_end)
     return OwnerQuoteMatch(
         status=QuoteStatus.unique,
         fragment_id=source.fragment_id,
         raw_start=source.base + candidate.raw_start,
         raw_end=source.base + candidate.raw_end,
-        prefix=context_prefix,
-        suffix=context_suffix,
+        prefix=context.prefix,
+        suffix=context.suffix,
         t_start_ms=source.t_start_ms,
         t_end_ms=source.t_end_ms,
     )
@@ -262,7 +249,7 @@ def resolve_owner_quote(
         ).scalar_one_or_none()
         if body_text is None:
             return _NO_MATCH
-        sources = [NormalizedOwnerSource(None, None, None, normalize_for_match(body_text))]
+        sources = [NormalizedOwnerSource(None, None, None, match_text(body_text))]
         match = match_quote_in_sources(sources, exact=exact, prefix=prefix, suffix=suffix)
         return project_note_match(body_text, match, exact=exact)
     sources = load_normalized_media_sources(db, media_id=owner_id, cache=sources_cache)
@@ -297,6 +284,6 @@ def project_note_match(text: str, match: OwnerQuoteMatch, *, exact: str) -> Owne
                 remaining[component] -= 1
                 start = min(start, index)
                 end = index + 1
-    if normalize_for_match(text[start:end]).text.strip() != exact:
+    if normalize(text[start:end]).text != exact:
         return _NO_MATCH
     return replace(match, raw_start=start, raw_end=end)

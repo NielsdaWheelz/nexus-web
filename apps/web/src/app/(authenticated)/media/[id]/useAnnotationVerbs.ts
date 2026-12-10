@@ -30,7 +30,7 @@ import type { HighlightColor } from "@/lib/documentReader/model";
 
 import { useWritingRuntime } from "@/lib/notes/hooks";
 import { LocalCommitError, isAuthoredStorageFailure } from "@/lib/notes/runtime";
-import { normalizeQuote } from "@nexus/authored/identity";
+import { normalize } from "@nexus/authored/rules";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useShareController } from "@/lib/sharing/controller";
 import { anchoredShareOpenOptions } from "@/lib/sharing/openOptions";
@@ -232,7 +232,7 @@ export function useAnnotationVerbs(input: {
     const fits = next.kind === "Captured" && capture !== null && capture.sourceRef === annotation?.sourceRef && session.identity === next.identity && (
       scope.kind === "unit" ? next.anchor.kind === "text" && next.anchor.unit === scope.unit
         : scope.kind === "page" ? next.anchor.kind === "pdf" && next.anchor.page === scope.page
-          : normalizeQuote(capture.selection.quote_exact) === normalizeQuote(annotation.selection.quote_exact));
+          : normalize(capture.selection.quote_exact).text === normalize(annotation.selection.quote_exact).text);
     if (fits) return { annotation: annotation!, capture: capture! };
     showBounds({ ...session, issue: { reason: "the highlight is unchanged.", fact: scope.kind === "quote" ? "that text doesn’t match the original quote."
       : scope.kind === "page" ? "that selection isn’t on this highlight’s page." : "that selection isn’t in this highlight’s section." } });

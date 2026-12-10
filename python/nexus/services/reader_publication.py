@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from lxml.html import fragment_fromstring
+from nexus_text import normalize
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, defer
 
@@ -393,7 +394,6 @@ def repair_reader_html(
     from nexus.services.fragment_tables import insert_fragment_tables
     from nexus.services.html_tree import inner_html, normalize_html5_shape
     from nexus.services.media_parts import require_unpinned_source
-    from nexus.services.text_quote import normalize_for_match
 
     def named_bounds(
         structure: CanonicalStructure, names: dict[str, int]
@@ -493,10 +493,7 @@ def repair_reader_html(
         if not isinstance(quote, dict) or not isinstance(quote.get("exact"), str):
             raise ValueError("Repair cannot prove a retained quote's shape")
         selectors.append(
-            tuple(
-                normalize_for_match(quote.get(key) or "").text.strip()
-                for key in ("exact", "prefix", "suffix")
-            )
+            tuple(normalize(quote.get(key) or "").text for key in ("exact", "prefix", "suffix"))
         )
         targets.append(
             (
@@ -522,7 +519,7 @@ def repair_reader_html(
             quote = evidence.quote
             selectors.append(
                 tuple(
-                    normalize_for_match(value or "").text.strip()
+                    normalize(value or "").text
                     for value in (quote.exact, quote.prefix, quote.suffix)
                 )
             )

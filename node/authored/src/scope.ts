@@ -1,6 +1,6 @@
 /** Read-only search inputs. A revision publishes only after bounded metadata and
  * authorized text pages finish. These facts grant no reader or authored ownership. */
-import { normalizeQuote } from "./identity.ts";
+import { Normalizer, normalize } from "./rules.ts";
 
 export type SearchScope = { kind: "all"; id: null } | { kind: "media" | "library"; id: string };
 export const SEARCH_FAMILIES = ["notes", "highlights", "saved_passages", "documents", "messages", "people", "libraries", "readings"] as const;
@@ -178,85 +178,22 @@ export interface NormalizedScopeQuoteSlice {
   edits: readonly (readonly [number, number])[]; start_cut: boolean; end_cut: boolean;
 }
 export interface ScopeQuoteMatch { fragment_id: string; start_offset: number; end_offset: number }
-const WHITE = /[\p{White_Space}\u001c-\u001f]/u;
-const MARK = /\p{M}/u;
 const LEADING_WHITE = /^[\p{White_Space}\u001c-\u001f]+/u;
 const TRAILING_WHITE = /[\p{White_Space}\u001c-\u001f]+$/u;
 export interface NormalizedScopeChunk { normalized_text: string; start_offset: number; edits: [number, number][] }
-/** Normalize an interval ONCE during hydration. NFC's final combining sequence and
- * a whitespace run remain pending across network chunks. Edits are sparse boundary
- * deltas, not a per-character map; offsets use the server's NFC source coordinates. */
-export class ScopeTextNormalizer {
-  private carry = "";
-  private raw = 0;
-  private normalized = 0;
-  private delta = 0;
-  private whitespace = false;
-  private complete = false;
-  push(text: string, final: boolean): NormalizedScopeChunk {
-    if (this.complete) throw new Error("Scope interval normalization already finished");
-    const chars = Array.from((this.carry + text).normalize("NFC"));
-    let cut = chars.length;
-    if (!final) {
-      cut = chars.length - 1;
-      while (cut >= 0 && MARK.test(chars[cut]!)) cut--;
-      cut = Math.max(0, cut);
-    }
-    this.carry = chars.slice(cut).join("");
-    const output: string[] = [], edits: [number, number][] = [], start_offset = this.normalized;
-    const emit = (char: string) => {
-      output.push(char); this.normalized++;
-      const delta = this.raw - this.normalized;
-      if (delta !== this.delta) { edits.push([this.normalized, delta]); this.delta = delta; }
-    };
-    for (let at = 0; at < cut; at++) {
-      const char = chars[at]!;
-      if (WHITE.test(char)) { this.raw++; this.whitespace = true; }
-      else {
-        if (this.whitespace) { emit(" "); this.whitespace = false; }
-        this.raw++; emit(char);
-      }
-    }
-    if (final) {
-      if (this.whitespace) { emit(" "); this.whitespace = false; }
-      this.complete = true;
-    }
-    return { normalized_text: output.join(""), start_offset, edits };
-  }
-}
-export function normalizeScopeText(text: string): NormalizedScopeChunk { return new ScopeTextNormalizer().push(text, true); }
 export function scopeRawBoundary(edits: readonly (readonly [number, number])[], at: number): number {
   let lo = 0, hi = edits.length;
   while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (edits[mid]![0] <= at) lo = mid + 1; else hi = mid; }
   return at + (lo ? edits[lo - 1]![1] : 0);
 }
-/** Map a matched NFC interval back to the literal source. Equal NFD components
- * retain occurrence order. A discontiguous or partial-scalar hit must still
- * prove its entire source interval normalizes to the requested quotation. */
-export function sourcePassageRange(text: string, start: number, end: number, exact: string): { startOffset: number; endOffset: number } | null {
-  const nfc = text.normalize("NFC");
-  if (nfc === text) return normalizeQuote(Array.from(text).slice(start, end).join("")) === exact ? { startOffset: start, endOffset: end } : null;
-  const count = (value: string) => {
-    const counts = new Map<string, number>();
-    for (const component of value.normalize("NFD")) counts.set(component, (counts.get(component) ?? 0) + 1);
-    return counts;
-  };
-  const normalized = Array.from(nfc), raw = Array.from(text);
-  const remaining = count(normalized.slice(start, end).join(""));
-  const preceding = count(normalized.slice(0, start).join(""));
-  let from = raw.length, to = 0;
-  for (const [index, char] of raw.entries()) {
-    for (const component of char.normalize("NFD")) {
-      if (!remaining.has(component)) continue;
-      const before = preceding.get(component) ?? 0;
-      if (before > 0) preceding.set(component, before - 1);
-      else if ((remaining.get(component) ?? 0) > 0) {
-        remaining.set(component, remaining.get(component)! - 1);
-        from = Math.min(from, index); to = index + 1;
-      }
-    }
-  }
-  return normalizeQuote(raw.slice(from, to).join("")) === exact ? { startOffset: from, endOffset: to } : null;
+export function matchLiteralScopeQuote(text: string, id: string, exact: string, prefix: string, suffix: string) {
+  const chunk = new Normalizer().push(text, true);
+  const match = matchScopeQuote([{ fragment_id: id, start_offset: 0, normalized_start_offset: 0,
+    normalized_text: chunk.normalized_text, edits: chunk.edits, start_cut: false, end_cut: false }], exact, prefix, suffix);
+  if (match === null) return null;
+  const {start_offset, end_offset} = match;
+  return normalize(Array.from(text).slice(start_offset, end_offset).join("")).text === exact
+    ? {startOffset: start_offset, endOffset: end_offset} : null;
 }
 
 /** Uniqueness belongs to ONE authorized reading's slices, including required notes.

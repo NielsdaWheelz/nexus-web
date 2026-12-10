@@ -3,13 +3,14 @@
  * The foreground host requests every finite unit; this owner has no timer.
  * Scope hydration advances bounded pages beside writing replication. Its durable
  * staging and final fence never expand authored snapshot time or local readiness. */
+import { Normalizer, ready } from "@nexus/authored/rules";
 import { changedResourceRefs } from "@nexus/authored/queries";
 import { mergeChanges } from "@nexus/authored/merge";
 import { emptyCorpus, FORMAT_REVISION, type CommandKey, type FeedChange } from "@nexus/authored/types";
 import type {ImageAttempt, ImageDebt} from "./imageTransfer";
 import { Persistence } from "./persistence";
 import { SIGN_IN_SYNC_DETAIL, UPDATE_SYNC_DETAIL, syncDetail, type SyncFacts } from "./status";
-import { ScopeTextNormalizer, type ScopeInputsPage, type ScopeTextPage, type ScopeNormalizationInterval, type NormalizedScopeChunk } from "@nexus/authored/scope";
+import { type ScopeInputsPage, type ScopeTextPage, type ScopeNormalizationInterval, type NormalizedScopeChunk } from "@nexus/authored/scope";
 
 /** A failure of the connection or its answer carries a numeric `status` and, where the answer
  * names one, its `code`. Status 0 is a lost connection, including a body that died mid-read.
@@ -43,7 +44,7 @@ export class Sync {
   private sweep: { after: string | null; revision: string; repair: boolean } | null = null;
   private readonly failures = new Map<Lane, Failure>();
   private evidenceRevision: string | null = null;
-  private normalization: {revision: string; reading: string; interval: ScopeNormalizationInterval; normalizer: ScopeTextNormalizer; after: number | null; nextRaw: number} | null = null;
+  private normalization: {revision: string; reading: string; interval: ScopeNormalizationInterval; normalizer: Normalizer; after: number | null; nextRaw: number} | null = null;
   last_error: string | null = null;
   readonly facts: SyncFacts = { local_error: false, saving: false, ready: false, admission: "ready", failure: null, online: true, pending: false, scope_pending: true, scope_progress: null, cursor: "0", head: null };
   get detail(): string | null { return syncDetail(this.facts, this.last_error); }
@@ -62,7 +63,8 @@ export class Sync {
     }
     if (this.retired) return Promise.resolve({ more: false, retry_after_ms: null });
     if (this.running) return this.running;
-    this.running = this.run().catch(error => {
+    // Native foreground replication can start while the store and rule open.
+    this.running = ready().then(() => this.run()).catch(error => {
       if (!this.retired) {
         this.facts.local_error = error !== null && typeof error === "object" && "code" in error && error.code === "E_AUTHORED_LOCAL";
         this.facts.failure = { kind: "Refused", since: Date.now() };
@@ -260,7 +262,7 @@ export class Sync {
       if (!owner || owner.revision !== revision || owner.reading !== reading || owner.interval.interval_key !== interval.interval_key) {
         this.normalization = null;
         await this.local(() => this.persistence.scopeNormalizationReset(revision, reading, interval.interval_key));
-        owner = {revision,reading,interval,normalizer:new ScopeTextNormalizer(),after:null,nextRaw:interval.start_offset};
+        owner = {revision,reading,interval,normalizer:new Normalizer(),after:null,nextRaw:interval.start_offset};
         this.normalization = owner;
       }
       const chunk = await this.local(() => this.persistence.scopeNormalizationRead(revision, reading, interval.interval_key, owner!.after));
