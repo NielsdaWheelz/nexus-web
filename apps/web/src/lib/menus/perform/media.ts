@@ -123,9 +123,9 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   MarkPlayed: (_, runtime) => finish(runtime, "marked played."),
   MarkUnread: (_, runtime) => unread(runtime, "marked unread."),
   MarkUnplayed: (_, runtime) => unread(runtime, "marked unplayed."),
-  AddToAll: (_, { command, ctx, id, title, say }) => command("AddEpisodeToAll", async () => {
-    if (await ctx.feeds.saveEpisodeInAll(id, title, ctx.feedback, ctx.sessionSignal(), ctx.isActive)) say("added to all.");
-  }, { remote: true }),
+  AddToAll: (_, { command, ctx, id, title, say }) => command("AddEpisodeToAll", () =>
+    ctx.feeds.saveEpisodeInAll(id, title, ctx.feedback, ctx.sessionSignal(), ctx.isActive, () => say("added to all.")),
+    { remote: true }),
   Download: pin,
   DownloadTranscript: pin,
   RetryDownload: pin,
