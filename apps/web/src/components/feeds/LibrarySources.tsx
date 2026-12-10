@@ -13,7 +13,7 @@ import type { LibraryFeedIndex } from "@/lib/feeds/api";
 import type { Library } from "@/lib/libraries/api";
 import { quoted } from "@/lib/menus/catalog";
 import { feedRef, type HereRow } from "@/lib/menus/subject";
-import { installedApp, remoteReady } from "@/lib/native/admission";
+import { remoteReady } from "@/lib/native/admission";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { directLinkSource } from "@/lib/resourceGraph/links";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
@@ -111,7 +111,7 @@ function SourceCover({ show, library, source, blocked, afterRemoval }: {
     const here: HereRow[] = [];
     if (!library.is_default && source.source.kind === "live") {
       const label = { verb: "RemoveFromLibrary", word: `remove from ${quoted(library.name)}…` } as const;
-      const reason = installedApp && !ctx.online ? admissionReason() : blocked !== null ? BLOCKED_COPY[blocked]
+      const reason = !ctx.online ? admissionReason() : blocked !== null ? BLOCKED_COPY[blocked]
         : source.data.can_add_content ? null : "a library admin must remove this subscription.";
       here.push(reason !== null ? { ...label, kind: "Blocked", reason } : {
         ...label, kind: "Available", run: origin => ctx.overlays.open({
