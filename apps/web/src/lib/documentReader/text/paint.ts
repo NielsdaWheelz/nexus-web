@@ -11,12 +11,12 @@ import type { TextGeometry } from "./geometry";
 type Piece = { start: number; end: number; ids: readonly string[] };
 type NoteBinding = { before: string | null; written: string };
 
-// Strict order; colour-setting highlights sit above background-only ones (webkit).
+// WebKit paints decorations only at nonnegative priorities. Find uses 4 and 5.
 const PRIORITY: Record<string, number> = {
-  "hl-hover": -3,
-  "hl-focus": -2,
-  "source-inspection": -1,
-  "source-inspection-coarse": -1,
+  "hl-hover": 1,
+  "hl-focus": 2,
+  "source-inspection": 3,
+  "source-inspection-coarse": 3,
 };
 const shares = new Map<string, Map<string, readonly StaticRange[]>>();
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -32,7 +32,7 @@ function share(owner: string, name: string, ranges: readonly StaticRange[]) {
   const all = [...owners.values()].flat();
   if (!all.length) return void CSS.highlights.delete(name);
   const highlight = new Highlight(...all);
-  highlight.priority = PRIORITY[name] ?? -4;
+  highlight.priority = PRIORITY[name] ?? 0;
   const added = !CSS.highlights.has(name);
   CSS.highlights.set(name, highlight);
   // WebKit (26) crashes painting a highlight registered after one of higher
