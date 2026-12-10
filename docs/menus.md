@@ -1,0 +1,681 @@
+# menus: a thing's verbs, at once, the same everywhere
+
+**promise.** press `…` on anything nexus shows you, right-click it, hold it, or press `shift+F10` on it. its menu is complete in the next frame. nothing in it loads, arrives, moves or closes by itself. a book has one menu: its row, its pane's header, its cover, its queue entry and its citation show the same verbs, in the same order and words, plus the lines that belong to where you are. every verb names the state it makes, so a menu one open out of date still does what it says. a verb that cannot be undone asks first.
+
+**status.** plan, 2026-12-09, no code. baseline main `821835309`. owner answers of 2026-12-09 are marked **(owner)**. models checked. three adversarial reviews; the last two returned HOLD, and their verified findings are folded in (see review). [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) shows the look and hands, not the timings.
+
+**scope.**
+- every menu on a thing: the surfaces listed under boundaries.
+- the five menus not about a thing (account, members, player more, map rail, reader navigation) take the new menu with their own rows.
+- the inline glyph bars on rows and headers draw from the same verbs.
+- out of scope: the colour fan, the reader's `reading options` and the dock's `choose highlight`. they share no menu code today or tomorrow.
+
+## why today's menus fail
+
+a menu asks the server what can be done at the press (`GET /resource-items/{ref}/actions`, `no-store`, `lib/actions/useResourceActions.ts:66`), instead of showing what the client already rendered.
+- **wait.** a spinner for up to 5 s (`components/ui/ActionMenu.tsx:50`).
+- **jump.** the server's rows arrive late, below on desk and above on phones (`:750-804`).
+- **vanish.** a 1/64 px freeze guards the late rows and closes the menu: 15 recorded misfires, no recorded true positive (`:358-368`).
+- **drift.** surfaces compose up to four tiers, in three casings (`Open`, `make task`), with `delete` above `open`.
+- **ugly.** the panel is in the page's own colour, with a 1.04:1 hover and a blank icon gutter.
+
+history: august cached facts beside the items and died reconciling them (`b737c7bf5`). october fetched on every open (`b7bedcf52`). this plan keeps no cache beside the record, and makes staleness harmless at the write.
+
+## words
+
+| word | meaning |
+| --- | --- |
+| thing | anything a surface shows that has verbs. the kinds are listed under verbs. |
+| record | the data the surface rendered the thing from. the menu reads it; there is no menu cache. |
+| subject | a thing's record, its place and its reader, built when the gesture completes. |
+| place | where the menu opened, with its `here` verbs. |
+| verb | one act, named by the state it makes: `mark finished`, never "toggle finished". |
+| choice | a chosen verb as data. |
+| face | what an open menu shows: its verbs, or turned over to ask. |
+| host | the one owner of menu state per window. |
+
+## rules
+
+1. **at once.** opening reads and waits on nothing. the first frame after the completing event holds every row the menu will ever hold, at full opacity. there is no spinner, late region or `more actions`.
+2. **still.** while open, no row appears, leaves, reorders or resizes, and a popover keeps its first placement. there are two exceptions, both caused by you: the chosen row's blink and the turn-over.
+   - a live line (account sync) changes its words inside a box sized at open.
+   - a viewport change re-lays out a sheet and never closes it.
+   - an outside scroll or resize closes a popover.
+   - device facts are read once, at open. the page beneath may change; the menu does not.
+3. **one projection.** rows are `verbs(subject, device)`: one pure function over one catalog. a surface declares its subject; it never adds, removes, reorders or relabels a thing's verbs. the menu is `go · here · own`:
+   - `go` is `open · open beside`, and `open` goes where clicking the row goes. it is absent in the thing's own header, and where the row opens nowhere.
+   - `here` is the place's verbs.
+   - `own` is identical wherever the thing appears.
+4. **fixed slots.** go · here · use · keep · make · about · danger, with separators between groups that are present. paired outcomes share a slot. a verb that never applies to a kind, or to this thing, is absent. one that applies but is blocked now is dimmed, with its reason on the line, and stays focusable.
+5. **fresh at the next open (owner: every kind).**
+   - after the menu's first frame, the open asks the subject's own reader for fresh facts, passively.
+   - the answer lands in the record for the next open and never touches this one.
+   - every write, applied or refused, ends with the same request, beside whatever invalidation its command already publishes.
+   - a write's answer is never installed into the record (the model found why).
+6. **verbs are absolute.**
+
+   | class | at the write |
+   | --- | --- |
+   | set | makes the named state true. if it already holds, the server changes nothing. the line names the state either way (`marked finished.`). |
+   | order | carries the list's `expected_revision`, as today. |
+   | create | a client-made id, or a server that coalesces, so a resend is the same creation. |
+   | destroy | turns over first (rule 10). media removal also sends the `acquisition_revision` the record was read at, and is refused if the item was filed again since. destroying what is already gone succeeds. |
+   | device | local, applied at once. |
+   | chooser | opens its own surface, which may read and may ask again. |
+   | navigate | goes somewhere, and may fetch a link first (`download original`). |
+
+   - a refusal speaks one line from the catalog, keyed by verb and error code. a 404 says `this item is gone.`; an unknown outcome says `it may not have gone through.`. then the thing revalidates.
+   - a set resent after another device changed the same fact overrides that change: last write wins.
+7. **a row never loads or edits.** choosers and navigations may. an edit verb moves focus into the thing's own editor. the todo's inline editor becomes `status…` and `due date…` **(owner)**.
+8. **one gesture grammar.**
+   - **open.**
+     - a mouse pointer down on `…` opens beneath it.
+     - a right-click on the thing opens at the pointer, with the pointer over the panel's padding, never a row.
+     - `shift+F10` or the menu key opens under the thing with the first row lit.
+     - touch opens on a tap on `…`, or a hold of `HOLD_MS` = 400 ms on the thing. that is one constant for every hold in nexus **(owner)**; `WorkSection`'s 800 ms undo linger is not a hold.
+     - a `contextmenu` event that follows a touch press is ignored, because android webview fires one on a long press.
+     - the click that follows a hold's release is swallowed (`suppressPointerReleaseClick`).
+     - the innermost thing wins: a chip inside a row opens the chip's menu. a thing under the topmost overlay opens nothing (`usePress`'s `admits`, the interaction owner).
+   - **choose.**
+     - a mouse release on a row chooses once the pointer has moved 4 px or 250 ms have passed, so the opening press's own release chooses nothing.
+     - touch chooses by a tap. a drag scrolls, or dismisses the sheet from its head.
+     - one highlight is moved by pointer and keys: `↑ ↓` (they wrap), `home end page-up page-down`, and typing, which jumps to the first match (1 s buffer).
+     - `enter` or `space` chooses. `escape` closes and returns focus to the opener, or to the row that took its place.
+     - `tab` closes a popover and moves on; in a sheet it cycles.
+     - on a phone, back, a swipe down or a scrim tap closes the sheet.
+   - **exceptions.**
+     - a chip inside reading text or an editor answers right-click and `shift+F10`; touch keeps the platform's selection hold there.
+     - a draggable thing (bullet, queue entry) drags on hold-and-move and opens on hold-and-release-in-place.
+     - on the phone nexus, a hold on a result or a destination opens its menu **(owner)**.
+9. **the choice completes, then acknowledges.** the verb runs when the choice completes. the row blinks once (off 50 ms, on 70 ms), then the menu fades over 150 ms over the effect. outcomes speak through the existing feedback stage, with `undo` where an exact inverse exists.
+10. **danger turns the menu over** **(owner).**
+    - the face is the question, the consequence (it wraps), the destroying row, an 8 px gap, then `keep`, lit.
+    - `keep` always occupies the exact rectangle of the chosen row, and the rest stacks upward from it. if that would cross the viewport top, the question and consequence go below `keep` instead.
+    - for 250 ms no pointer release chooses. `escape` keeps.
+    - the result: nothing destroys from one press, a release, a double press, a held key, or a slow second press that drifts a few pixels.
+11. **words.**
+    - lowercase. quoted titles keep their case in curly quotes, cut at 24 characters.
+    - `…` means the verb asks for more before acting.
+    - one word per act on every surface: menu row, glyph's accessible name, palette and shortcut list. two acts never share a word: the queue's move is `move to next`, not `play next`.
+    - words only in menus; glyphs live on bars **(owner)**.
+12. **material.** the house predicate (`lib/ui/useIsMobileViewport.ts`) picks a sheet, which is modal and owns back; otherwise a popover **(owner)**. `aria-haspopup` follows the same predicate, so it is right before the open.
+
+## verbs
+
+this is the whole catalog: each kind's verbs in slot order, with the fact that shows each. `go` (rule 3) is omitted. a fact named `verbs.x` is new in the record (s). "→ blocked" gives the dimmed reason. the lexicographer owns the final words; every act here keeps one row. rebaseline re-derives this table from `lib/actions/catalog.ts`, `project.tsx`, `useAuthoredActions.ts`, `useMediaActions.ts`, `ImportActions.tsx`, `services/resource_items/actions.py` and every surface's own sections. any act found missing is added before red.
+
+**every kind with a ref.** make: `link to…` (chooser: the existing `LinkItem` overlay). the source is the thing's ref, or the place's passage when the place supplies one.
+
+**media** (book, article, pdf, epub, episode, video). record: `MediaSummaryOut`, which gains `verbs`.
+
+| slot | verb | class | shown when |
+| --- | --- | --- | --- |
+| use | play · pause · resume · replay | device | `can_play`; the word follows the player's state for this media |
+| use | play next · add to queue | create | `can_play`; → blocked by `queueBlock()` |
+| use | open transcript · request transcript… · retry transcript | navigate · chooser · create | episode or video, by `verbs.transcript`. queued or running → blocked: `the transcript is being made.` unavailable → blocked: `no transcript is available.` |
+| keep | mark finished · mark unread (episodes: mark played · mark unplayed) | set | `consumption.state` |
+| keep | undo … | device | the runtime's consumption undo items for this thing. offline → blocked; sending → blocked |
+| keep | add to lectern · remove from lectern | set | the lectern store. unread → blocked: `checking the lectern.` failed → blocked: `the lectern did not load.` pending → blocked: `busy.` |
+| keep | libraries… | chooser | always |
+| keep | add to all | set | an episode not in the default library (`verbs.feed_entry = "NotInAll"`) |
+| keep | download · download transcript · remove download · retry download · retry update · retry missing content · cancel download | device | `verbs.downloadable` and the pin row, word by pin state as `projectDownloadActions` does today (`project.tsx:955-967`). loading → blocked; unsupported on this device → blocked; offline → blocked |
+| make | ask the librarian · share… | create · chooser | the scheme's capability |
+| about | metadata… | chooser | always. retry metadata moves inside it |
+| about | open source · download original | navigate | `verbs.source_url` · `verbs.has_file` |
+| about | refresh source | create | `verbs.refresh`. its `blocked` dims it. a pending admission shows `retry`, or `reload` for a stale build (`project.tsx:670-691`) |
+| about | retry source · repair source · repair search | create | `verbs.recovery`. a creator's offer is shown blocked |
+| danger | reset progress… | destroy | `verbs.progress_resettable` |
+| danger | remove from all… | chooser | a feed entry in the default library (`verbs.feed_entry = "InAll"`). it opens the existing `RemoveFeedEntry` dialog, which reads its own facts and asks |
+| danger | remove from nexus… | destroy | not a feed entry. without `verbs.can_delete` → blocked: `only its owner can remove it.` |
+
+**external media** (a search result not yet in nexus). record: `MediaSubject` `External`. it has no `go`. keep: add to lectern (acquires first) and libraries…, as `useMediaActions` offers today; a continuation in flight → blocked.
+
+**library.** record: `LibraryOut`, which gains `mutable`.
+
+| slot | verb | class | shown when |
+| --- | --- | --- | --- |
+| use | mark all finished… · mark all unread… | chooser | always |
+| keep | add unfinished to lectern… | chooser | always |
+| keep | undo … | device | consumption undo items for this library |
+| make | ask the librarian · share… | create · chooser | capability |
+| about | metadata… | chooser | always |
+| about | library settings… | chooser | `mutable`; without `can_manage` → blocked |
+| danger | leave library… | destroy | `can_leave` |
+| danger | delete library… | destroy | `mutable`; without `can_delete` → blocked |
+
+**podcast or feed.** record: `FeedIndexItemOut`, or `FeedDetailOut` in its header. both gain `verbs`.
+
+| slot | verb | class | shown when |
+| --- | --- | --- | --- |
+| use | mark all finished… · mark all unread… | chooser | always |
+| use | transcribe all episodes… | chooser | a podcast |
+| keep | add unfinished to lectern… · libraries… | chooser | always |
+| keep | undo … | device | consumption undo items for this feed |
+| keep | subscribe… · unsubscribe… | chooser | `verbs.subscribed` |
+| about | metadata… · podcast settings… | chooser | podcast settings for a podcast only |
+| about | open feed · open site | navigate | `verbs.feed_url` · `verbs.website_url` |
+| about | refresh feed | create | always |
+| danger | remove items… | chooser | `verbs.has_entries`. its dialog chooses which, and asks |
+
+**discovered podcast** (a search or browse candidate). record: the candidate plus its `useFeedActionFacts` result, which its containing view reads, not the press.
+- unresolved: subscribe…; about: metadata…, open feed, open site.
+- resolved to a canonical podcast: the row's thing becomes that podcast. the resolution gains `title` and `verbs` (s), so the row can build it.
+
+**page, note, highlight.** record: the authored store's `ResourceProjection` (`node/authored/src/types.ts:128`).
+
+| kind | slot | verbs |
+| --- | --- | --- |
+| page | make | rename (focuses the title) · ask the librarian · share… |
+| page | danger | delete page… |
+| note | use | edit (focuses the body) · status… · due date… (a todo) |
+| note | keep | make task · stop tracking task · track task again · make daily · stop repeating daily · repeat daily again · stop reviewing · resume reviewing, by the note's work designation. a note with completion history cannot change its work type: → blocked: `use a new note to change work type while completion history exists.` (`useAuthoredActions.ts:124`) |
+| note | about | habit history (a daily) |
+| note | danger | delete note… |
+| highlight | use | edit · edit note · adjust bounds. the owner only; absent for a capture's highlight (`useAuthoredActions.ts:189`) |
+| highlight | danger | delete highlight… (owner) |
+
+a failed authored commit blocks the authored writes: `saving failed.` (`useAuthoredActions.ts:94`).
+
+**message.** record: the turn's `ChatRunResponse`. verbs: retry (`can_retry`; navigates to the librarian at the message); danger: delete turn… (`can_delete`).
+
+**upload** (a tab-local intake line). record: `IntakeLine` (`lib/imports/intake.tsx:103`).
+- use: retry upload, after a failed upload.
+- danger: remove upload…, for an unfinished upload.
+- `dismiss` without asking for a settled line; `dismiss…` turns over for an unknown line or a waiting replay. this replaces both `window.confirm`s (`ImportActions.tsx:87`, `intake.tsx:794`).
+
+**an import** that the server has accepted is its media thing, in the import place (here, below). an import without media shows `import details` and its upload's verbs.
+
+**destination, ref.**
+- a destination (a nexus place) has `go` only.
+- a ref is a chip whose record is not in hand. it shows `go` and `link to…` only, and is never a blocked or loading menu.
+- a media chip resolves its summary at render through `useMediaSummaryIds`, so it is a media thing.
+
+**here, by place.** these are today's place verbs, kept. words are normalized by the lexicographer.
+
+| place | verbs |
+| --- | --- |
+| outline row | open (a checked sign, whose click opens nothing) · answer to the note above · select item · collapse · expand · remove from this page / unlink from “x” · view creation (`OutlineEditorRow.tsx:176-185`, `ResourceOutlineRow.tsx:414-421`) |
+| nexus result | open matching passage (unavailable → blocked) · show excerpt (`NexusRow.tsx:184-201`) |
+| chat turn | copy question (`ChatTurn.tsx:236`) |
+| passage (the dock's `more`) | copy passage · share · adjust selection or relocate · delete highlight… (`SelectionDock.tsx:404-417`) |
+| queue entry | move to next · move earlier · move later (order) · remove from queue (`QueuePanel.tsx:66-75`) |
+| a list with a playback source | play from here (`project.tsx:879-883`) |
+| a feed inside a library | remove from “x”… (opens the existing `UnsubscribeFeed` dialog for that library, as `projectFeedLibraryRemovalAction` does) |
+| a cover with a removal | the removal its surface passes today (`ResourceCover.tsx:41`) |
+| import | import details · dismiss |
+| header | the pane's own verbs, moved as they are from `PaneShell.tsx:410-453`, with their own blocked reasons (`:421-436`) **(owner)**; the `drawing` choice (`SurfaceHeader.tsx:142`) becomes two set verbs, `show drawing` and `hide drawing` |
+
+the journal day's menu is its page's menu: `open page` is `go` and `edit title` is `rename`. a card's `open note` is `go`.
+
+## capability and content
+
+each designer fixes what good is before green, as one sheet in the pr: states × press, study, solar × fine, coarse, sheet. the cases assert it.
+
+- **lexicographer: the catalog** (`lib/menus/catalog.ts`).
+  - every verb's word, slot, class and order, and every here verb's word;
+  - every blocked reason;
+  - every refusal line (verb × error code);
+  - every turn-over question and consequence, with media removal reusing `lib/media/removalCopy.ts`;
+  - each glyph a verb has.
+
+  good: each word is lowercase, at most three words, names an outcome, and is unique per act across the app. each reason and refusal states a fact in one line. the pr carries the verbs × kinds × places table, generated from the catalog.
+- **typographer: material, rows, highlight.**
+  - panel: `--surface-2` (press, solar) or `--surface-1` (study), 1 px `--edge`, `--shadow-4`, and a 4% inner top light in dark rooms. radius 12 over 6 padding. width is the content, clamped to 13–20 rem.
+  - rows: `--text-sm`, weight 450. the trailing apparatus voice is in `--ink-muted`. heights: 30 fine, 44 coarse, 48 sheet.
+  - highlight: `--accent` at 16% (20% in study), measuring ≥ 1.3:1. danger tints with `--danger`; disabled rows take a neutral wash.
+
+  good: the panel separates from the page in every room, and no label wraps at 320 px.
+- **interaction: hands, sheet head, choosers.**
+  - the sheet head is a 40 px cover, the title in `--name-font` and the byline in apparatus.
+  - a chooser opens where its menu stood, in the same material.
+
+  good: every journey in proof passes by hand on the handset.
+- **motion.**
+  - popover: drawn at full opacity in its first frame, scaling from .98 to 1 over 80 ms from the anchor corner. out: a 150 ms fade.
+  - turn: a 120 ms cross-fade.
+  - the sheet keeps `MobileSheet`'s own timing and dismissal.
+  - hold: the pressed tint appears in the first frame and deepens from 120 ms.
+  - reduced motion: no scale, no fade.
+
+  good: the first frame after the gesture shows the menu, legible.
+
+**doherty** (global hard rule).
+- every input's first response paints in the first frame after it.
+- for a press, right-click or key, the first response is the whole menu. it is usable within 400 ms, and in practice within two frames.
+- a hold is a deliberate 400 ms gesture, not latency. its first response is the tint, in frame one. the menu is usable within 400 ms of the hold's completion (`touchstart.timeStamp + 400`).
+- "usable" means the first row's centre hit-tests to that row, and the panel's computed opacity is ≥ 0.9.
+
+## the machine
+
+the host is a reducer, `step(state, event) → {state, effects}`. it replaces sixteen implicit invocation fields (`ActionMenu.tsx:62-80`), the host's hold timer and its session key.
+
+| state | holds | entered by | left by |
+| --- | --- | --- | --- |
+| `Closed` | – | start; close | a press, right-click, key, or hold start |
+| `Pressing` | subject thunk, origin, down point, draggable | a touch down on a thing | a move past 8 px → `Closed` (a scroll); release → `Closed` (a tap); `HoldElapsed` → `Building`, or `Armed` if draggable |
+| `Armed` | subject thunk, origin | a hold on a draggable thing | a move → `Closed` (the drag owns it); release in place → `Building` |
+| `Building` | subject thunk, origin | any open: a hold, an armed release, a mouse or key open | `Opened{menu}` → `Open` |
+| `Open` | menu, material, placement, face (`Verbs` or `Turned{row}`), lit (index or none), gate (`Opening`, `Turning` or `Live`), opener, reader | `Opened` | a choice, `escape`, back, an outside press, an outside scroll or resize (popover) → `Closed`; a danger choice → `Turned` |
+
+- `Building` emits one `Build` effect. the shell calls `verbs(subject(), device())` in the same task and dispatches `Opened{menu}`, so `step` stays pure and the open still lands in the next frame.
+- gates:
+  - `Opening` clears on a 4 px move or after 250 ms.
+  - `Turning` clears after 250 ms only.
+  - a release chooses only when the gate is `Live`. keys always choose.
+
+**models.** tlc 2.19 in docker on the dev host, in a capped unit.
+- [MenuGesture](models/MenuGesture.tla) covers touch, mouse and keyboard on one thing: slop, hold, a draggable arm, the opening gate, the turn with jittered and slow double presses, and enter repeat. it checked 1,024 distinct states to depth 12. `FlingSafe`, `OpeningInert`, `Deliberate` and `DragNoMenu` hold. each guard removed fails its property:
+
+  | guard removed | fails |
+  | --- | --- |
+  | slop cancel | `FlingSafe`, 4 steps |
+  | opening gate | `OpeningInert`, 3 steps: the right-click's own release chooses the row under it |
+  | turn gate | `Deliberate`: a jittered double click destroys |
+  | keep in the chosen rectangle | `Deliberate`: a slow second click destroys |
+  | keep lit | `Deliberate`: a held enter destroys |
+
+  `Deliberate` lets a slow press that moves onto the destroying row destroy, because the model has no distances. rule 10's 8 px gap is the geometric guard, and journey 8 checks it.
+- [MenuFacts](models/MenuFacts.tla) covers one thing's record and the menu painted from it, background reads, set and destroy writes, and resends of a write whose answer was lost. another device may finish it, file it again or delete it at any moment. the destroy premise is a counter that only re-filing moves, as `acquisition_revision` does. it checked 1,874,384 distinct states to depth 23. `WordsHold`, `NoUnseenDestroy`, `Still`, `Monotone`, `OneOpenBehind`, `Revalidates` and `Answers` hold, the last two under weak fairness of the reader and the server. each mutation fails its property:
+
+  | mutation | fails |
+  | --- | --- |
+  | toggle verbs | `WordsHold`, 5 steps: a stale `mark finished` unfinishes |
+  | no destroy premise | `NoUnseenDestroy`, 5 steps: removal of an item filed again since |
+  | parallel reads | `Monotone`, 9 steps |
+  | install a write's answer | `Monotone`, 7 steps: a read already in flight lands later and takes the record back |
+  | repaint the open menu | `Still`, 5 steps |
+  | no read on open | `Revalidates` |
+
+- **what it found.** the "install answer" mutation reversed the first draft, which installed write answers. a write now only asks the reader.
+- **what the models abstract.**
+  - geometry beyond named positions, wall time beyond gates, and focus.
+  - more than one copy. two surfaces showing one thing have independent readers, so they can disagree until each surface's next read lands. journey 6 compares them after the reads settle.
+  - reader mechanics. the model's reader coalesces into one later read. `serverState` aborts and restarts by generation (`serverState.tsx:617`), and `MediaSummaryProvider` drops answers invalidated in flight (`:116`). both install only the newest-started read, which is what `Monotone` needs. `Revalidates` is checked for the coalescing reader only.
+  - the server's authority checks.
+  - the local commit of authored verbs, which is the authored store's own protocol.
+
+  `WordsHold` and `Still` hold by the design's construction. their mutations show each property is sensitive to its guard, which is the point.
+
+## contracts
+
+paths are relative to `apps/web/src/`. core means no react, dom or i/o; shell is everything else. records are generated wire types, end to end. a name marked "existing" is in the code today, and rebaseline cites its file.
+
+**core: `lib/menus/catalog.ts`** (replaces `lib/actions/catalog.ts`).
+```ts
+export type Kind = "Media" | "External" | "Library" | "Feed" | "Discovery" | "Page" | "Note" | "Highlight"
+  | "Message" | "Upload" | "Destination" | "Ref";
+export type Slot = "Go" | "Use" | "Keep" | "Make" | "About" | "Danger";
+type ErrorCode = Schema<"ApiErrorCode">;
+type Ask = { readonly question: (title: string) => string; readonly consequence: string; readonly act: string };
+type Common = { readonly word: string; readonly kinds: readonly Kind[]; readonly refusals?: Partial<Record<ErrorCode, string>> };
+export type Verb =
+  | Common & { readonly class: "Destroy"; readonly slot: "Danger"; readonly ask: Ask }
+  | Common & { readonly class: "Set" | "Create" | "Device" | "Chooser" | "Navigate"; readonly slot: Slot; readonly glyph?: Glyph };
+export const VERBS = { Open: {…}, OpenBeside: {…}, MarkFinished: {…}, … } as const satisfies Record<string, Verb>;
+export type VerbId = keyof typeof VERBS;                       // declaration order is order within a slot
+export type VerbOf<K extends Kind> = { [V in VerbId]: K extends (typeof VERBS)[V]["kinds"][number] ? V : never }[VerbId];
+export const PAIRS = { Play: ["Play", "Pause", "Resume", "Replay"], Lectern: ["AddToLectern", "RemoveFromLectern"], … } as const;
+export const HERE = { MoveToNext: {…}, MoveEarlier: {…}, … } as const satisfies Record<string, { word: string | ((name: string) => string) }>;
+export type HereVerbId = keyof typeof HERE;
+export const CAPABILITY: Record<Schema<"ResourceScheme">, { share: boolean; ask: boolean; link: boolean }>;   // the server's capabilities.py, as data
+```
+- a destroy without `ask` does not compile.
+- the catalog is data. no function in it branches.
+
+**core: `lib/menus/subject.ts`.**
+```ts
+type FeedKind = Schema<"FeedListItemOut">["kind"];
+export type Thing =
+  | { kind: "Media"; href: string; summary: Schema<"MediaSummaryOut"> }
+  | { kind: "External"; media: Extract<MediaSubject, { kind: "External" }> }                  // existing
+  | { kind: "Library"; href: string; library: Schema<"LibraryOut"> }
+  | { kind: "Feed"; href: string; feed: { id: string; kind: FeedKind; title: string; verbs: Schema<"FeedVerbsOut"> } }
+  | { kind: "Discovery"; candidate: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;   // existing
+      facts: FeedActionResult | null }                                                         // existing
+  | { kind: "Page"; href: string | null; record: ResourceProjection }                          // existing
+  | { kind: "Note"; href: string | null; record: ResourceProjection }
+  | { kind: "Highlight"; href: string | null; record: ResourceProjection }
+  | { kind: "Message"; turn: Schema<"ChatRunResponse"> }
+  | { kind: "Upload"; line: IntakeLine }                                                       // existing
+  | { kind: "Destination"; href: string; title: string }
+  | { kind: "Ref"; href: string; title: string; ref: string };
+export type HereRow =
+  | { kind: "Act"; verb: HereVerbId; name?: string; run: () => Promise<Outcome> }
+  | { kind: "Blocked"; verb: HereVerbId; name?: string; reason: string };
+export interface Place {
+  kind: "List" | "Header" | "Queue" | "Outline" | "Turn" | "Passage" | "Chip" | "Cover" | "Result" | "Import";
+  here: readonly HereRow[];
+  link: ItemLinkSource | null;                                 // existing; a passage's link source, else the thing's own
+}
+export interface Subject { thing: Thing; place: Place; revalidate: () => void }   // the surface's own reader, passive
+export interface Device {                                      // read once, at open, by the host
+  online: boolean;
+  busy: ReadonlySet<string>;                                   // verbs in flight for this thing (`useBusyActionIds`)
+  lectern: { kind: "Unread" } | { kind: "Failed" } | { kind: "Ready"; ids: ReadonlySet<string>; pending: ReadonlySet<string> };
+  player: { media: string; state: "Playing" | "Buffering" | "Paused" | "Ended" } | null;
+  queue: QueueBlock | null;                                    // existing `queueBlock()`
+  pins: { kind: "Loading" } | { kind: "Unsupported" } | { kind: "Ready"; rows: ReadonlyMap<string, PinRow> };   // existing rows
+  admissions: ReadonlyMap<string, AdmissionPending>;           // existing; pending refresh and research, by media id
+  undo: readonly ConsumptionUndoItem[];                        // existing `ctx.consumptionUndoItems`
+  continuations: ReadonlyMap<string, MediaContinuation>;       // existing; external acquisitions in flight
+  writing: "Ready" | "Failed";                                 // the authored writer
+  today: LocalDate;                                            // the account's day, for work verbs
+}
+```
+- `href` is where clicking the row goes. the server's `activation` is not needed.
+- a place that knows a pane's work history or playback source puts the verbs that need them (`habit history`, `play from here`) in `here`, built from that context.
+
+**core: `lib/menus/verbs.ts`.**
+```ts
+type Own<K extends Kind> = { kind: K; thing: Extract<Thing, { kind: K }>; verb: VerbOf<K> };
+export type Choice = { [K in Kind]: Own<K> }[Kind] | { kind: "Here"; run: () => Promise<Outcome> };
+export type Row =
+  | { kind: "Act"; word: string; choice: Choice }
+  | { kind: "Turn"; word: string; ask: { question: string; consequence: string; act: string }; choice: Choice }
+  | { kind: "Blocked"; word: string; reason: string }
+  | { kind: "Line"; read: () => string; subscribe: (changed: () => void) => () => void };   // the account's sync line
+type Group = readonly [Row, ...Row[]];
+export interface Menu { head: { title: string; byline: string | null; cover: string | null }; groups: readonly [Group, ...Group[]] }
+export function verbs(subject: Subject, device: Device): Menu;
+```
+- `choice.kind` is the top-level discriminant, so a switch on it narrows both `thing` and `verb`.
+- `Act` and `Blocked` are disjoint, so a disabled row with a handler cannot be written.
+- a thing's verb outside its kind does not compile.
+- a menu and each group are non-empty by type.
+- the five menus not about a thing build a `Menu` directly.
+
+**core: `lib/menus/machine.ts`.**
+```ts
+type Point = { x: number; y: number };
+export type HostState =
+  | { kind: "Closed" }
+  | { kind: "Pressing"; subject: () => Subject; origin: DOMRect; down: Point; draggable: boolean }
+  | { kind: "Armed"; subject: () => Subject; origin: DOMRect }
+  | { kind: "Building"; subject: () => Subject; at: DOMRect; opener: HTMLElement | null }
+  | { kind: "Open"; menu: Menu; material: "Popover" | "Sheet"; at: DOMRect; face: { kind: "Verbs" } | { kind: "Turned"; row: number };
+      lit: number | null; gate: "Opening" | "Turning" | "Live"; opener: HTMLElement | null; revalidate: () => void };
+export type HostEvent = …;          // one arm per transition in the state table
+export type Effect =
+  | { kind: "Build"; subject: () => Subject } | { kind: "Paint" } | { kind: "Revalidate"; run: () => void }
+  | { kind: "Perform"; choice: Choice } | { kind: "Focus"; to: "Lit" | "Opener" } | { kind: "Blink"; row: number }
+  | { kind: "After"; ms: number; event: HostEvent } | { kind: "Haptic" } | { kind: "Close" };
+export function step(state: HostState, event: HostEvent): { state: HostState; effects: readonly Effect[] };
+```
+- a right-click's point is a zero-size `DOMRect`.
+- `Revalidate` runs after the first painted frame (`requestAnimationFrame`, then a task).
+
+**shell: `components/menus/MenuHost.tsx`.** a provider mounted once in `app/(authenticated)/AuthenticatedShell.tsx`. its dependencies are fixed at construction: the action runtime (existing `useActionRuntime`) and the device stores. it promises:
+- at most one open menu per window;
+- `Paint` applied with `flushSync`, so a timer-driven open still lands in the next frame;
+- a popover through the overlay stack (existing `useOverlay`, transient), placed by `useAnchoredPosition` from a `DOMRect`. the host keeps the first placement; later measures never move it;
+- a sheet through `MobileSheet`, which is modal and closes on back;
+- focus returned to the opener, or to the row that took its place.
+
+**shell: `components/menus/useThingMenu.ts`.**
+```ts
+export function useThingMenu(subject: () => Subject, options?: { draggable?: boolean }): { thing: ThingProps; more: MoreProps };
+type ThingProps = Pick<HTMLAttributes<HTMLElement>, "onContextMenu" | "onKeyDown" | "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onClickCapture">;
+type MoreProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onPointerDown" | "onClick" | "aria-haspopup" | "aria-expanded">;
+```
+- `thing` spreads onto the element showing the thing. a surface that already binds one of these events calls both handlers.
+- `more` spreads onto `…`.
+- `subject` is a thunk, so a row builds nothing until the gesture.
+- an open handler stops propagation, so the innermost thing wins. it opens nothing unless the press is admitted (`usePress`'s `admits`, the interaction owner).
+- react delegates the events at its root, so rows bind no native listeners. the design draft's window-level delegation is dropped: it could not reach the pane and action runtimes, which live in react context.
+
+**shell: `components/menus/Glyphs.tsx`.** `<Glyphs subject={…} show={["Play", "Lectern"]} />` draws one glyph button per pair, from the same rows the menu would show.
+- a bar is not a menu, so it stays live: it subscribes to the device stores, and play turns to pause.
+- it replaces the inline bar stack (`inlineActions`, `ActionButtons`, `MediaActions`, `FeedActions`, `ResourceActions`, `useMediaActions`, `useFeedActions`).
+
+**shell: `lib/menus/perform/`.**
+```ts
+export type Outcome = { kind: "Done"; line: string; undo: (() => Promise<void>) | null } | { kind: "Refused"; line: string }
+  | { kind: "Gone" } | { kind: "Unknown" };
+export function perform(choice: Choice, ctx: ActionContext): Promise<Outcome>;   // index.ts: one switch on choice.kind
+```
+- one file per kind (`media.ts`, `library.ts`, `feed.ts`, `discovery.ts`, `external.ts`, `authored.ts`, `message.ts`, `upload.ts`, `index.ts`). each is a record from verb to run function, not a switch.
+- they reuse the runtime's overlays, player commands, consumption, lectern and feeds commands as `project.tsx` calls them today.
+- lectern writes read the order revision from the lectern store at run time, not from the menu. after any settle, `perform` calls the subject's `revalidate`.
+- `ResourceActionsProvider` stays: it is the action runtime, with 60 importers. z moves into it the types it imports from deleted modules (`ActionId`, `actionOutcome`, `ActionCommand`, `ResourceActionFailure`, `ResourceActionUnknown`; `:28-33`) and deletes its confirmation dialog.
+
+**freshness: each surface passes its own reader as `Subject.revalidate`.** there is no topic fan-out on open: `invalidateReads("Feeds")` alone refetches every retained media summary (`MediaSummaryProvider.tsx:269`), and topic refetches are not passive (`serverState.tsx:606`).
+
+| kind | `revalidate` |
+| --- | --- |
+| media | `MediaSummaryProvider` `retry([id])`. k exports it as `useMediaRevalidate()`. it does nothing for an id no surface retains, which is then not shown anyway. |
+| library, feed, discovered podcast, message | the containing read's `revalidate({ passive: true })` (`serverState.tsx:729`) |
+| page, note, highlight | the authored replication's `wake()`, which k exposes on the store type (`node/authored/src/types.ts:308`; `lib/authored/{client,native}.ts`) |
+| an accepted import's register | `publishImportsInvalidation()` (`lib/imports/api.ts:76`), after a dismiss |
+| external, upload, destination, ref | nothing: there is no server record to refresh |
+
+**server and wire** (python → `gen:wire` → `lib/api/wire.gen.ts` and `rust/server/src/wire_gen.rs`).
+- **`MediaSummaryOut.verbs: MediaVerbsOut`.** the fields are:
+  - `can_delete`, `acquisition_revision` (a string, as on the wire today), `progress_resettable`, `has_file`;
+  - `source_url`, `downloadable`, `transcript`;
+  - `feed_entry`: `"None" | "InAll" | "NotInAll"`. an entry is any `podcast_episode` or `EXISTS feed_entries`, as `actions.py:152` decides today. in-all is membership of the viewer's default library;
+  - `refresh`: `{expected_attempt_id, blocked} | null`;
+  - `recovery`: the discriminated offers.
+
+  all are computed set-based in `services/media.py`'s `_ROWS_SQL` read, which 12 callers share. activation and metadata retry are not in the record.
+  - **gate:** s measures the p50 of a 200-item library listing before and after. a fact that costs more than +20% moves to its chooser, and the pr records which.
+- **`LibraryOut.mutable`** (`schemas/library.py`), so a blocked delete is told apart from an absent one.
+- **`FeedVerbsOut{subscribed, has_entries, feed_url, website_url}`** goes on `FeedIndexItemOut`, `FeedDetailOut` and `FeedActionCanonicalResolutionOut`, which also gains `title` (`schemas/feed.py`). it is read from `feed_states`.
+- **`finish` and `unread`** (`services/consumption/state.py`).
+  - when `consumption.state`, the shown state, already holds, they skip the override write and its fence. a finish still applies `leave_lectern` (`MediaPaneBody.tsx:966`).
+  - a no-op finish answers a `Finish` whose `prior_status` is `"finished"`, so its undo changes nothing. the wire is unchanged, and `Finish` is still undo's body (`state.py:183`).
+- **no change to lectern or library membership writes.** the lectern store holds the current revision. a 409 there means another device moved the lectern since this tab read it; the line says so, and the lectern revalidates.
+- **no chat change.** `ChatRunResponse` already carries `can_retry` and `can_delete` (`schemas/chat.py:194-195`).
+- **`/feeds/action-facts/resolve` survives.** it is the record source for discovered podcasts.
+- **deleted in z:** `GET /resource-items/{ref}/actions`, `ResourceActionsOut` and its action union, `services/resource_items/actions.py` (285 lines), and `highlight_action_facts` and `message_action_facts`, whose only callers are there. `media_facts` stays: the imports read it (`imports.py:575`).
+- **wire revision.** `WIRE_REVISION` (`api/edge.py:35`) moved to 29 on 2026-12-08 (`efe294bfa`), after `android-v0.3.22` (2026-12-06). s and z ride 29 unless a release intervenes, in which case the first change after it moves the revision. the android apk (`apps/android/app/build.gradle.kts:58`) and the extension (`extension/nexusClient.ts:5`) bake the revision in, so they are rebuilt after any move.
+
+**composition.** construction runs one way:
+1. adapters: surfaces, via `useThingMenu` and `Glyphs`;
+2. the host (shell);
+3. `step` and `verbs` (core);
+4. `perform` and the subject's reader (shell);
+5. the api client and stores (i/o).
+
+nothing in core imports shell, and no store imports menus.
+
+## boundaries
+
+ranks run in order. prs of one rank share no file, and every crossing is named. every pr leaves `./scripts/test` and the android bundle green and the product coherent. each merges as it passes, so main mixes old and new menus until z **(owner)**. each pr hard-cuts its own surfaces: no flag, and no old path left behind.
+
+| rank · pr | owns | output | net lines |
+| --- | --- | --- | --- |
+| 1 · **s** server | `python/nexus/schemas/{media_summary,library,feed}.py`, `services/media.py`, `services/consumption/state.py`, `services/libraries.py`, `services/feeds/queries.py`, their routes; generated `wire.gen.ts`, `wire_gen.rs`; client literals of the changed types, if typecheck finds any | facts and the finish/unread no-op. no menu changes. | ≤ +200 |
+| 2 · **k** kernel | new `lib/menus/{catalog,subject,verbs,machine}.ts`, `lib/menus/perform/*`, `components/menus/{MenuHost,Menu,Glyphs}.tsx`, `Menu.module.css`, `useThingMenu.ts`. also `lib/ui/usePress.ts` (`HOLD_MS` 400), `lib/media/MediaSummaryProvider.tsx` (`useMediaRevalidate`), `lib/authored/{client,native}.ts` and the store type (`wake`), `AuthenticatedShell.tsx`, and `docs/legend.md:196,338` (its 300 ms rationale) | the host mounted, with no surface on it yet. every `usePress` hold (the legend fan, the switchboard) is 400 ms from here. | ≤ +2,000 |
+| 3 · **a** rows, search, browse | `components/resources/{ResourceIndexRow,IndexedMediaRow}.tsx`, `components/collections/{CollectionRow,CollectionView}.tsx`, `components/ui/ResourceCell.tsx`, `app/(authenticated)/{search/SearchPaneBody,browse/BrowsePaneBody,browse/preview/BrowsePreviewPaneBody}.tsx`, `lib/collections/{types,presenters/browse}.ts` | index, search and browse rows, with external and discovered things. `useFeedActionFacts` is used unchanged. bars use `Glyphs`. | < 0 |
+| 3 · **c** outlines, work, cards | `ResourceOutlineRow`, `OutlineEditorRow`, `LocalOutline`, `WorkCheckbox`, `WorkSection`, `DayRecord`, `media/[id]/evidence/EvidenceRow`, `ConnectionsSurface`, `NoteEditor` chips, `app/(authenticated)/cards/CardsPaneBody.tsx`; new `components/work/{TodoStatusChooser,TodoDueChooser}.tsx`. **crossing:** appends `status…` and `due date…` to `lib/menus/catalog.ts` and `lib/menus/perform/authored.ts`, the only rank-3 edit to `lib/menus` | one menu per outline row (bullet and `…` merged); todo choosers | < 0 |
+| 3 · **d** small surfaces | `QueuePanel`, `ChatTurn`, `MarkdownMessage`, `LiveReference`, `daily/JournalPaneBody`, `ResourceCover`, `feeds/LibrarySources`, `feeds/FeedTitlePage`, `x/captures/[id]/CapturePaneBody` | queue, chat, journal, covers, chips, capture downloads | < 0 |
+| 3 · **e** imports | `ImportActions`, `ImportWorkRow`, `Register`, `ImportPage`, `lib/imports/intake.tsx` | `intake.remove` stops asking; upload verbs turn over. k's `perform/upload.ts` calls `intake.remove`, but no menu reaches it until e. | < 0 |
+| 3 · **f** nexus, reader | `DesktopNexus`, `NexusRow`, `NexusPages`, `SwitchboardTask`, `media/[id]/SelectionDock` (the passage `more` only), `ReaderCitation` | results and destinations hold to their menu; passages; reader chips | < 0 |
+| 3 · **g** other menus | `AccountMenu` (live line), `LibraryMembers` (turn-over), `PlayerMore`, `MapRail`, `ReaderNavigation` | the new menu with their own rows | < 0 |
+| 4 · **b** headers | `components/ui/SurfaceHeader.tsx` (with its `MediaHeaderMenu` function), `PaneShell`, `lib/panes/{paneChrome.tsx,paneForkLink.ts,collation.ts}`, `usePaneRefresh`, `PaneHeaderIdentity`, `Companion`, `media/[id]/chrome.tsx`, `Librarian`, `libraries/[id]/LibraryPaneBody`, `components/feeds/{FeedsPaneBody,FeedDetailPaneBody}.tsx`, `CollationLine`, `MetadataResearchActions` (props kept, so `ImportInspector` is untouched) | the pane's verbs form `here` **(owner)** | < 0 |
+| 5 · **z** cut | see below | no legacy path | ≤ −3,000 client, ≤ −450 server |
+
+**z deletes:**
+- the old menu: `components/ui/ActionMenu.{tsx,module.css}`, `ActionMenuHost.tsx`, `components/resources/ContextualActionMenu.tsx`, `components/feeds/FeedMenu.tsx`, `components/media/{ExternalMediaMenu,MediaRemovalDialog}.tsx`;
+- the old action logic: `lib/actions/{useContextualActions,useResourceActions,useAuthoredActions,useMediaActions,useFeedActions,inlineActions,project,catalog}`;
+- the old bars: `components/{media/MediaActions,feeds/FeedActions,resources/ResourceActions,resources/ActionButtons}.tsx`;
+- the `RemoveMedia` overlay in `lib/actions/ResourceOverlays.tsx`. it edits `ResourceActionsProvider` (types moved in, dialog deleted), and prunes `lib/ui/actionDescriptor.ts` to what bars still use;
+- the server deletions above;
+- the records below. it triages the issue records that cite deleted code: `published-epub-refresh-copy-misleads`, `refresh-source-copy-outranks-permission-reason`, `account-downloads-row-composition`, `reader-sidebar-removal-focus-recovery`.
+
+**crossings.**
+- `ExternalMediaMenu` and `FeedMenu` stay importable until z. a, b and d each stop importing them.
+- `ResourceRow` (`components/ui/ResourceRow.tsx`) is unchanged: `controls` takes the `…`, and the row spreads `thing` through its HTML attributes. if rebaseline finds it cannot, k makes that one change.
+- c's two-verb append to `lib/menus` is the only rank-3 edit there.
+- two executors live side by side until z: `project.tsx` for unmoved surfaces, and `perform/` for moved ones. that is the cost of merging each pr as it passes.
+
+**budget (owner: bound at the estimate, 2026-12-09).**
+- **baseline.** the 19 client files z deletes or prunes hold 1,142 decision points over 3,179 code lines at `821835309`. `ActionMenu` has 376, `project.tsx` 343.
+- **method.** a typescript AST count of `if`, `?:`, `case`, `&&`, `||` and `??`. code lines are non-blank and not comment-only. the pr carries the count script beside its cases and deletes it with them.
+- **bound (hard).** `lib/menus/**` and `components/menus/**`: ≤ 300 decision points and ≤ 1,950 code lines, catalog data included. that is a 3.8x and 1.6x reduction. the refactor step reports both counts; an excess fails the pr.
+- **why not 5x and 2x.** the catalog above, with every verb kept, does not fit 228 and 1,590. the estimate:
+
+  | part | decision points | code lines |
+  | --- | --- | --- |
+  | catalog data | – | ~350 |
+  | ~80 visibility and blocked predicates | ~110 | ~220 |
+  | perform runs, as records | ~90 | ~600 |
+  | machine | ~60 | ~250 |
+  | host, menu, hook and glyphs | ~40 | ~530 |
+
+**reuse.**
+- kept as they are: the overlay stack, `MobileSheet` (timing and dismissal included), `useAnchoredPosition`, `useActionRuntime`, `queueBlock`, `useFeedActionFacts`, `useMediaSummaryIds`, `serverState`'s passive `revalidate`, and `LinkItem`.
+- one hold: `usePress`, lifted.
+- `suppressPointerReleaseClick` replaces `consumeHeldClick`.
+- `tabContinuation` replaces the menu's own tab exit.
+- one turn-over replaces four confirmations: the provider dialog, `LibraryMembers`' `ask`, and the two `window.confirm`s.
+- dead, and deleted with their files: `ActionControlState.toggle`, custom `presentation: "bar"`, link `target: "_blank"`, `MenuChoice`, `PreparationState`, `TrailingState`, `Prepared`.
+
+## proof and delivery
+
+**0. rebaseline.** re-read the files a pr owns at its base. confirm the rank before it is on main. resolve every "existing" and "rebaseline" mark in this doc, and re-derive the verbs table.
+
+**1. red.** write the pr's cases first, and record each one failing on its base. named controls must pass there.
+- lab: `./scripts/lab -- node apps/web/node_modules/@playwright/test/cli.js test --config apps/web/scripts/lab/playwright.config.ts`. cases go in `apps/web/.nexus-lab/cases/menus-*.ts` (gitignored). one account; tab 2 is a second page on the same storage state.
+- cases use accessible names and roles, never class names. faults enter through init scripts, never product seams.
+- runs happen on the desktop, in a capped unit.
+- the projection table is a throwaway `bun test` beside the cases.
+- a broken fixture is inconclusive.
+
+**2. green.**
+- every journey passes twice in a row in lab chromium, at 1280 × 800 and at 390 × 844 with touch, and on the android emulator.
+- 7 runs once on the handset (owner check).
+- `./scripts/test` passes.
+- tlc repeats both models.
+
+**3. refactor.** apply the house rules, report the budget, and get an independent adversarial review of the diff.
+- **timing.** time each input on each platform, five warm samples, by the doherty method.
+- **probe.** it marks the event's `timeStamp`, or `touchstart.timeStamp + 400` for a hold. two `requestAnimationFrame`s after the event, it hit-tests the first row's centre, reads the panel's computed opacity, and records a performance mark.
+- record the host, the build and the worst sample.
+
+**4. finish.** hash and reopen the evidence outside scratch. report check and cleanup separately. delete the cases and the count script, then rerun `./scripts/test` on the clean head. the models stay.
+
+| journey | observable pass | pr |
+| --- | --- | --- |
+| 1. at once | in a 200-item library: `…` on row 150, right-click on 151, `shift+F10` on 152, a hold on 153 (touch). each menu is usable within two frames of its completing event, by the probe. its row count is constant for 3 s. the revalidation request starts after the probe's mark (performance marks against resource timing). | a, k |
+| 2. still | open a menu; in tab 2 finish the book and rename it. a mutation and resize observer sees no change in the menu for 3 s. the account menu stays open while its sync line turns. | a, g |
+| 3. absolute | from that stale menu, choose `mark finished`. the line says `marked finished.`; the api's override revision is unchanged. reopen once the read lands: `mark unread`, and the new title. | a, s |
+| 4. fresh, every kind | media, library, feed, note, message. in tab 2: finish the book, rename the library, unsubscribe the feed, rename the note, delete the message. tab 1's next open after its read lands shows each change. | a, b, c, d |
+| 5. gone | delete the item in tab 2. in tab 1, `add to lectern` says `this item is gone.`, and the row leaves on revalidation. `remove from nexus…` on a gone item succeeds quietly. | a |
+| 6. the same | the bun table: every kind × every place gives the same `own`, and every catalog word matches the palette's and shortcut list's word for that act. in the browser, once reads settle, the row, header, cover, queue entry and a media chip show the same `own` rows for one book. | k, all |
+| 7. hands | press-drag-release chooses; the opening right-click's release chooses nothing. `ma` jumps to `mark …`. `escape` returns focus. a right-click opens at the pointer, over padding. a blocked row takes focus and announces its reason. an outside scroll closes a popover. back closes a sheet, and escape closes a touch-opened one. a fling through 200 rows opens nothing. a bullet held and moved drags; held and released, it opens. a chip inside a row opens the chip's menu. a touch hold on a chip in reading text selects text. `aria-haspopup` says `dialog` at phone width and `menu` at desk width. on the emulator: a long press opens once, the hold's release clicks nothing, a sheet reopens after a drag dismissal, and a sheet opened with the keyboard up survives the keyboard closing. | k, a, c, d |
+| 8. danger | `delete library…` turns over with `keep` in the chosen rectangle. a double click keeps; `enter` keeps. a slow second press 4 px above `keep` keeps. after 250 ms, a press and release on the destroying row destroys once. `remove from nexus…` after tab 2 files the item into another library is refused, and nothing is removed. `reset progress…` turns over. near the viewport top, `keep` stays in the chosen rectangle. | a, b, e, g |
+| 9. phone nexus | a hold on a result opens its menu, with `open beside` second. a hold on a destination opens `open · open beside`. | f |
+| 10. todo | `status…` and `due date…` set each fact. no menu row edits. | c |
+| 11. headers | the reader header's `here` holds `refresh`, `reader settings…`, `save for offline` and the shed bar controls. a narrow pane reorders no verb. right-clicking a note's bullet opens at the pointer inside its pane. | b, c |
+| 12. no legacy | `rg` finds no `ActionMenu`, `useResourceActions`, `ContextualActionMenu`, `ACTION_CATALOG` or `resource-items/{ref}/actions`. the endpoint answers 404. an old-wire client gets 426. | z |
+| 13. the look | the typographer's and motion designer's sheets, every room × input. no label wraps at 320 px. the highlight measures ≥ 1.3:1. | k, a |
+
+## decisions and their costs
+
+- **budget: ≤ 300 decision points and ≤ 1,950 lines (owner).** the first ruling, 5x and 2x, could not hold the full catalog without dropping verbs. cost: a 3.8x branch cut, not 5x.
+- **the server owns facts and authority; the client owns verbs.** the 285-line python policy and the action union leave the wire. cost: blocked-reason logic is re-expressed in typescript once. the server still enforces every write.
+- **the subject carries the record the row rendered, and its reader.** there is no registry and no menu cache. cost: every surface changes to one hook call and passes its read's `revalidate`. a chip without a record offers `go` and `link to…` only.
+- **verbs are absolute; only media removal and order carry a premise.**
+  - the first review's blocker was wrong: `mark unread` advances revisions and keeps the bookmark (`state.py:221-231`, `reader_cursor.py:548-558`). `reset progress` is the destroyer (`state.py:234-251`), and it turns over.
+  - **the premise is narrow.** `acquisition_revision` moves only when an item is filed or acquired again (`library_entries.py:290`). a removal from a menu that is stale about anything else proceeds. other destroys (library, note, page, highlight, turn, upload) carry no premise; the turn-over guards them.
+  - **last write wins on sets.** a resent or stale set overrides another device's change to the same fact.
+- **the lectern keeps its revision.** cost: a rare refusal when another device moved the lectern since this tab read it. no server change.
+- **set verbs say no `already …`.** the answers do not report it uniformly, and the state named holds either way. cost: you are not told that nothing changed.
+- **no undo is added.** `reset progress` asks instead of offering undo. cost: one extra press on a rare verb; no new server route.
+- **a refusal carries no facts.** error `details` are untyped, and the revalidation already answers. cost: one extra read after a refusal.
+- **a write's answer is never installed** (found by the model). cost: the effect shows after the read lands, not at the answer. the optimistic local effects of device and authored verbs are unchanged.
+- **fresh on every open, every kind (owner), through each surface's own passive read.** cost: one background read per open, of the containing list for libraries, feeds and chats. it starts after the first frame and does not set `refreshing`. rows beneath an open menu may change when it lands; the menu does not.
+- **verb facts live in the media summary.** cost: 12 summary callers compute them. s measures this, and the gate moves any costly fact to its chooser.
+- **retry metadata moves inside `metadata…`.** its facts need an unindexed jsonb scan. cost: one more press to retry metadata.
+- **activation is dropped.** `open` goes where the row's click goes. a row that opens nowhere has no `go`.
+- **the house sheet predicate (owner).** cost: a narrow desktop window gets sheets, as it already does for pickers.
+- **one 400 ms hold (owner).** cost: `usePress` holds (the legend fan, the switchboard) slow by 100 ms at k; the old menu's 500 ms hold (`ActionMenuHost.tsx:273`) quickens by 100 ms as each surface moves; and until z, unmoved surfaces keep 500. the hold is the gesture, so the doherty clock for its menu starts when it completes.
+- **the popover does not fade in.** it is legible in its first frame; only scale animates. cost: a slightly harder entrance.
+- **the sheet keeps `MobileSheet`'s dismissal and timing.** the draft's velocity, 30% rule and new timings would change its seven consumers and the mini-player. cost: no flick-to-dismiss.
+- **merge each pr as it passes (owner).** cost: main mixes old and new menus and two executors until z.
+- **choosers for the todo (owner).** cost: one more tap to set a due date.
+- **destinations get the menu (owner).** cost: opening a destination beside takes one more tap.
+- **`subscribe…`, `unsubscribe…`, `remove items…`, `remove from all…` and a feed's `remove from “x”…` stay dialogs.** they ask real questions or load their own facts.
+- **no unit tests remain.** the house deletes cases after green; the models stay as the durable proof.
+
+## non-goals
+
+- push invalidation, and cross-tab broadcast for media;
+- a menu cache, a per-item read op, or topic fan-out on open;
+- submenus, multi-select and glyphs in menus;
+- new undo routes, and destroy premises beyond media removal;
+- lectern and library membership write changes;
+- velocity sheet dismissal;
+- the colour fan, `reading options` and `choose highlight`;
+- rewriting the overlay stack;
+- the ~49 ref prefix tests outside touched files;
+- native android menus;
+- production latency telemetry.
+
+## records
+
+z closes these by construction, each shown by a journey:
+
+| record | journey |
+| --- | --- |
+| action-menu-early-geometry-retirement | 2 |
+| source-menu-initial-publication | 1 |
+| menu-prepared-verbs-wrap-mid-word | 13 |
+| menu-late-arrival-needs-latency-data | 1 |
+| action-menu-retirement-announcement-contract | 2 |
+| resource-action-reads-wait-before-send | 1: no read precedes a menu |
+| account-menu-closes-while-sync-status-turns | 2 |
+| phone-action-sheet-dies-on-late-keyboard-resize | 7 |
+| android-webview-post-drag-menu-reopen | 7 |
+| outline-touch-menu-ignores-escape | 7 |
+| outline-bullet-menu-opens-over-the-sidebar | 11 |
+| journal-action-trigger-focus | 7: focus returns to the opener, or to the row that took its place |
+| resource-context-menu-coverage | 6 |
+| action-menu-label-case | 13 |
+| mobile-page-menus-ignore-back | 7 |
+
+z folds `resource-menu-device-qualification` into a new `issues/menus-handset.md`. it records whatever the handset leaves unproved: the fling at 400 ms, back, and talkback.
+
+## review
+
+every finding below was checked against the code before it changed the plan.
+
+**first (design).**
+- it wrongly called `mark unread` destructive, and the draft accepted that until research showed otherwise (decisions).
+- it rightly forced the turn-over geometry and the premise on destroy.
+
+**second (plan): HOLD.** the core design stood. what it changed:
+- the whole catalog went into this doc, with the external and discovered kinds and owners for orphaned importers.
+- freshness moved off `useServerList`, and the message record became `ChatRunResponse`.
+- `MenuFacts` was corrected to the narrow premise, with an outside delete and resends, and re-checked.
+- the kernel stopped editing the sheet, the picker and the anchor hook.
+- the budget, gesture and doherty methods were fixed.
+
+**third (revision): HOLD.** the core design stood again. what it changed:
+- **here verbs.** "none" was false: outline, nexus result, chat turn, passage, queue, cover and import verbs were being dropped. they are kept.
+- **missing media rows.** the download states, the consumption undo rows, `replay` and `link to…` were missing; `play from here` belongs to lists with a playback source; the queue's move is renamed `move to next`.
+- **types.** `Device` lists every fact the rows need. imports split into upload lines and accepted media. the authored arm became three arms, so `Extract` works.
+- **`Choice` and `step`.** `Choice` is discriminated at the top. `Slot` has `Go`. `step` is pure through a `Building` state and a `Build` effect.
+- **server deltas.** the lectern and library-exclude changes are dropped: they broke callers and added an unowned verb. the finish no-op keeps `leave_lectern` and the wire shape. `remove from all…` is the existing dialog again. feed entries keep counting every episode. the canonical resolution gains `title` and `verbs`. a feed's library removal stays its unsubscribe dialog.
+- **freshness.** topic fan-out was costly and churned the page. each surface now passes its own passive reader.
+- **build and wire.** the wire revision rides 29, and the extension is rebuilt too. z moves the provider's imported types before deleting their modules. `Outcome` gains `Unknown`.
+- **ownership.** perform splits per kind, so the one rank-3 edit to `lib/menus` (c's todo verbs) is a named crossing.
+- **doherty.** the probe asserts opacity, and the popover no longer fades in.
+- **gestures.** the innermost thing wins, a thing under an overlay opens nothing, and an 8 px gap guards `keep`.
+- **minors.** the freeze line, the external verbs, `groups`, `legend.md`, the store type path, `media_facts`, the four records z triages, transcript unavailability, the work verbs, capture highlights and the drawing choice.
+- **budget.** this review called it unachievable as ruled. the owner set the bound at the estimate.
+
+## owner answers, 2026-12-09
+
+1. words only in menus.
+2. danger turns the menu over.
+3. a hold on a nexus result opens its menu. this replaces the 2026-11-20 ruling.
+4. a pane's verbs form the header's `here`.
+5. every spec behaviour is kept. the budget, first 2x lines and 5x branches, is bound at the estimate instead: ≤ 300 decision points and ≤ 1,950 code lines (re-asked and ruled the same day).
+6. every kind revalidates on open.
+7. the house sheet predicate.
+8. one 400 ms hold.
+9. destinations get `open · open beside`.
+10. each pr merges as it passes.
+11. the todo editor becomes choosers.
