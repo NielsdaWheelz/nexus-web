@@ -601,10 +601,11 @@ function MediaPane({ record, lease, overlay }: {
     });
   }, [runtime.visitId]);
   useLayoutEffect(() => {
+    const owner = revealOwner.current;
     requestVisit.current = runtime.visitId;
     return () => {
       if (requestVisit.current === runtime.visitId) requestVisit.current = null;
-      revealOwner.current.retire?.();
+      owner.retire?.();
       latestOpenRequest.current?.onResolved(null);
     };
   }, [runtime.visitId]);
