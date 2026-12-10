@@ -26,27 +26,77 @@ import type { SourceArrivalApplyTarget } from "@/lib/reader/sourceArrival";
 import type { SourceArrivalTarget, SourceLocator } from "@/lib/resources/sourceTarget";
 import { evidenceRootKey } from "./evidence/model";
 import { definePaneVisitDataKey, usePaneVisitData, usePaneVisitDataWriter } from "@/lib/workspace/paneReturnMemento";
+import { normalize } from "@nexus/authored/rules";
+import { locatePassage } from "@/lib/documentReader/annotations";
 
 export function readerDestinationHref(mediaId: string, destination: ReaderDestination): string | null {
   return normalizeWorkspaceHref(`/media/${mediaId}?${new URLSearchParams({ loc: serializeReaderDestination(destination) })}`);
 }
 
 /** Exact publication membership; surfaces validate their loaded anchor/geometry. */
-export function destinationTarget(destination: ReaderDestination, reader: Reader): ReaderTarget | null {
-  const state = reader.getState();
-  if (state.document.status !== "ready" || destination.source_identity !== state.document.doc.identity) return null;
-  const { doc } = state.document;
+export function destinationTarget(destination: ReaderDestination, doc: ReaderDocument, pages: number | null): ReaderTarget | null {
+  if (destination.source_identity !== doc.identity) return null;
   const { target } = destination;
   if (target.kind === "evidence_item") return null;
   if (target.kind === "edge") return target;
   if (target.kind === "pdf" || target.kind === "quads" || target.kind === "pdf_find")
-    return doc.kind === "pdf" && target.page <= (state.pdf?.pages ?? doc.pages ?? 0) ? target : null;
+    return doc.kind === "pdf" && target.page <= (pages ?? doc.pages ?? Number.POSITIVE_INFINITY) ? target : null;
   if (doc.kind !== "text") return null;
   if (target.kind === "time") return doc.format === "transcript" && transcriptUnitAtTime(doc.units, target.ms) !== null ? target : null;
   const unit = doc.units.find((unit) => unit.id === (target.kind === "point" ? target.point.unit : target.unit));
   if (target.kind === "point") return localPoint(unit, target.point.offset);
   if (target.kind === "range") return localRange(unit, target.start, target.end);
   return unit ? target : null;
+}
+
+/** Location and paint have the same publication and quotation contract. */
+export function locatedPassage(
+  doc: ReaderDocument,
+  location: Extract<Schema<"SourceTargetOut">["location"], { kind: "located" }>,
+): { readonly kind: "Evidence"; readonly id: string }
+  | { readonly kind: "Passage"; readonly target: ReaderTarget; readonly paint: Inspection }
+  | null {
+  const { locator, precision, source_identity, apparatus_reference_id } = location;
+  if (locator.type === "x_capture_offsets") {
+    if (source_identity !== locator.capture_id || doc.kind !== "text") return null;
+    const unit = doc.units.find(item => {
+      const owner = item.xPost?.owner;
+      return owner != null && owner.capture_id === locator.capture_id && owner.fragment_id === locator.fragment_id;
+    });
+    if (!unit || locator.end_offset > unit.length || locator.text_quote_selector &&
+      Array.from(unit.text).slice(locator.start_offset, locator.end_offset).join("") !== locator.text_quote_selector.exact) return null;
+  } else if (source_identity === null || source_identity !== readingPublicationIdentity(doc)) return null;
+  if (apparatus_reference_id !== null) return { kind: "Evidence", id: `reader_apparatus_item:${apparatus_reference_id}` };
+  if ((locator.type === "web_text_offsets" || locator.type === "epub_fragment_offsets") && doc.kind === "text") {
+    const unit = sourceUnit(doc, locator.fragment_id);
+    const range = localRange(unit, locator.start_offset, locator.end_offset);
+    if (!unit || !range || locator.text_quote_selector &&
+      normalize(Array.from(unit.text).slice(range.start, range.end).join("")).text !== normalize(locator.text_quote_selector.exact).text) return null;
+  }
+  if (locator.type === "transcript_time_range" && doc.kind === "text" && locator.text_quote_selector) {
+    const actual = doc.units.filter(unit => unit.time && unit.time.endMs > locator.t_start_ms && unit.time.startMs < locator.t_end_ms).map(unit => unit.text).join("\n");
+    if (actual !== locator.text_quote_selector.exact) return null;
+  }
+  const target = targetOfLocator(locator, doc);
+  const paint = inspectionOfLocator(locator, doc, precision);
+  return target && paint ? { kind: "Passage", target, paint } : null;
+}
+
+export function resolvedArrivalTarget(target: SourceArrivalApplyTarget, doc: ReaderDocument, source: { readonly kind: "media" | "capture"; readonly id: string }, pages: number | null): ReaderTarget | null {
+  if (target.kind === "reader_destination") return destinationTarget(target.destination, doc, pages);
+  if (target.kind === "passage") return locatePassage(doc, source.id, target.passage, target.canonical_source_ref)?.target ?? null;
+  if (target.kind !== "source") return null;
+  const location = target.source.location;
+  switch (location.kind) {
+    case "live": return targetOfLiveLocation(location, doc);
+    case "point": return targetOfSourcePoint(location, doc);
+    case "located": {
+      if (source.kind === "capture" && location.locator.type !== "x_capture_offsets") return null;
+      const located = locatedPassage(doc, location);
+      return located?.kind === "Passage" ? located.target : null;
+    }
+    default: return null;
+  }
 }
 
 /** Source points name their coordinate owner; the arrival separately fences the full view. */

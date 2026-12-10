@@ -184,7 +184,7 @@ export function placeSelection(doc: ReaderDocument, mediaId: string, selection: 
 
 /** A saved passage uses only this mounted source. Capture hints stay immutable;
  * missing or changed provenance needs one normalized quote in its owned units. */
-function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageState, canonicalSourceRef: string | null): {
+export function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageState, canonicalSourceRef: string | null): {
   target: ReaderTarget; inspection: Inspection;
 } | null {
   const ownReading = passage.source_ref === mediaRef(mediaId);
@@ -259,7 +259,7 @@ export async function openSavedPassage(
   }
   if (!location) return "Unavailable";
   if (!context.restored) {
-    const outcome = await reader.inspect({ target: location.target, signal: context.signal });
+    const outcome = await reader.follow(context.activationId, location.target, context.signal);
     switch (outcome.kind) {
       case "Unavailable": return "FailureHandled";
       case "Cancelled": return "Cancelled";

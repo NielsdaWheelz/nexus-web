@@ -38,13 +38,16 @@ import {
   type ProgressState,
 } from "./progress";
 
-export type ReaderEntry =
-  | { readonly kind: "Visit"; readonly visit: ReaderVisit | null }
-  | { readonly kind: "Public"; readonly target: ReaderTarget | null };
+export interface ReaderEntry {
+  readonly visit: ReaderVisit | null;
+  link(doc: ReaderDocument): ReaderLink | null;
+}
+export type ReaderLink =
+  | { readonly kind: "Workspace"; readonly target: ReaderTarget; readonly id: string; readonly signal: AbortSignal }
+  | { readonly kind: "Share"; readonly target: ReaderTarget; spend(): void };
 export type { ReaderVisit } from "./position";
-type InitialClaim =
+type RestoreClaim =
   | { readonly kind: "Visit"; readonly visit: ReaderVisit }
-  | { readonly kind: "Public"; readonly target: ReaderTarget }
   | { readonly kind: "Saved"; readonly locator: Locator }
   | { readonly kind: "Start" };
 export interface ReaderOptions {
@@ -112,11 +115,11 @@ export interface Reader {
   /** Resolve a saved quote through the mounted pdf owner, without changing find. */
   locatePdfPassage(passage: PassageState, signal: AbortSignal): Promise<number | null>;
   inspect(input: {
-    /** The portable destination delivered with the first mount of this reader. */
-    readonly opening?: boolean;
     readonly target: ReaderTarget | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
     readonly signal?: AbortSignal;
   }): Promise<NavOutcome>;
+  /** A workspace activation has its own one-shot result, even when placement preceded paint. */
+  follow(activation: string, target: ReaderTarget, signal: AbortSignal): Promise<NavOutcome>;
   returnToSpot(): Promise<NavOutcome>;
   /** A measured relative movement has the same ownership and progress as a wheel. */
   shift(by: number): Promise<NavOutcome>;
@@ -215,9 +218,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     });
   };
   let surface: SurfaceHandle | null = null;
+  let followed: { readonly activation: string; readonly identity: string; readonly result: Promise<NavOutcome> } | null = null;
   let loading: AbortController | null = null;
   let binding: {
-    claim: InitialClaim;
+    claim: RestoreClaim;
+    entry: ReaderEntry | null;
     remembered: ReaderVisit | null;
     saved: Locator | null;
     inputCount: number;
@@ -303,13 +308,22 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     inputCount += 1;
     isAway = false;
     const waiting = binding?.claim;
-    const early = waiting?.kind === "Visit" ?
+    const doc = ready();
+    const link = doc && binding?.entry?.link(doc.doc);
+    const early = link ? openingOrigin(waiting, binding?.saved ?? null)
+      : waiting?.kind === "Visit" ?
       waiting.visit.navigation.mode === "Exploring" ? waiting.visit.navigation.origin
         : { kind: "placement" as const, placement: waiting.visit.placement }
       : waiting?.kind === "Saved" ? { kind: "saved" as const, locator: waiting.locator }
         : waiting === undefined ? undefined : null;
     position.interrupt(early);
+    if (link?.kind === "Share") link.spend();
     options.host?.onIntent?.({ kind: "Read" });
+  }
+
+  function openingOrigin(claim: RestoreClaim | undefined, saved: Locator | null): NavState["origin"] {
+    return claim?.kind === "Visit" && claim.visit.navigation.mode === "Exploring" ? claim.visit.navigation.origin
+      : saved && { kind: "saved", locator: saved };
   }
 
   async function applySnapshot(snapshot: CursorSnapshot) {
@@ -377,12 +391,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       }
       const entry = previous === null ? options.entry : null;
       const saved = view && savedLocator(view);
-      const remembered = entry?.kind === "Visit" ? entry.visit : null;
+      const remembered = entry?.visit ?? null;
       const visit = visitFor(remembered, doc.identity);
-      const claim: InitialClaim = entry?.kind === "Public" && entry.target !== null ? { kind: "Public", target: entry.target }
-        : visit !== null ? { kind: "Visit", visit }
-          : saved !== null ? { kind: "Saved", locator: saved } : { kind: "Start" };
-      binding = { claim, saved, remembered, inputCount: inputAtLoad };
+      const claim: RestoreClaim = visit !== null ? { kind: "Visit", visit }
+        : saved !== null ? { kind: "Saved", locator: saved } : { kind: "Start" };
+      binding = { claim, entry, saved, remembered, inputCount: inputAtLoad };
       set({
         document: current?.doc.identity === doc.identity
           ? { ...current, doc: displayed, structure: displayed.kind === "text" ? structureOf(displayed, null) : current.structure, refreshFailed: false }
@@ -418,22 +431,36 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     const pending = binding;
     if (!doc || !pending || surface?.identity !== doc.doc.identity) return;
     binding = null;
-    const { claim, saved, remembered } = pending;
+    const { claim, entry, saved, remembered } = pending;
     let outcome: "Restored" | "Absent" | "Failed" = "Absent";
     if (inputCount === pending.inputCount) {
       if (saved?.kind === "pdf")
         surface.setZoom?.(saved.zoom === null ? null : clampZoom(saved.zoom));
-      const placed = claim.kind === "Public" ? await position.enter(claim.target, saved)
-        : claim.kind === "Visit" ? await position.restore(claim.visit.placement, claim.visit.navigation)
+      const link = entry?.link(doc.doc) ?? null;
+      let linked = false;
+      let linkFailure: Extract<NavOutcome, { kind: "Unavailable" }> | null = null;
+      if (link && (link.kind === "Share" || !link.signal.aborted)) {
+        const result = position.enter(link.target, openingOrigin(claim, saved), link.kind === "Workspace" ? link.signal : undefined);
+        if (link.kind === "Workspace") followed = { activation: link.id, identity: doc.doc.identity, result };
+        const placed = await result;
+        if (link.kind === "Share") link.spend();
+        linked = placed.kind === "Arrived" || placed.kind === "Unchanged";
+        if (placed.kind === "Unavailable") linkFailure = placed;
+      }
+      if (linkFailure && inputCount === pending.inputCount && ready()?.doc.identity === doc.doc.identity &&
+          (link?.kind !== "Workspace" || !link.signal.aborted)) position.showOpenFailure(linkFailure.reason);
+      if (!linked && inputCount === pending.inputCount && ready()?.doc.identity === doc.doc.identity) {
+        const placed = claim.kind === "Visit" ? await position.restore(claim.visit.placement, claim.visit.navigation)
           : claim.kind === "Saved" ? await position.restoreSaved(claim.locator)
             : await position.apply({ kind: "edge", edge: "start" }, "Restore");
-      if (claim.kind === "Visit")
-        outcome = placed.kind === "Arrived" || placed.kind === "Unchanged" ? "Restored" : "Failed";
-      if (inputCount === pending.inputCount && placed.kind === "Unavailable" && claim.kind !== "Start") {
-        const fallback = saved && (claim.kind === "Saved" ? placed : await position.restoreSaved(saved));
-        if (inputCount === pending.inputCount && (fallback === null || fallback.kind === "Unavailable")) {
-          if (saved) set({ savedSpotUnavailable: true });
-          await position.apply({ kind: "edge", edge: "start" }, "Restore");
+        if (claim.kind === "Visit")
+          outcome = placed.kind === "Arrived" || placed.kind === "Unchanged" ? "Restored" : "Failed";
+        if (inputCount === pending.inputCount && placed.kind === "Unavailable" && claim.kind !== "Start") {
+          const fallback = saved && (claim.kind === "Saved" ? placed : await position.restoreSaved(saved));
+          if (inputCount === pending.inputCount && (fallback === null || fallback.kind === "Unavailable")) {
+            if (saved) set({ savedSpotUnavailable: true });
+            await position.apply({ kind: "edge", edge: "start" }, "Restore");
+          }
         }
       }
     }
@@ -592,12 +619,21 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     },
     inspect(input) {
       if (input.signal?.aborted) return Promise.resolve({ kind: "Cancelled" });
-      const progress = state.progress;
-      const firstEntry = input.opening && inputCount === 0 && state.viewRestoration?.snapshot === null &&
-        progress?.kind === "Ready" && progress.observation === null && progress.handoff === null &&
-        progress.view.kind === "Canonical" && progress.view.snapshot.state === "Empty" && progress.view.snapshot.revision === 0;
       navigate(input.signal ?? null);
-      return position.inspect(input, firstEntry ? "entry" : "inspect");
+      return position.inspect(input);
+    },
+    follow(activation, target, signal) {
+      if (signal.aborted) return Promise.resolve({ kind: "Cancelled" });
+      const identity = ready()?.doc.identity;
+      if (identity === undefined) return Promise.resolve({ kind: "Cancelled" });
+      if (followed?.activation === activation && followed.identity === identity) return followed.result;
+      navigate(signal);
+      const saved = state.progress?.kind === "Ready" ? savedLocator(state.progress.view) : null;
+      const current = position.state();
+      const origin = current.mode === "Exploring" ? current.origin : saved && { kind: "saved" as const, locator: saved };
+      const result = position.enter(target, origin, signal);
+      followed = { activation, identity, result };
+      return result;
     },
     returnToSpot() {
       navigate();
