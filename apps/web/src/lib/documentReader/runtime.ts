@@ -19,32 +19,30 @@ import {
   type Viewport,
 } from "./model";
 import {
-  createNavigator,
+  createPosition,
   type NavOutcome,
   type NavigationFailure,
   type NavSnapshot,
   type NavState,
   type Positioner,
-} from "./navigator";
+} from "./position";
 import type { FindSource } from "@/lib/find/find";
 import type { Mark, Passage, PassageGeometry, SelectionEvent } from "./DocumentReader";
 import type { ReaderHost, ReaderNavigationPort, ReaderProgressPort, ReaderSource } from "./ports";
 import type { PdfFindDestination } from "./location";
 import {
   createProgressSync,
+  progressSnapshot,
   savedLocator,
   type ProgressState,
 } from "./progress";
 
-export interface ReaderEntry {
-  /** Fresh target (hash, pulse, passage, apparatus): beats the saved cursor. */
-  readonly fresh: Promise<ReaderTarget | null> | null;
-  /** Cold target (?loc, ?fragment): used only when there is no saved cursor. */
-  readonly cold: ReaderTarget | null;
-  readonly view?: ReaderViewSnapshot | null;
-}
-export interface ReaderViewSnapshot {
+export type ReaderEntry =
+  | { readonly kind: "Visit"; readonly visit: ReaderVisit | null }
+  | { readonly kind: "Public"; readonly target: ReaderTarget | null };
+export interface ReaderVisit {
   readonly identity: string;
+  readonly revision: number | null;
   readonly placement: Placement;
   readonly navigation: NavSnapshot;
 }
@@ -84,7 +82,7 @@ export interface ReaderState {
   readonly restored: boolean;
   /** The exact visit snapshot attempted against this publication; readiness alone is insufficient. */
   readonly viewRestoration: {
-    readonly snapshot: ReaderViewSnapshot | null;
+    readonly snapshot: ReaderVisit | null;
     readonly sourceIdentity: string;
     readonly outcome: "Restored" | "Absent" | "Failed";
   } | null;
@@ -106,8 +104,8 @@ export interface Reader {
   captureSelection(): SelectionEvent | null;
   /** Return focus to the source without moving its reading position. */
   focusSource(): void;
-  captureView(): ReaderViewSnapshot | null;
-  restoreView(snapshot: ReaderViewSnapshot, signal?: AbortSignal): Promise<NavOutcome>;
+  captureView(): ReaderVisit | null;
+  restoreView(snapshot: ReaderVisit, signal?: AbortSignal): Promise<NavOutcome>;
   /** Revalidate retained PDF inspection paint without replaying its movement. */
   restorePdfFind(target: PdfFindDestination, signal: AbortSignal): Promise<boolean>;
   /** Resolve a saved quote through the mounted pdf owner, without changing find. */
@@ -133,7 +131,6 @@ export interface Reader {
   reload(generation?: number): void;
   prepareProgressFence(): Promise<void>;
   reconcileProgressFence(): Promise<void>;
-  install(snapshot: CursorSnapshot): void;
   /** pdf; numeric zoom is clamped to PDF_ZOOM, null fits the pane width. */
   setZoom(zoom: number | null): void;
   /** The reader chose to read from a point (a transcript time): it becomes the cursor. */
@@ -177,8 +174,8 @@ export interface ReaderRuntime extends Reader {
     change(): void;
   }): Promise<NavOutcome>;
   seek(): { settle(moved: boolean): void; cancel(): void } | null;
-  /** The window lost the user: blurred (flush false) or hidden (flush true). */
-  away(flush: boolean): void;
+  /** A hidden reader can follow the next authoritative cursor. */
+  away(): void;
 }
 
 /** Genuine input this recent makes a viewport the reader's own. */
@@ -218,13 +215,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
   };
   let surface: SurfaceHandle | null = null;
   let loading: AbortController | null = null;
-  let restore: {
-    fresh: ReaderTarget | null;
+  let binding: {
+    entry: ReaderEntry | null;
     saved: Locator | null;
     inputCount: number;
   } | null = null;
-  let freshUsed = false;
-  let entryView = options.entry.view ?? null;
   let expectedGeneration: number | null = null;
   let input = {
     at: -Infinity,
@@ -246,6 +241,15 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
   };
   const ready = () =>
     state.document.status === "ready" ? state.document : null;
+  const revision = () => state.progress?.kind === "Ready" ? progressSnapshot(state.progress.view).revision : null;
+  function admitVisit(visit: ReaderVisit | null, identity: string): ReaderVisit | null {
+    if (visit?.identity !== identity) return null;
+    const current = revision();
+    if (visit.revision === null || current === null || current <= visit.revision) return visit;
+    if (visit.navigation.mode === "Reading") return null;
+    sync?.holdAfterVisit(visit.revision);
+    return visit;
+  }
   const locator = (placement: Placement, terminal = false): Locator | null => {
     const doc = ready();
     return (
@@ -257,10 +261,10 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     );
   };
 
-  const navigator = createNavigator(() => {
+  const position = createPosition(() => {
     return surface?.identity === ready()?.doc.identity ? surface : null;
   }, {
-    changed: () => set({ navigation: navigator.state() }),
+    changed: () => set({ navigation: position.state() }),
     beforeExplore: () => void sync?.flush(false),
     locate: (saved) => {
       const doc = ready();
@@ -290,16 +294,20 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
 
   function retireNavigationAttempt() {
     surface?.retireReflow();
-    navigator.retireNavigationAttempt();
+    position.retireNavigationAttempt();
   }
 
   function takeInput(direction: "forward" | "backward" | "none") {
     surface?.retireReflow();
-    options.host?.onIntent?.({ kind: "Read" });
     input = { at: performance.now(), direction };
     inputCount += 1;
     isAway = false;
-    navigator.cancel();
+    const visit = binding?.entry?.kind === "Visit" ? binding.entry.visit : null;
+    const early = visit && visit.identity === surface?.identity
+      ? visit.navigation.mode === "Exploring" ? visit.navigation.origin : { kind: "placement" as const, placement: visit.placement }
+      : binding?.saved ? { kind: "saved" as const, locator: binding.saved } : undefined;
+    position.interrupt(early);
+    options.host?.onIntent?.({ kind: "Read" });
   }
 
   async function applySnapshot(snapshot: CursorSnapshot) {
@@ -310,7 +318,7 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       snapshot.state === "Positioned"
         ? targetOfLocator(doc.doc, snapshot.locator)
         : { kind: "edge", edge: "start" };
-    if (target) await navigator.apply(target, "Restore");
+    if (target) await position.apply(target, "Restore");
   }
 
   async function load({ recoverPosition }: { recoverPosition: boolean }) {
@@ -329,16 +337,14 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     try {
       const publication = options.source.load(controller.signal);
       options.progress?.bindDocument?.(publication);
-      const [doc, initialView, fresh] = await Promise.all([
+      const [doc, initialView] = await Promise.all([
         publication,
         previous ? null : sync?.start(controller.signal) ?? null,
-        freshUsed ? null : options.entry.fresh,
       ]);
       if (controller.signal.aborted) return;
       if (expectedGeneration !== null && Number(doc.identity.slice(1).split(":", 1)[0]) < expectedGeneration) {
         throw new Error("reader response predates the observed publication");
       }
-      freshUsed = true;
       const current = ready();
       const displayed = current?.doc.identity === doc.identity
         ? current.doc.kind === "text" && doc.kind === "text"
@@ -363,12 +369,12 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       if (previous) {
         if (previous.identity !== doc.identity) {
           retireNavigationAttempt();
-          navigator.invalidateOrigin(doc.identity);
+          position.invalidateOrigin(doc.identity);
         }
         input = { at: -Infinity, direction: "none" };
       }
-      restore = {
-        fresh: fresh ?? null,
+      binding = {
+        entry: previous === null ? options.entry : null,
         saved: view && savedLocator(view),
         inputCount: inputAtLoad,
       };
@@ -388,7 +394,7 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
         viewRestoration: null,
         savedSpotUnavailable: false,
       });
-      void restoreOnce();
+      void bindPosition();
     } catch (error) {
       if (!controller.signal.aborted) set({ document: state.document.status === "ready"
         ? { ...state.document, refreshFailed: true }
@@ -402,27 +408,31 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     }
   }
 
-  /** Fresh target, visit view, saved cursor, cold target, then the start. */
-  async function restoreOnce() {
+  async function bindPosition() {
     const doc = ready();
-    const pending = restore;
+    const pending = binding;
     if (!doc || !pending || surface?.identity !== doc.doc.identity) return;
-    restore = null;
-    const visit = entryView;
-    entryView = null;
+    binding = null;
+    const visit = pending.entry?.kind === "Visit" ? pending.entry.visit : null;
     let outcome: "Restored" | "Absent" | "Failed" = "Absent";
     if (inputCount === pending.inputCount) {
-      const { fresh, saved } = pending;
+      const { entry, saved } = pending;
       if (saved?.kind === "pdf")
         surface.setZoom?.(saved.zoom === null ? null : clampZoom(saved.zoom));
-      const savedTarget = saved && targetOfLocator(doc.doc, saved);
-      if (fresh) await navigator.enter(fresh, saved);
-      else if (visit?.identity === doc.doc.identity) {
-        const restored = await navigator.restore(visit.placement, visit.navigation);
-        outcome = restored.kind === "Arrived" || restored.kind === "Unchanged" ? "Restored" : "Failed";
-      } else if (savedTarget) await navigator.apply(savedTarget, "Restore");
-      else if (saved) set({ savedSpotUnavailable: true });
-      else if (options.entry.cold) await navigator.apply(options.entry.cold, "Open");
+      const admitted = admitVisit(visit, doc.doc.identity);
+      const initial = entry?.kind === "Public" ? entry.target : null;
+      const placed = initial !== null ? await position.enter(initial, saved)
+        : admitted !== null ? await position.restore(admitted.placement, admitted.navigation)
+          : null;
+      if (admitted !== null && placed !== null)
+        outcome = placed.kind === "Arrived" || placed.kind === "Unchanged" ? "Restored" : "Failed";
+      if (inputCount === pending.inputCount && (placed === null || placed.kind === "Unavailable")) {
+        const restored = saved && await position.restoreSaved(saved);
+        if (inputCount === pending.inputCount && (restored === null || restored.kind === "Unavailable")) {
+          if (saved) set({ savedSpotUnavailable: true });
+          await position.apply({ kind: "edge", edge: "start" }, "Restore");
+        }
+      }
     }
     // A title reread keeps this restoration; a different publication retires it.
     if (ready()?.doc.identity === doc.doc.identity) set({ restored: true, viewRestoration: { snapshot: visit, sourceIdentity: doc.doc.identity, outcome } });
@@ -467,22 +477,24 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     captureView() {
       const placement = state.placement;
       const identity = ready()?.doc.identity;
-      const { mode, origin, originUnavailable } = navigator.state();
-      return state.restored && placement && identity && placement.identity === identity
-        ? { identity, placement, navigation: { mode, origin, originUnavailable } }
+      const { mode, origin, originUnavailable } = position.state();
+      return state.restored && !state.navigation.positioning && placement && identity && placement.identity === identity
+        ? { identity, revision: revision(), placement, navigation: { mode, origin, originUnavailable } }
         : null;
     },
     async restoreView(snapshot, signal) {
       if (signal?.aborted) return { kind: "Cancelled" };
-      const { mode, origin, originUnavailable } = navigator.state();
       input = { at: -Infinity, direction: "none" };
       const identity = ready()?.doc.identity;
+      if (identity === undefined || identity !== snapshot.identity) return { kind: "Unavailable", reason: "SourceChanged" };
+      const visit = admitVisit(snapshot, identity);
       set({ viewRestoration: null });
-      // A foreign placement fails at the surface without installing its mode or origin.
-      const outcome = await navigator.restore(snapshot.placement, snapshot.identity === identity
-        ? snapshot.navigation : { mode, origin, originUnavailable }, signal);
-      if (identity && ready()?.doc.identity === identity && !signal?.aborted)
-        set({ viewRestoration: { snapshot, sourceIdentity: identity, outcome: outcome.kind === "Arrived" || outcome.kind === "Unchanged" ? "Restored" : "Failed" } });
+      const saved = state.progress?.kind === "Ready" ? savedLocator(state.progress.view) : null;
+      const outcome = visit !== null ? await position.restore(visit.placement, visit.navigation, signal)
+        : saved ? await position.restoreSaved(saved) : await position.apply({ kind: "edge", edge: "start" }, "Restore");
+      if (ready()?.doc.identity === identity && !signal?.aborted)
+        set({ viewRestoration: { snapshot, sourceIdentity: identity, outcome: visit === null ? "Absent"
+          : outcome.kind === "Arrived" || outcome.kind === "Unchanged" ? "Restored" : "Failed" } });
       return outcome;
     },
     restorePdfFind(target, signal) {
@@ -497,7 +509,7 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       void load({ recoverPosition: false });
       return () => {
         loading?.abort();
-        navigator.cancel();
+        position.cancel();
         void sync?.flush(true);
         sync?.stop();
       };
@@ -505,7 +517,7 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     attach(handle) {
       surface = handle;
       set({ find: handle.find });
-      void restoreOnce();
+      void bindPosition();
       return () => {
         if (surface !== handle) return;
         surface = null;
@@ -553,14 +565,14 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     shift(by) {
       if (!Number.isFinite(by) || by === 0) return Promise.resolve({ kind: "Unchanged" });
       takeInput(by > 0 ? "forward" : "backward");
-      return navigator.shift(by);
+      return position.shift(by);
     },
     async reflow(change) {
-      if (state.navigation.positioning) return navigator.reflow(change);
+      if (state.navigation.positioning) return position.reflow(change);
       const previous = input;
       const quiet: typeof input = { at: -Infinity, direction: "none" };
       input = quiet;
-      const outcome = await navigator.reflow(change);
+      const outcome = await position.reflow(change);
       // A no-op resize must not retire genuine inertia. Newer input or
       // authority wins; an uncaptured passage keeps the geometry fence.
       if (change.placement !== null && outcome.kind === "Unchanged" && input === quiet)
@@ -569,11 +581,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     },
     seek() {
       navigate();
-      return navigator.seek();
+      return position.seek();
     },
-    away(flush) {
+    away() {
       isAway = true;
-      if (flush) void sync?.flush(true);
+      void sync?.flush(true);
     },
     inspect(input) {
       if (input.signal?.aborted) return Promise.resolve({ kind: "Cancelled" });
@@ -582,19 +594,19 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
         progress?.kind === "Ready" && progress.observation === null && progress.handoff === null &&
         progress.view.kind === "Canonical" && progress.view.snapshot.state === "Empty" && progress.view.snapshot.revision === 0;
       navigate(input.signal ?? null);
-      return navigator.inspect(input, firstEntry ? "entry" : "inspect");
+      return position.inspect(input, firstEntry ? "entry" : "inspect");
     },
     returnToSpot() {
       navigate();
-      return navigator.returnToSpot();
+      return position.returnToSpot();
     },
     continueHere() {
       navigate();
-      const placement = navigator.continueHere();
+      const placement = position.continueHere();
       const adopted = placement && locator(placement);
       if (adopted && !ready()?.refreshing) sync?.report(adopted, { adoptUnresolved: true });
     },
-    dismissNavigationFailure: (expected) => navigator.dismissNavigationFailure(expected),
+    dismissNavigationFailure: (expected) => position.dismissNavigationFailure(expected),
     retireNavigationAttempt,
     resolveHandoff: async (choice) => sync?.resolve(choice),
     retrySave: () => sync?.retry(),
@@ -617,15 +629,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       await sync?.prepareFence();
     },
     reconcileProgressFence: async () => sync?.reconcileFence(),
-    install(snapshot) {
-      sync?.install(snapshot);
-      if (sync?.state().kind === "Ready") void applySnapshot(snapshot);
-    },
     setZoom(zoom) {
       surface?.retireReflow();
       options.host?.onIntent?.({ kind: "Read" });
       inputCount += 1;
-      navigator.cancel();
+      position.cancel();
       surface?.setZoom?.(zoom === null ? null : clampZoom(zoom));
     },
     readFrom(point) {
@@ -634,7 +642,7 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       if (!doc) return;
       // Not genuine input: the viewport, wherever it is, must not overwrite this point.
       input = { at: -Infinity, direction: "none" };
-      navigator.readFrom();
+      position.readFrom();
       sync?.report(
         locatorAt(doc.doc, doc.structure, point, {
           terminal: false,

@@ -95,7 +95,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     return identity ? deviceProgress(store, `x_capture:${id}`, identity, null, async () =>
       (await readEdition<{ data: CursorSnapshot }>(lease, "cursor")).data, lease) : null;
   }, [id, lease, store]);
-  const reader = useDocumentReader(id, useMemo(() => ({ source, progress, entry: { fresh: null, cold: null, view: savedView }, host: {
+  const reader = useDocumentReader(id, useMemo(() => ({ source, progress, entry: { kind: "Visit" as const, visit: savedView }, host: {
     scrollport: (element: HTMLElement, geometryChanged: (reason: "Occlusion" | "Layout") => void) => {
       const releaseScroll = publishPaneScroll(element);
       const releaseChrome = chrome.registerReaderScrollport(element);

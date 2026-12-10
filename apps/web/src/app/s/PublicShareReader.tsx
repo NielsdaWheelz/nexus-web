@@ -206,7 +206,7 @@ function SharedDocument({
     return {
       source: publicSource(token, changed),
       progress: null,
-      entry: { fresh: Promise.resolve(target), cold: null },
+      entry: { kind: "Public" as const, target },
     };
   }, [changed, mark, token]);
   const reader = useDocumentReader(token, options);

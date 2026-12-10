@@ -13,7 +13,7 @@ import { useHeldSaveFailure } from "@/lib/media/admissions";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { publishChange } from "@/lib/api/changes";
 import type { Inspection, Reader } from "@/lib/documentReader/DocumentReader";
-import type { ReaderViewSnapshot } from "@/lib/documentReader/runtime";
+import type { ReaderVisit } from "@/lib/documentReader/runtime";
 import { readerDocument, transcriptUnitAtTime, localPoint, localRange, sourceUnit, readingPublicationIdentity, type CursorSnapshot, type ReaderDocument, type ReaderTarget } from "@/lib/documentReader/model";
 import type { EditionLease } from "@/lib/offline/pins";
 import type { ReaderProgressPort, ReaderSource } from "@/lib/documentReader/ports";
@@ -206,7 +206,7 @@ export function inspectionOfLocator(
   return anchors.length || pages.length ? { identity: doc.identity, anchors, pages, precision } : null;
 }
 
-const VIEW = definePaneVisitDataKey<ReaderViewSnapshot>("Reader.InspectionView");
+const VIEW = definePaneVisitDataKey<ReaderVisit>("Reader.Visit");
 
 /** Seed a remount, then retain the actual viewport and held origin as it moves. */
 export function useReaderVisit(readerRef: { current: Reader | null }) {
@@ -227,11 +227,8 @@ export function useReaderVisit(readerRef: { current: Reader | null }) {
   useEffect(() => {
     if (!reader) return;
     return reader.subscribe(() => {
-      // Viewport notifications already carry the surface's measured placement.
-      const { restored, placement, navigation } = reader.getState();
-      const { mode, origin, originUnavailable } = navigation;
-      if (restored && placement)
-        write({ identity: placement.identity, placement, navigation: { mode, origin, originUnavailable } });
+      const visit = reader.captureView();
+      if (visit) write(visit);
     });
   }, [reader, write]);
   useLayoutEffect(() => {

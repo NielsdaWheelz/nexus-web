@@ -397,7 +397,7 @@ function MediaPane({ record, lease, overlay }: {
   }, []);
   const [openingActivation] = useState(() => runtime.paneEntryDelivery?.activationId);
   const savedView = useReaderVisit(readerRef);
-  const entry = useMemo(() => ({ fresh: null, cold: null, view: savedView }), [savedView]);
+  const entry = useMemo(() => ({ kind: "Visit" as const, visit: savedView }), [savedView]);
   const chrome = useMobileChrome();
   const viewport = useMobileViewport();
   const readerScrollport = useRef<HTMLElement | null>(null);

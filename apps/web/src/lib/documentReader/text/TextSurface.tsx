@@ -29,7 +29,7 @@ import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/l
 import type { DocumentReaderViewProps } from "../DocumentReader";
 import { ArticleContentNotice } from "../chrome/ArticleContentNotice";
 import { groupUnits, sourceTarget, type Placement, type Structure, type TextDocument, type TextUnit } from "../model";
-import type { NavOutcome } from "../navigator";
+import type { NavOutcome } from "../position";
 import type { ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
 import { measureScrollport, nextFrame, shiftScrollport, useScrollport } from "../scrollport";

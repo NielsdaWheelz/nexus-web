@@ -49,7 +49,7 @@ export type {
   ReaderOptions,
   ReaderState,
 } from "./runtime";
-export type { NavFailure, NavOutcome, NavState } from "./navigator";
+export type { NavFailure, NavOutcome, NavState } from "./position";
 export type { ProgressState } from "./progress";
 
 export type MarkInk = { readonly kind: "fill"; readonly color: HighlightColor } | { readonly kind: "pencil" };
@@ -215,11 +215,9 @@ export function useDocumentReader(
     if (!enabled) return;
     observedOnce.current = false;
     const unmount = runtime.mount();
-    const blur = () => runtime.away(false);
-    const hide = () => runtime.away(true);
+    const hide = () => runtime.away();
     const visibility = () => { if (document.visibilityState === "hidden") hide(); };
     const events: [Window | Document, string, () => void][] = [
-      [window, "blur", blur],
       [window, "pagehide", hide],
       [document, "visibilitychange", visibility],
     ];
