@@ -3,6 +3,7 @@ import type { FeedActionFacts, FeedActionSubject } from "@/lib/actions/inlineAct
 import type { PlaybackSource } from "@/lib/actions/playbackSource";
 import type { MetadataSubject } from "@/lib/actions/subjects";
 import type { Schema } from "@/lib/api/wire";
+import type { CollectionSelection } from "@/lib/consumption/api";
 import type { FeedActionResolution } from "@/lib/feeds/api";
 import type { ExternalThing } from "./external";
 import type { PlayerDescriptor } from "@/lib/player/playerRuntime";
@@ -11,6 +12,7 @@ import type { ReturnFocusTarget } from "@/lib/ui/overlay";
 import type { WorkspaceTargetActivationRequest, WorkspaceTargetDisposition } from "@/lib/workspace/targetActivation";
 import type { AuthoredThing } from "./authored";
 import type { VerbId } from "./catalog";
+import type { ResourceChoice } from "./perform/command";
 
 export type MediaThing = Readonly<{
   kind: "Media";
@@ -79,15 +81,34 @@ export type MenuOrigin = Readonly<{
 }>;
 export type HereChoice = Readonly<{ kind: "Here"; run: (origin: MenuOrigin) => void | Promise<void> }>;
 
-export type HereRow = Readonly<{
+type HereAddress = Readonly<{
   verb: VerbId;
   key?: string;
   word?: string;
   current?: "page" | "location";
-}> & (
+}>;
+
+export type HereControl = HereAddress & (
   | { readonly kind: "Available"; readonly run: HereChoice["run"] }
   | { readonly kind: "Blocked"; readonly reason: string }
 );
+type Review = ResourceChoice<"Review">;
+type FeedSelection = Extract<CollectionSelection, { kind: "Feed" }>;
+type MarkView<State extends "finished" | "unread"> = Review & {
+  readonly overlay: Extract<Review["overlay"], { kind: "CollectionConsumption" }> & {
+    readonly desiredState: State;
+    readonly selection: FeedSelection & { readonly state: Exclude<FeedSelection["state"], "all"> };
+  };
+};
+type TranscribeView = Extract<Review["overlay"], { kind: "TranscribePodcastEpisodes" }>;
+export type HereReview = HereAddress & { readonly kind: "Review" } & (
+  | { readonly verb: "MarkViewPlayed" | "MarkViewFinished"; readonly choice: MarkView<"finished"> }
+  | { readonly verb: "MarkViewUnplayed" | "MarkViewUnread"; readonly choice: MarkView<"unread"> }
+  | { readonly verb: "TranscribeView"; readonly choice: Review & {
+      readonly overlay: TranscribeView & { readonly state: Exclude<TranscribeView["state"], "all"> };
+    } }
+);
+export type HereRow = HereControl | HereReview;
 
 export type Subject = Readonly<{
   head: MenuHead;

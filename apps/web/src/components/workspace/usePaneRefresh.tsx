@@ -23,7 +23,7 @@ import {
   type PaneRefresh,
   type PaneRefreshProgress,
 } from "@/lib/panes/paneChrome";
-import type { HereRow } from "@/lib/menus/subject";
+import type { HereControl } from "@/lib/menus/subject";
 import { TOUCH_DRAG_CLAIMED } from "@/lib/ui/dragGesture";
 import styles from "./PaneShell.module.css";
 
@@ -66,7 +66,7 @@ export function usePaneRefresh(input: {
   readonly pull: boolean;
   readonly scrollportRef: RefObject<HTMLDivElement | null>;
 }): {
-  readonly command: HereRow | null;
+  readonly command: HereControl | null;
   readonly indicator: ReactNode;
 } {
   const { refresh, pull, scrollportRef } = input;

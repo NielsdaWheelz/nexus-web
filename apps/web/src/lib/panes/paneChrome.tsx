@@ -29,8 +29,6 @@ import type {
   WorkspaceSecondarySurfaceIdOf,
 } from "@/lib/panes/paneSecondaryModel";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
-import type { MetadataSubject } from "@/lib/actions/subjects";
-import type { ResourceActionSubject } from "@/lib/actions/inlineActions";
 import type { ActionDescriptor, MenuOption } from "@/lib/ui/actionDescriptor";
 import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
 import type {OutlineHistory} from "@/lib/notes/structure";
@@ -101,9 +99,8 @@ export interface PaneViews {
 }
 
 export interface PaneDrawing {
-  readonly value: string;
-  readonly choices: readonly { readonly value: string; readonly label: string; readonly icon: ReactElement }[];
-  readonly onChange: (value: string) => void;
+  readonly value: "rows" | "wall";
+  readonly set: (value: PaneDrawing["value"]) => void;
 }
 
 /** The pane body owns the displayed noun and its passive read. The shell supplies its title and controls. */
@@ -118,9 +115,7 @@ interface PaneChromeBody {
   readonly titleRole?: "Pointer";
   readonly header?: PaneHeaderPublication;
   readonly views?: PaneViews;
-  readonly drawing?: PaneDrawing;
   readonly primaryAction?: PanePrimaryAction;
-  readonly resourceActions?: Extract<ResourceActionSubject, { kind: "Feed" }>;
   readonly query?: PaneQuery;
   /** The pane's resource; its canonical actions end the More menu. */
   readonly resourceRef?: CanonicalResourceRef;
@@ -128,9 +123,8 @@ interface PaneChromeBody {
 }
 
 export type PaneChrome = PaneChromeBody & (
-  | { readonly headerMenu: PaneMenu; readonly menuActions?: never; readonly podcastMetadata?: never }
-  | { readonly headerMenu?: never; readonly menuActions?: readonly MenuOption[];
-      readonly podcastMetadata?: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }> }
+  | { readonly headerMenu: PaneMenu; readonly drawing?: PaneDrawing; readonly menuActions?: never }
+  | { readonly headerMenu?: never; readonly drawing?: never; readonly menuActions?: readonly MenuOption[] }
 );
 
 /**

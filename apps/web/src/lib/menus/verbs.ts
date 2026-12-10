@@ -63,7 +63,7 @@ function actionRow(title: string, verb: VerbId, choice: Choice, key: string = ve
 
 function placeRows(title: string, here: readonly HereRow[]): Row[] {
   return here.map(row => ({ current: row.current, ...(row.kind === "Blocked" ? blockedRow(row.verb, row.reason, row.key, row.word)
-    : actionRow(title, row.verb, { kind: "Here", run: row.run }, row.key, row.word)) }));
+    : actionRow(title, row.verb, row.kind === "Review" ? row.choice : { kind: "Here", run: row.run }, row.key, row.word)) }));
 }
 
 function orderedMenu(head: MenuHead, rows: readonly Row[], line?: LiveLine): Menu | null {

@@ -2,12 +2,9 @@
 
 import * as Icon from "@/lib/ui/icons";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import { feedTargetKey } from "@/lib/feeds/api";
 import HeaderMenuButton from "@/components/menus/HeaderMenuButton";
-import Glyphs, { mediaHeaderGlyphs } from "@/components/menus/Glyphs";
+import Glyphs, { feedRowGlyphs, mediaHeaderGlyphs } from "@/components/menus/Glyphs";
 
-import ResourceActions from "@/components/resources/ResourceActions";
-import FeedMenu from "@/components/feeds/FeedMenu";
 import { truncateText } from "@/lib/display/format";
 import { findPaneChromeFocusTarget, findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
@@ -21,8 +18,8 @@ import {
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import type { PaneCompanionAction, PanePrimaryAction } from "@/lib/panes/paneChrome";
 import type { PaneHeaderModel } from "@/lib/panes/paneHeaderModel";
-import { verbDefinition } from "@/lib/menus/catalog";
-import type { HereRow, Subject } from "@/lib/menus/subject";
+import { VERBS, verbDefinition, type VerbId } from "@/lib/menus/catalog";
+import type { HereControl, Subject } from "@/lib/menus/subject";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
 import { NEW_PANE_HINT } from "@/lib/shortcuts";
 import {
@@ -57,10 +54,10 @@ const RECOVERY = {
 };
 
 type HeaderMenu = { readonly kind: "Subject"; readonly subject: Subject }
-  | { readonly kind: "Existing"; readonly here: readonly HereRow[]; readonly deskRows: readonly HereRow[]; readonly menuActions: readonly MenuOption[] };
+  | { readonly kind: "Existing"; readonly here: readonly HereControl[]; readonly deskRows: readonly HereControl[]; readonly menuActions: readonly MenuOption[] };
 
 /** Shell controls are also present on panes whose body menu has yet to move. */
-function existingControl(row: HereRow): ActionDescriptor {
+function existingControl(row: HereControl): ActionDescriptor {
   const { word, class: effect } = verbDefinition(row.verb);
   return {
     kind: "command", id: row.verb, label: row.word ?? word, icon: null,
@@ -71,11 +68,20 @@ function existingControl(row: HereRow): ActionDescriptor {
   };
 }
 
-function HeaderGlyphBar({ subject, returnFocus }: { subject: Subject; returnFocus: () => HTMLElement | null }) {
+const headerGlyphs: Partial<Record<Subject["thing"]["kind"], readonly VerbId[]>> = { Media: mediaHeaderGlyphs, Feed: feedRowGlyphs };
+const drawingChoices = ([{ value: "rows", verb: "ShowAsRows" }, { value: "wall", verb: "ShowAsWall" }] as const)
+  .map(({ value, verb }) => {
+    const { glyph: Glyph, word } = VERBS[verb];
+    return { value, help: word, label: <><Glyph aria-hidden /><span className="sr-only">{word}</span></> };
+  });
+
+function HeaderGlyphBar({ subject, show, returnFocus }: {
+  readonly subject: Subject; readonly show: readonly VerbId[]; readonly returnFocus: () => HTMLElement | null;
+}) {
   const root = useRef<HTMLDivElement>(null);
   useActionFocusRecovery(root, returnFocus);
   return <div ref={root} className={styles.resourceGlyphs} data-resource-actions="">
-    <Glyphs subject={subject} show={mediaHeaderGlyphs} returnFocus={returnFocus} />
+    <Glyphs subject={subject} show={show} returnFocus={returnFocus} />
   </div>;
 }
 
@@ -93,9 +99,7 @@ export default function SurfaceHeader({
   titleYieldReady,
   identityId,
   primaryAction,
-  resourceActions,
   drawing,
-  podcastMetadata,
   companionAction: companion,
   menu,
   onClose,
@@ -110,9 +114,7 @@ export default function SurfaceHeader({
   titleYielded: boolean;
   titleYieldReady: boolean;
   identityId: string;
-  resourceActions?: PaneChrome["resourceActions"];
   drawing?: PaneChrome["drawing"];
-  podcastMetadata?: PaneChrome["podcastMetadata"];
   primaryAction?: {
     readonly action: PanePrimaryAction;
     readonly onActivate: (event:
@@ -142,12 +144,12 @@ export default function SurfaceHeader({
     return () => query.removeEventListener("change", update);
   }, []);
   const ref = useRef<HTMLElement>(null);
-  const actionSubjectKey = resourceActions ? feedTargetKey(resourceActions.subject.target) : resourceRef ?? identityId;
-  const more = useRef<{ readonly element: HTMLButtonElement; readonly resourceRef: CanonicalResourceRef | null; readonly subjectKey: string } | null>(null);
+  const actionSubjectKey = resourceRef ?? identityId;
+  const more = useRef<{ readonly element: HTMLButtonElement; readonly subjectKey: string } | null>(null);
   const setMore = useCallback((node: HTMLButtonElement | null) => {
-    more.current = node ? { element: node, resourceRef: resourceRef ?? null, subjectKey: actionSubjectKey } : null;
-  }, [resourceRef, actionSubjectKey]);
-  const returnFocus = () => more.current?.subjectKey === actionSubjectKey && more.current.resourceRef === (resourceRef ?? null) &&
+    more.current = node ? { element: node, subjectKey: actionSubjectKey } : null;
+  }, [actionSubjectKey]);
+  const returnFocus = () => more.current?.subjectKey === actionSubjectKey &&
     more.current.element.isConnected && more.current.element.getClientRects().length
     ? more.current.element : findPaneChromeFocusTarget(paneId) ?? findPaneLandmarkFocusTarget(paneId);
   const actionFocus = { get trigger() { return more.current?.element ?? null; }, returnFocus, afterRemoval: () => findPaneLandmarkFocusTarget(paneId) };
@@ -163,11 +165,8 @@ export default function SurfaceHeader({
   }, [mobile, viewport, frameRef]);
   const recovery = mobile && visibility !== null ? RECOVERY[visibility] : null;
   const paneActions = menu.kind === "Existing" ? menu.here.map(existingControl) : [];
-  const menuActions = menu.kind === "Existing" ? [...menu.menuActions, ...menu.deskRows.map(existingControl)] : [];
-  const viewActions: readonly MenuOption[] = menu.kind === "Existing" && drawing ? [...menuActions, {
-    kind: "choice", id: "View.Drawing", label: "drawing", value: drawing.value,
-    choices: drawing.choices, onChange: drawing.onChange,
-  }] : menuActions;
+  const viewActions = menu.kind === "Existing" ? [...menu.menuActions, ...menu.deskRows.map(existingControl)] : [];
+  const glyphs = menu.kind === "Subject" ? headerGlyphs[menu.subject.thing.kind] : undefined;
   const movePrimaryToMenu = narrow && !primaryAction?.action.keepOnNarrowHeader;
   const displaced = movePrimaryToMenu ? [primaryAction?.action].filter((action): action is PanePrimaryAction => action !== undefined) : [];
   const seen = new Set([...paneActions, ...viewActions].map(action => action.id));
@@ -243,15 +242,10 @@ export default function SurfaceHeader({
               tooltip={{ text: search.reason ? `${search.label}: ${search.reason}` : search.hint }}
               onClick={event => { if (!search.reason) search.onActivate(event.currentTarget); }} /> : null}
             {!mobile && search?.reason ? <span id={`${reasonId}-search`} className="sr-only">{search.reason}</span> : null}
-            {menu.kind === "Subject" ? menu.subject.thing.kind === "Media"
-              ? <HeaderGlyphBar subject={menu.subject} returnFocus={returnFocus} /> : null
-              : resourceActions ? <ResourceActions subject={resourceActions} density="Header"
-              returnFocus={returnFocus} afterRemoval={actionFocus.afterRemoval} /> : null}
+            {menu.kind === "Subject" && glyphs ? <HeaderGlyphBar subject={menu.subject} show={glyphs} returnFocus={returnFocus} /> : null}
             {drawing ? <div data-pane-drawing="true" className={styles.drawing}>
               <RadioGroup presentation="Segmented" legend="Hidden" label="drawing" value={drawing.value}
-                choices={drawing.choices.map(choice => ({ value: choice.value, help: choice.label,
-                  label: <>{choice.icon}<span className="sr-only">{choice.label}</span></> }))}
-                onChange={drawing.onChange} />
+                choices={drawingChoices} onChange={drawing.set} />
             </div> : null}
             {!movePrimaryToMenu && primaryAction && primary && primaryState ? (
               <>
@@ -295,12 +289,6 @@ export default function SurfaceHeader({
             {menu.kind === "Subject" ? (
               <HeaderMenuButton subject={menu.subject} triggerRef={setMore} returnFocus={returnFocus}
                 chromeFocus={mobile || undefined} className={mobile ? styles.mobileOverflow : undefined} />
-            ) : resourceActions?.kind === "Feed" && resourceRef === undefined ? (
-              <FeedMenu subject={resourceActions.subject} metadataSubject={podcastMetadata} actionFocus={actionFocus}
-                subjectKey={identityId} placement={mobile ? undefined : "below"} align={mobile ? undefined : "end"}
-                sections={sections} omitResourceActions={narrow ? [...seen] : undefined}
-                triggerRef={setMore} triggerAttributes={mobile ? { "data-pane-chrome-focus": "true" } : undefined}
-                renderTrigger={props => <OverflowMenuButton {...props} className={mobile ? styles.mobileOverflow : undefined} />} />
             ) : projectedPaneActions.length > 0 || viewActions.length > 0 || resourceRef !== undefined ? (
               <ContextualActionMenu navigation={null} title={header.title} subjectKey={identityId}
                 label={`more actions for ${header.title}`} placement={mobile ? undefined : "below"} align={mobile ? undefined : "end"}

@@ -115,7 +115,6 @@ export default function BrowsePreviewPaneBody() {
   usePreviewTitleHint(target, preview?.title);
 
   usePaneChrome({
-    podcastMetadata: preview?.kind === "Podcast" ? { kind: "DiscoveryPodcastPreview", preview } : undefined,
     header:
       failure !== null
         ? { kind: "Resource", resource: { status: "Failed" } }

@@ -24,7 +24,7 @@ import PaneFilterRowsStatus from "@/components/workspace/PaneFilterRowsStatus";
 import Button from "@/components/ui/Button";
 import ButtonLink from "@/components/ui/ButtonLink";
 import { litWords } from "@/lib/panes/collation";
-import type { HereRow } from "@/lib/menus/subject";
+import type { HereControl } from "@/lib/menus/subject";
 import { publishPaneScroll } from "@/lib/panes/paneScroll";
 import { isEditableTarget } from "@/lib/ui/eventTarget";
 import { useOutcome } from "@/components/feedback/Feedback";
@@ -396,7 +396,7 @@ function PaneView({
         companionExpanded(state, pane.secondary),
       )
     : undefined;
-  const here: HereRow[] = [];
+  const here: HereControl[] = [];
   const close = isMobile ? undefined : () => { closePane(paneId); };
   if (isMobile && words && !words.standing) here.push({
     kind: "Available", verb: "Filter", run: ({ opener }) => { openQuery(opener); },
@@ -414,7 +414,7 @@ function PaneView({
   const share = resolvePaneRouteShareIdentity(route, header.title);
   if (share && !body?.resourceRef) here.push({ kind: "Available", verb: "SharePlace", run: ({ returnFocus }) =>
     openShare(share, { returnFocusTo: returnFocus, returnFocusFallback: () => findPaneLandmarkFocusTarget(paneId) }) });
-  const deskRows: HereRow[] = [];
+  const deskRows: HereControl[] = [];
   if (close && desk) deskRows.push(
     shown.length === 1 ? { kind: "Blocked", verb: "ShelvePane", reason: "the desk keeps one pane open." }
       : { kind: "Available", verb: "ShelvePane", run: () => { shelvePane(paneId); } },
@@ -426,7 +426,7 @@ function PaneView({
   const menuHead = { title: headerMenu?.title ?? header.title, cover: headerMenu?.cover,
     byline: byline?.kind === "Authors" ? byline.authors.map(author => author.label).join(", ") : byline?.label };
   const unconverted = !headerMenu && body &&
-    (body.resourceRef || body.resourceActions || body.drawing || body.menuActions?.length || primary && !primary.keepOnNarrowHeader);
+    (body.resourceRef || body.menuActions?.length || primary && !primary.keepOnNarrowHeader);
   const presentations = useWorkspacePresentations();
   const adjacent = (visit: PaneVisit | undefined) => visit ? { title: presentations.forVisit(visit).name } : null;
   const statementWords = [...(views && currentView > 0 ? [views.items[currentView]!.label] : []), ...(collation ? litWords(collation) : [])];
@@ -444,9 +444,7 @@ function PaneView({
       titleYieldReady={state.titleYieldReady}
       identityId={identityId}
       frameRef={headerFrameRef}
-      resourceActions={body?.resourceActions}
       drawing={body?.drawing}
-      podcastMetadata={body?.podcastMetadata}
       primaryAction={principal ? { action: principal, onActivate: activatePrincipal } : undefined}
       companionAction={inspector}
       menu={unconverted ? { kind: "Existing", here, deskRows, menuActions } : { kind: "Subject", subject: {

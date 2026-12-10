@@ -16,7 +16,7 @@ import { Ruling } from "@/components/feedback/Ruling";
 import type { PaneCollation } from "@/lib/panes/collation";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
-import { feedBrowseAction } from "@/lib/feeds/navigation";
+import { feedDirectories } from "@/lib/feeds/navigation";
 import type { PaneHeaderMeta } from "@/lib/panes/paneHeaderModel";
 import { presentFeed } from "@/lib/collections/presenters/feed";
 import { libraryReason } from "@/lib/libraries/errors";
@@ -25,7 +25,7 @@ import { useServerValue, type Visit } from "@/lib/api/serverState";
 import { usePaneIsActive, usePaneRouter, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { admissionReason, BLOCKED_COPY } from "@/lib/actions/catalog";
-import { quoted } from "@/lib/menus/catalog";
+import { quoted, verbDefinition } from "@/lib/menus/catalog";
 import { remoteReady } from "@/lib/native/admission";
 import {
   matchesPaneFilterQuery,
@@ -62,7 +62,7 @@ const fields = (row: FeedRow) => [
 export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "article" }) {
   const noun = kind === "podcast" ? "podcasts" : "feeds";
   const href = kind === "podcast" ? "/podcasts" : "/feeds";
-  const browse = feedBrowseAction(kind);
+  const browse = feedDirectories[kind];
   const filters = [{ value: "all", label: kind === "podcast" ? "all shows" : "all feeds" }, { value: "has_new", label: kind === "podcast" ? "new episodes" : "new articles" }, { value: "not_in_library", label: "unfiled" }];
   const speak = useActiveRegion();
   const router = usePaneRouter();
@@ -195,19 +195,19 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
       replaceView({ sort: null, library_id: null });
     } : null,
   };
+  const oppositeDrawing = drawing === "rows" ? "wall" : "rows";
+  const browseWord = verbDefinition(browse.verb).word;
   usePaneChrome({
     header: { kind: "Section", meta: headerMeta },
-    primaryAction: browse,
-    menuActions: [browse],
-    drawing: {
-      value: drawing,
-      choices: [{ value: "rows", label: "rows", icon: <Icon.Rows aria-hidden="true" /> },
-        { value: "wall", label: "wall", icon: <Icon.Wall aria-hidden="true" /> }],
-      onChange: value => {
-        if (value !== "rows" && value !== "wall") throw new Error("unknown source drawing");
-        setDrawing(value);
-      },
+    primaryAction: { kind: "link", id: browse.verb, label: browseWord, href: browse.href, icon: <Icon.Browse aria-hidden="true" /> },
+    headerMenu: {
+      thing: { kind: "Ref" }, link: null, revalidate: () => rawList.revalidate({ passive: true }),
+      here: [
+        { kind: "Available", verb: browse.verb, run: () => { router.push(browse.href); } },
+        { kind: "Available", verb: oppositeDrawing === "wall" ? "ShowAsWall" : "ShowAsRows", run: () => setDrawing(oppositeDrawing) },
+      ],
     },
+    drawing: { value: drawing, set: setDrawing },
     views: { label: kind === "podcast" ? "podcast view" : "feed view", value: filter, items: filters,
       onSelect: value => replaceView({ filter: value === "all" ? null : value }) },
     query: { kind: "Collation", collation },
@@ -263,7 +263,7 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
         } : undefined}
         empty={<Fact line={{ fact: emptyTitle }} verbs={text ? undefined
           : filtered ? [{ label: "clear filters", commandKey: "clear podcast filters", run: () => replaceView({ filter: null, library_id: null }) }]
-          : [{ label: browse.label.toLowerCase(), href: browse.href }]} />}
+          : [{ label: browseWord, href: browse.href }]} />}
       />
     </>
   );
