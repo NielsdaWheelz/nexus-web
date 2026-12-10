@@ -106,7 +106,7 @@ export function useNexusController() {
   const workspace = useWorkspaceStore();
   const latestWorkspace = useLatestWorkspace();
   const subscribeWorkspace = useSubscribeWorkspace();
-  const { state } = workspace;
+  const { state, desk, shown, lastUsed } = workspace;
   const presentations = useWorkspacePresentations();
   const recent = useRecent();
   const readRecent = recent.read;
@@ -227,31 +227,18 @@ export function useNexusController() {
         id: pane.id,
         href: pane.current_visit.href,
         resourceRef: presentations.resourceRefForVisit(pane.current_visit),
-        visibility: pane.visibility,
+        shelved: desk !== null && !shown.includes(pane.id),
+        recency: state.panes.length - lastUsed.indexOf(pane.id),
         presentation: presentations.forVisit(pane.current_visit),
         current: pane.id === state.active_primary_pane_id,
       })),
-    [presentations, state],
+    [presentations, state, desk, shown, lastUsed],
   );
   const closedItems = useMemo<ClosedItem[]>(() => workspace.recentlyClosedPanes.map(({ pane }) => {
     const visit = pane.current_visit;
     const value = recentValueForHref(visit.href, visit.title_hint);
     return { id: pane.id, href: visit.href, presentation: presentations.forVisit(visit), recentKey: value ? recentTargetKey(value.target) : null };
   }), [workspace.recentlyClosedPanes, presentations]);
-
-  // Session-local, most recently active first; used only to rank typed pane candidates.
-  const [mru, setMru] = useState<readonly string[]>(() => [state.active_primary_pane_id,
-    ...state.panes.filter(pane => pane.id !== state.active_primary_pane_id).map(pane => pane.id)]);
-  useLayoutEffect(() => {
-    setMru(current => {
-      const active = state.active_primary_pane_id;
-      const present = new Set(state.panes.map(pane => pane.id));
-      const kept = current.filter(id => present.has(id));
-      const added = state.panes.filter(pane => !kept.includes(pane.id)).map(pane => pane.id);
-      const next = [active, ...kept.filter(id => id !== active), ...added.filter(id => id !== active)];
-      return next.length === current.length && next.every((id, index) => id === current[index]) ? current : next;
-    });
-  }, [state.active_primary_pane_id, state.panes]);
 
   const recentItems = useMemo(() => {
     const seen = new Set<string>();
@@ -351,7 +338,7 @@ export function useNexusController() {
     setList(previous => {
       // Keep a desktop opening's recent order; new recents fill its remaining places.
       const heldRecent = !rebuild && !viewport.isMobile && !parsed.text ? previous.rows.flatMap(row => row.recentEntry ? [recentTargetKey(row.recentEntry.target)] : []) : [];
-      const blankCandidates = !parsed.text ? blankRows({ panes, mru, recent: [
+      const blankCandidates = !parsed.text ? blankRows({ panes, recent: [
         ...heldRecent.flatMap(key => recentItems.filter(item => recentTargetKey(item.entry.target) === key)),
         ...recentItems.filter(item => !heldRecent.includes(recentTargetKey(item.entry.target))),
       ], tabs: viewport.isMobile, closed: closedItems, closedCap: viewport.isMobile ? Infinity : PASSAGE_CAP }) : [];
@@ -373,7 +360,7 @@ export function useNexusController() {
           selection: keep ? next.selection : EMPTY.selection, paintedAt: rebuild ? now : next.paintedAt };
       }
 
-      const sync = { query: parsed, panes, mru, recent: recentItems, usage, latched,
+      const sync = { query: parsed, panes, recent: recentItems, usage, latched,
         reference: find.reference, referenceFailed: find.referenceFailed, localReference: find.localReference, localReferenceMissing: find.localReferenceMissing };
       if (rebuild) {
         const held = parsed.intent.kind === "Search" ? next : EMPTY;
@@ -389,7 +376,7 @@ export function useNexusController() {
       const arrivals = arrivalRows({ ...sync, preview: find.preview, local: find.localArrivals, missingLocal: find.missingLocal, shown: next.rows });
       return arrive(next, arrivals.filter(row => !gone.has(row.key)), now);
     });
-  }, [open, opening, page.kind, query, layout, parsed, continuationRows, panes, mru, recentItems, latched, find.usage, find.reference, find.referenceFailed, find.localReference, find.localReferenceMissing, find.preview, find.localArrivals, find.missingLocal, presentations, viewport.isMobile, closedItems]);
+  }, [open, opening, page.kind, query, layout, parsed, continuationRows, panes, recentItems, latched, find.usage, find.reference, find.referenceFailed, find.localReference, find.localReferenceMissing, find.preview, find.localArrivals, find.missingLocal, presentations, viewport.isMobile, closedItems]);
   const groups = useMemo(() => nexusGroups({ blank: rootMode === "Blank", rows: list.rows, continuations: continuationRows }),
     [rootMode, list.rows, continuationRows]);
   const allRows = rootMode === "Blank" ? list.rows : [...list.rows, ...continuationRows];

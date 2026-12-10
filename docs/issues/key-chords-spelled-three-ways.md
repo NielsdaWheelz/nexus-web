@@ -10,14 +10,13 @@ new copy, so every edit picks one at random and help text reads as if written
 by three hands.
 
 evidence at branch `fork-gesture-pane-noun` (base `4a5b1c710`):
-- "shift-enter": `apps/web/src/lib/shortcuts.ts:31` (`NEW_PANE_HINT`, the
-  header history and strip chip tooltips);
+- "shift-enter": `apps/web/src/lib/shortcuts.ts:77` (`NEW_PANE_HINT`, the
+  header history tooltips);
   `apps/web/src/app/(authenticated)/media/[id]/SelectionDock.tsx:384` and `:388`.
 - "shift+enter": `apps/web/src/components/nexus/desktop/DesktopNexus.tsx:127`
-  (nexus help), `apps/web/src/lib/shortcuts.ts:33` (`PANE_STRIP_DESCRIPTION`,
-  with "shift+m"); `DesktopNexus.tsx:243` also says "shift plus enter".
+  (nexus help); `DesktopNexus.tsx:243` also says "shift plus enter".
 - "Shift+Enter": `apps/web/src/components/find/FindBar.tsx:150` (find bar
-  tooltip), `apps/web/src/lib/shortcuts.ts:52` and
+  tooltip), `apps/web/src/lib/shortcuts.ts:89` (the spine's open row, since the desk), `:114` and
   `apps/web/src/app/(authenticated)/settings/keybindings/KeybindingsPaneBody.tsx:36`
   (keybindings).
 

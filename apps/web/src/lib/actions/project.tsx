@@ -333,7 +333,7 @@ export function projectFeedSubscriptionAction({ target, feedKind, title, facts, 
     switch (facts.resolution.kind) {
       case "Canonical":
         target = { kind: "Canonical", feed_id: facts.resolution.feed_id };
-        subscribed = facts.resolution.subscribed;
+        subscribed = facts.resolution.verbs.subscribed;
         label = ACTION_CATALOG[subscribed ? "UnsubscribeFeed" : "SubscribeFeed"].label;
         break;
       case "Discovery": subscribed = false; label = ACTION_CATALOG.SubscribeFeed.label; break;
@@ -795,7 +795,9 @@ export function projectResourceActions(
       case "UnsubscribeFeed":
         return projectFeedSubscriptionAction({
           target: { kind: "Canonical", feed_id: id }, feedKind: resource.scheme === "podcast" ? "podcast" : "article", title: facts.label, focus: podcastFocus,
-          facts: { kind: "Ready", resolution: { kind: "Canonical", feed_id: id, feed_kind: resource.scheme === "podcast" ? "podcast" : "article", subscribed: action.kind === "UnsubscribeFeed" } },
+          facts: { kind: "Ready", resolution: { kind: "Canonical", feed_id: id, feed_kind: resource.scheme === "podcast" ? "podcast" : "article", title: facts.label,
+            verbs: { subscribed: action.kind === "UnsubscribeFeed", has_entries: facts.actions.some(row => row.kind === "RemoveFeedItems"),
+              feed_url: facts.actions.find(row => row.kind === "OpenFeed")?.href ?? null, website_url: facts.actions.find(row => row.kind === "OpenSource")?.href ?? null } } },
           disabledReason: blocked === null ? null : BLOCKED_COPY[blocked], ctx, run,
         });
       case "FeedLibraries":

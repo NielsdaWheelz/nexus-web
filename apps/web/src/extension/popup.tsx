@@ -1,201 +1,159 @@
-// A receipt over the background owner. Module lifetime owns the activation;
-// React mounts and reconnects only subscribe. Firefox can preload this document
-// on mousedown: only actual focus may admit its single toolbar invocation.
+// The slip: the drop as the background tells it, painted. The popup never fetches and never
+// stores; one port carries the view in and the reader's presses out. Firefox can preload this
+// document on mousedown, so only actual focus says hello, and only once.
 import "@/app/globals.css";
 import "@/app/packagedFonts.css";
-import { StrictMode, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
+import { fnv1a } from "@/app/(authenticated)/stats/material";
 import { Announcement } from "@/components/feedback/Announcement";
-import { Fact } from "@/components/feedback/Fact";
-import { DestinationTrigger } from "@/components/libraries/DestinationChooser";
-import { LibraryChooserView, type ChooserRow } from "@/components/libraries/LibraryChooser";
-import Button from "@/components/ui/Button";
-import { creditNamesForRole } from "@/lib/contributors/credits";
-import { MEDIA_REMOVAL_CONFIRMATION } from "@/lib/media/removalCopy";
-import { VIEW_PORT, type ItemCommand, type ViewCommand, type ViewMessage, type ViewState } from "@/extension/capture";
+// Button's paint without Button, whose tooltip drags route drawings into the popup chunk.
+import control from "@/components/ui/Control.module.css";
+import { VIEW_PORT } from "@/extension/capture";
+import type { Card, Slip as SlipView, ViewCommand, ViewMessage } from "@/extension/drop";
 import styles from "./popup.module.css";
 
-const activationId = crypto.randomUUID();
-let admission: "unbound" | "opening" | "attached" = "unbound";
-let operationId: string | null = null;
-let port: browser.runtime.Port | null = null;
-let snapshot: { state: ViewState | null; failure: string | null } = { state: null, failure: null };
-const listeners = new Set<() => void>();
-const ownWindow = browser.windows.getCurrent().then(value => {
-  if (value.id === undefined) throw new Error("popup has no browser window");
-  return value.id;
-});
-function emit(): void { for (const listener of listeners) listener(); }
-function post(command: ViewCommand): void {
-  try { if (port === null) throw new Error("popup disconnected"); port.postMessage(command); }
-  catch { snapshot = { ...snapshot, failure: "nexus isn’t answering. reconnect to this receipt." }; emit(); }
-}
-function connect(): void {
-  if (port !== null) return;
-  const connected = browser.runtime.connect({ name: VIEW_PORT });
-  port = connected;
-  connected.onMessage.addListener((message: object) => {
-    if (port !== connected) return;
-    // justify-type-assertion: the port reaches our same-build background only.
-    const raw = message as ViewMessage;
-    if (raw.attached) admission = "attached";
-    if (raw.attached || raw.operation_id !== null) operationId = raw.operation_id;
-    snapshot = { state: raw.state, failure: null }; emit();
-  });
-  connected.onDisconnect.addListener(() => {
-    if (port !== connected) return;
-    if (admission === "opening") admission = "attached";
-    port = null; snapshot = { ...snapshot, failure: "nexus isn’t answering. reconnect to this receipt." }; emit();
-  });
-  void ownWindow.then(window_id => {
-    if (port !== connected) return;
-    post({ kind: "connect", activation_id: activationId, window_id });
-    if (admission === "attached") post({ kind: "attach", activation_id: activationId, window_id, operation_id: operationId });
-    else if (admission === "unbound" && document.hasFocus()) void focusAdmission();
-  }).catch(() => { snapshot = { ...snapshot, failure: "nexus can’t identify this browser window." }; emit(); });
-}
-async function focusAdmission(): Promise<void> {
-  if (!document.hasFocus()) return;
-  if (port === null) { connect(); return; }
-  if (admission !== "unbound") return;
-  admission = "opening";
-  try {
-    const window_id = await ownWindow;
-    const [tab] = await browser.tabs.query({ active: true, windowId: window_id });
-    // A programmatic attachment may have consumed this activation while the
-    // native tab snapshot was in flight.
-    if (admission !== "opening") return;
-    if (tab?.id === undefined || tab.url === undefined) throw new Error("source tab unavailable");
-    post({ kind: "open", activation_id: activationId, window_id, tab_id: tab.id, source_url: tab.url });
-  } catch { admission = "attached"; snapshot = { ...snapshot, failure: "nexus can’t read this tab." }; emit(); }
-}
-window.addEventListener("focus", () => { void focusAdmission(); });
-connect();
-function send(action: ItemCommand): void {
-  if (operationId === null) return;
-  post({ kind: "command", activation_id: activationId, operation_id: operationId, account_id: snapshot.state?.account_id ?? null, action });
-}
-async function allowAccess(): Promise<void> {
-  const state = snapshot.state;
-  if (state === null) return;
-  // Invoke request synchronously from the click; only its result is asynchronous.
-  const result = browser.permissions.request({ origins: state.required_origins });
-  const owner = operationId;
-  let granted = false;
-  try { granted = await result; } catch { /* justify-ignore-error: cancellation is an ungranted permission */ }
-  if (operationId === owner) send({ kind: "permission", granted });
-}
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
-const getSnapshot = () => snapshot;
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const theme = () => { document.documentElement.dataset.theme = dark.matches ? "dark" : "light"; };
+theme();
+dark.addEventListener("change", theme);
 
-function status(op: NonNullable<ViewState["operation"]>): string {
-  if (op.removal === "unknown") return "not sure this was removed.";
-  if (op.removal === "sending") return "removing from nexus…";
-  if (op.placement?.unknown) return "not sure this library change finished.";
-  switch (op.phase) {
-    case "saving": return "saving to nexus…";
-    case "permission": return "allow access to save this item.";
-    case "auth": return "sign in to save this item.";
-    case "unknown": return "not sure this save finished.";
-    case "failed": return op.failure?.offline ? "you’re offline. this save hasn’t started." : "couldn’t save this copy.";
-    case "unavailable": return "this item is no longer available.";
-    case "removed": return "removed from nexus.";
-    case "saved": return op.item?.placements.all_membership.included ? "in nexus" : op.item === null ? "saved. reading the receipt…" : "this item is not in your libraries.";
+type Screen = { kind: "Waiting" } | { kind: "Showing"; view: ViewMessage } | { kind: "Lost"; message: string };
+/** All the popup still knows: rule 1 stores a click before the slip says added. */
+const LOST = "the extension stopped answering. anything that said added is saved on this device. close this and open it again.";
+let screen: Screen = { kind: "Waiting" };
+const listeners = new Set<() => void>();
+function show(next: Screen): void { screen = next; for (const listener of listeners) listener(); }
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
+
+const port = browser.runtime.connect({ name: VIEW_PORT });
+port.onMessage.addListener((message: object) => {
+  // justify-type-assertion: the port reaches our same-build background only.
+  show({ kind: "Showing", view: message as ViewMessage });
+});
+port.onDisconnect.addListener(() => show({ kind: "Lost", message: LOST }));
+function post(command: ViewCommand): void {
+  try { port.postMessage(command); } catch { show({ kind: "Lost", message: LOST }); }
+}
+
+const ownWindow = browser.windows.getCurrent();
+let greeted = false;
+function hello(): void {
+  if (greeted || !document.hasFocus()) return;
+  greeted = true;
+  ownWindow.then(({ id }) => {
+    if (id === undefined) throw new Error("popup has no browser window");
+    post({ kind: "hello", window_id: id });
+  }).catch(() => show({ kind: "Lost", message: "nexus can’t identify this browser window." }));
+}
+window.addEventListener("focus", hello);
+hello();
+
+/** A Slip carries no stage: drop.ts gives the word `not added` to a Refused record alone. */
+const refused = (slip: SlipView) => slip.word === "not added";
+/** Every slip is named: an untitled page by its site, a page with neither by a plain noun. */
+const named = (card: Card) => card.title || card.site || "this page";
+
+/** Nexus dates a work at its own precision (`2024`, `2024-03`, `2024-03-05`): a calendar date,
+    not an instant, so it is read in utc and never gains a month or day it does not have. */
+function dated(value: string): string | null {
+  const date = new Date(value), bare = /^\d{4}(-\d{2}){0,2}$/.test(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString(undefined, { timeZone: bare ? "UTC" : undefined,
+    year: "numeric", month: bare && value.length === 4 ? undefined : "short", day: bare && value.length < 10 ? undefined : "numeric" });
+}
+
+function Popup() {
+  const now = useSyncExternalStore(subscribe, () => screen);
+  switch (now.kind) {
+    case "Waiting": return <main className={`${styles.popup} ${styles.waiting}`} aria-busy="true" />;
+    case "Lost": return <main className={styles.popup}>
+      <p className={styles.lost}>{now.message}</p>
+      <Announcement text={now.message} level="Polite" />
+    </main>;
+    case "Showing": {
+      const { primary, slips } = now.view;
+      const first = slips.find(slip => slip.id === primary);
+      const rest = slips.filter(slip => slip !== first);
+      const moving = rest.filter(slip => !refused(slip));
+      return <main className={styles.popup}>
+        {first === undefined ? null : <Slip key={first.id} slip={first} />}
+        {rest.length === 0 ? null : <ul className={styles.drop} aria-label="also in the drop">
+          {[...rest.filter(refused), ...moving.slice(0, 5)].map(slip => <Row key={slip.id} slip={slip} />)}
+        </ul>}
+        {moving.length > 5 ? <p className={styles.more}>and {moving.length - 5} more</p> : null}
+        {slips.length === 0 ? <p className={styles.empty}>nothing in the drop</p> : null}
+      </main>;
+    }
   }
 }
-function Popup() {
-  const current = useSyncExternalStore(subscribe, getSnapshot);
-  const state = current.state;
-  const op = state?.operation ?? null;
-  return <main className={styles.popup}><div className={styles.body}>
-    {current.failure !== null ? <Fact line={{ fact: current.failure }} verbs={[{ label: "reconnect", commandKey: "ExtensionReconnect", run: connect }]} speak /> : null}
-    {state?.notice ? <Fact line={{ fact: state.notice }} speak /> : null}
-    {state?.revocation_failure ? <Fact line={{ fact: "couldn’t confirm disconnection.", reason: state.revocation_failure.message }}
-      verbs={[{ label: "check again", commandKey: "ExtensionDisconnect", run: () => post({ kind: "retry_disconnect", activation_id: activationId }) }]} /> : null}
-    {op === null ? state?.notice ? null : <p className={styles.fine}>opening nexus…</p>
-      : <Receipt key={op.id} op={op} signedIn={state?.account_id != null} />}
-  </div></main>;
-}
-function Receipt({ op, signedIn }: { op: NonNullable<ViewState["operation"]>; signedIn: boolean }) {
-  const removalTrigger = useRef<HTMLButtonElement>(null);
-  const keep = useRef<HTMLButtonElement>(null);
-  const result = useRef<HTMLParagraphElement>(null);
-  const priorRemoval = useRef<string | null>(null);
-  const priorPhase = useRef(op.phase);
-  const [failureSpeech, setFailureSpeech] = useState({ attempt: op.failure_attempt, occurrence: {} });
-  if (failureSpeech.attempt !== op.failure_attempt) setFailureSpeech({ attempt: op.failure_attempt, occurrence: {} });
-  useLayoutEffect(() => {
-    if (op.removal === "reviewing" && priorRemoval.current !== "reviewing") keep.current?.focus();
-    else if (op.phase === "removed" && priorPhase.current !== "removed") result.current?.focus();
-    else if (op.removal === "idle" && priorRemoval.current !== null && priorRemoval.current !== "idle") removalTrigger.current?.focus();
-    else if (op.removal === "unknown" && priorRemoval.current !== null && priorRemoval.current !== "unknown" && document.activeElement === document.body) result.current?.focus();
-    priorRemoval.current = op.removal; priorPhase.current = op.phase;
-  }, [op.phase, op.removal]);
-  const canonical = op.item?.has_readable_copy ? op.item.summary : null;
-  const removalPreview = op.removal_preview;
-  const title = canonical?.title ?? op.preview.title ?? op.item?.summary.title ?? op.host;
-  const authors = canonical === null ? op.preview.byline : creditNamesForRole(canonical.contributors, "author").map(value => value.label).join(", ");
-  const line = status(op);
-  const preparation = op.phase !== "saved" ? null : op.item?.source_attempt?.status === "failed"
-    ? `couldn’t prepare this copy.${op.item.has_readable_copy ? " your previous readable copy is kept." : ""}`
-    : op.item?.source_attempt && ["accepted", "queued", "running"].includes(op.item.source_attempt.status)
-      ? op.item.has_readable_copy ? "preparing updated copy." : "preparing to read." : null;
-  const unknown = op.phase === "unknown" || op.removal === "unknown" || op.placement?.unknown === true;
-  const editable = op.phase === "saved" && op.account_matches && signedIn && !op.busy && !unknown && op.removal === "idle";
-  const canLogin = (!signedIn || !op.account_matches) && op.phase !== "removed";
-  return <>
-    <div className={styles.source}>
-      <h1 className={styles.title}>{op.open_url === null ? title : <a href={op.open_url} target="_blank" rel="noreferrer">{title}</a>}</h1>
-      {authors ? <p className={styles.authors}>{authors}</p> : null}
+
+function Slip({ slip }: { slip: SlipView }) {
+  const titleId = useId();
+  const article = useRef<HTMLElement>(null);
+  const [picture, setPicture] = useState<string | null>(null);
+  const [broken, setBroken] = useState(false);
+  const [pressed, setPressed] = useState<{ verb: "undo" | "add again"; status: string } | null>(null);
+  const cover = slip.cover, covered = cover !== null;
+  useEffect(() => {
+    if (cover === null) return;
+    const url = URL.createObjectURL(new Blob([cover.bytes], { type: cover.type }));
+    setPicture(url);
+    return () => { URL.revokeObjectURL(url); setPicture(null); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- justify-eslint-override: a slip's picture arrives once a port, and every later push clones the same bytes.
+  }, [covered]);
+  // Focus rests on the slip when it opens, never on undo, and returns when the verb holding it goes.
+  const verbs = slip.verbs.join();
+  useLayoutEffect(() => { if (document.activeElement === document.body) article.current?.focus(); }, [verbs]);
+  const card = slip.card, title = named(card);
+  const date = card.published === null ? null : dated(card.published);
+  const dateline = [date, card.title ? card.site : null].filter(Boolean).join(" · ");
+  // A press that moves the record holds until the slip's words change, so a push read before it
+  // landed cannot offer it again. open and sign in hand the reader another window.
+  const status = JSON.stringify([slip.word, slip.tail, slip.verbs]);
+  function act(verb: SlipView["verbs"][number]): void {
+    if (verb === "sign in") post({ kind: "sign_in" });
+    else if (verb === "open") { if (slip.open_url !== null) void browser.tabs.create({ url: slip.open_url }); }
+    else { post(verb === "undo" ? { kind: "undo", id: slip.id } : { kind: "again", id: slip.id }); setPressed({ verb, status }); }
+  }
+  const cloth = 1 + fnv1a(slip.url) % 8;
+  return <article ref={article} className={styles.slip} aria-labelledby={titleId} tabIndex={-1} data-refused={refused(slip) || undefined}>
+    <div className={styles.cover} aria-hidden="true" style={{ backgroundColor: `var(--cloth-${cloth})` }}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- justify-eslint-override: a blob: url in an extension page, which next/image cannot serve. */}
+      {picture === null || broken ? null : <img className={styles.picture} src={picture} alt="" onError={() => setBroken(true)} />}
     </div>
-    <p className={styles.fine} ref={result} tabIndex={-1}>{line}</p>
-    <Announcement text={[
-      line.endsWith(".") || line.endsWith("…") ? line : `${line}.`,
-      preparation, op.failure?.message,
-    ].filter(Boolean).join(" ")} level="Polite" occurrence={op.failure === null ? undefined : failureSpeech.occurrence} />
-    {preparation !== null ? <p className={styles.fine}>{preparation}</p> : null}
-    {op.failure !== null ? <Fact line={{ fact: op.failure.message }} /> : null}
-    {!op.account_matches && signedIn ? <Fact line={{ fact: "this request belongs to another account.", reason: "switch to the original account in nexus, then sign in here." }} /> : null}
-    {op.phase === "permission" ? <Button onClick={() => { void allowAccess(); }} disabled={op.busy}>allow access</Button>
-      : canLogin ? <Button onClick={() => send({ kind: "login" })} disabled={op.busy}>sign in</Button> : null}
-    {unknown || op.retryable ? <Button disabled={op.busy || !op.account_matches || !signedIn} onClick={() => send({ kind: "retry" })}>
-      {unknown || op.phase === "unavailable" || op.phase === "saved" ? "check again" : "retry"}
-    </Button> : null}
-    {unknown ? <details className={styles.forget}><summary>stop checking this request</summary><p className={styles.fine}>this only forgets the request here. a change already sent may still finish.</p>
-      <Button disabled={op.busy} onClick={() => send({ kind: "forget" })}>forget request</Button></details> : null}
-    {op.item !== null && op.phase !== "removed" ? <Libraries op={op} editable={editable} /> : null}
-    {op.phase === "saved" && op.item !== null && op.removal === "idle" ? <Button ref={removalTrigger} disabled={!editable}
-      onClick={() => send({ kind: "review_removal" })}>remove from nexus…</Button> : null}
-    {removalPreview !== null && op.removal !== "unknown" ? <section className={styles.review} aria-label="review removal">
-      <p className={styles.fine}>{MEDIA_REMOVAL_CONFIRMATION.body.replaceAll("{title}", () => removalPreview.title)}</p>
-      <div className={styles.actions}><Button ref={keep} disabled={op.busy} onClick={() => send({ kind: "cancel_removal" })}>keep item</Button>
-        <Button emphasis="strong" tone="danger" disabled={op.busy || op.phase !== "saved" || !op.account_matches} onClick={() => send({ kind: "remove" })}>{MEDIA_REMOVAL_CONFIRMATION.title}</Button></div>
-    </section> : null}
-  </>;
+    <div className={styles.card}>
+      <h1 id={titleId} className={styles.title}>{title}</h1>
+      {card.byline === null ? null : <p className={styles.byline}>{card.byline}</p>}
+      {dateline === "" ? null : <p className={styles.dateline}>{dateline}</p>}
+    </div>
+    <span className={styles.discs} aria-hidden="true">
+      {slip.discs.map((disc, index) => <span key={index} className={styles.disc} data-disc={disc} />)}
+    </span>
+    <div className={styles.foot}>
+      <Status slip={slip} />
+      <Announcement text={slip.tail === null ? slip.word : `${slip.word}, ${slip.tail}`} level="Polite" />
+      {slip.verbs.length === 0 ? null : <div className={styles.verbs}>
+        {slip.verbs.map(verb => {
+          const waiting = pressed?.verb === verb && pressed.status === status;
+          return <button key={verb} type="button" className={verb === "sign in" ? `${control.control} ${control.strong}` : control.control}
+            aria-disabled={waiting || undefined} onClick={() => { if (!waiting) act(verb); }}>{verb}</button>;
+        })}
+      </div>}
+    </div>
+  </article>;
 }
-function Libraries({ op, editable }: { op: NonNullable<ViewState["operation"]>; editable: boolean }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const placements = op.item!.placements.placements.filter(row => row.blocked !== "SystemManaged");
-  const chosen = placements.filter(row => row.relation !== "Absent").map(row => ({ id: row.library_id, name: row.name }));
-  const rows: ChooserRow[] = placements.map(row => {
-    const change = op.placement?.library_id === row.library_id ? op.placement : null;
-    return { id: row.library_id, name: row.name, confirmed: { included: row.relation === "Absent" ? 0 : 1, total: 1 },
-      intended: change === null ? null : { included: change.included ? 1 : 0, total: 1 },
-      progress: change?.unknown ? "Uncertain" : change === null ? "Settled" : "Pending",
-      action: row.blocked !== null ? { kind: "Locked", reason: row.blocked === "RequiresAdmin" ? "only an administrator can change this library" : "managed by a podcast subscription" }
-        : editable ? { kind: "Set", included: row.relation === "Absent", label: row.relation === "Absent" ? "add to library" : "remove from library" }
-          : { kind: "Blocked", reason: "finish the current change first" } };
-  });
-  return <section className={styles.libraries}>
-    <DestinationTrigger label="libraries" emptyLabel="no additional libraries" chosen={chosen} expanded={open} disabled={false}
-      controls={{ kind: "region", id }} onToggle={() => { setOpen(value => !value); if (!open) send({ kind: "read" }); }} />
-    {open ? <div className={styles.chooser} id={id} data-collection-body>
-      <LibraryChooserView context={op.id} membershipKind="Confirmed" rows={rows} loading={false} create={null} summary={null}
-        empty="no additional libraries" onToggle={({ id: library_id, included }) => {
-          if (!editable) return false; send({ kind: "place", library_id, included }); return true;
-        }} />
-    </div> : null}
-  </section>;
+
+function Row({ slip }: { slip: SlipView }) {
+  return <li className={styles.row} data-refused={refused(slip) || undefined}>
+    <p className={styles.rowTitle}>{named(slip.card)}</p>
+    <Status slip={slip} />
+  </li>;
 }
+
+function Status({ slip }: { slip: SlipView }) {
+  return <p className={styles.status}>
+    <span className={styles.word}>{slip.word}</span>{slip.tail === null ? null : <> <span className={styles.tail}>{slip.tail}</span></>}
+  </p>;
+}
+
 createRoot(document.getElementById("root")!).render(<StrictMode><Popup /></StrictMode>);

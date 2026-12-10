@@ -282,7 +282,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
       },
     };
   }, [doc, id, map, reader]);
-  usePaneLayout(useMemo(() => ({ intrinsicWidthPx: null, rail: mobile ? null : {
+  usePaneLayout(useMemo(() => ({ rail: mobile ? null : {
     widthPx: MAP_RAIL_WIDTH_PX, body: <MapRail reader={reader} evidence={mapEvidence} />,
   } }), [mobile, reader, mapEvidence]));
   // An arrival's failure is its command's outcome: one slip, retracted when it clears.

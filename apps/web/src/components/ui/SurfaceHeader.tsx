@@ -1,7 +1,7 @@
 "use client";
 
 import * as Icon from "@/lib/ui/icons";
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type MouseEventHandler, type RefObject } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { feedTargetKey } from "@/lib/feeds/api";
 
 import ResourceActions from "@/components/resources/ResourceActions";
@@ -24,6 +24,7 @@ import type { PaneHeaderModel } from "@/lib/panes/paneHeaderModel";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
 import { NEW_PANE_HINT } from "@/lib/shortcuts";
 import {
+  prepareActionSelect,
   projectActionControlState,
   type ActionDescriptor,
   type MenuOption,
@@ -69,11 +70,11 @@ export default function SurfaceHeader({
   drawing,
   podcastMetadata,
   companionAction: companion,
-  paneActions = [],
-  menuActions = [],
+  paneActions,
+  menuActions,
+  onClose,
   resourceRef,
   navigation,
-  onMouseDown,
   frameRef,
   search,
   statement,
@@ -94,11 +95,11 @@ export default function SurfaceHeader({
     ) => void;
   };
   companionAction?: PaneCompanionAction;
-  paneActions?: readonly ActionDescriptor[];
-  menuActions?: readonly MenuOption[];
+  paneActions: readonly ActionDescriptor[];
+  menuActions: readonly MenuOption[];
+  onClose?: () => void;
   resourceRef?: CanonicalResourceRef;
   navigation: SurfaceHeaderNavigation;
-  onMouseDown?: MouseEventHandler<HTMLElement>;
   frameRef: RefObject<HTMLDivElement | null>;
   search?: { readonly label: string; readonly onActivate: (opener: HTMLElement) => void; readonly reason?: string; readonly hint: string };
   statement?: { readonly words: readonly string[]; readonly expanded: boolean; readonly controls: string; readonly onToggle: (opener: HTMLElement) => void };
@@ -142,10 +143,9 @@ export default function SurfaceHeader({
     kind: "choice", id: "View.Drawing", label: "drawing", value: drawing.value,
     choices: drawing.choices, onChange: drawing.onChange,
   }] : menuActions;
-  const actions = [...paneActions, ...viewActions];
   const movePrimaryToMenu = narrow && !primaryAction?.action.keepOnNarrowHeader;
   const displaced = movePrimaryToMenu ? [primaryAction?.action].filter((action): action is PanePrimaryAction => action !== undefined) : [];
-  const seen = new Set(actions.map(action => action.id));
+  const seen = new Set([...paneActions, ...viewActions].map(action => action.id));
   const projectedPaneActions = [...paneActions, ...displaced.filter(action => {
     if (seen.has(action.id)) return false;
     seen.add(action.id);
@@ -179,7 +179,6 @@ export default function SurfaceHeader({
           data-pane-header="true"
           ref={ref}
           className={mobile ? styles.mobile : styles.header}
-          onMouseDown={onMouseDown}
         >
           <div className={styles.navigation}>
             <Button
@@ -302,6 +301,17 @@ export default function SurfaceHeader({
                 }}
               />
             ) : null}
+            {onClose ? <Button
+              iconOnly
+              icon={<Icon.Dismiss aria-hidden />}
+              className={styles.headerButton}
+              aria-label={`Close ${header.title}`}
+              data-action-id="Pane.Close"
+              tooltip={{ text: "close pane" }}
+              onClick={event => {
+                if (prepareActionSelect(event, event.currentTarget)) onClose();
+              }}
+            /> : null}
           </div>
         </header>
       </div>

@@ -693,6 +693,18 @@ def admin_non_default_library_ids_for_media(
     )
 
 
+def all_membership_rows_sql() -> str:
+    """Physical media memberships in the viewer's All."""
+    return """
+        SELECT all_entry.media_id FROM library_entries all_entry
+        JOIN libraries all_library ON all_library.id=all_entry.library_id
+          AND all_library.system_key IS NULL
+        JOIN memberships all_member ON all_member.library_id=all_library.id
+          AND all_member.user_id=:viewer_id
+        WHERE NOT all_library.is_default OR all_library.owner_user_id=:viewer_id
+    """
+
+
 def list_item_libraries(
     db: Session, *, viewer_id: UUID, target: EntryTarget
 ) -> LibraryPlacementsOut:

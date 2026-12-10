@@ -142,8 +142,6 @@ export type PaneCompanion = {
 
 /** The reader's geometry; desktop only. */
 export interface PaneLayout {
-  /** A pdf's own width: the pane's minimum once known. */
-  readonly intrinsicWidthPx: number | null;
   /** The overview rail beside the body. */
   readonly rail: { readonly widthPx: number; readonly body: ReactNode } | null;
 }
@@ -295,7 +293,7 @@ export function usePaneCompanion(companion: PaneCompanion | null): void {
   usePublish("companion", companion);
 }
 
-/** The reader's intrinsic width and rail. */
+/** The reader's overview rail. */
 export function usePaneLayout(layout: PaneLayout | null): void {
   usePublish("layout", layout);
 }

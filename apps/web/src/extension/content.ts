@@ -1,9 +1,8 @@
-// The script background.ts injects into a pinned document: a classic bundle whose
-// only exports are types. Each injection connects one port, serves one request
-// and disconnects; the background addresses it by that port and the document id
-// Firefox attaches. It reads this document, finds the element under a context
-// click, and downloads a same-origin link in the page's own principal. It never
-// sees a nexus credential.
+// The script background.ts injects into the tab it reads: a classic bundle whose
+// only exports are types. Each injection connects one port and takes one
+// request; on the page clicked it posts the page's own card, then the article or
+// why there is none, and disconnects. The background holds one read a tab. It
+// never sees a nexus credential.
 //
 // What leaves the browser is reduced for privacy and size, not sanitized: the
 // server's one sanitizer decides what is kept (Q5). Removed here: scripts,
@@ -19,29 +18,20 @@ import {
   CONTENT_PORT,
   CaptureFailureError,
   failure,
-  readDocument,
+  xTarget,
   type ArticlePacket,
-  type DocumentKind,
-  type DocumentRead,
+  type CaptureFailure,
 } from "@/extension/capture";
+import type { Card } from "@/extension/drop";
 
-declare const content: { fetch: typeof fetch }; // Firefox MV2: fetch in the page's principal
-
-export type ContentRequest =
-  | { kind: "pin"; source_url: string }
-  | { kind: "extract"; source_url: string; x_article: boolean }
-  | { kind: "bind"; targetElementId: number; linkUrl: string }
-  | { kind: "download"; url: string; limits: Record<DocumentKind, number> };
+export type ContentRequest = { kind: "take"; source_url: string };
 
 export type ContentReply =
-  | { kind: "pinned"; title: string }
-  | { kind: "article"; packet: ArticlePacket; previewText: string }
+  | { kind: "card"; card: Card }
+  | { kind: "article"; packet: ArticlePacket }
   | { kind: "unreadable"; message: string }
-  | { kind: "bound"; sameOrigin: boolean }
-  | { kind: "unbound" }
-  | DocumentRead;
+  | { kind: "failed"; failure: CaptureFailure };
 
-const PREVIEW_MAX_CHARS = 1200;
 const TWEET_TEXT_MAX_CHARS = 500;
 const PRIVATE =
   "script,style,noscript,template,form,input,button,select,option,optgroup,textarea," +
@@ -77,40 +67,60 @@ port.onMessage.addListener((message) => void serve(message as ContentRequest));
 
 async function serve(request: ContentRequest): Promise<void> {
   let reply: ContentReply;
-  try {
-    reply =
-      request.kind === "pin"
-        ? location.href === request.source_url ? { kind: "pinned", title: document.title } : { kind: "unreadable", message: "the page changed. click add to nexus again." }
-        : request.kind === "extract"
-        ? extract(request)
-        : request.kind === "bind"
-          ? bind(request.targetElementId, request.linkUrl)
-          : await download(request.url, request.limits);
-  } catch (error) {
-    if (aborter.signal.aborted) return;
-    if (!(error instanceof CaptureFailureError)) console.error("capture page script failed:", error);
-    reply = {
-      kind: "failed",
-      failure:
-        error instanceof CaptureFailureError
-          ? error.failure
-          : { code: "E_CAPTURE_CONTENT", message: "nexus couldn’t read this page.", requestId: null, status: null, offline: false },
-    };
+  if (location.href !== request.source_url) {
+    // the tab moved on since the click: no card of a page nobody clicked
+    reply = { kind: "unreadable", message: "the page changed. click add to nexus again." };
+  } else {
+    port.postMessage({ kind: "card", card: card() } satisfies ContentReply);
+    // let the card leave before extraction holds this page's thread
+    await new Promise((resolve) => setTimeout(resolve));
+    if (aborter.signal.aborted) return; // the background let go of this read
+    try {
+      reply = extract(request);
+    } catch (error) {
+      const known = error instanceof CaptureFailureError ? error : failure("E_CAPTURE_CONTENT", "nexus couldn’t read this page.");
+      if (known !== error) console.error("capture page script failed:", error);
+      reply = { kind: "failed", failure: known.failure };
+    }
   }
-  // a document's blob is copied by the background on receipt
-  port.postMessage(reply);
-  port.disconnect();
+  try {
+    port.postMessage(reply);
+    port.disconnect();
+  } catch {
+    // justify-ignore-error: the background let go of this read while it was extracted.
+  }
+}
+
+/** The page's own metadata for the slip's first glance: of each list, the first
+    that is not blank. */
+function card(): Card {
+  const first = (...values: (string | null | undefined)[]) =>
+    values.map((value) => value?.trim()).find((value) => !!value) ?? null;
+  const meta = (selector: string) =>
+    document.querySelector(selector)?.getAttribute("content");
+  const image = first(meta('meta[property="og:image"]'), meta('meta[name="twitter:image"]'));
+  const resolved = image === null ? null : absolute(image, document.baseURI);
+  return {
+    title: first(meta('meta[property="og:title"]'), document.title),
+    byline: first(meta('meta[name="author"]'), meta('meta[property="article:author"]')),
+    published: first(
+      meta('meta[property="article:published_time"]'),
+      meta('meta[name="date"]'),
+      document.querySelector("time[datetime]")?.getAttribute("datetime"),
+    ),
+    site: first(meta('meta[property="og:site_name"]')) ?? location.hostname,
+    image: resolved !== null && /^https?:/.test(resolved) ? resolved : null,
+  };
 }
 
 // --- extract -------------------------------------------------------------------
 
-function extract(request: Extract<ContentRequest, { kind: "extract" }>): ContentReply {
-  if (location.href !== request.source_url)
-    return { kind: "unreadable", message: "the page changed. click add to nexus again." };
+function extract(request: ContentRequest): ContentReply {
+  const onXArticle = xTarget(location.href)?.kind === "article";
   const clone = document.cloneNode(true) as Document;
   const baseUri = document.baseURI;
-  const xArticle = request.x_article ? extractXArticle(clone, request.source_url) : null;
-  if (request.x_article && xArticle === null)
+  const xArticle = onXArticle ? extractXArticle(clone, request.source_url) : null;
+  if (onXArticle && xArticle === null)
     return { kind: "unreadable", message: "open the full article, then click add to nexus." };
   const sourceHtml = sourceEvidence(clone, baseUri, xArticle?.sourceRoot ?? clone); // first: Readability mutates the clone
   const article = xArticle ?? extractArticle(clone);
@@ -125,8 +135,7 @@ function extract(request: Extract<ContentRequest, { kind: "extract" }>): Content
     "text/html",
   ).body;
   reduce(body, baseUri);
-  const text = collapse(body.textContent ?? "");
-  if (text === "")
+  if (collapse(body.textContent ?? "") === "")
     return { kind: "unreadable", message: "this page has no readable text." };
   if (utf8Length(body.innerHTML) > ARTICLE_CONTENT_MAX_BYTES) {
     return {
@@ -136,6 +145,7 @@ function extract(request: Extract<ContentRequest, { kind: "extract" }>): Content
   }
   return {
     kind: "article",
+    // canonical key order: the background hashes and uploads this exact same-build packet.
     packet: {
       url: location.href,
       base_url: baseUri,
@@ -147,7 +157,6 @@ function extract(request: Extract<ContentRequest, { kind: "extract" }>): Content
       site_name: nonblank(article.siteName, 1024),
       published_time: nonblank(article.publishedTime, 128),
     },
-    previewText: text.slice(0, PREVIEW_MAX_CHARS),
   };
 }
 
@@ -287,39 +296,4 @@ function nonblank(
   limit: number,
 ): string | null {
   return value?.trim() ? bounded(value, limit) : null;
-}
-
-// --- bind and download ---------------------------------------------------------
-
-/** The clicked element must still be in this document and inside a link; the
-    url itself stays as Firefox reported it. */
-function bind(targetElementId: number, linkUrl: string): ContentReply {
-  const element = browser.menus.getTargetElement(targetElementId);
-  if (!element?.closest("a[href]") || !URL.canParse(linkUrl))
-    return { kind: "unbound" };
-  return {
-    kind: "bound",
-    sameOrigin: new URL(linkUrl).origin === location.origin,
-  };
-}
-
-async function download(
-  url: string,
-  limits: Record<DocumentKind, number>,
-): Promise<DocumentRead> {
-  let response: Response;
-  try {
-    response = await content.fetch(url, {
-      credentials: "include",
-      redirect: "follow",
-      signal: aborter.signal,
-    });
-  } catch (error) {
-    if (aborter.signal.aborted) throw error;
-    return {
-      kind: "failed",
-      failure: { code: "E_CAPTURE_FETCH", message: "couldn’t download this link.", requestId: null, status: null, offline: false },
-    };
-  }
-  return readDocument(response, limits);
 }

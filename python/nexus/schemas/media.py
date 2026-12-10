@@ -21,6 +21,7 @@ from nexus.schemas.media_summary import (
     MediaProcessingStatus,
     MediaShowOut,
     MediaSummaryOut,
+    MediaVerbsOut,
     PublisherPublicationOut,
 )
 from nexus.schemas.metadata_enrichment import MetadataEnrichmentView
@@ -155,6 +156,7 @@ class MediaOut(BaseModel):
     reader_generation: int | None
     feed_content_extent: Literal["complete", "excerpt", "unknown"] | None
     consumption: ConsumptionOut
+    verbs: MediaVerbsOut
     last_engaged_at: datetime | None
     player_descriptor: PlayerDescriptor | None
     created_at: datetime
