@@ -293,6 +293,10 @@ runtime `4df1d433e` passed all 40 warm samples. the maxima were selection 36.2, 
 
 targeted replays on the same runtime passed the published-link tap, lift on the highlight sign, pink selection, checked swatch, bare-mark deletion, empty ask and selected-note capture twice. a stale undo refused while the next card was held. the next card then reversed only its own note and edge. a second pane's card retired the first notice, and a card queued behind deletion kept its question with no new card write. the durable note-body probe preserved a recolour from the other pane. evidence is under `nexus-legend-native-replay-4df1d433e-desktop` and the adjacent `nexus-legend-cross-pane-*4df1d433e.*` directories.
 
+### packaged android evidence
+
+the exact `4df1d433e` apk signed in on the stock-resolution android 16 emulator, with webview 133 at 412 × 839 css px. all 35 warm samples across seven gates met 400 ms. the slowest was hold at 343.6 ms. six close-handle taps restored a reachable note sign. the focus checks saw focus during the trusted tap and the real ime after it. the cold sample maximum was 798.6 ms. the bar was already gone when the fixture reached the native highlight timing tap. adb later went offline before the packaged journey matrix. package uninstall and mapping removal could not be confirmed. the read-only emulator, private adb server and detached checkout were removed. receipts and diagnostics were reopened and hash-checked under `nexus-legend-native-final-4df1d433e-desktop`.
+
 ### source size after review
 
 physical lines and typescript syntax sites at runtime revision `4df1d433e`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
