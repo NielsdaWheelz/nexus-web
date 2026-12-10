@@ -2,7 +2,7 @@
 
 **promise.** a quote anywhere in nexus opens its book at those words. beside a book, each entry says first which words it is about. what the librarian marked is in pencil on the page, and its switch hides it. a long quote is cut by lines and opens over its neighbours, moving nothing.
 
-**status, 2026-12-10.** seven slices have local implementations. the production census skipped the eighth. the arrival and lower-third turn still need the integrated reader checks, and the handset and spoken checks are open.
+**status, 2026-12-10.** seven slices have local implementations. the production census skipped the eighth. the reader's placement and turn code is integrated locally. browser keys and a lower-third touch passed the turn checks. the full arrival, handset and spoken qualification remains open.
 
 the plan was written against main `821835309`. the owner approved the [prototype](https://claude.ai/artifact/MkXEhU5ovA5NJFQcLfaWXJ). the costs record where the design changed. owner rulings are marked **(owner)** and listed at the end, along with the changes from three reviews.
 
@@ -205,6 +205,7 @@ red, green, refactor, delete, through `./scripts/lab`; five cold and five warm, 
 | a press follows at once | a double-click no longer selects a word in a quote: its first click has already left. to select, drag |
 | a press that closes a lift does not follow | one more press to reach the quote beside it. a press that begins on a selection inside a quote does not follow either |
 | `more` has its own line | 24 px under each cut quote, 44 on a phone. the prototype put it in the source line |
+| a bounded preview can report missing selected words | their height cannot be measured before a read. `more` is visible if those words can be read, even when the preview fits. a complete preview still uses the line rule. |
 | a quote one line over is drawn whole | rows of one clamp differ by a line |
 | the lift is as wide as its quote | beside a row's `⋯` every lifted line is 26 px short, 46 on a phone. in exchange nothing measures the gap |
 | the lift is placed twice | at `more` and when the whole words land; near the pane's foot it can move up once |
@@ -226,6 +227,7 @@ a half sheet. a hover card. a line from entry to words. folding footnotes: their
 
 - [arrival through the position owner](issues/apparatus-arrival-position.md)
   is the remaining integration for pr 5.
+- [the fivefold size reduction](issues/apparatus-size-target.md) remains open.
 - closed by their journeys: [connections quote fold deferred and highlight row reads excerpt twice (4), librarian passage reference opens without revealing (9), selection swallows in-pane link clicks (10)](#proof).
 - amended by pr 4: [forced colours flatten highlights](issues/forced-colours-flatten-highlights.md).
 - rust migration rows 49, 52 and 78 gain a line each when pr 7 lands: the link's passage capture, what librarian creation means, the nested ends of a receipt.

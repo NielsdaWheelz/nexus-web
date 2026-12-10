@@ -1,11 +1,11 @@
-# pencil takes taps in the future page-turn zone
+# pencil and the handset turn zone
 
-the phone opens connections when a tap lands on a pencilled sentence. the
-same tap should turn the page in the lower third once reader-page pr 7
-establishes that input zone.
+before reader-page pr 7, the phone opened connections for pencil taps in the
+lower third. the turn zone now owns those taps in the local integration.
 
-the current reader tap handler has no page-turn zone. journey 8 reproduces
-the gap by tapping a pencilled word in the lower third of the phone reader.
+at `9e157d431`, a trusted browser touch on lower-third pencil made one turn in
+26.7 ms and kept connections shut. touching the same pencil above the zone
+opened its entry. the corresponding physical handset check remains open.
 
 resolved when the page turns in the zone and a tap on the same pencil
 outside it still opens the entry. a tap on a highlight keeps its own rules.

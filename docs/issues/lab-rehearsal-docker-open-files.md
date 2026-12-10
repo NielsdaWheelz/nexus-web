@@ -88,3 +88,9 @@ the clean android checkout `rehearsal-dztd8925` had the same holder after the
 package, private adb and emulator teardown. the separate static rehearsal
 removed its checkout. the reopened reports and cleanup receipts are named
 in the [seat qualification](../seat.md#qualification-notes).
+
+on 2026-12-10, the apparatus rehearsals `rehearsal-nqpdw9n1` and
+`rehearsal-bvlx3tck` retained their detached checkouts with virtualization
+pid `3997` after runtime teardown. the clean repository check removed its
+checkout. the two separate outcomes are in the named macbook receipts
+under `~/.local/state/dev-server/evidence/nexus-apparatus/`.
