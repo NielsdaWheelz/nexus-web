@@ -6,10 +6,14 @@ import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import { pinOffers, pinSelection } from "@/lib/offline/pins";
 import type { QueueHeader } from "@/lib/player/queue";
 import { SLOTS, verbDefinition, type Ask, type VerbId } from "./catalog";
+import { externalChoices, type ExternalChoice } from "./external";
+import { feedChoices, type FeedChoice } from "./feed";
+import { lecternRow } from "./lectern";
+import type { ResourceChoice, ResourceIntent } from "./perform/command";
 import type { MediaChoice, MediaIntent } from "./perform/media";
 import type { HereChoice, MediaThing, MenuHead, OpenTarget, Subject } from "./subject";
 
-export type Choice = MediaChoice | HereChoice
+export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice | HereChoice
   | { readonly kind: "Go"; readonly target: OpenTarget; readonly disposition: "Follow" | "Fork" }
   | { readonly kind: "Link"; readonly source: ItemLinkSource };
 
@@ -23,6 +27,7 @@ export type Row = (RowBase & (
 export type Menu = Readonly<{ head: MenuHead; rows: readonly [Row, ...Row[]] }>;
 export type Device = Readonly<{
   online: boolean;
+  admissionReason: string | undefined;
   busy: ReadonlySet<ActionId>;
   undo: ActionContext["consumptionUndoItems"];
   playback: "Play" | "Pause" | "Resume" | "Replay";
@@ -65,7 +70,14 @@ export function verbs(subject: Subject, device: Device): Menu | null {
     }
   }
   const thing = subject.thing;
-  if (thing.kind === "Media") mediaChoices(thing, device, add, block);
+  switch (thing.kind) {
+    case "Media": mediaChoices(thing, device, add, block); break;
+    case "External": externalChoices(thing, device, add, block); break;
+    case "Feed":
+    case "FeedRead":
+    case "Discovery": feedChoices(thing, device, add); break;
+    case "Ref": break;
+  }
   if (subject.link) add("LinkTo", { kind: "Link", source: subject.link });
   const [first, ...rest] = SLOTS.flatMap(slot => rows.filter(row => verbDefinition(row.verb).slot === slot));
   return first ? { head: subject.head, rows: [first, ...rest] } : null;
@@ -84,7 +96,10 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   const facts = summary.verbs;
   const episode = summary.media_kind === "podcast_episode";
   const remote = online ? undefined : offline;
-  const control = (intent: MediaIntent, reason?: string, key?: string) => add(intent.verb, { kind: "Media", thing, ...intent }, reason, key);
+  const control = (intent: MediaIntent, reason?: string) => add(intent.verb, { kind: "Media", thing, ...intent }, reason);
+  const id = summary.media_id;
+  const resource = (verb: VerbId, intent: ResourceIntent, reason?: string, key?: string) =>
+    add(verb, { kind: "Resource", ref: `media:${id}`, title: summary.title, ...intent }, reason, key);
   const tracked = (family: ActionId, reason: string | undefined) => busy.has(family) ? inProgress : reason;
 
   const play = () => control({ verb: playback }, tracked("Playback", undefined));
@@ -114,15 +129,11 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   control({ verb: marks[summary.consumption.state] }, tracked("Consumption", remote));
   for (const undo of device.undo) {
     if (undo.target.kind === "Media" && undo.target.mediaId === summary.media_id)
-      control({ verb: episode ? "UndoMarkPlayed" : "UndoMarkFinished", commandKey: undo.commandKey },
+      resource(episode ? "UndoMarkPlayed" : "UndoMarkFinished", { act: "Undo", key: undo.commandKey },
         undo.phase === "Sending" ? inProgress : remote, undo.commandKey);
   }
-  const { lectern } = device;
-  const membership = lectern.intent === "Ensure" ? "AddToLectern" : "RemoveFromLectern";
-  if (lectern.choice === null) block(membership, lectern.reason);
-  else if (lectern.choice.kind === "RetryWrite") control({ verb: "RetryLectern", check: lectern.choice.check });
-  else control({ verb: lectern.choice.kind === "RetryRead" ? "CheckLectern" : membership });
-  control({ verb: "Libraries" }, remote);
+  lecternRow(device.lectern, (verb, control) => resource(verb, { act: "Lectern", id, control }), block);
+  resource("Libraries", { act: "MediaLibraries", id }, remote);
   if (facts.feed_entry === "NotInAll" && episode) control({ verb: "AddToAll" }, tracked("AddEpisodeToAll", remote));
 
   for (const offer of pinOffers({
@@ -132,8 +143,11 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
     control({ verb: offer.kind, pin: { selection: offer.selection, intentId: offer.intentId } }, offer.reason);
   }
 
-  for (const verb of ["Chat", "Share", "Metadata"] as const) control({ verb }, remote);
-  if (facts.source_url) control({ verb: "OpenSource", href: facts.source_url });
+  resource("Chat", { act: "Chat" }, remote);
+  resource("Share", { act: "Share" }, remote);
+  resource("Metadata", { act: "Metadata", subject: { kind: "Media", mediaId: id, jobId: null }, remote: true }, remote);
+  if (facts.source_url) resource("OpenSource", { act: "OpenLink", id: "OpenSource", href: facts.source_url,
+    invalid: "couldn’t open this source." });
   if (facts.has_file) control({ verb: "DownloadOriginal" }, remote);
   if (device.refresh) {
     if (device.staleRefresh)
@@ -150,6 +164,7 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
     control({ verb: offer.kind, offer }, recovery.blocked ? ownerOnly : tracked(offer.kind, remote));
   }
   if (facts.progress_resettable) control({ verb: "ResetProgress" }, tracked("ResetProgress", remote));
-  if (facts.feed_entry === "InAll") control({ verb: "RemoveFromAll" }, remote);
+  if (facts.feed_entry === "InAll")
+    resource("RemoveFromAll", { act: "Review", overlay: { kind: "RemoveFeedEntry", mediaId: id, title: summary.title } }, remote);
   if (facts.feed_entry === "None") control({ verb: "RemoveFromNexus" }, facts.can_delete ? tracked("RemoveMedia", remote) : "only its owner can remove it.");
 }

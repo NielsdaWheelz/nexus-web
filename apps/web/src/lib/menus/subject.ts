@@ -1,6 +1,10 @@
 import type { ArtworkSource } from "@/components/ui/Artwork";
+import type { FeedActionFacts, FeedActionSubject } from "@/lib/actions/inlineActions";
 import type { PlaybackSource } from "@/lib/actions/playbackSource";
+import type { MetadataSubject } from "@/lib/actions/subjects";
 import type { Schema } from "@/lib/api/wire";
+import type { FeedActionResolution } from "@/lib/feeds/api";
+import type { ExternalThing } from "./external";
 import type { PlayerDescriptor } from "@/lib/player/playerRuntime";
 import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
@@ -16,7 +20,42 @@ export type MediaThing = Readonly<{
   knownDescriptor: PlayerDescriptor | null;
 }>;
 
-export type Thing = MediaThing | { readonly kind: "Ref" };
+type FeedIdentity = Readonly<{ id: string; kind: Schema<"FeedIndexItemOut">["kind"]; title: string }>;
+type CanonicalFeed = Extract<FeedActionResolution, { kind: "Canonical" }>;
+export type UnresolvedFeedFacts = Exclude<FeedActionFacts, { kind: "Ready" }>
+  | { readonly kind: "Ready"; readonly resolution: Exclude<FeedActionResolution, CanonicalFeed> };
+export type FeedThing = Readonly<{ kind: "Feed"; feed: FeedIdentity & { readonly verbs: Schema<"FeedVerbsOut"> } }>;
+export type FeedReadThing = Readonly<{ kind: "FeedRead"; feed: FeedIdentity; facts: UnresolvedFeedFacts }>;
+export type DiscoveryThing = Readonly<{
+  kind: "Discovery";
+  candidate: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;
+  facts: UnresolvedFeedFacts;
+}>;
+export type Thing = MediaThing | ExternalThing | FeedThing | FeedReadThing | DiscoveryThing | { readonly kind: "Ref" };
+
+export function feedRef({ id, kind }: FeedIdentity): string {
+  return `${kind === "podcast" ? "podcast" : "feed"}:${id}`;
+}
+
+export function feedThing({ feed_id, feed_kind, title, verbs }: CanonicalFeed): FeedThing {
+  return { kind: "Feed", feed: { id: feed_id, kind: feed_kind, title, verbs } };
+}
+
+function resolvedFeed<Unresolved>(facts: FeedActionFacts, unresolved: (facts: UnresolvedFeedFacts) => Unresolved): FeedThing | Unresolved {
+  if (facts.kind !== "Ready") return unresolved(facts);
+  const { resolution } = facts;
+  return resolution.kind === "Canonical" ? feedThing(resolution) : unresolved({ kind: "Ready", resolution });
+}
+
+export function canonicalFeedThing({ target, feedKind, title, facts }: FeedActionSubject): FeedThing | FeedReadThing | null {
+  return resolvedFeed<FeedReadThing | null>(facts, facts => target.kind === "Canonical"
+    ? { kind: "FeedRead", feed: { id: target.feed_id, kind: feedKind, title }, facts }
+    : null);
+}
+
+export function discoveryFeedThing(candidate: DiscoveryThing["candidate"], facts: FeedActionFacts): FeedThing | DiscoveryThing {
+  return resolvedFeed<DiscoveryThing>(facts, facts => ({ kind: "Discovery", candidate, facts }));
+}
 
 export type MenuHead = Readonly<{ title: string; byline?: string | null; cover?: ArtworkSource }>;
 export type OpenTarget = Omit<WorkspaceTargetActivationRequest, "disposition">;

@@ -64,7 +64,7 @@ export const VERBS = {
   UndoMarkUnplayed: verb("Keep", "Device", "undo mark unplayed", Icon.Undo),
   CheckLectern: verb("Keep", "Device", "retry checking lectern", Icon.Again),
   RetryLectern: verb("Keep", "Set", "retry lectern change", Icon.Again),
-  RetryExternal: verb("Keep", "Create", "retry adding item"),
+  RetryExternal: verb("Keep", "Create", "retry adding item", Icon.Again),
   AddToLectern: verb("Keep", "Set", "add to lectern", Icon.Add),
   RemoveFromLectern: verb("Keep", "Set", "remove from lectern", Icon.Remove),
   AddUnfinishedToLectern: verb("Keep", "Chooser", "add unfinished to lectern…"),

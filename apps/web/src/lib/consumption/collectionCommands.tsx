@@ -81,9 +81,11 @@ export function createCollectionCommands({ accountId, guard, outcome, fail, supe
     }]), undoItems: [
       ...[...inverses.values()].map(inverse => ({ commandKey: inverse.key, target: inverse.target, title: inverse.title,
         actionLabel: inverseLabel(inverse.target, inverse.receipt.applied_status, inverse.receipt.items.length, inverse.scopeLabel),
+        appliedState: inverse.receipt.applied_status,
         scopeLabel: inverse.scopeLabel, changedCount: inverse.receipt.items.length, phase: "Available" as const })),
       ...[...entries.values()].filter(entry => entry.kind === "Undo").map(entry => ({ commandKey: entry.key, target: entry.target,
         title: entry.title, actionLabel: inverseLabel(entry.target, entry.desiredState, entry.mediaIds.length, entry.scopeLabel),
+        appliedState: entry.desiredState,
         scopeLabel: entry.scopeLabel, changedCount: entry.mediaIds.length, phase: entry.phase })),
     ] };
     for (const listener of listeners) listener();

@@ -10,7 +10,7 @@ import type { MenuHead } from "@/lib/menus/subject";
 import type { Menu as MenuModel, Row } from "@/lib/menus/verbs";
 import { cx } from "@/lib/ui/cx";
 import { isPointerClick } from "@/lib/ui/dragGesture";
-import { nextRovingIndexForKey } from "@/lib/ui/rovingIndex";
+import { hasMenuChord, isActivationKey, isComposingKey, nextRovingIndexForKey, nextRovingMatch } from "@/lib/ui/rovingIndex";
 import styles from "./Menu.module.css";
 
 const targetSelector = "button[data-menu-kind][data-menu-row]:not([inert] *)";
@@ -115,10 +115,9 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
   const lineIds = menu.rows.flatMap((row, j) => row.kind === "Line" ? [`${id}-line-${j}`] : []).join(" ");
   let previousSlot = "";
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
-      || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.defaultPrevented || isComposingKey(event.nativeEvent) || hasMenuChord(event)) return;
     const { key } = event;
-    if (key === "Enter" || key === " ") {
+    if (isActivationKey(key)) {
       event.stopPropagation();
       if (event.repeat) event.preventDefault();
       return;
@@ -126,7 +125,7 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
     const face = (event.target as Element).closest("[data-menu-face]") ?? event.currentTarget;
     const rows = [...face.querySelectorAll<HTMLButtonElement>(targetSelector)].sort((a, b) => a.offsetTop - b.offsetTop);
     const current = rows.findIndex(row => row === event.target);
-    let index = nextRovingIndexForKey({ key, currentIndex: current === -1 && key === "ArrowUp" ? 0 : current,
+    let index = nextRovingIndexForKey({ key, currentIndex: current,
       itemCount: rows.length, orientation: "vertical", wrap: true, pageSize: 5 });
     if (index === null && key.length === 1) {
       const char = key.toLocaleLowerCase();
@@ -134,12 +133,9 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
       const prefix = last.face === state.face.kind && event.timeStamp < last.until && last.word !== char ? last.word : "";
       const word = prefix + char;
       const from = Math.max(0, current + Number(prefix.length === 0));
-      const matches = (row: HTMLButtonElement) => row.getAttribute("aria-label")?.toLocaleLowerCase().startsWith(word);
-      index = [...rows.slice(from), ...rows.slice(0, from)].findIndex(matches);
-      if (index >= 0) {
-        index = (index + from) % rows.length;
+      index = nextRovingMatch(rows, from, word, row => row.getAttribute("aria-label"));
+      if (index >= 0)
         typeahead.current = { word, until: event.timeStamp + 1000, face: state.face.kind };
-      }
     }
     if (index === null) return;
     event.preventDefault();

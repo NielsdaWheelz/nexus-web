@@ -409,16 +409,17 @@ interface ExternalPlacementSession {
   readonly target: string;
   readonly options: LibraryPlacementOpenOptions;
   readonly modal: Layer | null;
+  readonly canChoose: () => boolean;
   readonly choose: (destination: LibraryDestination, sessionKey: number) => void;
   readonly pending: boolean;
 }
 interface LibraryPlacementController {
   readonly openLibraryPlacement: (targets: readonly LibraryPlacementTarget[], options: LibraryPlacementOpenOptions) => void;
   readonly openExternalLibraryPlacement: (input: {
-    target: string; pending: boolean;
+    target: string; canChoose: () => boolean;
     choose: (destination: LibraryDestination, sessionKey: number) => void;
   }, options: LibraryPlacementOpenOptions) => void;
-  readonly retargetLibraryPlacement: (sessionKey: number, target: LibraryPlacementTarget) => void;
+  readonly retargetLibraryPlacement: (externalTarget: string, target: LibraryPlacementTarget, admittedKey: number | null) => void;
   readonly hasPendingExternalCreation: (target: string) => boolean;
   /** A creation for this item whose outcome is unknown; its hold carries the retry. */
   readonly hasFailedExternalCreation: (target: string) => boolean;
@@ -439,8 +440,7 @@ export function LibraryPlacementControllerProvider({ children }: { children: Rea
   const [owner] = useState(() => createOwner(signIn, changedOwner, workGuard));
   const [session, setSession] = useState<LibraryPlacementSession | null>(null);
   const [external, setExternal] = useState<ExternalPlacementSession | null>(null);
-  const externalRef = useRef(external);
-  externalRef.current = external;
+  const externalRef = useRef<ExternalPlacementSession | null>(null);
   useLayoutEffect(() => {
     const captured = session ?? external;
     if (captured === null || captured.modal === null) return;
@@ -477,20 +477,22 @@ export function LibraryPlacementControllerProvider({ children }: { children: Rea
       lastKey.current += 1;
       setSession(null);
       const next = { key: lastKey.current, target: input.target,
-        choose: input.choose, pending: input.pending, options, modal: getModalForTarget(options.anchor()) };
+        canChoose: input.canChoose, choose: input.choose, pending: false, options, modal: getModalForTarget(options.anchor()) };
       externalRef.current = next;
       setExternal(next);
     },
-    retargetLibraryPlacement(sessionKey, target) {
+    retargetLibraryPlacement(externalTarget, target, admittedKey) {
       const current = externalRef.current;
-      if (current?.key !== sessionKey) return;
+      if (current?.target !== externalTarget || current.pending && current.key !== admittedKey) return;
       externalRef.current = null;
       setExternal(null);
       setSession({ key: current.key, targets: [target], options: current.options, modal: current.modal });
     },
   }));
+  const canChooseExternal = (captured: ExternalPlacementSession) => externalRef.current === captured && !captured.pending &&
+    !controller.hasPendingExternalCreation(captured.target) && captured.canChoose();
   const chooseExternal = (destination: LibraryDestination, captured: ExternalPlacementSession) => {
-    if (captured.pending || externalRef.current !== captured || controller.hasPendingExternalCreation(captured.target)) return false;
+    if (!canChooseExternal(captured)) return false;
     const pending = { ...captured, pending: true };
     externalRef.current = pending;
     setExternal(pending);
@@ -518,12 +520,12 @@ export function LibraryPlacementControllerProvider({ children }: { children: Rea
       returnFocusFallback={session?.options.returnFocusFallback ?? external?.options.returnFocusFallback ?? undefined}
       onClose={() => { externalRef.current = null; setExternal(null); setSession(null); }}>
       {session !== null ? <PlacementEditor scrollRef={slipContent} targets={session.targets} /> : external !== null ? <DestinationChooser scrollRef={slipContent} context={JSON.stringify([external.key, external.target])} chosen={[]}
-        disabled={external.pending || controller.hasPendingExternalCreation(external.target)}
+        disabled={!canChooseExternal(external)}
         onSet={({ destination, included }) => included && chooseExternal(destination, external)}
-        create={{ available: !external.pending && !controller.hasPendingExternalCreation(external.target), pendingNames: creation.pendingNames,
+        create={{ available: canChooseExternal(external), pendingNames: creation.pendingNames,
           onCreate: (name, outcome) => {
             const captured = external;
-            if (captured.pending || externalRef.current !== captured || controller.hasPendingExternalCreation(captured.target)) return false;
+            if (!canChooseExternal(captured)) return false;
             return creation.admit({ name, scope: captured.target, outcome,
               onCreated: destination => {
                 if (externalRef.current === captured) chooseExternal(destination, captured);

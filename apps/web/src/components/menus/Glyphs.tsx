@@ -12,6 +12,8 @@ import { deviceFor, runChoice } from "./MenuHost";
 export const mediaRowGlyphs = ["Play", "Pause", "Resume", "Replay", "AddToLectern", "RemoveFromLectern",
   "CheckLectern", "RetryLectern", "AddToAll"] as const satisfies readonly VerbId[];
 export const feedRowGlyphs = ["Subscribe", "Unsubscribe", "Libraries"] as const satisfies readonly VerbId[];
+export const externalRowGlyphs = ["AddToLectern", "RemoveFromLectern", "CheckLectern", "RetryLectern", "RetryExternal",
+  "Libraries"] as const satisfies readonly VerbId[];
 const subscriptions: Partial<Record<VerbId, boolean>> = { Subscribe: false, Unsubscribe: true };
 
 export default function Glyphs({ subject, show, returnFocus }: {

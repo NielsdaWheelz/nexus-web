@@ -3,14 +3,12 @@
 import { useCallback, useRef, type AnimationEventHandler, type ComponentProps, type ReactNode } from "react";
 import { useThingMenu } from "@/components/menus/useThingMenu";
 import { useSortableContact } from "@/components/sortable/SortableList";
-import Glyphs, { feedRowGlyphs, mediaRowGlyphs } from "@/components/menus/Glyphs";
+import Glyphs, { externalRowGlyphs, feedRowGlyphs, mediaRowGlyphs } from "@/components/menus/Glyphs";
 import { usePlaybackSource } from "@/lib/actions/playbackSource";
 import { useMediaRevalidate } from "@/lib/media/MediaSummaryProvider";
 import type { HereRow, Subject } from "@/lib/menus/subject";
 import { directLinkSource } from "@/lib/resourceGraph/links";
-import ResourceActions from "@/components/resources/ResourceActions";
 import { ResourceIndexTitle } from "@/components/resources/ResourceType";
-import ExternalMediaMenu from "@/components/media/ExternalMediaMenu";
 import MediaIdentity, { MediaFacts } from "@/components/media/MediaIdentity";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { findPaneCollectionRowFocusTarget } from "@/lib/workspace/paneDom";
@@ -76,15 +74,15 @@ export default function CollectionRow({
   useActionFocusRecovery(primaryControlRef, returnFocus);
   const stored = media?.subject.kind === "Stored" ? media.subject.summary : null;
   const href = row.primary.kind === "link" ? row.primary.href : null;
-  const external = media?.subject.kind === "External" ? media.subject : null;
+  const external = row.menu?.thing.kind === "External";
   const menuSubject: Subject = {
     head: { title: row.title.text, cover: remoteArtwork(row.artwork?.imageUrl ?? null),
       byline: row.contributors.map(credit => credit.credited_name).join(", ") || null },
     thing: row.menu?.thing ?? (stored && href
       ? { kind: "Media", summary: stored, playbackSource, href, knownDescriptor: media?.knownDescriptor ?? null }
       : { kind: "Ref" }),
-    open: paneId && href ? { originPaneId: paneId, target: { href, labelHint: row.title.text } } : null,
-    link: directLinkSource(row.resourceRef, row.title.text),
+    open: !external && paneId && href ? { originPaneId: paneId, target: { href, labelHint: row.title.text } } : null,
+    link: external ? null : directLinkSource(row.resourceRef, row.title.text),
     here: occurrenceActions ?? [],
     revalidate: row.menu?.revalidate ?? (() => { if (stored) retryMedia([stored.media_id]); }),
   };
@@ -99,15 +97,12 @@ export default function CollectionRow({
   const attention = media?.subject.kind === "Stored" && media.subject.summary.processing_status === "failed"
     ? "couldn’t process this. see its metadata." : null;
   const menuLabel = `more actions for ${row.title.text}${attention ? `: ${attention}` : ""}`;
-  const useNewMenu = rowActionsAvailable && external === null && (menuSubject.thing.kind !== "Ref"
+  const hasMenu = rowActionsAvailable && (menuSubject.thing.kind !== "Ref"
     || menuSubject.open !== null || menuSubject.link !== null || menuSubject.here.length > 0);
-  const more = useNewMenu ? <>
+  const more = hasMenu ? <>
     <OverflowMenuButton {...menuTrigger} ref={setMore} data-row-actions-control="" aria-label={menuLabel} />
     {attention ? <span className={styles.attentionMark} aria-hidden="true">!</span> : null}
-  </> : rowActionsAvailable && external ? <ExternalMediaMenu
-    subject={external} subjectKey={`collection:${row.id}`}
-    triggerRef={moreRef} returnFocus={returnFocus}
-  /> : null;
+  </> : null;
   const metadata = <span className={styles.supportLine}>
     {media ? <MediaIdentity subject={media.subject} returnFocus={returnFocus} containingPodcastId={containingPodcastId} /> : <IndexBibliography
       show={null} contributors={row.contributors} originalPublishedDate={row.publicationDate} returnFocus={returnFocus}
@@ -121,7 +116,7 @@ export default function CollectionRow({
     case "Title": content = { kind: "Title" }; break;
     default: assertNever(row.presentation);
   }
-  const rootProps = { ...(useNewMenu ? menuEvents : {}), className, onAnimationEnd, "aria-current": row.selected ? "true" as const : undefined,
+  const rootProps = { ...(hasMenu ? menuEvents : {}), className, onAnimationEnd, "aria-current": row.selected ? "true" as const : undefined,
     "aria-posinset": listPosition ? listPosition.index + 1 : undefined, "aria-setsize": listPosition?.count,
     "data-collection-row-id": row.id, "data-collection-item-kind": row.kind };
   if (layout === "Wall") {
@@ -146,8 +141,7 @@ export default function CollectionRow({
     controls={<>
       {row.kind === "note" && row.workDateMark ? <time className={styles.workDate} dateTime={row.workDateMark.date} aria-hidden="true">{row.workDateMark.label}</time> : null}
       {primaryControl ? <span ref={primaryControlRef} data-row-primary-control="">{primaryControl}</span> : null}
-      {useNewMenu && <Glyphs subject={menuSubject} show={stored ? mediaRowGlyphs : feedRowGlyphs} returnFocus={returnFocus} />}
-      {rowActionsAvailable && external && media && <ResourceActions subject={media} density="Row" returnFocus={returnFocus} afterRemoval={afterRemoval} />}
+      {hasMenu && <Glyphs subject={menuSubject} show={stored ? mediaRowGlyphs : external ? externalRowGlyphs : feedRowGlyphs} returnFocus={returnFocus} />}
       {more}
     </>}
   />;

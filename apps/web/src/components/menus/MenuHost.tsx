@@ -4,16 +4,21 @@ import { createContext, useLayoutEffect, useRef, useState, type ReactNode } from
 import { createPortal, flushSync } from "react-dom";
 import MobileSheet from "@/components/ui/MobileSheet";
 import { busyActionIds, useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
+import { admissionReason } from "@/lib/actions/catalog";
 import { isStaleBuild } from "@/lib/api/client";
 import { lecternControl, lecternMembershipIntent } from "@/lib/lectern/lectern";
 import { verbDefinition } from "@/lib/menus/catalog";
+import { externalMediaId } from "@/lib/menus/external";
 import { CLOSED, step, type HostEvent, type HostState } from "@/lib/menus/machine";
+import { performResource } from "@/lib/menus/perform/command";
+import { performExternal } from "@/lib/menus/perform/external";
 import { performMedia } from "@/lib/menus/perform/media";
-import type { MenuOrigin, Subject, Thing } from "@/lib/menus/subject";
+import { performFeed } from "@/lib/menus/perform/feed";
+import { feedRef, type MenuOrigin, type Subject, type Thing } from "@/lib/menus/subject";
 import { verbs, type Device, type Menu as MenuData, type Row } from "@/lib/menus/verbs";
 import { useMobileChromeHold } from "@/lib/mobileShell/chrome";
 import { remoteAdmission } from "@/lib/native/admission";
-import { queueBlock } from "@/lib/player/playerRuntime";
+import { playbackPhaseFor, queueBlock } from "@/lib/player/playerRuntime";
 import { getBrowserViewportKind } from "@/lib/renderEnvironment/provider";
 import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { getModalForTarget, interactionOwnedElsewhere, OverlayContext, useOverlay, useOverlayContainer } from "@/lib/ui/overlay";
@@ -47,21 +52,22 @@ type Router = {
 };
 export const MenuContext = createContext<Router | null>(null);
 
-const playbackVerb = { Playing: "Pause", Buffering: "Pause", Ended: "Replay", Paused: "Resume" } as const;
+const playbackVerb = { Idle: "Play", Playing: "Pause", Buffering: "Pause", Ended: "Replay", Paused: "Resume" } as const;
 
 export function deviceFor({ ctx, busy }: ReturnType<typeof useActionRuntime>, thing: Thing, activity = busy.keys()): Device {
-  const id = thing.kind === "Media" ? thing.summary.media_id : "";
-  const keys = busyActionIds(activity, `media:${id}`);
-  const { state, pendingPlayback, queue } = ctx.player;
-  const playing = state.kind === "Loaded" && state.source.descriptor.media_id === id ? state.phase : null;
+  const id = thing.kind === "Media" ? thing.summary.media_id : thing.kind === "External" ? externalMediaId(thing) ?? "" : "";
+  const ref = thing.kind === "Feed" || thing.kind === "FeedRead" ? feedRef(thing.feed)
+    : thing.kind === "External" && id === "" ? `external:${thing.media.target}` : `media:${id}`;
+  const keys = busyActionIds(activity, ref);
+  const { state, queue } = ctx.player;
   const { read, revision, collectionPending, itemsById, receipts } = ctx.lectern;
   const lectern = lecternControl({ read, revision, pending: ctx.lectern.pending.get(id), collectionPending,
     intent: lecternMembershipIntent(read, receipts.get(id), itemsById.has(id)),
     blocked: null, busy: keys.has("LecternMembership"), online: ctx.online, admission: remoteAdmission() });
   const refresh = ctx.admissions.pending("SourceRefresh", id);
   return {
-    online: ctx.online, busy: keys, undo: ctx.consumptionUndoItems,
-    playback: pendingPlayback?.mediaId === id ? "Pause" : playing === null ? "Play" : playbackVerb[playing],
+    online: ctx.online, admissionReason: ctx.online ? undefined : admissionReason(), busy: keys, undo: ctx.consumptionUndoItems,
+    playback: playbackVerb[playbackPhaseFor(ctx.player, id)],
     queue: queue.header, queueReason: queueBlock(queue, state, "Queue")?.reason,
     lectern,
     pins: ctx.pins, refresh, staleRefresh: !!refresh && isStaleBuild(refresh.error), canReload: ctx.remedy === "Reload",
@@ -82,6 +88,9 @@ export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: M
   } } : command);
   switch (choice.kind) {
     case "Media": return performMedia(choice, ctx, run, origin);
+    case "External": return performExternal(choice, ctx, run, origin);
+    case "Feed": return performFeed(choice, ctx, run, origin);
+    case "Resource": return performResource(choice, ctx, run, origin);
     case "Go": ctx.workspace().activateWorkspaceTarget({ ...choice.target, disposition: { kind: choice.disposition } }); break;
     case "Link": ctx.overlays.open({ kind: "LinkItem", source: choice.source },
       { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus }); break;

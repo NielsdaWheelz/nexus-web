@@ -37,6 +37,7 @@ import {
 import { useAnchoredPosition } from "@/lib/ui/useAnchoredPosition";
 import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
+import { hasMenuChord, isActivationKey, isComposingKey, nextRovingIndexForKey, nextRovingMatch } from "@/lib/ui/rovingIndex";
 import { useIndexRowWindow } from "@/lib/collections/indexRowWindow";
 import { ActionMenuHost, viewportGeometry, type ActionMenuHostProps, type ActionMenuSession } from "./ActionMenuHost";
 import { ControlContents } from "./control";
@@ -571,16 +572,15 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
   }, [visible, sheet]);
 
   const onSurfaceKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229 ||
-      event.altKey || event.ctrlKey || event.metaKey || isEditableTarget(event.target)) return;
-    if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+    if (isComposingKey(event.nativeEvent) || hasMenuChord(event) || isEditableTarget(event.target)) return;
+    if (event.repeat && isActivationKey(event.key)) {
       event.preventDefault();
       event.stopPropagation();
     }
   };
   const onSurfaceKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       close(true);
@@ -616,22 +616,16 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
       return;
     }
     const items = [...event.currentTarget.querySelectorAll<HTMLElement>(ITEMS)];
-    if (!items.length) return;
     const choiceRow = active?.matches('[role="menuitemradio"]') ? active.closest("[data-menu-row]") : null;
     const at = items.findIndex(item => item === active || choiceRow !== null && item.closest("[data-menu-row]") === choiceRow);
-    const go = (index: number) => {
-      event.preventDefault();
-      items[(index + items.length) % items.length]?.focus();
-    };
-    if (event.key === "ArrowDown") go(at < 0 ? 0 : at + 1);
-    else if (event.key === "ArrowUp") go(at < 0 ? -1 : at - 1);
-    else if (event.key === "Home") go(0);
-    else if (event.key === "End") go(-1);
-    else if (event.key.length === 1 && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      const ordered = [...items.slice(at + 1), ...items.slice(0, at + 1)];
-      const next = ordered.find((item) => !item.matches('[role="menuitemradio"]') && item.textContent?.trim().toLocaleLowerCase().startsWith(event.key.toLocaleLowerCase()));
-      if (next) go(items.indexOf(next));
-    }
+    const { key } = event;
+    const index = nextRovingIndexForKey({ key, currentIndex: at, itemCount: items.length, orientation: "vertical", wrap: true })
+      ?? (key.length === 1 && !hasMenuChord(event)
+        ? nextRovingMatch(items, at + 1, key, item => item.matches('[role="menuitemradio"]') ? null : item.textContent?.trim())
+        : -1);
+    if (index < 0) return;
+    event.preventDefault();
+    items[index]!.focus();
   };
 
   const latestOption = (id: string) => {

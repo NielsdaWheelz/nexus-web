@@ -23,7 +23,7 @@ import { publishImportsInvalidation } from "@/lib/imports/api";
 import { useImports } from "@/lib/imports/ImportsProvider";
 import { acceptUrl, fetchAcceptedSource } from "@/lib/imports/ingest";
 import { placements, readAcquisitionGuard, type AcquisitionGuard, type LibraryDestination } from "@/lib/libraries/api";
-import { useLibraryPlacementController } from "@/lib/libraries/placementController";
+import { useLibraryPlacementController, type LibraryPlacementOpenOptions } from "@/lib/libraries/placementController";
 import type { MediaSubject } from "@/lib/media/mediaSummary";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
@@ -50,6 +50,10 @@ type ContinuationFailure = { readonly line: Line; readonly error: ApiError | nul
   | { readonly unknown: true; readonly review: false; readonly busy: boolean }
 );
 type Context = Pick<ActionContext, "sessionSignal" | "isActive" | "lectern" | "reportDefect" | "workspace">;
+type External = Extract<MediaSubject, { kind: "External" }>;
+export function admittedExternalMediaId(operation: MediaContinuation | null): string | null {
+  return operation?.phase === "complete" ? operation.finalMediaId : null;
+}
 const destinationLabel = (destination: MediaDestination) => destination.kind === "Lectern" ? "lectern" : destination.library.name;
 const addLine = (operation: MediaContinuation, reason?: string): Line =>
   ({ fact: `couldn’t add “${operation.subject.title}” to ${destinationLabel(operation.destination)}.`, reason });
@@ -77,6 +81,12 @@ export function useMediaContinuationOwner(ctx: Context) {
     for (const listener of listeners.current) listener();
   };
   const get = (id: string) => current.current.find(operation => operation.intentId === id) ?? null;
+  const readSubject = (target: string) => current.current.find(operation => operation.subject.target === target) ?? null;
+  const creationState = (target: string) => {
+    const { placement } = latest.current;
+    return placement.hasFailedExternalCreation(target) ? "Unknown"
+      : placement.hasPendingExternalCreation(target) ? "Pending" : "None";
+  };
   const fail = (id: string, error: unknown, write = false) => {
     const { ctx } = latest.current;
     if (!ctx.isActive() || isAbortError(error)) return;
@@ -98,12 +108,13 @@ export function useMediaContinuationOwner(ctx: Context) {
     update(id, value => ({ ...value, phase: unavailable && !failure.unknown ? "unavailable" : value.phase, failure }));
     handleUnauthenticatedApiError(error);
   };
-  const complete = (id: string, mediaId: string) => {
+  const complete = (id: string, mediaId: string, options?: LibraryPlacementOpenOptions) => {
     const operation = get(id);
     if (operation === null || !latest.current.ctx.isActive()) return;
     update(id, value => ({ ...value, finalMediaId: mediaId, phase: "complete", failure: null }));
-    if (operation.pickerKey !== null)
-      latest.current.placement.retargetLibraryPlacement(operation.pickerKey, { kind: "Media", id: mediaId });
+    const target = { kind: "Media", id: mediaId } as const;
+    if (options) latest.current.placement.openLibraryPlacement([target], options);
+    else latest.current.placement.retargetLibraryPlacement(operation.subject.target, target, operation.pickerKey);
   };
   const apply = async (id: string, mediaId: string) => {
     const operation = get(id);
@@ -167,16 +178,32 @@ export function useMediaContinuationOwner(ctx: Context) {
       fail(id, error, current !== null && current.sourceAttemptId === null && current.guard !== null && current.url !== null);
     }
   };
-  const start = (subject: Extract<MediaSubject, { kind: "External" }>, destination: MediaDestination, pickerKey: number | null) => {
-    const held = current.current.find(operation => operation.subject.target === subject.target && operation.phase !== "complete");
-    if (held || latest.current.placement.hasPendingExternalCreation(subject.target) || !latest.current.ctx.isActive()) return;
+  const start = (subject: External, destination: MediaDestination, pickerKey: number | null) => {
+    if (readSubject(subject.target) || latest.current.placement.hasPendingExternalCreation(subject.target) || !latest.current.ctx.isActive()) return;
     const operation: MediaContinuation = { intentId: crypto.randomUUID(), subject, destination, pickerKey,
       phase: "acquiring", sourceAttemptId: null, url: null, guard: null,
       finalMediaId: null, failure: null, retryRevision: 0 };
-    current.current = [...current.current.filter(item => item.subject.target !== subject.target), operation];
+    current.current = [...current.current, operation];
     setOperations(current.current);
     for (const listener of listeners.current) listener();
     void acquire(operation.intentId);
+  };
+  const openExternal = (subject: External, options: LibraryPlacementOpenOptions) =>
+    latest.current.placement.openExternalLibraryPlacement({ target: subject.target,
+      canChoose: () => readSubject(subject.target) === null && latest.current.ctx.isActive(),
+      choose: (library, key) => start(subject, { kind: "Library", library }, key),
+    }, options);
+  const openLibraries = (subject: External, options: LibraryPlacementOpenOptions, capturedId: string | null) => {
+    if (!latest.current.ctx.isActive()) return;
+    const operation = readSubject(subject.target);
+    const id = admittedExternalMediaId(operation);
+    if (capturedId !== null && id !== capturedId) return;
+    if (id !== null) {
+      latest.current.placement.openLibraryPlacement([{ kind: "Media", id }], options);
+      return;
+    }
+    const creation = creationState(subject.target);
+    if (creation === "Unknown" || creation === "None" && operation === null) openExternal(subject, options);
   };
   useLayoutEffect(() => guard.register({ id: "media-continuations", scope: { kind: "account" },
     subscribe(listener) { listeners.current.add(listener); return () => { listeners.current.delete(listener); }; },
@@ -186,7 +213,7 @@ export function useMediaContinuationOwner(ctx: Context) {
     }),
   }), [guard]);
   const api = {
-    operations, start,
+    operations, start, readSubject, creationState, openLibraries,
     forSubject: (target: string) => operations.find(operation => operation.subject.target === target) ?? null,
     forgetDeletedMedia(mediaId: string) {
       current.current = current.current.filter(operation => operation.phase !== "complete" || operation.finalMediaId !== mediaId);
@@ -198,23 +225,23 @@ export function useMediaContinuationOwner(ctx: Context) {
       const operation = get(id);
       if (operation?.phase === "resolving" && operation.failure === null && source.settled) void apply(id, source.media_id);
     },
-    review(id: string) {
+    review(id: string, options?: LibraryPlacementOpenOptions) {
       const operation = get(id);
       if (!operation?.failure?.review || operation.failure.unknown) return;
+      if (!options) {
+        const paneId = latest.current.ctx.workspace().state.active_primary_pane_id;
+        const anchor = () => findPaneLandmarkFocusTarget(paneId);
+        options = { anchor, returnFocusFallback: anchor };
+      }
+      if (operation.finalMediaId !== null && operation.phase !== "unavailable" && operation.destination.kind === "Library") {
+        complete(id, operation.finalMediaId, options);
+        return;
+      }
       current.current = current.current.filter(item => item.intentId !== id);
       setOperations(current.current);
       for (const listener of listeners.current) listener();
-      const { placement, ctx } = latest.current;
-      const paneId = ctx.workspace().state.active_primary_pane_id;
-      const anchor = () => findPaneLandmarkFocusTarget(paneId);
-      const options = { anchor, returnFocusFallback: anchor };
-      if (operation.finalMediaId !== null && operation.phase !== "unavailable" && operation.destination.kind === "Library") {
-        placement.openLibraryPlacement([{ kind: "Media", id: operation.finalMediaId }], options);
-      } else if (operation.destination.kind === "Library") {
-        placement.openExternalLibraryPlacement({ target: operation.subject.target, pending: false,
-          choose: (library, key) => start(operation.subject, { kind: "Library", library }, key),
-        }, options);
-      } else start(operation.subject, operation.destination, null);
+      if (operation.destination.kind === "Library") openExternal(operation.subject, options);
+      else start(operation.subject, operation.destination, null);
     },
     retry(id: string) {
       const operation = get(id);
@@ -226,11 +253,11 @@ export function useMediaContinuationOwner(ctx: Context) {
   return {
     ...api,
     /** Imports refresh first, so a retry never reads the failure it recovers from. */
-    recover(id: string) {
+    recover(id: string, options?: LibraryPlacementOpenOptions) {
       const failure = get(id)?.failure;
       if (!failure) return;
       publishImportsInvalidation();
-      if (failure.review) api.review(id); else api.retry(id);
+      if (failure.review) api.review(id, options); else api.retry(id);
     },
   };
 }

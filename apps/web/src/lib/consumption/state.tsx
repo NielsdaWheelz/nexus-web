@@ -67,6 +67,7 @@ export interface ConsumptionUndo {
   readonly target: { kind: "Media"; mediaId: string } | CollectionTarget;
   readonly title: string;
   readonly actionLabel: string;
+  readonly appliedState: "finished" | "unread";
   readonly scopeLabel: string | null;
   readonly changedCount: number;
   readonly phase: "Available" | "Sending" | "Unconfirmed";
@@ -103,7 +104,7 @@ function createConsumptionCommands(
   const publish = () => {
     snapshot = {
       undoItems: [...entries.values()].map<ConsumptionUndo>(entry => ({ commandKey: entry.commandKey,
-        target: { kind: "Media", mediaId: entry.mediaId }, title: entry.title, actionLabel: "Undo finish",
+        target: { kind: "Media", mediaId: entry.mediaId }, title: entry.title, actionLabel: "Undo finish", appliedState: "finished",
         scopeLabel: null, changedCount: 1, phase: entry.status === "Offered" ? "Available" : entry.status })),
       holds: [...entries.values()].flatMap((entry): HeldWrite[] => entry.unconfirmed === 0 ? [] : [{
         key: entry.commandKey, occurrence: entry, attempt: entry.unconfirmed - 1,

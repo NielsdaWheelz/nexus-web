@@ -46,7 +46,7 @@ import { getWritingRuntime } from "@/lib/notes/runtime";
 import { LocalMutationObservationError } from "@/lib/offline/localContent";
 import { PIN_OPERATIONS, pinOffers, pinSelection, type PinKey, type PinVerb } from "@/lib/offline/pins";
 import type { PlaybackSource } from "./playbackSource";
-import { queueBlock, type PlayerDescriptor } from "@/lib/player/playerRuntime";
+import { playbackPhaseFor, queueBlock, type PlayerDescriptor } from "@/lib/player/playerRuntime";
 import { requestFeedRefresh } from "@/lib/feeds/api";
 
 import { activateResource } from "@/lib/resources/activation";
@@ -152,14 +152,12 @@ export function projectPlaybackAction({ mediaId, title, descriptor, blocked, pla
   readonly run: (command: ActionCommand) => void;
 }): Extract<ActionDescriptor, { kind: "command" }> & { readonly icon: ReactElement } {
   const player = ctx.player.state;
-  const loaded = player.kind === "Loaded" && player.source.descriptor.media_id === mediaId;
-  const pending = ctx.player.pendingPlayback?.mediaId === mediaId;
-  const phase = pending ? "Buffering" : loaded ? player.phase : "Idle";
+  const phase = playbackPhaseFor(ctx.player, mediaId);
   const pausing = phase === "Playing" || phase === "Buffering";
   const state = ACTION_CATALOG.Playback.states[phase];
   // Native plays a ready download from its own package; nothing remote gates that start.
   const downloaded = ctx.pins.rows?.some(row => row.ref === `media:${mediaId}` && row.selection === "episode" && row.manifest_id !== null) === true;
-  const needsRemote = installedApp && !loaded && !pending && !downloaded && descriptor === null;
+  const needsRemote = installedApp && phase === "Idle" && !downloaded && descriptor === null;
   const disabledReason = blocked !== null ? BLOCKED_COPY[blocked]
     : player.kind === "Unavailable" && player.reason === "UpdateRequired" ? staleBuild()
     : needsRemote && !ctx.online ? admissionReason() : undefined;

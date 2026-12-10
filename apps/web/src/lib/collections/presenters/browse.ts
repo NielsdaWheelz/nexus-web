@@ -9,12 +9,15 @@ import { BROWSE_SOURCE_LABELS } from "@/lib/browse/query";
 import { presentMedia } from "@/lib/collections/presenters/media";
 import type { CollectionRowView } from "@/lib/collections/types";
 import { selectMediaAuthors } from "@/lib/contributors/credits";
+import { externalThing } from "@/lib/menus/external";
 import { discoveryFeedThing } from "@/lib/menus/subject";
+import type { MediaSubject } from "@/lib/media/mediaSummary";
 import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 
 /** An InNexusMedia candidate carries its resolved media summary. */
 export function presentBrowseCandidate(
   candidate: BrowseCandidate,
+  continuations: Parameters<typeof externalThing>[1],
   podcast?: { readonly facts: FeedActionFacts; readonly revalidate: () => void },
 ): CollectionRowView {
   const { resolution } = candidate;
@@ -40,27 +43,18 @@ export function presentBrowseCandidate(
   const local = podcast?.facts.kind === "Ready" && podcast.facts.resolution.kind === "Canonical" ? podcast.facts.resolution : null;
   if (candidate.kind === "Podcast" && podcast === undefined) throw new Error("podcast browse row requires current action facts");
   const preview = candidate.kind === "Podcast" ? local === null : resolution.kind === "Preview";
+  const external: Extract<MediaSubject, { kind: "External" }> | null = candidate.kind !== "Podcast" && preview ? {
+    kind: "External", target: candidate.target, title: candidate.title, contributors: candidate.contributors,
+    media_kind: candidate.kind === "Epub" ? "epub" : candidate.kind === "Video" ? "video" : "web_article",
+  } : null;
   return {
     presentation: "Index",
     id,
     kind: candidate.kind === "Podcast" ? "podcast" : "search_result",
-    ...(candidate.kind === "Podcast" && podcast ? { menu: {
+    menu: candidate.kind === "Podcast" && podcast ? {
       thing: discoveryFeedThing({ kind: "DiscoveryPodcast", candidate }, podcast.facts), revalidate: podcast.revalidate,
-    } } : {}),
-    ...(candidate.kind !== "Podcast" && preview ? {
-      resourceActions: {
-        kind: "Media" as const,
-        subject: {
-          kind: "External" as const,
-          target: candidate.target,
-          media_kind: candidate.kind === "Epub" ? "epub" as const
-            : candidate.kind === "Video" ? "video" as const : "web_article" as const,
-          title: candidate.title,
-          contributors: candidate.contributors,
-        },
-        knownDescriptor: null,
-      },
-    } : {}),
+    } : external ? { thing: externalThing(external, continuations), revalidate: () => {} } : undefined,
+    resourceActions: external ? { kind: "Media", subject: external, knownDescriptor: null } : undefined,
     primary: {
       kind: "link",
       href: candidate.kind === "Podcast" ? local !== null ? `/podcasts/${local.feed_id}` : browsePreviewHref(candidate.target)

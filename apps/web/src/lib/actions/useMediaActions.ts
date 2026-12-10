@@ -9,19 +9,17 @@ import { useActionRuntime, useBusyActionIds } from "@/lib/actions/ResourceAction
 import { usePlaybackSource } from "./playbackSource";
 import { projectLecternAction, projectPlaybackAction } from "@/lib/actions/project";
 import { lecternMembershipIntent } from "@/lib/lectern/lectern";
-import { useLibraryPlacementController } from "@/lib/libraries/placementController";
 import type { MediaSubject } from "@/lib/media/mediaSummary";
-import type { PlayerDescriptor } from "@/lib/player/playerRuntime";
+import { playbackPhaseFor, type PlayerDescriptor } from "@/lib/player/playerRuntime";
 import * as Icon from "@/lib/ui/icons";
-import { continuationRecovery } from "./mediaContinuation";
+import { admittedExternalMediaId, continuationRecovery } from "./mediaContinuation";
 
 export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDescriptor | null): readonly ActionButtonSpec[] {
   const { ctx, run } = useActionRuntime();
   const source = usePlaybackSource();
-  const placement = useLibraryPlacementController();
   const operation = subject.kind === "External" ? ctx.mediaContinuations.forSubject(subject.target) : null;
   // A completed acquisition provides canonical identity for this sealed target.
-  const admittedId = subject.kind === "External" && operation?.phase === "complete" ? operation.finalMediaId : null;
+  const admittedId = admittedExternalMediaId(operation);
   const mediaId = subject.kind === "Stored" ? subject.summary.media_id : admittedId;
   const title = subject.kind === "Stored" ? subject.summary.title : subject.title;
   if (knownDescriptor !== null && (subject.kind !== "Stored" || knownDescriptor.media_id !== subject.summary.media_id))
@@ -34,10 +32,11 @@ export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDe
   const sharedItem = mediaId === null ? null : itemsById.get(mediaId) ?? null;
   const sharedDescriptor = sharedItem?.activation.kind === "FooterAudio" ? sharedItem.activation.descriptor : null;
   const descriptor = knownDescriptor ?? sharedDescriptor;
-  const creatingLibrary = subject.kind === "External" && placement.hasPendingExternalCreation(subject.target);
+  const creation = subject.kind === "External" ? ctx.mediaContinuations.creationState(subject.target) : "None";
+  const creatingLibrary = creation !== "None";
   const disconnected = installedApp && !ctx.online;
   const holding = creatingLibrary || operation !== null && operation.phase !== "complete";
-  const creationFailed = subject.kind === "External" && placement.hasFailedExternalCreation(subject.target);
+  const creationFailed = creation === "Unknown";
   // A creation that failed or a failure is durable; a creation or import under way is a wait.
   const held = creationFailed ? { reason: "this item’s library wasn’t created. retry it in libraries.", waiting: false }
     : creatingLibrary ? { reason: "a library for this item is being created.", waiting: true }
@@ -53,9 +52,7 @@ export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDe
   const actions: ActionButtonSpec[] = [];
   if (subject.kind === "Stored" && subject.summary.media_kind === "podcast_episode") {
     const mediaId = subject.summary.media_id;
-    const state = ctx.player.state;
-    const loaded = state.kind === "Loaded" && state.source.descriptor.media_id === mediaId;
-    const available = ctx.player.pendingPlayback?.mediaId === mediaId || loaded || subject.summary.can_play;
+    const available = playbackPhaseFor(ctx.player, mediaId) !== "Idle" || subject.summary.can_play;
     const projected = projectPlaybackAction({ mediaId, title, descriptor, blocked: null, playbackSource: source, ctx, run });
     actions.push({ controlKey: "Playback", hasPopup: null, id: "Playback", menuLabel: projected.label, accessibleLabel: `${projected.label}: ${title}`, icon: projected.icon, busy: false,
       disabled: projected.disabled === true || !available,
@@ -100,10 +97,8 @@ export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDe
     invoke: ({ trigger, returnFocus }) => {
       if (holding && !creationFailed || installedApp && !remoteReady()) return;
       const options = { anchor: () => trigger, returnFocusFallback: returnFocus };
-      if (mediaId !== null) placement.openLibraryPlacement([{ kind: "Media", id: mediaId }], options);
-      else if (subject.kind === "External") placement.openExternalLibraryPlacement({ target: subject.target, pending: holding && !creationFailed,
-        choose: (library, sessionKey) => ctx.mediaContinuations.start(subject, { kind: "Library", library }, sessionKey),
-      }, options);
+      if (subject.kind === "External") ctx.mediaContinuations.openLibraries(subject, options, admittedId);
+      else ctx.openLibraryPlacement([{ kind: "Media", id: subject.summary.media_id }], options);
     },
   });
   return actions;

@@ -322,6 +322,13 @@ export function playingEpisode(state: PlayerState): PlayerDescriptor | null {
   return state.kind === "Loaded" ? state.source.descriptor : null;
 }
 
+/** The phase a control for this media may act on, including its admitted start. */
+export function playbackPhaseFor({ state, pendingPlayback }: Pick<PlayerSession, "state" | "pendingPlayback">,
+  mediaId: string) {
+  if (pendingPlayback?.mediaId === mediaId) return "Buffering";
+  return state.kind === "Loaded" && state.source.descriptor.media_id === mediaId ? state.phase : "Idle";
+}
+
 /** Transport failures leave an already authorized stream usable. */
 function descriptorUnavailable(error: unknown): boolean {
   return isAbortError(error) || isApiError(error) && !isSameSystemApiDefect(error) &&

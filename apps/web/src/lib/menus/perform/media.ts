@@ -1,5 +1,4 @@
 import { PIN_OPERATIONS, type PinSelection, type PinVerb } from "@/lib/offline/pins";
-import type { LecternChoice } from "@/lib/lectern/lectern";
 import { ResourceActionFailure, ResourceActionUnknown } from "@/lib/actions/command";
 import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
@@ -11,25 +10,20 @@ import { publishImportsInvalidation, recoverMedia } from "@/lib/imports/api";
 import { placements } from "@/lib/libraries/api";
 import { deleteMedia } from "@/lib/media/mediaLibraries";
 import { LocalMutationObservationError } from "@/lib/offline/localContent";
+import { playbackPhaseFor } from "@/lib/player/playerRuntime";
 import type { QueueHeader } from "@/lib/player/queue";
 import type { MediaThing, MenuOrigin } from "../subject";
 import { menuCommands, type Run } from "./command";
 
-type UndoVerb = "UndoMarkFinished" | "UndoMarkPlayed";
 type RecoveryVerb = Schema<"MediaRecoveryOut">["offer"]["kind"];
 type QueueVerb = "AddToQueue" | "PlayNext";
 type SimpleVerb = "Play" | "Pause" | "Resume" | "Replay" | "Transcribe" | "RetryTranscript" | "OpenTranscript"
-  | "MarkFinished" | "MarkUnread" | "MarkPlayed" | "MarkUnplayed" | "AddToLectern" | "RemoveFromLectern"
-  | "CheckLectern" | "Libraries" | "AddToAll" | "Chat" | "Share" | "Metadata" | "DownloadOriginal" | "ResetProgress"
-  | "RemoveFromAll" | "RemoveFromNexus";
+  | "MarkFinished" | "MarkUnread" | "MarkPlayed" | "MarkUnplayed" | "AddToAll" | "DownloadOriginal" | "ResetProgress" | "RemoveFromNexus";
 type Operands = { [V in PinVerb]: { readonly pin: { readonly selection: PinSelection; readonly intentId: string | null } } }
-  & { [V in UndoVerb]: { readonly commandKey: string } }
   & { [V in QueueVerb]: { readonly queue: Pick<QueueHeader, "queue_id" | "revision"> | null } }
   & { [V in RecoveryVerb]: { readonly offer: Schema<"MediaRecoveryOut">["offer"] } }
   & {
-    OpenSource: { readonly href: string };
     PlayFromHere: { readonly source: NonNullable<MediaThing["playbackSource"]> };
-    RetryLectern: Pick<Extract<LecternChoice, { kind: "RetryWrite" }>, "check">;
     RefreshSource: {
       readonly refresh: { readonly kind: "Admit"; readonly attemptId: string }
         | { readonly kind: "Retry"; readonly pending: NonNullable<ReturnType<ActionContext["admissions"]["pending"]>> }
@@ -92,16 +86,6 @@ function unread({ command, ctx, id, say }: Runtime, fact: string) {
   }, { remote: true });
 }
 
-function undo(choice: MediaChoice<UndoVerb>, runtime: Runtime) {
-  return runtime.undo(choice.commandKey);
-}
-
-function lectern({ command, ctx, id, title, say }: Runtime, write: "ensure" | "remove", fact: string) {
-  return command("LecternMembership", async () => {
-    if (await ctx.lectern[write]({ mediaId: id, title }) === "Acknowledged") say(fact);
-  }, { remote: true });
-}
-
 function pin(choice: MediaChoice<PinVerb>, { command, ctx, ref, title }: Runtime) {
   return command("Download", async () => {
     const { mutate } = ctx.pins;
@@ -132,9 +116,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   Play: play,
   PlayFromHere: (choice, runtime) => play(choice, runtime, { source: choice.source, recapture: true }),
   Pause: (_, { command, ctx, id }) => command("Playback", () => {
-    const player = ctx.player.state;
-    if (ctx.player.pendingPlayback?.mediaId === id || player.kind === "Loaded" && player.source.descriptor.media_id === id)
-      ctx.player.commands.pause();
+    if (playbackPhaseFor(ctx.player, id) !== "Idle") ctx.player.commands.pause();
   }, { tracked: false }),
   Resume: play,
   Replay: (choice, runtime) => play(choice, runtime, { positionMs: 0 }),
@@ -154,17 +136,6 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   MarkPlayed: (_, runtime) => finish(runtime, "marked played."),
   MarkUnread: (_, runtime) => unread(runtime, "marked unread."),
   MarkUnplayed: (_, runtime) => unread(runtime, "marked unplayed."),
-  UndoMarkFinished: undo,
-  UndoMarkPlayed: undo,
-  AddToLectern: (_, runtime) => lectern(runtime, "ensure", "added to lectern."),
-  RemoveFromLectern: (_, runtime) => lectern(runtime, "remove", "removed from lectern."),
-  RetryLectern: ({ check }, { command }) => command("LecternMembership", check, { remote: true }),
-  CheckLectern: (_, { command, ctx }) => command("LecternMembership", () => {
-    const { read } = ctx.lectern;
-    if (read.status === "failed" && !read.retrying) return read.refetch();
-  }, { tracked: false, remote: true }),
-  Libraries: (_, { command, ctx, id, focus }) => command("LibraryPlacement",
-    () => ctx.openLibraryPlacement([{ kind: "Media", id }], focus), { tracked: false, remote: true }),
   AddToAll: (_, { command, ctx, id, title, say }) => command("AddEpisodeToAll", async () => {
     const subject = `episode-save:${id}`;
     if (ctx.feeds.pending(subject) !== null) return;
@@ -186,10 +157,6 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   RetryMissing: pin,
   CancelDownload: pin,
   RemoveDownload: pin,
-  Chat: (_, { chat }) => chat(true),
-  Share: (_, { share }) => share(),
-  Metadata: (_, { metadata, id }) => metadata({ kind: "Media", mediaId: id, jobId: null }),
-  OpenSource: ({ href }, { openSource }) => openSource("OpenSource", href, "couldn’t open this source."),
   DownloadOriginal: (_, { command, ctx, id }) => command("DownloadOriginal", async () => {
     const response = await apiFetch<ApiJson<"/media/{media_id}/file", "get">>(
       `/api/media/${id}/file`, { cache: "no-store", signal: ctx.sessionSignal() });
@@ -217,9 +184,6 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   ResetProgress: ({ thing: { summary } }, { command, ctx, id, title }) => command("ResetProgress",
     () => ctx.consumption.resetProgress(id, summary.media_kind === "podcast_episode" ? { title, playable: summary.can_play } : null),
     { remote: true }),
-  RemoveFromAll: (_, { command, ctx, id, title, focus }) => command("RemoveFeedEntry",
-    () => ctx.overlays.open({ kind: "RemoveFeedEntry", mediaId: id, title }, focus),
-    { tracked: false, remote: true }),
   RemoveFromNexus: ({ thing: { summary } }, { command, ctx, id, ref, focus }) => command("RemoveMedia", async acknowledge => {
     try {
       await deleteMedia(id, summary.verbs.acquisition_revision);
