@@ -191,6 +191,7 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
   } };
   return {
     searching, query: controls, ready: !eligible || list.current || list.failure !== null, refresh,
+    revalidate: () => list.revalidate({ passive: true }),
     content: searching ? <LibrarianSearchResults port={port} query={applied} eligible={eligible} list={list} current={current}
       canContinue={canContinue} refresh={() => { void refresh().catch(() => {}); }} rows={rows} holdingWithdrawal={holdingWithdrawal} moving={motion !== "still"}
       navigation={navigation} announcement={feedback.announcement} /> : null,

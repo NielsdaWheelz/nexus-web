@@ -8,7 +8,6 @@ import Button from "@/components/ui/Button";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { isApiError, isSameSystemApiDefect } from "@/lib/api/client";
 import { useServerValue, type ServerValue } from "@/lib/api/serverState";
-import { assertNever } from "@/lib/assertNever";
 import { commandKey, getLibrarianCommands, IDLE_COMMAND, pendingReason, sayRefusal, unsureFact } from "@/lib/chat/commands";
 import { useChatSelection } from "@/lib/chat/selectionMemory";
 import { resolveSelection, type SelectionEditor } from "@/lib/chat/selection";
@@ -222,17 +221,17 @@ function LibrarianVisit({ port, history, onReaderDisplacement, children }: {
     if (invalid && port) writeScrollPosition(port, 0);
   }, [invalid, port]);
   usePaneReturnReady(search.searching ? search.ready : reads.timeline === null || history.status !== "loading");
-  usePaneChrome({ menuActions: [{
-    kind: "command", id: "ReadingBrief.Edit", label: "Edit reading brief…", icon: null, restoreFocusOnClose: false,
-    onSelect: ({ openIntent }) => {
-      const entry = { kind: "FocusReadingBrief" } as const;
-      switch (openIntent) {
-        case "default": router.push("/settings/librarian", { entry }); return;
-        case "new_pane": activateTarget({ target: { href: "/settings/librarian" }, disposition: { kind: "Fork" }, entry }); return;
-        default: assertNever(openIntent);
-      }
-    },
-  }], query, refresh: invalid ? undefined : { kind: "Refreshable", sourceKey: searching ? "librarian-search" : "librarian",
+  const entry = { kind: "FocusReadingBrief" } as const;
+  usePaneChrome({ headerMenu: {
+    thing: { kind: "Ref" }, link: null,
+    revalidate: searching ? search.revalidate : () => history.revalidate({ passive: true }),
+    here: [
+      { kind: "Available", verb: "EditReadingBrief", run() { router.push("/settings/librarian", { entry }); } },
+      { kind: "Available", verb: "EditReadingBriefBeside", run() {
+        activateTarget({ target: { href: "/settings/librarian" }, disposition: { kind: "Fork" }, entry });
+      } },
+    ],
+  }, query, refresh: invalid ? undefined : { kind: "Refreshable", sourceKey: searching ? "librarian-search" : "librarian",
     execute: async () => {
       try {
         if (searching) await refresh();
