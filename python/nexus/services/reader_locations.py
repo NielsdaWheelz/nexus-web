@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 from uuid import UUID
 
+from nexus_text import normalize
 from pydantic import BaseModel, ValidationError
 
 from nexus.schemas.reader import (
@@ -17,7 +18,6 @@ from nexus.schemas.reader import (
     TranscriptTextOffsetsTargetOut,
     WebTextOffsetsTargetOut,
 )
-from nexus.services.text_quote import normalize_for_match
 
 _TEXT_MEDIA_KINDS = frozenset({"web_article", "epub", "video", "podcast_episode"})
 
@@ -249,8 +249,7 @@ def resolved_highlight_reader_target(
                 or start_offset < 0
                 or end_offset <= start_offset
                 or end_offset > len(fragment_text)
-                or normalize_for_match(fragment_text[start_offset:end_offset]).text.strip()
-                != normalize_for_match(exact).text.strip()
+                or normalize(fragment_text[start_offset:end_offset]).text != normalize(exact).text
             ):
                 return None
             if media_kind == "web_article":

@@ -3,9 +3,10 @@
  * links overlay those facts. Shared quote matching and exact temporary FTS checks
  * return separate literal evidence without rewriting canonical resource content.
  * Adjacency uses the exact (position,link_id) tuple, including prefix/equal keys. */
+import { normalize } from "./rules.ts";
 import { excerptTextParts, excerptView, scopeExcerpt, type ExcerptScope, type ExcerptNode } from "./excerpt.ts";
 import { AUTHORED_INDEX_RANGE, type AuthoredQuery, type CapturedIndexDemand, type Change, type LinkState, type OutlineRange, type PassageState, type QueryResult, type QueryRow, type ResourceProjection, type SelectionCapture, type ResourceState, type PassageCapture } from "./types.ts";
-import { normalizeQuote, validateLocalDate } from "./identity.ts";
+import { validateLocalDate } from "./identity.ts";
 import { foldFilterText } from "./filter.ts";
 import { clippedHighlightFields, highlightFitsReading, ScopeQuoteScanner, SCOPE_SQL, SEARCH_FAMILIES, type ScopeInterval, type ScopeReading } from "./scope.ts";
 const WORK_LABEL_SQL = "trim(substr(COALESCE(body_text,'')||char(10),1,instr(COALESCE(body_text,'')||char(10),char(10))-1))";
@@ -933,7 +934,7 @@ export async function excerptQuery(read: QueryRead, query: Extract<AuthoredQuery
         const [prefix, suffix] = "capture" in state ? [state.prefix, state.suffix]
           : state.kind === "highlight" ? [state.selection.value.prefix ?? "", state.selection.value.suffix ?? ""]
           : (() => { throw new Error("Excerpt row is not a capture"); })();
-        const exact = normalizeQuote(capture.quote_exact), normalizedPrefix = normalizeQuote(prefix), normalizedSuffix = normalizeQuote(suffix);
+        const exact = normalize(capture.quote_exact).text, normalizedPrefix = normalize(prefix).text, normalizedSuffix = normalize(suffix).text;
         const scanner = new ScopeQuoteScanner(exact,normalizedPrefix,normalizedSuffix);
         let cursor: string | null = null;
         for (;;) {

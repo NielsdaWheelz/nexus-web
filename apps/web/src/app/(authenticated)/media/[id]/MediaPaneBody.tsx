@@ -4,6 +4,7 @@
 // over the media's publication and cursor, the annotations painted over it,
 // find, the chrome around it, and reading activity. Everything positional is
 // the reader's; this file only composes.
+import { normalize } from "@nexus/authored/rules";
 import {
   useCallback,
   useEffect,
@@ -757,11 +758,8 @@ function MediaPane({ record, lease, overlay }: {
         const range = localRange(unit, locator.start_offset, locator.end_offset);
         if (!unit || !range) return "Unavailable";
         if (locator.text_quote_selector) {
-          // Same quote identity as text_quote.py; a relocation retains its original words.
-          const normalized = (value: string) => value.normalize("NFC")
-            .replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ").replace(/^ | $/g, "");
           const selected = Array.from(unit.text).slice(range.start, range.end).join("");
-          if (normalized(selected) !== normalized(locator.text_quote_selector.exact)) return "Unavailable";
+          if (normalize(selected).text !== normalize(locator.text_quote_selector.exact).text) return "Unavailable";
         }
       }
       if (locator.type === "transcript_time_range" && doc.kind === "text" && locator.text_quote_selector) {
