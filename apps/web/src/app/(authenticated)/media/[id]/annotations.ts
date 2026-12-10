@@ -423,8 +423,11 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
       bound = true;
       doc = next;
       apparatusVersion = nextApparatusVersion;
+      const reading = next !== null && listeners.size > 0 && isCurrentApiAccount(account);
+      // Binding local marks can publish before the new map read starts.
+      remoteReading = reading;
       if (documentChanged) local.bind(next);
-      if (next !== null && listeners.size) void readRemote();
+      if (reading) void readRemote();
       project();
     },
     getState: () => state,
