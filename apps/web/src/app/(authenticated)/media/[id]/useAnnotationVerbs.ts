@@ -1,6 +1,6 @@
 "use client";
 import { ExcerptCaptureError } from "@nexus/authored/excerpt";
-import { CommandTooLargeError } from "@nexus/authored/types";
+import { CommandTooLargeError, HighlightCaptureRefusal } from "@nexus/authored/types";
 
 // What a reader does with a selection or a mark. A selection is not yet a
 // resource: highlight, note and share create a new independent highlight and
@@ -81,7 +81,6 @@ export interface AnnotationVerbs {
   applySelection(subject: MobileSelection): void;
   onSelection(notice: SelectionNotice): void;
   onMarks(event: MarkEvent): void;
-  highlight(color: HighlightColor): void;
   share(trigger: HTMLElement | null): void;
   focus(id: string | null): void;
   hover(id: string | null): void;
@@ -98,6 +97,7 @@ export function useAnnotationVerbs(input: {
   readonly sourceLabel: (sourceRef: string) => SourceLabel | null;
   readonly active: boolean;
   readonly isMobile: boolean;
+  readonly canQuote: boolean;
   readonly store: MediaAnnotations;
   /** The marks mounted in the reader; pane entries wait for their first load. */
   readonly marks: readonly Mark[] | null;
@@ -176,6 +176,7 @@ export function useAnnotationVerbs(input: {
   const fail = useCallback(
     (error: unknown, title: string, retry?: () => Promise<unknown>): void => {
       if (error instanceof CommandTooLargeError) { showNotice({ fact: "this passage is too long to save." }); return; }
+      if (error instanceof HighlightCaptureRefusal) { showNotice({ fact: error.message }); return; }
       if (handleUnauthenticatedApiError(error)) return;
       // an uncommitted local frame is retried from the pane's writing error notice.
       if (error instanceof LocalCommitError) return;
@@ -189,7 +190,7 @@ export function useAnnotationVerbs(input: {
     [outcome, showNotice],
   );
 
-  const composer = useSelectionComposer({ reader, mediaId, annotations: store, sourceLabel, active, isMobile, boundsActive: bounds !== null, onError: fail });
+  const composer = useSelectionComposer({ reader, mediaId, annotations: store, sourceLabel, active, isMobile, canQuote: input.canQuote, boundsActive: bounds !== null, onError: fail });
   const { highlightDeleted } = composer;
   const withHighlight = composer.ensure;
 
@@ -427,6 +428,10 @@ export function useAnnotationVerbs(input: {
     },
     onMarks(event) {
       if (event.kind === "hover") return setHovered(event.ids[0] ?? null);
+      if (!event.marks.length) {
+        if (!currentBounds.current) composer.release();
+        return;
+      }
       if (currentBounds.current?.phase === "Selecting") return;
       retireSelection();
       showBounds(null);
@@ -434,12 +439,11 @@ export function useAnnotationVerbs(input: {
       setFocused(event.marks[0]?.id ?? null);
       const only = event.marks.length === 1 ? event.marks[0] : null;
       activatedMark.current = only ?? null;
-      if (!only) { if (event.marks.length) setMenu(event); return; }
+      if (!only) { setMenu(event); return; }
       // library members' highlights are read-only server evidence.
       if (store.annotation(only.id)) composer.activate(only, event.identity, event.input !== "touch");
       else openEvidence(only.id);
     },
-    highlight: (color) => composer.highlight(color),
     share(trigger) {
       void withHighlight().then((result) => {
         if (result?.isCurrent()) openShare(resourceShareTarget(`highlight:${result.id}`), anchoredShareOpenOptions(trigger, () => null));

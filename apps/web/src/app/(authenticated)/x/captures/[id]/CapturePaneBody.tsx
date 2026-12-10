@@ -246,8 +246,9 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
       const question = convertReaderQuestion(input.question);
       if (question.kind === "Unsupported") { say({ fact: "images and embeds can’t be sent from here." }); return false; }
       if (question.kind === "Text" && [...question.content].length > 20_000) { say({ fact: "this question is too long.", reason: "the limit is 20,000 characters." }); return false; }
-      return launchReaderChat({ ctx, guard, originPaneId: runtime.paneId, question: question.kind === "Text" ? question.content : "",
-        quote, catalog, readSelection: memory.fresh }).kind === "Opened";
+      const opened = launchReaderChat({ ctx, guard, originPaneId: runtime.paneId, question: question.kind === "Text" ? question.content : "",
+        quote, catalog, readSelection: memory.fresh, onUnavailable: "OpenDraft" });
+      return opened.kind === "Opened" || opened.kind === "HandedOff";
     },
   });
   const mapEvidence = useMemo(() => {

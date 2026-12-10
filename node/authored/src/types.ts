@@ -34,6 +34,12 @@ export class WorkJoinError extends TypeError {
 export class WorkUnavailableError extends TypeError {
   constructor() { super("this note is no longer available"); this.name = "WorkUnavailableError"; }
 }
+export class HighlightCaptureRefusal extends TypeError {
+  constructor(readonly reason: "Deleted" | "Changed") {
+    super(reason === "Deleted" ? "this highlight was deleted." : "the passage changed. select it again.");
+    this.name = "HighlightCaptureRefusal";
+  }
+}
 export type Counter = string;
 export type ResourceRef = string;
 export type PageCredit = { ref: ResourceRef; at_ms: number } | null;

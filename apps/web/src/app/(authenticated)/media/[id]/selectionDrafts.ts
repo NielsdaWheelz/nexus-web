@@ -6,9 +6,12 @@ import type { HighlightColor } from "@/lib/documentReader/model";
 import { sameBody } from "@nexus/authored/body";
 import type { Capture } from "@/lib/documentReader/annotations";
 import type { Line } from "@/components/feedback/stage";
+import type { LocalCommit } from "@/lib/notes/runtime";
 
 export type NoteEdit = Parameters<NoteEditorProps["onEdit"]>[0];
 type Body = NoteEditorProps["body"];
+
+export const selectionAnnotationOccurrence = (highlightId: string) => `selection:highlight:${highlightId}`;
 
 /** The composer's own undo over its unsubmitted input; saved notes use their documents' undo. */
 export interface DraftHistory {
@@ -28,12 +31,11 @@ export function recordDraftEdit(history: DraftHistory, edit: NoteEdit): DraftHis
 
 export type DraftIssue =
   | { kind: "Source" | "Capture" | "Capacity"; line: Line }
-  /** Preparation retries its retained gesture and says so in the composer. Commit retries its
-   * frozen account command; its one home is the writing runtime's risk slip. */
+  | { kind: "Orphaned"; line: Line }
+  /** Preparation belongs to the passage. A sealed failure belongs to the account's exact command. */
   | { kind: "Failed"; phase: "Preparation"; attempt: number; retry: () => void }
-  | { kind: "Failed"; phase: "Commit"; retry: () => void };
+  | { kind: "Failed"; phase: "Commit"; occurrence: object; retry: () => Promise<LocalCommit> | null };
 
-export type ReaderChatIssue = { kind: "Failed"; line: Line };
 
 export interface ComposerDraft {
   id: string;
@@ -51,14 +53,13 @@ export interface ComposerDraft {
   revision: number;
   selection: NoteEdit["selectionAfter"] | null;
   history: DraftHistory;
-  operation: { id: string; kind: "Save" | "Ensure" | "Highlight" } | null;
+  operation: { id: string; kind: "Save" | "Ensure" | "Highlight" | "Card" } | null;
   issue: DraftIssue | null;
   referenceActive: boolean;
   linkInputActive: boolean;
   attachmentActive: boolean;
   /** The viewed reading; the capture separately owns canonical source coordinates. */
   sourceMediaId: string;
-  chatIssue: ReaderChatIssue | null;
 }
 
 export function samePassage(a: Passage, b: Passage): boolean {

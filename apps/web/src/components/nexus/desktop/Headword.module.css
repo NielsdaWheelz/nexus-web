@@ -1,4 +1,4 @@
-/* The headword's page has five fixed tracks; only the block yields height and scrolls. */
+/* The input track can include held text; the results block yields height and scrolls. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -13,7 +13,7 @@
 .page {
   display: grid;
   flex-shrink: 0;
-  grid-template-rows: 3.75rem 2rem minmax(0, 1fr) 6rem 2rem;
+  grid-template-rows: auto 2rem minmax(0, 1fr) 6rem 2rem;
   inline-size: min(45rem, calc(100vw - 3rem));
   block-size: min(31.75rem, calc(85dvh - var(--space-6)));
   box-sizing: content-box;
@@ -28,7 +28,7 @@
 }
 
 /* A failed text source keeps its passages and retry; the block lends it height inside the fixed page. */
-.page:has(.apparatus > section:not(:empty)) { grid-template-rows: 3.75rem 2rem minmax(0, 1fr) minmax(6rem, max-content) 2rem; }
+.page:has(.apparatus > section:not(:empty)) { grid-template-rows: auto 2rem minmax(0, 1fr) minmax(6rem, max-content) 2rem; }
 
 @keyframes cardIn { from { opacity: 0.7; transform: translateY(-0.25rem) scale(0.985); } }
 @keyframes scrimIn { from { opacity: 0; } }
@@ -36,6 +36,7 @@
 
 .workflow { display: flex; grid-row: 1 / -1; min-block-size: 0; flex-direction: column; overflow: hidden; }
 .query, .line { display: grid; grid-template-columns: 6rem 2.75rem minmax(0, 1fr) auto var(--space-6); align-items: center; }
+.query { min-block-size: 3.75rem; }
 .query .input {
   grid-column: 3 / 5;
   min-inline-size: 0;
@@ -57,6 +58,7 @@
 .word { display: inline-flex; align-items: baseline; gap: var(--space-1); flex: none; padding: 0 var(--space-1); border: 0; background: transparent; color: var(--ink-muted); font: var(--weight-regular) var(--text-sm) / 1.5rem var(--font-sans); cursor: pointer; }
 .word:first-child { margin-inline-start: calc(-1 * var(--space-1)); }
 .word[data-lit] { color: var(--ink); }
+.word[aria-disabled="true"] { color: var(--ink-faint); }
 .word:focus { outline: none; background: var(--surface-active); border-radius: var(--radius-sm); }
 .key { color: var(--ink-muted); font: var(--weight-regular) var(--text-xs) / 1 var(--font-mono); }
 

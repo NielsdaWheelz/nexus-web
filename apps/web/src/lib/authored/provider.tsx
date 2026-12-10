@@ -6,7 +6,7 @@ import { bindApiAccount, isApiError, isSameSystemApiDefect } from "@/lib/api/cli
 import { staleBuild, TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { conditionLine, useCondition, useLagging } from "@/lib/account/condition";
 import { installedApp, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
-import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure } from "@/lib/notes/runtime";
+import { closeWritingRuntime, discardWritingRuntime, getWritingRuntime, isAuthoredStorageFailure, type LocalCommit } from "@/lib/notes/runtime";
 import { openFoldMemory, type FoldMemory } from "@/lib/notes/foldMemory";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { AccountContext, useAuthoredAccountId } from "./account";
@@ -40,6 +40,26 @@ const FoldMemoryContext = createContext<FoldMemory | null>(null);
 export function useFoldMemory(): FoldMemory | null { return useContext(FoldMemoryContext); }
 const DetailContext = createContext<string | null>(null);
 const StatusContext = createContext<SyncStatus>("preparing");
+
+type PassageCommitNotice = {
+  occurrence: object;
+  paneId: string;
+  retry(): Promise<LocalCommit> | null;
+  copyText: (() => void) | null;
+};
+const PassageCommit = createContext<((notice: PassageCommitNotice) => () => void) | null>(null);
+
+/** The visible reader supplies presentation for its exact account-held commit. */
+export function usePassageCommitNotice(paneId: string | null,
+  failure: Pick<PassageCommitNotice, "occurrence" | "retry"> | null, copyText: (() => void) | null): void {
+  const offer = useContext(PassageCommit);
+  const copy = useRef(copyText);
+  copy.current = copyText;
+  const hasWords = copyText !== null;
+  useLayoutEffect(() => {
+    if (paneId !== null && failure !== null) return offer?.({ ...failure, paneId, copyText: hasWords ? () => copy.current?.() : null });
+  }, [offer, paneId, failure, hasWords]);
+}
 
 export function useAuthoredAvailability() { return useContext(Availability); }
 export function useAuthoredSaveEvidence() { return useContext(Evidence); }
@@ -85,6 +105,11 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
   const [failure, setFailure] = useState<unknown | null>(null);
   const opening = availability.kind === "opening";
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
+  const [passageCommit, setPassageCommit] = useState<PassageCommitNotice | null>(null);
+  const offerPassageCommit = useCallback((notice: PassageCommitNotice) => {
+    setPassageCommit(notice);
+    return () => setPassageCommit(current => current === notice ? null : current);
+  }, []);
   const fail = useCallback((error: unknown) => {
     if (error instanceof AuthoredSetupError || isAuthoredStorageFailure(error) || isApiError(error) && !isSameSystemApiDefect(error)) setFailure(error); else setDefect({ error });
   }, []);
@@ -213,8 +238,10 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
       : "this device couldn’t open its notes storage.",
   };
   if (host === "workspace" || state.kind === "ready") return <SignInContext value={{ signIn, busy: signingIn }}><AccountContext value={accountId}><Availability value={state}><StatusContext value={sync.status}><DetailContext value={sync.detail}><Evidence value={evidence}>
-    {state.kind === "ready" ? <AccountSlips accountId={accountId} signIn={signInVerb} /> : null}
-    <FoldMemoryContext value={state.kind === "ready" ? foldMemory : null}>{children}</FoldMemoryContext>
+    {state.kind === "ready" ? <AccountSlips accountId={accountId} signIn={signInVerb} passageCommit={passageCommit} /> : null}
+    <PassageCommit value={offerPassageCommit}>
+      <FoldMemoryContext value={state.kind === "ready" ? foldMemory : null}>{children}</FoldMemoryContext>
+    </PassageCommit>
   </Evidence></DetailContext></StatusContext></Availability></AccountContext></SignInContext>;
   const retryVerb: CommandVerb = { label: "retry", commandKey: "RetrySetup", run: () => retry(value => value + 1), busy: opening && failure === null };
   const leaveVerb: CommandVerb = { label: "open workspace", commandKey: "LeaveSetup", run: () => props.host === "share" && props.openWorkspace() };
@@ -242,7 +269,7 @@ export function AuthoredProvider(props: { accountId: string; children: ReactNode
 /** Words at risk hold, assertively, until they commit; a stopped store does not throw, so this
  * stays mounted above every pane. A condition that asks for a person speaks once per onset at
  * the workspace, and retracts when it resolves. */
-function AccountSlips({ accountId, signIn }: { accountId: string; signIn: CommandVerb }) {
+function AccountSlips({ accountId, signIn, passageCommit }: { accountId: string; signIn: CommandVerb; passageCommit: PassageCommitNotice | null }) {
   const guard = useWorkGuard();
   const { say } = useOutcome();
   const runtime = useMemo(() => getWritingRuntime(accountId), [accountId]);
@@ -279,6 +306,7 @@ function AccountSlips({ accountId, signIn }: { accountId: string; signIn: Comman
       reason: online ? undefined : "keep this tab open and reconnect." }} /> : null;
   if (writing.error === null) return unconfirmed;
   const stopped = condition === "Stopped";
+  const passage = !stopped && passageCommit?.occurrence === writing.error_occurrence ? passageCommit : null;
   const copyText: CommandVerb = { label: "copy text", commandKey: "CopyUncommittedText", copied: copied.occurrence ?? undefined, run: () => {
     void runtime.uncommittedText().then(async text => {
       try { await copied.copy(text); }
@@ -286,18 +314,24 @@ function AccountSlips({ accountId, signIn }: { accountId: string; signIn: Comman
     }, error => setDefect({ error }));
   } };
   const first: CommandVerb = stopped ? restart : { label: "retry", commandKey: "RetryCommit", busy: retrying, run: () => {
-    if (retrying) return;
+    if (retrying || runtime.snapshot().error_occurrence !== writing.error_occurrence) return;
+    const recovery = passage === null ? runtime.retry() : passage.retry();
+    if (recovery === null) return;
     setRetrying(true);
-    void runtime.retry().then(() => {
+    void recovery.then(() => {
       // Disk pressure can evict shell assets. Give the local write first use of freed space.
       if (!installedApp && navigator.onLine !== false) {
         repairOfflineShell();
       }
     }, () => setIncident(current => ({ ...current, attempt: current.attempt + 1 }))).finally(() => setRetrying(false));
   } };
+  const copy = passage?.copyText ? { label: "copy text", commandKey: "CopyDraftText", run: passage.copyText } satisfies CommandVerb
+    : runtime.hasUncommittedText() ? copyText : null;
   return <>{unconfirmed}
     <Hold id={`authored-writing:${incident.serial}:${stopped ? "stopped" : "failed"}`} attempt={incident.attempt} risk
-      line={stopped ? conditionLine("Stopped", true) : { fact: runtime.hasUncommittedImage() ? "couldn’t save on this device." : "your changes aren’t saved yet." }} verbs={runtime.hasUncommittedText() ? [first, copyText] : [first]} />
+      address={passage === null ? undefined : { kind: "Pane", paneId: passage.paneId }}
+      line={stopped ? conditionLine("Stopped", true) : { fact: passage?.copyText ? "this note isn’t saved yet."
+        : runtime.hasUncommittedImage() ? "couldn’t save on this device." : "your changes aren’t saved yet." }} verbs={copy === null ? [first] : [first, copy]} />
     {manualCopy !== null ? <Dialog open title="copy text" onClose={() => setManualCopy(null)}>
       <p>select the text and copy it before leaving.</p><textarea aria-label="unsaved writing" readOnly value={manualCopy} />
     </Dialog> : null}

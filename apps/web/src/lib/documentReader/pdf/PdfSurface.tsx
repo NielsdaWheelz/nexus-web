@@ -814,8 +814,8 @@ export default function PdfSurface({
     if (kind === "hover" && ids.join(" ") === hovered.current) return;
     hovered.current = ids.join(" ");
     const onMarks = viewRef.current.onMarks;
-    if (onMarks && (ids.length || kind === "hover")) {
-      if (kind === "activate") event.preventDefault();
+    if (onMarks && (kind === "hover" || shown)) {
+      if (kind === "activate" && marks.length) event.preventDefault();
       onMarks(kind === "hover" ? { kind, ids } : {
         kind, identity: doc.identity, marks,
         input: event.detail === 0 ? "keyboard" : selectionInput.current,

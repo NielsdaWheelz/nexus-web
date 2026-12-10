@@ -11,6 +11,7 @@ import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import type { ContextualActionsInput } from "@/lib/actions/useContextualActions";
 import type { NexusCommandId, NexusRow } from "@/lib/nexus/model";
 import { ARRIVAL_ONSET_MS, PASSAGE_CAP, RULING_DELAY_MS, STAR_GRACE_MS, STAR_ONSET_MS } from "@/lib/nexus/policy";
+import { TEXT_ACTIONS } from "@/lib/nexus/rows";
 import { flattenedPaste, NEXUS_COMMANDS, TODAY_ALIAS } from "@/lib/nexus/query";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import type { ResourceItem } from "@/lib/resources/items";
@@ -18,6 +19,7 @@ import { formatShortcut, SHORTCUTS, shortcutAriaKeys, usesMeta } from "@/lib/sho
 import { revealCollectionItem } from "@/lib/ui/collection";
 import { isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent } from "@/lib/ui/targetActivation";
+import { HeldSlip } from "../HeldSlip";
 import { NexusNotices, nexusRowAlias, nexusRowName, nexusRowVerbs, typedSideHead } from "../NexusRow";
 import NexusPages from "../NexusPages";
 import type { NexusController } from "../useNexusController";
@@ -57,9 +59,10 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
   const typed = controller.rootMode === "Typed";
   const { intent, text } = controller.parsed;
   const argument = controller.commandArgument;
+  const holding = typed || controller.held !== null;
   const lookup = intent.kind === "CommandLookup";
   const results = controller.groups.find(group => group.id === "Results")?.rows ?? [];
-  const block = typed ? results.filter(row => row.class !== "Passage") : controller.groups.filter(group => group.id === "Continuations" || group.id === "Recent").flatMap(group => group.rows);
+  const block = typed ? results.filter(row => row.class !== "Passage") : controller.groups.find(group => group.id === "Recent")?.rows ?? [];
   const apparatus = typed ? results.filter(row => row.class === "Passage") : controller.groups.find(group => group.id === "Closed")?.rows ?? [];
   const catchword = typed ? controller.continuations[0] ?? null : null;
   const searchPrefix = lookup ? "search for" : "all results for";
@@ -131,7 +134,8 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
   const shortcutWord = chord === "Nexus.Ask" ? "Nexus.Quick.Chat" : chord === "Nexus.Keep" || chord === "Nexus.KeepOpen" ? "Nexus.Quick.Note" : null;
   const command = shortcutWord ?? legendWord;
   const target = submitRow?.action.kind === "Available" ? submitRow.action.target : null;
-  const reason = command === null && submitRow?.action.kind === "Unavailable" ? submitRow.action.reason : null;
+  const reason = command !== null ? controller.heldRefusal(command)
+    : submitRow?.action.kind === "Unavailable" ? submitRow.action.reason : null;
   const fork = command !== null ? command !== "Nexus.Quick.Import" : target !== null && target.kind !== "OpenImport" && target.kind !== "RestorePane";
   const searchAction = catchword !== null && submitRow?.key === catchword.key;
   const searchCue = searchAction && inputFocused && command === null && chord !== null && reason === null;
@@ -139,11 +143,11 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
     : formatShortcut(SHORTCUTS[chord], platform).replace(/enter/i, "↵").toLowerCase();
   let verb = reason ?? (submitRow === null || searchAction ? null : target?.kind === "RestorePane" ? "reopen"
     : /^(QuickAction|Intent):/.test(submitRow.key) ? "run" : submitRow.key.startsWith("Import:") ? "import"
-    : submitRow.class === "Passage" ? "open at this passage" : submitRow.key === "Continuation:UseText" ? "use this text" : "open");
-  if (command !== null) {
+    : submitRow.class === "Passage" ? "open at this passage" : "open");
+  if (command !== null && reason === null) {
     const legendVerbs: Record<NexusCommandId | "today", string> = {
-      "Nexus.Quick.Note": argument ? "save to today" : "open today at a new line",
-      "Nexus.Quick.Chat": argument ? "ask the librarian" : "open the librarian",
+      "Nexus.Quick.Note": argument || controller.held ? "note to today" : "open today at a new line",
+      "Nexus.Quick.Chat": "ask the librarian",
       "Nexus.Quick.Import": "open import", today: "open today",
       "Nexus.Quick.Page": argument ? "new page with this title" : "new page",
       "Nexus.Quick.Library": argument ? "new library with this name" : "new library", "Nexus.Quick.Browse": "browse…",
@@ -151,11 +155,11 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
     verb = legendVerbs[command];
   }
   if (fork && verb && (chord === "Fork" || chord === "Nexus.KeepOpen")) {
-    verb = command === "Nexus.Quick.Note" && argument ? "save and open today in a new pane" : `${verb} in a new pane`;
+    verb = command === "Nexus.Quick.Note" && (argument || controller.held) ? "note and open today in a new pane" : `${verb} in a new pane`;
   }
   const browseHint = active || !firstDown ? null : firstDown === catchword ? lookup ? "literal search" : "all results"
     : typed ? firstDown.class === "Passage" ? "first passage" : "first result"
-    : firstDown.key === "Continuation:UseText" ? "selection" : firstDown.key.startsWith("Closed:") ? "closed" : "recent";
+    : firstDown.key.startsWith("Closed:") ? "closed" : "recent";
 
   const renderRow = (row: NexusRow, sideHead: string) => {
     const selected = row.key === controller.selectedKey;
@@ -209,8 +213,7 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
   };
   const bands: { label: string; sideHead: string; rows: NexusRow[] }[] = [];
   for (const row of block) {
-    const sideHead = typed ? typedSideHead(row, controller.list.first)
-      : row.key === "Continuation:UseText" ? "selection" : "recent";
+    const sideHead = typed ? typedSideHead(row, controller.list.first) : "recent";
     const label = sideHead || "first";
     const last = bands.at(-1);
     if (last?.label === label) last.rows.push(row);
@@ -223,46 +226,59 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
     returnFocusFallback={controller.returnFocusFallback} focusKey={controller.focusKey} backdropClassName={styles.backdrop} className={styles.page}>
     {controller.page.kind !== "Root" ? <div ref={workflowRef} className={styles.workflow}><NexusPages scrollRef={importBody} controller={controller} mobile={false} /></div> : <>
       <h2 className="sr-only" tabIndex={-1} data-switchboard-heading>Nexus</h2>
-      <div className={styles.query}>
-        <span className={styles.star} aria-hidden="true" style={{ "--star-grace": `${STAR_GRACE_MS}ms`, "--star-onset": `${STAR_ONSET_MS}ms` } as CSSProperties}>
-          <AsterismMark size="1.25rem" lit={[
-            controller.sources.device === "Idle" || controller.sources.device === "Answered",
-            controller.sources.names === "Idle" || controller.sources.names === "Answered",
-            controller.sources.texts === "Idle" || controller.sources.texts === "Answered",
-          ]} />
-        </span>
-        <Input ref={inputRef} bare role="combobox" aria-label="find anything…" aria-autocomplete="list" aria-haspopup="grid" aria-controls={GRID_ID}
-          aria-expanded="true" aria-activedescendant={inputFocused && active ? candidateId(active.key) : undefined}
-          aria-describedby={lookup ? `${HELP_ID} ${NOTICE_ID}-guidance` : HELP_ID} className={styles.input}
-          value={controller.query} placeholder="find anything…" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          onFocus={() => { setInputFocused(true); setLegendWord(null); }} onBlur={() => setInputFocused(false)}
-          onChange={event => controller.setQuery(event.currentTarget.value)}
-          onPaste={event => { const value = flattenedPaste(event); if (value !== null) controller.setQuery(value); }}
-          onCompositionStart={() => { composing.current = true; controller.setComposing(true); }}
-          onCompositionEnd={() => { composing.current = false; controller.setComposing(false); }}
-          onKeyDown={event => {
-            pointerRest.current = null;
-            if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) { event.stopPropagation(); return; }
-            if (event.defaultPrevented || !isTopmostInteractionOwner("Nexus")) return;
-            const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-            const input = event.currentTarget;
-            const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
-            if (event.key === "Tab") { event.preventDefault(); if (plain && menu) openMenu(); }
-            else if (plain && event.key === "ArrowRight" && atEnd && menu) { event.preventDefault(); openMenu(); }
-            else if (plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-              event.preventDefault();
-              if (event.key === "ArrowUp" && index <= 0) { legendRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); return; }
-              const next = index < 0 ? firstDown : rows[Math.max(0, Math.min(rows.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))];
-              if (next) controller.selectRow(next.key);
-            } else if (event.key === "Enter") {
-              const activation = workspaceTargetActivationIntent(event, "activate");
-              if (activation.kind === "Unowned") return;
-              event.preventDefault();
-              if (activation.kind === "Open") controller.submit({ disposition: { kind: activation.intent === "new_pane" ? "Fork" : "Follow" } });
-            } else if (event.key === "Escape") { event.preventDefault(); controller.escape(); }
-          }} />
+      <div>
+        {controller.held !== null ? <HeldSlip held={controller.held} useAsWords={() => {
+          controller.useAsWords();
+          inputRef.current?.focus({ preventScroll: true });
+        }} /> : null}
+        <div className={styles.query}>
+          <span className={styles.star} aria-hidden="true" style={{ "--star-grace": `${STAR_GRACE_MS}ms`, "--star-onset": `${STAR_ONSET_MS}ms` } as CSSProperties}>
+            <AsterismMark size="1.25rem" lit={[
+              controller.sources.device === "Idle" || controller.sources.device === "Answered",
+              controller.sources.names === "Idle" || controller.sources.names === "Answered",
+              controller.sources.texts === "Idle" || controller.sources.texts === "Answered",
+            ]} />
+          </span>
+          <Input ref={inputRef} bare role="combobox" aria-label="find anything…" aria-autocomplete="list" aria-haspopup="grid" aria-controls={GRID_ID}
+            aria-expanded="true" aria-activedescendant={inputFocused && active ? candidateId(active.key) : undefined}
+            aria-describedby={lookup ? `${HELP_ID} ${NOTICE_ID}-guidance` : HELP_ID} className={styles.input}
+            value={controller.query} placeholder="find anything…" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            onFocus={() => { setInputFocused(true); setLegendWord(null); }} onBlur={() => setInputFocused(false)}
+            onChange={event => controller.setQuery(event.currentTarget.value)}
+            onPaste={event => { const value = flattenedPaste(event); if (value !== null) controller.setQuery(value); }}
+            onCompositionStart={() => { composing.current = true; controller.setComposing(true); }}
+            onCompositionEnd={() => { composing.current = false; controller.setComposing(false); }}
+            onKeyDown={event => {
+              pointerRest.current = null;
+              if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) { event.stopPropagation(); return; }
+              if (event.defaultPrevented || !isTopmostInteractionOwner("Nexus")) return;
+              const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+              const input = event.currentTarget;
+              const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+              if (plain && event.key === "Backspace" && input.value === "" && controller.held !== null) {
+                event.preventDefault();
+                controller.letGo();
+              } else if (event.key === "Tab") {
+                if (controller.held !== null && (event.shiftKey || plain && !menu)) return;
+                event.preventDefault();
+                if (plain && menu) openMenu();
+              }
+              else if (plain && event.key === "ArrowRight" && atEnd && menu) { event.preventDefault(); openMenu(); }
+              else if (plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                event.preventDefault();
+                if (event.key === "ArrowUp" && index <= 0) { legendRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); return; }
+                const next = index < 0 ? firstDown : rows[Math.max(0, Math.min(rows.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))];
+                if (next) controller.selectRow(next.key);
+              } else if (event.key === "Enter") {
+                const activation = workspaceTargetActivationIntent(event, "activate");
+                if (activation.kind === "Unowned") return;
+                event.preventDefault();
+                if (activation.kind === "Open") controller.submit({ disposition: { kind: activation.intent === "new_pane" ? "Fork" : "Follow" } });
+              } else if (event.key === "Escape") { event.preventDefault(); controller.escape(); }
+            }} />
+        </div>
       </div>
-      <div ref={legendRef} role="toolbar" aria-label="commands" aria-orientation="horizontal" className={styles.legend}
+      <div ref={legendRef} role="toolbar" aria-label={holding ? "send to" : "commands"} aria-orientation="horizontal" className={styles.legend}
         onKeyDownCapture={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) { event.stopPropagation(); return; }
           if (event.defaultPrevented || !isTopmostInteractionOwner("Nexus") || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -277,7 +293,8 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
           else if (event.key === "Tab" || event.key === "ArrowUp") claim();
           else if (event.key === "Backspace" || event.key.length === 1) {
             claim();
-            controller.setQuery(event.key === "Backspace" ? Array.from(controller.query).slice(0, -1).join("") : controller.query + event.key);
+            if (event.key === "Backspace" && controller.query === "" && controller.held !== null) controller.letGo();
+            else controller.setQuery(event.key === "Backspace" ? Array.from(controller.query).slice(0, -1).join("") : controller.query + event.key);
             inputRef.current?.focus({ preventScroll: true });
           } else if (event.key === "Enter") {
             const activation = workspaceTargetActivationIntent(event, "activate");
@@ -292,8 +309,10 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
           const key = lookup ? alias : shortcut ? usesMeta(platform) ? id === "Nexus.Quick.Note" ? "⌥↵" : "⌘↵" : id === "Nexus.Quick.Note" ? "alt+↵" : "ctrl+↵" : alias;
           const lit = lookup || intent.kind === "Command" && intent.id === id || intent.kind === "Destination" && intent.id === "today" && id === "today"
             || intent.kind === "ImportLinks" && id === "Nexus.Quick.Import" || shortcutWord === id;
+          const action = TEXT_ACTIONS.find(action => action.command === id);
+          const refusal = controller.heldRefusal(id);
           return <button key={id} type="button" tabIndex={-1} className={styles.word} data-lit={lit || undefined}
-            aria-keyshortcuts={shortcut ? shortcutAriaKeys(shortcut, platform) : undefined} onFocus={() => setLegendWord(id)}
+            aria-label={action?.label} aria-disabled={refusal !== null || undefined} aria-keyshortcuts={shortcut ? shortcutAriaKeys(shortcut, platform) : undefined} onFocus={() => setLegendWord(id)}
             onBlur={() => setLegendWord(null)} onClick={event => {
               const activation = workspaceTargetActivationIntent(event);
               if (activation.kind !== "Open") return;

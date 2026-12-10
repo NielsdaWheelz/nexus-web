@@ -33,12 +33,18 @@ type LaunchContext = Pick<ActionContext, "accountId" | "workspace" | "sessionSig
 export function launchReaderChat(input: {
   ctx: LaunchContext; guard: WorkGuard; originPaneId: string; question: string;
   quote: ReaderQuote; catalog: ServerValue<Catalog>; readSelection(catalog: Catalog | null): SelectionEditor | null;
-}): { kind: "Opened"; paneId: string } | { kind: "Cancelled" } {
+  onUnavailable: "Refuse" | "OpenDraft";
+}): { kind: "Opened" | "HandedOff"; paneId: string } | { kind: "Cancelled" } | { kind: "Refused"; reason: string } {
   const read = input.catalog.status === "ready" && input.catalog.source.kind === "live" && input.catalog.acceptedStale !== null && !input.catalog.error ? input.catalog : null;
   const selection = input.readSelection(read?.data ?? null) ?? { kind: "Uninitialized" };
   const commands = getLibrarianCommands(input.ctx.accountId);
-  const send = read !== null && selection.kind === "Selected" && resolveSelection(read.data, selection, value => commands.selectionRejected(value, read.acceptedStale)).reason === null;
-  return launchChatDraft({ ...input, send, draft: { text: input.question, selection, quote: input.quote } });
+  const reason = read === null ? "models haven’t loaded." : selection.kind === "Uninitialized" ? "choose a model."
+    : resolveSelection(read.data, selection, value => commands.selectionRejected(value, read.acceptedStale)).reason;
+  const hasQuestion = input.question.trim().length > 0;
+  if (hasQuestion && reason !== null && input.onUnavailable === "Refuse") return { kind: "Refused", reason };
+  const send = hasQuestion && reason === null;
+  const opened = launchChatDraft({ ...input, send, draft: { text: input.question, selection, quote: input.quote } });
+  return send && opened.kind === "Opened" ? { kind: "HandedOff", paneId: opened.paneId } : opened;
 }
 
 /** The same timeline receives every gesture. Empty questions only focus a draft. */

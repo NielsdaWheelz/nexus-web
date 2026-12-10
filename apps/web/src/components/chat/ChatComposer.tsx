@@ -67,8 +67,14 @@ export default function ChatComposer({ catalog: catalogRead, command, owner, foc
   const sentEntry = useRef<string | null>(null);
   useEffect(() => {
     if (!autoSend || sentEntry.current === autoSend.id) return;
-    if (reason !== null || catalogRead.status === "failed" || catalogRead.status === "ready" && catalogRead.error
-      || selection.kind === "Uninitialized" && recallError || entry.getSnapshot().draft !== autoSend.draft) { sentEntry.current = autoSend.id; return; }
+    if (entry.getSnapshot().draft !== autoSend.draft) { sentEntry.current = autoSend.id; return; }
+    const blocked = reason ?? (catalogRead.status === "failed" || catalogRead.status === "ready" && catalogRead.error
+      ? "models haven’t loaded." : selection.kind === "Uninitialized" && recallError ? "choose a model." : null);
+    if (blocked) {
+      sentEntry.current = autoSend.id;
+      refuse({ line: { fact: "the question is still here.", reason: blocked }, error: null });
+      return;
+    }
     if (submit()) sentEntry.current = autoSend.id;
   });
   return <>
