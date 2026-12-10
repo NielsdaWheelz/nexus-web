@@ -637,9 +637,9 @@ function MediaPane({ record, lease, overlay }: {
           const current = store.getState();
           if (current.local.status === "loading") return;
           if (current.local.annotations.some(annotation => annotation.id === itemId || annotation.ref === itemId)) return settle(true);
-          if (current.remote.status === "loading") return;
-          settle(current.remote.status === "ready" && current.remote.data.identity === identity &&
-            current.remote.data.evidence.roots.some((root) => matchesEvidence(root, itemId)));
+          if (current.remote.status === "ready" && current.remote.data.identity === identity &&
+            current.remote.data.evidence.roots.some((root) => matchesEvidence(root, itemId))) return settle(true);
+          if (!doc || !store.isMapPending(doc)) settle(false);
         };
         unsubscribe = store.subscribe(check);
         context.signal.addEventListener("abort", abort, { once: true });
@@ -680,7 +680,6 @@ function MediaPane({ record, lease, overlay }: {
       const local = state.local.annotations.find(annotation =>
         annotation.placement.kind === "placed" && sameAnchor(annotation.placement.anchor, anchor));
       const remote = state.remote;
-      if (!local && remote.status === "loading") return;
       const root = local || remote.status !== "ready" || remote.data.identity !== doc.identity ? null
         : remote.data.evidence.roots.filter(root => {
           if (root.content.kind === "SourceReference") return false;
@@ -688,7 +687,10 @@ function MediaPane({ record, lease, overlay }: {
           return placed !== null && sameAnchor(placed, anchor);
         }).sort((a, b) => evidenceRootKey(a).localeCompare(evidenceRootKey(b)))[0];
       const item = local?.id ?? (root ? evidenceRootKey(root) : null);
-      if (item === null) return retire();
+      if (item === null) {
+        if (!store.isMapPending(doc)) retire();
+        return;
+      }
       unsubscribe();
       setHidden(current => {
         if (root && [...facets(root)].some(facet => !current.has(facet))) return current;

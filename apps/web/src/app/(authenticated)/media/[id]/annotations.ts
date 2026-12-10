@@ -428,6 +428,10 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
       project();
     },
     getState: () => state,
+    /** A retained map can keep listing while this publication's read is pending. */
+    isMapPending(mounted: ReaderDocument) {
+      return doc !== mounted || remoteReading || remote.status === "loading";
+    },
     wantNotes: (refs: readonly string[]) => askNotes(refs, false),
     pressNote: (ref: string) => askNotes([ref], true),
     invalidateChats(stamp: string) {

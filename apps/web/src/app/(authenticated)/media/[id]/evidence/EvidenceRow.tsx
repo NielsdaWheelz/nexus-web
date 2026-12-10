@@ -159,7 +159,7 @@ export default function EvidenceRow({ entry, lead, actions, active, presence, pl
   const highlightId = entry.kind === "highlight" ? entry.annotation.id
     : entry.kind === "remote" && entry.root.content.kind === "Highlight" ? entry.root.content.highlight_id : null;
   const markId = highlightId ?? (entry.kind === "remote" ? evidenceRootKey(entry.root) : null);
-  const rootProps = { hidden: presence === "hidden", style: { ...style, ...rowWindow.reserve(entry.key) }, className, "data-active": active || openRequest !== null, "data-group": entry.key, "data-margin-key": entry.key, "data-window-key": entry.key,
+  const rootProps = { hidden: presence === "hidden", style: { ...style, ...rowWindow.reserve(entry.key) }, className, "data-active": active, "data-group": entry.key, "data-margin-key": entry.key, "data-window-key": entry.key,
     "aria-posinset": position ?? undefined, "aria-setsize": count,
     // a row passing under a still pointer is no hover.
     onPointerEnter: (event: React.PointerEvent) => {
