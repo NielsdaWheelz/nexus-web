@@ -27,7 +27,8 @@ import { unbindNativePlayer } from "@/lib/player/nativeEngine";
 import { localContentAvailable } from "@/lib/offline/localContent";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { useWorkGuard } from "@/lib/unsavedWork";
-import { NAV_IMPORTS, NAV_SETTINGS, NAV_STATS, type NavItem } from "./navModel";
+import type { WorkspaceTarget, WorkspaceTargetDisposition } from "@/lib/workspace/targetActivation";
+import { NAV_IMPORTS, NAV_SETTINGS, NAV_STATS } from "./navModel";
 import accountStyles from "./AccountMenu.module.css";
 
 const SignOutContext = createContext<{ request: () => void; busy: boolean } | null>(null);
@@ -117,11 +118,13 @@ export function SignOutProvider({ children, browserLifetime }: { children: React
   );
 }
 
+type AccountDestination = Extract<HereRow, { kind: "Destination" }>;
+
 /** Account navigation and one live status line, shared by the rail and phone Nexus. */
 export default function AccountMenu(props: {
   activeId: DestinationId | null;
   renderTrigger: (trigger: ButtonHTMLAttributes<HTMLButtonElement>, accountMark: ReactElement) => ReactNode;
-  onNavigate: (href: string, label?: string) => void;
+  onNavigate: (target: WorkspaceTarget, disposition: WorkspaceTargetDisposition) => void;
 }) {
   const updateVerb = useTransportVerbs()("Update")?.[0] ?? null;
   const { signIn, busy: signingIn } = useAuthoredSignIn();
@@ -172,6 +175,13 @@ export default function AccountMenu(props: {
 
   const { more } = useThingMenu(() => {
     const rows: HereRow[] = [];
+    const destination = (verb: AccountDestination["verb"],
+      { href, label, id }: { readonly href: string; readonly label?: string; readonly id?: DestinationId },
+    ): AccountDestination => ({
+      kind: "Destination", verb, current: props.activeId === id ? "page" : undefined,
+      beside: { href },
+      target: { kind: "Activate", activate: disposition => props.onNavigate({ href, labelHint: label }, disposition) },
+    });
     if (condition === "Stopped" || condition === "SyncLocal") rows.push({ kind: "Available", verb: "RestartNexus", run() {
       if (guard.confirmDocumentExit()) window.location.reload();
     } });
@@ -185,14 +195,11 @@ export default function AccountMenu(props: {
       if (position.unavailable) rows.push({ kind: "Blocked", verb, key, word: "previous position retained", reason: "work unavailable." });
       else {
         const word = [catalog?.media.get(position.id)?.summary.title, position.place].filter(Boolean).join(" · ");
-        rows.push({ kind: "Available", verb, key, word, run: () => props.onNavigate(position.href) });
+        rows.push({ ...destination(verb, { href: position.href }), key, word });
       }
     }
-    const destination = (verb: HereRow["verb"], item: Pick<NavItem, "id" | "href" | "label">): HereRow => ({
-      kind: "Available", verb, current: props.activeId === item.id ? "page" : undefined, run: () => props.onNavigate(item.href, item.label),
-    });
     rows.push(destination("ReadingRecord", NAV_STATS), destination("Imports", NAV_IMPORTS));
-    if (localContentAvailable) rows.push({ kind: "Available", verb: "Downloads", run: () => props.onNavigate("/downloads") });
+    if (localContentAvailable) rows.push(destination("Downloads", { href: "/downloads" }));
     rows.push(destination("Settings", NAV_SETTINGS), signOut.busy ? { kind: "Blocked", verb: "SignOut", reason: "in progress." }
       : { kind: "Available", verb: "SignOut", run: signOut.request });
     return placeMenu({ title: "account" }, rows, { read: () => [published.current.text, attention].filter(Boolean).join(" "), subscribe(changed) {

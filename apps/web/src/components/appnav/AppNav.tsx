@@ -200,10 +200,10 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         />
         <AccountMenu
           activeId={accountActive ? section : null}
-          onNavigate={(href, labelHint) => {
+          onNavigate={(target, disposition) => {
             const workspace = latestWorkspace();
             const result = workspace.activateWorkspaceTarget({ originPaneId: workspace.state.active_primary_pane_id,
-              target: { href, labelHint }, disposition: { kind: "Follow" } });
+              target, disposition });
             if (result.kind === "Unchanged") keepSourceFocus(result.paneId);
           }}
           renderTrigger={(trigger, accountMark) => (

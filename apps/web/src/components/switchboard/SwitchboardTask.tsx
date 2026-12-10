@@ -322,7 +322,7 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
       </LegendSign>
       <AccountMenu activeId={accountId}
         renderTrigger={(trigger, mark) => <LegendSign {...trigger} glyph={mark} aria-current={accountId === null ? undefined : "page"} />}
-        onNavigate={(href, labelHint) => { controller.openTarget({ kind: "InternalHref", href, labelHint }); }} />
+        onNavigate={(target, disposition) => { controller.openTarget({ kind: "InternalHref", ...target }, { disposition }); }} />
       </>}
     </Legend>
     <div className={styles.field}>
