@@ -1,12 +1,12 @@
 # the position: who moves the reader
 
-baseline `2320c0ce0`. part two of [the reader](reader.md). basis: [frontend audit](reader-research/frontend-architecture.md), [issues audit](reader-research/issues.md). owner answers 12, 14, 16, 19 to 22, 32 and 33 in the index. revised twice after adversarial review on 2026-12-09; what the reviews cut and corrected is in the costs. web and the installed webview; the public reader in one line. no wire, no server, no format revision, no new store.
+baseline `2320c0ce0`. part two of [the reader](reader.md). basis: [frontend audit](reader-research/frontend-architecture.md), [issues audit](reader-research/issues.md). owner answers 12, 16, 19 to 22, 32, 33 and 34 in the index. revised twice after adversarial review on 2026-12-09; what the reviews cut and corrected is in the costs. answer 34 cut the capture rows on 2026-12-10. web and the installed webview; the public reader in one line. no wire, no server, no format revision, no new store.
 
 **the grammar.** one owner moves the reader. a link moves it once. a press activates a link; a reload does not. an interrupted restore is an excursion from the place it sought.
 
 ## what is wrong
 
-five things move the reader and none knows of the others: the runtime's restore, an arrival's `inspect`, `restoreView` on a visit change, the progress port's reconcile after a player command or a downloaded-position sync, and the handoff's `go there`. three more write its scroll from outside: the phone's selection dock, a capture's footer marker, and the pane canvas after a reorder. a link reaches the reader after the saved place has been restored, so the reader moves twice. every boot offers every pane's address target again (`store.tsx:218-225`), so every reload follows the link again. input stops only a claim that is pending; a reflow or a reconcile that comes later still moves a reader the user has moved. a phone pane that returns after another device has read on restores its own older place and, at the next scroll, [saves it over the newer one](issues/pane-return-overwrites-a-newer-place.md). the two pane bodies repeat about 110 lines of ports and arrival and have drifted: a capture has no find, no ribbon and its own dialogs for a selection.
+five things move the reader and none knows of the others: the runtime's restore, an arrival's `inspect`, `restoreView` on a visit change, the progress port's reconcile after a player command or a downloaded-position sync, and the handoff's `go there`. three more write its scroll from outside: the phone's selection dock, a capture's footer marker, and the pane canvas after a reorder. a link reaches the reader after the saved place has been restored, so the reader moves twice. every boot offers every pane's address target again (`store.tsx:218-225`), so every reload follows the link again. input stops only a claim that is pending; a reflow or a reconcile that comes later still moves a reader the user has moved. a phone pane that returns after another device has read on restores its own older place and, at the next scroll, [saves it over the newer one](issues/pane-return-overwrites-a-newer-place.md). the two pane bodies repeat about 110 lines of ports and arrival; the x posts cut deletes the capture's.
 
 ## capability and content
 
@@ -17,13 +17,12 @@ five things move the reader and none knows of the others: the runtime's restore,
 | **pane switch** | interaction | on a phone, leaving a pane and coming back returns the reader to the same place, to the pixel, in the same mode, with the same way back and the same painted passage. if another device has read on meanwhile, a reading pane opens at the newer place, and a pane on an excursion returns to it with the newer place held. |
 | **first scroll** | interaction | a scroll before the restore lands is kept. the place the restore sought becomes the way back, under the existing return control. |
 | **elsewhere** | interaction | unchanged: a newer place from another device is followed while this reader is hidden and reading with nothing unsaved; otherwise it is held, with `go there` and `stay here`, in reading and on an excursion alike. |
-| **captures** | interaction | a captured thread gains find and the progress ribbon, and the selection dock in place of its two dialogs. its list of highlights stays. |
 
 no new copy.
 
 ## rules
 
-1. **one commander.** only the owner commands the reader port, and only the surface's positioner carries a command out; one command may take several writes. the user is the other mover. everything else that moved the port becomes a command: the dock lifting a selection into view, a capture's footer marker, a page turn, a cursor step. the pane canvas leaves a reader port alone after a reorder; the owner re-applies its place.
+1. **one commander.** only the owner commands the reader port, and only the surface's positioner carries a command out; one command may take several writes. the user is the other mover. everything else that moved the port becomes a command: the dock lifting a selection into view, a page turn, a cursor step. a movement nobody commanded (a focus, the browser's own find, a capture's footer marker until it is deleted) is observed, not commanded. the pane canvas leaves a reader port alone after a reorder; the owner re-applies its place.
 2. **claims are offered.** the workspace offers links, the entry's memento offers the visit, the progress port offers the saved place and a place from elsewhere. `inspect` is the user's jump: contents, a typed find or a step through its hits, a map tick, a footnote, home and end, a link inside the text. nothing automatic calls it. a find that reveals again because the source changed paints and does not move.
 3. **precedence,** highest first. acts: input; a jump, return, adopt or a ruling on a held place; a fresh link. automatic: the entry's visit; the saved place; the start.
 4. **automatic claims stop at the first movement.** after input, nothing automatic moves the reader while it is shown. input is intent: a wheel against a clamped end counts.
@@ -70,7 +69,7 @@ states: `unbound`, `settling(claim, from)`, `reading`, `exploring(origin)`. `fro
 | bound | unmount | unbound; the visit is kept | — |
 | bound | reload | unbound; the visit is gone; the saved place is read again | — |
 
-the rows for elsewhere, the two rulings, hide and show are the progress port's, as it behaves today; they reach the owner only as a place to follow. a bind whose visit names another publication identity drops the visit. a return whose origin cannot be found keeps the existing "your held place isn't in this version" notice. a fork copies the visit and no link.
+the rows for elsewhere, the two rulings, hide and show are the progress port's, as it behaves today; they reach the owner only as a place to follow. a bind whose visit names another publication identity drops the visit. a return whose origin cannot be found keeps the existing "your held place isn't in this version" notice. a fork copies the visit and no link. a movement of the port that is neither a command nor input (a focus, the browser's own find, a capture's footer marker) is observed, not obeyed. bound and not settling, the owner takes the measured placement as its place and nothing else: mode, origin and saved place hold, and a link still resolving is not spent. while settling, the claim lands over it.
 
 the [model](models/ReaderPosition.tla) covers three places, two activations that resolve at once, late or never, a target that cannot be found, one other device, hide and show, unmount and reload. tlc 2026.12.06 explored 215,995 distinct states to depth 17.
 
@@ -139,39 +138,24 @@ export type Effect =
 export function decide(position: Position, event: PositionEvent): readonly [Position, readonly Effect[]]; // pure, total
 ```
 
-```ts
-// lib/reader/host/useReaderPane.ts: the one pane wiring. both pane bodies call it and keep only what differs.
-export type ReaderSubject =
-  | { readonly kind: "media"; readonly mediaId: string; readonly lease: EditionLease | null }
-  | { readonly kind: "capture"; readonly captureId: string; readonly lease: EditionLease | null };
-export interface ReaderPaneWiring {
-  readonly source: ReaderSource;                                // lib/documentReader/ports.ts
-  readonly progress: ReaderProgressPort;
-  readonly port: (element: HTMLElement | null) => void;         // registers the reader port with chrome and viewport
-  readonly arrival: ReturnType<typeof useSourceArrival>;        // the entry's link, offered to the owner
-}
-export function useReaderPane(subject: ReaderSubject): ReaderPaneWiring;
-```
-
 - `decide` is the functional core: total over the table, with no clock, dom or store. the shell runs the positioner and writes the effects. a `landed` or `refused` whose request is not the one settling is dropped.
 - **the progress port** keeps its reconcile, compare-and-set and handoff. it stops calling the navigator: a followed place and `go there` are `follow` events. it reads the owner's state to decide follow or hold, and tells `bind` the revision it loaded.
 - **the workspace** mints activations at the three ingresses of rule 5 and nowhere else. boot knows which pane the incoming address was merged into and reads the history entry's mark for it.
 - **paint** belongs to the visit. a link's passage stays painted until the reader returns, adopts or follows another link, as now. find's own state is find's and is not kept across a pane switch.
-- **the two bodies.** `MediaPaneBody` keeps playback, contents, the evidence map and recorded reading. `CapturePaneBody` keeps the wait for an upload, its title reconcile, its quote and chat launch, its evidence footer and its list of highlights. a lease chooses adapters inside the wiring.
-- **the dock in a capture** takes the local annotation operations it already uses (`annotation`, the local state), a chat scope of `x_capture`, and the port the wiring registers.
+- **the two bodies** keep their own wiring. each chooses its source and progress port by lease, seeds the reader's entry with `useReaderVisit`, registers the port through `ReaderHost.scrollport(element, geometryChanged) => release` and routes the reader's `onIntent` to its arrival's `supersede`. each calls `useSourceArrival` with the reader's `restored` as `ready` and its own `apply`. the media body also keeps the port in a ref, `readerScrollport`, for the dock. prs 2 and 3 edit each body in place; the capture body changes only where a call it makes changes.
 - **the share reader** keeps its own host. its one mark is an activation minted at its boot, under the same history mark.
-- **the core's edge.** `lib/documentReader` is the page: its model, surfaces, navigation and chrome. it may import ui and feedback primitives, find, the html renderer and the type constant. it does not import `@/lib/notes`, `@/lib/resources`, `@/components/notes`, `@/components/resources` or `@/lib/reader/sourceArrival`. three modules cross that line today and move to `lib/reader/annotations/`, beside the wiring: the annotation model, its row and the capture's list. one `no-restricted-imports` entry holds the line after.
+- **the core's edge.** `lib/documentReader` is the page: its model, surfaces, navigation and chrome. it may import ui and feedback primitives, find, the html renderer and the type constant. it does not import `@/lib/notes`, `@/lib/resources`, `@/components/notes`, `@/components/resources` or `@/lib/reader/sourceArrival`. three modules cross that line today and move to `lib/reader/annotations/`: the annotation model, its row and the capture's list. one `no-restricted-imports` entry holds the line after.
 
 ## boundaries
 
 | pr | owns | output | after |
 | --- | --- | --- | --- |
-| **1 one wiring** | new `lib/reader/host/useReaderPane.ts`; `media/[id]/MediaPaneBody.tsx`, `x/captures/[id]/CapturePaneBody.tsx` | the bodies share their source, progress port, port registration and arrival. nothing behaves differently | page 6 |
-| **2 the owner** | new `lib/documentReader/position.ts`; `runtime.ts`, `navigator.ts`, `scrollport.ts`, `progress.ts`, `ports.ts`, `DocumentReader.tsx`, `text/TextSurface.tsx`, `text/geometry.ts`, `pdf/PdfSurface.tsx`; its callers: `media/[id]/hostedReader.ts` (the visit and its revision), `useReaderPane.ts`, `lib/workspace/paneReturnMemento.tsx`, `app/s/PublicShareReader.tsx` (its entry); the other writers: `media/[id]/SelectionDock.tsx`, `CapturePaneBody.tsx` (the footer marker), `components/workspace/WorkspacePaneCanvas.tsx`; `lib/find/useFind.ts` (a source change paints) | `decide` and its shell; one commander; rules 1, 4 and 8 to 13 | 1 |
-| **3 activations** | `lib/workspace/store.tsx` (boot, `nexus:navigate`), `lib/workspace/model.ts`, `lib/authored/BrowserWorkspace.tsx` (the incoming pane), `lib/host/policy.tsx` (the mark), `lib/reader/sourceArrival.ts` (the reader's branches), `useReaderPane.ts`, `hostedReader.ts`, `PublicShareReader.tsx`; the deliveries that call `inspect` today: `MediaPaneBody.tsx`, `CapturePaneBody.tsx`, `lib/documentReader/annotations.ts` | rules 2 and 5 to 7 | 2; page 7; coordinates 3 |
-| **4 a capture's find and ribbon** | `CapturePaneBody.tsx`, `media/[id]/chrome.tsx` (the query's owner) | find and the ribbon in a capture | 1 |
-| **5 a capture's dock** | `CapturePaneBody.tsx`, `media/[id]/SelectionDock.tsx`, `useSelectionComposer.ts` (the scope), `useAnnotationVerbs.ts`, `lib/documentReader/chrome/CompactAnnotations.tsx` (its two dialogs) | the dock in a capture; the list stays | 2; 4; coordinates 3 |
-| **6 the core's edge** | moved to new `lib/reader/annotations/`: `lib/documentReader/annotations.ts`, `chrome/ReaderAnnotation.tsx`, `chrome/CompactAnnotations.tsx`, with the rules they use from `chrome/chrome.module.css`; `lib/reader/locationJson.ts` inlined into `lib/documentReader/location.ts`, its one importer; every importer of the three: `media/[id]/annotations.ts`, `useAnnotationVerbs.ts`, `useSelectionComposer.ts`, `selectionDrafts.ts`, `SelectionDock.tsx`, `MediaPaneBody.tsx`, `evidence/EvidenceRow.tsx`, `x/captures/[id]/CapturePaneBody.tsx`, `lib/chat/readerIntent.ts`; `eslint.config.mjs` (the line) | nothing under `lib/documentReader` imports the notes, the resources or the arrival; nothing a reader sees changes | 3; 5; coordinates 3 |
+| **1 one wiring** | cut by answer 34 | — | — |
+| **2 the owner** | new `lib/documentReader/position.ts`; `runtime.ts`, `navigator.ts`, `scrollport.ts`, `progress.ts`, `ports.ts`, `DocumentReader.tsx`, `text/TextSurface.tsx`, `text/geometry.ts`, `pdf/PdfSurface.tsx`; its callers: `media/[id]/hostedReader.ts` (the visit and its revision), `media/[id]/MediaPaneBody.tsx` and `x/captures/[id]/CapturePaneBody.tsx` (the entry, the port's registration, and the `restored` they hand the arrival as `ready`, which means "the first claim has settled" until pr 3 cuts the wait), `lib/reader/deviceProgress.ts` (the device and retained progress ports), `lib/workspace/paneReturnMemento.tsx`, `app/s/PublicShareReader.tsx` (its entry); the other writers: `media/[id]/SelectionDock.tsx`, `components/workspace/WorkspacePaneCanvas.tsx`; `lib/find/useFind.ts` (a source change paints) | `decide` and its shell; one commander; rules 1, 4 and 8 to 13 | page 6 |
+| **3 activations** | `lib/workspace/store.tsx` (boot, `nexus:navigate`), `lib/workspace/model.ts`, `lib/authored/BrowserWorkspace.tsx` (the incoming pane), `lib/host/policy.tsx` (the mark), `lib/reader/sourceArrival.ts` (the reader's branches), `hostedReader.ts`, `PublicShareReader.tsx`; the deliveries that call `inspect` today, and their `onIntent`: `MediaPaneBody.tsx`, `CapturePaneBody.tsx`, `lib/documentReader/annotations.ts` | rules 2 and 5 to 7 | 2; page 7; coordinates 3 |
+| **4 a capture's find and ribbon** | cut by answer 34 | — | — |
+| **5 a capture's dock** | cut by answer 34 | — | — |
+| **6 the core's edge** | moved to new `lib/reader/annotations/`: `lib/documentReader/annotations.ts`, `chrome/ReaderAnnotation.tsx`, `chrome/CompactAnnotations.tsx` (if still used; else deleted), with the rules they use from `chrome/chrome.module.css`; `lib/reader/locationJson.ts` inlined into `lib/documentReader/location.ts`, its one importer; every importer of the three: `media/[id]/annotations.ts`, `useAnnotationVerbs.ts`, `useSelectionComposer.ts`, `selectionDrafts.ts`, `SelectionDock.tsx`, `MediaPaneBody.tsx`, `evidence/EvidenceRow.tsx`, `x/captures/[id]/CapturePaneBody.tsx` (if still there), `lib/chat/readerIntent.ts`, `lib/resourceGraph/links.ts`; `eslint.config.mjs` (the line) | nothing under `lib/documentReader` imports the notes, the resources or the arrival; nothing a reader sees changes | 3; coordinates 3 |
 
 each pr passes `./scripts/test` alone, android build included. pr 3 adds `MainActivity.kt` only if journey 6 shows the launch intent read twice.
 
@@ -181,16 +165,15 @@ each pr passes `./scripts/test` alone, android build included. pr 3 adds `MainAc
 - `hostedReader.ts`: `useReaderVisit`. `sourceArrival.ts`: the reader's wait on `restored` and its `RestoreVisit` branches. the purpose itself stays: the note pane and the librarian read it.
 - `store.tsx`: boot seeding every pane's target as an open.
 - `progress.ts`: `hooks.remote` applying a snapshot through the navigator.
-- the three outside writers: the dock's `scrollTop`, the footer marker's `scrollIntoView`, the canvas's restore of a reader port.
-- `CapturePaneBody.tsx`'s own ports and arrival; `CompactAnnotations.tsx`'s selection and mark dialogs.
+- two outside writers: the dock's `scrollTop`, the canvas's restore of a reader port.
 - `lib/reader/locationJson.ts`.
-- records: restored-arrivals-reapply-on-reload is resolved by rule 5 and pane-return-overwrites-a-newer-place by rule 10. these are re-run and closed or kept on what they show: reader-phone-first-scroll-undone (journey 4), mobile-reader-return-loses-inspection-target (journey 3), workspace-deep-link-reverts-during-reader-jump, source-target-resolution-can-reorder-arrivals. hosted-passage-return-misses-saved-cursor has no known cause (a return to a saved locator lands at the top); pr 2 reproduces and fixes it before crediting it. the three shelf records cite code deleted in `cd6cece4b`; pr 1 verifies and deletes them.
+- records: restored-arrivals-reapply-on-reload is resolved by rule 5 and pane-return-overwrites-a-newer-place by rule 10. these are re-run and closed or kept on what they show: reader-phone-first-scroll-undone (journey 4), mobile-reader-return-loses-inspection-target (journey 3), workspace-deep-link-reverts-during-reader-jump, source-target-resolution-can-reorder-arrivals. hosted-passage-return-misses-saved-cursor has no known cause (a return to a saved locator lands at the top); pr 2 reproduces and fixes it before crediting it. downloaded-reader-inspection-header is pr 2's: journey 3 runs once more on a downloaded edition, and the record is closed or kept on what it shows.
 
 ## proof and delivery
 
-**before pr 2 is written,** instrument every mover of the port on the baseline and run journey 4 on the handset under cpu throttle. the first-scroll defect has no confirmed cause; the trace names it. if the cause is layout, rule 11 carries the fix.
+**before pr 2 is written,** on its base after the page's pr 6, instrument every mover of the port and run journey 4 on the handset under cpu throttle, twenty runs. the first-scroll defect has no confirmed cause; the trace, hashed outside scratch, names it. if the cause is layout, rule 11 carries the fix; if not, this contract names the event that does before pr 2 begins. `ReaderPosition.tla` gains the observed movement as an action and is rechecked.
 
-each journey counts the owner's commands by reason through a temporary probe, and fails if the port moves without a command or an input.
+each journey counts the owner's commands by reason through a temporary probe, and fails if the port moves without a command or an input. no journey moves the port by focus, by the browser's own find or by a capture's footer marker; the focus an arrival gives the text does not scroll.
 
 | # | journey | red today because |
 | --- | --- | --- |
@@ -202,8 +185,7 @@ each journey counts the owner's commands by reason through a temporary probe, an
 | 6 | paste the linked address into a new tab: one command to the passage. then each of these gives none: reload; the browser's session restored; a step back to it through history; a return from the page cache; a second restored pane on the same address. on the handset an app link gives one, cold and warm; relaunching from the launcher after it gives none | boot cannot tell them apart |
 | 7 | read on the desk, hide the tab, read further on the handset, show the tab: the desk is at the handset's place. repeat with the desk shown: the desk holds the place, saves nothing until ruled, and both verbs work, in reading and on an excursion | passes today; the regression case for rules 9 and 12 |
 | 8 | on the handset read to one paragraph, switch pane, read further on the desk, switch back: the handset opens at the desk's place and its next scroll does not undo it. the same from an excursion: it returns to the excursion with the desk's place held | the older place is restored and saved over the newer |
-| 9 | open a book cold at a saved place, so the column is placed before its face arrives; open the pane menu and resize the pane mid-read; reorder two panes; seek the player beside an open book; select on the phone so the dock lifts the port; open a capture's marker: the reading paragraph holds, or moves by one command, and the mode and saved place do not change | a reflow or a reconcile can move it; three writers are outside any owner |
-| 10 | in a captured thread: find a phrase, see the ribbon, mark a passage from the dock; an unplaced mark is still in the list | no find, ribbon or dock |
+| 9 | open a book cold at a saved place, so the column is placed before its face arrives; open the pane menu and resize the pane mid-read; reorder two panes; seek the player beside an open book; select on the phone so the dock lifts the port: the reading paragraph holds, or moves by one command, and the mode and saved place do not change | a reflow or a reconcile can move it; the dock and the canvas write outside any owner |
 
 each within 400 ms, five cold and five warm, desk and handset. the refactor reports lines and branches of `runtime.ts`, `navigator.ts`, `sourceArrival.ts` and the two pane bodies against the base.
 
@@ -221,13 +203,14 @@ each within 400 ms, five cold and five warm, desk and handset. the refactor repo
 | freshness is a mark in the history entry | a duplicated tab does not follow its link. whether a restored webview keeps the mark is unknown until journey 6 runs |
 | the open waits for the saved place | on a slow network the open is as slow as that read |
 | identity stays a string | five grammars and six parsers remain. typing it inside the client would have stranded nothing stored; it was cut as scope |
-| two bodies and one wiring, not one host | the bodies still differ in what they add, and their adapters are kept in step by hand |
-| captures gain no contents and no recorded reading | a capture has no sections, and reading activity is keyed by media id on the server |
+| the capture rows are cut, by the owner's ruling | a capture has no find, no ribbon and no dock, and keeps its two dialogs, until the x posts cut deletes its pane; if that cut slips, for as long. [compact-reader-second-passage-grammar](issues/compact-reader-second-passage-grammar.md) stays open until then |
+| two bodies, no shared wiring | prs 2 and 3 carry two bodies across instead of one hook: each edit to the entry, the port's registration and the arrival is made twice and kept in step by hand, once in a body that is to be deleted |
+| a capture's footer marker is left alone | it moves the port outside the owner until the fore-edge's pr 2 or the x posts cut deletes it. the owner observes it: the place follows, nothing is saved, the mode holds. no journey covers it |
 | `blur` is no longer away | a shown but unfocused window holds a newer place instead of following it |
-| a capture keeps its list of highlights | the compact surface survives as a list; only its dialogs go |
-| the core's edge is cut, by the owner's ruling | a pr of sixteen files that changes nothing a reader sees, last in the order so each file moves after its other editors are done. the html renderer stays an import of the core: four other callers share it |
+| pr 6 moves the compact surface only if it is still used | `CompactAnnotations.tsx` has one user, the capture body. the x posts cut deletes the body and leaves the surface with none; pr 6 then deletes it instead of moving it. if pr 6 comes first, it moves whole, dialogs included |
+| the core's edge is cut, by the owner's ruling | a pr of seventeen files that changes nothing a reader sees, last in the order so each file moves after its other editors are done. the html renderer stays an import of the core: four other callers share it |
 | two panes on one work are left as they are | on one device the last pane to save wins, silently. [recorded](issues/two-panes-one-work-last-save-wins.md) |
 
 ## non-goals
 
-a typed identity. a durable visit. two panes on one work. the progress port's reconcile rule and its copy. how connections follow the reader. the pdf surface's zoom drift. section labels at clamped ends. moving the html renderer. a find kept across a pane switch. opening before the saved place is read.
+a typed identity. a durable visit. two panes on one work. the progress port's reconcile rule and its copy. how connections follow the reader. the pdf surface's zoom drift. section labels at clamped ends. moving the html renderer. a find kept across a pane switch. opening before the saved place is read. a capture's find, ribbon and dock.
