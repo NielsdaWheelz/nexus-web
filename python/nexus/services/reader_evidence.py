@@ -35,8 +35,6 @@ from nexus.schemas.reader_document_map import (
 from nexus.schemas.resource_items import (
     CitationSourceTargetKey,
     LocatedSourceLocationOut,
-    ResourceItemOut,
-    SourceTargetOut,
     UnavailableSourceLocationOut,
 )
 from nexus.schemas.retrieval import EpubFragmentOffsetsLocator, WebTextOffsetsLocator
@@ -103,6 +101,48 @@ def build_reader_evidence(
     viewer_id, media_id = reading.viewer_id, reading.media_id
     media_kind = reading.scope.source_format if reading.scope is not None else reading.kind
     canonical_media_id, page_count = reading.source_media_id, reading.page_count
+
+    def is_current(locator: dict[str, object]) -> bool:
+        return locator_is_current_for_media(
+            locator,
+            media_id=canonical_media_id,
+            fragment_indexes=fragment_indexes,
+            page_count=page_count,
+        )
+
+    def placed(
+        locator: dict[str, object], ref: str, timed: tuple[str, float] | None
+    ) -> ReaderEvidenceResolvedOut:
+        parsed = assert_resource_ref(ref)
+        order = (
+            locator if timed is None else {"fragment_id": timed[0], "start_offset": int(timed[1])}
+        )
+        return ReaderEvidenceResolvedOut(
+            anchor=ReaderEvidenceAnchorOut.model_validate(
+                {
+                    "locator": locator,
+                    "passage_anchor_id": parsed.id if parsed.scheme == "passage_anchor" else None,
+                }
+            ),
+            order_key=order_key_from_locator(order, fragment_indexes) or ref,
+        )
+
+    def resolve_locator(locator: dict[str, object], ref: str) -> ReaderEvidenceResolutionOut:
+        if not is_current(locator):
+            return ReaderEvidenceUnavailableOut(reason="Stale")
+        timed = timed_fragment_offset(locator, fragment_ranges, fragment_times)
+        if timed is None and locator.get("type") in (
+            "transcript_time_range",
+            "audio_time_range",
+            "video_time_range",
+        ):
+            return ReaderEvidenceUnavailableOut(reason="Unanchorable")
+        try:
+            return placed(locator, ref, timed)
+        except ValidationError:
+            # justify-ignore-error: a local locator outside reader grammar is explicitly stale.
+            return ReaderEvidenceUnavailableOut(reason="Stale")
+
     highlight_refs = {f"highlight:{highlight.id}" for highlight in highlights}
     direct_refs = {
         connection.other.ref
@@ -244,20 +284,8 @@ def build_reader_evidence(
         )
         resolution = (
             ReaderEvidenceUnavailableOut(reason="Stale")
-            if unresolved
-            or not locator_is_current_for_media(
-                locator,
-                media_id=canonical_media_id,
-                fragment_indexes=fragment_indexes,
-                page_count=page_count,
-            )
-            else _resolved(
-                locator=locator,
-                fragment_indexes=fragment_indexes,
-                fragment_ranges=fragment_ranges,
-                fragment_times=fragment_times,
-                ref=ref,
-            )
+            if unresolved or not is_current(locator)
+            else placed(locator, ref, None)
         )
         roots[ref] = ReaderEvidenceRootOut(
             ref=ref,
@@ -300,34 +328,30 @@ def build_reader_evidence(
         if root is None:
             item = connection.other if cited else items[ref]
             target = citation_targets.get(connection.edge_id) if cited else targets.get(ref)
+            resolution = None
+            if (
+                target is not None
+                and target.source_activation is not None
+                and target.source_activation.resource_ref == f"media:{media_id}"
+            ):
+                location = target.location
+                if isinstance(location, UnavailableSourceLocationOut):
+                    resolution = ReaderEvidenceUnavailableOut(
+                        reason="Missing" if item.missing else "Unanchorable"
+                    )
+                elif isinstance(location, LocatedSourceLocationOut):
+                    resolution = resolve_locator(location.locator.model_dump(mode="json"), item.ref)
             root = ReaderEvidenceRootOut(
                 ref=ref,
                 content=ReaderEvidenceResourceOut(item=item),
-                resolution=_resource_resolution(
-                    target=target,
-                    media_id=media_id,
-                    canonical_media_id=canonical_media_id,
-                    item=item,
-                    fragment_indexes=fragment_indexes,
-                    page_count=page_count,
-                    fragment_ranges=fragment_ranges,
-                    fragment_times=fragment_times,
-                ),
+                resolution=resolution,
             )
             roots[key] = root
         add_direct_fact(root, connection)
 
     if passage_connections:
         placements = {
-            anchor_id: _locator_resolution(
-                locator=locator,
-                ref=f"passage_anchor:{anchor_id}",
-                canonical_media_id=canonical_media_id,
-                fragment_indexes=fragment_indexes,
-                page_count=page_count,
-                fragment_ranges=fragment_ranges,
-                fragment_times=fragment_times,
-            )
+            anchor_id: resolve_locator(locator, f"passage_anchor:{anchor_id}")
             for anchor_id, (_, locator) in read_linked_passage_locators(
                 db, viewer_id=viewer_id, anchors={near.id for _, near, _ in passage_connections}
             ).items()
@@ -393,97 +417,6 @@ def build_reader_evidence(
         for marker in markers_for(embeds, roots_out)
     )
     return ReaderEvidenceProjection(roots=packed_roots, markers=packed_markers)
-
-
-def _resource_resolution(
-    *,
-    target: SourceTargetOut | None,
-    media_id: UUID,
-    canonical_media_id: UUID,
-    item: ResourceItemOut,
-    fragment_indexes: dict[str, int],
-    page_count: int | None,
-    fragment_ranges: dict[str, tuple[int, int]],
-    fragment_times: dict[str, tuple[int, int]],
-) -> ReaderEvidenceResolutionOut | None:
-    if (
-        target is None
-        or target.source_activation is None
-        or target.source_activation.resource_ref != f"media:{media_id}"
-    ):
-        return None
-    if isinstance(target.location, UnavailableSourceLocationOut):
-        return ReaderEvidenceUnavailableOut(reason="Missing" if item.missing else "Unanchorable")
-    if not isinstance(target.location, LocatedSourceLocationOut):
-        return None
-    return _locator_resolution(
-        locator=target.location.locator.model_dump(mode="json"),
-        ref=item.ref,
-        canonical_media_id=canonical_media_id,
-        fragment_indexes=fragment_indexes,
-        page_count=page_count,
-        fragment_ranges=fragment_ranges,
-        fragment_times=fragment_times,
-    )
-
-
-def _locator_resolution(
-    *,
-    locator: dict[str, object],
-    ref: str,
-    canonical_media_id: UUID,
-    fragment_indexes: dict[str, int],
-    page_count: int | None,
-    fragment_ranges: dict[str, tuple[int, int]],
-    fragment_times: dict[str, tuple[int, int]],
-) -> ReaderEvidenceResolutionOut:
-    if not locator_is_current_for_media(
-        locator,
-        media_id=canonical_media_id,
-        fragment_indexes=fragment_indexes,
-        page_count=page_count,
-    ):
-        return ReaderEvidenceUnavailableOut(reason="Stale")
-    if (
-        locator.get("type") in ("transcript_time_range", "audio_time_range", "video_time_range")
-        and timed_fragment_offset(locator, fragment_ranges, fragment_times) is None
-    ):
-        return ReaderEvidenceUnavailableOut(reason="Unanchorable")
-    try:
-        return _resolved(
-            locator=locator,
-            fragment_indexes=fragment_indexes,
-            fragment_ranges=fragment_ranges,
-            fragment_times=fragment_times,
-            ref=ref,
-        )
-    except ValidationError:
-        # justify-ignore-error: a local locator outside reader grammar is explicitly stale.
-        return ReaderEvidenceUnavailableOut(reason="Stale")
-
-
-def _resolved(
-    *,
-    locator: dict[str, object],
-    fragment_indexes: dict[str, int],
-    fragment_ranges: dict[str, tuple[int, int]],
-    fragment_times: dict[str, tuple[int, int]],
-    ref: str,
-) -> ReaderEvidenceResolvedOut:
-    parsed = assert_resource_ref(ref)
-    timed = timed_fragment_offset(locator, fragment_ranges, fragment_times)
-    ordered_locator: dict[str, object] = (
-        locator if timed is None else {"fragment_id": timed[0], "start_offset": int(timed[1])}
-    )
-    return ReaderEvidenceResolvedOut(
-        anchor=ReaderEvidenceAnchorOut.model_validate(
-            {
-                "locator": locator,
-                "passage_anchor_id": parsed.id if parsed.scheme == "passage_anchor" else None,
-            }
-        ),
-        order_key=order_key_from_locator(ordered_locator, fragment_indexes) or ref,
-    )
 
 
 def _root_sort_key(
