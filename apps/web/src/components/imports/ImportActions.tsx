@@ -1,20 +1,25 @@
 "use client";
 
-import { useCallback, type RefObject } from "react";
+import { useOutcome } from "@/components/feedback/Feedback";
 import MetadataResearchActions from "@/components/media/MetadataResearchActions";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
-import ActionMenu from "@/components/ui/ActionMenu";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import Button from "@/components/ui/Button";
-import { ACTION_CATALOG, BLOCKED_COPY } from "@/lib/actions/catalog";
-import type { ActionCommand } from "@/lib/actions/project";
+import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
+import { BLOCKED_COPY } from "@/lib/actions/catalog";
+import type { ActionCommand } from "@/lib/actions/command";
 import { useActionRuntime, useBusyActionIds } from "@/lib/actions/ResourceActionsProvider";
-import { dismissImports, recoverMedia, type ImportItem, type MediaRecoveryOffer } from "@/lib/imports/api";
-import { useImportCommands } from "@/lib/imports/commands";
-import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 import { assertNever } from "@/lib/assertNever";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import { dismissImports, recoverMedia, type ImportItem, type MediaRecoveryOffer } from "@/lib/imports/api";
+import { uploadSubject, useImportCommands } from "@/lib/imports/commands";
+import { verbDefinition, type VerbId } from "@/lib/menus/catalog";
+import type { HereRow } from "@/lib/menus/subject";
+import { usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { directLinkSource } from "@/lib/resourceGraph/links";
+import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 
-export type Command = Extract<ActionDescriptor, { kind: "command" }>;
+type ImportAction = { readonly verb: VerbId; readonly reason?: string; run(): void | Promise<void> };
+const row = ({ verb, reason, run }: ImportAction): HereRow => reason === undefined
+  ? { kind: "Available", verb, run } : { kind: "Blocked", verb, reason };
 
 /** The speaking slot alone offers a row recovery, and only while raised. */
 export function importRecovery(item: ImportItem): MediaRecoveryOffer | null {
@@ -29,118 +34,126 @@ export function importRecovery(item: ImportItem): MediaRecoveryOffer | null {
   }
 }
 
-/** Exact source-owner expectation, run by each caller on the common action runtime. */
+/** Exact source-owner expectation, used by both row and bulk recovery. */
 export function recoveryCommand(mediaId: string, offer: MediaRecoveryOffer): ActionCommand {
-  const { label } = ACTION_CATALOG[offer.kind];
-  return { ref: `media:${mediaId}`, id: offer.kind, label, feedbackLabel: offer.kind === "RepairSearch" ? "rebuild" : "retry", title: "",
+  const { word } = verbDefinition(offer.kind);
+  return { ref: `media:${mediaId}`, id: offer.kind, label: word, feedbackLabel: word, title: "",
     confirmation: null, tracked: true, execute: () => recoverMedia(mediaId, offer) };
 }
 
-function useRecoveryAction(mediaId: string | null, offer: MediaRecoveryOffer | null): Command | null {
+function useRecoveryAction(mediaId: string | null, offer: MediaRecoveryOffer | null): ImportAction | null {
   const { run } = useActionRuntime();
   const busy = useBusyActionIds(mediaId === null ? null : `media:${mediaId}`);
-  if (mediaId === null || offer === null) return null;
-  const { label, icon: Glyph } = ACTION_CATALOG[offer.kind];
-  return { kind: "command", id: offer.kind, label, icon: <Glyph aria-hidden="true" />, disabled: busy.has(offer.kind),
-    disabledReason: busy.has(offer.kind) ? BLOCKED_COPY.Busy : undefined,
-    onSelect: () => run(recoveryCommand(mediaId, offer)) };
+  return mediaId === null || offer === null ? null : {
+    verb: offer.kind, reason: busy.has(offer.kind) ? BLOCKED_COPY.Busy : undefined,
+    run: () => run(recoveryCommand(mediaId, offer)),
+  };
 }
 
-export function useDismissAction(item: ImportItem): Command | null {
+export function useDismissAction(item: ImportItem): ImportAction | null {
   const { run } = useActionRuntime();
-  const ref = item.media_id === null ? null : `media:${item.media_id}`;
-  const busy = useBusyActionIds(ref).has("Dismiss");
-  if (ref === null || item.dismissal === null) return null;
-  const through = item.dismissal.through;
-  return { kind: "command", id: "Dismiss", label: ACTION_CATALOG.Dismiss.label, icon: null, disabled: busy,
-    disabledReason: busy ? BLOCKED_COPY.Busy : undefined,
-    onSelect: () => run({ ref, id: "Dismiss", label: ACTION_CATALOG.Dismiss.label, feedbackLabel: "dismiss", title: item.title,
-      confirmation: null, tracked: true, execute: () => dismissImports([{ ref: item.ref, through }]) }) };
+  const outcome = useOutcome();
+  const { ref, dismissal, media_id, title } = item;
+  const resource = media_id === null ? null : `media:${media_id}`;
+  const busy = useBusyActionIds(resource).has("Dismiss");
+  if (resource === null || dismissal === null) return null;
+  const { through } = dismissal;
+  return { verb: "Dismiss", reason: busy ? BLOCKED_COPY.Busy : undefined,
+    run: () => run({ ref: resource, id: "Dismiss", label: "dismiss", feedbackLabel: "dismiss", title,
+      confirmation: null, tracked: true, execute: async () => {
+        await dismissImports([{ ref, through }]);
+        outcome.say({ fact: "dismissed." });
+      } }) };
 }
 
-export function importDetailsAction(item: Pick<ImportItem, "ref">, onSelect: (ref: string, trigger: HTMLElement | null) => void): Command {
-  return { kind: "command", id: "ImportDetails", label: ACTION_CATALOG.ImportDetails.label, icon: null,
-    onSelect: ({ triggerEl }) => onSelect(item.ref, triggerEl) };
+export function ImportCommandControl({ action, revalidate }: {
+  readonly action: ImportAction; readonly revalidate: () => void;
+}) {
+  const blocked = action.reason !== undefined || undefined;
+  return <Button aria-disabled={blocked} aria-busy={blocked} aria-description={action.reason}
+    onClick={() => { if (!blocked) void action.run()?.finally(revalidate); }}>
+    {verbDefinition(action.verb).word}
+  </Button>;
 }
 
-export function ImportCommandControl({ action, label = action.label }: { readonly action: Command; readonly label?: string }) {
-  return <Button aria-disabled={action.disabled || undefined} aria-busy={action.disabled || undefined}
-    onClick={event => { if (!action.disabled) action.onSelect({ triggerEl: event.currentTarget, openIntent: "default" }); }}
-  >{label}</Button>;
+export function importDetails(ref: string, select: (ref: string, trigger: HTMLElement | null) => void): HereRow {
+  return { kind: "Available", verb: "ImportDetails", run: ({ returnFocus }) => {
+    const target = returnFocus();
+    select(ref, target instanceof HTMLElement ? target : target?.element ?? null);
+  } };
 }
 
-/** The visit owns uploads; a chooser remains synchronous with explicit activation. */
-function useUploadActions(item: ImportItem) {
+/** The visit owns both the retained retry and the synchronous file picker. */
+function useUploadActions(item: ImportItem, revalidate: () => void): { retry: ImportAction | null; remove: ImportAction | null } {
   const commands = useImportCommands();
   const busy = useBusyActionIds(item.ref);
-  if (item.media_id !== null) return { retry: null, remove: null };
-  const retrying = busy.has("RetryUpload");
-  const removing = busy.has("RemoveUpload");
-  const retry: Command | null = item.classification === "NeedsAttention" && item.obligations.source?.recovery?.kind === "RetryUpload" ? {
-    kind: "command", id: "RetryUpload", label: ACTION_CATALOG.RetryUpload.label, icon: <ACTION_CATALOG.RetryUpload.icon aria-hidden="true" />,
-    disabled: retrying, disabledReason: retrying ? BLOCKED_COPY.Busy : undefined,
-    onSelect: () => commands.retryUpload(item),
-  } : null;
-  const remove: Command = {
-    kind: "command", id: "RemoveUpload", label: ACTION_CATALOG.RemoveUpload.label, icon: null,
-    tone: "danger", disabled: removing, disabledReason: removing ? "removing." : undefined,
-    onSelect: () => { if (!removing && window.confirm(`remove the unfinished import “${item.title}”?`)) commands.removeUpload(item); },
-  };
-  return { retry, remove };
+  const subject = uploadSubject(item);
+  if (subject === null) return { retry: null, remove: null };
+  const upload = { ...subject, revalidate };
+  const reason = busy.has("RemoveUpload") || busy.has("RetryUpload") ? BLOCKED_COPY.Busy : undefined;
+  const retry = item.classification === "NeedsAttention" && item.obligations.source?.recovery?.kind === "RetryUpload"
+    ? { ...commands.retryUpload(upload), reason } : null;
+  return { retry, remove: { verb: "RemoveUpload", reason, run: () => commands.removeUpload(upload) } };
 }
 
-/** One row shortcut, followed by the work's ordinary contextual menu. */
-export function useImportActions({ item, onSelect, triggerRef, returnFocus }: {
+export function useImportActions({ item, title, onSelect, returnFocus, revalidate }: {
   readonly item: ImportItem;
+  readonly title: string;
   readonly onSelect: (ref: string, trigger: HTMLElement | null) => void;
-  readonly triggerRef: RefObject<HTMLButtonElement | null>;
   readonly returnFocus: () => HTMLElement | null;
+  readonly revalidate: () => void;
 }) {
-  const setTrigger = useCallback((node: HTMLButtonElement | null) => { triggerRef.current = node; }, [triggerRef]);
-  const identity = item.can_read || item.can_play ? item.title : item.pointer ?? item.title;
+  const pane = usePaneRuntime();
   const recovery = useRecoveryAction(item.media_id, importRecovery(item));
   const dismiss = useDismissAction(item);
-  const upload = useUploadActions(item);
-  const details = importDetailsAction(item, onSelect);
-  const actions = [details, recovery, dismiss].filter((action): action is Command => action !== null);
-  const attention = item.classification === "NeedsAttention";
+  const { retry, remove } = useUploadActions(item, revalidate);
+  const { summary } = item;
+  const href = item.media_id === null ? null : `/media/${item.media_id}`;
+  const menu = useThingMenu(() => {
+    const here = [importDetails(item.ref, onSelect)];
+    if (retry) here.push(row(retry));
+    if (remove) here.push(row(remove));
+    if (dismiss) here.push(row(dismiss));
+    return {
+      head: { title }, here, revalidate,
+      thing: summary && href ? { kind: "Media", summary, href, playbackSource: null, knownDescriptor: null } : { kind: "Ref" },
+      open: pane && href && (item.can_read || item.can_play) ? { originPaneId: pane.paneId, target: { href, labelHint: item.title } } : null,
+      link: summary ? directLinkSource(`media:${summary.media_id}`, title) : null,
+    };
+  }, { returnFocus: () => returnFocus() ?? findPaneLandmarkFocusTarget(pane?.paneId) });
   const metadata = item.obligations.metadata;
-  const shortcut = !attention ? null : item.primary === "metadata" && item.media_id !== null && metadata !== null
-    ? <MetadataResearchActions mediaId={item.media_id} title={item.title} view={metadata} />
-    : upload.retry ? <ImportCommandControl action={upload.retry} label="choose it again" />
-    : recovery ? <ImportCommandControl action={recovery} label={recovery.id === "RepairSearch" ? "rebuild" : "retry"} />
-    : item.media_id === null && upload.remove ? <ImportCommandControl action={upload.remove} label="remove" />
-    : dismiss ? <ImportCommandControl action={dismiss} label="dismiss" /> : null;
-  const menu = item.media_id === null ? <ActionMenu
-    triggerRef={setTrigger} returnFocusTo={returnFocus} label={`more actions for ${identity}`}
-    source={{ kind: "Immediate", subjectKey: `import:${item.ref}`, title: identity,
-      content: { sections: [{ id: "Import", label: null,
-        options: [details, upload.retry, upload.remove].filter((action): action is Command => action !== null),
-      }] },
-    }}
-  /> : <ContextualActionMenu
-    triggerRef={setTrigger} returnFocusTo={returnFocus}
-    title={identity} subjectKey={`import:${item.ref}`}
-    sections={[{ id: "Occurrence", actions }]}
-    omitResourceActions={recovery ? [recovery.id] : []}
-    navigation={null} resourceRef={assumeCanonicalResourceRef(`media:${item.media_id}`)} label={`more actions for ${identity}`}
-  />;
-  return { shortcut, menu };
+  const shortcut = item.classification !== "NeedsAttention" ? null
+    : item.primary === "metadata" && item.media_id !== null && metadata !== null
+      ? <MetadataResearchActions mediaId={item.media_id} title={item.title} view={metadata} />
+      : retry ? <ImportCommandControl action={retry} revalidate={revalidate} />
+      : recovery ? <ImportCommandControl action={recovery} revalidate={revalidate} />
+      : dismiss ? <ImportCommandControl action={dismiss} revalidate={revalidate} /> : null;
+  return { ...menu, shortcut };
+}
+
+export function ImportRemovalMenu({ title, action, revalidate }: {
+  readonly title: string;
+  readonly action: ImportAction;
+  readonly revalidate: () => void;
+}) {
+  const pane = usePaneRuntime();
+  const { more } = useThingMenu(() => ({ head: { title }, thing: { kind: "Ref" }, here: [row(action)], open: null, link: null, revalidate }),
+    { returnFocus: () => findPaneLandmarkFocusTarget(pane?.paneId) });
+  return <OverflowMenuButton {...more} aria-label={`more import actions for ${title}`} />;
 }
 
 /** Each detail fact invokes its own slot's recovery, even when another slot speaks. */
-export function ImportObligationActions({ item, obligation }: {
+export function ImportObligationActions({ item, obligation, revalidate }: {
   readonly item: ImportItem;
   readonly obligation: "source" | "search";
+  readonly revalidate: () => void;
 }) {
   const offer = item.obligations[obligation]?.recovery ?? null;
   const action = useRecoveryAction(item.media_id, offer?.kind === "RetryUpload" ? null : offer);
-  if (item.media_id === null) return obligation === "source" ? <UploadActions item={item} /> : null;
-  return action ? <ImportCommandControl action={action} label={offer?.kind === "RepairSearch" ? "rebuild" : "retry"} /> : null;
-}
-
-function UploadActions({ item }: { readonly item: ImportItem }) {
-  const { retry, remove } = useUploadActions(item);
-  return retry ? <ImportCommandControl action={retry} label="choose it again" />
-    : remove ? <ImportCommandControl action={remove} label="remove" /> : null;
+  const { retry, remove } = useUploadActions(item, revalidate);
+  if (remove && obligation === "source") return <>
+    {retry ? <ImportCommandControl action={retry} revalidate={revalidate} /> : null}
+    <ImportRemovalMenu title={item.pointer ?? item.title} action={remove} revalidate={revalidate} />
+  </>;
+  return action ? <ImportCommandControl action={action} revalidate={revalidate} /> : null;
 }
