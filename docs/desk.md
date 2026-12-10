@@ -2,7 +2,7 @@
 
 **promise.** the desk shows every pane you have, once, in one row, in your order. a shown pane shows its page. a shelved pane stands where it is as a spine with its name on it. press a spine and it opens where it stands, in the frame of the press. the desk never scrolls sideways, so the window's edge cuts no page. a pane leaves the desk only when you shelve or close it, or when you open something and the room is gone. then the pane you used longest ago is shelved, in place, where you can see it.
 
-**status.** plan, 2026-12-10, no code. baseline main `821835309`. model checked. owner answers of 2026-12-09 and 2026-12-10 are marked **(owner)**; none is a go for code. two adversarial reviews held it, the first on a blocker and seven majors, the second on five majors; all are folded in and the last revision is unreviewed ([review](#review)). [prototype](https://claude.ai/artifact/H9Xd5XDhQvAJcBDardD4Vu) shows the look and the hands, not the store.
+**status.** in build since 2026-12-10 on `feat/desk`, from main `a1940a88d`; the plan was written against `821835309` and no owned file changed between them. model checked. owner answers of 2026-12-09 and 2026-12-10 are marked **(owner)**. the owner gave the go for code on 2026-12-10. two adversarial reviews held it, the first on a blocker and seven majors, the second on five majors; all are folded in and the last revision is unreviewed ([review](#review)). [prototype](https://claude.ai/artifact/H9Xd5XDhQvAJcBDardD4Vu) shows the look and the hands, not the store.
 
 **reading of the request.** "pane tabs" is the strip of pane chips above the desk. the view tabs inside a pane (`components/ui/Tabs.tsx`) stay.
 
@@ -304,7 +304,7 @@ also: the slowest press-to-row in journeys 2 and 8 is recorded and under 400 ms.
 
 ## proof and delivery
 
-the lab runs on macbook through dev-server's `scripts/rehearse-worktree`, with its own synthetic account.
+the lab runs in a second checkout at the revision under test, with its own synthetic account, and nobody edits that checkout during a run (`./scripts/lab --help`). the macbook mandate and `rehearse-worktree` are retired (dev-server `d060b87`, nexus #1216).
 
 0. **rebaseline.** re-read the owned files at the base and the lines cited here. reproduce [pane-resize-clamped-anchor](issues/pane-resize-clamped-anchor.md). read the forced-colours current mark (`PaneShell.module.css:322`) before drawing the ribbon.
 1. **red.** write the eighteen journeys in `apps/web/.nexus-lab/cases/desk-*.ts` and a throwaway `bun test` table for `desk.ts` (each model property as a row; `slots` and `resized` at their floors and in whole pixels). record each red row failing and each guard passing on the base.
@@ -372,7 +372,8 @@ two adversarial reviewers (opus), each fresh, read the plan against the code at 
 | first paint drew one pane, then re-divided | rule 22; journey 14 |
 | `trade` could count a companion twice; a link re-divided the row | `Drawn`; `moveTo` keeps the width; journey 11 |
 | two owners of the order of use | the palette's `mru` goes |
-| journeys 4, 6, 7 could not pass as written; find results; the double press; the drag strategy; the proof host; five citations | all taken |
+| journeys 4, 6, 7 could not pass as written; find results; the double press; the drag strategy; five citations | all taken |
+| name the proof host: macbook | taken, then undone: the mandate had been retired |
 | drop the one-pane waiver from `ShownFits` | not taken: the current pane must show whatever the room. the narrowing is geometry the model leaves out |
 
 **second pass**, on the revision. no blocker. it walked every caller of `commit` and found `settle` right on each; found the focus contract sound, the keys free of clashes, the deletions complete and no file shared by two owners; and found the model true to the prose.
