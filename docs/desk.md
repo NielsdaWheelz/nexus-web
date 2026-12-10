@@ -197,7 +197,7 @@ storing `Drawn` for every shown pane makes the weights equal the pixels, so the 
   | command | replaces | result |
   | --- | --- | --- |
   | `setDesk(desk \| null)` | – | publishes only when a field changed; stores nothing |
-  | `shelvePane(paneId)` | `minimizePane` | `"Shelved" \| "OnlyShownPane" \| "NotShown" \| "NoDesk"` |
+  | `shelvePane(paneId)` | `minimizePane` | `"Shelved" \| "OnlyShownPane" \| "NotShown"`; with no desk no pane is shown, so `"NotShown"` |
   | `openPaneAlone(paneId)` | `maximizePane`, `restoreCanvas` | `WorkspaceSelection \| null`; null with no desk |
   | `resizePanes(change: Resize)` | `resizePrimaryPane` | one commit of `resized(…)`: `primary_width_px` and the companion's `width_px` for every shown pane; nothing with no desk |
   | `activateAdjacentPane` | itself | walks every pane, not the visible ones |
@@ -239,7 +239,7 @@ two buttons: the stand (opens; `data-spine-stand`, `aria-keyshortcuts="Delete"`)
 **`components/workspace/{ResizeHandle,Companion}.tsx`:** `ResizeHandle` gains `edge: "leading" | "trailing"`; on a leading edge a drag toward the start widens. the companion's handle moves from its trailing edge (`Companion.module.css:8`, `Companion.tsx:598-604`) to its leading edge, where it no longer shares an edge with the rule.
 - the ribbon is css on `[data-active]` under a row attribute that says two or more are shown.
 
-**`lib/shortcuts.ts`, `lib/workspace/deskKeybindings.ts`** (renamed from `adjacentPaneKeybindings.ts`): `pane-shelve` (`ArrowDown`, shift) and `pane-alone` (`ArrowUp`, shift) join `pane-next` and `pane-previous`; one listener over the four. it does nothing on `"NoDesk"` or null. `formatShortcut` learns `↑` and `↓`. `PANE_STRIP_DESCRIPTION` and `PANE_STRIP_SHORTCUTS` go; `SPINE_SHORTCUTS` lists the focused-spine keys for settings.
+**`lib/shortcuts.ts`:** `pane-shelve` (`ArrowDown`, shift) and `pane-alone` (`ArrowUp`, shift) join `pane-next` and `pane-previous`. the host holds the one listener over the four, inline: it has one caller, so `adjacentPaneKeybindings.ts` goes. it says the refusal on `"OnlyShownPane"` and does nothing on `"NotShown"` or null. `formatShortcut` learns `↑` and `↓`. `PANE_STRIP_DESCRIPTION` and `PANE_STRIP_SHORTCUTS` go; `SPINE_SHORTCUTS` lists the focused-spine keys for settings.
 
 **palette.** `lib/nexus/model.ts`: `NexusPane.visibility` becomes `shelved: boolean`: there is a desk and the pane is not in `shown`. with no desk nothing is shelved, so a phone's palette gives no pane a state word. `lib/nexus/rows.ts`: the state word is `shelved`. `useNexusController.ts` reads `lastUsed` and deletes `mru`.
 
@@ -268,7 +268,7 @@ one pr, hard cut, three owners with no file in common. k's contracts above are f
 
 | owner | changes | deletes |
 | --- | --- | --- |
-| **k** core | new `lib/workspace/desk.ts`; `lib/workspace/{store.tsx,model.ts,paneSizing.ts}`; `lib/shortcuts.ts`; `lib/workspace/adjacentPaneKeybindings.ts` → `deskKeybindings.ts`; `lib/panes/{paneRouteModel.ts,paneChrome.tsx}` | `lib/workspace/paneControls.ts`; `primaryWidth`; `desktopMaximized`, `maximizePane`, `restoreCanvas`, `minimizePane`, `resizePrimaryPane`; the strip constants; route widths |
+| **k** core | new `lib/workspace/desk.ts`; `lib/workspace/{store.tsx,model.ts,paneSizing.ts}`; `lib/shortcuts.ts`; `lib/panes/{paneRouteModel.ts,paneChrome.tsx}` | `lib/workspace/paneControls.ts`; `lib/workspace/adjacentPaneKeybindings.ts`; `primaryWidth`; `desktopMaximized`, `maximizePane`, `restoreCanvas`, `minimizePane`, `resizePrimaryPane`; the strip constants; route widths |
 | **s** shell | `components/workspace/{WorkspaceHost.tsx,WorkspaceHost.module.css,WorkspacePaneCanvas.tsx,PaneShell.tsx,PaneShell.module.css,ResizeHandle.tsx,ResizeHandle.module.css,Companion.tsx,Companion.module.css}`; new `PaneSpine.{tsx,module.css}`; `components/ui/SurfaceHeader.tsx` (drops `onMouseDown`); `components/feedback/stage.ts` (a comment); `app/globals.css` (`--pane-spine-width` replaces `--pane-strip-height`); the two `intrinsicWidthPx` publishers | `components/workspace/WorkspacePaneStrip.{tsx,module.css}`; `components/workspace/usePaneCanvas.ts` |
 | **p** palette, settings | `lib/nexus/{model,rows}.ts`; `components/nexus/useNexusController.ts`; `app/(authenticated)/settings/keybindings/KeybindingsPaneBody.tsx` | the palette's `mru` |
 
@@ -381,7 +381,7 @@ two adversarial reviewers (opus), each fresh, read the plan against the code at 
 | --- | --- |
 | the installed app at 390 px measured a desk during hydration and would shelve panes on a deep link | the host reads the width class in the effect; journey 18 |
 | the companion's handle and the rule shared an edge, and a companion drag re-divided the desk | rule 14; `Resize`, `resized`; the handle changes sides; journey 17 |
-| nothing forbade shelve or open alone with no desk | `"NoDesk"`; rule 12 |
+| nothing forbade shelve or open alone with no desk | both refuse with no desk; rule 12 |
 | four journeys could not fail on the base | red and guard rows; a stated fixture |
 | nothing drove `isPresented` once the canvas's in-view set went | host contract, "presented" |
 | rule 10 against the machine on navigation; `shown`'s order with no desk; `settle` returning the same object; whole pixels; hold against the touch drag; dnd attributes on the wrap; a companion out on a pane not current; the column probe; "stores nothing" | all taken |

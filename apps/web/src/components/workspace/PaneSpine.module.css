@@ -18,6 +18,7 @@
 
 .spine:is(:hover, :has(:focus-visible)) {
   background: var(--surface-hover);
+  border-inline-end-color: var(--edge);
   color: var(--ink);
 }
 
@@ -59,7 +60,7 @@
   inset-inline: 0;
   inset-block-end: 0;
   block-size: var(--stroke-hairline);
-  background: var(--edge-subtle);
+  background: transparent;
   content: "";
 }
 
@@ -95,7 +96,7 @@
   opacity: 0;
 }
 
-.spine:is(:hover, :focus-within) .close {
+.spine:is(:hover, :has(:focus-visible)) .close {
   opacity: 1;
 }
 

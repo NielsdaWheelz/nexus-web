@@ -97,6 +97,7 @@
 .ghost {
   block-size: 100%;
   inline-size: var(--pane-spine-width);
+  outline: var(--stroke-hairline) solid var(--edge);
   box-shadow: var(--shadow-3);
 }
 

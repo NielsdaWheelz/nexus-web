@@ -403,7 +403,7 @@ function PaneView({
       const onlyShown = shown.length === 1;
       menuActions.push(
         {
-          kind: "command", id: "Pane.Shelve", label: "Shelve", icon: null,
+          kind: "command", id: "Pane.Shelve", label: "Shelve", icon: null, separatorBefore: true,
           disabled: onlyShown, disabledReason: onlyShown ? "the desk keeps one pane open." : undefined,
           restoreFocusOnClose: false, onSelect: () => { shelvePane(paneId); },
         },

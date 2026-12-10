@@ -177,14 +177,15 @@ export default function WorkspaceHost() {
   const shownBefore = useRef<readonly string[] | null>(null);
   useLayoutEffect(() => {
     const before = shownBefore.current;
-    shownBefore.current = shown;
+    // a phone shows its current pane alone, so widening fades in the rest.
+    shownBefore.current = isMobile ? [activeId] : shown;
     if (!before || isMobile || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     for (const id of shown) {
       if (!before.includes(id)) rowRef.current
         ?.querySelector(`:scope > [data-pane-id="${CSS.escape(id)}"] > .${styles.slot}`)
         ?.animate([{ opacity: 0 }, {}], { duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)" });
     }
-  }, [shown, isMobile]);
+  }, [shown, isMobile, activeId]);
 
   const panes = useMemo(() => state.panes.map(pane => {
     const { title: label, detail, mediaKind } = presentations.forVisit(pane.current_visit);
