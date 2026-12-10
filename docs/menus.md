@@ -456,7 +456,7 @@ export function perform(choice: Choice, ctx: ActionContext): Promise<Outcome>;  
   all are computed set-based in `services/media.py`'s `_ROWS_SQL` read, which 12 callers share. activation and metadata retry are not in the record.
   - **gate:** s measures the p50 of a 200-item library listing before and after. a fact that costs more than +20% moves to its chooser, and the pr records which.
 - **`LibraryOut.mutable`** (`schemas/library.py`), so a blocked delete is told apart from an absent one.
-- **`FeedVerbsOut{subscribed, has_entries, feed_url, website_url}`** goes on `FeedIndexItemOut`, `FeedDetailOut` and `FeedActionCanonicalResolutionOut`, which also gains `title` and loses its own `subscribed`. `verbs.subscribed` is the one fact. the record is read from `feed_states`.
+- **`FeedVerbsOut{subscribed, has_entries, feed_url, website_url}`** goes on `FeedIndexItemOut`, `FeedDetailOut` and `FeedActionCanonicalResolutionOut`, which also gains `title` and loses its own `subscribed`. `verbs.subscribed` is the one fact. the feed reader projects the same verb columns for details, index rows, and target resolution.
 - **`finish` and `unread`** (`services/consumption/state.py:167,236`).
   - when `consumption.state`, the shown state, already holds, they skip the override write and its fence. a finish still applies `leave_lectern` (`MediaPaneBody.tsx:966`).
   - unread answers `UnreadOut` with a nullable `override_revision`. null means the item was already unread and has no override row.
