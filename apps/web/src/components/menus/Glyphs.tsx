@@ -8,6 +8,9 @@ import type { Subject } from "@/lib/menus/subject";
 import { verbs } from "@/lib/menus/verbs";
 import { deviceFor, runChoice } from "./MenuHost";
 
+export const mediaRowGlyphs = ["Play", "Pause", "Resume", "Replay", "AddToLectern", "RemoveFromLectern",
+  "CheckLectern", "RetryLectern", "AddToAll"] as const satisfies readonly VerbId[];
+
 export default function Glyphs({ subject, show, returnFocus }: {
   readonly subject: Subject;
   readonly show: readonly VerbId[];

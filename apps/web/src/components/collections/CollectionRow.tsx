@@ -3,7 +3,7 @@
 import { useCallback, useRef, type AnimationEventHandler, type ComponentProps, type ReactNode } from "react";
 import { useThingMenu } from "@/components/menus/useThingMenu";
 import { useSortableContact } from "@/components/sortable/SortableList";
-import Glyphs from "@/components/menus/Glyphs";
+import Glyphs, { mediaRowGlyphs } from "@/components/menus/Glyphs";
 import { usePlaybackSource } from "@/lib/actions/playbackSource";
 import { useMediaRevalidate } from "@/lib/media/MediaSummaryProvider";
 import type { Subject } from "@/lib/menus/subject";
@@ -175,7 +175,7 @@ export default function CollectionRow({
       {row.kind === "note" && row.workDateMark ? <time className={styles.workDate} dateTime={row.workDateMark.date} aria-hidden="true">{row.workDateMark.label}</time> : null}
       {primaryControl ? <span ref={primaryControlRef} data-row-primary-control="">{primaryControl}</span> : null}
       {useNewMenu && menuSubject ? <Glyphs subject={menuSubject}
-        show={["Play", "Pause", "Resume", "Replay", "AddToLectern", "RemoveFromLectern", "CheckLectern", "RetryLectern", "AddToAll"]}
+        show={mediaRowGlyphs}
         returnFocus={returnFocus} /> : row.resourceActions && rowActionsAvailable ? <ResourceActions subject={row.resourceActions} density="Row" returnFocus={returnFocus} afterRemoval={successFocus} /> : null}
       {more}
     </>}
