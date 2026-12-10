@@ -83,7 +83,8 @@ export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptVie
   const resting: ExcerptView = clamp && selected.kind === "content"
     ? table ? {kind: "table_summary"} : {...selected, omitted_before: false, omitted_after: false}
     : selected;
-  const incomplete = excerptClipped(resting);
+  const canReadOmission = clamp !== null && excerptClipped(resting)
+    && (clamp.whole.kind === "read" || !excerptClipped(clamp.whole.excerpt));
   const expandable = !table || clamp?.whole.kind === "read" || clamp?.whole.excerpt.kind === "content";
   const close = (restore: boolean) => {
     if (restore) trigger.current?.focus({ preventScroll: true });
@@ -114,7 +115,7 @@ export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptVie
       const more = trigger.current?.getBoundingClientRect().height ?? 0;
       const hidden = text.scrollHeight - box.height;
       // Missing selected words have no measurable height in a bounded preview.
-      element.dataset.fold = expandable && (incomplete || hidden > Math.max(more, Number.parseFloat(lh)) + 0.5) ? "cut" : "whole";
+      element.dataset.fold = expandable && (canReadOmission || hidden > Math.max(more, Number.parseFloat(lh)) + 0.5) ? "cut" : "whole";
       const next = text.getBoundingClientRect();
       if ((old && old !== element.dataset.fold) || next.width !== size.width || next.height !== size.height || lh !== lineHeight) {
         if (lift.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
@@ -131,7 +132,7 @@ export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptVie
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", measure);
     };
-  }, [lines, excerpt, expandable, incomplete]);
+  }, [lines, excerpt, expandable, canReadOmission]);
 
   const liftProps = { root, lift, id, color, door, close };
   return <div ref={root} className={styles.passage} data-passage="" data-lines={lines}
