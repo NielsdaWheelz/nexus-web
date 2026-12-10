@@ -37,7 +37,7 @@ import type { ReaderDestination } from "../location";
 import { activateReaderDestination } from "../navigation";
 import type { PdfState, ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
-import { measureScrollport, readScrollport, nextFrame, useScrollport } from "../scrollport";
+import { measureScrollport, readScrollport, nextFrame, shiftScrollport, useScrollport } from "../scrollport";
 import { createPdfFind } from "./find";
 import { pageSize, quadContains, quadRects, rangeQuads, toPage, uncoveredPencil } from "./geometry";
 import { loadPdfJs, PDF_ASSETS } from "./pdfjs";
@@ -654,6 +654,7 @@ export default function PdfSurface({
         if ("identity" in to && to.identity !== doc.identity) {
           return { kind: "Unavailable", reason: "SourceChanged" };
         }
+        if ("kind" in to && to.kind === "shift") return shiftScrollport(container.current!, to.by);
         if (!("offsetPx" in to) && to.kind === "pdf_find") {
           const hit = await live.current!.find.replay(to, signal, inspectionSignal);
           if (signal.aborted) return { kind: "Cancelled" };

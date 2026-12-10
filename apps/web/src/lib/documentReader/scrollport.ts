@@ -8,13 +8,21 @@ import { isEditableTarget } from "@/lib/ui/eventTarget";
 import type { ReaderRuntime } from "./runtime";
 
 const SCROLL_INDICATOR_IDLE_MS = 400;
-const readerPorts = new WeakSet<HTMLElement>();
+const readerPorts = new WeakMap<HTMLElement, () => void>();
 
 /** Text and pdf share input ownership through their actual mounted scrollports. */
 export function readerScrollport(target: EventTarget | null): HTMLElement | null {
   for (let node = target instanceof Element ? target : null; node !== null; node = node.parentElement)
     if (node instanceof HTMLElement && readerPorts.has(node)) return node;
   return null;
+}
+
+/** A keyed pane move changes geometry; its reader still owns the placement. */
+export function reflowReaderPort(port: HTMLElement): boolean {
+  const reflow = readerPorts.get(port);
+  if (!reflow) return false;
+  reflow();
+  return true;
 }
 
 /** One snapshot separates visible obstruction from the stable navigation line. */
@@ -38,6 +46,13 @@ export function measureScrollport(port: HTMLElement | null): DOMRect | null {
   return readScrollport(port)?.bounds ?? null;
 }
 
+/** The positioner's relative command clamps through the same native port as a wheel. */
+export function shiftScrollport(port: HTMLElement, by: number): { readonly kind: "Arrived" | "Unchanged" } {
+  const before = port.scrollTop;
+  port.scrollTop = before + by;
+  return { kind: port.scrollTop === before ? "Unchanged" : "Arrived" };
+}
+
 export function useScrollport(
   ref: RefObject<HTMLElement | null>,
   runtime: ReaderRuntime,
@@ -57,7 +72,7 @@ export function useScrollport(
   useLayoutEffect(() => {
     const port = ref.current;
     if (!port) return;
-    readerPorts.add(port);
+    readerPorts.set(port, () => geometryChanged("Layout"));
     // justify-type-assertion: DocumentReader mounts its indicator before surface effects run.
     const indicator = indicatorRef.current!;
     let frame = 0;
