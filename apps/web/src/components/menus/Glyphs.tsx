@@ -7,7 +7,8 @@ import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { verbDefinition, type VerbId } from "@/lib/menus/catalog";
 import type { Subject } from "@/lib/menus/subject";
 import { verbs } from "@/lib/menus/verbs";
-import { deviceFor, runChoice } from "./MenuHost";
+import { runChoice } from "@/lib/menus/perform";
+import { deviceFor } from "./MenuHost";
 
 export const mediaRowGlyphs = ["Play", "Pause", "Resume", "Replay", "AddToLectern", "RemoveFromLectern",
   "CheckLectern", "RetryLectern", "AddToAll"] as const satisfies readonly VerbId[];

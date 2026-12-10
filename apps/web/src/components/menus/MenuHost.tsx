@@ -7,13 +7,10 @@ import { busyActionIds, useActionRuntime } from "@/lib/actions/ResourceActionsPr
 import { admissionReason } from "@/lib/actions/catalog";
 import { isStaleBuild } from "@/lib/api/client";
 import { lecternControl, lecternMembershipIntent } from "@/lib/lectern/lectern";
-import { verbDefinition } from "@/lib/menus/catalog";
 import { externalMediaId } from "@/lib/menus/external";
 import { CLOSED, step, type HostEvent, type HostState } from "@/lib/menus/machine";
-import { performResource } from "@/lib/menus/perform/command";
-import { performExternal } from "@/lib/menus/perform/external";
-import { performMedia } from "@/lib/menus/perform/media";
-import { performFeed } from "@/lib/menus/perform/feed";
+import { runChoice } from "@/lib/menus/perform";
+import type { Run } from "@/lib/menus/perform/command";
 import { feedRef, type MenuOrigin, type Subject, type Thing } from "@/lib/menus/subject";
 import { verbs, type Device, type Menu as MenuData, type Row } from "@/lib/menus/verbs";
 import { useMobileChromeHold } from "@/lib/mobileShell/chrome";
@@ -26,7 +23,6 @@ import { useAnchoredPosition, type Side } from "@/lib/ui/useAnchoredPosition";
 import { usePress } from "@/lib/ui/usePress";
 import Menu, { MenuSheetHeader, menuTarget } from "./Menu";
 
-type Run = ReturnType<typeof useActionRuntime>["run"];
 type OpeningInput<Event> = Event extends HostEvent ? Omit<Event, "id" | "first"> : never;
 export type Start = OpeningInput<Extract<HostEvent, { kind: "Open" }>>;
 export type Source = Readonly<{
@@ -77,30 +73,6 @@ export function deviceFor({ ctx, busy }: ReturnType<typeof useActionRuntime>, th
 const point = (event: MouseEvent) => ({ x: event.clientX, y: event.clientY });
 const roomOf = (root: HTMLElement | null, sheet: boolean) => sheet ? root?.closest("[data-modal-backdrop]") : root;
 const liveRow = '[data-menu-kind]:not([inert] *)';
-
-export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: MenuOrigin,
-  ctx: ReturnType<typeof useActionRuntime>["ctx"], submit: Run, refresh: () => void) {
-  const { choice } = row;
-  const kind = verbDefinition(row.verb).class;
-  const writes = kind !== "Chooser" && kind !== "Navigate";
-  const run: Run = command => submit(writes ? { ...command, execute: async acknowledged => {
-    try { return await command.execute(acknowledged); } finally { refresh(); }
-  } } : command);
-  switch (choice.kind) {
-    case "Media": return performMedia(choice, ctx, run, origin);
-    case "External": return performExternal(choice, ctx, run, origin);
-    case "Feed": return performFeed(choice, ctx, run, origin);
-    case "Resource": return performResource(choice, ctx, run, origin);
-    case "Go": ctx.workspace().activateWorkspaceTarget({ ...choice.target, disposition: { kind: choice.disposition } }); break;
-    case "Link": ctx.overlays.open({ kind: "LinkItem", source: choice.source },
-      { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus }); break;
-    case "Here": return (async () => {
-      try { await choice.run(origin); }
-      catch (error) { ctx.reportDefect({ error }); }
-      finally { if (writes) refresh(); }
-    })();
-  }
-}
 
 function leaveCopy(box: HTMLElement, row: number | null) {
   const rect = box.getBoundingClientRect();
