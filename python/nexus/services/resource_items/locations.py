@@ -20,11 +20,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import UUID
 
-from nexus_text import normalize, quote_context
+from nexus_text import Sources, Span, normalize
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -175,6 +175,7 @@ class _PassageScopeReads:
     sources: locator_resolver.PassageSourceReads
     identities: Mapping[UUID, str]
     partial_tables: Mapping[tuple[UUID, UUID], tuple[tuple[int, int], ...]]
+    context_sources: dict[tuple[UUID, int, int], Sources] = field(default_factory=dict)
 
     def readings(self, source: UUID, reading: UUID | None) -> list[UUID]:
         return [id for id in self.candidates.get(source, ()) if reading is None or id == reading]
@@ -562,11 +563,15 @@ def _resolve_scoped_media_passage(
         else:
             # Current source matching evidence is not a historical capture. Its proved
             # publication supplies canonical affixes inside this exact reading.
-            context = (
-                quote_context(words[bounds[0] : bounds[1]], start - bounds[0], end - bounds[0])
-                if words is not None and bounds is not None
-                else None
-            )
+            context = None
+            if words is not None and bounds is not None:
+                left, right = bounds
+                key = (fragment_id, left, right)
+                prepared = reads.context_sources.get(key)
+                if prepared is None:
+                    prepared = text_quote.OwnerSources.literal(words[left:right]).prepared
+                    reads.context_sources[key] = prepared
+                context = prepared.context(Span(fragment=0, start=start - left, end=end - left))
             quote = quote.model_copy(
                 update={
                     "prefix": context.prefix if context else None,
@@ -1461,28 +1466,10 @@ def current_locator(
             return None
         start, end = raw["start_offset"], raw["end_offset"]
         words = fragment["canonical_text"][start:end]
-        if owner.id in reads.passages.canonical_media:
-            if not locator_resolver.admits_passage(
-                reads.passages, owner.id, fragment["id"], start, end
-            ):
-                return None
-            bounds = next(
-                (
-                    (left, right)
-                    for id, left, right in reads.passages.ranges[owner.id]
-                    if id == fragment["id"] and left <= start and end <= right
-                ),
-                None,
-            )
-            if bounds is None:
-                return None
-            context = quote_context(
-                fragment["canonical_text"][bounds[0] : bounds[1]],
-                start - bounds[0],
-                end - bounds[0],
-            )
-            selector = {**selector, "prefix": context.prefix, "suffix": context.suffix}
-            raw = {**raw, "text_quote_selector": selector}
+        if owner.id in reads.passages.canonical_media and not locator_resolver.admits_passage(
+            reads.passages, owner.id, fragment["id"], start, end
+        ):
+            return None
         if not 0 <= start < end <= len(fragment["canonical_text"]) or not text_quote.reads(
             words, exact
         ):
