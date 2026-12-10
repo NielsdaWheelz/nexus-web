@@ -68,7 +68,7 @@ export function menuCommands(ctx: ActionContext, run: Run, origin: MenuOrigin,
     navigate: (id: ActionId, href: string, entry?: WorkspacePaneEntry) =>
       command(id, () => ctx.workspace().activateWorkspaceTarget({
         originPaneId: paneId, target: { href }, entry,
-        disposition: { kind: origin.openIntent === "new_pane" ? "Fork" : "Follow" },
+        disposition: { kind: "Follow" },
       }), { tracked: false }),
     say: (fact: string) => { if (ctx.isActive()) ctx.feedback.say({ fact }); },
   };
@@ -95,10 +95,9 @@ const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: Resour
   Metadata: ({ subject, remote }, { command, ctx, focus, origin }) => command("Metadata", () => ctx.overlays.open({
     kind: "Metadata", subject, returnFocusTo: origin.opener, fallback: focus.returnFocusFallback,
   }, focus), { remote }),
-  OpenLink: ({ id, href, invalid }, { command, origin }) => command(id, () => {
+  OpenLink: ({ id, href, invalid }, { command }) => command(id, () => {
     if (!/^https?:\/\//i.test(href)) throw new ResourceActionFailure({ fact: invalid });
-    if (origin.openIntent === "new_pane") window.open(href, "_blank", "noopener,noreferrer");
-    else window.location.assign(href);
+    window.location.assign(href);
   }),
   Chat: ({ ref }, { command, ctx, paneId }) => command("Chat", () => launchChatDraft({
     ctx, guard: ctx.workGuard, originPaneId: paneId,

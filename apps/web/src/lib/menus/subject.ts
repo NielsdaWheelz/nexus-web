@@ -8,7 +8,6 @@ import type { ExternalThing } from "./external";
 import type { PlayerDescriptor } from "@/lib/player/playerRuntime";
 import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
-import type { OpenIntent } from "@/lib/ui/targetActivation";
 import type { WorkspaceTargetActivationRequest } from "@/lib/workspace/targetActivation";
 import type { VerbId } from "./catalog";
 
@@ -66,7 +65,6 @@ export type MenuOrigin = Readonly<{
   returnFocus: ReturnFocusTarget;
   paneId: string | null;
   menuRect: DOMRectReadOnly | null;
-  openIntent: OpenIntent;
   word: string;
 }>;
 export type HereChoice = Readonly<{ kind: "Here"; run: (origin: MenuOrigin) => void | Promise<void> }>;

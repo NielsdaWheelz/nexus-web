@@ -27,7 +27,7 @@ export default function Glyphs({ subject, show, returnFocus }: {
   const activity = useSyncExternalStore(busy.subscribe, busy.keys, busy.keys);
   const menu = verbs(subject, deviceFor(runtime, subject.thing, activity));
   return menu?.rows.map(row => {
-    if (row.kind === "Line" || !show.includes(row.verb)) return null;
+    if (!show.includes(row.verb)) return null;
     const { glyph: Glyph } = verbDefinition(row.verb);
     const subscribed = subscriptions[row.verb];
     const icon = subscribed === undefined ? Glyph && <Glyph /> : <FeedSubscriptionIcon subscribed={subscribed} />;
@@ -42,7 +42,7 @@ export default function Glyphs({ subject, show, returnFocus }: {
         const opener = event.currentTarget;
         void runChoice(row, {
           opener, returnFocus, paneId: opener.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null,
-          menuRect: null, word: row.word, openIntent: "default",
+          menuRect: null, word: row.word,
         }, runtime.ctx, runtime.run, subject.revalidate);
       }} />;
   });

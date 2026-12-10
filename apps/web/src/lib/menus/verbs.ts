@@ -19,11 +19,11 @@ export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice 
   | { readonly kind: "Link"; readonly source: ItemLinkSource };
 
 type RowBase = Readonly<{ verb: VerbId; word: string; key: string }>;
-export type Row = (RowBase & (
+export type Row = RowBase & (
   | { readonly kind: "Act"; readonly choice: Choice }
   | { readonly kind: "Turn"; readonly choice: Choice; readonly ask: Ask }
   | { readonly kind: "Blocked"; readonly reason: string }
-)) | { readonly kind: "Line"; readonly key: string; readonly read: () => string; readonly subscribe: (changed: () => void) => () => void };
+);
 
 export type Menu = Readonly<{ head: MenuHead; rows: readonly [Row, ...Row[]] }>;
 export type Device = Readonly<{
@@ -49,7 +49,7 @@ const ownerOnly = "only its owner can do this.";
 const inProgress = "in progress.";
 
 export function verbs(subject: Subject, device: Device): Menu | null {
-  const rows: Exclude<Row, { kind: "Line" }>[] = [];
+  const rows: Row[] = [];
   const block: BlockRow = (verb, reason, key = verb, word = verbDefinition(verb).word) =>
     { rows.push({ kind: "Blocked", verb, word, key, reason }); };
   const add: AddRow = (verb, choice, reason, key = verb, word = verbDefinition(verb).word) => {

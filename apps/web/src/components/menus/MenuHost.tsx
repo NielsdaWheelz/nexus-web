@@ -28,7 +28,7 @@ export type Start = OpeningInput<Extract<HostEvent, { kind: "Open" }>>;
 export type Source = Readonly<{
   opener: HTMLElement;
   returnFocus: MenuOrigin["returnFocus"];
-  build: () => Subject | MenuData | null;
+  build: () => Subject | null;
   retain: () => (() => void) | undefined;
   run: Run;
   rect: DOMRect;
@@ -147,7 +147,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
       if (row?.kind !== "Act" && row?.kind !== "Turn") continue;
       const origin: MenuOrigin = { opener, returnFocus: invocation.returnFocus,
         paneId: opener.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null,
-        menuRect: exit?.rect ?? null, word: row.word, openIntent: "default" };
+        menuRect: exit?.rect ?? null, word: row.word };
       void runChoice(row, origin, latest.current.ctx, invocation.run, refresh);
     }
 
@@ -189,18 +189,16 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
       if (toggle) return;
       const built = source.build();
       if (!built) return;
-      const { menu, refresh } = "thing" in built
-        ? { menu: verbs(built, deviceFor(latest.current, built.thing)), refresh: built.revalidate }
-        : { menu: built, refresh: () => undefined };
+      const menu = verbs(built, deviceFor(latest.current, built.thing));
       if (!menu) return;
       inner.remnant?.remove();
       inner.remnant = null;
       const id = ++inner.sequence;
-      const presentation = { invocation: source, menu, refresh,
+      const presentation = { invocation: source, menu, refresh: built.revalidate,
         release: source.retain(), sheet: getBrowserViewportKind() === "mobile" };
       if (source.position === "Control") source.opener.setAttribute("aria-expanded", "true");
-      const first = incoming.by === "Key" ? menu.rows.findIndex(row => row.kind !== "Line") : -1;
-      send.current(incoming.by === "Mouse" ? { ...incoming, id } : { ...incoming, id, first: first < 0 ? null : first }, presentation);
+      send.current(incoming.by === "Mouse" ? { ...incoming, id }
+        : { ...incoming, id, first: incoming.by === "Key" ? 0 : null }, presentation);
     },
     contact(event) {
       if (event instanceof PointerEvent && event.pointerType === "touch") return event;

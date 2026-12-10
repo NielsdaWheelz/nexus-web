@@ -5,20 +5,19 @@ import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { useIndexRowWindow } from "@/lib/collections/indexRowWindow";
 import type { Point } from "@/lib/menus/machine";
 import type { Subject, MenuOrigin } from "@/lib/menus/subject";
-import type { Menu } from "@/lib/menus/verbs";
 import { haptic } from "@/lib/native/client";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { isMenuKey } from "@/lib/ui/usePress";
 import { MenuContext, type Source, type Start } from "./MenuHost";
 
 type Options = Readonly<{
-  touch?: "Hold" | "Drag" | "Select";
+  touch?: "Hold" | "Select";
   dragContact?: (event: globalThis.PointerEvent) => boolean;
   returnFocus?: MenuOrigin["returnFocus"];
 }>;
 const pointAnchor = ({ x, y }: Point) => new DOMRect(x - 3, y - 12, 6, 24);
 
-export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
+export function useThingMenu(build: () => Subject | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
   const router = useContext(MenuContext);
   const { run } = useActionRuntime();
   const sheet = useIsMobileViewport();
@@ -64,7 +63,7 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
       router.hold(gesture => {
         if (gesture.contact) start(gesture.contact.element, { kind: "Open", by: "Tap" }, "Point", pointAnchor(gesture.contact));
       }, {
-        releaseInPlace: touch === "Drag" || dragContact?.(event.nativeEvent),
+        releaseInPlace: dragContact?.(event.nativeEvent),
         track(element, phase) {
           if (phase === "Held") haptic("Tick");
           else element.toggleAttribute("data-menu-pressing", phase === "Waiting");

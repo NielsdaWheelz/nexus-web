@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Artwork from "@/components/ui/Artwork";
 import { readMobileCssLength } from "@/lib/mobileShell/viewport";
@@ -30,13 +30,8 @@ export function MenuSheetHeader({ head }: { readonly head: MenuHead }) {
   </div>;
 }
 
-function LiveLine({ row, id }: { readonly row: Extract<Row, { kind: "Line" }>; readonly id: string }) {
-  const line = useSyncExternalStore(row.subscribe, row.read, row.read);
-  return <p id={id} className={styles.live}>{line}</p>;
-}
-
 type RowSurface = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "role" | "tabIndex">;
-type ButtonRow = Exclude<Row, { kind: "Line" }> | { readonly kind: "Keep" | "Destroy"; readonly word: string };
+type ButtonRow = Row | { readonly kind: "Keep" | "Destroy"; readonly word: string };
 
 function MenuRow({ row, index, description, lit, surface }: {
   readonly row: ButtonRow; readonly index: number; readonly description?: string;
@@ -145,15 +140,9 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
     }
   }
   const surface: RowSurface = sheet ? { tabIndex: 0 } : { role: "menuitem", tabIndex: -1 };
-  const lineIds: string[] = [];
   const lit = retiring ? null : state.lit;
   let previousSlot = "";
   const rows = menu.rows.flatMap((row, index) => {
-    if (row.kind === "Line") {
-      const lineId = `${id}-line-${index}`;
-      lineIds.push(lineId);
-      return <LiveLine key={row.key} row={row} id={lineId} />;
-    }
     const slot = verbDefinition(row.verb).slot;
     const separate = previousSlot !== "" && previousSlot !== slot;
     previousSlot = slot;
@@ -176,7 +165,7 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
     }}>
     <div className={cx(sheet ? styles.sheet : styles.panel, retiring && styles.retiring)}
       role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title}
-      aria-describedby={lineIds.join(" ") || undefined} data-menu-face="Verbs" tabIndex={-1}
+      data-menu-face="Verbs" tabIndex={-1}
       inert={retiring} aria-hidden={retiring}>
       <div className={styles.face}>{rows}</div>
     </div>
