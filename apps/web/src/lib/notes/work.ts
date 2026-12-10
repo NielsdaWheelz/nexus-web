@@ -3,7 +3,7 @@
 /** Work surfaces borrow the same visit history as their writing. No separate writer. */
 import {createContext, useLayoutEffect, useContext, useState, type KeyboardEvent} from "react";
 import type {Intent} from "@nexus/authored/commands";
-import type {LocalDate, ResourceProjection, TodoState, WorkView} from "@nexus/authored/types";
+import type {LocalDate, ResourceProjection, TodoLifecycle, TodoState, WorkView} from "@nexus/authored/types";
 import {CommandTooLargeError, WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
 import {useOutcome} from "@/components/feedback/Feedback";
 import {useActionRuntime} from "@/lib/actions/ResourceActionsProvider";
@@ -19,6 +19,14 @@ import {OutlineHistoryAllowance} from "./outlineHistoryAllowance";
 import {useWorkHistoryKeys, workHistoryKey} from "./useWorkHistoryKeys";
 
 export type WorkIntent = Extract<Intent, {kind:"set_work_designation"|"set_todo"|"restore_todo_lifecycle"|"set_habit_completion"|"set_card_answer"|"review_card"}>;
+type TodoStatus = Readonly<{kind: "Status"; lifecycle: TodoLifecycle}>;
+type TodoDueDate = Readonly<{kind: "DueDate"; date: LocalDate | null}>;
+export type TodoChoice = TodoStatus | TodoDueDate;
+export type TodoChooser = Readonly<{today: LocalDate}> & (
+  | (TodoStatus & {readonly choose: (choice: TodoStatus) => void})
+  | (TodoDueDate & {readonly choose: (choice: TodoDueDate) => void})
+);
+
 export const WorkHistoryContext = createContext<OutlineHistory | null>(null);
 export const WorkOverlayContext = createContext<string | null>(null);
 

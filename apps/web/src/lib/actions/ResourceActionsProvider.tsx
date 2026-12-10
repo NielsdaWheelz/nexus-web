@@ -57,7 +57,7 @@ import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
 import type { FeedTarget } from "@/lib/feeds/api";
 import type {OutlineHistory} from "@/lib/notes/structure";
-import {WorkOverlayContext} from "@/lib/notes/work";
+import {WorkOverlayContext, type TodoChooser} from "@/lib/notes/work";
 
 import { usePodcastEpisodeCommands } from "@/lib/podcasts/episodeCommands";
 import { installedApp, subscribeAdmission, updateRemedy, type UpdateRemedy } from "@/lib/native/admission";
@@ -73,6 +73,7 @@ import {
 export type Overlay =
   | {readonly kind: "LinkItem"; readonly source: import("@/lib/resourceGraph/links").ItemLinkSource}
   | {readonly kind:"HabitHistory"; readonly ref:string; readonly local_date:string; readonly history:OutlineHistory}
+  | {readonly kind:"TodoChooser"; readonly chooser:TodoChooser}
   | {
       readonly kind: "Metadata";
       readonly subject: MetadataSubject;

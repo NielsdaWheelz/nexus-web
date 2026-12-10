@@ -37,7 +37,8 @@ interface Entry {
  */
 export const ACTION_CATALOG = {
   MakeTask: {label:"make task",icon:null,group:"CreateTransform"},
-  TodoFacts: {label:"todo facts",icon:null,group:"Consume"},
+  TodoStatus: {label:"status…",icon:null,group:"Consume"},
+  TodoDueDate: {label:"due date…",icon:null,group:"Consume"},
   StopTask: {label:"stop tracking task",icon:null,group:"Organize"},
   ResumeTask: {label:"track task again",icon:null,group:"Organize"},
   RepeatDaily: {label:"repeat daily",icon:null,group:"Organize"},

@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, type MouseEvent, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import ItemLink from "@/components/resources/ItemLink";
 import FeedAcquisitionDialog from "@/components/feeds/FeedAcquisitionDialog";
 import FeedEntryRemovalDialog from "@/components/feeds/FeedEntryRemovalDialog";
@@ -19,6 +20,10 @@ import { PaneReturnVisitScope } from "@/lib/workspace/paneReturnMemento";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import { activateTargetAnchor } from "@/lib/panes/targetLinkActivation";
 import HabitHistoryDialog from "@/components/notes/HabitHistoryDialog";
+import Dialog from "@/components/ui/Dialog";
+import TodoDueChooser from "@/components/work/TodoDueChooser";
+import TodoStatusChooser from "@/components/work/TodoStatusChooser";
+import type {TodoChooser} from "@/lib/notes/work";
 import {workHistoryKey} from "@/lib/notes/useWorkHistoryKeys";
 import {useRenderEnvironment} from "@/lib/renderEnvironment/provider";
 
@@ -70,6 +75,8 @@ export function ResourceOverlays({
     >
       {overlay?.kind === "LinkItem" ? <ItemLink key={overlay.key} source={overlay.source} open={overlay.open} onClose={close} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} /> : null}
       {overlay?.kind === "HabitHistory" ? <div onKeyDown={event => workHistoryKey(overlay.history,event.nativeEvent,platform)}><HabitHistoryDialog key={overlay.key} open={overlay.open} noteRef={overlay.ref} local_date={overlay.local_date} history={overlay.history} onClose={close} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback}/></div> : null}
+      {overlay?.kind === "TodoChooser" ? <TodoChooserDialog key={overlay.key} chooser={overlay.chooser}
+        onClose={close} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback}/> : null}
       {overlay?.kind === "Metadata" ? (
         <div onClickCapture={activateMetadataAnchor} onKeyDownCapture={activateMetadataAnchor}>
           <ResourceMetadataOverlay
@@ -112,4 +119,22 @@ export function ResourceOverlays({
       {overlay?.kind === "RemoveFeedItems" ? <FeedStopDialog key={overlay.key} feedId={overlay.feedId} feedKind={overlay.feedKind} title={overlay.title} libraryId={null} items="remove" returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
     </PaneReturnVisitScope>
   );
+}
+
+function TodoChooserDialog({chooser, onClose, returnFocusTo, returnFocusFallback}: {
+  readonly chooser: TodoChooser; readonly onClose: () => void;
+  readonly returnFocusTo: ReturnFocusTarget; readonly returnFocusFallback: ReturnFocusTarget;
+}) {
+  return <Dialog open title={chooser.kind === "Status" ? "status" : "due date"} onClose={onClose}
+    returnFocusTo={returnFocusTo} returnFocusFallback={returnFocusFallback}>
+    {chooser.kind === "Status"
+      ? <TodoStatusChooser lifecycle={chooser.lifecycle} today={chooser.today} onChoose={lifecycle => {
+        flushSync(onClose);
+        chooser.choose({kind: "Status", lifecycle});
+      }}/>
+      : <TodoDueChooser date={chooser.date} today={chooser.today} onChoose={date => {
+        flushSync(onClose);
+        chooser.choose({kind: "DueDate", date});
+      }}/>}
+  </Dialog>;
 }

@@ -6,7 +6,6 @@
 // exactly the state observed for that ref and never reaches another resource. A failed
 // local commit stays with the account's writing runtime, which shows it beside the
 // affected writing and retries its frozen bytes; deletion waits for that retry.
-import { flushSync } from "react-dom";
 import { createElement, useCallback, useState, useSyncExternalStore } from "react";
 import type { LocalDate, ResourceProjection } from "@nexus/authored/types";
 import { useOptionalAuthoredStore } from "@/lib/authored/provider";
@@ -22,11 +21,11 @@ import { ACTION_CATALOG, BLOCKED_COPY, type ActionId, type Confirmation } from "
 import { ResourceActionFailure } from "./project";
 import { useActionRuntime, useBusyActionIds } from "./ResourceActionsProvider";
 import { settleDeletedResourcePanes } from "./settleDeletedResource";
-import {useInvokingWorkHistory, workCommand, type WorkIntent} from "@/lib/notes/work";
+import {useInvokingWorkHistory, workCommand, type TodoChoice, type WorkIntent} from "@/lib/notes/work";
 import {usePaneWorkHistory} from "@/lib/panes/paneChrome";
 import {useAccountToday, ACCOUNT_DAY_UNAVAILABLE} from "@/lib/notes/accountDay";
-import TodoFacts, {type TodoFact} from "@/components/work/TodoFacts";
 import {WorkConversionError, WorkUnavailableError} from "@nexus/authored/types";
+import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 
 /** Server verbs an owned authored resource's local verbs replace; menus drop the remote copies. */
 export const AUTHORED_ACTION_IDS: ReadonlySet<string> = new Set<ActionId>([
@@ -156,25 +155,30 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
         if (designation?.kind !== "habit") actions.push(change("RepeatDaily", "make daily habit",
           {kind: "set_work_designation", ref: owned, designation: {kind: "habit", enabled: true}}, recorded ? conversion : undefined));
         if (work?.designation.kind === "todo" && work.designation.enabled) {
-          const label = ACTION_CATALOG.TodoFacts.label;
-          const disabledReason = busy.has("TodoFacts") ? BLOCKED_COPY.Busy : pending ?? (day === null ? ACCOUNT_DAY_UNAVAILABLE : undefined);
-          actions.unshift({kind: "custom", id: "TodoFacts", label, disabled: disabledReason !== undefined, disabledReason,
-            render: ({closeMenu, presentation}) => createElement(TodoFacts, {
-              lifecycle: work.lifecycle ?? {state: "backlog", completed_on: null},
-              deadline: work.due_date, today: day, disabled: disabledReason !== undefined,
-              presentation: presentation === "menu" ? "menu" : "sheet", onDiscard: closeMenu,
-              onCommit: (fact: TodoFact) => {
-                if (day === null || disabledReason !== undefined) return;
-                const intent: WorkIntent = fact.kind === "lifecycle"
-                  ? {kind: "set_todo", ref: owned, today: day, lifecycle: fact.lifecycle}
-                  : {kind: "set_todo", ref: owned, today: day, lifecycle: null, due_date: fact.due};
-                // Restore attention before the write can move the row.
-                flushSync(closeMenu);
-                void run({ref: owned, id: "TodoFacts", label, feedbackLabel: label, title, confirmation: null, tracked: true,
-                  execute: () => write("TodoFacts", intent)});
-              },
-            }),
-          });
+          const blocked = busy.has("TodoStatus") || busy.has("TodoDueDate") ? BLOCKED_COPY.Busy
+            : pending ?? (day === null ? ACCOUNT_DAY_UNAVAILABLE : undefined);
+          const offer = (current: TodoChoice): ActionDescriptor => {
+            const id = current.kind === "Status" ? "TodoStatus" : "TodoDueDate";
+            return {
+              ...command(id, ({triggerEl}) => {
+                if (day === null) return;
+                const label = ACTION_CATALOG[id].label;
+                const choose = (fact: TodoChoice) => run({ref: owned, id, label, feedbackLabel: label, title,
+                  confirmation: null, tracked: true, execute: () => write(id, fact.kind === "Status"
+                    ? {kind: "set_todo", ref: owned, today: day, lifecycle: fact.lifecycle}
+                    : {kind: "set_todo", ref: owned, today: day, lifecycle: null, due_date: fact.date})});
+                const paneId = triggerEl?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? pane?.paneId ?? null;
+                ctx.overlays.open({kind: "TodoChooser", chooser: {...current, today: day, choose}}, {
+                  anchor: () => triggerEl, returnFocusFallback: () => findPaneLandmarkFocusTarget(paneId),
+                });
+              }, {tracked: false, confirmation: null, blocked}),
+              hasPopup: "dialog",
+            };
+          };
+          actions.unshift(
+            offer({kind: "Status", lifecycle: work.lifecycle ?? {state: "backlog", completed_on: null}}),
+            offer({kind: "DueDate", date: work.due_date}),
+          );
         }
         if (history && work !== null && (designation?.kind === "habit" || work.habit_dates.length)) actions.push(command("HabitHistory",() => {
           const date = today ?? work.habit_dates.at(-1);
