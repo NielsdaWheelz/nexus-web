@@ -974,6 +974,7 @@ function MediaPane({ record, lease, overlay }: {
         reader={reader}
         head={head}
         isMobile={isMobile}
+        lang={media.language ?? undefined}
         showCaptureTitle={false}
         failure={(error, retry) => isApiError(error) ? <Failed error={error} noun="this document’s contents" retry={retry} /> : null}
         saveFailure={positionFeedback.saveFailure}

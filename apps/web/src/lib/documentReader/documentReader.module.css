@@ -85,6 +85,7 @@
   overscroll-behavior-y: contain;
   padding-top: var(--reader-content-inset-top, 0px);
   scroll-padding-top: calc(var(--reader-content-inset-top, 0px) + var(--space-12));
+  container: reader-port / inline-size;
 }
 
 :is(.scrollport, .pdfScrollport):focus-visible {
@@ -180,6 +181,8 @@
   margin-inline: auto;
   padding-block: var(--space-4);
   line-height: var(--reader-line);
+  /* Keep fractional advances for the web face at a device pixel ratio of 1. */
+  text-rendering: geometricPrecision;
 }
 
 .unit > [data-reader-text] {
@@ -192,7 +195,6 @@
   contain-intrinsic-block-size: auto calc(var(--unit-lines) * var(--reader-line));
   content-visibility: auto;
   overflow-clip-margin: 1px; /* The find underline can hang one pixel below the last line. */
-  margin-bottom: var(--space-6);
 }
 
 .transcriptUnit {
@@ -230,8 +232,7 @@
 }
 
 .postMeta,
-.capture,
-.time {
+.capture {
   line-height: var(--leading-normal);
 }
 
@@ -302,20 +303,257 @@
   height: auto;
 }
 
-.time {
-  margin: 0 0 var(--space-1);
-  color: var(--ink-faint);
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
+/* ===== forms =====
+   .frame carries data-form: book (epub), essay (web article, thread), talk (transcript).
+   every rule is rooted at a unit's text, `.unit > [data-reader-text]`, and stops at an embed,
+   `[data-document-embed-ui]`. excerpts, notes and previews render outside a frame and are untouched.
+   L is --reader-line. every vertical length below is a whole L, or a half L paired with another
+   half L in the same box, so margins that collapse always collapse to whole lines. */
+
+/* units stack on whole lines. a book's units are spine items, and a split chapter must not show
+   its seam; an essay's units are posts, two lines apart (the last paragraph's and the unit's); a
+   talk's are its paragraphs, one line apart, outside the unit so the playback rule stops at the text. */
+.frame[data-form="book"] .unit {
+  margin-bottom: 0;
+}
+.frame:is([data-form="essay"], [data-form="talk"]) .column > .unit {
+  margin-bottom: var(--reader-line);
 }
 
-.time :is(button, a) {
+/* headings, every form. each box is whole lines: h2 4L, h3 3L, h4 and below 2L. half lines are
+   padding, which never collapses; margins are whole lines. */
+.frame[data-form] .unit > [data-reader-text] :is(h2, h3, h4, h5, h6):not([data-document-embed-ui] *) {
+  margin-bottom: 0;
+  padding-block: 0;
+  text-indent: 0;
+  -webkit-hyphens: manual;
+  hyphens: manual;
+  text-wrap: balance;
+}
+.frame[data-form] .unit > [data-reader-text] h2:not([data-document-embed-ui] *) {
+  font-size: 1.5em;
+  line-height: calc(1.5 * var(--reader-line));
+  margin-top: calc(2 * var(--reader-line));
+  padding-bottom: calc(.5 * var(--reader-line));
+}
+.frame[data-form] .unit > [data-reader-text] h3:not([data-document-embed-ui] *) {
+  font-size: 1.25em;
+  line-height: var(--reader-line);
+  margin-top: var(--reader-line);
+  padding-block: calc(.5 * var(--reader-line));
+}
+.frame[data-form] .unit > [data-reader-text] :is(h4, h5, h6):not([data-document-embed-ui] *) {
+  font-size: 1em;
+  font-style: italic;
+  font-weight: inherit;
+  line-height: var(--reader-line);
+  margin-top: var(--reader-line);
+}
+
+/* blocks, every form: one line above and below. in an essay it collapses with a paragraph's line. */
+.frame[data-form] .unit > [data-reader-text] :is(ul, ol, dl, blockquote, figure, table, pre):not([data-document-embed-ui] *) {
+  margin-block: var(--reader-line);
+  margin-inline: 0;
+}
+.frame[data-form] .unit > [data-reader-text] :is(ul, ol):not([data-document-embed-ui] *) {
+  padding-inline-start: 1.5em;
+}
+.frame[data-form] .unit > [data-reader-text] :is(li, dt, dd):not([data-document-embed-ui] *) {
+  margin-block: 0;
+}
+.frame[data-form] .unit > [data-reader-text] dt:not([data-document-embed-ui] *) {
+  font-weight: var(--weight-semibold);
+}
+.frame[data-form] .unit > [data-reader-text] dd:not([data-document-embed-ui] *) {
+  margin-inline: 1.5em 0;
+}
+.frame[data-form] .unit > [data-reader-text] blockquote:not([data-document-embed-ui] *) {
+  padding: 0 0 0 1.5em;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.frame[data-form] .unit > [data-reader-text] hr:not([data-document-embed-ui] *) {
+  box-sizing: content-box;
+  height: var(--reader-line);
+  margin-block: var(--reader-line);
+  border: 0;
+  background: linear-gradient(var(--edge), var(--edge)) center / 4em 1px no-repeat;
+}
+.frame[data-form] .unit > [data-reader-text] pre:not([data-document-embed-ui] *) {
+  padding: calc(.5 * var(--reader-line)) .75em;
+  font-family: var(--font-mono);
+  font-size: .85em;
+  line-height: var(--reader-line);
+  -webkit-hyphens: manual;
+  hyphens: manual;
+  tab-size: 4;
+}
+.frame[data-form] .unit > [data-reader-text] pre code:not([data-document-embed-ui] *) {
+  font-size: inherit;
+  line-height: inherit;
+}
+/* a smaller or other face inside a line must not open it. */
+.frame[data-form] .unit > [data-reader-text] :is(code, kbd, samp, small):not(pre *, [data-document-embed-ui] *) {
+  line-height: 0;
+}
+.frame[data-form] .unit > [data-reader-text] img:not([data-document-embed-ui] *) {
+  margin: 0;
+  border-radius: 0;
+}
+.frame[data-form] .unit > [data-reader-text] figure img:not([data-document-embed-ui] *) {
+  display: block;
+  margin-inline: auto;
+}
+.frame[data-form] .unit > [data-reader-text] figcaption:not([data-document-embed-ui] *) {
+  margin-top: calc(.5 * var(--reader-line));
+  font-size: .85em;
+  line-height: calc(.85 * var(--reader-line));
+}
+.frame[data-form] .unit > [data-reader-text] table:not([data-document-embed-ui] *) {
+  width: auto;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.frame[data-form] .unit > [data-reader-text] :is(th, td):not([data-document-embed-ui] *) {
+  padding-block: 0;
+  padding-inline: 0 1em;
+  border: 0;
+  line-height: var(--reader-line);
+  vertical-align: baseline;
+  text-align: start;
+  -webkit-hyphens: manual;
+  hyphens: manual;
+}
+.frame[data-form] .unit > [data-reader-text] :is(th, td):last-child:not([data-document-embed-ui] *) {
+  padding-inline-end: 0;
+}
+.frame[data-form] .unit > [data-reader-text] th:not([data-document-embed-ui] *) {
+  background: none;
+  box-shadow: inset 0 -1px var(--edge);
+}
+.frame[data-form] .unit > [data-reader-text] caption:not([data-document-embed-ui] *) {
+  line-height: var(--reader-line);
+  font-style: italic;
+  text-align: start;
+}
+/* an embed sets as itself: no indent, no hyphens from the document around it. */
+.frame[data-form] [data-document-embed-ui] {
+  text-indent: 0;
+  -webkit-hyphens: manual;
+  hyphens: manual;
+}
+
+/* book. paragraphs touch and indent. section openings and block boundaries are flush. */
+.frame[data-form="book"] .unit > [data-reader-text] p:not([data-document-embed-ui] *) {
+  margin: 0;
+  text-indent: 1.5em;
+}
+.frame[data-form="book"] .unit > [data-reader-text] :is(h2, h3, h4, h5, h6, header, hr, p[data-break], ul, ol, dl, blockquote, figure, table, pre) + p:not([data-document-embed-ui] *),
+.frame[data-form="book"] .unit > [data-reader-text] :is(blockquote, li, dt, dd, th, td, figure, figcaption, aside) > p:first-child:not([data-document-embed-ui] *),
+.frame[data-form="book"] .unit[data-flush-start] > [data-reader-text] > [data-rendered-html] > p:first-child,
+.frame[data-form="book"] .unit[data-flush-start] > [data-reader-text] > [data-rendered-html] > :first-child > p:first-child:not([data-document-embed-ui] *),
+.frame[data-form="book"] .unit[data-flush-start] > [data-reader-text] > [data-rendered-html] > :first-child > :first-child > p:first-child:not([data-document-embed-ui] *) {
+  text-indent: 0;
+}
+/* a scene break the source drew in text (an asterism, a blank line) stands alone, centred. */
+.frame[data-form="book"] .unit > [data-reader-text] p[data-break]:not([data-document-embed-ui] *) {
+  min-block-size: var(--reader-line);
+  text-align: center;
+  text-indent: 0;
+}
+/* a break is one white line, its rule in the middle. */
+.frame[data-form="book"] .unit > [data-reader-text] hr:not([data-document-embed-ui] *) {
+  margin-block: 0;
+}
+
+/* essay and talk. no indent, one line between paragraphs. */
+.frame:is([data-form="essay"], [data-form="talk"]) .unit > [data-reader-text] p:not([data-document-embed-ui] *) {
+  margin: 0 0 var(--reader-line);
+  text-indent: 0;
+}
+
+.frame[data-form="talk"] .unit > [data-reader-text] p:last-child:not([data-document-embed-ui] *) {
+  margin-bottom: 0;
+}
+
+/* talk. the speaker is a line of small capitals; the time is inter on literata's baseline.
+   narrow: speaker and time share the line above the paragraph. from 52rem: the time hangs in a
+   4em gutter inside the unit, on the first line's baseline. */
+.frame[data-form="talk"] .unit {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  column-gap: .75em;
+  align-items: start;
+}
+.frame[data-form="talk"] .unit > [data-reader-text] {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+.speaker {
+  grid-row: 1;
+  grid-column: 1;
+  margin: 0;
+  line-height: var(--reader-line);
+  font-variant-caps: all-small-caps;
+  letter-spacing: .05em;
+  -webkit-hyphens: manual;
+  hyphens: manual;
+}
+/* the line box is literata's at the body size (the strut); the link inside is inter at
+   line-height 0, so it sits on literata's baseline and never moves it. */
+.time {
+  grid-row: 1;
+  grid-column: 2;
+  margin: 0;
+  line-height: var(--reader-line);
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.time:first-child {
+  grid-column: 1 / -1;
+}
+.time > :is(a, button, span) {
   padding: 0;
   border: 0;
   background: none;
+  font-family: var(--font-sans);
+  font-size: max(var(--text-sm), .75em);
+  font-weight: 400;
+  line-height: 0;
+  letter-spacing: var(--tracking-body);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.time > :is(a, button) {
   color: var(--accent);
-  font: inherit;
   cursor: pointer;
+}
+@container reader-port (min-width: 52rem) {
+  .frame[data-form="talk"] .unit {
+    grid-template-columns: 4em minmax(0, 1fr);
+    margin-inline-start: calc(-1 * var(--space-3));
+    column-gap: 0;
+  }
+  .frame[data-form="talk"] .unit > [data-reader-text],
+  .speaker {
+    grid-column: 2;
+  }
+  .time,
+  .time:first-child {
+    grid-column: 1;
+    padding-inline-end: 1em;
+    text-align: end;
+  }
+}
+
+/* Hyphenation is for phone-class book and essay text that names a language. */
+@media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
+  .frame:is([data-form="book"], [data-form="essay"]) .unit > [data-reader-text][lang]:not([lang=""], [data-document-embed-ui] *) {
+    -webkit-hyphens: auto;
+    hyphens: auto;
+    hyphenate-limit-chars: 6 3 2;
+  }
 }
 
 .end {

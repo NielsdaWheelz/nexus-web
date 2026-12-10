@@ -38,6 +38,12 @@
   font-weight: var(--weight-semibold);
 }
 
+/* a note mark sets in its line and never opens it, wherever this html renders. */
+.renderer :is(sup, sub) {
+  font-size: .7em;
+  line-height: 0;
+}
+
 /* Lists */
 .renderer ul,
 .renderer ol {

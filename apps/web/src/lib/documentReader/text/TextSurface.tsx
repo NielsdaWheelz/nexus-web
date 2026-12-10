@@ -40,6 +40,9 @@ import { activateReaderDestination, ReaderLink } from "../navigation";
 import type { ReaderDestination } from "../location";
 import styles from "../documentReader.module.css";
 
+const BREAK_TEXT = /^[\s*⁂∗✱✲✳✻✽❧☙·•◦~#§†‡—–-]*$/u;
+const BOOK_WRAPPERS = new Set(["DIV", "SECTION", "ARTICLE", "MAIN", "HEADER", "FOOTER", "ASIDE", "NAV"]);
+
 export default function TextSurface({
   runtime,
   doc,
@@ -57,6 +60,15 @@ export default function TextSurface({
 }) {
   const { identity, format, units, length, ranges } = doc;
   const unitTree = useMemo(() => groupUnits(units), [units]);
+  const speakerShown = useMemo(() => {
+    const shown = new Set<string>();
+    let previous: string | null = null;
+    for (const unit of units) {
+      if (unit.speaker && unit.speaker !== previous) shown.add(unit.id);
+      previous = unit.speaker;
+    }
+    return shown;
+  }, [units]);
   const postContext = useId();
   const inputs = useRef({ doc, structure });
   inputs.current = { doc, structure };
@@ -79,6 +91,24 @@ export default function TextSurface({
   const { decorations, activePassage, isMobile } = view;
   const typeKey = useTypeKey();
   const embedded = view.renderEmbed !== undefined || doc.embeds.some((embed) => embed.provider === "x") || unitTree.byEmbed.size > 0;
+
+  // Stamp the rendered paragraphs before the surface measures the ready publication.
+  useLayoutEffect(() => {
+    if (format !== "epub") return;
+    const root = column.current!;
+    for (const p of root.querySelectorAll(":scope > [data-reader-unit] > [data-reader-text] p:not([data-document-embed-ui] *)")) {
+      const text = p.textContent ?? "";
+      p.toggleAttribute("data-break", text.length <= 32 && !p.querySelector("img, svg") && BREAK_TEXT.test(text));
+    }
+    const chapterStarts = new Set(doc.sections.flatMap(({ at }) => at?.offset === 0 ? [at.unit] : []));
+    let before: Element | null = null;
+    for (const unit of root.querySelectorAll<HTMLElement>(":scope > [data-reader-unit]")) {
+      unit.toggleAttribute("data-flush-start", !before?.matches("p:not([data-break])") || chapterStarts.has(unit.dataset.readerUnit!));
+      let last = unit.querySelector(":scope > [data-reader-text] > [data-rendered-html]")?.lastElementChild ?? null;
+      while (last?.lastElementChild && BOOK_WRAPPERS.has(last.tagName)) last = last.lastElementChild;
+      before = last;
+    }
+  }, [identity, format, units, doc.sections]);
 
   const measure = useCallback((cause: "Observation" | "Geometry") => {
     const capture = geometry.current?.capture();
@@ -414,6 +444,7 @@ export default function TextSurface({
                 {view.renderPostActions?.(unit)}
               </div>
             </div> : null}
+            {unit.speaker && speakerShown.has(unit.id) ? <p className={styles.speaker}>{unit.speaker}</p> : null}
             {unit.time ? (
               <p className={styles.time}>
                 {view.onSeekTime ? (
@@ -432,10 +463,9 @@ export default function TextSurface({
                   <span aria-current={playback !== null ? "time" : undefined}
                     aria-label={playback !== null ? "playback position" : undefined}>{clock(unit.time.startMs)}</span>
                 )}
-                {unit.speaker ? ` · ${unit.speaker}` : null}
               </p>
             ) : null}
-            <div data-reader-text="">
+            <div data-reader-text="" lang={view.lang}>
               <HtmlRenderer htmlSanitized={unit.html} headingLevelOffset={1} />
             </div>
             {doc.embeds.filter((embed) => embed.locator.unit_id === unit.id && !embeds.some(([id]) => id === embed.occurrence_key)).map((embed) =>
