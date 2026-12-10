@@ -10,7 +10,7 @@ const output = process.argv[2] === undefined
   ? join(webDir, "../../node/authored/helper.mjs")
   : resolve(process.argv[2]);
 const rules = join(webDir, "../../node/authored/dist/text");
-execFileSync(join(webDir, "../../rust/text/build-wasm/build"), [rules],
+execFileSync(process.execPath, ["run", "build:text-rules"],
   { cwd: webDir, stdio: ["ignore", "ignore", "inherit"] });
 const bytes = readFileSync(join(rules, "nexus_text_wasm_bg.wasm")).toString("base64");
 const bundle = await Bun.build({

@@ -11,6 +11,15 @@ rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknow
 cargo +1.91.1 install --locked wasm-bindgen-cli --version 0.2.105
 ```
 
+after `make setup`, generate the workspace assets and pdf.js files before running `next dev` directly.
+
+```sh
+bun run --cwd apps/web build:android
+bun --cwd apps/web scripts/copy-pdfjs.mjs
+```
+
+before running unit tests that import `@nexus/authored/rules`, run `bun run --cwd apps/web build:text-rules`. the wasm glue lives in `node/authored/dist/text`. `bun run --cwd apps/web build:extension` also generates it before bundling the firefox extension.
+
 android builds also need the android ndk `28.2.13676358` and the four native rust targets.
 
 ```sh
