@@ -1,0 +1,23 @@
+[build-system]
+requires = ["maturin==1.13.0"]
+build-backend = "maturin"
+
+[project]
+name = "nexus-text"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.maturin]
+bindings = "uniffi"
+module-name = "nexus_text"
+features = ["bindgen"]
+locked = true
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "rust-toolchain.toml" },
+    { file = "src/**/*.rs" },
+]

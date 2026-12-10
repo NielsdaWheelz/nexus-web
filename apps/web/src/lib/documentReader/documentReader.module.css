@@ -418,13 +418,6 @@
 .pdfInspection:not([data-reader-inspection="exact"]) {
   border-style: dashed;
 }
-.frame ::highlight(reader-focus) {
-  color: rgba(26, 25, 22, 0.35);
-}
-.frame[data-theme="dark"] ::highlight(reader-focus) {
-  color: rgba(235, 229, 214, 0.3);
-}
-
 @media (max-width: 600px) {
   .frame[data-hyphenation="auto"] .column {
     hyphens: auto;

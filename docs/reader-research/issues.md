@@ -73,7 +73,7 @@ intrinsic to the domain (any design faces them):
 
 plain unfinished work:
 
-- PRES (14), A11Y (5), DEC (8): a missing bundled serif, literal `Inter`, yellow-only ticks, pale pdf ink, disabled-for-current swatch, distraction-free mode that paints nothing, settings that leave the document. none is structural. DEC is deliberate deferral ("deferred by the owner").
+- PRES (14), A11Y (5), DEC (8): a missing bundled serif, literal `Inter`, yellow-only ticks, pale pdf ink, disabled-for-current swatch, the now-removed distraction-free mode that painted nothing, settings that leave the document. none is structural. DEC is deliberate deferral ("deferred by the owner").
 - QUAL (60): mostly unrun journeys and flaky emulators. not defects in the reader, though they reflect a cost of the bundled-webview architecture (proof needs a real handset) and the owner's evidence standard. the 29 lab-harness records would exist under any design that ships an android webview.
 - PLAY (11) is a separate subsystem that shares the pane; podcast-resume is mostly physical-handset qualification.
 
@@ -315,7 +315,7 @@ codes as in section 1. OUT rows are records read and judged not about the readin
 | offline-shelf-reading-is-not-recorded.md | SHELF | ShelfReader no consumption capture | offline reading uncounted |
 | offline-store-corruption.md | SHELF | OfflineStore.wipe | malformed state wipes downloads |
 | companion-nested-note-centering.md | PRES | ResourceOutline first-line geometry | nested note and control baselines independent |
-| distraction-free-focus-mode-paints-nothing.md | PRES | focus mode painter | mode has no effect |
+| distraction-free-focus-mode-paints-nothing.md | PRES | focus mode painter | mode had no effect. removed by reader page pr 2 |
 | folded-provenance-slivers-at-200-percent.md | PRES | row anatomy | 9px provenance |
 | highlight-colours-disable-current-colour.md | PRES | HighlightColourPicker | current colour marked unavailable |
 | highlight-swatches-ignore-dark-reader-inks.md | PRES | reader theme vs room tokens | swatch and map ink mismatch |

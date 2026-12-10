@@ -26,12 +26,11 @@ resize, chrome hold while pdf.js scales, page lookup by box), `DocumentReader.ts
 
 valves spent: (1) crowded rail ticks open the first marker, (2) no note-marker
 hover preview, (3) the document scope folds into one evidence group, (4) rail
-previews are `title` text. not spent: (5) sentence focus folding into paragraph
-(−~30; d9 is not signed, and it would not close the gap). the gate was not raised.
+previews are `title` text. the gate was not raised.
 
 decide: accept the measured sizes as the gate, or name behaviour to cut (candidates:
 the g-chords, the transcript show-notes parser, evidence associations, the pdf
-pane-width negotiation, sentence focus, the link composer's per-code error copy).
+pane-width negotiation, the link composer's per-code error copy).
 
 done when: the owner accepts a new gate or the cuts land under the old one.
 

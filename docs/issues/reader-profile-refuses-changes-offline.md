@@ -6,8 +6,7 @@ admission is verified by code reading only. `ReaderProvider` publishes `editable
 without admission with a fresh Neutral attention notice, "changing reader
 settings requires a connection" (`:105-119`), withdrawn when admission returns
 (`:129-133`). the media view menu's theme row disables with "requires a
-connection" (`app/(authenticated)/media/[id]/chrome.tsx:92-93`); a focus-mode
-chord reaches the same refusal (`:193,200`); the settings form shows the reason
+connection" (`app/(authenticated)/media/[id]/chrome.tsx:92-93`). the settings form shows the reason
 and disables its fieldset
 (`app/(authenticated)/settings/reader/SettingsReaderPaneBody.tsx:36-39`). the
 contract is `docs/modules/reader-implementation.md:199-205`. the plain web never
@@ -20,4 +19,4 @@ decided (owner, 2026-10-25): refuse visibly; never write on reconnect
 (`lib/native/admission.ts:2`, "Ready transitions wake reads, never writes").
 
 resolved when, on a handset with admission not ready, the menu row and the settings
-form are disabled with the reason, and a focus-mode chord shows the refusal notice.
+form are disabled with the reason.

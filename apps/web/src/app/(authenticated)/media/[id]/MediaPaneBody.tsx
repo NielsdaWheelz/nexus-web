@@ -972,7 +972,7 @@ function MediaPane({ record, lease, overlay }: {
   const embeds = doc?.kind === "text" ? doc.embeds : [];
 
   return (
-    <div className={styles.layout} ref={root} tabIndex={-1} data-focus-mode={profile.focus_mode} onBlurCapture={cancelTranscriptFocus}>
+    <div className={styles.layout} ref={root} tabIndex={-1} onBlurCapture={cancelTranscriptFocus}>
       <HostedReaderView
         mediaId={id}
         transcriptReaderKey={snapshot?.transcript_reader_key ?? null}

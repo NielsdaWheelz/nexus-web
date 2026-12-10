@@ -39,15 +39,13 @@ export interface TextCapture {
   readonly placement: Omit<Placement, "identity">;
 }
 export interface TextGeometry {
-  /** The unit's rendered text root. */
-  text(unit: string): Element | null;
   capture(): TextCapture | null;
   /** Keep one destination laid out; a new position releases the previous one. */
   realize(to: ReaderTarget | Placement): () => void;
   /** One synchronous attempt; arrived() verifies it after layout. */
   scrollTo(to: ReaderTarget | Placement): boolean;
   arrived(to: ReaderTarget | Placement): boolean;
-  ranges(unit: string, start: number, end?: number): StaticRange[];
+  ranges(unit: string, start: number, end: number): StaticRange[];
   measurePassage(anchor: TextRange): PassageGeometry | null;
   selection(selection: Selection): {
     readonly kind: "Captured";
@@ -244,7 +242,6 @@ export function createTextGeometry(
   }
 
   return {
-    text,
     realize(to) {
       releaseRealized?.();
       let unit: string | undefined;
@@ -327,7 +324,7 @@ export function createTextGeometry(
     },
     ranges(unit, start, end) {
       const found = entry(unit);
-      return (found && resolveDomTextRanges(found.cursor, start, end ?? found.cursor.length)) ?? [];
+      return (found && resolveDomTextRanges(found.cursor, start, end)) ?? [];
     },
     measurePassage({ unit, start, end }) {
       const bounds = measureScrollport(scrollport);
