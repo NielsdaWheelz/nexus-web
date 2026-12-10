@@ -12,6 +12,7 @@ struct Row {
     is_default: bool,
     role: String,
     order_revision: i64,
+    mutable: bool,
     can_add_content: bool,
     can_manage: bool,
     can_delete: bool,
@@ -30,9 +31,14 @@ pub(crate) async fn list_libraries(
     viewer: VerifiedViewer,
 ) -> Result<Vec<LibraryOut>, ReadFailure> {
     sqlx::query_as::<_, Row>(
-        "SELECT id, name, is_default, role, order_revision, can_add_content, can_manage,
-                can_delete, can_transfer_ownership, can_leave
-         FROM public.library_index($1, true) ORDER BY ordinal",
+        "SELECT l.id, l.name, l.is_default, l.role, l.order_revision,
+                owner_caps.can_delete AS mutable, l.can_add_content, l.can_manage,
+                l.can_delete, l.can_transfer_ownership, l.can_leave
+         FROM public.library_index($1, true) l
+         CROSS JOIN LATERAL public.library_capabilities(
+             l.is_default, l.system_key IS NOT NULL, is_owner => true, is_admin => true
+         ) owner_caps
+         ORDER BY l.ordinal",
     )
     .bind(viewer.id())
     .fetch_all(pool)
@@ -54,6 +60,7 @@ pub(crate) async fn list_libraries(
                 .order_revision
                 .try_into()
                 .map_err(|_| ReadFailure::InvalidRevision)?,
+            mutable: row.mutable,
             can_add_content: row.can_add_content,
             can_manage: row.can_manage,
             can_delete: row.can_delete,

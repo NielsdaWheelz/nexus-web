@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.auth.permissions import feed_catalog_ids_sql
+from nexus.auth.permissions import feed_catalog_ids_sql, media_eligible_sql
 from nexus.errors import ApiErrorCode, InvalidRequestError, NotFoundError
 from nexus.schemas import feed as wire
 from nexus.schemas.collection_index import CollectionIndex
@@ -38,6 +38,10 @@ class FeedState:
     has_entries: bool
     feed_url: str | None
     website_url: str | None
+    title: str
+
+    def verbs(self) -> wire.FeedVerbsOut:
+        return wire.FeedVerbsOut.model_validate(self, from_attributes=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,20 +68,40 @@ def active_subscription_rows_sql() -> str:
     """
 
 
+# a live, directly filed entry is workspace-visible without traversing containment.
+_FILED_FEEDS = f"""
+        WITH filed_feeds AS MATERIALIZED (
+            SELECT DISTINCT e.feed_id FROM feed_entries e
+            JOIN ({library_entries.all_membership_rows_sql()}) member ON member.media_id=e.media_id
+            WHERE e.feed_id=ANY(CAST(:ids AS uuid[]))
+              AND {media_eligible_sql("e.media_id", viewer_param=":viewer_id")}
+        )
+    """
+
+_FEED_VERB_COLUMNS = f"""
+    EXISTS(SELECT 1 FROM ({active_subscription_rows_sql()}) s WHERE s.feed_id=p.id) AS subscribed,
+    filed.feed_id IS NOT NULL AS has_entries
+"""
+
+
 def feed_states(db: Session, *, viewer_id: UUID, feed_ids: list[UUID]) -> dict[UUID, FeedState]:
+    if not feed_ids:
+        return {}
     rows = db.execute(
         text(f"""
-        SELECT p.id,p.kind, CASE WHEN {exportable_feed_sql("p.id")} THEN p.feed_url ELSE NULL END AS feed_url,p.website_url, EXISTS(SELECT 1 FROM ({active_subscription_rows_sql()}) s
-                             WHERE s.feed_id=p.id) AS subscribed,
-               EXISTS(SELECT 1 FROM feed_entries pe
-                      JOIN ({library_entries.library_media_ids_cte_sql(library_param="(SELECT id FROM libraries WHERE is_default AND owner_user_id=:viewer_id)")}) vm ON vm.media_id=pe.media_id
-                      WHERE pe.feed_id=p.id) AS has_entries
-        FROM feeds p WHERE p.id=ANY(CAST(:ids AS uuid[])) AND p.id IN ({readable_feed_ids_sql()})
+        {_FILED_FEEDS}
+        SELECT p.id,p.kind,p.title,p.website_url,
+               CASE WHEN {exportable_feed_sql("p.id")} THEN p.feed_url END AS feed_url,
+               {_FEED_VERB_COLUMNS}
+        FROM feeds p LEFT JOIN filed_feeds filed ON filed.feed_id=p.id
+        WHERE p.id=ANY(CAST(:ids AS uuid[])) AND p.id IN ({readable_feed_ids_sql()})
     """),
-        {"viewer_id": viewer_id, "ids": list(set(feed_ids))},
+        {"viewer_id": viewer_id, "ids": feed_ids},
     )
     return {
-        row.id: FeedState(row.kind, row.subscribed, row.has_entries, row.feed_url, row.website_url)
+        row.id: FeedState(
+            row.kind, row.subscribed, row.has_entries, row.feed_url, row.website_url, row.title
+        )
         for row in rows
     }
 
@@ -134,10 +158,12 @@ def action_facts(
                 continue
             feed_id = by_ref.get(discovery_refs[target.target])
         if feed_id is not None:
+            state = states[feed_id]
             resolution = wire.FeedActionCanonicalResolutionOut(
                 feed_id=feed_id,
-                feed_kind=states[feed_id].kind,
-                subscribed=states[feed_id].subscribed,
+                feed_kind=state.kind,
+                title=state.title,
+                verbs=state.verbs(),
             )
         elif isinstance(target, wire.FeedCanonicalCommitTarget):
             resolution = wire.FeedActionUnavailableResolutionOut(reason="NotFound")
@@ -183,12 +209,15 @@ def hydrate_compact_feed_targets(
 def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
     db: Session, viewer_id: UUID, ids: list[UUID], model: type[T]
 ) -> tuple[dict[UUID, T], dict[UUID, wire.FeedRecurringOut]]:
+    if not ids:
+        return {}, {}
+    scoped = model is wire.FeedIndexItemOut
+    fields = [key for key in model.model_fields if key not in ("contributors", "verbs")]
     columns = {
         f"p.{key}"
         if key != "feed_url"
         else f"CASE WHEN {exportable_feed_sql('p.id')} THEN p.feed_url ELSE NULL END AS feed_url"
-        for key in model.model_fields
-        if key != "contributors"
+        for key in (fields + ["feed_url", "website_url"] if scoped else fields)
     }
     columns.update(
         f"p.{key}"
@@ -205,14 +234,18 @@ def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
             "last_catchup_error_detail",
         )
     )
+    if scoped:
+        columns.add(_FEED_VERB_COLUMNS)
     rows = (
         db.execute(
             text(f"""
+        {_FILED_FEEDS if scoped else ""}
         SELECT {", ".join(sorted(columns))},r.started_at AS run_started_at,
             (r.completed_at IS NULL AND r.failed_at IS NULL AND r.cancelled_at IS NULL
                 AND COALESCE(j.status IN ('pending', 'failed', 'running'), FALSE)) AS work_in_flight,
             COALESCE(hj.status IN ('pending','failed','running'),false) AS history_work_in_flight
         FROM feeds p
+        {"LEFT JOIN filed_feeds filed ON filed.feed_id=p.id" if scoped else ""}
         LEFT JOIN feed_runs r ON r.id=p.head_run_id
         LEFT JOIN background_jobs j ON j.id=r.job_id
         LEFT JOIN feed_runs hr ON hr.id=p.catchup_run_id
@@ -228,10 +261,10 @@ def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
     shows = {}
     recurring = {}
     for row in rows:
-        shows[row["id"]] = model(
-            **{k: row[k] for k in model.model_fields if k != "contributors"},
-            contributors=credits.get(row["id"], []),
-        )
+        payload = {k: row[k] for k in fields} | {"contributors": credits[row["id"]]}
+        if scoped:
+            payload["verbs"] = {key: row[key] for key in wire.FeedVerbsOut.model_fields}
+        shows[row["id"]] = model.model_validate(payload)
         recurring[row["id"]] = wire.FeedRecurringOut(
             state=("running" if row["run_started_at"] else "pending")
             if row["head_run_id"]
@@ -317,25 +350,29 @@ def read_library_feed_index(
     return _library_feeds(dict(snapshot), shows, recurring, wire.LibraryFeedIndexOut)
 
 
+def _destinations(rules: Sequence[Mapping[str, Any]]) -> dict[UUID, list[wire.FeedDestinationOut]]:
+    destinations: dict[UUID, list[wire.FeedDestinationOut]] = {}
+    for rule in rules:
+        destinations.setdefault(UUID(rule["feed_id"]), []).append(
+            wire.FeedDestinationOut(
+                library_id=UUID(rule["library_id"]),
+                name=rule["name"],
+                is_default=rule["is_default"],
+                subscription_id=UUID(rule["id"]),
+                can_add_content=rule["can_manage"],
+            )
+        )
+    return destinations
+
+
 def _library_feeds[T: (wire.LibraryFeedsOut, wire.LibraryFeedIndexOut)](
     snapshot: Mapping[str, Any],
     shows: Mapping[UUID, wire.FeedListItemOut | wire.FeedIndexItemOut],
     recurring: dict[UUID, wire.FeedRecurringOut],
     model: type[T],
 ) -> T:
-    destinations: dict[UUID, list[wire.FeedDestinationOut]] = {}
+    destinations = _destinations(snapshot["rules"])
     history_ids = {UUID(rule["initial_import_id"]) for rule in snapshot["rules"]}
-    for rule in snapshot["rules"]:
-        p = UUID(rule["feed_id"])
-        destinations.setdefault(p, []).append(
-            wire.FeedDestinationOut(
-                library_id=rule["library_id"],
-                name=rule["name"],
-                is_default=rule["is_default"],
-                subscription_id=rule["id"],
-                can_add_content=rule["can_manage"],
-            )
-        )
     operations = [
         imports.import_from_row(row, can_manage=row["can_manage"]) for row in snapshot["imports"]
     ]
@@ -513,6 +550,7 @@ def read_catalog(
     shows, recurring = _catalog(db, viewer_id, list(counts), wire.FeedListItemOut)
     if set(shows) != set(counts):
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Feed not found")
+    states = feed_states(db, viewer_id=viewer_id, feed_ids=list(counts))
     playback_settings = settings.get_settings_many(
         db, viewer_id, [id for id, source in shows.items() if source.kind == "podcast"]
     )
@@ -529,17 +567,7 @@ def read_catalog(
         scoped["order_revision"] = library.order_revision
         scoped["can_manage"] = library.can_add_content
         sections[library.id] = _library_feeds(scoped, shows, recurring, wire.LibraryFeedsOut)
-    destinations: dict[UUID, list[wire.FeedDestinationOut]] = {}
-    for rule in snapshot["rules"]:
-        destinations.setdefault(UUID(rule["feed_id"]), []).append(
-            wire.FeedDestinationOut(
-                library_id=rule["library_id"],
-                name=rule["name"],
-                is_default=rule["is_default"],
-                subscription_id=rule["id"],
-                can_add_content=rule["can_manage"],
-            )
-        )
+    destinations = _destinations(snapshot["rules"])
     operations: dict[UUID, list[wire.FeedImportOut]] = {}
     for row in snapshot["imports"]:
         operation = imports.import_from_row(row, can_manage=row["can_manage"])
@@ -547,6 +575,7 @@ def read_catalog(
     details = {
         feed_id: wire.FeedDetailOut(
             feed=shows[feed_id],
+            verbs=states[feed_id].verbs(),
             destinations=destinations.get(feed_id, []),
             recurring=recurring[feed_id],
             imports=operations.get(feed_id, []),

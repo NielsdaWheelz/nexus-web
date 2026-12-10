@@ -38,6 +38,7 @@ pub struct LibraryOut {
     pub is_default: bool,
     pub role: LibraryRole,
     pub order_revision: OrderRevision,
+    pub mutable: bool,
     pub can_add_content: bool,
     pub can_manage: bool,
     pub can_delete: bool,

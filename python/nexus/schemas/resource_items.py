@@ -16,13 +16,13 @@ from nexus.schemas.closed import Closed
 from nexus.schemas.consumption import PlayerDescriptor
 from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.highlight_color import HighlightColor
-from nexus.schemas.imports import (
+from nexus.schemas.live_reference import LiveLocator, SavedReference
+from nexus.schemas.media_summary import (
+    MediaSummaryOut,
     RepairSearchOffer,
     RepairSourceOffer,
     RetrySourceOffer,
 )
-from nexus.schemas.live_reference import LiveLocator, SavedReference
-from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.schemas.metadata_enrichment import MetadataRetry
 from nexus.schemas.reader_excerpts import ExcerptView
 from nexus.schemas.reader_point import ReaderPointOut

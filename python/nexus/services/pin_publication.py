@@ -546,15 +546,23 @@ class Publication:
         if self.apparatus:
             if self.identity is None:
                 raise ValueError("a source note requires a mounted publication")
-            for item in sorted(self.apparatus):
-                body = reader_apparatus.get_reader_apparatus_detail(
-                    db, viewer_id=viewer, media_id=id, item_id=item, expected_identity=self.identity
-                ).model_dump(mode="json")
-                self.dependencies(body)
-                path = f"{base}/reader-apparatus/{item}?" + urlencode(
-                    {"expected_identity": self.identity}
-                )
-                self.add_json("apparatus", path, {"data": body})
+            owners = sorted(self.apparatus)
+            for start in range(0, len(owners), reader_apparatus.NOTE_BATCH_LIMIT):
+                self.check_time()
+                for detail in reader_apparatus.get_reader_notes(
+                    db,
+                    viewer_id=viewer,
+                    media_id=id,
+                    ids=owners[start : start + reader_apparatus.NOTE_BATCH_LIMIT],
+                    expected_identity=self.identity,
+                ):
+                    body = detail.model_dump(mode="json")
+                    self.dependencies(body)
+                    item = detail.reference_ref.split(":", 1)[1]
+                    path = f"{base}/reader-apparatus/{item}?" + urlencode(
+                        {"expected_identity": self.identity}
+                    )
+                    self.add_json("apparatus", path, {"data": body})
         return self.manifest()
 
     def manifest(self) -> PinManifest:

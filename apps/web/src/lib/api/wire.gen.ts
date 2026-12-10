@@ -2970,7 +2970,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/media/{media_id}/reader-apparatus/{item_id}": {
+    "/media/{media_id}/reader-notes": {
         parameters: {
             query?: never;
             header?: never;
@@ -2978,10 +2978,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Reader Apparatus Detail
-         * @description Complete source-note targets; no locator repair or reading-progress write.
+         * Get Reader Notes
+         * @description Read complete source-note targets for 1 to 32 comma-separated owner ids.
          */
-        get: operations["get_reader_apparatus_detail_media__media_id__reader_apparatus__item_id__get"];
+        get: operations["get_reader_notes_media__media_id__reader_notes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6139,6 +6139,10 @@ export interface components {
             /** Data */
             data: components["schemas"]["ReaderCursorEmpty"] | components["schemas"]["ReaderCursorPositioned"] | components["schemas"]["ReaderCursorUnresolved"];
         };
+        /** Data[UnreadOut] */
+        Data_UnreadOut_: {
+            data: components["schemas"]["UnreadOut"];
+        };
         /** Data[UserProfileOut] */
         Data_UserProfileOut_: {
             data: components["schemas"]["UserProfileOut"];
@@ -6177,6 +6181,11 @@ export interface components {
         Data_list_OracleReadingSummaryOut__: {
             /** Data */
             data: components["schemas"]["OracleReadingSummaryOut"][];
+        };
+        /** Data[list[ReaderApparatusDetailOut]] */
+        Data_list_ReaderApparatusDetailOut__: {
+            /** Data */
+            data: components["schemas"]["ReaderApparatusDetailOut"][];
         };
         /** Data[list[UserSearchOut]] */
         Data_list_UserSearchOut__: {
@@ -7191,8 +7200,9 @@ export interface components {
              * @enum {string}
              */
             kind: "Canonical";
-            /** Subscribed */
-            subscribed: boolean;
+            /** Title */
+            title: string;
+            verbs: components["schemas"]["FeedVerbsOut"];
         };
         /** FeedActionDiscoveryResolutionOut */
         FeedActionDiscoveryResolutionOut: {
@@ -7362,6 +7372,7 @@ export interface components {
             imports: components["schemas"]["FeedImportOut"][];
             playback_settings: components["schemas"]["PodcastPlaybackSettingsOut"] | null;
             recurring: components["schemas"]["FeedRecurringOut"];
+            verbs: components["schemas"]["FeedVerbsOut"];
         };
         /** FeedDiscoveryCommitTarget */
         FeedDiscoveryCommitTarget: {
@@ -7620,6 +7631,7 @@ export interface components {
             kind: "podcast" | "article";
             /** Title */
             title: string;
+            verbs: components["schemas"]["FeedVerbsOut"];
         };
         /** FeedIndexOrder */
         FeedIndexOrder: {
@@ -7978,6 +7990,21 @@ export interface components {
             selected_kind: ("podcast" | "article") | null;
             /** Url */
             url: string;
+        };
+        /**
+         * FeedVerbsOut
+         * @description The facts the viewer's verbs on a feed decide on: an active subscription, entries in
+         *     their All, and its links (the feed's own only where they may export it).
+         */
+        FeedVerbsOut: {
+            /** Feed Url */
+            feed_url: string | null;
+            /** Has Entries */
+            has_entries: boolean;
+            /** Subscribed */
+            subscribed: boolean;
+            /** Website Url */
+            website_url: string | null;
         };
         /** Filing */
         Filing: {
@@ -9125,6 +9152,8 @@ export interface components {
             id: string;
             /** Is Default */
             is_default: boolean;
+            /** Mutable */
+            mutable: boolean;
             /** Name */
             name: string;
             order_revision: components["schemas"]["OrderRevision"];
@@ -9643,6 +9672,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            verbs: components["schemas"]["MediaVerbsOut"];
             x_article_content: components["schemas"]["XArticleContent"] | null;
             x_source_context: components["schemas"]["XSourceContext"] | null;
         };
@@ -9690,6 +9720,43 @@ export interface components {
             transcript_state: components["schemas"]["TranscriptState"] | null;
             /** Work In Flight */
             work_in_flight: boolean;
+        };
+        /**
+         * MediaRecoveryOut
+         * @description One obligation's offer, source then search. A creator's offer the viewer cannot act
+         *     on is blocked.
+         */
+        MediaRecoveryOut: {
+            /** Blocked */
+            blocked: "PermissionDenied" | null;
+            /** Offer */
+            offer: components["schemas"]["RetrySourceOffer"] | components["schemas"]["RepairSourceOffer"] | components["schemas"]["RepairSearchOffer"];
+        };
+        /** MediaRefreshAdmittedOut */
+        MediaRefreshAdmittedOut: {
+            /**
+             * Expected Attempt Id
+             * Format: uuid
+             */
+            expected_attempt_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Admitted";
+        };
+        /** MediaRefreshBlockedOut */
+        MediaRefreshBlockedOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Blocked";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "PermissionDenied" | "TemporarilyUnavailable";
         };
         /** MediaRemovalPreviewOut */
         MediaRemovalPreviewOut: {
@@ -9770,6 +9837,7 @@ export interface components {
             show: components["schemas"]["MediaShowOut"] | null;
             /** Title */
             title: string;
+            verbs: components["schemas"]["MediaVerbsOut"];
             x_article_content: components["schemas"]["XArticleContent"] | null;
         };
         /** MediaSummaryResolutionOut */
@@ -9780,6 +9848,35 @@ export interface components {
              */
             media_id: string;
             summary: components["schemas"]["MediaSummaryOut"] | null;
+        };
+        /**
+         * MediaVerbsOut
+         * @description The facts the viewer's verbs on the media decide on. ``transcript`` is an episode's or
+         *     a video's. A feed entry is an episode or media a feed carries; ``InAll`` means the
+         *     viewer's All includes it.
+         */
+        MediaVerbsOut: {
+            acquisition_revision: components["schemas"]["OrderRevision"];
+            /** Can Delete */
+            can_delete: boolean;
+            /** Downloadable */
+            downloadable: boolean;
+            /**
+             * Feed Entry
+             * @enum {string}
+             */
+            feed_entry: "None" | "InAll" | "NotInAll";
+            /** Has File */
+            has_file: boolean;
+            /** Progress Resettable */
+            progress_resettable: boolean;
+            /** Recovery */
+            recovery: components["schemas"]["MediaRecoveryOut"][];
+            /** Refresh */
+            refresh: (components["schemas"]["MediaRefreshAdmittedOut"] | components["schemas"]["MediaRefreshBlockedOut"]) | null;
+            /** Source Url */
+            source_url: string | null;
+            transcript: components["schemas"]["TranscriptState"] | null;
         };
         /** MessageMetadataOut */
         MessageMetadataOut: {
@@ -10552,7 +10649,7 @@ export interface components {
              * Format Version
              * @constant
              */
-            format_version: 5;
+            format_version: 6;
             lectern: components["schemas"]["LecternOut"];
             /** Libraries */
             libraries: components["schemas"]["CatalogLibraryOut"][];
@@ -12523,17 +12620,6 @@ export interface components {
             /** Passage Anchor Id */
             passage_anchor_id: string | null;
         };
-        /** ReaderEvidenceCountsOut */
-        ReaderEvidenceCountsOut: {
-            /** Citations */
-            citations: number;
-            /** Highlights */
-            highlights: number;
-            /** Links */
-            links: number;
-            /** Machine Links */
-            machine_links: number;
-        };
         /** ReaderEvidenceHighlightOut */
         ReaderEvidenceHighlightOut: {
             /**
@@ -12578,8 +12664,6 @@ export interface components {
         };
         /** ReaderEvidenceOut */
         ReaderEvidenceOut: {
-            apparatus_source: components["schemas"]["SourceAttributionOut"] | null;
-            counts: components["schemas"]["ReaderEvidenceCountsOut"];
             /** Roots */
             roots: components["schemas"]["ReaderEvidenceRootOut"][];
         };
@@ -12619,20 +12703,12 @@ export interface components {
         };
         /** ReaderEvidenceSourceItemOut */
         ReaderEvidenceSourceItemOut: {
-            /** Action Ref */
-            action_ref: string;
-            activation: components["schemas"]["ResourceActivationOut"];
-            /** Label */
-            label: string;
-            /** Link Revision */
-            link_revision: string | null;
             /** Ref */
             ref: string;
-            source: components["schemas"]["SourceAttributionOut"] | null;
         };
         /**
          * ReaderEvidenceSourceReferenceOut
-         * @description A visible owner preview; its publication attribution is shared by Evidence.
+         * @description A note owner and its mark at the reader's own source position.
          */
         ReaderEvidenceSourceReferenceOut: {
             /** Action Ref */
@@ -12648,7 +12724,6 @@ export interface components {
              * @enum {string}
              */
             confidence: "exact" | "strong" | "probable";
-            excerpt: components["schemas"]["ExcerptOut"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -12658,8 +12733,8 @@ export interface components {
             label: string;
             /** Link Revision */
             link_revision: string | null;
-            /** Location Label */
-            location_label: string | null;
+            /** Mark */
+            mark: string | null;
             /** Marker Anchor Id */
             marker_anchor_id: string | null;
             /** Resource Ref */
@@ -12669,18 +12744,13 @@ export interface components {
         };
         /** ReaderEvidenceSourceTargetOut */
         ReaderEvidenceSourceTargetOut: {
-            /**
-             * Apparatus Kind
-             * @enum {string}
-             */
-            apparatus_kind: "footnote_ref" | "endnote_ref" | "bibliography_ref" | "sidenote_ref" | "margin_note_ref" | "footnote" | "endnote" | "bibliography_entry" | "sidenote" | "margin_note" | "reference_section";
             /** Content */
             content: components["schemas"]["ReaderSourceHtmlOut"] | components["schemas"]["ReaderSourceTextOut"] | components["schemas"]["ReaderSourceUnavailableOut"];
             item: components["schemas"]["ReaderEvidenceSourceItemOut"];
+            /** Mark */
+            mark: string | null;
             /** Resolution */
             resolution: components["schemas"]["ReaderEvidenceResolvedOut"] | components["schemas"]["ReaderEvidenceUnavailableOut"];
-            /** Stable Key */
-            stable_key: string;
         };
         /** ReaderEvidenceUnavailableOut */
         ReaderEvidenceUnavailableOut: {
@@ -15746,6 +15816,14 @@ export interface components {
             start: number;
             /** Weight */
             weight: number;
+        };
+        /**
+         * UnreadOut
+         * @description The register revision unread leaves, if one exists.
+         */
+        UnreadOut: {
+            /** Override Revision */
+            override_revision: number | null;
         };
         /**
          * UnreadableActivitySpan
@@ -22612,15 +22690,15 @@ export interface operations {
             };
         };
     };
-    get_reader_apparatus_detail_media__media_id__reader_apparatus__item_id__get: {
+    get_reader_notes_media__media_id__reader_notes_get: {
         parameters: {
             query: {
                 expected_identity: string;
+                ids: string;
             };
             header?: never;
             path: {
                 media_id: string;
-                item_id: string;
             };
             cookie?: never;
         };
@@ -22632,7 +22710,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Data_ReaderApparatusDetailOut_"];
+                    "application/json": components["schemas"]["Data_list_ReaderApparatusDetailOut__"];
                 };
             };
             /** @description Validation Error */
@@ -22911,7 +22989,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Data_ConsumptionOverrideOut_"];
+                    "application/json": components["schemas"]["Data_UnreadOut_"];
                 };
             };
             /** @description Validation Error */

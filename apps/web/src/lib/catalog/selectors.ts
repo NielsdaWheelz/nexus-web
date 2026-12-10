@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import type { Schema } from "@/lib/api/wire";
 import { mediaListFilterFields } from "@/lib/media/mediaListFilter";
 import {
-  effectiveEpisode, episodeDuration, episodeProgress, episodeReadState, episodeRemainingSeconds,
+  effectiveEpisode, episodeDuration, episodeProgress, episodeReadState, episodeRemainingSeconds, episodeResettable,
   type EffectiveEpisode, type ListeningFacts,
 } from "@/lib/consumption/listening";
 
@@ -55,7 +55,8 @@ export function projectCatalog(raw: CatalogIndex, facts: ListeningFacts | null):
     const summary = (value: Schema<"MediaSummaryOut">) => {
       const effective = changed.get(value.media_id);
       return effective === undefined ? value : { ...value, duration: episodeDuration(effective),
-        consumption: { state: episodeReadState(effective), progress: episodeProgress(effective) } };
+        consumption: { state: episodeReadState(effective), progress: episodeProgress(effective) },
+        verbs: { ...value.verbs, progress_resettable: episodeResettable(effective) } };
     };
     const STATE = { Finished: "played", InProgress: "in_progress", Unread: "unplayed" } as const;
     const episodes = raw.value.episodes.map(row => {
@@ -95,7 +96,7 @@ function query(input: URLSearchParams, choices: Readonly<Record<string, readonly
 }
 const sorted = <T,>(rows: readonly T[], rank: (row: T) => number) => [...rows].sort((a, b) => rank(a) - rank(b));
 const index = <T,>(items: T[]) => ({ items });
-const feedRow = ({ id, kind, title, contributors, image_url }: Schema<"FeedListItemOut">): Schema<"FeedIndexItemOut"> => ({ id, kind, title, contributors, image_url });
+const feedRow = ({ feed: { id, kind, title, contributors, image_url }, verbs }: Schema<"FeedDetailOut">): Schema<"FeedIndexItemOut"> => ({ id, kind, title, contributors, image_url, verbs });
 
 export function catalogLibraries(catalog: CatalogIndex): Schema<"CollectionIndex_LibraryOut_"> {
   return index(sorted(catalog.value.libraries, row => row.order.default).map(row => row.value));
@@ -104,7 +105,11 @@ export const catalogLibrary = (catalog: CatalogIndex, id: string) => catalog.lib
 /** Compact section and entry projection share this exact catalog capture. */
 function catalogLibraryFeedIndex(catalog: CatalogIndex, id: string): Schema<"LibraryFeedIndexOut"> | null {
   const section = catalog.librarySources.get(id);
-  return section === undefined ? null : { ...section, subscriptions: section.subscriptions.map(row => ({ ...row, feed: feedRow(row.feed) })) };
+  return section === undefined ? null : { ...section, subscriptions: section.subscriptions.map(row => {
+    const source = catalog.sources.get(row.feed.id);
+    if (!source) throw new Error("catalog subscription has no source");
+    return { ...row, feed: feedRow(source.detail) };
+  }) };
 }
 export const catalogMedia = (catalog: CatalogIndex, id: string) => catalog.media.get(id)?.summary ?? null;
 export const catalogLectern = (catalog: CatalogIndex) => catalog.value.lectern;
@@ -174,7 +179,7 @@ export function catalogFeeds(catalog: CatalogIndex, params = new URLSearchParams
     : sorted(rows, row => {
       switch (sort) { case "recent_entry": case "alpha": return index(row).order[sort]; default: throw invalid(); }
     });
-  return { items: ordered.map(row => feedRow(row.detail.feed)) };
+  return { items: ordered.map(row => feedRow(row.detail)) };
 }
 
 export function catalogFeedEntries(catalog: CatalogIndex, id: string, params = new URLSearchParams()): Schema<"FeedEntryIndexOut"> | null {
