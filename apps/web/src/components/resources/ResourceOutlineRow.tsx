@@ -4,10 +4,8 @@
 // supplied evidence; ordinary authored refs render from the local store, or from a
 // projection the host already holds. Other refs render their server item; by ref
 // they show the local source stub's literal label until it arrives.
-// The occurrence owns only its relationship menu (its outline's unlink, server-fact
-// removal); structure keys, selection and ordering belong to the outline's rootProps.
-// Rows also disclose server facts.
-// Local occurrence actions never wait for a remote resource menu.
+// The occurrence owns relationship actions. Structure, selection and ordering
+// belong to the containing outline.
 import {directLinkSource, itemLinkSource, type ItemLinkSource} from "@/lib/resourceGraph/links";
 import {useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode, type Ref} from "react";
 import * as Icon from "@/lib/ui/icons";
@@ -15,6 +13,7 @@ import MachineText from "@/components/ui/MachineText";
 import {Fact, Failed} from "@/components/feedback/Fact";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import HighlightAnnotation from "@/components/notes/HighlightAnnotation";
+import {useThingMenu} from "@/components/menus/useThingMenu";
 import BoundNoteEditor from "@/components/notes/BoundNoteEditor";
 import BoundPageTitleEditor from "@/components/notes/BoundPageTitleEditor";
 import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
@@ -22,35 +21,36 @@ import {parseBody} from "@nexus/authored/body";
 import type {ResourceProjection} from "@nexus/authored/types";
 import {selectedExcerpt, type ExcerptView} from "@nexus/authored/excerpt";
 import LocalOutline from "@/components/notes/LocalOutline";
-import type {ActionMenuContextAnchorProps} from "@/components/ui/ActionMenu";
+import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import {useChangeStamp} from "@/lib/api/changes";
 import {useIndexRowWindow} from "@/lib/collections/indexRowWindow";
 import {usePaneFreeServerValue} from "@/lib/api/serverState";
 import type {Schema} from "@/lib/api/wire";
-import {useResolvedResourceItem} from "@/lib/media/mediaSummary";
+import {useMediaRevalidate, useMediaSummaryIds} from "@/lib/media/MediaSummaryProvider";
+import {useResolvedResourceItem, type MediaSummary} from "@/lib/media/mediaSummary";
+import {quoted} from "@/lib/menus/catalog";
+import type {HereRow, OpenTarget} from "@/lib/menus/subject";
+import {useAuthoredThing} from "@/lib/menus/useAuthoredThing";
 import {useAuthoredQuery, useWritingRuntime} from "@/lib/notes/hooks";
 import {isAuthoredStorageFailure} from "@/lib/notes/runtime";
 import type {OutlineAnnotationCapability, OutlineController} from "@/lib/notes/outlineController";
 import {usePaneRuntime} from "@/lib/panes/paneRuntime";
-import { paneForkLink } from "@/lib/panes/paneForkLink";
-import { useTouchCapable } from "@/lib/renderEnvironment/provider";
-import {activateTargetLink} from "@/lib/panes/targetLinkActivation";
+import {activateTargetLink, workspaceTargetHref} from "@/lib/panes/targetLinkActivation";
 import {type ConnectionMutation, type ResolvedConnection} from "@/lib/resourceGraph/links";
-import {FactRemovalsContext, type FactRemovalCommand} from "@/lib/resourceGraph/useFactRemovals";
+import {FactRemovalsContext} from "@/lib/resourceGraph/useFactRemovals";
 import {hasAuthoredContent, parseResourceRef} from "@/lib/resourceGraph/resourceRef";
 import {resolveResourceItem} from "@/lib/resources/items";
 import {localResourceHref, localResourceLabel} from "@/lib/resources/localResource";
 import {resourceMetadata} from "@/lib/resources/metadata";
 import {itemMediaKind, resourceType, resourceTypeName} from "@/lib/resources/type";
 import {classifyOutlineOccurrence, enterOutlineOccurrence} from "@/lib/resources/outlineProjection";
-import {assumeCanonicalResourceRef} from "@/lib/sharing/targets";
-import type {ActionDescriptor} from "@/lib/ui/actionDescriptor";
 import {suppressSelectionActivation, type TargetActivationEvent} from "@/lib/ui/targetActivation";
 import {cx} from "@/lib/ui/cx";
+import {isEditableTarget, isInteractiveTarget} from "@/lib/ui/eventTarget";
 import {OpenOutlineScopes, ParentOutlineScope} from "@/lib/resourceGraph/openOutlineScopes";
 import {OutlineEmbeddingOccurrence} from "@/lib/notes/editorHost";
+import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 import RemoteConnections, {useRemoteConnections} from "@/components/connections/RemoteConnections";
-import ContextualActionMenu, {type ContextActionSection} from "./ContextualActionMenu";
 import { FullResourceBody } from "./ExcerptDisclosure";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import { authoredItem } from "@/lib/notes/presentation";
@@ -67,7 +67,7 @@ type Item = Schema<"ResourceItemOut">;
  * The outline rendering a local link owns its unlink: execution, undo, focus, and any
  * failed commit's retry at the outline root, which outlives this row. */
 export type Incoming =
-  | {kind: "link"; linkId: string; parentLabel: string; unlink(): void}
+  | {kind: "link"; linkId: string; parentLabel: string; unlink(): void | Promise<void>}
   | {kind: "edge"; edge_id: string; origin: ResolvedConnection["origin"]; mutation: ConnectionMutation | null;
     creation: ResolvedConnection["creation"]}
   | null;
@@ -77,13 +77,11 @@ type Shared = {
   connection?: ResolvedConnection;
   occurrenceLabel?: string;
   onChanged?: () => void;
+  revalidate?: () => void;
   /** The host shows this passage already: the row is its quote, with no provenance. */
   inSource?: boolean;
-  /** Occurrence verbs for the right menu; `omitResourceActions` drops any resource verb they replace. */
-  rowActions?: ContextActionSection["actions"];
   resourceDetails?: ReactNode;
   details?: ReactNode;
-  omitResourceActions?: readonly string[];
   rootProps?: HTMLAttributes<HTMLElement> & {"data-active"?: boolean; "data-selected"?: boolean; "data-index"?: number; "data-collection-row-id"?: string};
   rowRef?: Ref<HTMLLIElement>;
   authoredByViewer?: boolean;
@@ -96,6 +94,7 @@ type Shared = {
   beforeCollapse?: () => Promise<boolean>;
   annotationFocusRequest?: number | null;
   onAnnotationClose?: () => void;
+  openAnnotation?: () => void;
   /** The body of a containing outline row, which owns the leading column: this row's controls trail its content. */
   inRow?: boolean;
   /** Initial disclosure only; retained user choices take precedence. */
@@ -114,24 +113,18 @@ interface Presentation {
   label: string | null;
   href: string | null;
   marker?: string | null;
+  noteHome?: string | null;
   primary: ReactNode;
   actionRef?: string;
   activation?: Item["activation"];
   missing?: boolean;
+  owner?: {kind: "Media"; summary: MediaSummary} | {kind: "Authored"; resource: ResourceProjection};
   mediaKind?: ReturnType<typeof itemMediaKind>;
   readingKey?: string;
   /** A local highlight's id; its annotation body remains distinct from related resources. */
   highlightId: string | null;
   status: ReactNode;
   annotation?: {resource: ResourceProjection; editable: boolean};
-}
-
-/** A server fact's removal, when its owner offers one; local links unlink through their outline. */
-function factRemoval(incoming: Extract<Incoming, {kind: "edge"}>): {id: string; label: string; command: FactRemovalCommand} | null {
-  const mutation = incoming.mutation;
-  if (mutation === null) return null;
-  return {id: mutation.kind, label: "remove suggested connection",
-    command: {kind: "remove_fact", edge_id: incoming.edge_id}};
 }
 
 export default function ResourceOutlineRow({item, resourceRef, resource, ...shared}: Props) {
@@ -143,16 +136,17 @@ export default function ResourceOutlineRow({item, resourceRef, resource, ...shar
   return <LocalRow {...shared} subject={resourceRef!}/>;
 }
 
-export function ResourceOutlineNoteRow({reference, marker, href, children, ...props}: Shared & {
+export function ResourceOutlineNoteRow({reference, marker, href, home, children, ...props}: Shared & {
   reference: Schema<"ReaderEvidenceSourceReferenceOut">;
   marker: string | null;
   href: string | null;
+  home: string | null;
   children: ReactNode;
 }) {
   const {resource_ref: ref, action_ref: actionRef, label, activation} = reference;
   return <Occurrence {...props} presentation={{
     ref, label, href, actionRef, activation: href === null ? undefined : {...activation, kind: "route", href, unavailable_reason: null},
-    marker, highlightId: null, primary: children, status: null,
+    marker, noteHome: home, highlightId: null, primary: children, status: null,
   }}/>;
 }
 
@@ -202,6 +196,8 @@ function remotePresentation(item: Item, props: Shared): Presentation {
   return {
     ref: item.ref, label: item.label, href: activation.href, actionRef: item.action_ref,
     activation, missing: item.missing, mediaKind: itemMediaKind(item), highlightId: null,
+    owner: body.kind === "media" && item.action_ref === `media:${body.media_summary.media_id}`
+      ? {kind: "Media", summary: body.media_summary} : undefined,
     linkSource: itemLinkSource(item, props.readingRef),
     ...(body.kind === "passage" && !item.ref.startsWith("passage_anchor:") ? {
       readingKey: JSON.stringify([item.action_ref, item.preview.source?.ref ?? null, body.excerpt, body.capture_revision, activation]),
@@ -239,7 +235,8 @@ function ReferenceRow(props: Shared & {subject: string}) {
   const failed = remote.status === "failed";
   const label = stub ? localResourceLabel(stub) : failed ? "unavailable resource" : null;
   if(remote.status==="ready"&&remote.data.authored_by_viewer&&hasAuthoredContent(props.subject))return <LocalRow {...props} authoredByViewer/>;
-  return <Occurrence {...props} presentation={remote.status === "ready" ? {...remotePresentation(remote.data, props), ref: props.subject} : {
+  return <Occurrence {...props} revalidate={() => remote.revalidate({passive: true})}
+    presentation={remote.status === "ready" ? {...remotePresentation(remote.data, props), ref: props.subject} : {
     ref: props.subject, label,
     href: stub ? localResourceHref(stub) : null, highlightId: null,
     primary: label === null ? <span data-resource-primary className={styles.pending}/> : <span data-resource-primary className={factualStyles.named}>{label}</span>,
@@ -276,6 +273,7 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
     : <span data-resource-primary className={factualStyles.named}>{label}</span>;
   return <Occurrence {...props} presentation={{
     ref: props.subject, label, href, primary,
+    owner: resource === null ? undefined : {kind: "Authored", resource},
     linkSource: resource?.visible ? directLinkSource(resource.ref, label) : null,
     highlightId: resource?.kind === "highlight" ? parsed.id : null,
     ...(resource?.kind === "highlight" ? {annotation: {resource, editable}} : {}),
@@ -283,10 +281,10 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
   }}/>;
 }
 
-function Occurrence({presentation, occurrenceKey, incoming, connection, onChanged,
+function Occurrence({presentation, occurrenceKey, incoming, connection, onChanged, revalidate,
   resourceDetails, details, rootProps, rowRef,
-  historical = false, editable: _editable = true, annotationFocusRequest = null, onAnnotationClose, rowActions, inRow = false, ...props}: Shared & {presentation: Presentation}) {
-  const {ref, href, actionRef, activation, missing, highlightId} = presentation;
+  historical = false, annotationFocusRequest = null, onAnnotationClose, openAnnotation, inRow = false, ...props}: Shared & {presentation: Presentation}) {
+  const {ref, href, actionRef, activation, missing, highlightId, owner} = presentation;
   const parsed = parseResourceRef(ref);
   // justify-defect: every occurrence names a canonical displayed resource.
   if (parsed === null) throw new Error(`invalid canonical resource ref: ${ref}`);
@@ -297,7 +295,13 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const marker = hasMark ? <span>{presentation.marker}</span> : parsed.scheme === "note_block" ? "•" : <ResourceTypeIcon type={type}/>;
   const bulletStyle = cx(styles.control, styles.bullet, hasMark && styles.mark, hasMark && excerptStyles.excerpt);
   const runtime = usePaneRuntime();
-  const touch = useTouchCapable();
+  const authored = useAuthoredThing(owner?.kind === "Authored" ? owner.resource : null);
+  const seed = owner?.kind === "Media" ? owner.summary : null;
+  const action = parseResourceRef(actionRef ?? ref);
+  const mediaId = missing !== true && action?.scheme === "media" ? action.id : null;
+  const media = useMediaSummaryIds(mediaId !== null && seed === null ? [mediaId] : []);
+  const summary = mediaId === null ? null : seed ?? media.resolve(mediaId);
+  const revalidateMedia = useMediaRevalidate();
   const writing = useWritingRuntime();
   const outline = useContext(ResourceOutlineContext);
   const branch = useContext(ResourceBranch);
@@ -378,7 +382,6 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const rested = useRef(false); rested.current ||= outline?.settled(occurrenceKey) ?? true;
   const childrenStarted = useRef(false);
   childrenStarted.current ||= annotationActive || open && hasChildren && rested.current;
-  const removal = incoming?.kind === "edge" && writing !== null && !historical ? factRemoval(incoming) : null;
   async function toggle() {
     if (disclosureDisabled) return;
     if (open && props.beforeCollapse && !await props.beforeCollapse()) return;
@@ -386,39 +389,64 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
     if (open) openScopes?.close(occurrenceKey);
     if (outline) outline.toggle(occurrenceKey, !open); else setLocalOpen(!open);
   }
-  function removeFact() {
-    if (!removal || !removals) return;
+  function removeFact(owner: NonNullable<typeof removals>, edgeId: string) {
     const row = element.current;
     const fallback = row?.closest("[data-outline-scope]")?.querySelector<HTMLElement>('ul[tabindex="-1"]');
     const neighbours = fallback && row?.parentElement !== fallback ? [fallback]
       : [row?.nextElementSibling, row?.previousElementSibling, row?.parentElement?.closest("li")].flatMap(node => node
         ? [outlineRowFocusTarget(node as HTMLElement)] : []);
     if (fallback && !neighbours.includes(fallback)) neighbours.push(fallback);
-    removals.remove(occurrenceKey, removal.command, untouched => {
+    return owner.remove(occurrenceKey, {kind: "remove_fact", edge_id: edgeId}, untouched => {
       const ownsFocus = untouched && (row?.contains(document.activeElement) || document.activeElement === document.body);
       onChanged?.();
       outline?.refreshChildren();
       if (ownsFocus) neighbours.find(node => node.isConnected)?.focus({preventScroll: true});
     });
   }
-  const commands: ActionDescriptor[] = [];
-  if (incoming?.kind === "link" && !historical) commands.push({kind: "command", id: "Resource.Relation.unlink",
-    label: `Unlink from ${incoming.parentLabel}`, icon: <Icon.Remove size={16} aria-hidden="true" />, restoreFocusOnClose: false, onSelect: () => incoming.unlink()});
-  if (removal) commands.push({kind: "command", id: `Resource.Relation.${removal.id}`, label: removal.label, icon: <Icon.Remove size={16} aria-hidden="true" />,
-    disabled: unsettled, busy, disabledReason: busy ? "removing" : undefined,
-    restoreFocusOnClose: false, onSelect: removeFact});
+  const here: HereRow[] = [];
+  const noteHome = workspaceTargetHref(presentation.noteHome);
+  if (noteHome && noteHome !== href && runtime) here.push({kind: "Available", verb: "NoteHome", run: () => {
+    runtime.activateTarget({target: {href: noteHome}, disposition: {kind: "Follow"}});
+  }});
+  if (incoming?.kind === "link" && !historical) here.push({kind: "Available", verb: "UnlinkFrom",
+    word: `unlink from ${quoted(incoming.parentLabel)}`, run: () => incoming.unlink()});
+  if (incoming?.kind === "edge" && incoming.mutation && removals && writing !== null && !historical) {
+    here.push(unsettled ? {kind: "Blocked", verb: "RemoveSuggestion", reason: busy ? "removing." : "it may not have gone through."}
+      : {kind: "Available", verb: "RemoveSuggestion", run: () => removeFact(removals, incoming.edge_id)});
+  }
   const made = incoming?.kind === "edge" ? incoming.creation : null;
-  if (made) commands.push({kind: "link", id: "Resource.Creation", label: "View creation", icon: null,
-    href: made.message_id
+  if (made && runtime) {
+    const creation = made.message_id
       ? `/librarian?message=${made.message_id}`
-      : `/settings/librarian?generation_id=${made.generation_id}&tool_call_id=${made.tool_call_id}#writes`});
-  const bullet = (context: Partial<ActionMenuContextAnchorProps>) => href ? <a
+      : `/settings/librarian?generation_id=${made.generation_id}&tool_call_id=${made.tool_call_id}#writes`;
+    here.push({kind: "Available", verb: "ViewCreation", run: () => {
+      runtime.activateTarget({target: {href: creation}, disposition: {kind: "Follow"}});
+    }});
+  }
+  if (hasChildren) here.push(disclosureDisabled || missing === true
+    ? {kind: "Blocked", verb: open ? "Collapse" : "Expand", reason: "linked resources are unavailable here."}
+    : {kind: "Available", verb: open ? "Collapse" : "Expand", run: toggle});
+  const route = workspaceTargetHref(href);
+  const destination: OpenTarget | null = activation?.kind === "external" && href ? {kind: "External", href}
+    : runtime && route ? {originPaneId: runtime.paneId, target: {href: route, labelHint: label}} : null;
+  const link = props.linkSource === undefined ? presentation.linkSource ?? null : props.linkSource;
+  const hasMenu = here.length > 0 || authored.owned || summary !== null || destination !== null || link !== null;
+  const {thing, more} = useThingMenu(() => hasMenu ? {
+    head: {title: label}, open: destination, link, here,
+    thing: summary === null ? authored.thing(openAnnotation) : {kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null},
+    revalidate: authored.owned ? authored.revalidate : summary !== null && seed === null ? media.retry
+      : revalidate ?? (() => {if (mediaId !== null) revalidateMedia([mediaId]);}),
+  } : null, {returnFocus: () => element.current ? outlineRowFocusTarget(element.current) : findPaneLandmarkFocusTarget(runtime?.paneId)});
+  const context: HTMLAttributes<HTMLElement> = hasMenu ? {...thing, "aria-haspopup": more["aria-haspopup"]} : {};
+  const ownsRowMenu = (target: EventTarget | null): target is Element => target instanceof Element
+    && target.closest("[data-outline-occurrence]") === element.current && !isEditableTarget(target);
+  const anchor = href ? <a
     {...context} data-outline-bullet="true" className={bulletStyle} href={href}
     aria-label={`open ${identity}: ${label}`} data-workspace-rich-target="true" data-row-focusable="true"
     onClick={event => activateTargetLink({event, runtime, target: {href, labelHint: label}})}
     onKeyDown={event => {context.onKeyDown?.(event); if (!event.defaultPrevented)
       activateTargetLink({event, runtime, target: {href, labelHint: label}});}}>{marker}</a>
-    : <button {...context} type="button" disabled={commands.length === 0} data-outline-bullet="true"
+    : <button {...context} type="button" disabled={!hasMenu} data-outline-bullet="true"
       className={bulletStyle} aria-label={`actions for ${identity}: ${label}`} data-row-focusable="true">{marker}</button>;
   const disclosure = terminal ? <button ref={attachDisclosure} type="button" className={styles.control}
     disabled={disclosureDisabled} aria-label={`show earlier occurrence of ${label}`}
@@ -428,13 +456,24 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
       aria-controls={open ? childrenId : undefined} disabled={missing === true || disclosureDisabled}
       onClick={toggle} data-row-focusable="true"><Icon.Disclose open={open} size={14}/></button>
     : null;
-  const anchor = commands.length ? <ContextualActionMenu navigation={null} title={label} subjectKey={`relationship:${occurrenceKey}`}
-    sections={[{id: "Occurrence", actions: commands}]}
-    label={`relationship actions for ${label}`} renderContextAnchor={bullet}/> : bullet({});
   if (projection.kind === "omit") return null;
   return <ResourceBranch value={childrenBranch}>
     <li {...rootProps} ref={attachRow} className={cx(styles.row, props.inSource && styles.inSource, inRow && styles.inRow, rootProps?.className)}
       tabIndex={rootProps?.tabIndex ?? 0} aria-label={rootProps?.["aria-label"] ?? `outline item: ${label}`}
+      aria-haspopup={context["aria-haspopup"]}
+      onContextMenu={event => {
+        rootProps?.onContextMenu?.(event);
+        if (ownsRowMenu(event.target)) context.onContextMenu?.(event);
+      }}
+      onKeyDown={event => {
+        rootProps?.onKeyDown?.(event);
+        if (ownsRowMenu(event.target)) context.onKeyDown?.(event);
+      }}
+      onPointerDown={event => {
+        rootProps?.onPointerDown?.(event);
+        if (ownsRowMenu(event.target) && !isInteractiveTarget(event.target, event.currentTarget)
+            && !event.target.closest("[data-resource-primary]")) context.onPointerDown?.(event);
+      }}
       data-outline-occurrence={occurrenceKey} data-resource-ref={ref}>
       <div className={styles.head}>
         {inRow ? null : anchor}
@@ -451,15 +490,8 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
           {details}
 
         </div>
-        <div className={styles.actions}><ContextualActionMenu omitResourceActions={props.omitResourceActions}
-          linkSource={props.linkSource === undefined ? presentation.linkSource ?? null : props.linkSource}
-          title={label} subjectKey={occurrenceKey} resourceRef={assumeCanonicalResourceRef(actionRef ?? ref)}
-          navigation={activation === undefined ? null : {
-            key: `${occurrenceKey}:${JSON.stringify(activation)}`,
-            fork: touch && runtime && activation.kind === "route" && activation.href !== null
-              ? paneForkLink({ runtime, target: { href: activation.href, labelHint: label }, disabledReason: null }) : null,
-          }} showSourceSubject={actionRef !== undefined && actionRef !== ref}
-          sections={rowActions ? [{id: "Occurrence", actions: rowActions}] : []} label={`more actions for ${label}`}/>
+        <div className={styles.actions}>{hasMenu ? <OverflowMenuButton {...more} data-row-actions-control=""
+          aria-label={`more actions for ${label}`}/> : null}
           {inRow ? anchor : null}{disclosure}</div>
       </div>
       {childrenStarted.current ? <div className={styles.children} data-outline-children="true"><section id={childrenId} aria-label="linked resources">

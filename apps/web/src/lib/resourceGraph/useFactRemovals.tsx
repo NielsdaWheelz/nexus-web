@@ -102,7 +102,7 @@ export function useFactRemovals(scopeName: string) {
       if (existing) forget(existing);
       const removal: Removal = {key, command, settled, running: false, unknown: 0, report: null};
       owner.set(current => new Map(current).set(key, removal));
-      void run(removal);
+      return run(removal);
     },
     holds: [...owner.value.values()].filter(removal => removal.unknown > 0).map(removal =>
       <Hold key={removal.key} id={`Resource.Relation.removal:${owner.owner}:${removal.key}`} attempt={removal.unknown}

@@ -7,6 +7,7 @@ import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { highlightSourceHref, localResourceHref, routeFor } from "@/lib/resources/localResource";
 import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 import { VERBS, type VerbId } from "./catalog";
+import type { HereChoice } from "./subject";
 import type { AddRow, BlockRow, Device } from "./verbs";
 
 export type AuthoredResource = ResourceProjection & { readonly kind: "note" | "page" | "highlight"; readonly authored_by_viewer: true; readonly visible: true };
@@ -16,6 +17,7 @@ export type AuthoredThing = Readonly<{
   pending: boolean;
   today: LocalDate | null;
   history: OutlineHistory | null;
+  openAnnotation?: HereChoice["run"];
 }>;
 
 type AuthoredEditor = Extract<WorkspacePaneEntry, { kind:
@@ -55,7 +57,9 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
   const remove = (id: RemoveAction, verb: RemovalVerb = id) => offer(verb, { act: "Remove", id, done: VERBS[verb].done }, blocked(id));
   if ("kind" in record && record.kind === "highlight") {
     const source = highlightSourceHref(record);
-    edit(record.body_pm_json === null ? "Annotate" : "EditAnnotation", { kind: "EditHighlightAnnotation", highlightId: id });
+    const annotation = record.body_pm_json === null ? "Annotate" : "EditAnnotation";
+    if (thing.openAnnotation) add(annotation, { kind: "Here", run: thing.openAnnotation });
+    else edit(annotation, { kind: "EditHighlightAnnotation", highlightId: id });
     if (source?.startsWith("/media/")) {
       edit("ChangeColour", { kind: "EditHighlight", highlightId: id }, source);
       edit("AdjustSelection", { kind: "EditHighlightBounds", highlightId: id }, source);

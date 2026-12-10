@@ -5,12 +5,10 @@
 // only selects facets and reveal targets; the shared row owns resource commands.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import Button from "@/components/ui/Button";
-import * as Icon from "@/lib/ui/icons";
 import MachineText from "@/components/ui/MachineText";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import { ResourceOutlineContext } from "@/components/resources/ResourceOutlineList";
 import ResourceOutlineRow, { ResourceOutlineNoteRow } from "@/components/resources/ResourceOutlineRow";
-import { ACTION_CATALOG } from "@/lib/actions/catalog";
 import { PlacementNote } from "@/lib/documentReader/chrome/ReaderAnnotation";
 import type { ReaderAnnotation } from "@/lib/documentReader/annotations";
 import type { ReaderDestination } from "@/lib/documentReader/location";
@@ -32,11 +30,11 @@ export interface EvidenceOpenRequest {
 }
 
 export interface EvidenceActions extends Pick<MediaAnnotations, "wantNotes" | "pressNote"> {
-  readonly sourceContext: boolean;
   /** The media every whole-document link attaches to. */
   readonly mediaLabel: string;
   readonly verbs: Pick<AnnotationVerbs, "noteEdit" | "annotate" | "hovered" | "hover" | "closeNoteEdit" | "relocate">;
   readonly refresh: () => void;
+  readonly revalidate: () => void;
 }
 
 export type EvidenceEntry =
@@ -81,7 +79,7 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
   readonly reader: Reader;
   readonly revealInSidebar: (element: HTMLElement) => void;
   /** The pane owns an unlink's commit, failure, retry and focus; the row only asks. */
-  readonly onUnlink: (linkId: string, row: HTMLElement | null) => void;
+  readonly onUnlink: (linkId: string, row: HTMLElement | null) => void | Promise<void>;
   readonly style?: CSSProperties;
   readonly className?: string;
 }) {
@@ -121,9 +119,7 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
     const placement = annotation.placement.kind;
     if (annotation.display === null) return null;
     return <PreparedResourcesContext value={annotation.display.resources}><ResourceOutlineRow resource={annotation.display.projection} readingRef={annotation.readingRef} incoming={null} occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} inSource={placed}
-      omitResourceActions={actions.sourceContext ? ["EditHighlightAnnotation"] : ["EditHighlightAnnotation", "Share"]}
-      rowActions={[{ kind: "command", id: "EditHighlightAnnotation", label: annotation.body === null ? "annotate" : "edit annotation",
-        icon: <ACTION_CATALOG.EditHighlightAnnotation.icon aria-hidden="true" />, restoreFocusOnClose: false, onSelect: () => verbs.annotate(annotation.id) }]}
+      openAnnotation={() => verbs.annotate(annotation.id)}
       annotationFocusRequest={presence === "shown" && verbs.noteEdit?.id === annotation.id ? verbs.noteEdit.request : null}
       onAnnotationClose={verbs.closeNoteEdit} onChanged={actions.refresh}
       resourceDetails={<>
@@ -145,16 +141,16 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
     const href = placed ? noteHref(reader, root.resolution) : null;
     const first = note?.status === "ready" ? note.data[0] : undefined;
     const home = first && first.item.ref !== root.ref ? noteHref(reader, first.resolution) : null;
-    return <ResourceOutlineNoteRow incoming={null} reference={content} marker={marker} href={href}
+    return <ResourceOutlineNoteRow incoming={null} reference={content} marker={marker} href={href} home={home}
       occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} onChanged={actions.refresh}
-      linkSource={{ref: root.ref, label: content.label, passage: {revision: content.link_revision, readingMediaId: root.source.media_id}}}
-      rowActions={home && home !== href ? [{ kind: "link", id: "Resource.NoteHome", href: home, label: "go to note", icon: <Icon.Locate size={16} aria-hidden="true" /> }] : undefined}>
+      revalidate={actions.revalidate}
+      linkSource={{ref: root.ref, label: content.label, passage: {revision: content.link_revision, readingMediaId: root.source.media_id}}}>
       <Note mark={marker} mediaId={root.source.media_id} identity={root.source.identity} reader={reader} note={note} onRetry={() => pressNote(root.ref)} />
     </ResourceOutlineNoteRow>;
   }
   return <ResourceOutlineRow incoming={null} item={content.item} occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} inSource={placed && content.kind === "Highlight"}
+    revalidate={actions.revalidate}
     historical={root.direct_facts.some(fact => factFacet(fact) === "citations")}
-    omitResourceActions={!actions.sourceContext && content.kind === "Highlight" ? ["Share"] : undefined}
     onChanged={actions.refresh}
     resourceDetails={<>
       {root.resolution?.kind === "Unavailable" ? <span className={styles.quiet}>location unavailable</span> : null}

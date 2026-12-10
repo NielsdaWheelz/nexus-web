@@ -144,6 +144,7 @@ export const VERBS = {
   RemoveFromPage: verb("Here", "Set", "remove from this page"),
   UnlinkFrom: verb("Here", "Set", "unlink"),
   RemoveSuggestion: verb("Here", "Set", "remove suggested connection"),
+  NoteHome: verb("Here", "Navigate", "go to note"),
   ViewCreation: verb("Here", "Navigate", "view creation"),
   OpenMatchingPassage: verb("Here", "Navigate", "open matching passage"),
   ShowExcerpt: verb("Here", "Chooser", "show excerpt"),
