@@ -2,7 +2,8 @@
 (* the menu host's gestures and faces in docs/menus.md, for one thing.
    touch: a hold opens the menu at HoldElapsed; a move past the slop first is a
    scroll; a draggable thing arms at the hold, drags on a move and opens on a
-   release in place. mouse: a press on `…` or a right-click opens; the release
+   release in place. tapping the overflow opens at release; its physical
+   compatibility click can hit the new face. mouse: a press on `…` or a right-click opens; the release
    that ends the opening press chooses nothing; a release on a row chooses.
    keyboard: shift+F10 opens with the first row lit; enter chooses the lit row.
    danger turns the menu over. destroying by pointer needs a fresh down and up
@@ -15,7 +16,8 @@ CONSTANTS SlopCancel,      \* a move past the slop before the hold cancels it
           TurnDead,        \* no release chooses for a moment after the turn
           DestroyDownAfterTurn, \* a down during that same interval cannot arm destruction
           KeepAtChosen,    \* keep takes the rectangle of the row that was chosen
-          KeepLit          \* the turned face lights keep
+          KeepLit,         \* the turned face lights keep
+          TouchClickIsPhysical \* true even if a trusted touch click has detail zero
 
 VARIABLES drag, host, via, down, moved, face, pos, lit,
           openDead, turnDead, pristine, ticked, turnPos, litMoved, destroyPress,
@@ -122,6 +124,20 @@ TouchRowDown(p) ==
   /\ UNCHANGED <<drag, host, via, face, lit, openDead, turnDead, pristine, ticked,
                  turnPos, litMoved, flungOpen, rashOpen, rash>>
 
+TouchOverflow ==
+  /\ host = "idle" /\ ~down
+  /\ via' = "touch" /\ moved' = FALSE /\ pos' = "dots"
+  /\ Show(FALSE, "none")
+  /\ UNCHANGED <<drag, down, ticked, litMoved, flungOpen, rashOpen, rash>>
+
+\* A browser can retarget the opening contact's click into its new menu.
+\* A physical click has no semantic activation, so it stutters when classified correctly.
+RetargetedTouchClick ==
+  /\ ~TouchClickIsPhysical
+  /\ host = "open" /\ face = "verbs" /\ via = "touch" /\ ~down /\ pos = "dots"
+  /\ rashOpen' = TRUE /\ Act(At("Row"), TRUE, "Row")
+  /\ UNCHANGED <<drag, via, down, moved, pos, flungOpen>>
+
 MouseOpen(onRow) ==
   /\ host = "idle" /\ ~down
   /\ via' = "mouse" /\ down' = TRUE /\ moved' = FALSE
@@ -187,6 +203,7 @@ Escape ==
 
 Next ==
   \/ TouchDown \/ TouchMove \/ HoldElapsed \/ TouchUp \/ \E p \in Rows : TouchRowDown(p)
+  \/ TouchOverflow \/ RetargetedTouchClick
   \/ MouseOpen(TRUE) \/ MouseOpen(FALSE) \/ \E p \in Rows \cup {"dots"} : MouseMove(p)
   \/ MousePress \/ MouseUp \/ KeyOpen \/ KeyMove \/ KeyEnter \/ Tick \/ Escape
 

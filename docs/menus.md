@@ -74,7 +74,7 @@ history: august cached facts beside the items and died reconciling them (`b737c7
      - `shift+F10` or the menu key opens under the thing with the first row lit.
      - touch opens on a tap on `…`, or a hold of `HOLD_MS` = 400 ms on the thing. that is one constant for every hold in nexus **(owner)**; `WorkSection`'s 800 ms undo linger is not a hold.
      - a `contextmenu` event that follows a touch press is ignored, because android webview fires one on a long press.
-     - the click that follows a hold's release is swallowed (`suppressPointerReleaseClick`).
+     - the opening touch's compatibility click chooses nothing, even if webview reports a physical click with `detail = 0` and retargets it to the new panel (`suppressPointerReleaseClick`).
      - the innermost thing wins: a chip inside a row opens the chip's menu. a thing under the topmost overlay opens nothing (`usePress`'s `admits`, the interaction owner).
    - **choose.**
      - a mouse release on a row chooses once the pointer has moved 4 px or 250 ms have passed, so the opening press's own release chooses nothing.
@@ -269,6 +269,7 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   | --- | --- |
   | slop cancel | `FlingSafe`, 4 steps |
   | opening gate | `OpeningInert`, 3 steps: the right-click's own release chooses the row under it |
+  | physical opening click | `OpeningInert`, 3 steps: a tapped overflow's compatibility click chooses the row under it |
   | turn gate | `Deliberate`: a jittered double click destroys |
   | keep in the chosen rectangle | `Deliberate`: a slow second click destroys |
   | keep lit | `Deliberate`: a held enter destroys |
@@ -401,7 +402,7 @@ export function step(state: HostState, event: HostEvent): { state: HostState; ef
 
 **shell: `components/menus/MenuHost.tsx`.** a provider mounted once in `app/(authenticated)/AuthenticatedShell.tsx`. its dependencies are fixed at construction: the action runtime (existing `useActionRuntime`) and the device stores. it promises:
 - at most one open menu per window;
-- a changed face or highlight applied with `flushSync`, so a timer-driven open still lands in the next frame;
+- a changed face or highlight applied with `flushSync`. a timed press checks the deadline on animation frames so the first due frame can paint the menu;
 - a popover through the overlay stack (existing `useOverlay`, transient), placed by `useAnchoredPosition` from a `DOMRect`. the host keeps the first placement; later measures never move it;
 - a sheet through `MobileSheet`, which is modal and closes on back;
 - focus returned to the opener, or to the row that took its place.
