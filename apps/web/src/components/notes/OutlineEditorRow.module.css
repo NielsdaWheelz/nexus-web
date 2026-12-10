@@ -122,6 +122,8 @@
   display: none;
 }
 
+.menu { --control-min-size: 1lh; --control-icon-size: 1em; }
+
 /* tails stand at the row's end in the apparatus voice and never change on hover. */
 .tail {
   display: inline-flex;

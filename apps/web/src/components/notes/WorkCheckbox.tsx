@@ -1,12 +1,15 @@
 "use client";
 
 import type {ResourceProjection, WorkIndexItem} from "@nexus/authored/types";
-import type {ActionMenuContextAnchorProps} from "@/components/ui/ActionMenuHost";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
+import type {HTMLAttributes, ReactNode} from "react";
+import {useThingMenu} from "@/components/menus/useThingMenu";
+import {useAuthoredThing} from "@/lib/menus/useAuthoredThing";
 import type {OutlineHistory} from "@/lib/notes/structure";
 import {useWorkCheck, workChecked, workSignLabel, type WorkIntent, type WorkSign} from "@/lib/notes/work";
-import {localResourceLabel} from "@/lib/resources/localResource";
-import {canonicalResourceRef} from "@/lib/sharing/targets";
+import {usePaneRuntime} from "@/lib/panes/paneRuntime";
+import {directLinkSource} from "@/lib/resourceGraph/links";
+import {localResourceLabel, routeFor} from "@/lib/resources/localResource";
+import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 import * as Icon from "@/lib/ui/icons";
 import styles from "./WorkCheckbox.module.css";
 
@@ -24,16 +27,16 @@ export default function WorkCheckbox({resource, today, date = today, history, pr
   const name = presentDone ? workSignLabel(sign, label, resource.work.due_date, date, today, true) : check.label;
   if (!resource.work.designation.enabled)
     return <span role="img" aria-label={name} className={styles.checkbox}><Icon.Work sign={sign}/></span>;
-  const button = (anchor?:ActionMenuContextAnchorProps) => <button {...anchor} type="button" role="checkbox"
+  const button = (anchor?:HTMLAttributes<HTMLElement>) => <button {...anchor} type="button" role="checkbox"
     className={styles.checkbox} aria-checked={workChecked(sign)} aria-disabled={pending || check.busy || check.disabled || presentDone && !onUndo}
     aria-label={name} data-row-focusable="true"
     onPointerDown={event => {
-      anchor?.onPointerDown(event);
+      anchor?.onPointerDown?.(event);
       if (event.button === 0) event.preventDefault();
       event.stopPropagation();
     }}
     onKeyDown={event => {
-      anchor?.onKeyDown(event);
+      anchor?.onKeyDown?.(event);
       if (!event.defaultPrevented) check.onKeyDown(event);
       event.stopPropagation();
     }}
@@ -47,7 +50,20 @@ export default function WorkCheckbox({resource, today, date = today, history, pr
       } else void check.toggle();
     }}><Icon.Work sign={sign}/></button>;
   if (!menu || sign.kind !== "todo") return button();
-  return <ContextualActionMenu subjectKey={`work:${resource.ref}`} title={label} navigation={null} sections={[]}
-    resourceRef={canonicalResourceRef({scheme:"note_block", id:resource.ref.slice(11)})}
-    renderContextAnchor={button}/>;
+  return <WorkMenu resource={resource} label={label} history={history} button={button}/>;
+}
+
+function WorkMenu({resource, label, history, button}: {
+  resource: ResourceProjection | WorkIndexItem; label: string; history: OutlineHistory;
+  button(anchor: HTMLAttributes<HTMLElement>): ReactNode;
+}) {
+  const pane = usePaneRuntime();
+  const authored = useAuthoredThing(resource, history);
+  const href = routeFor(resource.ref);
+  const {thing, more} = useThingMenu(() => ({
+    head: {title: label}, thing: authored.thing(), here: [], revalidate: authored.revalidate,
+    open: pane && href ? {originPaneId: pane.paneId, target: {href, labelHint: label}} : null,
+    link: directLinkSource(resource.ref, label),
+  }), {returnFocus: () => findPaneLandmarkFocusTarget(pane?.paneId)});
+  return button({...thing, "aria-haspopup": more["aria-haspopup"]});
 }

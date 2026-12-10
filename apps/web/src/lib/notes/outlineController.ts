@@ -2825,15 +2825,15 @@ export class OutlineController {
       const local = handle?.localHistory(command); if (local) local.execute(); else if (command === "undo") this.history.undo(); else this.history.redo();}
     else if (this.selectionRow) this.arrange(this.selectionRow, command); this.notify();
   }} : null;}
-  private answerToParent(row: OutlineRow): (() => void) | null {
+  private answerToParent(row: OutlineRow): (() => Promise<void>) | null {
     const {ref: answer, parent_ref: ref, parent_id} = row;
     if (!row.link || !row.resource?.visible || answer === null || answer === ref || !ref.startsWith("note_block:") ||
       !/^(note_block|highlight|passage_anchor):/u.test(answer)) return null;
-    return () => {
+    return async () => {
       if (!this.sameOccurrence(row)) {this.refuse("the outline changed; choose its answer again"); return;}
       const parent = parent_id === null ? null : this.rows.get(parent_id)?.resource ?? this.windows.get(parent_id)?.rootResource;
       const repoint = {kind: "set_card_answer" as const, ref, answer};
-      void this.history.work(parent?.work?.designation.kind === "card" ? repoint : [
+      await this.history.work(parent?.work?.designation.kind === "card" ? repoint : [
         {kind: "set_work_designation", ref, designation: {kind: "card", enabled: true}, answer},
         repoint,
       ]).result.catch(() => {});
@@ -2847,8 +2847,10 @@ export class OutlineController {
       touchDisclose: this.primaryWriting && this.structuralScope(row) === this.pending.root_id,
       workOwners: owners => this.workOwners.set(row.row_id, owners),
       annotation: row.resource?.kind === "highlight" && !row.oversized && !row.terminal && !this.filter.trim() ? this.annotation(row.row_id) : null,
-      toggle: () => {this.toggle(row.row_id); this.focused = false; this.notify();}, select: () => this.select(row.row_id),
-      extend: this.blockRange ? () => this.select(row.row_id, true) : null, answerToParent: this.answerToParent(row), unlink: () => this.unlink(row.row_id), reveal: target => {
+      toggle: (force?: boolean) => {if (this.sameOccurrence(row)) {this.toggle(row.row_id, force); this.focused = false; this.notify();}},
+      select: () => {if (this.sameOccurrence(row)) this.select(row.row_id);},
+      extend: this.blockRange ? () => this.select(row.row_id, true) : null, answerToParent: this.answerToParent(row),
+      unlink: () => {if (this.sameOccurrence(row)) this.unlink(row.row_id);}, reveal: target => {
         if (target) {
           const lease = this.lease();
           const valid = () => {

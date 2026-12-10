@@ -97,5 +97,7 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | nu
       tap.onClick(event);
     },
   };
-  return { thing, more, openByKey };
+  return { thing, more, openByKey, releaseHold(opener: HTMLElement, point: Point) {
+    start(opener, { kind: "Open", by: "Tap" }, "Point", pointAnchor(point));
+  } };
 }

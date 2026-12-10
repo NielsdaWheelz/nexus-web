@@ -1,17 +1,18 @@
-import type { LocalDate, ResourceProjection, WorkDesignation } from "@nexus/authored/types";
+import type { LocalDate, ResourceProjection, WorkDesignation, WorkIndexItem } from "@nexus/authored/types";
 import type { ActionId } from "@/lib/actions/catalog";
 import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
 import type { OutlineHistory } from "@/lib/notes/structure";
 import type { TodoChoice } from "@/lib/notes/work";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
-import { highlightSourceHref, localResourceHref } from "@/lib/resources/localResource";
+import { highlightSourceHref, localResourceHref, routeFor } from "@/lib/resources/localResource";
 import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 import { VERBS, type VerbId } from "./catalog";
 import type { AddRow, BlockRow, Device } from "./verbs";
 
+export type AuthoredResource = ResourceProjection & { readonly kind: "note" | "page" | "highlight"; readonly authored_by_viewer: true; readonly visible: true };
 export type AuthoredThing = Readonly<{
   kind: "Authored";
-  record: ResourceProjection & { readonly kind: "note" | "page" | "highlight"; readonly authored_by_viewer: true; readonly visible: true };
+  record: AuthoredResource | WorkIndexItem;
   pending: boolean;
   today: LocalDate | null;
   history: OutlineHistory | null;
@@ -47,29 +48,27 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
   const { id } = parsed;
   const offer = (verb: VerbId, act: AuthoredAct, reason?: string) => add(verb, { kind: "Authored", ref, title, ...act }, reason);
   const blocked = (id: ActionId, reason?: string) => device.busy.has(id) ? "in progress." : pending ? authoredPending : reason;
-  const href = localResourceHref(record);
+  const href = "kind" in record ? localResourceHref(record) : routeFor(ref);
   const edit = (verb: VerbId, entry: AuthoredEditor, destination = href) => {
     if (destination !== null) offer(verb, { act: "Edit", href: destination, entry });
   };
   const remove = (id: RemoveAction, verb: RemovalVerb = id) => offer(verb, { act: "Remove", id, done: VERBS[verb].done }, blocked(id));
-  switch (record.kind) {
-    case "page":
-      edit("EditTitle", { kind: "EditPageTitle", pageId: id });
-      add("Chat", { kind: "Resource", ref, title, act: "Chat" }, device.admissionReason);
-      add("Share", { kind: "Resource", ref, title, act: "Share" }, device.admissionReason);
-      remove("DeletePage");
-      return;
-    case "highlight": {
-      const source = highlightSourceHref(record);
-      edit(record.body_pm_json === null ? "Annotate" : "EditAnnotation", { kind: "EditHighlightAnnotation", highlightId: id });
-      if (source?.startsWith("/media/")) {
-        edit("ChangeColour", { kind: "EditHighlight", highlightId: id }, source);
-        edit("AdjustSelection", { kind: "EditHighlightBounds", highlightId: id }, source);
-      }
-      remove("DeleteHighlight");
-      return;
+  if ("kind" in record && record.kind === "highlight") {
+    const source = highlightSourceHref(record);
+    edit(record.body_pm_json === null ? "Annotate" : "EditAnnotation", { kind: "EditHighlightAnnotation", highlightId: id });
+    if (source?.startsWith("/media/")) {
+      edit("ChangeColour", { kind: "EditHighlight", highlightId: id }, source);
+      edit("AdjustSelection", { kind: "EditHighlightBounds", highlightId: id }, source);
     }
-    case "note": break;
+    remove("DeleteHighlight");
+    return;
+  }
+  add("Chat", { kind: "Resource", ref, title, act: "Chat" }, device.admissionReason);
+  add("Share", { kind: "Resource", ref, title, act: "Share" }, device.admissionReason);
+  if ("kind" in record && record.kind === "page") {
+    edit("EditTitle", { kind: "EditPageTitle", pageId: id });
+    remove("DeletePage");
+    return;
   }
   edit("EditNote", { kind: "EditNoteBody", noteBlockId: id });
   const work = record.work;
