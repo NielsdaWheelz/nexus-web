@@ -270,20 +270,27 @@ export default function PdfSurface({
       const shown = pageView(live.current?.viewer, page);
       if (!shown) return;
       for (const old of shown.div.querySelectorAll(`.${styles.pdfMarks},[${PASSAGE}],[${INSPECTION}]`)) old.remove();
-      const current = viewRef.current.decorations;
+      const decorated = viewRef.current.decorations;
+      const current = decorated?.identity === doc.identity ? decorated : null;
+      const hover = current?.hovered;
       const below = shown.div.querySelector(".textLayer");
       const layer = document.createElement("div");
       layer.className = styles.pdfMarks;
-      const marks = (current?.identity === doc.identity ? current.marks : []).flatMap(mark =>
+      const paintMark = (rect: DOMRectReadOnly) => {
+        const element = document.createElement("div");
+        element.className = styles.pdfMark;
+        element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+        layer.append(element);
+        return element;
+      };
+      const marks = (current?.marks ?? []).flatMap(mark =>
         mark.anchor.kind === "pdf" && mark.anchor.page === page
           ? quadRects(mark.anchor.quads, shown.viewport).map(rect => ({ mark, rect })) : []);
       const fills = marks.filter(({ mark }) => mark.ink.kind === "fill").map(({ rect }) => rect);
       for (const { mark, rect } of marks.toReversed()) {
-        const element = document.createElement("div");
-        element.className = styles.pdfMark;
+        const element = paintMark(rect);
         element.toggleAttribute("data-focused", mark.id === current?.focused);
-        element.toggleAttribute("data-hovered", mark.id === current?.hovered);
-        element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+        element.toggleAttribute("data-hovered", hover?.kind === "mark" && mark.id === hover.id);
         if (mark.ink.kind === "fill") element.style.background = `var(--highlight-page-${mark.ink.color})`;
         else {
           element.setAttribute("data-pencil", "");
@@ -294,8 +301,10 @@ export default function PdfSurface({
             element.append(stroke);
           }
         }
-        layer.append(element);
       }
+      if (hover?.kind === "passage" && hover.anchor.kind === "pdf" && hover.anchor.page === page)
+        for (const rect of quadRects(hover.anchor.quads, shown.viewport))
+          paintMark(rect).setAttribute("data-hovered", "");
       if (layer.hasChildNodes()) shown.div.insertBefore(layer, below);
       const passage = viewRef.current.activePassage;
       if (passage?.identity === doc.identity && passage.anchor.kind === "pdf" && passage.anchor.page === page) {

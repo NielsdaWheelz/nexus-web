@@ -83,7 +83,10 @@ export interface Decorations {
   readonly marks: readonly Mark[];
   readonly noteRefs: readonly NoteRef[];
   readonly focused: string | null;
-  readonly hovered: string | null;
+  readonly hovered:
+    | { readonly kind: "mark"; readonly id: string }
+    | { readonly kind: "passage"; readonly anchor: MarkAnchor }
+    | null;
 }
 export type DraftAnchor =
   | TextRange

@@ -868,23 +868,26 @@ function MediaPane({ record, lease, overlay }: {
   const forcedColours = useSyncExternalStore(subscribeForcedColours, () => matchMedia(FORCED_COLOURS).matches, () => false);
   const pencils = useMemo(() => {
     const marks: Mark[] = [];
-    const byEntry = new Map<string, string>();
-    if (!forcedColours) for (const {anchor, entries} of annotations.pencils) {
+    const byEntry = new Map<string, MarkAnchor>();
+    for (const {anchor, entries} of annotations.pencils) {
       const admitted = entries.filter(entry => [...entry.facets].some(facet => !hidden.has(facet)));
       if (!admitted.length) continue;
-      const { id } = admitted[0];
-      marks.push({ id, ink: { kind: "pencil" }, anchor });
-      for (const entry of admitted) byEntry.set(entry.id, id);
+      if (!forcedColours) marks.push({ id: admitted[0].id, ink: { kind: "pencil" }, anchor });
+      for (const entry of admitted) byEntry.set(entry.id, anchor);
     }
     return { marks, byEntry };
   }, [annotations.pencils, forcedColours, hidden]);
   const inkId = stroke?.id;
-  const decorations = useMemo<Decorations>(() => ({
-    ...annotations.decorations,
-    marks: [...annotations.decorations.marks.filter(mark => mark.id !== inkId), ...pencils.marks],
-    focused: verbs.focused,
-    hovered: verbs.hovered === null ? null : pencils.byEntry.get(verbs.hovered) ?? verbs.hovered,
-  }), [annotations.decorations, inkId, pencils, verbs.focused, verbs.hovered]);
+  const decorations = useMemo<Decorations>(() => {
+    const id = verbs.hovered;
+    const anchor = id === null ? undefined : pencils.byEntry.get(id);
+    return {
+      ...annotations.decorations,
+      marks: [...annotations.decorations.marks.filter(mark => mark.id !== inkId), ...pencils.marks],
+      focused: verbs.focused,
+      hovered: anchor ? { kind: "passage", anchor } : id === null ? null : { kind: "mark", id },
+    };
+  }, [annotations.decorations, inkId, pencils, verbs.focused, verbs.hovered]);
   const paintedMarks = useRef(decorations.marks);
   useLayoutEffect(() => { paintedMarks.current = decorations.marks; }, [decorations.marks]);
   const activePassage = verbs.composer.activePassage;

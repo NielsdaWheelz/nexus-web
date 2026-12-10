@@ -345,6 +345,12 @@
 .frame ::highlight(hl-hover) {
   background-color: var(--accent-muted);
 }
+@media (forced-colors: active) {
+  .frame ::highlight(hl-hover) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
 .frame ::highlight(hl-pencil) {
   text-decoration: underline dotted 1px var(--ink-machine);
   text-underline-offset: .28em;
@@ -496,6 +502,9 @@
 }
 .pdfMark[data-hovered] {
   outline: 1px solid var(--accent-page);
+}
+@media (forced-colors: active) {
+  .pdfMark[data-hovered] { outline-color: Highlight; }
 }
 
 .pdfMark[data-focused] {
