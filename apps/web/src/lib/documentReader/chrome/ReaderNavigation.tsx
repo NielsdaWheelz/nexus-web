@@ -3,17 +3,18 @@
 import * as Icon from "@/lib/ui/icons";
 import { useId, useMemo, useState } from "react";
 import { Field } from "@/components/feedback/Fact";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import Button from "@/components/ui/Button";
 import { buttonClassName } from "@/components/ui/control";
 import Input from "@/components/ui/Input";
-import ActionMenu from "@/components/ui/ActionMenu";
 import Tooltip from "@/components/ui/Tooltip";
 import { codepointToUtf16 } from "@nexus/authored/codepoints";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import type { HereRow } from "@/lib/menus/subject";
+import { placeMenu } from "@/lib/menus/verbs";
 import { workspaceTargetActivationIntent, type OpenIntent } from "@/lib/ui/targetActivation";
 import { useReaderState, type Reader, type ReaderState } from "../DocumentReader";
-import { PDF_ZOOM, sourceTarget, type Section } from "../model";
-import { activateReaderDestination, ReaderLink } from "../navigation";
+import { PDF_ZOOM, type Section } from "../model";
+import { readerFollow, ReaderLink } from "../navigation";
 import styles from "./ReaderNavigation.module.css";
 
 /** The running head's controls know the publication, never their placement. */
@@ -66,44 +67,33 @@ function Sections({ reader }: { readonly reader: Reader }) {
   const yielded = useReaderState(reader, state =>
     onPage && placed !== null && state.viewport !== null && placed.start >= state.viewport.start,
   );
-  if (!ready || sections.length === 0) return null;
   const index = sections.findIndex(section => section.id === current?.id);
   const noun = transcript ? "chapter" : "section";
   const label = current?.label ?? (transcript ? "chapters" : "contents");
-  const options: ActionDescriptor[] = sections.map(section => {
-    const location = section.id === current?.id ? "location" as const : undefined;
-    if (section.at === null) return { kind: "command", id: section.id, label: section.label, icon: null, current: location,
-      disabled: true, disabledReason: "no transcript at this time.", onSelect: () => {} };
-    const to = { kind: "point" as const, point: { kind: "text" as const, ...section.at } };
-    const portable = sourceTarget(ready.doc, to);
-    if (portable === null) throw new Error("section point is outside its reading body");
-    const destination = { source_identity: ready.doc.identity, target: portable };
-    const href = reader.navigation?.href(destination);
-    const local = () => {
-      void reader.inspect({ target: to });
-      reader.focusSource();
-    };
-    return href ? { kind: "link", id: section.id, label: section.label, icon: null, current: location, href,
-      onActivate: event => activateReaderDestination(reader, destination, event, local) }
-      : { kind: "command", id: section.id, label: section.label, icon: null, current: location, onSelect: ({ openIntent }) => reader.navigation ? reader.navigation.activate(destination, openIntent, local) : local() };
+  const { more } = useThingMenu(() => {
+    if (!ready) return null;
+    const rows = sections.map((section): HereRow => {
+      const entry = { verb: "Open" as const, key: section.id, word: section.label,
+        current: section.id === current?.id ? "location" as const : undefined };
+      if (section.at === null) return { ...entry, kind: "Blocked", reason: "no transcript at this time." };
+      const target = { kind: "point" as const, point: { kind: "text" as const, ...section.at } };
+      return { ...entry, kind: "Available", run: readerFollow(reader, ready.doc, target, () => {
+        void reader.inspect({ target });
+        reader.focusSource();
+      }) };
+    });
+    return placeMenu({ title: `${noun}s` }, rows);
   });
+  if (!ready || sections.length === 0) return null;
   return (
     <div className={styles.navigation}>
       <div className={styles.row}>
-        <ActionMenu
-          label={`${label}; select ${noun}`}
-          className={styles.section}
-          source={{ kind: "Immediate", subjectKey: `reader-sections:${ready.doc.identity}`, title: `${noun}s`,
-            content: { sections: [{ id: "Sections", label: null, options }] } }}
-          renderTrigger={props => (
-            <Button {...props} className={styles.sectionTrigger} data-yielded={yielded || undefined}>
-              <span className={styles.sectionContent}>
-                {transcript ? <Icon.Chapters size={16} className={styles.sign} aria-hidden="true" /> : <Icon.Contents size={16} className={styles.sign} aria-hidden="true" />}
-                <span className={styles.title}>{label}</span>
-              </span>
-            </Button>
-          )}
-        />
+        <Button {...more} aria-label={`${label}; select ${noun}`} className={styles.sectionTrigger} data-yielded={yielded || undefined}>
+          <span className={styles.sectionContent}>
+            {transcript ? <Icon.Chapters size={16} className={styles.sign} aria-hidden="true" /> : <Icon.Contents size={16} className={styles.sign} aria-hidden="true" />}
+            <span className={styles.title}>{label}</span>
+          </span>
+        </Button>
         <Folio reader={reader} noun={noun} index={index} total={sections.length} />
         <SectionSteps reader={reader} order={order} noun={noun} />
       </div>

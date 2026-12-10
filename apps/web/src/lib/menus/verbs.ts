@@ -19,7 +19,7 @@ export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice 
   | { readonly kind: "Go"; readonly target: OpenTarget; readonly disposition: "Follow" | "Fork" }
   | { readonly kind: "Link"; readonly source: ItemLinkSource };
 
-type RowBase = Readonly<{ verb: VerbId; word: string; key: string; current?: "page" }>;
+type RowBase = Readonly<{ verb: VerbId; word: string; key: string; current?: HereRow["current"] }>;
 export type Row = RowBase & (
   | { readonly kind: "Act"; readonly choice: Choice }
   | { readonly kind: "Turn"; readonly choice: Choice; readonly ask: Ask }

@@ -69,6 +69,7 @@
 }
 
 .row:focus-visible { outline: none; }
+.row[aria-current="location"] .word { font-weight: 650; }
 @media (any-pointer: coarse) {
   .panel .row { min-block-size: var(--size-xl); }
 }
@@ -84,6 +85,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.word { overflow-wrap: anywhere; white-space: normal; }
 
 .reason,
 .consequence,

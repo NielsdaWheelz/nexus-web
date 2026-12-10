@@ -6,7 +6,19 @@ import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/l
 import { useReaderState } from "./DocumentReader";
 import type { ReaderDestination } from "./location";
 import type { Reader } from "./runtime";
-import { sourceTarget,localTarget } from "./model";
+import { sourceTarget, localTarget, type ReaderDocument } from "./model";
+
+export function readerFollow(reader: Reader, doc: ReaderDocument, target: ReaderDestination["target"], local: () => void) {
+  const portable = sourceTarget(doc, target);
+  if (portable === null) throw new Error("destination is outside its reading body");
+  const destination = { source_identity: doc.identity, target: portable };
+  return () => {
+    const current = reader.getState().document;
+    if (current.status !== "ready" || current.doc.identity !== destination.source_identity) return;
+    if (reader.navigation) reader.navigation.activate(destination, "default", local);
+    else local();
+  };
+}
 
 export function activateReaderDestination(reader: Reader, destination: ReaderDestination, event: TargetActivationEvent, onDefault?: (destination: ReaderDestination) => void, enter: "native" | "activate" = "native") {
   const activation = workspaceTargetActivationIntent(event, enter);

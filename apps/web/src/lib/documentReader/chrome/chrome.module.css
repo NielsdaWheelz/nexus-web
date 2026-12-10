@@ -45,12 +45,6 @@
   inset-inline: 0;
 }
 
-.regionBand > .mapMenu {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
 .region {
   position: absolute;
   inset: 0;

@@ -83,7 +83,7 @@ export type HereRow = Readonly<{
   verb: VerbId;
   key?: string;
   word?: string;
-  current?: "page";
+  current?: "page" | "location";
 }> & (
   | { readonly kind: "Available"; readonly run: HereChoice["run"] }
   | { readonly kind: "Blocked"; readonly reason: string }
