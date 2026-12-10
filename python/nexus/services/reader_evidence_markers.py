@@ -151,7 +151,7 @@ def build_markers(
         content = root.content
         if isinstance(content, ReaderEvidenceSourceReferenceOut):
             label = content.label
-            preview = content.excerpt.text
+            preview = None
         else:
             label = content.item.label
             preview = preview_text(content.item)
