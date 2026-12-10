@@ -41,7 +41,7 @@ export type ReturnFocusTarget = () =>
 
 export type OverlayOptions = {
   /** The feature closes by changing its state. An outside pointer-down carries the press. */
-  readonly onDismiss: (...dismissal: Dismissal) => void;
+  readonly onDismiss: (reason: DismissReason, press?: PointerEvent) => void;
 } & (
   | ((
       | { readonly kind: "modal"; readonly dismissOnNavigation?: never }
@@ -149,9 +149,9 @@ function owner(excludingTransient?: Layer): Layer | undefined {
   );
 }
 
-function dispatch(layer: Layer, ...dismissal: Dismissal): void {
-  layer.reason = dismissal[0];
-  layer.options.current.onDismiss(...dismissal);
+function dispatch(layer: Layer, ...[reason, press]: Dismissal): void {
+  layer.reason = reason;
+  layer.options.current.onDismiss(reason, press);
 }
 
 const openerElement = (layer: Layer) =>
