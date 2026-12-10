@@ -2,6 +2,7 @@ import { HOLD_SLOP_PX } from "@/lib/ui/hold";
 
 export type Point = { readonly x: number; readonly y: number };
 export type Target = { readonly kind: "Act" | "Turn" | "Blocked" | "Keep" | "Destroy"; readonly row: number };
+export type ActivationTarget = Target & { readonly fork?: true };
 
 type Opening = { readonly pointer: number; readonly point: Point; readonly until: number };
 type Contact = {
@@ -30,12 +31,12 @@ export type HostEvent =
   | (Pointer & { readonly kind: "Open"; readonly by: "Mouse"; readonly now: number; readonly button: number })
   | (Pointer & { readonly kind: "PointerMove" })
   | (RowPointer & { readonly kind: "PointerDown" })
-  | (RowPointer & { readonly kind: "PointerUp" })
-  | { readonly kind: "Activate"; readonly id: number; readonly target: Target; readonly now: number }
+  | (RowPointer & { readonly kind: "PointerUp"; readonly target: ActivationTarget | null })
+  | { readonly kind: "Activate"; readonly id: number; readonly target: ActivationTarget; readonly now: number }
   | { readonly kind: "Cancel"; readonly id: number }
   | { readonly kind: "CancelPointer"; readonly id: number; readonly pointer: number };
 
-type Selection = { readonly blink: number; readonly perform: number };
+type Selection = { readonly blink: number; readonly perform: number; readonly fork?: true };
 export type Effect =
   | { readonly kind: "Close"; readonly selected: Selection | null }
   | { readonly kind: "FocusRest" }
@@ -58,7 +59,7 @@ function close(selected: Selection | null, ...effects: Effect[]): Transition {
   return next(CLOSED, ...effects, { kind: "Close", selected });
 }
 
-function choose(state: OpenMenu, target: Target, now: number, ...effects: Effect[]): Transition {
+function choose(state: OpenMenu, target: ActivationTarget, now: number, ...effects: Effect[]): Transition {
   if (state.face.kind === "Turned") {
     if (target.kind === "Keep") return close(null, ...effects);
     if (target.kind !== "Destroy") return next(state);
@@ -69,7 +70,7 @@ function choose(state: OpenMenu, target: Target, now: number, ...effects: Effect
       opening: null, contact: null }, ...effects);
   }
   if (target.kind !== "Act") return next(state, ...effects);
-  return close({ blink: target.row, perform: target.row }, ...effects);
+  return close({ blink: target.row, perform: target.row, fork: target.fork }, ...effects);
 }
 
 function pointerDown(state: OpenMenu, event: RowPointer): Transition {

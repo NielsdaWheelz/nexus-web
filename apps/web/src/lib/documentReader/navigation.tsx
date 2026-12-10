@@ -2,21 +2,28 @@
 
 // One binding for reader destination controls, including hosts without panes.
 import type { HTMLAttributes, KeyboardEvent, MouseEvent, Ref } from "react";
+import type { HereRow } from "@/lib/menus/subject";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { useReaderState } from "./DocumentReader";
 import type { ReaderDestination } from "./location";
 import type { Reader } from "./runtime";
 import { sourceTarget, localTarget, type ReaderDocument } from "./model";
 
-export function readerFollow(reader: Reader, doc: ReaderDocument, target: ReaderDestination["target"], local: () => void) {
+export function readerMenuTarget(reader: Reader, doc: ReaderDocument, target: ReaderDestination["target"], local: () => void)
+  : Pick<Extract<HereRow, { kind: "Destination" }>, "kind" | "target" | "beside"> {
   const portable = sourceTarget(doc, target);
   if (portable === null) throw new Error("destination is outside its reading body");
   const destination = { source_identity: doc.identity, target: portable };
-  return () => {
-    const current = reader.getState().document;
-    if (current.status !== "ready" || current.doc.identity !== destination.source_identity) return;
-    if (reader.navigation) reader.navigation.activate(destination, "default", local);
-    else local();
+  const navigation = reader.navigation;
+  return {
+    kind: "Destination",
+    beside: navigation && { href: navigation.href(destination) },
+    target: { kind: "Activate", activate(disposition) {
+      const current = reader.getState().document;
+      if (current.status !== "ready" || current.doc.identity !== destination.source_identity) return;
+      if (navigation) navigation.activate(destination, disposition.kind === "Fork" ? "new_pane" : "default", local);
+      else local();
+    } },
   };
 }
 

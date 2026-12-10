@@ -12,7 +12,7 @@ import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import { useReaderState, type Reader, type ReaderState } from "../DocumentReader";
 import type { ReaderDestination } from "../location";
 import type { HighlightColor, ReaderDocument, Structure } from "../model";
-import { readerFollow, ReaderLink } from "../navigation";
+import { readerMenuTarget, ReaderLink } from "../navigation";
 import styles from "./chrome.module.css";
 
 export const MAP_RAIL_WIDTH_PX = 32;
@@ -205,8 +205,7 @@ function ClusterRegion({ reader, doc, ticks, local, location, legend, legendId, 
       seen.set(tick.name, ordinal);
       const count = names.get(tick.name)!;
       const word = count > 1 ? `${tick.name} (${ordinal} of ${count})` : tick.name;
-      return { kind: "Available", verb: "Open", key: tick.id, word,
-        run: readerFollow(reader, doc, tick.target, local(tick)) };
+      return { verb: "Open", key: tick.id, word, ...readerMenuTarget(reader, doc, tick.target, local(tick)) };
     }));
   }, { returnFocus: () => {
     const element = returnRoot();

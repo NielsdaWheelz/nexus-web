@@ -35,6 +35,11 @@
 
 .sheet { padding: var(--space-1) var(--space-2) 0; }
 .face { min-inline-size: 0; }
+.shortcut {
+  margin: var(--space-1) var(--space-2) var(--space-2);
+  color: var(--ink-muted);
+  font: var(--apparatus-font);
+}
 .status {
   box-sizing: border-box;
   block-size: 3lh;
@@ -68,6 +73,7 @@
   cursor: pointer;
 }
 
+.row:any-link { color: var(--ink); transition: none; }
 .row:focus-visible { outline: none; }
 .row[aria-current="location"] .word { font-weight: 650; }
 @media (any-pointer: coarse) {

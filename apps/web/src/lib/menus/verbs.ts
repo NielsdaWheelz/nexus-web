@@ -16,7 +16,8 @@ import type { MediaChoice, MediaIntent } from "./perform/media";
 import type { HereChoice, HereRow, MediaThing, MenuHead, OpenTarget, Subject } from "./subject";
 
 export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice | AuthoredChoice | HereChoice
-  | { readonly kind: "Go"; readonly target: OpenTarget; readonly disposition: "Follow" | "Fork" }
+  | { readonly kind: "Go"; readonly target: OpenTarget; readonly disposition: "Follow" | "Fork";
+      readonly beside?: { readonly href: string | null } | null }
   | { readonly kind: "Link"; readonly source: ItemLinkSource };
 
 type RowBase = Readonly<{ verb: VerbId; word: string; key: string; current?: HereRow["current"] }>;
@@ -62,8 +63,14 @@ function actionRow(title: string, verb: VerbId, choice: Choice, key: string = ve
 }
 
 function placeRows(title: string, here: readonly HereRow[]): Row[] {
-  return here.map(row => ({ current: row.current, ...(row.kind === "Blocked" ? blockedRow(row.verb, row.reason, row.key, row.word)
-    : actionRow(title, row.verb, row.kind === "Review" ? row.choice : { kind: "Here", run: row.run }, row.key, row.word)) }));
+  return here.map(row => {
+    const { verb, key, word, current } = row;
+    if (row.kind === "Blocked") return { ...blockedRow(verb, row.reason, key, word), current };
+    const choice: Choice = row.kind === "Destination"
+      ? { kind: "Go", target: row.target, disposition: "Follow", beside: row.beside }
+      : row.kind === "Review" ? row.choice : { kind: "Here", run: row.run };
+    return { ...actionRow(title, verb, choice, key, word), current };
+  });
 }
 
 function orderedMenu(head: MenuHead, rows: readonly Row[], line?: LiveLine): Menu | null {

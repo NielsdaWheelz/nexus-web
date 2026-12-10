@@ -14,7 +14,7 @@ import { placeMenu } from "@/lib/menus/verbs";
 import { workspaceTargetActivationIntent, type OpenIntent } from "@/lib/ui/targetActivation";
 import { useReaderState, type Reader, type ReaderState } from "../DocumentReader";
 import { PDF_ZOOM, type Section } from "../model";
-import { readerFollow, ReaderLink } from "../navigation";
+import { readerMenuTarget, ReaderLink } from "../navigation";
 import styles from "./ReaderNavigation.module.css";
 
 /** The running head's controls know the publication, never their placement. */
@@ -77,7 +77,7 @@ function Sections({ reader }: { readonly reader: Reader }) {
         current: section.id === current?.id ? "location" as const : undefined };
       if (section.at === null) return { ...entry, kind: "Blocked", reason: "no transcript at this time." };
       const target = { kind: "point" as const, point: { kind: "text" as const, ...section.at } };
-      return { ...entry, kind: "Available", run: readerFollow(reader, ready.doc, target, () => {
+      return { ...entry, ...readerMenuTarget(reader, ready.doc, target, () => {
         void reader.inspect({ target });
         reader.focusSource();
       }) };

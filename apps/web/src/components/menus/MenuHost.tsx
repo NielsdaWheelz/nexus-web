@@ -21,7 +21,7 @@ import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { getModalForTarget, interactionOwnedElsewhere, OverlayContext, useOverlay, useOverlayContainer } from "@/lib/ui/overlay";
 import { useAnchoredPosition, type Side } from "@/lib/ui/useAnchoredPosition";
 import { usePress } from "@/lib/ui/usePress";
-import Menu, { liveRow, MenuSheetHeader, menuButton, menuTarget } from "./Menu";
+import Menu, { liveRow, MenuSheetHeader, menuControl, menuTarget } from "./Menu";
 
 type OpeningInput<Event> = Event extends HostEvent ? Omit<Event, "id"> : never;
 export type Start = OpeningInput<Extract<HostEvent, { kind: "Open" }>>;
@@ -157,7 +157,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
       const origin: MenuOrigin = { opener, returnFocus: invocation.returnFocus,
         paneId: opener.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null,
         menuRect: exit?.rect ?? null, word: row.word };
-      void runChoice(row, origin, latest.current.ctx, invocation.run, refresh);
+      void runChoice(row, origin, latest.current.ctx, invocation.run, refresh, effect.selected.fork);
     }
 
     if (state.kind !== "Open") return;
@@ -175,7 +175,12 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     const view = { ...presentation, id: state.id, turn };
     paint(view);
     if (event.kind === "Open" && event.by === "Key") root.current?.querySelector<HTMLElement>(liveRow)?.focus({ preventScroll: true });
-    else focusRest(view.sheet);
+    else {
+      const current = opening && root.current?.querySelector<HTMLElement>(`[aria-current="location"]${liveRow}`);
+      current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (current && !view.sheet) current.focus({ preventScroll: true });
+      else focusRest(view.sheet);
+    }
     if (opening) requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(opening.refresh, 0)));
   };
   const send = useRef(dispatch);
@@ -230,16 +235,16 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
       if (kind === "PointerDown") inner.lastDown = event;
       const frame = inner.frame;
       if (!frame) return;
-      const button = menuButton(document.elementFromPoint(event.clientX, event.clientY));
+      const control = menuControl(document.elementFromPoint(event.clientX, event.clientY));
       const touch = event.pointerType === "touch";
       const { id } = frame;
       send.current({ id, kind, pointer: event.pointerId, point: point(event), now: event.timeStamp,
-        target: menuTarget(button), button: event.button, touch });
+        target: menuTarget(control, kind === "PointerUp" ? event : undefined), button: event.button, touch });
       if (kind === "PointerMove" && !touch) {
-        const hover = button ?? root.current?.querySelector<HTMLElement>(`${verbsFace}:not([inert])`);
+        const hover = control ?? root.current?.querySelector<HTMLElement>(`${verbsFace}:not([inert])`);
         hover?.focus({ preventScroll: true });
       }
-      if (kind === "PointerDown" && touch) button?.focus({ preventScroll: true });
+      if (kind === "PointerDown" && touch) control?.focus({ preventScroll: true });
     };
     window.addEventListener("pointerdown", event => forward("PointerDown", event), options);
     window.addEventListener("pointermove", event => forward("PointerMove", event), options);

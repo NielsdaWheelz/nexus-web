@@ -91,6 +91,8 @@ type HereAddress = Readonly<{
 
 export type HereControl = HereAddress & (
   | { readonly kind: "Available"; readonly run: HereChoice["run"] }
+  | { readonly kind: "Destination"; readonly verb: "Open"; readonly target: OpenTarget;
+      readonly beside: { readonly href: string | null } | null }
   | { readonly kind: "Blocked"; readonly reason: string }
 );
 type Review = ResourceChoice<"Review">;

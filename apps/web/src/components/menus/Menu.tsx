@@ -5,22 +5,27 @@ import { createPortal } from "react-dom";
 import Artwork from "@/components/ui/Artwork";
 import { readMobileCssLength } from "@/lib/mobileShell/viewport";
 import { verbDefinition, type Ask } from "@/lib/menus/catalog";
-import type { Target } from "@/lib/menus/machine";
+import type { ActivationTarget, Target } from "@/lib/menus/machine";
 import type { MenuHead } from "@/lib/menus/subject";
 import type { Menu as MenuModel, Row } from "@/lib/menus/verbs";
 import { cx } from "@/lib/ui/cx";
 import { isPointerClick } from "@/lib/ui/dragGesture";
 import { hasMenuChord, isActivationKey, isComposingKey, nextRovingIndexForKey, nextRovingMatch } from "@/lib/ui/rovingIndex";
+import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import styles from "./Menu.module.css";
 
-export const liveRow = "button[data-menu-kind][data-menu-row]:not([inert] *)";
+export const liveRow = "[data-menu-kind][data-menu-row]:not([inert] *)";
 
-export function menuButton(node: EventTarget | null): HTMLButtonElement | null {
-  return node instanceof Element ? node.closest<HTMLButtonElement>(liveRow) : null;
+export function menuControl(node: EventTarget | null): HTMLElement | null {
+  return node instanceof Element ? node.closest<HTMLElement>(liveRow) : null;
 }
 
-export function menuTarget(button: HTMLButtonElement | null): Target | null {
-  return button ? { kind: button.dataset.menuKind as Target["kind"], row: Number(button.dataset.menuRow) } : null;
+export function menuTarget(control: HTMLElement | null, event?: TargetActivationEvent): ActivationTarget | null {
+  if (!control) return null;
+  const activation = event && control.hasAttribute("aria-keyshortcuts") && workspaceTargetActivationIntent(event, "activate");
+  if (activation && activation.kind !== "Open") return null;
+  return { kind: control.dataset.menuKind as Target["kind"], row: Number(control.dataset.menuRow),
+    fork: activation && activation.intent === "new_pane" ? true : undefined };
 }
 
 export function MenuSheetHeader({ head }: { readonly head: MenuHead }) {
@@ -35,20 +40,26 @@ export function MenuSheetHeader({ head }: { readonly head: MenuHead }) {
 
 type RowSurface = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "role" | "tabIndex">;
 type ButtonRow = Row | { readonly kind: "Keep" | "Destroy"; readonly word: string };
+const beside = (row: ButtonRow) => row.kind === "Act" && row.choice.kind === "Go" && row.choice.beside;
 
 function MenuRow({ row, index, description, surface }: {
   readonly row: ButtonRow; readonly index: number; readonly description?: string;
   readonly surface: RowSurface;
 }) {
   const blocked = row.kind === "Blocked";
-  return <button type="button" {...surface}
-    className={styles.row} aria-label={row.word} aria-disabled={blocked}
-    aria-describedby={description} aria-haspopup={"verb" in row ? verbDefinition(row.verb).popup : undefined}
-    aria-current={"current" in row ? row.current : undefined}
-    data-menu-row={index} data-menu-kind={row.kind}>
+  const link = beside(row);
+  const props = {
+    ...surface, className: styles.row, "aria-label": row.word, "aria-disabled": blocked,
+    "aria-describedby": description, "aria-haspopup": "verb" in row ? verbDefinition(row.verb).popup : undefined,
+    "aria-current": "current" in row ? row.current : undefined, "aria-keyshortcuts": link ? "Shift+Enter" : undefined,
+    "data-menu-row": index, "data-menu-kind": row.kind,
+  };
+  const body = <>
     <span className={styles.word} dir="auto">{row.word}</span>
     {blocked && <span className={styles.reason} id={description}>{row.reason}</span>}
-  </button>;
+  </>;
+  return link && link.href ? <a {...props} href={link.href} data-workspace-rich-target="true">{body}</a>
+    : <button type="button" {...props}>{body}</button>;
 }
 
 function StatusLine({ line }: { readonly line: NonNullable<MenuModel["line"]> }) {
@@ -109,21 +120,25 @@ function TurnedFace({ turn, sheet, id, surface }: {
 export default function Menu({ menu, sheet, turn, onActivate, rootRef }: {
   readonly menu: MenuModel;
   readonly sheet: boolean; readonly turn: Turn | null; readonly rootRef: RefObject<HTMLDivElement | null>;
-  readonly onActivate: (target: Target) => void;
+  readonly onActivate: (target: ActivationTarget) => void;
 }) {
   const id = useId();
   const typeahead = useRef({ word: "", until: 0, turned: false });
   const retiring = turn !== null;
+  const shortcut = !sheet && menu.rows.some(beside) ? `${id}-beside` : undefined;
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || isComposingKey(event.nativeEvent) || hasMenuChord(event)) return;
     const { key } = event;
     if (isActivationKey(key)) {
       event.stopPropagation();
-      if (event.repeat) event.preventDefault();
+      if (event.repeat) { event.preventDefault(); return; }
+      const control = menuControl(event.target);
+      const target = key === "Enter" ? menuTarget(control, event) : control instanceof HTMLAnchorElement ? menuTarget(control) : null;
+      if (target && (target.fork || key === " ")) { event.preventDefault(); onActivate(target); }
       return;
     }
     const face = (event.target as Element).closest<HTMLElement>("[data-menu-face]") ?? event.currentTarget;
-    const rows = [...face.querySelectorAll<HTMLButtonElement>(liveRow)];
+    const rows = [...face.querySelectorAll<HTMLElement>(liveRow)];
     if (face.dataset.order === "below") rows.reverse();
     const current = rows.findIndex(row => row === event.target);
     let index = nextRovingIndexForKey({ key, currentIndex: current,
@@ -161,19 +176,26 @@ export default function Menu({ menu, sheet, turn, onActivate, rootRef }: {
   const room = turn && sheet && rootRef.current?.closest("[data-modal-backdrop]");
   return <div ref={rootRef} tabIndex={-1} className={styles.root}
     onKeyDown={keyDown}
-    onContextMenu={event => event.preventDefault()}
+    onContextMenu={event => {
+      if (!(menuControl(event.target) instanceof HTMLAnchorElement)) event.preventDefault();
+    }}
     onClick={event => {
-      const target = menuTarget(menuButton(event.target));
+      const control = menuControl(event.target);
+      if (!control) return;
+      event.stopPropagation();
+      const target = menuTarget(control, event);
       if (!target) return;
       event.preventDefault();
-      event.stopPropagation();
       if (!isPointerClick(event.nativeEvent)) onActivate(target);
     }}>
     <div className={cx(sheet ? styles.sheet : styles.panel, retiring && styles.retiring)}
-      role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title}
+      role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title} aria-describedby={shortcut}
       data-menu-face="Verbs" tabIndex={-1}
       inert={retiring} aria-hidden={retiring}>
-      <div className={styles.face}>{menu.line && <StatusLine line={menu.line} />}{rows}</div>
+      <div className={styles.face}>
+        {shortcut && <p id={shortcut} className={styles.shortcut}>shift+enter or shift-click to open beside</p>}
+        {menu.line && <StatusLine line={menu.line} />}{rows}
+      </div>
     </div>
     {room ? createPortal(turned, room) : turned}
   </div>;
