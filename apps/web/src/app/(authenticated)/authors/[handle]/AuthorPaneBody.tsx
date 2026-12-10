@@ -48,6 +48,7 @@ import {
   usePaneFilterRows,
 } from "@/lib/panes/paneFilterRows";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 import {
   definePaneVisitDataKey,
@@ -226,25 +227,25 @@ function AuthorPane({ handle }: { readonly handle: string }) {
     },
   };
 
-  const ref =
-    detail.status === "ready"
-      ? parseResourceRef(detail.data.action_ref)
-      : null;
+  const contributor = detail.status === "ready" && detail.error?.status !== 403 && detail.error?.status !== 404 ? detail.data : null;
+  const ref = contributor ? parseResourceRef(contributor.action_ref) : null;
   const contributorId = ref?.scheme === "contributor" ? ref.id : null;
-  const contributorName = detail.status === "ready" ? detail.data.display_name : null;
+  const contributorName = contributor?.display_name ?? null;
+  const contributorThing = useMemo(() => contributorId === null ? null : { kind: "Contributor" as const, id: contributorId }, [contributorId]);
+  const reread = useCallback(() => detail.revalidate({ passive: true }), [detail.revalidate]);
   const linkedItems = useMemo(
     () =>
-      contributorId !== null ? (
+      contributorThing !== null ? (
         <ConnectionsSurface
           resourceLabel={contributorName}
-          owner={{ kind: "Server", thing: { kind: "Contributor", id: contributorId }, revalidate: () => detail.revalidate({ passive: true }) }}
+          owner={{ kind: "Server", thing: contributorThing, revalidate: reread }}
         />
       ) : null,
-    [contributorId, contributorName, detail.revalidate],
+    [contributorThing, contributorName, reread],
   );
   useResourceInspector({
     scheme: "contributor",
-    handle: detail.status === "ready" && detail.error?.status !== 403 && detail.error?.status !== 404 ? detail.data.handle : null,
+    handle: contributor?.handle ?? null,
     bodies: { linkedItems },
   });
   const { refetch: refetchDetail } = detail;
@@ -259,12 +260,12 @@ function AuthorPane({ handle }: { readonly handle: string }) {
     }
     return null;
   }, [refetchDetail, refetchWorks]);
+  const resourceRef = contributor && contributorThing ? assumeCanonicalResourceRef(contributor.action_ref) : undefined;
   usePaneChrome({
     query: queryControls,
-    resourceRef:
-      detail.status === "ready"
-        ? assumeCanonicalResourceRef(detail.data.action_ref)
-        : undefined,
+    resourceRef,
+    headerMenu: { thing: contributorThing ?? { kind: "Ref" },
+      link: directLinkSource(resourceRef ?? null, contributorName ?? "author"), here: [], revalidate: reread },
     refresh: {
       kind: "Refreshable",
       sourceKey: `Author.Works:${handle}`,

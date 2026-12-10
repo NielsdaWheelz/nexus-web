@@ -15,6 +15,7 @@ import HighlightAnnotation from "@/components/notes/HighlightAnnotation";
 import type {NoteInspection} from "@/components/notes/NoteEditor";
 import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
 import {useResourceInspector} from "@/components/resource-inspector/useResourceInspector";
+import {useAuthoredPaneMenu} from "@/lib/menus/useAuthoredThing";
 import {useAuthoredQuery} from "@/lib/notes/hooks";
 import {isAuthoredStorageFailure} from "@/lib/notes/runtime";
 import {usePaneChrome} from "@/lib/panes/paneChrome";
@@ -94,7 +95,8 @@ export default function HighlightPaneBody() {
   const connections = useMemo(() => <ConnectionsSurface owner={{kind: "Authored", scheme: "highlight", id}} resourceLabel={label}/>, [id, label]);
   useResourceInspector({scheme: "highlight", handle: resource ? id : null, bodies: {linkedItems: connections}});
   const resourceRef = resource ? canonicalResourceRef({scheme: "highlight", id}) : undefined;
-  usePaneChrome(useMemo(() => ({resourceRef}), [resourceRef]));
+  const headerMenu = useAuthoredPaneMenu(resource ?? null, label ?? "highlight", null);
+  usePaneChrome({resourceRef, headerMenu});
   const source = resource ? highlightSourceHref(resource) : null;
   const {say, fail} = useOutcome();
   useEffect(() => {

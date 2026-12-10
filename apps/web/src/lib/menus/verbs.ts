@@ -100,8 +100,9 @@ export function verbs(subject: Subject, device: Device): Menu | null {
       break;
     }
     case "External": externalChoices(thing, device, add, block); break;
-    case "Contributor": {
-      const ref = `contributor:${thing.id}`;
+    case "Contributor":
+    case "OracleReading": {
+      const ref = `${thing.kind === "Contributor" ? "contributor" : "oracle_reading"}:${thing.id}`;
       const { title } = subject.head;
       add("Chat", { kind: "Resource", ref, title, act: "Chat" }, device.admissionReason);
       add("Share", { kind: "Resource", ref, title, act: "Share" }, device.admissionReason);

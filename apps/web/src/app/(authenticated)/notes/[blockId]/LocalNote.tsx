@@ -14,6 +14,7 @@ import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import {Leaf} from "@/components/notes/Leaf";
 import type { NoteInspection } from "@/components/notes/NoteEditor";
 import { useResourceInspector } from "@/components/resource-inspector/useResourceInspector";
+import { useAuthoredPaneMenu } from "@/lib/menus/useAuthoredThing";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { usePaneEntryDelivery, usePaneParam } from "@/lib/panes/paneRuntime";
 import { useSourceArrival } from "@/lib/reader/sourceArrival";
@@ -99,7 +100,8 @@ export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: st
   const connections = useMemo(() => <ConnectionsSurface owner={{ kind: "Authored", scheme: "note_block", id: blockId }} resourceLabel={read.rootTitle} />, [blockId, read.rootTitle]);
   useResourceInspector({ scheme: "note_block", handle: resource ? blockId : null, bodies: { linkedItems: connections } });
   const resourceRef = resource ? canonicalResourceRef({ scheme: "note_block", id: blockId }) : undefined;
-  usePaneChrome(resource ? {workHistory: read.controller?.history, resourceRef, displayTitle: read.rootTitle ?? undefined} : null);
+  const headerMenu = useAuthoredPaneMenu(resource, read.rootTitle ?? "note", read.controller?.history ?? null);
+  usePaneChrome(resource ? {workHistory: read.controller?.history, resourceRef, headerMenu, displayTitle: read.rootTitle ?? undefined} : null);
   // An arrival's failure is its command's outcome: one slip, retracted when it clears.
   const arrivalFailure = arrival.failure?.title ?? null;
   useEffect(() => arrivalFailure === null ? undefined : say({fact: arrivalFailure}), [arrivalFailure, say]);

@@ -15,6 +15,7 @@ import { Leaf } from "@/components/notes/Leaf";
 import { useLocalOutlineRoot, type LocalOutlineHandle } from "@/components/notes/LocalOutline";
 import { useResourceInspector } from "@/components/resource-inspector/useResourceInspector";
 import { useAuthoredAccountId } from "@/lib/authored/provider";
+import { useAuthoredPaneMenu } from "@/lib/menus/useAuthoredThing";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
@@ -107,8 +108,9 @@ function PageEditing({id, source, mayFocus}: {
   const gone = source.kind === "canonical" && root.rootRead.known && page === null;
   usePaneReturnReady(gone || root.ready || root.error !== null);
   const displayTitle = root.rootTitle ?? pageTitle(page?.title ?? "", page?.local_date ?? null);
+  const headerMenu = useAuthoredPaneMenu(page, displayTitle, root.controller?.history ?? null);
   usePaneChrome(source.kind === "canonical" && page === null ? null : {workHistory: root.controller?.history,
-    displayTitle,
+    displayTitle, headerMenu,
     resourceRef: page !== null ? canonicalResourceRef({ scheme: "page", id }) : undefined,
     query: { kind: "Collation", collation: {
       words: { label: "filter open outline", value: filter, applied: filter, onChange: setFilter,
