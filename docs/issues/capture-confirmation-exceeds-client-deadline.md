@@ -1,29 +1,22 @@
 # capture confirmation exceeds the client deadline
 
-on 2026-11-16, backend `b666d936f` and installed firefox extension 1.1.4
-completed the first article confirmation in 34,083.67 ms. the extension's
-30-second deadline (`apps/web/src/extension/background.ts:20,338`) expired first,
-leaving “not sure this save finished.” the api subsequently returned 200 and the
-single source attempt and ingest job succeeded. no permission or wire failure
-appeared. request: `e0fe87f3-ce1c-4e45-bf4c-9904bf99a886`.
+on 2026-11-16, backend `b666d936f` took 34,083.67 ms for first article
+confirmation, beyond the extension’s 30-second deadline. request:
+`e0fe87f3-ce1c-4e45-bf4c-9904bf99a886`. the api returned 200; the single source
+attempt and ingest job succeeded.
 
-the source/job identities were minted by 17:59:08.053 utc; the publication event
-was minted at 17:59:40.796. this bounds the long interval inside the existing
-enqueue/placement/publication work in `media_upload_sessions.py:402–497`, after
-storage validation. the exact slow statement or lock is unknown: statement and
-lock-wait logging were off and pg_stat_statements was absent. these application
-owners are unchanged from the previous backend `833eb09a7`; a hosting cause has
-not been established. do not label this a cold-cache diagnosis.
+the source/job identities existed by 17:59:08.053 utc; publication was minted
+at 17:59:40.796. the interval lies inside enqueue/placement/publication in
+`media_upload_sessions.py:402–497`, after storage validation. statement and
+lock-wait logging were off; pg_stat_statements was absent. the slow statement
+or lock is unknown. a hosting or cold-cache cause has not been established.
 
-one explicit “check again” retained the same session/generation and returned its
-published receipt in 44.31 ms; the database still contained one session, one
-source attempt and one ingest job with one execution. this is the safe recovery
-for the unanswered confirmation. a separate extension receipt-decoder defect
-prevented the later item display; it does not change the admission evidence.
+extension 1.2.0 remembers the uploaded generation and resends the same confirm
+on its retry schedule. it returns to create only when the upload is gone or
+after restart. the old manual check-again recovery is retired; this closes
+the client half, not the backend latency.
 
-follow-up: measure the bounded publication path on representative restored data,
-then fix the responsible shared query or lock owner. preserve atomic admission,
-visibility and exact receipt replay; do not substitute a larger timeout. resolved
-when ordinary first confirmation fits the existing deadline under representative
-host conditions and unanswered-confirmation recovery returns the same identities
-without another source attempt or ingest job.
+resolved when the responsible shared query or lock owner is measured and fixed
+on representative restored data, and ordinary first confirmation fits the
+existing deadline while preserving atomic admission, visibility and exact
+receipt replay. a larger timeout does not prove this resolved.

@@ -14,9 +14,14 @@ the published artifact is
 under `android-v0.3.11`, with sha256
 `b74e5bff7fc5d54000a5caa6dbc7565d0ce2e539266cb7bace196700194bf3fe`.
 
-remaining: restart firefox and verify the installation persists; observe the
-x host grant, one x share-menu add, exact library placement and reviewed removal
-against the paired wire19 server. these checks were not established by the
-ordinary article capture. [native wheel delivery](extension-popup-pointer-qualification.md)
-and the [stopped oracle](release-extension-uncertain-filing-refusal.md) retain
-their separate restrictions and qualification gaps.
+remaining for the signed 1.2.0 update: verify persistent installation after
+restart, the new all-sites permission prompt, one x share-row add of a post and
+one of an article, and a pdf behind a real login. the earlier article check and
+1.1.0 waiver do not qualify these owner checks. the lab uses a temporary unsigned
+build with fake providers; it does not establish installed qualification.
+
+[the handset record](book-drop-handset.md) tracks these checks.
+[native wheel delivery](extension-popup-pointer-qualification.md) and the
+[stopped oracle](extension-lost-answer-oracle-stopped.md) retain their separate
+restrictions and gaps. resolved when the owner records each signed-build check
+against its exact package and paired server.

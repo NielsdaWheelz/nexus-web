@@ -1,89 +1,59 @@
-/* Canonical dark tokens and packaged fonts come first. Only the popup's bounded
-   geometry lives here; Firefox sizes the native surface from this document. */
-html,
-body {
-  width: 360px;
-  height: auto;
-}
-.popup {
-  position: relative;
-  display: flex;
-  max-height: 560px;
-  flex-direction: column;
-  font-size: var(--text-sm);
-}
-.body {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  gap: var(--space-3);
-  overflow-y: auto;
-  padding: var(--space-4);
-}
-.source {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--space-1);
-}
+/* The slip: one click's card, its discs and its words, then the drop under a rule. Tokens
+   only, from globals.css and packagedFonts.css; Firefox sizes the panel from this document. */
+html, body { width: 360px; height: auto; }
+/* Firefox stops a panel at 600px and globals.css hides the body's overflow: refusals never fold, so the drop scrolls here. */
+.popup { display: flex; max-height: 560px; flex-direction: column; gap: var(--space-3); overflow-y: auto; padding: var(--space-4); }
+/* Before the first push the panel opens at one slip's height (cover, gap, foot), not from nothing. */
+.waiting { min-height: calc(2 * var(--space-4) + 96px + var(--space-3) + var(--size-md)); }
+
+.slip { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-3); }
+.slip:focus { outline: none; }
+/* The edge keeps a pale cloth or picture off a pale canvas; the joint, which a picture covers, makes bare cloth a board, not an empty tile. */
+.cover { position: relative; width: 72px; height: 96px; overflow: hidden; border-radius: var(--radius-xs); box-shadow: 0 0 0 var(--stroke-hairline) var(--edge-subtle), var(--shadow-1); background-image: linear-gradient(to right, transparent 6px, color-mix(in srgb, var(--ink) 20%, transparent) 6px 7px, transparent 7px); }
+/* A picture has its own ground, so transparent pixels do not show the cloth. */
+.picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surface-2); animation: develop var(--duration-base) var(--ease-snap); }
+@keyframes develop { from { opacity: 0; } }
+
+.card { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
 .title {
-  margin: 0;
-  color: var(--ink);
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-snug);
-  overflow-wrap: anywhere;
+  display: -webkit-box; overflow: hidden; margin: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere;
+  color: var(--ink); font: var(--weight-regular) var(--text-md) / var(--leading-snug) var(--font-serif);
 }
-.title a {
-  color: inherit;
-  text-decoration: none;
+.byline, .dateline, .rowTitle { overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; }
+.byline { color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-snug); }
+/* The dateline stands on the cover's foot. */
+.dateline { margin-top: auto; color: var(--ink-faint); font: var(--apparatus-font); }
+
+/* Under the cover, as a colophon. */
+.discs { display: flex; align-self: center; justify-self: center; gap: var(--space-1); }
+.disc { width: 8px; height: 8px; border-radius: var(--radius-full); background-color: var(--edge-strong); transition: background-color var(--duration-base) var(--ease-snap); }
+.disc[data-disc="on"] { background-color: var(--accent); }
+/* Breathing pulses between off and on; with motion reduced (globals.css) it rests halfway. */
+.disc[data-disc="breathing"] {
+  background-color: color-mix(in srgb, var(--accent) 50%, var(--edge-strong));
+  animation: breathe var(--duration-deliberate) var(--ease-glide) infinite alternate;
 }
-.title a:hover {
-  text-decoration: underline;
-}
-.authors,
-.fine {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--ink-muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-relaxed);
-}
-.fine {
-  color: var(--ink-faint);
-}
-.libraries {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding-bottom: var(--space-2);
-  border-block: 1px solid var(--edge-subtle);
-}
-.chooser {
-  display: flex;
-  max-height: 15rem;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-md);
-  background: var(--surface-canvas);
-}
-.review {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-.forget summary {
-  color: var(--ink-muted);
-  font-size: var(--text-xs);
-  cursor: pointer;
+@keyframes breathe { from { background-color: var(--edge-strong); } to { background-color: var(--accent); } }
+
+.foot { display: flex; min-width: 0; min-height: var(--size-md); align-items: center; gap: var(--space-2); }
+.status { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; column-gap: var(--space-2); margin: 0; font: var(--apparatus-font); overflow-wrap: anywhere; text-wrap: balance; }
+.word { color: var(--ink); }
+[data-refused] .word { color: var(--danger-ink); }
+.tail { color: var(--ink-muted); }
+/* The last label's ink, not its button's edge, meets the slip's right margin. */
+.verbs { display: flex; flex: none; gap: var(--space-1); margin-inline-end: calc(-1 * var(--space-2)); }
+
+.drop { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: var(--space-3) 0 0; border-top: var(--stroke-hairline) solid var(--edge-subtle); list-style: none; }
+/* A peek has no slip above the drop to rule it off from. */
+.drop:first-child { padding-top: 0; border-top: 0; }
+.row { display: flex; min-width: 0; flex-direction: column; }
+.rowTitle { color: var(--ink); font-size: var(--text-sm); line-height: var(--leading-snug); }
+.more, .empty { margin: 0; color: var(--ink-faint); font: var(--apparatus-font); }
+.empty { text-align: center; }
+.lost { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); }
+
+/* Forced colours paint no backgrounds: a lit disc keeps its fill, the rest their outline. */
+@media (forced-colors: active) {
+  .disc { border: var(--stroke-hairline) solid CanvasText; }
+  .disc[data-disc="on"] { background-color: CanvasText; forced-color-adjust: none; }
 }
