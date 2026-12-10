@@ -37,6 +37,8 @@
 !rust/text/pyproject.toml
 !rust/text/rust-toolchain.toml
 !rust/text/src/**
+!rust/text/build-wasm/Cargo.toml
+!rust/text/build-wasm/src/**
 
 !rust/server/Cargo.toml
 !rust/server/Cargo.lock
