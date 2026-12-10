@@ -3,7 +3,8 @@
 // The media pane's chrome around the reader: the header, document navigation,
 // find, the inspector (Contents and Connections), the view menu, the document map rail, the pane width
 // a pdf asks for, and the reader's g chords.
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import MobileSheet from "@/components/ui/MobileSheet";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { creditNamesForRole } from "@/lib/contributors/credits";
 import ReaderNavigation from "@/lib/documentReader/chrome/ReaderNavigation";
@@ -16,19 +17,17 @@ import { mediaSummaryFromDetail, type MediaDetail } from "@/lib/media/mediaDetai
 import { useMediaSummaries } from "@/lib/media/MediaSummaryProvider";
 import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneChrome, usePaneLayout } from "@/lib/panes/paneChrome";
-import { getPaneRouteIcon } from "@/lib/panes/paneRouteModel";
-import { getDestination } from "@/lib/navigation/destinations";
 import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { paneSecondaryRegionId } from "@/lib/panes/paneSecondaryModel";
-import { useReaderContext } from "@/lib/reader/ReaderContext";
-import { readerSurfaceStyle } from "@/lib/reader/typography";
+import { parseStep, setStep, useStep } from "@/lib/theme/size";
+import { SizeSegments, sizeChoices } from "@/lib/theme/sizeChoices";
+import sizeStyles from "@/lib/theme/sizeChoices.module.css";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
 import { createRandomId } from "@/lib/createRandomId";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
+import type { ActionSelectDetail } from "@/lib/ui/actionDescriptor";
 import { hasActiveInteractionOwner, isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { isEditableTarget } from "@/lib/ui/eventTarget";
-
-const ReaderSettingsIcon = getPaneRouteIcon(getDestination("reader").href);
 
 export function useReaderChrome(input: {
   readonly media: MediaDetail;
@@ -45,12 +44,14 @@ export function useReaderChrome(input: {
   readonly isMobile: boolean;
   readonly paneActive: boolean;
   /** Esc with nothing else to close: drop the active deep-link target. */
-}): { readonly head: DocumentReaderViewProps["head"]; readonly summary: MediaSummary | null } {
+}): { readonly head: DocumentReaderViewProps["head"]; readonly summary: MediaSummary | null; readonly sizeSheet: ReactNode } {
   const { media, reader, find, readable, isMobile, paneActive } = input;
   const { ctx } = useActionRuntime();
   const runtime = requirePaneRuntime(usePaneRuntime(), "useReaderChrome");
   const { requestSecondarySurface, toggleSecondaryPane, paneId } = runtime;
-  const { profile } = useReaderContext();
+  const step = useStep();
+  const [sizeOpener, setSizeOpener] = useState<HTMLElement | null>(null);
+  if (!isMobile && sizeOpener !== null) setSizeOpener(null);
   const documentFailed = useReaderState(reader, (s) => s.document.status === "failed");
   const kind = useReaderState(reader, (s) => (s.document.status === "ready" ? s.document.doc.kind : null));
   const sectioned = useReaderState(reader, (s) => s.document.status === "ready" && s.document.doc.kind === "text" && s.document.doc.sections.length > 0);
@@ -69,11 +70,9 @@ export function useReaderChrome(input: {
   const summary = summaries.resolve(seed);
   const navigation = useMemo(
     () => readable && (kind === "pdf" && hasPdf || kind === "text" && sectioned)
-      ? { label: kind === "pdf" ? "PDF controls" : "section navigation", content: isMobile
-          ? <div style={{ display: "contents", ...readerSurfaceStyle(profile) }}><ReaderNavigation reader={reader} /></div>
-          : <ReaderNavigation reader={reader} /> }
+      ? { label: kind === "pdf" ? "PDF controls" : "section navigation", content: <ReaderNavigation reader={reader} /> }
       : undefined,
-    [hasPdf, isMobile, kind, profile, readable, reader, sectioned],
+    [hasPdf, kind, readable, reader, sectioned],
   );
   usePaneChrome(
     useMemo(
@@ -92,20 +91,30 @@ export function useReaderChrome(input: {
           subject: { kind: "Stored" as const, summary },
           knownDescriptor: media.playerDescriptor,
         },
-        navigation: isMobile ? navigation : undefined,
         query: find.controller !== null || (!input.gone && !documentFailed && readable)
           ? { kind: "Find" as const, session: find }
           : undefined,
         resourceRef: canonicalResourceRef({ scheme: "media", id }),
-        menuActions: [{
-          kind: "link" as const,
-          id: "ViewAction.Reader.Settings",
-          label: getDestination("reader").label,
-          icon: <ReaderSettingsIcon />,
-          href: getDestination("reader").href,
-        }],
+        menuActions: readable && !pdf ? [isMobile ? {
+          kind: "command" as const,
+          id: "View.TextSize",
+          label: "text size",
+          icon: null,
+          hasPopup: "dialog" as const,
+          restoreFocusOnClose: false,
+          onSelect: ({ triggerEl }: ActionSelectDetail) => setSizeOpener(triggerEl),
+        } : {
+          kind: "choice" as const,
+          id: "View.TextSize",
+          label: "text size",
+          value: String(step),
+          choices: sizeChoices,
+          ordinal: true as const,
+          trackClassName: sizeStyles.sizeTrack,
+          onChange: (value: string) => setStep(parseStep(value)),
+        }] : undefined,
       }),
-      [summary, documentFailed, find, id, input.gone, isMobile, navigation, media, readable],
+      [summary, documentFailed, find, id, input.gone, isMobile, media, pdf, readable, step],
     ),
   );
   // a pdf's own width is the pane's minimum; the map rail sits beside the body.
@@ -159,5 +168,13 @@ export function useReaderChrome(input: {
       document.removeEventListener("keydown", keydown);
     };
   }, [ctx, id, media.title, paneActive, paneId, requestSecondarySurface, toggleSecondaryPane]);
-  return { head: isMobile ? undefined : navigation, summary };
+  return {
+    head: isMobile ? undefined : navigation,
+    summary,
+    sizeSheet: isMobile && sizeOpener && <MobileSheet active ariaLabel="text size" scrim="soft" handleLabel="close text size" className={sizeStyles.sheet}
+      onDismiss={() => setSizeOpener(null)} returnFocusTo={() => ({ element: sizeOpener, preventScroll: true })}
+      initialFocus={panel => panel.querySelector<HTMLInputElement>('input[type="radio"]:checked')}>
+      <SizeSegments label="text size" />
+    </MobileSheet>,
+  };
 }

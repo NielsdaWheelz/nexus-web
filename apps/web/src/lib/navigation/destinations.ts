@@ -109,11 +109,6 @@ const REGISTRY = {
     href: "/settings/appearance",
     keywords: ["theme", "light", "dark"],
   },
-  reader: {
-    label: "Reader settings",
-    href: "/settings/reader",
-    keywords: ["typography", "font", "theme"],
-  },
   keybindings: {
     label: "Keyboard shortcuts",
     href: "/settings/keybindings",

@@ -75,7 +75,7 @@ export function journalOrder(description: Extract<DailyIndexResult, {kind: "desc
 
 /** The reservations define date placement and reading order. */
 export function useJournalWindow(order: JournalOrder, root: RefObject<HTMLDivElement | null>, index: "pending" | "ready" | "failed",
-  overscan: 0 | 1, typography: object, held: boolean) {
+  overscan: 0 | 1, typography: string, held: boolean) {
   const beforeLayout = usePaneBeforeLayout();
   const [sizes, setSizes] = useState<ReadonlyMap<string, number>>(() => new Map());
   const prefix = useMemo(() => {

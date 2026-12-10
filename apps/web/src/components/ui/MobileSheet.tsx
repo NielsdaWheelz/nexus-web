@@ -29,6 +29,7 @@ export default function MobileSheet({
   heightLimit,
   fillHeight = false,
   flushBottom = false,
+  className,
   children,
   handleLabel,
   renderHeader,
@@ -36,6 +37,7 @@ export default function MobileSheet({
 }: Omit<ModalProps, "open"> & {
   readonly active: boolean;
   readonly ariaLabel: string;
+  readonly className?: string;
   readonly handleLabel?: string;
   readonly renderHeader?: (input: { readonly requestDismiss: () => void }) => ReactNode;
   /** "soft" for in-context companion sheets. */
@@ -65,7 +67,7 @@ export default function MobileSheet({
       scope={panelId}
       backdropClassName={[scrim === "soft" ? styles.softBackdrop : styles.backdrop, heightLimit === "available" && styles.available].filter(Boolean).join(" ")}
       backdropStyle={{ top: visualViewportTopPx, bottom: keyboardBottomInsetPx }}
-      className={[styles.panel, heightLimit === "available" && styles.available, fillHeight && styles.fillHeight, flushBottom && styles.flushBottom].filter(Boolean).join(" ")}
+      className={[styles.panel, heightLimit === "available" && styles.available, fillHeight && styles.fillHeight, flushBottom && styles.flushBottom, className].filter(Boolean).join(" ")}
     >
       {(requestDismiss) => (
         <>

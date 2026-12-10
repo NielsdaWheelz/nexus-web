@@ -4,7 +4,7 @@ import type { WorkspaceState } from "@/lib/workspace/model";
 
 import { authoredBrowserDatabase } from "./workerProtocol";
 
-export type BrowserBinding = Pick<NativeBootstrap, "account" | "reader_profile" | "workspace">;
+export type BrowserBinding = Pick<NativeBootstrap, "account" | "workspace">;
 export type BrowserAdmission =
   | { kind: "retiring"; accountId: string; lifetime: string | null }
   | { kind: "signed_out"; fence: string | null }
@@ -94,8 +94,8 @@ export function saveBrowserWorkspace(accountId: string, lifetime: string, worksp
   });
 }
 
-type BrowserSettings = Pick<BrowserBinding, "account" | "reader_profile"> |
-  { account: Pick<BrowserBinding["account"], "account_id" | "cards_new_per_day"> };
+type BrowserSettings = { account: Pick<BrowserBinding["account"], "account_id" | "cards_new_per_day"> &
+  Partial<Pick<BrowserBinding["account"], "calendar_time_zone">> };
 
 export function saveBrowserSettings(settings: BrowserSettings, lifetime: string): Promise<void> {
   return admissionTransaction("readwrite", (state, store) => {

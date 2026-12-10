@@ -20,7 +20,7 @@
   }
 }
 
-/* The reader column's width in the reader face: every pane's minimum and default. */
+/* The opening measure plus column and pane padding. */
 .columnProbe {
   position: fixed;
   top: -10000px;
@@ -28,13 +28,11 @@
   visibility: hidden;
   pointer-events: none;
   box-sizing: content-box;
-  width: var(--reader-column-width-ch, 65ch);
+  width: var(--reader-column);
   height: 0;
   overflow: hidden;
-  padding-inline: var(--space-4);
-  font-family: var(--reader-font-family, var(--font-mono));
-  font-size: var(--reader-font-size-px, var(--text-md));
-  line-height: var(--reader-line-height, var(--leading-normal));
+  padding-inline: calc(2 * var(--space-4));
+  font-size: var(--reader-font-size-px);
 }
 
 .error {
