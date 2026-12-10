@@ -302,12 +302,12 @@
   max-inline-size: var(--reader-column);
   margin: var(--space-4) auto 0;
   color: var(--ink);
-  font-family: var(--reader-font-family, var(--font-serif));
-  font-size: var(--reader-font-size-px, var(--text-md));
+  font-family: var(--reader-font-family);
+  font-size: var(--reader-font-size-px);
 }
 
 .showNotes .showNotesBody {
-  line-height: var(--reader-line-height, var(--leading-normal));
+  line-height: var(--reader-line-height);
   overflow-wrap: anywhere;
 }
 

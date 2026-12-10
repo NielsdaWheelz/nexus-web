@@ -1,4 +1,5 @@
-import { STEPS, type Step } from "./size";
+import RadioGroup from "@/components/ui/RadioGroup";
+import { parseStep, setStep, STEPS, useStep, type Step } from "./size";
 import styles from "./sizeChoices.module.css";
 
 const names: Record<Step, string> = {
@@ -13,6 +14,16 @@ const names: Record<Step, string> = {
 
 export const sizeChoices = STEPS.map(step => ({
   value: String(step),
-  label: names[step],
-  glyph: <span className={styles.glyph}>A</span>,
+  label: <>
+    <span className={styles.glyph} data-step={step} aria-hidden="true"><span>A</span></span>
+    <span className="sr-only">{names[step]}</span>
+  </>,
 }));
+
+export function SizeSegments({ label, description }: { readonly label: string; readonly description?: string }) {
+  const step = useStep();
+  return <div className={styles.sizeGroup}>
+    <RadioGroup label={label} description={description} legend={description ? "Visible" : "Hidden"}
+      presentation="Segmented" ordinal value={String(step)} choices={sizeChoices} onChange={value => setStep(parseStep(value))} />
+  </div>;
+}

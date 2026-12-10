@@ -3,10 +3,8 @@
 import { Fragment, useEffect, useId, useState } from "react";
 import PaneSection from "@/components/ui/PaneSection";
 import PaneSurface from "@/components/ui/PaneSurface";
-import RadioGroup from "@/components/ui/RadioGroup";
 import { readerType } from "@/lib/reader/typography";
-import { parseStep, setStep, useStep } from "@/lib/theme/size";
-import { sizeChoices } from "@/lib/theme/sizeChoices";
+import { SizeSegments } from "@/lib/theme/sizeChoices";
 import sizeStyles from "@/lib/theme/sizeChoices.module.css";
 // Imported here only: the inscription registry is data-heavy and must stay out
 // of shared bundles; this body is a lazy chunk.
@@ -27,7 +25,6 @@ export default function SettingsAppearancePaneBody() {
   // the room is the document's (the server paints it from the nx-theme cookie)
   const [room, setRoom] = useState<AppTheme | null>(null);
   const name = useId();
-  const step = useStep();
   useEffect(
     () => setRoom(parseRoom(document.documentElement.dataset.theme)),
     [],
@@ -76,9 +73,7 @@ export default function SettingsAppearancePaneBody() {
         </fieldset>
       </PaneSection>
       <PaneSection title="text size">
-        <RadioGroup label="Choose how large reading and writing text is." description="Each browser keeps its own."
-          value={String(step)} choices={sizeChoices} onChange={value => setStep(parseStep(value))}
-          presentation="Segmented" ordinal trackClassName={sizeStyles.sizeTrack} />
+        <SizeSegments label="Choose how large reading and writing text is." description="Each browser keeps its own." />
         <p {...readerType} className={sizeStyles.specimen} aria-hidden="true">Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.</p>
       </PaneSection>
       <PaneSection

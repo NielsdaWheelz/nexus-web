@@ -1,5 +1,5 @@
 /* Sanitized document html. Size, line height, family and colour are the
- * surrounding reader's (its profile); this sheet sets only block rhythm. */
+ * surrounding reader's; this sheet sets only block rhythm. */
 .renderer {
   overflow-wrap: break-word;
   text-align: left;
@@ -31,7 +31,7 @@
 }
 
 .renderer p {
-  margin: 0 0 calc(var(--reader-line-height, 1.55) * 1em);
+  margin: 0 0 calc(var(--reader-line-height) * 1em);
 }
 
 .renderer strong {

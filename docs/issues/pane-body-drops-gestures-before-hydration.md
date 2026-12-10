@@ -32,7 +32,10 @@ impact: an early key or click on a fresh pane is silently discarded, and the
 body flashes server content, skeleton, content. slow script startup widens the
 window.
 
-resolved when, on a fresh `/settings/reader` load with delayed script startup,
+reproduction now uses `/settings/appearance`. delay script startup and press
+an arrow key on a theme radio before the body hydrates.
+
+resolved when, on that load,
 the server-rendered body hydrates in place (no skeleton, same elements) or is
 not operable until the client owns it, and an early arrow on a theme radio
 either applies once or is visibly unavailable.

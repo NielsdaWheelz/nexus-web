@@ -906,7 +906,7 @@ function MediaPane({ record, lease, overlay }: {
   const bounds = verbs.bounds;
   const boundsPrompt: Line | null = !bounds ? null : bounds.issue ?? (bounds.phase === "Submitting" ? null : { fact: bounds.scope.kind === "quote"
     ? "select text matching the original quote." : bounds.scope.kind === "page" ? "select the new passage on this page." : "select the new passage in this section." });
-  const { head, summary } = useReaderChrome({
+  const { head, summary, sizeSheet } = useReaderChrome({
     media,
     // a refresh that finds the item gone retires its inspector; any other refresh failure says nothing.
     gone: record.error?.code === "E_MEDIA_NOT_FOUND",
@@ -1037,6 +1037,7 @@ function MediaPane({ record, lease, overlay }: {
       {stroke ? <InkStroke key={stroke.id} ink={stroke} reader={reader} onComplete={completeInk} /> : null}
       {media.kind === "pdf" ? prompt : null}
       {isMobile ? <PositionRibbon reader={reader} /> : null}
+      {sizeSheet}
       <SelectionDock
         onMarked={(markId, passage, color) => {
           const pane = root.current;

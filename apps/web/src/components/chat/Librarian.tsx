@@ -19,7 +19,6 @@ import { useLibrarianEntryReads } from "@/lib/panes/indexPaneEntry";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { observePaneVisibleBand, publishPaneScroll } from "@/lib/panes/paneScroll";
 import { writeScrollPosition } from "@/lib/collections/scrollMotion";
-import { readerType } from "@/lib/reader/typography";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneIsActive, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
 import { definePaneVisitDataKey, type PaneVisitDataKey, usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import { useLatestWorkspace } from "@/lib/workspace/store";
@@ -178,7 +177,7 @@ export default function Librarian() {
     fallback={hold ?? <Fact line={{ fact: "this librarian action stopped unexpectedly." }} verbs={[{ label: "dismiss", commandKey: "dismiss librarian defect", run: commandOwner.clearDefect }]} />} /> : hold;
   const searching = reads.query.kind === "Search";
   const composer = composerEntry?.visitId === visitId ? composerEntry : null;
-  return <div className={styles.surface} {...readerType}>
+  return <div className={styles.surface}>
     <div ref={setPort} className={styles.scrollport} tabIndex={0} aria-label="librarian reading pane">
       <LibrarianVisit key={visitId} port={port} history={history} onReaderDisplacement={onReaderDisplacement}>
         {port && reads.timeline && reads.query.kind === "Timeline"

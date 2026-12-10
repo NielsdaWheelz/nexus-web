@@ -9,12 +9,12 @@
   min-width: 0;
   min-height: 0;
   background: var(--surface-canvas);
-  font-family: var(--reader-font-family, var(--font-serif));
-  font-size: var(--reader-font-size-px, var(--text-md));
+  font-family: var(--reader-font-family);
+  font-size: var(--reader-font-size-px);
   --librarian-measure: var(--reader-column);
   --librarian-gutter: var(--space-4);
   --librarian-column: calc(var(--librarian-measure) + 2 * var(--librarian-gutter));
-  --question-font: var(--weight-medium) max(var(--text-lg), calc(var(--reader-font-size-px, var(--text-md)) * 1.125)) / 1.4 var(--font-sans);
+  --question-font: var(--weight-medium) max(var(--text-lg), calc(var(--reader-font-size-px) * 1.125)) / 1.4 var(--font-sans);
   --question-tracking: -0.011em;
   --question-measure: var(--librarian-measure);
 }
@@ -68,7 +68,7 @@
 }
 .longQuestion {
   font-family: var(--font-sans);
-  font-size: var(--reader-font-size-px, var(--text-md));
+  font-size: var(--reader-font-size-px);
   font-weight: var(--weight-regular);
   line-height: 1.5;
 }

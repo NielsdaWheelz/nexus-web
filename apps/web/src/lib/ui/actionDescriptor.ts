@@ -162,7 +162,7 @@ export type MenuChoice = {
   readonly id: string;
   readonly label: string; // accessible group name; sheet legend
   readonly value: string;
-  readonly choices: readonly { readonly value: string; readonly label: string; readonly glyph?: ReactNode }[];
+  readonly choices: readonly { readonly value: string; readonly label: ReactNode }[];
   readonly ordinal?: true;
   readonly trackClassName?: string;
   readonly onChange: (value: string) => void;

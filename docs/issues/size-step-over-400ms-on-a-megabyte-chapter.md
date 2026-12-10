@@ -2,7 +2,7 @@
 
 **problem.** rule 8 of [reader-page](../reader-page.md) allows 400 ms to change a step. a step restyles and lays out every mounted unit whole, and an epub chapter is one unit whatever its length (an xhtml file is admitted up to 16 MB). `content-visibility: auto` on the unit skips nothing while any of the unit is on screen. the time grows with the chapter.
 
-**impact.** chapters of about a megabyte and more on a desk; smaller ones on a phone, which is not yet measured. everything that restyles the column pays the same: a room switch, a pane resize, the open itself.
+**impact.** chapters of about a megabyte and more on a desk. everything that restyles the column pays the same: a room switch, a pane resize, the open itself.
 
 **evidence.** 2026-12-09, desk chromium, generated single-chapter epubs. the restored corpus was unavailable. the two megabyte runs use the same 1,184,402 characters and 2,203 paragraphs in one unit, with a saved 720px reader width. restored panes add a mounted journal and note. the old slider needs its settings pane in both cases.
 
@@ -20,10 +20,13 @@ cold is the first 21→28px change after opening the book with its face loaded. 
 | old slider | 1,184,402 | restored panes | 459, 438, 437, 478, 428 | 464, 497, 396, 529, 392 |
 | size step | 1,184,402 | book alone | 389, 394, 393, 389, 379 | 353, 354, 356, 358, 355 |
 | size step | 1,184,402 | restored panes | 386, 407, 393, 406, 407 | 381, 378, 385, 377, 380 |
+| size step, installed emulator | 260,000 | book alone | 313, 165, 146, 163, 156 | 244, 131, 131, 158, 148 |
 
 all twenty 260 kb desk samples held under 400 ms. on the megabyte chapter with restored panes, the step was faster than the slider on all five cold samples and all five warm samples. with the book alone, the cold medians were 389 and 361 ms respectively. two step samples exceeded the old cold maximum of 391.2 ms by at most 3 ms. all five warm step samples were within or below the slider's warm range.
 
-the earlier diagnostic measured about 175 ms of layout and 125 ms of style recalculation on the whole chapter. the final change keeps the existing position owner, skips forcing an already painted unit visible for a saved placement and focuses the segment before applying the step. the installed emulator's timing remains unverified because its mobile sheet dismissed before selection.
+the earlier diagnostic measured about 175 ms of layout and 125 ms of style recalculation on the whole chapter. the final change keeps the existing position owner, skips forcing an already painted unit visible for a saved placement and focuses the segment before applying the step.
+
+the 2026-12-10 android 16 emulator, webview 133, held all ten 260 kb samples under 400 ms with the short sheet open. the cold change was 18→24px after a process restart, warm was the reverse. the emulator's megabyte case remains unmeasured.
 
 **owner.** none yet: it needs a design, with reader-position, which owns the port. two shapes are open. blocks inside a unit skip their own layout off screen, by containment with a remembered size, and the port's owner holds the place while the estimates settle. or a long chapter is cut into several units, which changes addresses and what a selection may cross.
 

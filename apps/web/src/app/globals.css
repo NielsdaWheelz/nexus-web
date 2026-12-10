@@ -200,7 +200,7 @@
 
 [data-type-role="reader"] {
   --role-leading: var(--margin-leading, var(--reader-line-height));
-  font-family: var(--reader-font-family, var(--font-serif));
+  font-family: var(--reader-font-family);
   font-size: min(var(--reader-font-size-px),
     max(.875rem, calc(var(--reader-font-size-px) * var(--excerpt-scale, 1))),
     var(--excerpt-max-size, 100rem));

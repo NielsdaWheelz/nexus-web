@@ -1,7 +1,7 @@
-.sizeTrack { align-self: start; }
-.sizeTrack [data-step] { inline-size: 32px; padding-inline: 0; }
+.sizeTrack > button,
+.sizeGroup > fieldset > div > label { inline-size: 32px; padding-inline: 0; }
 
-.sizeTrack [data-step] > span[aria-hidden="true"] {
+.glyph {
   display: block;
   font-family: var(--font-literata), Georgia, serif;
   font-weight: 400;
@@ -9,16 +9,16 @@
   line-height: 1;
 }
 
-.glyph { font-size: var(--glyph); }
-.sizeTrack [data-step="-2"] { --glyph: 12px; }
-.sizeTrack [data-step="-1"] { --glyph: 13px; }
-.sizeTrack [data-step="0"] { --glyph: 14px; }
-.sizeTrack [data-step="1"] { --glyph: 15px; }
-.sizeTrack [data-step="2"] { --glyph: 16.5px; }
-.sizeTrack [data-step="3"] { --glyph: 18px; }
-.sizeTrack [data-step="4"] { --glyph: 19.5px; }
+.glyph > span { font-size: var(--glyph); }
+.glyph[data-step="-2"] { --glyph: 12px; }
+.glyph[data-step="-1"] { --glyph: 13px; }
+.glyph[data-step="0"] { --glyph: 14px; }
+.glyph[data-step="1"] { --glyph: 15px; }
+.glyph[data-step="2"] { --glyph: 16.5px; }
+.glyph[data-step="3"] { --glyph: 18px; }
+.glyph[data-step="4"] { --glyph: 19.5px; }
 
-.sizeTrack [data-step="0"]::after {
+.glyph[data-step="0"]::after {
   content: "";
   position: absolute;
   inset-block-end: 3px;
@@ -30,14 +30,18 @@
   pointer-events: none;
 }
 
+.sheet { padding: var(--space-2) var(--space-4); }
+
 @media (any-pointer: coarse) {
-  .sizeTrack { display: flex; inline-size: 100%; }
-  .sizeTrack [data-step] { flex: 1 1 0; inline-size: auto; min-inline-size: 36px; }
-  .sizeTrack [data-step="0"]::after { inset-block-end: 5px; }
+  .sizeTrack,
+  .sizeGroup > fieldset > div { display: flex; inline-size: 100%; }
+  .sizeTrack > button,
+  .sizeGroup > fieldset > div > label { flex: 1 1 0; inline-size: auto; min-inline-size: 36px; }
+  .glyph[data-step="0"]::after { inset-block-end: 5px; }
 }
 
 @media (forced-colors: active) {
-  .sizeTrack [data-step="0"]::after { background: CanvasText; opacity: 1; }
+  .glyph[data-step="0"]::after { background: CanvasText; opacity: 1; }
 }
 
 .specimen[data-type-role] {

@@ -10,7 +10,7 @@ each row names the designer who owns its content inside the schema fixed below, 
 
 | feature | designer | contract |
 | --- | --- | --- |
-| **leaf** | typographer | register, journal, page, note, habits, cards. words begin on one edge in all six. the column is the reader profile's measure, centred when the pane is wider. margins follow pane width: 8–24px left of the sign column, 16–40px right. one line of air above the opening, four below the last line. body type stays the profile's. |
+| **leaf** | typographer | register, journal, page, note, habits, cards. words begin on one edge in all six. the column is the step's measure, centred when the pane is wider. margins follow pane width: 8–24px left of the sign column, 16–40px right. one line of air above the opening, four below the last line. body type follows the step. |
 | **type** | typographer | three sizes: opening 1.5em on 1.25 lines (title, band date, habits year, cards), day name 1.25em roman, body 1em. a note's opening paragraph is body size. between items, `max(2px, .125em)` above and below on a fine pointer. the elvish room keeps its own display face and sizes. |
 | **running head** | interaction | no section word on a page, a note, a new page or the journal. the header title is empty while the paper shows its own opening, then carries it. journal: the title is the reading day's name; one header control, a calendar glyph named `dates`, opens the existing dialog, which already holds `today`. it stays in the header on a narrow phone. |
 | **doors** | interaction | every link in a leaf is ink with a 1px accent underline, offset .2em; hover washes it and thickens the line. a primary press follows: a web address in a new tab, `mailto:` to the mail client, an in-app address in the pane, shift in a new pane. alt and the middle button are left to the browser. a drag that selects text follows nothing. on a coarse pointer the tap neither moves the caret nor raises the keyboard. an inline mention is a door to its resource. no new copy. |
@@ -52,14 +52,14 @@ the [fold model](models/FoldMemory.tla) covers two tabs, two occurrences, link s
 
 ```tsx
 /** the paper of a writing pane: the reader's type, its measure and margins, its text edge. */
-export function Leaf(props: ComponentProps<"div">): ReactElement; // spreads readerType(profile); forwards ref
+export function Leaf(props: ComponentProps<"div">): ReactElement; // spreads readerType; forwards ref
 ```
 
 ```css
 @property --outline-pad { syntax: "<length>"; inherits: true; initial-value: 0px; }   /* as its siblings */
 [data-type-role="reader"] {            /* globals.css, beside the outline tokens */
   --outline-text-start: calc(var(--outline-disclose) + var(--outline-sign));   /* moved from .outline */
-  --reader-measure: calc(var(--reader-column-width-ch, 65ch) + var(--outline-text-start));
+  --reader-measure: calc(var(--reader-column) + var(--outline-text-start));
   --outline-pad: max(2px, .125em);     /* fine pointer; coarse unchanged */
 }
 .leaf {
@@ -164,8 +164,8 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 - **the halo replaces the approved ring,** because the work margin now draws todos as rings.
 - **a highlight's citation stays under its excerpt.** the owner's answer 8 included it. it is mounted in the row's body cell, and css alone can only set it beside the excerpt's last line; moving it needs a second mount. left in the [margin issue](issues/notes-margin-on-wide-panes.md).
 - **the display role shrinks everywhere,** habits and cards included. day names drop from 1.3125em to 1.25em and stay roman, because a day's own title is already italic. the specimen drew them italic.
-- **editors inside a reader role follow the profile's measure** in place of 76ch.
-- **at 52rem the column may be narrower than the measure** for a large profile; the track does not wait for it.
+- **editors inside a reader role follow the step's measure** in place of 76ch.
+- **at 52rem the column may be narrower than the measure** at a large step; the track does not wait for it.
 - **a return no longer lists the arrival edge under a bullet with children.**
 - **no checked-in photographs.** the invariant's guard is structural: six bodies render `Leaf`, and its stylesheet is the statement.
 - **deleting the journeys** gives up continuous coverage of them.
@@ -173,7 +173,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 
 ## non-goals
 
-a notes size separate from the reader profile; hover previews; a link popover; pressing blank paper to append; a new fold gesture beyond taps, the hold menu and the keyboard; register copy; the elvish display sizes; naming other homes in the margin; moving children or citations into the margin; synced or pruned folds; a batched tree read; any change to links, storage or the wire.
+a notes size separate from the reader step; hover previews; a link popover; pressing blank paper to append; a new fold gesture beyond taps, the hold menu and the keyboard; register copy; the elvish display sizes; naming other homes in the margin; moving children or citations into the margin; synced or pruned folds; a batched tree read; any change to links, storage or the wire.
 
 ## amendments
 

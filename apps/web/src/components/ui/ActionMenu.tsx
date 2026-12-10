@@ -610,8 +610,9 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
       const row = active.closest("[data-menu-row]");
       const radios = [...(row?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
       const index = radios.findIndex((radio) => radio === active) + (event.key === "ArrowRight" ? 1 : -1);
+      const option = latestOption(row?.getAttribute("data-menu-row") ?? "");
       event.preventDefault();
-      radios[row?.hasAttribute("data-ordinal") ? index : (index + radios.length) % radios.length]?.focus();
+      radios[option?.kind === "choice" && option.ordinal ? index : (index + radios.length) % radios.length]?.focus();
       return;
     }
     const items = [...event.currentTarget.querySelectorAll<HTMLElement>(ITEMS)];
@@ -646,7 +647,7 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
         <div data-menu-row={option.id} className={styles.choiceRow}>
           <RadioGroup label={option.label} value={option.value} choices={option.choices} onChange={option.onChange}
             presentation="Segmented" legend="Hidden" description={option.disabled ? option.disabledReason : undefined}
-            disabled={option.disabled} ordinal={option.ordinal} trackClassName={option.trackClassName} />
+            disabled={option.disabled} ordinal={option.ordinal} />
         </div>
       </li>;
       const reason = option.disabled && option.disabledReason ? `${menuId}-reason-${index}` : undefined;
@@ -664,11 +665,10 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
       };
       return <li role="none" key={option.id}>
         <div role="group" aria-label={option.label} data-menu-row={option.id}
-          data-ordinal={option.ordinal || undefined} data-action-availability={option.disabled ? "Blocked" : "Available"} className={styles.choiceRow}>
+          data-action-availability={option.disabled ? "Blocked" : "Available"} className={styles.choiceRow}>
           <Segments value={option.value} className={option.trackClassName}>
             {option.choices.map((entry) => <button key={entry.value} type="button" role="menuitemradio"
               aria-checked={entry.value === option.value} tabIndex={-1} data-action-id={`${option.id}.${entry.value}`}
-              data-step={option.ordinal ? entry.value : undefined}
               className={segments.segment} data-indicated={entry.value === option.value || undefined} aria-disabled={option.disabled || undefined} aria-describedby={reason}
               // Click and Space's native click choose and keep the menu open.
               onClick={(event) => {
@@ -681,9 +681,7 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 choose(entry.value, null);
               }}>
-              {entry.glyph === undefined ? <span>{entry.label}</span> : <>
-                <span aria-hidden="true">{entry.glyph}</span><span className="sr-only">{entry.label}</span>
-              </>}
+              <span>{entry.label}</span>
             </button>)}
           </Segments>
           {reason ? <span id={reason} className={collection.detail}>{option.disabledReason}</span> : null}

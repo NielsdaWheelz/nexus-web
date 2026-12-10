@@ -29,7 +29,7 @@
 
 /* What stands where the reading will: its ruling is six of the reading's lines tall. */
 .gate {
-  --ruling-pitch: calc(var(--reader-font-size-px, var(--text-md)) * var(--reader-line-height, var(--leading-normal)));
+  --ruling-pitch: var(--reader-line);
 }
 
 .brand,
