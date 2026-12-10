@@ -10,13 +10,15 @@ webview's behavior.
 the baseline's native mac `./scripts/test` hit the documented
 [host-specific wasm comparison](helper-bundle-is-reproducible-on-one-platform.md).
 the unchanged command passed on macbook's x86_64 gnu linux container at
-preview `a7f01b0cb`. that is not an exact final-revision pass.
+exact product revision `ee5f2fc0e`. an integrated pass does not establish
+the spec's separate per-row check gate.
 
 signed-in `93ac2e8b0` passed all six room comparisons, running head, editor
-custody, menus and source ink. a real worker preserved the released reader's
-line through an unchanged citation settlement. the degraded settlement case
-reached the notice, but an ambiguous selector stopped before its position
-assertion. the phone and 552 density samples initially missed their floors.
+custody, menus and source ink. at `ee5f2fc0e` a real worker preserved the
+released reader's line through unchanged citation settlement and restored the
+message top when an earlier marked prefix changed. a signed-in replay at
+that revision also passed send-frame handoff in a centred visit before post
+delivery. the phone and 552 density samples initially missed their floors.
 the next replay at `7ab2c6797` passed all three density floors, with the exact
 approved paragraph restored and 3px table padding. the signed-in receipt
 case passed at the same revision.
@@ -25,14 +27,18 @@ the disposable android apk built and installed, but the webview debug
 connection did not attach in time. the avd was removed. no handset behavior
 was asserted in that run.
 
+at `ee5f2fc0e` the verified desktop series has five cold and five warm
+samples each for menu, trail, and numeral. the highest wall sample was
+82.3 ms. the held-post send and retry cases passed separately. the full
+send/cancel series and the emulator series remain open.
+
 all seven real model openers passed across two runs of the same prompt.
 eleven citations opened. these are observed outputs, not a promise about
 every future answer. the owner explicitly left opus signoff open.
 
 resolve with the end-to-end evidence specified in [the contract](../colloquy.md),
-including the outstanding before/after plates, real-worker settlement and
-scripted rare states, and the cold/warm timing samples. include exact revision
-and cleanup receipt.
+including the remaining before/after plates, scripted rare states, and
+cold/warm timing samples. include exact revision and cleanup receipt.
 qualified physical handset evidence is tracked in
 [release-colloquy](release-colloquy.md). keep fixture and environment failures
 separate from behavioral red.
