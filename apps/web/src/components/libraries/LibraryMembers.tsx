@@ -36,7 +36,6 @@ import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import type { Schema } from "@/lib/api/wire";
 import type { HereRow } from "@/lib/menus/subject";
-import { placeMenu } from "@/lib/menus/verbs";
 import { remoteAdmission, remoteAttemptAllowed } from "@/lib/native/admission";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
@@ -162,11 +161,14 @@ export type LibraryMembersState = NonNullable<ReturnType<typeof useLibraryMember
 
 const governance = { Remove: "RemoveMember", Transfer: "TransferOwnership", Revoke: "RevokeInvitation" } as const;
 
-function PersonMenu({ name, label, rows, blocked, returnFocus }: {
-  name: string; label: string; rows: readonly HereRow[]; blocked: boolean; returnFocus: () => HTMLElement | null;
+function PersonMenu({ name, rows, blocked, returnFocus, revalidate }: {
+  name: string; rows: readonly HereRow[]; blocked: boolean;
+  returnFocus: () => HTMLElement | null; revalidate: () => void;
 }) {
-  const { more } = useThingMenu(() => placeMenu({ title: name }, rows), { returnFocus });
-  return <OverflowMenuButton {...more} aria-label={label} aria-disabled={blocked || undefined} />;
+  const { more } = useThingMenu(() => ({
+    head: { title: name }, thing: { kind: "Ref" }, here: rows, open: null, link: null, revalidate,
+  }), { returnFocus });
+  return <OverflowMenuButton {...more} aria-label={`more actions for ${name}`} aria-disabled={blocked || undefined} />;
 }
 
 export default function LibraryMembers({ state }: { readonly state: LibraryMembersState }) {
@@ -268,7 +270,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
                     <option value="member">Role: Member</option>
                     <option value="admin">Role: Admin</option>
                   </Select>
-                  <PersonMenu name={name} label={`more actions for ${name}`} blocked={blocked} returnFocus={returnFocus} rows={[
+                  <PersonMenu name={name} blocked={blocked} returnFocus={returnFocus} revalidate={() => members.revalidate({ passive: true })} rows={[
                     choose({ kind: "Remove", libraryId: library.id, userId: member.user_id, fact: `couldn’t remove ${name}.` }),
                     ...(library.can_transfer_ownership ? [choose({ kind: "Transfer", libraryId: library.id, userId: member.user_id,
                       fact: `couldn’t make ${name} the owner.` })] : []),
@@ -295,7 +297,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
                 <strong>{name}</strong>
                 <span>Pending invitation · {invitation.role === "admin" ? "Admin" : "Member"}</span>
               </span>
-              <PersonMenu name={name} label={`more actions for ${name}`} blocked={blocked} returnFocus={returnFocus} rows={[
+              <PersonMenu name={name} blocked={blocked} returnFocus={returnFocus} revalidate={() => invitations.revalidate({ passive: true })} rows={[
                 choose({ kind: "Revoke", libraryId: library.id, invitationId: invitation.id, fact: `couldn’t revoke ${name}’s invitation.` }),
               ]} />
             </div>
