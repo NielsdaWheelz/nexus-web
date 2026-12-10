@@ -241,7 +241,7 @@ two buttons: the stand (opens; `data-spine-stand`, `aria-keyshortcuts="Delete"`)
 
 **`lib/shortcuts.ts`, `lib/workspace/deskKeybindings.ts`** (renamed from `adjacentPaneKeybindings.ts`): `pane-shelve` (`ArrowDown`, shift) and `pane-alone` (`ArrowUp`, shift) join `pane-next` and `pane-previous`; one listener over the four. it does nothing on `"NoDesk"` or null. `formatShortcut` learns `↑` and `↓`. `PANE_STRIP_DESCRIPTION` and `PANE_STRIP_SHORTCUTS` go; `SPINE_SHORTCUTS` lists the focused-spine keys for settings.
 
-**palette.** `lib/nexus/model.ts`: `NexusPane.visibility` becomes `shelved: boolean`: not in `shown`. `lib/nexus/rows.ts`: the state word is `shelved`. `useNexusController.ts` reads `lastUsed` and deletes `mru`.
+**palette.** `lib/nexus/model.ts`: `NexusPane.visibility` becomes `shelved: boolean`: there is a desk and the pane is not in `shown`. with no desk nothing is shelved, so a phone's palette gives no pane a state word. `lib/nexus/rows.ts`: the state word is `shelved`. `useNexusController.ts` reads `lastUsed` and deletes `mru`.
 
 **dead with the canvas, deleted:** the pdf's published width (`PdfState.widthPx` and its measurement); `Icon.Maximize`, `Icon.Restore`; `route.width`, `STANDARD_WIDTH`, `READER_WIDTH` (`lib/panes/paneRouteModel.ts:132-146,207,234`); `intrinsicWidthPx` (`lib/panes/paneChrome.tsx:146`) and its two publishers (`media/[id]/chrome.tsx:115`, `x/captures/[id]/CapturePaneBody.tsx:287`).
 
@@ -297,7 +297,7 @@ lab chromium, by role and name. fixture: seven panes, the first and third stored
 | 15 | red | thirty panes at 1040 | one pane shows at 320 px or more. every spine is reachable and spoken. |
 | 16 | red | palette | a shelved pane says `shelved`. |
 | 17 | red | with a companion out, drag its handle 100 px toward the page | the companion is 100 px wider, the page 100 narrower, and no other pane moves. |
-| 18 | guard | 390 × 844, cold load, three stored open; the palette | no pane says it is shelved or minimized. `ctrl+shift+↓` shelves nothing. |
+| 18 | red | 390 × 844, cold load, three stored open; the palette | no pane says it is shelved or minimized (the base says `minimized` of the four stored shelved). `ctrl+shift+↓` shelves nothing. |
 
 also: the slowest press-to-row in journeys 2 and 8 is recorded and under 400 ms. `./scripts/test` passes. tlc repeats the model.
 
