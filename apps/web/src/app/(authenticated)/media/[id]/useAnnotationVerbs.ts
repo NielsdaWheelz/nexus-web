@@ -10,6 +10,7 @@ import { CommandTooLargeError, HighlightCaptureRefusal } from "@nexus/authored/t
 // once its marks load. Resizing and relocation replace one highlight's whole
 // selection capture locally; its identity, colour and notes stay.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useOutcome } from "@/components/feedback/Feedback";
 import type { Line, Retract, Verb, Verbs } from "@/components/feedback/stage";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
@@ -127,6 +128,13 @@ export function useAnnotationVerbs(input: {
   const [focused, setFocused] = useState<string | null>(null);
   const activatedMark = useRef<Mark | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const currentHover = useRef<string | null>(null);
+  const hover = useCallback((id: string | null) => {
+    if (currentHover.current === id) return;
+    currentHover.current = id;
+    // Continuous pointer events must commit the mark before the next paint.
+    flushSync(() => setHovered(id));
+  }, []);
   const [noteEdit, setNoteEdit] = useState<AnnotationVerbs["noteEdit"]>(null);
   // A mounted row outlives closeNoteEdit, so a request number never repeats within a pane visit.
   const noteRequest = useRef(0);
@@ -430,7 +438,7 @@ export function useAnnotationVerbs(input: {
       composer.select(next); setMenu(null);
     },
     onMarks(event) {
-      if (event.kind === "hover") return setHovered(event.ids[0] ?? null);
+      if (event.kind === "hover") return hover(event.ids[0] ?? null);
       if (!event.marks.length) {
         if (!currentBounds.current) composer.release();
         return;
@@ -459,7 +467,7 @@ export function useAnnotationVerbs(input: {
       });
     },
     focus: setFocused,
-    hover: setHovered,
+    hover,
     chooseMark(id) {
       const mark = menu?.marks.find((entry) => entry.id === id);
       if (mark && menu) {
