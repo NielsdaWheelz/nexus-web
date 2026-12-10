@@ -28,6 +28,19 @@ the earlier diagnostic measured about 175 ms of layout and 125 ms of style recal
 
 the 2026-12-10 android 16 emulator, webview 133, held all ten 260 kb samples under 400 ms with the short sheet open. the cold change was 18→24px after a process restart, warm was the reverse. the emulator's megabyte case remains unmeasured.
 
+**2026-12-10 desk follow-up.** on the same megabyte chapter, the review 2 text-child check took 418–589 ms cold and 442–564 ms warm. the unit check in the same run took 447–558 ms cold and 425–545 ms warm.
+
+| run, book alone at 720px | cold, ms | warm, ms |
+| --- | --- | --- |
+| one profiled step | 795.2 | — |
+| five unprofiled load pairs | 404.0, 543.6, 387.6, 540.0, 547.3 | 389.0, 364.1, 378.3, 641.5, 397.2 |
+
+the cold trace measured 325 ms of layout, 218 ms of style and 216 ms of script on the wall clock. the corresponding thread times were 220, 149 and 104 ms. `syncFeedback` in `lib/documentReader/scrollport.ts` was the parent of a `getPropertyValue` sample stack credited with 422 ms of wall time, including work forced by the CSS read. that function is identical at `10e0423c9` and on the measured tree.
+
+the unprofiled pairs reproduced fast and slow steps on the same build. the fastest and slowest cold samples took 388 and 547 ms as other user units used 2.33 and 4.14 cores. renderer thread task time rose only from 394 to 417 ms. the corresponding layout and style thread times rose from 174 and 121 ms to 187 and 130 ms. warm samples ranged from 364 to 642 ms as host cpu pressure in the sample window rose from 120 to 599 ms. the one-minute load average fell across both comparisons. subsecond contention explains the added wall time in these runs. the chapter still pays for full-unit style and layout.
+
+raw trace, both cdp time domains, per-sample unit cpu counters and the five pairs are in the size review's `green/review-3` evidence.
+
 **owner.** none yet: it needs a design, with reader-position, which owns the port. two shapes are open. blocks inside a unit skip their own layout off screen, by containment with a remembered size, and the port's owner holds the place while the estimates settle. or a long chapter is cut into several units, which changes addresses and what a selection may cross.
 
 **resolved when** five cold and five warm steps on that chapter each take under 400 ms on a desk and on a handset, with the reading line held.

@@ -85,6 +85,15 @@
   cursor: pointer;
 }
 
+@media (any-pointer: coarse) {
+  .handle::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    block-size: calc(var(--size-xl) - var(--sheet-handle-size, var(--size-xl)));
+  }
+}
+
 .grabber {
   position: absolute;
   top: var(--space-2);
