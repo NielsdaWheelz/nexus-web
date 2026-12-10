@@ -93,6 +93,15 @@ export function useLocalWorkHistory(suppliedAllowance?: OutlineHistoryAllowance)
   return {history,error};
 }
 
+export function useCardNotice(): (undo: () => boolean) => void {
+  const {say} = useOutcome();
+  return undo => {
+    say({fact: "card added."}, [{label: "undo", commandKey: "UndoCardCapture", run: () => {
+      if (!undo()) say({fact: "this undo is no longer available."});
+    }}], "card-added");
+  };
+}
+
 export function useWorkHistory(suppliedAllowance?: OutlineHistoryAllowance) {
   const owner = useLocalWorkHistory(suppliedAllowance);
   useWorkHistoryKeys(owner.history);

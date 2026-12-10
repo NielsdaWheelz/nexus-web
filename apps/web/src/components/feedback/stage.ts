@@ -89,6 +89,7 @@ type Room = { id: number; anchor: Anchor; element: HTMLElement; floor: boolean; 
 type Slip = {
   id: number;
   row: Row;
+  replacementKey: string | null;
   room: Room | null;
   /** Once true, the row has landed in a room. */
   shown: boolean;
@@ -285,9 +286,9 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
     const slip = slipOf(id);
     if (slip) dismissSlip(slip);
   };
-  const raise = (fields: Omit<Row, "tucked">) => {
+  const raise = (fields: Omit<Row, "tucked">, replacementKey: string | null = null) => {
     const row: Row = { ...fields, tucked: false };
-    const slip: Slip = { id: ++nextSlip, row, room: null, shown: false, leaving: null, clock: null, replaced: null, spoken: null };
+    const slip: Slip = { id: ++nextSlip, row, replacementKey, room: null, shown: false, leaving: null, clock: null, replaced: null, spoken: null };
     renewClock(slip);
     slips = [...slips, slip];
     return slip;
@@ -299,11 +300,17 @@ export function createStage({ feel }: { feel: (kind: Feel) => void }) {
       return () => { listeners.delete(listener); };
     },
     snapshot: () => view,
-    /** A plain row from the operation's origin. The same fact from the same place speaks again. */
-    say({ address, modal, line, verbs }: { address: Address; modal: Layer | null; line: Line; verbs: Verbs | null }): Retract {
-      const repeat = slips.find(({ row }) => row.weight === "Plain" && row.modal === modal && sameAddress(row.address, address)
-        && row.line.fact === line.fact && row.line.reason === line.reason);
-      const slip = repeat ?? raise({ key: {}, address, modal, weight: "Plain", line, verbs, attempt: 0 });
+    /** A plain row from the operation's origin. A repeated fact there speaks again.
+     * A replacement key retires its previous row and commands in every room. */
+    say({ address, modal, line, verbs, replacementKey = null }: {
+      address: Address; modal: Layer | null; line: Line; verbs: Verbs | null; replacementKey?: string | null;
+    }): Retract {
+      const previous = slips.find(({row, replacementKey: key}) => key === replacementKey && (key !== null ||
+        row.weight === "Plain" && row.modal === modal && sameAddress(row.address, address)
+        && row.line.fact === line.fact && row.line.reason === line.reason));
+      const repeat = replacementKey === null ? previous : undefined;
+      if (replacementKey !== null && previous) remove(previous);
+      const slip = repeat ?? raise({ key: {}, address, modal, weight: "Plain", line, verbs, attempt: 0 }, replacementKey);
       if (repeat) {
         repeat.row = { ...repeat.row, verbs, attempt: repeat.row.attempt + 1 };
         revive(repeat);

@@ -59,16 +59,13 @@
   text-decoration: line-through;
 }
 
-.todoForm {
+.cardForm {
   display: grid;
   gap: var(--space-3);
-}
-
-.todoForm[data-kind="card"] {
   --control-min-size: 44px;
 }
 
-.todoForm > label > :is(input, textarea) {
+.cardForm > label > textarea {
   display: block;
   margin-block-start: var(--space-1);
 }

@@ -131,6 +131,7 @@ export type MarkEvent =
   | {
       readonly kind: "activate";
       readonly identity: string;
+      /** An empty activation is a tap on the page itself. */
       readonly marks: readonly Mark[];
       readonly input: SelectionCapture["input"];
     };
@@ -342,7 +343,6 @@ export default function DocumentReaderView(
       tabIndex={-1}
       style={readerSurfaceStyle(props.profile)}
       data-reader-kind={publication.status === "ready" ? publication.doc.kind : undefined}
-      data-theme={props.profile.theme}
       data-hyphenation={props.profile.hyphenation}
     >
       {props.head ? <div className={`${styles.head} ${compact.compact}`} role="group" aria-label={props.head.label}>

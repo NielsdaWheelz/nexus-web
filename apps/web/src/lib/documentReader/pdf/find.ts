@@ -75,7 +75,9 @@ export function createPdfFind(
   /** Shows every match and selects `active`; pdf.js re-renders the touched text layers. */
   function paint(active: { readonly page: number; readonly index: number } | null, any: boolean) {
     if (!options || !any) return dispatch("findbarclose");
-    if (!controller.highlightMatches) find("highlightallchange", true);
+    // pdf.js declares its getter as null, but it returns the last find event.
+    const state = controller.state as { readonly highlightAll: boolean } | null;
+    if (!state?.highlightAll) find("highlightallchange", true);
     const previous = controller.choice.pageIdx;
     controller.choice = active
       ? { pageIdx: active.page - 1, matchIdx: active.index }

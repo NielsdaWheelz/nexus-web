@@ -59,7 +59,7 @@ const REGISTRY = {
     keywords: ["uploads", "ingest", "processing", "failed", "retry", "activity"],
   },
   habits: {label:"habits",href:"/habits",keywords:["daily","tasks","routine"],icon:Icon.Check},
-  cards: {label:"cards",href:"/cards",keywords:["review","recall","flashcards"],icon:Icon.Note},
+  cards: {label:"cards",href:"/cards",keywords:["review","recall","flashcards"],icon:Icon.Card},
   stats: {
     label: "reading record",
     href: "/stats",

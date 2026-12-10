@@ -23,16 +23,6 @@ export default function SettingsReaderPaneBody() {
         {reader.unavailableReason !== null ? <span id={connectionReason} className="sr-only">{reader.unavailableReason}</span> : null}
         <fieldset className={styles.form} aria-label="reader settings" disabled={!reader.editable} aria-describedby={!reader.editable ? connectionReason : undefined}>
           <RadioGroup
-            label="Theme"
-            presentation="Segmented"
-            value={p.theme}
-            choices={[
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-            ]}
-            onChange={reader.setTheme}
-          />
-          <RadioGroup
             label="Font"
             presentation="Segmented"
             value={p.font_family}

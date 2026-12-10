@@ -57,7 +57,7 @@ export type NexusTarget =
   | { readonly kind: "CreateLibrary"; readonly nameDraft: string }
   | { readonly kind: "ChooseCreate"; readonly initialDraft: string }
   | { readonly kind: "ChooseBrowse"; readonly query: string }
-  | { readonly kind: "UseText"; readonly text: string };
+  | { readonly kind: "Ask"; readonly text: string };
 
 export interface NexusTargetActivation {
   readonly disposition: WorkspaceTargetDisposition;
@@ -153,8 +153,7 @@ export interface NexusRootOrigin {
   readonly query: string;
 }
 
-export type UseTextPage = { readonly kind: "UseText"; readonly text: string; readonly origin: NexusRootOrigin; readonly activation: NexusTargetActivation };
-export type ChoiceReturn = { readonly kind: "Root"; readonly origin: NexusRootOrigin } | UseTextPage;
+export type ChoiceReturn = { readonly kind: "Root"; readonly origin: NexusRootOrigin };
 type CreateChoice = { readonly kind: "ChooseCreate"; readonly draft: string; readonly returnTo: ChoiceReturn; readonly activation: NexusTargetActivation };
 
 /** Why a submit stopped. `Unknown`: the server may have it, so submitting replays it. `Refused`:
@@ -185,7 +184,6 @@ export function trimLibraryName(name: string): string {
 
 export type NexusPage =
   | { readonly kind: "Root" }
-  | UseTextPage
   | CreateChoice
   | { readonly kind: "ChooseBrowse"; readonly query: string; readonly returnTo: ChoiceReturn; readonly activation: NexusTargetActivation }
   | {

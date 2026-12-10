@@ -59,3 +59,30 @@
 .concordanceBefore { display: flex; flex: 0 0 11rem; justify-content: flex-end; overflow: hidden; white-space: pre; mask-image: linear-gradient(to right, transparent, currentcolor 1.25rem); }
 .concordanceRun { text-overflow: ellipsis; }
 .concordance:dir(ltr) .concordancePlain, .concordance:dir(rtl) .concordanceAxis { display: none; }
+
+.heldSlip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-block-end: var(--stroke-hairline) solid var(--edge-subtle);
+}
+.heldContent { flex: 1 1 auto; min-inline-size: 0; }
+.heldWords {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.heldSource {
+  overflow: hidden;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.heldSlip > button { flex: 0 0 auto; }

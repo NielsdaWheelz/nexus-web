@@ -79,8 +79,8 @@ export default function NexusButton({
           }
           if (!event.isPrimary || event.button !== 0 || open || event.currentTarget.inert) return;
           suppressClick.current = false;
+          event.preventDefault();
           if (event.pointerType === "touch") {
-            event.preventDefault();
             // The release can move or open the UI before its compatibility click.
             suppressPointerReleaseClick(event.pointerId);
           }

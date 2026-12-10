@@ -13,8 +13,9 @@ async function handle(
   const asset = get && path.length === 4 && path[2] === "assets";
   const saveState = request.method === "POST" && path.length === 2 && path[1] === "save-state";
   const json = saveState || path.length === 3 && (
-    (get && ["reader", "archive", "document-map"].includes(path[2])) ||
-    (request.method === "POST" && path[2] === "retry-images")
+    (get && ["reader", "archive", "document-map", "reader-state"].includes(path[2])) ||
+    (request.method === "POST" && path[2] === "retry-images") ||
+    (request.method === "PUT" && path[2] === "reader-state")
   );
   if (path[0] !== "captures" || (!asset && !json)) {
     return Response.json({ error: { code: "E_NOT_FOUND", message: "Not found" } }, { status: 404 });
@@ -22,4 +23,4 @@ async function handle(
   return proxySession(request, `/x/${path.map(encodeURIComponent).join("/")}`, asset ? "Asset" : "Json");
 }
 
-export { handle as GET, handle as POST };
+export { handle as GET, handle as POST, handle as PUT };

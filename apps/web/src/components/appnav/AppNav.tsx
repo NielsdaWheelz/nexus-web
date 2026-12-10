@@ -133,7 +133,11 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
             aria-haspopup="dialog"
             aria-keyshortcuts={shortcutAriaKeys(shortcut, platform)}
             aria-label="Nexus"
-            onClick={() => requestNexusOpen({ kind: "Root" })}
+            onPointerDown={event => {
+              tooltip.onPointerDown(event);
+              if (event.isPrimary && event.button === 0) event.preventDefault();
+            }}
+            onClick={event => requestNexusOpen({ kind: "Root" }, event.currentTarget)}
           >
             <AsterismMark className={styles.brandMark} />
             <span className={styles.commandText}>Nexus</span>

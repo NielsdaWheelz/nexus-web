@@ -27,24 +27,19 @@ export const NEXUS_COMMANDS: Record<
   }
 > = {
   "Nexus.Quick.Note": {
-    label: "quick note", aliases: ["/n"], argumentLabel: "text", icon: Icon.Today,
+    label: "note", aliases: ["/n"], argumentLabel: "text", icon: Icon.Today,
     keywords: ["note", "new note", "create note", "jot", "capture"],
     action: (argument) => ({ kind: "Available", target: { kind: "OpenDailyPage", date: { kind: "Today" }, entry: { kind: "AppendNote", initialText: argument } } }),
   },
   "Nexus.Quick.Page": {
-    label: "new page", aliases: ["/p"], argumentLabel: "title", icon: Icon.Page,
+    label: "page", aliases: ["/p"], argumentLabel: "title", icon: Icon.Page,
     keywords: ["page", "new page", "create page", "document"],
-    action: (title) => ({ kind: "Available", target: title.trim()
-      ? { kind: "CreateTitledPage", title }
-      : { kind: "InternalHref", href: "/pages/new", entry: { kind: "FocusPageField", field: "title" } } }),
+    action: (title) => ({ kind: "Available", target: { kind: "CreateTitledPage", title } }),
   },
   "Nexus.Quick.Chat": {
-    label: "ask librarian", aliases: ["/c", "/a"], argumentLabel: "message", icon: Icon.Chat,
+    label: "ask", aliases: ["/c", "/a"], argumentLabel: "message", icon: Icon.Chat,
     keywords: ["librarian", "ask", "messages"],
-    action: (argument) => ({ kind: "Available", target: {
-      kind: "InternalHref", href: "/librarian", labelHint: "librarian",
-      ...(argument ? { entry: { kind: "ComposeChat", text: argument } as const } : {}),
-    } }),
+    action: (text) => ({ kind: "Available", target: { kind: "Ask", text } }),
   },
   "Nexus.Quick.Library": {
     label: "new library", aliases: ["/l"], argumentLabel: "name", icon: Icon.Library,

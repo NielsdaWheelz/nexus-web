@@ -248,12 +248,15 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
       const question = convertReaderQuestion(input.question);
       if (question.kind === "Unsupported") { say({ fact: "images and embeds can’t be sent from here." }); return false; }
       if (question.kind === "Text" && [...question.content].length > 20_000) { say({ fact: "this question is too long.", reason: "the limit is 20,000 characters." }); return false; }
-      return launchReaderChat({ ctx, guard, originPaneId: runtime.paneId, question: question.kind === "Text" ? question.content : "",
-        quote, catalog, readSelection: memory.fresh }).kind === "Opened";
+      const opened = launchReaderChat({ ctx, guard, originPaneId: runtime.paneId, question: question.kind === "Text" ? question.content : "",
+        quote, catalog, readSelection: memory.fresh, onUnavailable: "OpenDraft" });
+      return opened.kind === "Opened" || opened.kind === "HandedOff";
     },
   });
   const mapEvidence = useMemo(() => {
     if (!doc || map.status !== "ready" || map.data.identity !== doc.identity) return null;
+    const colors = new Map(map.data.evidence.roots.flatMap(root =>
+      root.content.kind === "Highlight" ? [[evidenceRootKey(root), root.content.color] as const] : []));
     const targets = new Map<string, Extract<ReaderDestination["target"], { kind: "range" | "point" }>>(map.data.evidence.roots.flatMap(root => {
       const target = root.resolution ? targetOfResolution(root.resolution, doc) : null;
       return target?.kind === "range" ? [[evidenceRootKey(root), target] as const] : [];
@@ -263,7 +266,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     }
     return {
       markers: map.data.markers.map(marker => ({ id: marker.item_id, position: marker.position, end: marker.end_position,
-        kind: marker.kind, tone: marker.tone, label: marker.label, preview: marker.preview })),
+        kind: marker.kind, tone: marker.tone, color: colors.get(marker.item_id) ?? null, label: marker.label, preview: marker.preview })),
       markerTarget: (markerId: string) => {
         const target = targets.get(markerId);
         if (!target) throw new Error("capture map marker has no text location");
