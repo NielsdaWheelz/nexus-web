@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import Button from "@/components/ui/Button";
 import Textarea from "@/components/ui/Textarea";
@@ -16,6 +16,7 @@ import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { requirePaneRuntime, usePaneIsActive, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { usesMeta } from "@/lib/shortcuts";
+import { useTypeKey } from "@/lib/theme/size";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import GenerationPicker from "./GenerationPicker";
@@ -41,6 +42,13 @@ export default function ChatComposer({ catalog: catalogRead, command, owner, foc
   const textarea = useRef<HTMLTextAreaElement>(null);
   const mobile = useIsMobileViewport();
   const viewport = useMobileViewport();
+  const typeKey = useTypeKey();
+  const [layout, setLayout] = useState<"Rest" | "Open">("Rest");
+  const empty = draft.text === "";
+  const reportRows = useCallback((rows: number) => {
+    if (empty) setLayout("Rest");
+    else if (rows > 1) setLayout("Open");
+  }, [empty]);
   useEffect(() => { if (active && focusKey) textarea.current?.focus({ preventScroll: true }); }, [active, focusKey]);
   useEffect(() => { const caret = getCaret(); if (caret) textarea.current?.setSelectionRange(caret.start, caret.end, caret.direction); }, [getCaret]);
   const canSend = command.kind === "Idle" && catalogRead.status === "ready" && selection.kind === "Selected" && reason === null && draft.text.trim().length > 0;
@@ -77,13 +85,14 @@ export default function ChatComposer({ catalog: catalogRead, command, owner, foc
     }
     if (submit()) sentEntry.current = autoSend.id;
   });
-  return <>
-    <div className={styles.draft}>
-      {feedback}
-      <div className={styles.composer}>
-        <div className={styles.rule} aria-hidden="true" />
-        {draft.quote ? <DraftReferenceFigure quote={draft.quote} onRemove={() => { setQuote(null); textarea.current?.focus({ preventScroll: true }); }} /> : null}
-        <Textarea bare autoGrow={{ minRows: 1, maxRows: 8 }} ref={textarea} className={styles.input} value={draft.text} aria-label="ask the librarian" placeholder={draft.quote ? "ask about this passage" : "ask the librarian"}
+  return <div className={styles.composer}>
+    {feedback}
+    {draft.quote ? <DraftReferenceFigure quote={draft.quote} onRemove={() => { setQuote(null); textarea.current?.focus({ preventScroll: true }); }} /> : null}
+    {recallError ? <Failed error={recallError} noun="saved model" retry={{ run: memory.read.refetch, busy: recallPending }} /> : null}
+    {refusal ? <Fact line={refusal.line} /> : null}
+    {reason && refusal?.line.reason !== reason ? <Fact line={{ fact: reason }} /> : null}
+    <div className={styles.row} ref={mobile ? viewport.registerSeat : undefined} data-librarian-composer={layout}>
+      <Textarea bare autoGrow={{ minRows: 1, maxRows: 8, refitKey: typeKey, onRows: reportRows }} ref={textarea} className={styles.input} value={draft.text} aria-label="ask the librarian" placeholder="ask the librarian"
           onChange={event => {
             setText(event.target.value);
             if (entry.getSnapshot().draft.selection.kind === "Uninitialized") {
@@ -109,19 +118,13 @@ export default function ChatComposer({ catalog: catalogRead, command, owner, foc
             event.preventDefault();
             if (!event.repeat) submit();
           }} />
-        {recallError ? <Failed error={recallError} noun="saved model" retry={{ run: memory.read.refetch, busy: recallPending }} /> : null}
-        {refusal ? <Fact line={refusal.line} /> : null}
-        {reason && refusal?.line.reason !== reason ? <Fact line={{ fact: reason }} /> : null}
-      </div>
-    </div>
-    <div className={`${styles.composer} ${styles.foot}`}>
-      <div className={styles.row} ref={mobile ? viewport.registerSeat : undefined}>
+      <div className={styles.imprint}>
         <GenerationPicker catalogRead={catalogRead} choice={choice} refused={refused} recallPending={recallPending}
           onChange={setSelection} returnFocus={() => textarea.current?.focus({ preventScroll: true })} />
-        <Button tone="accent" className={styles.send} disabled={!canSend} aria-busy={command.kind === "Busy" || undefined} title={pendingReason(command) ?? undefined} onClick={submit}>
-          send{!mobile ? <span className={styles.hint} aria-hidden="true">↵</span> : null}
-        </Button>
       </div>
+      <Button tone="accent" className={styles.send} disabled={!canSend} aria-busy={command.kind === "Busy" || undefined} title={pendingReason(command) ?? undefined} onClick={submit}>
+        send{!mobile ? <span className={styles.hint} aria-hidden="true">↵</span> : null}
+      </Button>
     </div>
-  </>;
+  </div>;
 }

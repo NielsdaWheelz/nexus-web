@@ -34,6 +34,20 @@
 .fixed, .tag, .level { color: var(--ink-muted); font: var(--apparatus-font); }
 .inline { display: inline-flex; flex: none; touch-action: pan-y; }
 
+:global([data-librarian-composer]) .trigger {
+  min-inline-size: var(--control-min-size, var(--size-md));
+  margin-inline-start: 0;
+  font: var(--colloquy-time) / var(--leading-normal) var(--font-sans);
+}
+
+:global([data-librarian-composer]) .fixed {
+  min-inline-size: 0;
+  overflow: hidden;
+  font: var(--colloquy-time) / var(--leading-normal) var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .surface {
   --picker-surface-width: 560px;
   block-size: var(--anchored-max-height, auto);
@@ -140,6 +154,7 @@
 
 @media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
   .inline { max-inline-size: 100%; }
+  :global([data-librarian-composer="Rest"]) .inline { display: none; }
 }
 
 @media (max-width: 500px) {

@@ -1,79 +1,57 @@
-/* The transcript's open entry: rule, optional passage, line, facts, imprint. */
 .composer {
-  max-width: var(--librarian-column);
-  margin: 0 auto;
+  inline-size: 100%;
+  max-inline-size: var(--librarian-column);
+  margin-inline: auto;
   padding-inline: var(--librarian-gutter);
+  --control-font-family: var(--font-sans);
+  --control-font-size: var(--colloquy-time);
 }
 
-.foot { padding-block-end: var(--space-2); }
-
-.rule {
-  position: relative;
-  height: var(--stroke-hairline);
-  background: var(--edge);
+.row {
+  display: grid;
+  grid-template-columns: minmax(min(38%, 14ch), 1fr) minmax(auto, max-content) max-content;
+  align-items: center;
+  column-gap: var(--space-2);
+  min-block-size: 48px;
+  padding-inline-start: var(--colloquy-axis);
+  font: var(--question-font);
+  box-shadow: inset 0 var(--stroke-hairline) var(--edge);
 }
 
-.rule::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--ring);
-  transform: scaleX(0);
-  transform-origin: right center;
-  transition: transform var(--duration-base) var(--ease-bloom);
-}
-
-.composer:has(.input:focus) .rule::after {
-  transform: scaleX(1);
-  transform-origin: left center;
-}
+.row:focus-within { box-shadow: inset 0 var(--stroke-hairline) var(--accent); }
 
 .input {
   display: block;
-  min-height: 1lh;
-  margin-block-start: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: 1lh;
   font: var(--question-font);
-  color: var(--ink);
   caret-color: var(--accent);
 }
 
+.input:placeholder-shown { max-block-size: 1lh; overflow: hidden; }
 .input::placeholder { color: var(--ink-faint); font-weight: var(--weight-regular); }
 
-.row {
+.imprint {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--size-md);
+  min-inline-size: var(--control-min-size, var(--size-md));
 }
 
-.send {
-  flex: none;
-  margin-inline-start: auto;
-  margin-inline-end: calc(-1 * var(--space-2));
-  white-space: nowrap;
-}
+.send { white-space: nowrap; font-style: normal; }
+.hint { margin-inline-start: var(--space-2); color: var(--ink-faint); }
 
-.hint { margin-inline-start: var(--space-2); color: var(--ink-faint); font-family: var(--font-mono); font-size: var(--text-xs); }
+.row[data-librarian-composer="Open"] {
+  grid-template-rows: auto 48px;
+}
+.row[data-librarian-composer="Open"] .input { grid-column: 1 / -1; }
+.row[data-librarian-composer="Open"] .imprint { grid-column: 1 / 3; justify-self: end; max-inline-size: 100%; }
 
 @media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
-  .composer { inline-size: 100%; --control-min-size: var(--size-xl); }
-  .draft, .draft > .composer { display: flex; flex-direction: column; min-block-size: 0; }
-  .draft { overflow-y: auto; }
-  .draft > :not(.composer), .composer > :not(.input) { flex-shrink: 0; }
-  .foot { flex: none; padding-block-end: var(--nexus-gap); }
-  .row { flex-wrap: wrap; row-gap: 0; min-block-size: var(--nexus-size); padding-right: var(--nexus-seat); }
-  .send { align-self: end; block-size: var(--nexus-size); margin-inline-end: 0; }
+  .composer { --control-min-size: var(--size-xl); }
+  .send { block-size: var(--nexus-size); margin-inline-end: var(--nexus-seat); }
 }
 
 @media (768px < width <= 900px) and (orientation: landscape) and (pointer: coarse) {
-  .composer { max-width: min(var(--librarian-column), var(--content-max-width)); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rule::after { transition: none; }
-}
-
-@media (forced-colors: active) {
-  .rule { background: CanvasText; forced-color-adjust: none; }
-  .rule::after { background: Highlight; }
+  .composer { max-inline-size: min(var(--librarian-column), var(--content-max-width)); }
 }
