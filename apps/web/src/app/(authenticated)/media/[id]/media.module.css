@@ -233,8 +233,8 @@
 
 .highlightColour {
   position: absolute;
-  inset-inline: var(--space-2);
-  bottom: var(--space-1);
+  inset-inline: 0;
+  bottom: calc(-1 * var(--space-1));
   height: 3px;
   border-radius: var(--radius-full);
 }
