@@ -107,7 +107,7 @@ import { usePostSaveStates } from "@/lib/media/xPostSaves";
 import EvidencePane from "./evidence/EvidencePane";
 import type { EvidenceActions } from "./evidence/EvidenceRow";
 import type { EvidenceOpenRequest } from "./evidence/EvidenceRow";
-import { matches as matchesEvidence, near, type Filter } from "./evidence/model";
+import { evidenceRootKey, facets, matches as matchesEvidence, near, passageAnchor, revealFacet, type Filter } from "./evidence/model";
 import type { ReaderDestination } from "@/lib/documentReader/location";
 import {
   hostedProgress,
@@ -561,6 +561,15 @@ function MediaPane({ record, lease, overlay }: {
   const [openKey, setOpenKey] = useState<EvidenceOpenRequest | null>(null);
   const latestOpenRequest = useRef<EvidenceOpenRequest | null>(null);
   const pendingEvidenceArrival = useRef<AbortSignal | null>(null);
+  const connectionsOpen = runtime.secondaryPane?.visibility === "visible"
+    && runtime.secondaryPane.active_surface_id === "resource-connections";
+  const revealOwner = useRef({ companion, connectionsOpen, retire: null as (() => void) | null });
+  revealOwner.current.companion = companion;
+  useLayoutEffect(() => {
+    const owner = revealOwner.current;
+    if (owner.connectionsOpen && !connectionsOpen) owner.retire?.();
+    owner.connectionsOpen = connectionsOpen;
+  }, [connectionsOpen]);
   const requestVisit = useRef<string | null>(runtime.visitId);
   requestVisit.current = runtime.visitId;
   // One visit owns the latest reveal; retiring it settles delivery exactly once.
@@ -595,6 +604,7 @@ function MediaPane({ record, lease, overlay }: {
     requestVisit.current = runtime.visitId;
     return () => {
       if (requestVisit.current === runtime.visitId) requestVisit.current = null;
+      revealOwner.current.retire?.();
       latestOpenRequest.current?.onResolved(null);
     };
   }, [runtime.visitId]);
@@ -645,6 +655,66 @@ function MediaPane({ record, lease, overlay }: {
       if (pendingEvidenceArrival.current === context.signal) pendingEvidenceArrival.current = null;
     }
   }
+  function revealLandedPassage(landed: ActiveInspection, context: SourceArrivalContext) {
+    const anchor = landed.anchors[0];
+    if (!doc || context.purpose !== "Open" || context.restored || context.signal.aborted
+      || landed.precision !== "exact" || landed.anchors.length !== 1 || !anchor) return;
+    revealOwner.current.retire?.();
+    const owner = revealOwner.current;
+    const controller = new AbortController();
+    let unsubscribe = () => {};
+    const retire = () => {
+      unsubscribe();
+      controller.abort();
+      context.signal.removeEventListener("abort", retire);
+      if (owner.retire === retire) owner.retire = null;
+    };
+    owner.retire = retire;
+    context.signal.addEventListener("abort", retire, { once: true });
+    const resolve = () => {
+      const current = reader.getState().document;
+      if (controller.signal.aborted || requestVisit.current !== runtime.visitId || current.status !== "ready"
+        || current.doc.identity !== doc.identity || current.doc.generation !== doc.generation) return retire();
+      const state = store.getState();
+      if (state.local.status === "loading") return;
+      const local = state.local.annotations.find(annotation =>
+        annotation.placement.kind === "placed" && sameAnchor(annotation.placement.anchor, anchor));
+      const remote = state.remote;
+      if (!local && remote.status === "loading") return;
+      const root = local || remote.status !== "ready" || remote.data.identity !== doc.identity ? null
+        : remote.data.evidence.roots.filter(root => {
+          if (root.content.kind === "SourceReference") return false;
+          const placed = passageAnchor(root.resolution, doc);
+          return placed !== null && sameAnchor(placed, anchor);
+        }).sort((a, b) => evidenceRootKey(a).localeCompare(evidenceRootKey(b)))[0];
+      const item = local?.id ?? (root ? evidenceRootKey(root) : null);
+      if (item === null) return retire();
+      unsubscribe();
+      setHidden(current => {
+        if (root && [...facets(root)].some(facet => !current.has(facet))) return current;
+        const type = root ? revealFacet(root, item, current) : "highlights";
+        if (!current.has(type)) return current;
+        const next = new Set(current);
+        next.delete(type);
+        return next;
+      });
+      if (owner.companion === "Column") requestSecondarySurface("resource-connections");
+      // Revealing a row leaves the arrival's source focus in place.
+      void requestEvidence(item, { ...context, signal: controller.signal, mayFocus: () => false }).then(retire);
+    };
+    unsubscribe = store.subscribe(resolve);
+    resolve();
+  }
+
+  function paintLandedPassage(paint: Omit<ActiveInspection, "activationId">, context: SourceArrivalContext) {
+    const landed = { ...paint, activationId: context.activationId };
+    setInspection(landed);
+    context.signal.addEventListener("abort", () => {
+      setInspection(current => current?.activationId === context.activationId ? null : current);
+    }, { once: true });
+    revealLandedPassage(landed, context);
+  }
+
   /** A highlight arrives from local authored state: its placed passage, else its evidence row. */
   async function deliverHighlight(highlightId: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
     if (context.restored) return "Applied";
@@ -670,10 +740,7 @@ function MediaPane({ record, lease, overlay }: {
       case "Unchanged": break;
       default: assertNever(outcome);
     }
-    setInspection({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact", activationId: context.activationId });
-    context.signal.addEventListener("abort", () => {
-      setInspection((current) => current?.activationId === context.activationId ? null : current);
-    }, { once: true });
+    paintLandedPassage({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" }, context);
     if (context.mayFocus()) reader.focusSource();
     return "Applied";
   }
@@ -700,7 +767,10 @@ function MediaPane({ record, lease, overlay }: {
         return "Applied";
       }
       if (result.kind === "highlight") return deliverHighlight(result.highlight_id, context);
-      if (result.kind === "passage") return openSavedPassage(reader, doc, id, result, context, setInspection);
+      if (result.kind === "passage") return openSavedPassage(reader, doc, id, result, context, value => {
+        setInspection(value);
+        if (value !== null && typeof value !== "function") revealLandedPassage(value, context);
+      });
       const destination: ReaderDestination | null = result.kind === "reader_destination" ? result.destination : null;
       let sourcePoint: ReturnType<typeof targetOfLiveLocation> = null;
       if (result.kind === "source" && (result.source.location.kind === "point" || result.source.location.kind === "live")) {
@@ -735,15 +805,10 @@ function MediaPane({ record, lease, overlay }: {
           return context.signal.aborted ? "Cancelled" : "Unavailable";
         }
         if (context.signal.aborted) return "Cancelled";
-        if (target.kind === "range") {
-          setInspection({ identity: doc.identity, anchors: [{ kind: "text", unit: target.unit, start: target.start, end: target.end }], pages: [], precision: "exact", activationId: context.activationId });
-          context.signal.addEventListener("abort", () => {
-            setInspection((current) => current?.activationId === context.activationId ? null : current);
-          }, { once: true });
-        }
-        if (target.kind === "quads") {
-          setInspection({ identity: doc.identity, anchors: [{ kind: "pdf", page: target.page, quads: target.quads }], pages: [], precision: "exact", activationId: context.activationId });
-          context.signal.addEventListener("abort", () => setInspection(current => current?.activationId === context.activationId ? null : current), { once: true });
+        if (target.kind === "range" || target.kind === "quads") {
+          const anchor: MarkAnchor = target.kind === "range"
+            ? { ...target, kind: "text" } : { ...target, kind: "pdf" };
+          paintLandedPassage({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" }, context);
         }
         if (context.mayFocus()) reader.focusSource();
         return "Applied";
@@ -813,10 +878,7 @@ function MediaPane({ record, lease, overlay }: {
       const current = reader.getState().document;
       if (context.signal.aborted) return "Cancelled";
       if (current.status !== "ready" || current.doc.identity !== doc.identity) return "Unavailable";
-      setInspection({ ...paint, activationId: context.activationId });
-      context.signal.addEventListener("abort", () => {
-        setInspection((current) => current?.activationId === context.activationId ? null : current);
-      }, { once: true });
+      paintLandedPassage(paint, context);
       if (context.mayFocus()) reader.focusSource();
       return "Applied";
     },
@@ -825,7 +887,7 @@ function MediaPane({ record, lease, overlay }: {
   useArrivalFailure(arrival.failure);
   const { clear: clearArrival } = arrival;
   useEffect(() => {
-    if (inspection && navigationMode === "Reading") clearArrival();
+    if (inspection?.activationId === "lemma" && navigationMode === "Reading") clearArrival();
   }, [clearArrival, inspection, navigationMode]);
 
   const openEvidence = useCallback((item: string | null) => {
