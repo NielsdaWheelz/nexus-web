@@ -1,6 +1,7 @@
 import type { ActionId } from "@/lib/actions/catalog";
 import { ResourceActionFailure, type ActionCommand } from "@/lib/actions/command";
 import type { ActionContext, Overlay } from "@/lib/actions/ResourceActionsProvider";
+import { performPinMutation } from "@/lib/actions/pinMutation";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
 import type { MetadataSubject } from "@/lib/actions/subjects";
 import { admissionRefusal } from "@/lib/api/client";
@@ -10,6 +11,7 @@ import { createRandomId } from "@/lib/createRandomId";
 import type { LecternChoice } from "@/lib/lectern/lectern";
 import { deleteLibrary, leaveLibrary } from "@/lib/libraries/api";
 import { installedApp, remoteReady } from "@/lib/native/admission";
+import { PIN_OPERATIONS, type PinOffer, type PinRef } from "@/lib/offline/pins";
 import { resourceShareTarget } from "@/lib/sharing/targets";
 import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 import type { MenuOrigin } from "../subject";
@@ -39,6 +41,7 @@ type ChoiceOperands = {
   LibraryExit: { readonly libraryId: string; readonly verb: "DeleteLibrary" | "LeaveLibrary" };
   RetryTurn: { readonly questionId: string };
   DeleteTurn: { readonly runId: string };
+  Pin: { readonly ref: PinRef; readonly offer: PinOffer };
 };
 type Act = keyof ChoiceOperands;
 export type ResourceIntent = { [K in Act]: { readonly act: K } & ChoiceOperands[K] }[Act];
@@ -137,6 +140,8 @@ const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: Resour
     const opened = ctx.workspace().activateWorkspaceTarget({ originPaneId: paneId, target: { href: "/librarian" }, disposition: { kind: "Follow" } });
     if (opened.kind !== "Cancelled") sayRefusal(ctx.feedback, await owner.execute({ kind: "DeleteTurn", runId, viewId: opened.paneId }));
   }, { remote: true, tracked: true }),
+  Pin: ({ ref, title, offer }, { command, ctx }) => command("Download", () => performPinMutation(ctx.pins.mutate, ctx.isActive,
+    PIN_OPERATIONS[offer.kind], { ref, selection: offer.selection }, title, offer.intentId, "downloads aren’t available on this device."), { tracked: true }),
 };
 
 export function performResource<A extends Act>(choice: ResourceChoice<A>, ctx: ActionContext, run: Run, origin: MenuOrigin): ReturnType<Run> {

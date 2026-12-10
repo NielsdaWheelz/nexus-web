@@ -3,7 +3,7 @@ import type { Schema } from "@/lib/api/wire";
 import type { ActionId } from "@/lib/actions/catalog";
 import type { LecternControl } from "@/lib/lectern/lectern";
 import type { ItemLinkSource } from "@/lib/resourceGraph/links";
-import { pinOffers, pinSelection } from "@/lib/offline/pins";
+import { pinOffers, pinSelection, type PinRef } from "@/lib/offline/pins";
 import type { QueueHeader } from "@/lib/player/queue";
 import { SLOTS, verbDefinition, type Ask, type VerbId } from "./catalog";
 import { externalChoices, type ExternalChoice } from "./external";
@@ -88,6 +88,7 @@ export function verbs(subject: Subject, device: Device): Menu | null {
   switch (thing.kind) {
     case "Media": mediaChoices(thing, device, add, block); break;
     case "Library": libraryChoices(thing, device, add); break;
+    case "Capture": addPins(thing.ref, subject.head.title, device, { selection: "publication", blocked: null }, add); break;
     case "Message": {
       const { ref, turn } = thing;
       const { title } = subject.head;
@@ -113,9 +114,15 @@ const refreshBlock = {
   TemporarilyUnavailable: "available once this source finishes processing.",
 };
 
+function addPins(ref: PinRef, title: string, { online, busy, pins }: Device,
+  entitlement: Parameters<typeof pinOffers>[0]["entitlement"], add: AddRow) {
+  for (const offer of pinOffers({ ref, ...pins, online, busy: busy.has("Download"), entitlement }))
+    add(offer.kind, { kind: "Resource", act: "Pin", ref, title, offer }, offer.reason);
+}
+
 function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: BlockRow) {
   const { summary } = thing;
-  const { online, busy, playback, queue, pins } = device;
+  const { online, busy, playback, queue } = device;
   const facts = summary.verbs;
   const episode = summary.media_kind === "podcast_episode";
   const remote = online ? undefined : offline;
@@ -159,12 +166,7 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   resource("Libraries", { act: "MediaLibraries", id }, remote);
   if (facts.feed_entry === "NotInAll" && episode) control({ verb: "AddToAll" }, tracked("AddEpisodeToAll", remote));
 
-  for (const offer of pinOffers({
-    ref: `media:${summary.media_id}`, ...pins, online, busy: busy.has("Download"),
-    entitlement: facts.downloadable ? { selection: pinSelection(summary.media_kind), blocked: null } : null,
-  })) {
-    control({ verb: offer.kind, pin: { selection: offer.selection, intentId: offer.intentId } }, offer.reason);
-  }
+  addPins(`media:${id}`, summary.title, device, facts.downloadable ? { selection: pinSelection(summary.media_kind), blocked: null } : null, add);
 
   resource("Chat", { act: "Chat" }, remote);
   resource("Share", { act: "Share" }, remote);

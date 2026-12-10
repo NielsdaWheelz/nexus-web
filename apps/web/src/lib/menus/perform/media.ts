@@ -1,7 +1,5 @@
-import { PIN_OPERATIONS, type PinSelection, type PinVerb } from "@/lib/offline/pins";
 import { ResourceActionFailure } from "@/lib/actions/command";
 import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
-import { performPinMutation } from "@/lib/actions/pinMutation";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
 import { apiFetch, isApiError } from "@/lib/api/client";
 import { staleBuild } from "@/lib/api/failure";
@@ -18,8 +16,7 @@ type RecoveryVerb = Schema<"MediaRecoveryOut">["offer"]["kind"];
 type QueueVerb = "AddToQueue" | "PlayNext";
 type SimpleVerb = "Play" | "Pause" | "Resume" | "Replay" | "Transcribe" | "RetryTranscript" | "OpenTranscript"
   | "MarkFinished" | "MarkUnread" | "MarkPlayed" | "MarkUnplayed" | "AddToAll" | "DownloadOriginal" | "ResetProgress" | "RemoveFromNexus";
-type Operands = { [V in PinVerb]: { readonly pin: { readonly selection: PinSelection; readonly intentId: string | null } } }
-  & { [V in QueueVerb]: { readonly queue: Pick<QueueHeader, "queue_id" | "revision"> | null } }
+type Operands = { [V in QueueVerb]: { readonly queue: Pick<QueueHeader, "queue_id" | "revision"> | null } }
   & { [V in RecoveryVerb]: { readonly offer: Schema<"MediaRecoveryOut">["offer"] } }
   & {
     PlayFromHere: { readonly source: NonNullable<MediaThing["playbackSource"]> };
@@ -85,12 +82,6 @@ function unread({ command, ctx, id, say }: Runtime, fact: string) {
   }, { remote: true });
 }
 
-function pin(choice: MediaChoice<PinVerb>, { command, ctx, ref, title }: Runtime) {
-  const { selection, intentId } = choice.pin;
-  return command("Download", () => performPinMutation(ctx.pins.mutate, ctx.isActive,
-    PIN_OPERATIONS[choice.verb], { ref, selection }, title, intentId, "downloads aren’t available on this device."));
-}
-
 function recover(choice: MediaChoice<RecoveryVerb>, { command, id, say }: Runtime) {
   return command(choice.verb, async acknowledge => {
     await recoverMedia(id, choice.offer);
@@ -126,13 +117,6 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   AddToAll: (_, { command, ctx, id, title, say }) => command("AddEpisodeToAll", () =>
     ctx.feeds.saveEpisodeInAll(id, title, ctx.feedback, ctx.sessionSignal(), ctx.isActive, () => say("added to all.")),
     { remote: true }),
-  Download: pin,
-  DownloadTranscript: pin,
-  RetryDownload: pin,
-  RetryUpdate: pin,
-  RetryMissing: pin,
-  CancelDownload: pin,
-  RemoveDownload: pin,
   DownloadOriginal: (_, { command, ctx, id }) => command("DownloadOriginal", async () => {
     const response = await apiFetch<ApiJson<"/media/{media_id}/file", "get">>(
       `/api/media/${id}/file`, { cache: "no-store", signal: ctx.sessionSignal() });
