@@ -31,6 +31,7 @@ import {useActionFocusRecovery} from "@/lib/ui/useActionFocusRecovery";
 import {PaneRefreshAnchor, usePaneIndexRevision} from "@/lib/workspace/paneReturnMemento";
 import HabitWeek from "./HabitWeek";
 import WorkTail from "./WorkTail";
+import {WorkRowMenu} from "./WorkRowMenu";
 import {compareCapturedWork, compareWork, useWorkOrder, useWorkRegister, workPlacement} from "./workRegister";
 import styles from "./dailyWork.module.css";
 
@@ -348,7 +349,9 @@ function WorkRow({slot, row, listed, kind, today, history, item, board, recover,
   }, [press, at, exit, retaining, ref, step]);
   if (resource.work.designation.kind === "card" && !retaining) return null;
   const fold = exit === "fold" && !retaining;
-  return <IndexRowWindow window={rowWindow} id={ref}><li ref={node => {root.current = node; slot.ref?.(node);}}
+  const displayed = {...resource, label};
+  return <IndexRowWindow window={rowWindow} id={ref}><WorkRowMenu resource={deleted ? null : displayed} history={history} recover={recover}>
+    {(rowMenu, signMenu) => <li {...rowMenu} ref={node => {root.current = node; slot.ref?.(node);}}
     className={styles.row} data-work-ref={ref} data-collection-row-id={ref} data-index={slot.rank} aria-posinset={slot.rank + 1}
     aria-setsize={slot.count} style={slot.style} data-fold={fold || undefined}
     data-done={(leaving !== null && !showingOpen || resource.work.lifecycle?.state === "done") || undefined}
@@ -359,12 +362,12 @@ function WorkRow({slot, row, listed, kind, today, history, item, board, recover,
       queueMicrotask(() => {if (!root.current?.contains(window.document.activeElement)) setFocused(false);});
     }}>
     <div className={styles.line}>
-      <span className={styles.sign}>{deleted ? null : <WorkCheckbox resource={{...resource, label}} today={today} history={history}
+      <span className={styles.sign}>{deleted ? null : <WorkCheckbox resource={displayed} today={today} history={history}
         presentDone={leaving !== null && !showingOpen} pending={exit === "undo" || fold}
         onUndo={leaving?.exit === "hold" ? at => board.undo(leaving, at) : undefined}
-        menu
+        menu={signMenu}
         onComplete={event => {
-          board.complete(kind, {...resource, label}, event);
+          board.complete(kind, displayed, event);
           if (event.keyboard) afterKeyboardPress();
         }}/>}</span>
       <div className={styles.writing}>
@@ -380,5 +383,6 @@ function WorkRow({slot, row, listed, kind, today, history, item, board, recover,
           leaving !== null && !showingOpen ? null : <WorkTail work={resource.work} today={today}/>}
       </div>
     </div>
-  </li></IndexRowWindow>;
+    </li>}
+  </WorkRowMenu></IndexRowWindow>;
 }

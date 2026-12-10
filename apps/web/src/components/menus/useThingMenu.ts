@@ -29,12 +29,13 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | nu
   latest.current = build;
   const start = (opener: HTMLElement, event: Start, position: Source["position"], rect = opener.getBoundingClientRect()) => {
     if (position === "Control" && opener.getAttribute("aria-disabled") === "true") return;
+    const active = document.activeElement;
     const focus = position === "Control" ? opener
-      : opener.contains(document.activeElement) ? document.activeElement as HTMLElement
+      : active instanceof HTMLElement && opener.contains(active) ? active
       : opener.querySelector<HTMLElement>("[data-row-focusable]") ?? opener;
     router.begin({ opener, build: () => latest.current(opener), run, rect, position,
       retain() { rowWindow?.interact(); return rowWindow?.pin(); },
-      returnFocus: () => focus.tabIndex >= 0 && canRestoreFocus(focus)
+      returnFocus: () => (focus === active || focus.tabIndex >= 0) && canRestoreFocus(focus)
         ? { element: focus, preventScroll: true } : returnFocus?.() ?? null }, event);
   };
   const openByKey = (opener: HTMLElement) => start(opener, { kind: "Open", by: "Key" }, "Thing");
