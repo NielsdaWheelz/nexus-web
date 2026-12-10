@@ -2,7 +2,7 @@
 
 **promise.** a footnote in the connections pane is its number and its words, once each. press the number in the page and the pane shows the note. press the number on the note and the page shows where it was called. nothing else is printed, and a press waits on nothing.
 
-**status.** in progress, 2026-12-10: the owner approved the specimen and asked for the whole plan, on branch `feat/footnotes`. baseline main `821835309`. owner answers of 2026-12-09 and 12-10 are marked **(owner)**. [model](models/Notes.tla) checked. adversarial review: HOLD, then HOLD on two gaps; every finding is folded and no third pass was run (see review). [specimen](https://claude.ai/artifact/BS3GxYp2mR9RzAULRG3gh1) drawn twice, approved by the owner. the source was read; the app was not rendered and nothing was measured.
+**status.** in progress, 2026-12-10: the owner approved the specimen and asked for the whole plan, on branch `feat/footnotes`. pr 1 is built (`75053dc5f`) and reviewed: four opus readers, seven findings, none stood against the range (see review). baseline main `821835309`. owner answers of 2026-12-09 and 12-10 are marked **(owner)**. [model](models/Notes.tla) checked. adversarial review: HOLD, then HOLD on two gaps; every finding is folded and no third pass was run (see review). [specimen](https://claude.ai/artifact/BS3GxYp2mR9RzAULRG3gh1) drawn twice, approved by the owner. the source was read; the app was not rendered and nothing was measured.
 
 **scope.** source-reference rows in the reader's connections pane (`media/[id]/evidence`), their chip, their wire and the read that feeds them. out: the public share reader's note dialog, the capture pane, note extraction, the menus rewrite, the fold.
 
@@ -194,7 +194,7 @@ red, green, refactor, delete: journeys run through `./scripts/lab` in a dedicate
 | footnotes stay in `all` (owner) | alter lists 12,040 rows beside the reader's own. the chip is the relief |
 | no fold (owner) | commentary-length notes crowd the margin and sit below their lines |
 | every author's note is a footnote (owner) | a bibliography citation sits under a chip named `footnotes` |
-| two chips (owner) | a saved view that hid `citations` now hides the librarian's only; its footnotes return |
+| two chips (owner) | none found. a pane's hidden set lives for one visit (`paneReturnMemento.tsx:197`) and no build outlives it, so no saved view carries the old meaning |
 | the host wants notes at every rest | one request per rest in an annotated book, though most notes are never pressed |
 | notes are read by id, not by chapter or with the map | the host decides what is near. a chapter read would be cacheable and would change every saved edition. bodies in the map would add megabytes to a read that is already 25 mb for alter |
 | the row trusts the extractor's mark | a note that opens `1 Samuel` and was labelled `1` loses its first word, as it is mislabelled today. the repair is the extractor's |
@@ -265,3 +265,5 @@ a confirm pass on this text found the eleven remedied and two gaps, both folded:
 the designer's sheet for pr 3 (2026-12-10) found one more: the margin took a call's line from the call's own raised box. it is folded under *beside the call*, with the sheet's three additions (every current row arms; the rows carry the gutter; raised figures take no line height) and their costs.
 
 unchecked by the review: all timing, the chip widths, and the model run (no runtime). the designer found three more in the drawing: the arrival was unstyled, the margin top-aligned a note's line, and the gutter clipped a hung mark.
+
+**pr 1, 2026-12-10.** four opus readers (contract, behaviour, cut, proof), each finding tried by a skeptic: seven found, none stood. the contract and cut readers found nothing. what the proof readers found true and outside the range is carried forward: the cost of two chips was overstated here (corrected above); the touch timings ran in desk chromium, unthrottled, and the first probe put one reveal at 431.5 ms on a path pr 1 does not touch, the phone's pane reopening; red evidence was not hashed and the journeys' sources were not kept. pr 2's proof times the press from a shut pane on the handset, records the commit and the presented frame, hashes red and keeps the journeys' sources beside the evidence.
