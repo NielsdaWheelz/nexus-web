@@ -83,7 +83,9 @@ the [model](models/ReaderPosition.tla) covers three places, two activations that
 
 eight mutations each produce a counterexample: a restored session offering its address as a fresh link (`LinkOnce`; today's behaviour), movement in an excursion writing the saved place, input that does not stop a claim, a return that keeps its origin, saving over a held place, a restored excursion that loses its way back (`Returns`), a new unresolved press that leaves the old link's claim standing (`ClaimIsLive`), and a link that lands after the user has moved (`InputWins`). the second review found the last two as traces the first model allowed, and showed the first model's `Returns` blind to a lost origin.
 
-the model has no layout, no paint, one pane, jumps that always land and no visit change inside a mount. it treats a place that arrived while unmounted as known; rule 10 is how the code comes to know it.
+the model has one pane, jumps that always land and no visit change inside a mount. it treats a place that arrived while unmounted as known; rule 10 is how the code comes to know it. the queued layout action explored 863,980 distinct states to depth 18 on 2026.12.10. letting a queued layout reuse its pre-input placement violates `InputWins`.
+
+[reader arrival](models/ReaderArrival.tla) isolates bind, target resolution, input and paint for one open. it checks that a target resolved at bind gets the first claim, input prevents a later movement, and one activation moves at most once. paint can follow either a landing or interrupted input. tlc explored 20 distinct states to depth 6 on 2026.12.10. forcing the saved claim first violates `FirstClaim`. applying a link that resolves after input violates `InputWins`. the model abstracts the surface, the quote's coordinates and the history receipt.
 
 ## contracts
 
