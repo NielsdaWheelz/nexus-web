@@ -24,10 +24,15 @@ from nexus.schemas.retrieval import (
     XCaptureOffsetsLocator,
 )
 from nexus.services.resource_graph.refs import require_ref
+from nexus.services.text_quote import OwnerSource, OwnerSources, place_anchor
 
 
 def project(
-    db: Session, account_id: UUID, result: MergeResult, *, public_highlight_changes: set[UUID]
+    db: Session,
+    account_id: UUID,
+    result: MergeResult,
+    *,
+    public_highlight_changes: set[UUID],
 ) -> None:
     from nexus.services.media_deletion import lock_highlight_sources, release_highlight_sources
 
@@ -51,6 +56,7 @@ def project(
     locked_sources = lock_highlight_sources(db, previously_visible)
     visibility_changes = []
     changed_notes = []
+    sources: dict[tuple[str, UUID], OwnerSources] = {}
     for item in result.projections:
         if item.kind == "source":
             continue
@@ -125,7 +131,13 @@ def project(
                     {"a": account_id, "d": item.local_date, "p": ref.id},
                 )
         else:
-            _highlight(db, account_id, item, public_changed=ref.id in public_highlight_changes)
+            _highlight(
+                db,
+                account_id,
+                item,
+                public_highlight_changes=public_highlight_changes,
+                sources=sources,
+            )
             if existing is None and item.visible:
                 from nexus.services.connection_discovery import queue_connection_discovery_scan
 
@@ -357,7 +369,12 @@ def _project_links(
 
 
 def _highlight(
-    db: Session, account_id: UUID, item: ResourceProjection, *, public_changed: bool
+    db: Session,
+    account_id: UUID,
+    item: ResourceProjection,
+    *,
+    public_highlight_changes: set[UUID],
+    sources: dict[tuple[str, UUID], OwnerSources],
 ) -> None:
     capture = item.selection
     assert capture is not None and item.source_ref is not None
@@ -388,7 +405,7 @@ def _highlight(
             "exact": capture.quote_exact,
             "body": json.dumps(item.body_pm_json) if item.body_pm_json is not None else None,
             "words": item.body_text,
-            "public_changed": public_changed,
+            "public_changed": ref.id in public_highlight_changes,
             "prefix": capture.prefix or "",
             "suffix": capture.suffix or "",
             "visible": item.visible,
@@ -403,19 +420,50 @@ def _highlight(
     if isinstance(
         locator, (WebTextOffsetsLocator, EpubFragmentOffsetsLocator, XCaptureOffsetsLocator)
     ):
-        db.execute(
+        owner = (source.scheme, source.id)
+        if owner not in sources:
+            predicate = (
+                "id=:source" if isinstance(locator, XCaptureOffsetsLocator) else "media_id=:source"
+            )
+            rows = db.execute(
+                text(f"SELECT id,canonical_text FROM fragments WHERE {predicate} ORDER BY idx"),
+                {"source": source.id},
+            )
+            sources[owner] = OwnerSources(
+                OwnerSource(id_, None, None, words) for id_, words in rows
+            )
+        fragment, start, end = place_anchor(
+            sources[owner],
+            (
+                UUID(str(locator.fragment_id)),
+                locator.start_offset,
+                locator.end_offset,
+                capture.quote_exact,
+                capture.prefix or "",
+                capture.suffix or "",
+            ),
+        )
+        written = db.scalar(
             text(
                 "INSERT INTO highlight_fragment_anchors(highlight_id,fragment_id,start_offset,end_offset) "
                 "VALUES (:id,:f,:s,:e) ON CONFLICT(highlight_id) DO UPDATE SET "
-                "fragment_id=excluded.fragment_id,start_offset=excluded.start_offset,end_offset=excluded.end_offset"
+                "fragment_id=excluded.fragment_id,start_offset=excluded.start_offset,end_offset=excluded.end_offset "
+                "WHERE (highlight_fragment_anchors.fragment_id, highlight_fragment_anchors.start_offset, highlight_fragment_anchors.end_offset) "
+                "IS DISTINCT FROM (excluded.fragment_id, excluded.start_offset, excluded.end_offset) RETURNING highlight_id"
             ),
             {
                 "id": ref.id,
-                "f": locator.fragment_id,
-                "s": locator.start_offset,
-                "e": locator.end_offset,
+                "f": fragment,
+                "s": start,
+                "e": end,
             },
         )
+        if written is not None and item.visible:
+            if ref.id not in public_highlight_changes:
+                db.execute(
+                    text("UPDATE highlights SET updated_at=now() WHERE id=:id"), {"id": ref.id}
+                )
+            public_highlight_changes.add(ref.id)
     elif isinstance(locator, PdfPageGeometryLocator):
         quads = locator.quads
         db.execute(

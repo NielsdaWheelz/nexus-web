@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 from uuid import UUID
 
-from nexus_text import quote_context
+from nexus_text import Sources, Span
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
@@ -30,18 +30,11 @@ from nexus.services.text_quote import QuoteStatus
 
 @dataclass(frozen=True, slots=True)
 class PassageSelectorResolution:
-    """Live resolution of a passage-anchor quote within its owner.
-
-    ``prefix``/``suffix`` are the recomputed 64-normalized-scalar context windows and
-    ``locator`` a current locator-hint-shaped dict, both set only when the quote
-    resolves uniquely. Ambiguity/no-match is explicit — never first-occurrence, and
-    locator hints never disambiguate identity.
-    """
+    """A uniquely resolved quote carries its span for callers that need context."""
 
     status: QuoteStatus
-    prefix: str
-    suffix: str
-    locator: dict[str, Any] | None
+    locator: dict[str, Any] | None = None
+    context_span: tuple[Sources, Span] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +46,7 @@ class HighlightReaderSource:
     suffix: str
     color: HighlightColor
     target: ResolvedHighlightReaderTarget | None
+    span: tuple[UUID, int, int] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,16 +55,16 @@ class PassageSourceReads:
 
     ``media_kinds`` and ``canonical_media`` name the media whose fragments hold an
     owner's words (a piece's source); ``ranges`` are the owner's exact canonical
-    intervals ``(fragment_id, start, end)`` and ``sources`` their normalized slices.
+    intervals ``(fragment_id, start, end)`` and ``sources`` their text slices.
     """
 
     media_kinds: dict[UUID, str]
     canonical_media: dict[UUID, UUID]
     ranges: dict[UUID, list[tuple[UUID, int, int]]]
-    sources: dict[UUID, list[text_quote.NormalizedOwnerSource]]
-    note_texts: dict[UUID, str]
-    annotation_texts: dict[UUID, str]
-    pdf_texts: dict[UUID, text_quote.NormalizedText]
+    sources: dict[UUID, text_quote.OwnerSources]
+    note_texts: dict[UUID, text_quote.OwnerSources]
+    annotation_texts: dict[UUID, text_quote.OwnerSources]
+    pdf_texts: dict[UUID, text_quote.OwnerSources]
     pdf_pages: dict[UUID, list[tuple[int, int, int]]]
 
 
@@ -100,11 +94,15 @@ def read_passage_sources(
         if media_ids
         else []
     )
-    pdfs = {id_: text_quote.match_text(words or "") for id_, kind, words in media if kind == "pdf"}
+    pdfs = {
+        id_: text_quote.OwnerSources.literal(words or "")
+        for id_, kind, words in media
+        if kind == "pdf"
+    }
     kinds = {id_: kind for id_, kind, _ in media}
     canonical = {id_: id_ for id_, _, _ in media}
     ranges: dict[UUID, list[tuple[UUID, int, int]]] = {id_: [] for id_ in media_ids}
-    sources: dict[UUID, list[text_quote.NormalizedOwnerSource]] = {id_: [] for id_ in media_ids}
+    sources: dict[UUID, list[text_quote.OwnerSource]] = {id_: [] for id_ in media_ids}
     text_ids = [id_ for id_, kind, _ in media if kind != "pdf"]
     if text_ids:
         scopes = text_scope_rows_sql("SELECT unnest(CAST(:ids AS uuid[])) AS media_id")
@@ -133,11 +131,11 @@ def read_passage_sources(
             kinds[owner], canonical[owner] = source_kind, source_id
             ranges[owner].append((fragment_id, start, end))
             sources[owner].append(
-                text_quote.NormalizedOwnerSource(
+                text_quote.OwnerSource(
                     fragment_id,
                     t_start,
                     t_end,
-                    text_quote.match_text(words[start:end]),
+                    words[start:end],
                     start,
                     start > 0,
                     end < len(words),
@@ -206,11 +204,11 @@ def read_passage_sources(
                 fragment = fragments[fragment_id]
                 ranges[owner].append((fragment_id, start, end))
                 sources[owner].append(
-                    text_quote.NormalizedOwnerSource(
+                    text_quote.OwnerSource(
                         fragment_id,
                         fragment.t_start_ms,
                         fragment.t_end_ms,
-                        text_quote.match_text(fragment.canonical_text[start:end]),
+                        fragment.canonical_text[start:end],
                         start,
                         start > 0,
                         end < len(fragment.canonical_text),
@@ -225,14 +223,10 @@ def read_passage_sources(
             {"ids": fragment_ids},
         ):
             ranges[fragment_id] = [(fragment_id, 0, len(words))]
-            sources[fragment_id] = [
-                text_quote.NormalizedOwnerSource(
-                    fragment_id, None, None, text_quote.match_text(words)
-                )
-            ]
+            sources[fragment_id] = [text_quote.OwnerSource(fragment_id, None, None, words)]
     notes = (
         {
-            id_: words
+            id_: text_quote.OwnerSources.literal(words)
             for id_, words in db.execute(
                 text(
                     "SELECT id,body_text FROM note_blocks WHERE id=ANY(:ids) AND authored_visible"
@@ -245,7 +239,7 @@ def read_passage_sources(
     )
     annotations = (
         {
-            identity: body
+            identity: text_quote.OwnerSources.literal(body)
             for identity, body in db.execute(
                 text(
                     "SELECT id,annotation_body_text FROM highlights WHERE id=ANY(:ids) AND user_id=:viewer_id AND authored_visible AND annotation_body_pm_json IS NOT NULL"
@@ -265,7 +259,16 @@ def read_passage_sources(
             {"ids": list(pdfs)},
         ):
             pages[owner].append((page, start, end))
-    return PassageSourceReads(kinds, canonical, ranges, sources, notes, annotations, pdfs, pages)
+    return PassageSourceReads(
+        kinds,
+        canonical,
+        ranges,
+        {owner: text_quote.OwnerSources(entries) for owner, entries in sources.items()},
+        notes,
+        annotations,
+        pdfs,
+        pages,
+    )
 
 
 def admits_passage(
@@ -304,7 +307,10 @@ def read_highlight_reader_sources(
                 SELECT h.id, h.anchor_kind, h.anchor_media_id, h.exact, h.prefix, h.suffix, h.color,
                        m.kind AS media_kind, m.page_count,
                        hfa.fragment_id, hfa.start_offset, hfa.end_offset,
-                       f.canonical_text AS fragment_text, f.t_start_ms, f.t_end_ms,
+                       CASE WHEN hfa.end_offset <= char_length(f.canonical_text)
+                           THEN substring(f.canonical_text FROM hfa.start_offset+1
+                                          FOR hfa.end_offset-hfa.start_offset) END AS fragment_slice,
+                       f.t_start_ms, f.t_end_ms,
                        hpa.page_number, ppts.page_width, ppts.page_height,
                        (SELECT jsonb_agg(jsonb_build_object(
                            'x1',q.x1,'y1',q.y1,'x2',q.x2,'y2',q.y2,
@@ -335,14 +341,16 @@ def _highlight_reader_source(row: RowMapping) -> HighlightReaderSource:
     def number(column: str, cast: Any) -> Any:
         return cast(row[column]) if row[column] is not None else None
 
+    fragment_id = UUID(str(row["fragment_id"])) if row["fragment_id"] is not None else None
+    start, end = number("start_offset", int), number("end_offset", int)
     target = reader_locations.resolved_highlight_reader_target(
         media_kind=str(row["media_kind"]),
         anchor_kind=str(row["anchor_kind"]),
-        fragment_id=UUID(str(row["fragment_id"])) if row["fragment_id"] is not None else None,
+        fragment_id=fragment_id,
         exact=str(row["exact"]),
-        fragment_text=str(row["fragment_text"]) if row["fragment_text"] is not None else None,
-        start_offset=number("start_offset", int),
-        end_offset=number("end_offset", int),
+        fragment_slice=row["fragment_slice"],
+        start_offset=start,
+        end_offset=end,
         t_start_ms=number("t_start_ms", int),
         t_end_ms=number("t_end_ms", int),
         page_number=number("page_number", int),
@@ -359,6 +367,9 @@ def _highlight_reader_source(row: RowMapping) -> HighlightReaderSource:
         suffix=row["suffix"],
         color=cast(HighlightColor, row["color"]),
         target=target,
+        span=(fragment_id, start, end)
+        if fragment_id is not None and start is not None and end is not None
+        else None,
     )
 
 
@@ -382,54 +393,55 @@ def resolve_passage_selector(
 ) -> PassageSelectorResolution:
     """Resolve a normalized passage quote against its owner's CURRENT text.
 
-    Quote identity (``exact``/``prefix``/``suffix``, already normalized) is matched by
-    the shared unique/ambiguous/no-match matchers; the replaceable ``locator_hint``
-    only contributes presentation geometry the text match cannot recompute (PDF quads,
-    time range), and only when consistent with the unique match. No status is
+    The shared text rule places the quote and tests any carried text span.
+    PDF geometry is retained only on the page the text rule finds. No status is
     persisted. A list read supplies one ``source_reads`` batch for all its owners.
     """
     if not exact:
-        return PassageSelectorResolution(QuoteStatus.empty_exact, "", "", None)
+        return PassageSelectorResolution(QuoteStatus.empty_exact)
     hint: dict[str, Any] = locator_hint if isinstance(locator_hint, dict) else {}
+    start, end = hint.get("start_offset"), hint.get("end_offset")
+    span_hint = (
+        (reader_locations.locator_fragment(hint), start, end)
+        if isinstance(start, int) and isinstance(end, int)
+        else None
+    )
     reads = source_reads or read_passage_sources(db, [(owner_scheme, owner_id)])
     if owner_scheme == "media":
         kind = reads.media_kinds.get(owner_id)
         if kind is None:
-            return PassageSelectorResolution(QuoteStatus.no_match, "", "", None)
+            return PassageSelectorResolution(QuoteStatus.no_match)
         if kind == "pdf":
             return _resolve_pdf_passage(
                 reads, media_id=owner_id, exact=exact, prefix=prefix, suffix=suffix, hint=hint
             )
     if owner_scheme in ("note_block", "highlight"):
-        words = (reads.note_texts if owner_scheme == "note_block" else reads.annotation_texts).get(
-            owner_id
-        )
-        if words is None:
-            return PassageSelectorResolution(QuoteStatus.no_match, "", "", None)
-        sources = [text_quote.NormalizedOwnerSource(None, None, None, text_quote.match_text(words))]
-        match = text_quote.match_quote_in_sources(
-            sources, exact=exact, prefix=prefix, suffix=suffix
-        )
-        match = text_quote.project_note_match(words, match, exact=exact)
-        if match.status is not QuoteStatus.unique:
-            return PassageSelectorResolution(match.status, "", "", None)
+        sources = (
+            reads.note_texts if owner_scheme == "note_block" else reads.annotation_texts
+        ).get(owner_id)
+        if sources is None:
+            return PassageSelectorResolution(QuoteStatus.no_match)
+        match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix, hint=span_hint)
+        if match.span is None:
+            return PassageSelectorResolution(match.status)
         locator: dict[str, Any] = {
             "kind": "text",
-            "start_offset": match.raw_start,
-            "end_offset": match.raw_end,
+            "start_offset": match.span.start,
+            "end_offset": match.span.end,
         }
         if owner_scheme == "highlight":
             locator |= {
                 "kind": "highlight_annotation_text",
                 "highlight_id": str(owner_id),
-                "body_sha256": hashlib.sha256(words.encode("utf-8")).hexdigest(),
+                "body_sha256": hashlib.sha256(sources.entries[0].words.encode("utf-8")).hexdigest(),
             }
-        return PassageSelectorResolution(QuoteStatus.unique, match.prefix, match.suffix, locator)
-    match = text_quote.match_quote_in_sources(
-        reads.sources.get(owner_id, []), exact=exact, prefix=prefix, suffix=suffix
-    )
-    if match.status is not QuoteStatus.unique:
-        return PassageSelectorResolution(match.status, "", "", None)
+        return PassageSelectorResolution(
+            QuoteStatus.unique, locator, (sources.prepared, match.span)
+        )
+    sources = reads.sources.get(owner_id) or text_quote.OwnerSources([])
+    match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix, hint=span_hint)
+    if match.span is None:
+        return PassageSelectorResolution(match.status)
     if hint.get("kind") == "time" and match.t_start_ms is not None:
         # Times are recomputed from the matched fragment, not trusted from the hint.
         locator = {"kind": "time", "t_start_ms": match.t_start_ms, "t_end_ms": match.t_end_ms}
@@ -437,10 +449,10 @@ def resolve_passage_selector(
         locator = {
             "kind": "text",
             "fragment_id": str(match.fragment_id),
-            "start_offset": match.raw_start,
-            "end_offset": match.raw_end,
+            "start_offset": match.span.start,
+            "end_offset": match.span.end,
         }
-    return PassageSelectorResolution(QuoteStatus.unique, match.prefix, match.suffix, locator)
+    return PassageSelectorResolution(QuoteStatus.unique, locator, (sources.prepared, match.span))
 
 
 def _resolve_pdf_passage(
@@ -452,19 +464,13 @@ def _resolve_pdf_passage(
     suffix: str,
     hint: dict[str, Any],
 ) -> PassageSelectorResolution:
-    normalized = reads.pdf_texts[media_id]
-    candidates = text_quote.find_quote_candidates(
-        normalized, exact=exact, prefix=prefix, suffix=suffix
-    )
-    if len(candidates) > 1:
-        return PassageSelectorResolution(QuoteStatus.ambiguous, "", "", None)
-    if not candidates:
-        return PassageSelectorResolution(QuoteStatus.no_match, "", "", None)
-
-    hit = candidates[0]
-    context = quote_context(normalized.source, hit.raw_start, hit.raw_end)
+    sources = reads.pdf_texts[media_id]
+    match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix)
+    if match.span is None:
+        return PassageSelectorResolution(match.status)
+    start_offset = match.span.start
     page_number = next(
-        (page for page, start, end in reads.pdf_pages[media_id] if start <= hit.raw_start < end),
+        (page for page, start, end in reads.pdf_pages[media_id] if start <= start_offset < end),
         None,
     )
 
@@ -477,7 +483,7 @@ def _resolve_pdf_passage(
             and isinstance(hint.get("quads"), list)
         ):
             locator["quads"] = hint["quads"]
-    return PassageSelectorResolution(QuoteStatus.unique, context.prefix, context.suffix, locator)
+    return PassageSelectorResolution(QuoteStatus.unique, locator, (sources.prepared, match.span))
 
 
 def evidence_resolution(

@@ -1,5 +1,5 @@
 use crate::canonical::{self, Canon, Ev};
-use crate::quote::{self, Norm, Placed, Span};
+use crate::quote::{self, Norm, Placed, Source, Span};
 
 #[uniffi::export]
 pub fn events(html: String) -> Vec<Ev> {
@@ -44,34 +44,30 @@ pub fn quote_context(text: String, start: u32, end: u32) -> Context {
     Context { prefix, suffix }
 }
 
-#[derive(uniffi::Record)]
-pub struct Source {
-    pub text: String,
-    pub fragment: u32,
-    pub base: u32,
-    pub start_cut: bool,
-    pub end_cut: bool,
-}
+#[derive(uniffi::Object)]
+pub struct Sources(quote::Sources);
 
 #[uniffi::export]
-pub fn place(
-    sources: Vec<Source>,
-    hint: Option<Span>,
-    exact: String,
-    prefix: String,
-    suffix: String,
-) -> Placed {
-    let sources: Vec<_> = sources
-        .iter()
-        .map(|s| quote::Source {
-            text: &s.text,
-            fragment: s.fragment,
-            base: s.base,
-            start_cut: s.start_cut,
-            end_cut: s.end_cut,
-        })
-        .collect();
-    quote::place(&sources, hint, &exact, &prefix, &suffix)
+impl Sources {
+    #[uniffi::constructor]
+    pub fn new(sources: Vec<Source>) -> Self {
+        Self(quote::Sources::new(sources))
+    }
+
+    pub fn place(
+        &self,
+        hint: Option<Span>,
+        exact: String,
+        prefix: String,
+        suffix: String,
+    ) -> Placed {
+        self.0.place(hint, &exact, &prefix, &suffix)
+    }
+
+    pub fn context(&self, span: Span) -> Context {
+        let (prefix, suffix) = self.0.context(span);
+        Context { prefix, suffix }
+    }
 }
 
 use uuid::Uuid;

@@ -1,6 +1,5 @@
 /** Read-only search inputs. A revision publishes only after bounded metadata and
  * authorized text pages finish. These facts grant no reader or authored ownership. */
-import { Normalizer, normalize } from "./rules.ts";
 
 export type SearchScope = { kind: "all"; id: null } | { kind: "media" | "library"; id: string };
 export const SEARCH_FAMILIES = ["notes", "highlights", "saved_passages", "documents", "messages", "people", "libraries", "readings"] as const;
@@ -169,9 +168,6 @@ export interface ScopeRawChunk { start_offset: number; text: string }
 export interface ScopeNormalizationObservation {
   progress: ScopeProgress; interval: ScopeNormalizationInterval | null; chunk: ScopeRawChunk | null;
 }
-export interface ScopeQuoteSlice {
-  fragment_id: string; start_offset: number; text: string; start_cut: boolean; end_cut: boolean;
-}
 export interface NormalizedScopeQuoteSlice {
   fragment_id: string; start_offset: number; normalized_text: string;
   normalized_start_offset: number;
@@ -186,33 +182,11 @@ export function scopeRawBoundary(edits: readonly (readonly [number, number])[], 
   while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (edits[mid]![0] <= at) lo = mid + 1; else hi = mid; }
   return at + (lo ? edits[lo - 1]![1] : 0);
 }
-export function matchLiteralScopeQuote(text: string, id: string, exact: string, prefix: string, suffix: string) {
-  const chunk = new Normalizer().push(text, true);
-  const match = matchScopeQuote([{ fragment_id: id, start_offset: 0, normalized_start_offset: 0,
-    normalized_text: chunk.normalized_text, edits: chunk.edits, start_cut: false, end_cut: false }], exact, prefix, suffix);
-  if (match === null) return null;
-  const {start_offset, end_offset} = match;
-  return normalize(Array.from(text).slice(start_offset, end_offset).join("")).text === exact
-    ? {startOffset: start_offset, endOffset: end_offset} : null;
-}
-
-/** Uniqueness belongs to ONE authorized reading's slices, including required notes.
- * Canonical overlaps count once; context beyond a real cut cannot disqualify a hit. */
-export function matchScopeQuote(slices: Iterable<NormalizedScopeQuoteSlice>, exact: string, prefix: string, suffix: string): ScopeQuoteMatch | null {
-  const scanner = new ScopeQuoteScanner(exact, prefix, suffix);
-  for (const slice of slices) { scanner.add(slice); if (scanner.ambiguous) break; }
-  return scanner.result;
-}
 /** SQL supplies only positive bounded quote windows with their real cut flags,
  * normalized base and sparse edits. Overlapping windows/notes count once. */
 export class ScopeQuoteScanner {
   private readonly hits = new Map<string, ScopeQuoteMatch>();
-  private readonly prefixCodepoints: number;
-  private readonly suffixCodepoints: number;
-  constructor(private readonly exact: string, private readonly prefix: string, private readonly suffix: string) {
-    this.prefixCodepoints = Array.from(prefix).length;
-    this.suffixCodepoints = Array.from(suffix).length;
-  }
+  constructor(private readonly exact: string, private readonly prefix: string, private readonly suffix: string) {}
   get ambiguous(): boolean { return this.hits.size > 1; }
   get result(): ScopeQuoteMatch | null { return this.hits.size === 1 ? this.hits.values().next().value! : null; }
   add(slice: NormalizedScopeQuoteSlice): void {
@@ -222,8 +196,8 @@ export class ScopeQuoteScanner {
     for (let at = normalized.text.indexOf(exact); at >= 0; at = normalized.text.indexOf(exact, at + 1)) {
       const end = at + exact.length;
       const before = normalized.text.slice(0, at).replace(TRAILING_WHITE, ""), after = normalized.text.slice(end).replace(LEADING_WHITE, "");
-      if (prefix && !before.endsWith(prefix) && !(slice.start_cut && Array.from(before).length < this.prefixCodepoints && prefix.endsWith(before.replace(LEADING_WHITE, "")))) continue;
-      if (suffix && !after.startsWith(suffix) && !(slice.end_cut && Array.from(after).length < this.suffixCodepoints && suffix.startsWith(after.replace(TRAILING_WHITE, "")))) continue;
+      if (!before.endsWith(prefix) && !(slice.start_cut && prefix.endsWith(before))) continue;
+      if (!after.startsWith(suffix) && !(slice.end_cut && suffix.startsWith(after))) continue;
       const lo = Array.from(normalized.text.slice(0, at)).length, hi = lo + Array.from(exact).length;
       const match = { fragment_id: slice.fragment_id, start_offset: slice.start_offset + scopeRawBoundary(slice.edits, slice.normalized_start_offset + lo), end_offset: slice.start_offset + scopeRawBoundary(slice.edits, slice.normalized_start_offset + hi) };
       this.hits.set(JSON.stringify([match.fragment_id, match.start_offset, match.end_offset]), match);

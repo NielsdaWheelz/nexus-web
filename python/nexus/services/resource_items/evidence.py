@@ -2290,6 +2290,9 @@ def _resource_source_target(
     try:
         evidence = _capture(db, viewer_id, ref, item, reading_media_id=reading_media_id)
     except ConflictError:
+        evidence = None
+    # A fresh highlight read already proved which source or part owns the quote.
+    if evidence is None or (ref.scheme == "highlight" and evidence.target.kind == "unavailable"):
         source = item.preview.source
         return SourceTargetOut(
             source_activation=source.activation if source else None,
