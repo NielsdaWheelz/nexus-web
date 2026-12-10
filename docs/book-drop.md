@@ -320,8 +320,8 @@ class Extension:
     def popup(self, script: str, *args) -> JsonValue      # in the open popup's document; raises when none is open
     def press(self, name: str) -> int                     # focus the one visible button so named, send a real Enter, check it landed there; chrome's Date.now() before it
     def close_popup(self) -> None                         # a native Escape
-    def link_menu(self, css: str, label: str) -> None     # context-click a page element, run the labelled item
-    def toolbar_menu(self, label: str) -> None            # the button's own context menu
+    def link_menu(self, css: str, label: str) -> int      # context-click a page element, run the labelled item; chrome's Date.now() before it
+    def toolbar_menu(self, label: str) -> int             # the button's own context menu; chrome's Date.now() before its command
     def background(self, script: str, *args) -> JsonValue
 ```
 
@@ -387,7 +387,7 @@ slip:
 
 ## acceptance
 
-real firefox, headless, through pr 1's driver. cases name controls by role and accessible name, never by class. an absence is asserted once, after a presence anchor on the same slip. each case times its own gestures against the doherty bounds: from the dispatch time `click_toolbar` or `press` returns to the popup's `Date.now()` in a `MutationObserver`, armed before a press with the awaited text asserted absent; a toolbar click makes a new document, so text already there at the first read is bounded by that read. a measured interval errs by under 5 ms either way (pr 1's probe). items are counted with `held`.
+real firefox, headless, through pr 1's driver. cases name controls by role and accessible name, never by class. an absence is asserted once, after a presence anchor on the same slip. each case times its own gestures against the doherty bounds: from the dispatch time `click_toolbar` or `press` returns to the popup's `Date.now()` in a `MutationObserver`, armed before a press with the awaited text asserted absent; a toolbar click makes a new document, so text already there at the first read is bounded by that read. a measured interval understates by under 4 ms and overstates by under 6 ms (pr 1's probe). items are counted with `held`.
 
 1. **red.** write pr 2's cases first and record each failing on the baseline. the controls must pass there, pressing `allow access` when 1.1.8 offers it.
    - *not blocked.* add `slow.pdf` from `links.html` and hold its body. in a second tab click the toolbar on `article.html`. the second slip reaches `in nexus` while the first still says `added`. release the body; the first follows.

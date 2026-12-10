@@ -1,9 +1,7 @@
 """the nexus extension, installed temporarily in a lab's stock firefox and driven as a reader.
 
-gestures are trusted widget events sent from chrome, the path marionette's own actions take.
-click_toolbar and press return chrome's Date.now() just before dispatch; popup scripts read the
-same clock. to time a press, arm a MutationObserver in the popup with the awaited text absent;
-after click_toolbar the popup's document is new, so text already shown is bounded by that read.
+gestures are trusted chrome widget events; gesture methods return chrome's Date.now() before dispatch.
+arm a MutationObserver with the awaited text absent before a press; after click_toolbar, existing text is bounded by that read.
 """
 
 from __future__ import annotations
@@ -43,9 +41,11 @@ const key = (key, keyCode) => {
 _MENU = """const run = (menu, label) => {
   const items = [...menu.querySelectorAll("menuitem")].filter(item => !item.hidden);
   const item = items.find(item => item.getAttribute("label") === label);
+  const at = Date.now();
   if (item) item.doCommand();
   menu.hidePopup();
   if (!item) throw new Error(`lab: no menu item ${label} among ${items.map(item => item.getAttribute("label"))}`);
+  return at;
 };
 const shown = menu => menu.state === "open" ? Promise.resolve(menu) : new Promise(resolve => menu.addEventListener("popupshown", () => resolve(menu), { once: true }));
 """
@@ -133,12 +133,12 @@ return at;"""
     def popup(self, script: str, *args: JsonValue) -> JsonValue:
         """run in the open popup's document once it has committed; raises when none is open."""
         run = """const [script, args] = arguments;
-const popup = document.querySelector('browser[webextension-view-type="popup"]');
+let popup = document.querySelector('browser[webextension-view-type="popup"]');
 if (popup === null) throw new Error("lab: no extension popup is open");
-// justify-polling: the browser exists from mousedown and commits popup.html later, with no event to await.
+// justify-polling: firefox swaps the preload browser into the shown panel; re-query until popup.html commits.
 while (!popup.browsingContext?.currentWindowGlobal?.documentURI?.spec.endsWith("/popup.html")) {
-  if (!popup.isConnected) throw new Error("lab: the extension popup closed");
   await new Promise(r => setTimeout(r, 10));
+  if (!(popup = document.querySelector('browser[webextension-view-type="popup"]'))) throw new Error("lab: the extension popup closed");
 }
 // 20 s, inside the session's default 30 s script timeout; a null timeout returns before the promise.
 return popup.browsingContext.currentWindowGlobal.getActor("MarionetteCommands").executeScript(script, args, { timeout: 20000 });"""
@@ -173,8 +173,8 @@ key("Escape", 27);
 await hidden;"""
         chrome(self.firefox, _KEY + escape)
 
-    def link_menu(self, css: str, label: str) -> None:
-        """context-click the page element at css, then run the labelled item."""
+    def link_menu(self, css: str, label: str) -> int:
+        """context-click the page element at css; returns chrome's ms just before the command."""
         link = self.firefox.command("POST", "/element", {"using": "css selector", "value": css})
         # webdriver's pointer actions never scroll; a reader brings the link into view first.
         scroll = "arguments[0].scrollIntoView({ block: 'center' });"
@@ -183,15 +183,15 @@ await hidden;"""
         click += [{"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}]
         mouse: JsonValue = {"type": "pointer", "id": "mouse", "actions": click}
         self.firefox.command("POST", "/actions", {"actions": [mouse]})
-        opened = 'return shown(document.getElementById("contentAreaContextMenu"))'
-        chrome(self.firefox, _MENU + opened + ".then(menu => run(menu, arguments[0]));", label)
+        opened = 'return shown(document.getElementById("contentAreaContextMenu")).then(menu => run(menu, arguments[0]));'
+        return _stamp(chrome(self.firefox, _MENU + opened, label))
 
-    def toolbar_menu(self, label: str) -> None:
-        """context-click the pinned button, then run the labelled item of its own menu."""
+    def toolbar_menu(self, label: str) -> int:
+        """context-click the pinned button; returns chrome's ms just before its menu command."""
         click = """const opened = shown(document.getElementById("toolbar-context-menu"));
 window.synthesizeMouseEvent("contextmenu", x, y, { button: 2, clickCount: 1 });
 return opened.then(menu => run(menu, arguments[1]));"""
-        chrome(self.firefox, _BUTTON + _MENU + click, self.widget, label)
+        return _stamp(chrome(self.firefox, _BUTTON + _MENU + click, self.widget, label))
 
     def background(self, script: str, *args: JsonValue) -> JsonValue:
         """run in the extension's background page."""
