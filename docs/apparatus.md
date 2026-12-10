@@ -42,7 +42,7 @@
 8. **an entry lights its words.** a fine pointer over an entry paints its words with the shipped hover paint, as a highlight's row does today. nothing answers from the page.
 9. **a press on pencil opens its entry.** the pane opens at the first entry on that extent; on a phone, full screen (owner). a press that hits your fill goes to your fill. pencil takes no tap in the phone's page-turn zone. in forced colours no pencil is registered and none takes a press; the rows stand.
 10. **one drawing, three densities.** `lemma`: near words. `clamped`: a highlight in `all`, a far end, a quote in a note or an answer. `whole`: a card, the highlight's pane, the lift.
-11. **the fold (owner).** a clamped passage is cut by lines and fades at the end of its last line: no `…`, `overflow: clip`. `more` is a sibling control, present only when lines are cut. it lifts the passage whole, from its own first line, over what is below; with no room below, upward. nothing moves. `less`, escape, a press outside or a late answer after closing end it. reverses #883's `no line clamp`.
+11. **the fold (owner).** a clamped passage is cut by lines and fades at the end of its last line: no `…`, `overflow: clip`. `more` is a sibling control on its own line, present only when more than that line's height is hidden: a passage one line over its clamp is drawn whole. a table excerpt counts as cut. `more` lifts the passage whole, from its own first line, over what is below; with no room below, upward. nothing moves. `less`, escape, a press outside or a late answer after closing end it. reverses #883's `no line clamp`.
 12. **context is the door's.** a drawn passage is its selected words. surrounding words are not drawn; the press shows them in place.
 13. **the librarian links words (owner).** its link tool takes a quote as an end and saves a passage. it makes no highlight in order to link. `highlight.create` stays for a request to highlight. a quote in a pdf or an x capture is refused.
 14. **the reader asks by work.** the map returns each of the viewer's `assistant` edges with an end at one of the viewer's passages in this reading, placed at that passage. no other origin.
@@ -54,7 +54,7 @@ each designer fixes what good is, inside the schema, as one table of states × w
 
 | feature | designer | schema | what good is |
 | --- | --- | --- | --- |
-| **passage** | typographer | clamp lines, 2–4: far end 3, highlight in `all` 3, note 4, answer 4. lemma: `head` and `tail` in words by `Intl.Segmenter` in the excerpt's language, each side in `<bdi>`. | the margin excerpt's type rule ([page](reader-page.md) journey 3). a lemma never wraps at 280 px. on the 2026-11-01 fixture: mean row ≤ 59.9 px, 13 of 16 rows beside their passage. |
+| **passage** | typographer | clamp lines, 2–4: far end 3, highlight in `all` 3, note 4, answer 4. lemma: `head` and `tail` in words by `Intl.Segmenter` in the excerpt's language, each side in `<bdi>`. | the margin excerpt's type rule ([page](reader-page.md) journey 3). a lemma never wraps at 280 px. on the 2026-11-01 fixture: mean row ≤ 59.9 px, 13 of 16 rows beside their passage, asserted at pr 3, when the margin view takes the lemma; pr 1 records its figures. |
 | **pencil** | typographer | `text-decoration` in `--ink-machine`; one new token, `--ink-machine-page`, for a pdf. differs from each shipped line (door 1 px accent, focus and arrival 2 px accent, find 3 px) in at least two of ink, weight, style, offset. | the page's floor for a mark against its canvas, by APCA, in each room ([page](reader-page.md), the floors). a ceiling, in pencilled words per thousand, stated before pr 4. photographed at 14 px on a phone beside a door and a find hit. |
 | **entry** | lexicographer | `lemma ] gloss`; then the far end: title, clamped quote. | one bracket. nothing the host says is repeated. names begin with the words: `…, show in text`. |
 | **gloss** | editor | the tool's `rationale`, now ≤ 280 characters. | one sentence naming the relation; it quotes neither end. deliverable: the tool's description and four worked examples. |
@@ -64,7 +64,8 @@ each designer fixes what good is, inside the schema, as one table of states × w
 
 ```ts
 // components/resources/Passage.tsx: the one drawing of saved words.
-export type Density = { readonly kind: "lemma" } | { readonly kind: "clamped"; readonly lines: 2 | 3 | 4 } | { readonly kind: "whole" };
+export type Whole = { readonly kind: "read"; readonly item: ResourceItem } | { readonly kind: "held"; readonly excerpt: ExcerptView };
+export type Density = { readonly kind: "lemma" } | { readonly kind: "clamped"; readonly lines: 2 | 3 | 4; readonly whole: Whole } | { readonly kind: "whole" };
 export function Passage(props: { excerpt: ExcerptView; color: HighlightColor | null; density: Density; door: string | null }): ReactNode;
 export function lemma(text: string, locale: string | undefined, head: number, tail: number): { head: string; tail: string | null }; // pure
 
@@ -73,7 +74,7 @@ export type MarkInk = { readonly kind: "fill"; readonly color: HighlightColor } 
 export interface Mark { readonly id: string; readonly ink: MarkInk; readonly anchor: MarkAnchor }
 ```
 
-- **passage.** draws `selectedExcerpt(excerpt)` through `ReaderExcerpt`. the press follows `door` through `activateTargetLink` unless the selection intersects the passage. `clamped` reads nothing on mount: the cut is a max block size of `lines` × line height with a mask, tested by measuring after layout and again when the face loads. the lift mounts `useFullExcerpt` (`ExcerptDisclosure.tsx:31-93`) and keeps its conflict, refusal and withdrawal. while lifted the row is pinned in its window (`ResourceOutlineRow.tsx:338`) and raised above its neighbours. `ExcerptDisclosure.tsx` stays: search, the palette and the picker import it. only `FullResourceBody`'s compact-then-full swap goes.
+- **passage.** draws `selectedExcerpt(excerpt)` through `ReaderExcerpt`. the press follows `door` through `activateTargetLink` unless the selection intersects the passage. `clamped` reads nothing on mount: the cut is a max block size of `lines` × line height with a mask, tested by measuring after layout and again when the face loads. the lift's words come from `whole`: `read` mounts `useFullExcerpt` (`ExcerptDisclosure.tsx:31-93`) wherever `FullResourceBody` reads today and keeps its conflict, refusal and withdrawal; `held` draws the words in hand with no request (a frozen answer quote, a connection row, a historical one). the clamped box is its own formatting context: beside a row's `⋯` it is the narrower box, and the lift takes that box's inline size. while lifted the row is pinned in its window (`ResourceOutlineRow.tsx:338`) and raised above its neighbours. `ExcerptDisclosure.tsx` stays: search, the palette and the picker import it. only `FullResourceBody` goes; its last caller, the reader's annotation quote, becomes a `Passage`.
 - **doors.** `ResourceOutlineRow.tsx:255,273`, `outlineController.ts:2889` and `useNexusFind.ts:99` pass the highlight's own source as its reading. `localResourceHref` is not changed: `annotate` depends on it. `suppressSelectionActivation` suppresses only when the selection intersects the link. `useLiveReferenceLink` keeps the href's own target when the reference has no locator.
 - **entries.** `EvidenceRow` gives each entry with an extent a lead; `ResourceOutlineRow`'s presentation gains `lead`. near words: a range sliced by code point from the unit's text; a pdf locator's `exact`; a highlight's quote. a lemma that is not a highlight's is a button, and its press is the map tick's.
 - **facets.** `hidden` becomes state in `MediaPaneBody` under its own pane-visit key and reaches the pane as props. `usePaneVisitData` has no subscription, so two readers of one key cannot share it. arrival's un-hide moves to the host.
@@ -99,7 +100,7 @@ class EdgeCreateInput(_Closed): kind: EdgeKind | None; rationale: str; source: E
 
 | pr | owns | after |
 | --- | --- | --- |
-| **1 passage** | new `components/resources/Passage.tsx` and css; `ExcerptDisclosure.tsx` (the swap); `ResourceOutlineRow.tsx` and css; `components/notes/OutlineEditorRow.tsx`; `components/chat/ReferenceFigure.tsx`; `cards/CardsPaneBody.tsx`; `highlights/[id]/HighlightPaneBody.tsx` | — |
+| **1 passage** | new `components/resources/Passage.tsx` and css; `ExcerptDisclosure.tsx` (the swap); `ResourceOutlineRow.tsx` and `ResourceOutline.module.css`; `components/notes/OutlineEditorRow.tsx` and css; `components/chat/ReferenceFigure.tsx`; `cards/CardsPaneBody.tsx`; `highlights/[id]/HighlightPaneBody.tsx`; `lib/documentReader/chrome/ReaderAnnotation.tsx` (its quote) | — |
 | **2 doors** | `ResourceOutlineRow.tsx` (two lines), `lib/notes/outlineController.ts`, `lib/nexus/useNexusFind.ts`, `lib/ui/targetActivation.ts`, `components/chat/LiveReference.tsx` | 1 |
 | **3 entries** | `media/[id]/evidence/{EvidenceRow.tsx, EvidencePane.tsx, model.ts, EvidencePane.module.css}`, `MediaPaneBody.tsx` (facets), `ResourceOutlineRow.tsx` (`lead`) | 1; footnotes 1 to 3 |
 | **4 pencil** | `lib/documentReader/{DocumentReader.tsx, text/paint.ts, pdf/PdfSurface.tsx, documentReader.module.css, annotations.ts}`, `app/globals.css` (one token); `media/[id]/{annotations.ts, MediaPaneBody.tsx, useAnnotationVerbs.ts}`, `evidence/EvidenceRow.tsx`; `app/s/PublicShareReader.tsx`, `chrome/CompactAnnotations.tsx` | 3 |
@@ -119,7 +120,7 @@ each pr passes `./scripts/test` alone and reports net handwritten lines and bran
 
 ## hard cuts
 
-- `FullResourceBody`'s compact-then-full swap. `SelectedQuote`, and the cards' and the figure's quote links, with their `open …` names.
+- `FullResourceBody`, with its compact-then-full swap. `SelectedQuote`, and the cards' and the figure's quote links, with their `open …` names.
 - the highlight pane's `view in source`.
 - `EdgeCreateInput.source_uri`, `target_uri`.
 - `EvidencePane`'s `hidden` state.
@@ -167,6 +168,14 @@ red, green, refactor, delete, through `./scripts/lab`; five cold and five warm, 
 | the page does not light the pane | the prototype did. it is agreement code between two drawings, and the entry is beside its words or one press away |
 | no flash on arrival | the prototype's wash is not built; the shipped arrival paint is the sign |
 | the title is not a second door | title and quote lead to the same words; the work's start is reached from the work |
+| a press follows at once | a double-click no longer selects a word in a quote: its first click has already left. to select, drag |
+| a press that closes a lift does not follow | one more press to reach the quote beside it. a press that begins on a selection inside a quote does not follow either |
+| `more` has its own line | 24 px under each cut quote, 44 on a phone. the prototype put it in the source line |
+| a quote one line over is drawn whole | rows of one clamp differ by a line |
+| the lift is as wide as its quote | beside a row's `⋯` every lifted line is 26 px short, 46 on a phone. in exchange nothing measures the gap |
+| the lift is placed twice | at `more` and when the whole words land; near the pane's foot it can move up once |
+| one drawing | the quote in a note loses its italic. a quote with no colour has no wash, and in forced colours no `Highlight` |
+| an outline never scrolls sideways | `overflow-x: clip`, so a lift is not cut at the last row; a thing wider than its column is cut |
 | context is never drawn | a three-word highlight shows three words in a note |
 | near words are read from the page | no bytes on the wire. a time range and a page-only pdf locator get no lemma and no pencil |
 | passages only, `assistant` only | [evidence spans, your own links on bare words, a link orphaned by deleting its highlight, x captures](issues/apparatus-covers-passages-only.md) are not covered |
@@ -201,6 +210,8 @@ three reviews, 2026-12-10, each by another model reading the code. the first dra
 - it hid your own fill with a switch, lit the pane from the page, sent the title to the work and stamped receipts: all cut.
 - it called the rewrite safe. it is not; its accepted losses are stated and it has a model.
 - it made the rewrite wait for every replica to reach the head. the server cannot see one; the precondition is closed apps.
+
+a design panel for pr 1 followed, the same day: three designers, two critics, one sheet kept outside the repo. it found that `Passage`'s four props could not feed the full read (hence `whole`), that `more` must sit on its own line and wait for more than its own height, that a table excerpt needs `more` to be seen at all, and that the fixture's bar is the lemma's and not the clamp's. the supervisor cut the sheet's measuring of the `⋯` gap, its second placement rule and its freeze of the fold under focus.
 
 unverified still: every claim under step 0; that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
 
