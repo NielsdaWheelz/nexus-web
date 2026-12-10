@@ -409,13 +409,14 @@ export function step(state: HostState, event: HostEvent): { state: HostState; ef
 **shell: `components/menus/useThingMenu.ts`.**
 ```ts
 export function useThingMenu(build: () => Subject | Menu | null,
-  options?: { touch?: "Hold" | "Drag" | "Select"; returnFocus?: ReturnFocusTarget }
+  options?: { touch?: "Hold" | "Drag" | "Select"; dragContact?: (event: PointerEvent) => boolean; returnFocus?: ReturnFocusTarget }
 ): { thing: HTMLAttributes<HTMLElement>; more: ButtonHTMLAttributes<HTMLButtonElement> };
 ```
 - `thing` spreads onto the element showing the thing. a surface that already binds one of these events calls both handlers.
 - `more` spreads onto `…`.
 - `subject` is a thunk, so a row builds nothing until the gesture.
 - an open handler stops propagation, so the innermost thing wins. it opens nothing unless the press is admitted (`usePress`'s `admits`, the interaction owner).
+- a sortable surface reports the exact contact it admitted. its menu opens on hold and release in place. contacts the sorter does not admit use the ordinary timed hold.
 - react delegates the events at its root, so rows bind no native listeners. the design draft's window-level delegation is dropped: it could not reach the pane and action runtimes, which live in react context.
 
 **shell: `components/menus/Glyphs.tsx`.** `<Glyphs subject={…} show={["Play", "Lectern"]} />` draws one glyph button per pair, from the same rows the menu would show.
@@ -484,9 +485,9 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 | 1 · **s** server | `python/nexus/schemas/{media_summary,library,feed}.py`, `services/media.py`, `services/consumption/state.py`, `services/libraries.py`, `services/feeds/queries.py`, their routes; generated `wire.gen.ts`, `wire_gen.rs`; client literals of the changed types, if typecheck finds any | facts and the finish/unread no-op. no menu changes. | ≤ +200 |
 | 2 · **k** kernel | new `lib/menus/{catalog,subject,verbs,machine}.ts`, `lib/menus/perform/`, `components/menus/{MenuHost,Menu,Glyphs}.tsx`, `Menu.module.css`, `useThingMenu.ts`. also `lib/ui/usePress.ts` and `hold.ts` (`HOLD_MS` 400), `lib/media/MediaSummaryProvider.tsx` (`useMediaRevalidate`), `lib/authored/{client,native}.ts` and the store type (`wake`), `AuthenticatedShell.tsx`, and `docs/legend.md` (the hold rule) | the host and ordinary stored-media collection rows. those rows exercise the kernel through the real library pane. every `usePress` hold (the legend fan, the switchboard) is 400 ms from here. | ≤ +2,000 |
 | 3 · **a** rows, search, browse | `components/resources/{ResourceIndexRow,IndexedMediaRow}.tsx`, `components/collections/CollectionView.tsx` and the remaining paths in `CollectionRow.tsx`, `components/ui/ResourceCell.tsx`, `app/(authenticated)/{search/SearchPaneBody,browse/BrowsePaneBody,browse/preview/BrowsePreviewPaneBody}.tsx`, `lib/collections/{types,presenters/browse}.ts` | index, search and browse rows, with external and discovered things. `useFeedActionFacts` is used unchanged. bars use `Glyphs`. | < 0 |
-| 3 · **c** outlines, work, cards | `ResourceOutlineRow`, `OutlineEditorRow`, `LocalOutline`, `WorkCheckbox`, `WorkSection`, `DayRecord`, `media/[id]/evidence/EvidenceRow`, `ConnectionsSurface`, `NoteEditor` chips, `app/(authenticated)/cards/CardsPaneBody.tsx`; new `components/work/{TodoStatusChooser,TodoDueChooser}.tsx`. **crossing:** appends `status…` and `due date…` to `lib/menus/catalog.ts` and `lib/menus/perform/authored.ts`, the only rank-3 edit to `lib/menus` | one menu per outline row (bullet and `…` merged); todo choosers | < 0 |
+| 3 · **c** outlines, work, cards | `ResourceOutlineRow`, `OutlineEditorRow`, `LocalOutline`, `WorkCheckbox`, `WorkSection`, `DayRecord`, `media/[id]/evidence/EvidenceRow`, `ConnectionsSurface`, `NoteEditor` chips, `app/(authenticated)/cards/CardsPaneBody.tsx`; new `components/work/{TodoStatusChooser,TodoDueChooser}.tsx`. **crossing:** adds `status…` and `due date…` to the authored command path | one menu per outline row (bullet and `…` merged); todo choosers | < 0 |
 | 3 · **d** small surfaces | `QueuePanel`, `ChatTurn`, `MarkdownMessage`, `LiveReference`, `daily/JournalPaneBody`, `ResourceCover`, `feeds/LibrarySources`, `feeds/FeedTitlePage`, `x/captures/[id]/CapturePaneBody` | queue, chat, journal, covers, chips, capture downloads | < 0 |
-| 3 · **e** imports | `ImportActions`, `ImportWorkRow`, `Register`, `ImportPage`, `lib/imports/intake.tsx` | `intake.remove` stops asking; upload verbs turn over. k's `perform/upload.ts` calls `intake.remove`, but no menu reaches it until e. | < 0 |
+| 3 · **e** imports | `ImportActions`, `ImportWorkRow`, `Register`, `ImportPage`, `lib/imports/intake.tsx`, upload menu commands | `intake.remove` stops asking and the upload menu owns its destructive turn. | < 0 |
 | 3 · **f** nexus, reader | `DesktopNexus`, `NexusRow`, `NexusPages`, `SwitchboardTask`, `media/[id]/SelectionDock` (the passage `more` only), `ReaderCitation` | results and destinations hold to their menu; passages; reader chips | < 0 |
 | 3 · **g** other menus | `AccountMenu` (live line), `LibraryMembers` (turn-over), `PlayerMore`, `MapRail`, `ReaderNavigation` | the new menu with their own rows | < 0 |
 | 4 · **b** headers | `components/ui/SurfaceHeader.tsx` (with its `MediaHeaderMenu` function), `PaneShell`, `lib/panes/{paneChrome.tsx,paneForkLink.ts,collation.ts}`, `usePaneRefresh`, `PaneHeaderIdentity`, `Companion`, `media/[id]/chrome.tsx`, `Librarian`, `libraries/[id]/LibraryPaneBody`, `components/feeds/{FeedsPaneBody,FeedDetailPaneBody}.tsx`, `CollationLine`, `MetadataResearchActions` (props kept, so `ImportInspector` is untouched) | the pane's verbs form `here` **(owner)** | < 0 |
@@ -573,7 +574,7 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 ## decisions and their costs
 
 - **budget: ≤ 300 decision points and ≤ 1,950 lines (owner).** the first ruling, 5x and 2x, could not hold the full catalog without dropping verbs. cost: a 3.8x branch cut, not 5x.
-- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. the kernel pilot's current count is 300 decisions and 1,533 lines inside the two menu directories. repeat the count on each adopted rank.
+- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. the kernel pilot's current count is 298 decisions and 1,536 lines inside the two menu directories. repeat the count on each adopted rank.
 - **the server owns facts and authority; the client owns verbs.** the 285-line python policy and the action union leave the wire. cost: blocked-reason logic is re-expressed in typescript once. the server still enforces every write.
 - **the subject carries the record the row rendered, and its reader.** there is no registry and no menu cache. cost: every surface changes to one hook call and passes its read's `revalidate`. a chip without a record offers `go` and `link to…` only.
 - **verbs are absolute; only media removal and order carry a premise.**

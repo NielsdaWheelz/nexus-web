@@ -110,6 +110,7 @@ function leaveCopy(box: HTMLElement, row: number | null) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const button = clone.querySelector<HTMLElement>(`[data-menu-row="${row}"]`);
   if (button) {
+    clone.querySelector('[data-lit="true"]')?.removeAttribute("data-lit");
     button.dataset.lit = "true";
     const lit = getComputedStyle(button).backgroundColor;
     button.animate([
@@ -269,21 +270,23 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     };
   }, [inner]);
   useMobileChromeHold(frame?.sheet === true);
-  const close = () => { if (frame) dispatch({ kind: "Cancel", id: frame.state.id }); };
-  const surface = frame && <Menu menu={frame.menu} state={frame.state} sheet={frame.sheet} turn={frame.turn} rootRef={root}
-    onLight={row => dispatch({ kind: "Light", id: frame.state.id, row })}
-    onActivate={(target, repeat) => dispatch({ kind: "Activate", id: frame.state.id, target, repeat, now: performance.now() })} />;
-  return <MenuContext.Provider value={router}>
-    {children}
-    {frame && (frame.sheet
-      ? <MobileSheet active stationaryEntrance heightLimit="available" ariaLabel={frame.menu.head.title} panelId={`menu-sheet-${frame.state.id}`}
+  let presentation: ReactNode = null;
+  if (frame) {
+    const id = frame.state.id;
+    const close = () => dispatch({ kind: "Cancel", id });
+    const menu = <Menu menu={frame.menu} state={frame.state} sheet={frame.sheet} turn={frame.turn} rootRef={root}
+      onLight={row => dispatch({ kind: "Light", id, row })}
+      onActivate={(target, repeat) => dispatch({ kind: "Activate", id, target, repeat, now: performance.now() })} />;
+    presentation = frame.sheet
+      ? <MobileSheet active stationaryEntrance heightLimit="available" ariaLabel={frame.menu.head.title} panelId={`menu-sheet-${id}`}
           renderHeader={() => <MenuSheetHeader head={frame.menu.head} />} onDismiss={close} returnFocusTo={frame.invocation.returnFocus}>
-          {surface}
+          {menu}
         </MobileSheet>
       : <OverlayContext.Provider value={getModalForTarget(frame.invocation.opener)}>
-          <Popover key={frame.state.id} invocation={frame.invocation} root={root} close={close}>{surface}</Popover>
-        </OverlayContext.Provider>)}
-  </MenuContext.Provider>;
+          <Popover key={id} invocation={frame.invocation} root={root} close={close}>{menu}</Popover>
+        </OverlayContext.Provider>;
+  }
+  return <MenuContext.Provider value={router}>{children}{presentation}</MenuContext.Provider>;
 }
 
 function Popover({ invocation, root, close, children }: {

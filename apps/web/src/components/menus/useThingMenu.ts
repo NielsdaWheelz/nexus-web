@@ -10,9 +10,13 @@ import { haptic } from "@/lib/native/client";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { MenuContext, type Source, type Start } from "./MenuHost";
 
-type Options = Readonly<{ touch?: "Hold" | "Drag" | "Select"; returnFocus?: MenuOrigin["returnFocus"] }>;
+type Options = Readonly<{
+  touch?: "Hold" | "Drag" | "Select";
+  dragContact?: (event: globalThis.PointerEvent) => boolean;
+  returnFocus?: MenuOrigin["returnFocus"];
+}>;
 
-export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold", returnFocus }: Options = {}) {
+export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
   const router = useContext(MenuContext);
   const { run } = useActionRuntime();
   const sheet = useIsMobileViewport();
@@ -32,18 +36,6 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
       returnFocus: () => focus.isConnected && focus.tabIndex >= 0
         ? { element: focus, preventScroll: true } : returnFocus?.() ?? null }, event);
   };
-  const hold = router.hold(gesture => {
-    if (gesture.contact) start(gesture.contact.element, { kind: "Open", by: "Tap" }, "Point", gesture.contact);
-  }, {
-    releaseInPlace: touch === "Drag",
-    track(element, phase) {
-      switch (phase) {
-        case "Waiting": element.dataset.menuPressing = ""; break;
-        case "Held": haptic("Tick"); break;
-        case "Ended": delete element.dataset.menuPressing; break;
-      }
-    },
-  });
   const thing: HTMLAttributes<HTMLElement> = {
     onContextMenu(event) {
       if (event.defaultPrevented) return;
@@ -73,7 +65,18 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
       if (event.defaultPrevented) return;
       const target = event.target;
       if (touch === "Select" || target instanceof Element && target.closest("[data-row-actions-control]")) return;
-      hold.onPointerDown(event);
+      router.hold(gesture => {
+        if (gesture.contact) start(gesture.contact.element, { kind: "Open", by: "Tap" }, "Point", gesture.contact);
+      }, {
+        releaseInPlace: touch === "Drag" || dragContact?.(event.nativeEvent),
+        track(element, phase) {
+          switch (phase) {
+            case "Waiting": element.dataset.menuPressing = ""; break;
+            case "Held": haptic("Tick"); break;
+            case "Ended": delete element.dataset.menuPressing; break;
+          }
+        },
+      }).onPointerDown(event);
     },
   };
   const tap = router.tap(opener => start(opener, { kind: "Open", by: "Tap" }, "Control"));

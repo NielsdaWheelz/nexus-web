@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, type AnimationEventHandler, type ComponentProps, type ReactNode } from "react";
 import { useThingMenu } from "@/components/menus/useThingMenu";
+import { useSortableContact } from "@/components/sortable/SortableList";
 import Glyphs from "@/components/menus/Glyphs";
 import { usePlaybackSource } from "@/lib/actions/playbackSource";
 import { useMediaRevalidate } from "@/lib/media/MediaSummaryProvider";
@@ -95,7 +96,10 @@ export default function CollectionRow({
     here: [],
     revalidate: () => { if (parsed) retryMedia([parsed.id]); },
   } : null;
-  const { thing: menuEvents, more: menuTrigger } = useThingMenu(() => menuSubject, { returnFocus: () => returnFocus() ?? afterRemoval() });
+  const dragContact = useSortableContact();
+  const { thing: menuEvents, more: menuTrigger } = useThingMenu(() => menuSubject, {
+    dragContact, returnFocus: () => returnFocus() ?? afterRemoval(),
+  });
   const title = row.title.segments
     ? <EmphasisSegments segments={row.title.segments} emphasisClassName={styles.mark} /> : row.title.text;
   const primary = typeLabel !== null && row.primary.kind !== "static"

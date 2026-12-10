@@ -1,16 +1,15 @@
-import type * as Icon from "@/lib/ui/icons";
+import * as Icon from "@/lib/ui/icons";
 import { MEDIA_REMOVAL_CONFIRMATION } from "@/lib/media/removalCopy";
 
 export const SLOTS = ["Go", "Here", "Use", "Keep", "Make", "About", "Danger"] as const;
 type Slot = typeof SLOTS[number];
-type Glyph = { [Name in keyof typeof Icon]: typeof Icon[Name] extends Icon.Glyph ? Name : never }[keyof typeof Icon];
 type Class = "Navigate" | "Chooser" | "Set" | "Create" | "Device" | "Order";
 export type Ask = { readonly question: string; readonly consequence: string; readonly act: string };
 type Verb =
-  | { readonly slot: Slot; readonly class: Class; readonly word: string; readonly glyph?: Glyph }
+  | { readonly slot: Slot; readonly class: Class; readonly word: string; readonly glyph?: Icon.Glyph }
   | { readonly slot: Slot; readonly class: "Destroy"; readonly word: string; readonly glyph?: never; readonly ask: (title: string) => Ask };
 
-function verb(slot: Slot, kind: Class, word: string, glyph?: Glyph): Verb {
+function verb(slot: Slot, kind: Class, word: string, glyph?: Icon.Glyph): Verb {
   return { slot, class: kind, word, glyph };
 }
 
@@ -29,10 +28,10 @@ const cannotUndo = "this cannot be undone.";
 export const VERBS = {
   Open: verb("Go", "Navigate", "open"),
   OpenBeside: verb("Go", "Navigate", "open beside"),
-  Play: verb("Use", "Device", "play", "Play"),
-  Pause: verb("Use", "Device", "pause", "Pause"),
-  Resume: verb("Use", "Device", "resume", "Play"),
-  Replay: verb("Use", "Device", "replay", "Again"),
+  Play: verb("Use", "Device", "play", Icon.Play),
+  Pause: verb("Use", "Device", "pause", Icon.Pause),
+  Resume: verb("Use", "Device", "resume", Icon.Play),
+  Replay: verb("Use", "Device", "replay", Icon.Again),
   PlayNext: verb("Use", "Create", "play next"),
   AddToQueue: verb("Use", "Create", "add to queue"),
   Transcribe: verb("Use", "Chooser", "request transcript…"),
@@ -51,35 +50,35 @@ export const VERBS = {
   RetryUpload: verb("Use", "Create", "retry upload"),
   RetryUploadWithoutLibraries: verb("Use", "Create", "retry without missing libraries"),
   ChooseAgain: verb("Use", "Chooser", "choose it again…"),
-  MarkFinished: verb("Keep", "Set", "mark finished", "Check"),
+  MarkFinished: verb("Keep", "Set", "mark finished", Icon.Check),
   MarkUnread: verb("Keep", "Set", "mark unread"),
-  MarkPlayed: verb("Keep", "Set", "mark played", "Check"),
+  MarkPlayed: verb("Keep", "Set", "mark played", Icon.Check),
   MarkUnplayed: verb("Keep", "Set", "mark unplayed"),
   MarkAllFinished: verb("Keep", "Chooser", "mark all finished…"),
   MarkAllUnread: verb("Keep", "Chooser", "mark all unread…"),
   MarkAllPlayed: verb("Keep", "Chooser", "mark all played…"),
   MarkAllUnplayed: verb("Keep", "Chooser", "mark all unplayed…"),
-  UndoMarkFinished: verb("Keep", "Device", "undo mark finished", "Undo"),
-  UndoMarkUnread: verb("Keep", "Device", "undo mark unread", "Undo"),
-  UndoMarkPlayed: verb("Keep", "Device", "undo mark played", "Undo"),
-  UndoMarkUnplayed: verb("Keep", "Device", "undo mark unplayed", "Undo"),
-  CheckLectern: verb("Keep", "Device", "retry checking lectern", "Again"),
-  RetryLectern: verb("Keep", "Set", "retry lectern change", "Again"),
+  UndoMarkFinished: verb("Keep", "Device", "undo mark finished", Icon.Undo),
+  UndoMarkUnread: verb("Keep", "Device", "undo mark unread", Icon.Undo),
+  UndoMarkPlayed: verb("Keep", "Device", "undo mark played", Icon.Undo),
+  UndoMarkUnplayed: verb("Keep", "Device", "undo mark unplayed", Icon.Undo),
+  CheckLectern: verb("Keep", "Device", "retry checking lectern", Icon.Again),
+  RetryLectern: verb("Keep", "Set", "retry lectern change", Icon.Again),
   RetryExternal: verb("Keep", "Create", "retry adding item"),
-  AddToLectern: verb("Keep", "Set", "add to lectern", "Add"),
-  RemoveFromLectern: verb("Keep", "Set", "remove from lectern", "Remove"),
+  AddToLectern: verb("Keep", "Set", "add to lectern", Icon.Add),
+  RemoveFromLectern: verb("Keep", "Set", "remove from lectern", Icon.Remove),
   AddUnfinishedToLectern: verb("Keep", "Chooser", "add unfinished to lectern…"),
   Libraries: verb("Keep", "Chooser", "libraries…"),
-  AddToAll: verb("Keep", "Set", "add to all", "Add"),
+  AddToAll: verb("Keep", "Set", "add to all", Icon.Add),
   Subscribe: verb("Keep", "Chooser", "subscribe…"),
   Unsubscribe: verb("Keep", "Chooser", "unsubscribe…"),
-  Download: verb("Keep", "Device", "download", "Download"),
-  DownloadTranscript: verb("Keep", "Device", "download transcript", "Download"),
-  RetryDownload: verb("Keep", "Device", "retry download", "Again"),
-  RetryUpdate: verb("Keep", "Device", "retry update", "Again"),
-  RetryMissing: verb("Keep", "Device", "retry missing content", "Again"),
-  CancelDownload: verb("Keep", "Device", "cancel download", "Stop"),
-  RemoveDownload: verb("Keep", "Device", "remove download", "Remove"),
+  Download: verb("Keep", "Device", "download", Icon.Download),
+  DownloadTranscript: verb("Keep", "Device", "download transcript", Icon.Download),
+  RetryDownload: verb("Keep", "Device", "retry download", Icon.Again),
+  RetryUpdate: verb("Keep", "Device", "retry update", Icon.Again),
+  RetryMissing: verb("Keep", "Device", "retry missing content", Icon.Again),
+  CancelDownload: verb("Keep", "Device", "cancel download", Icon.Stop),
+  RemoveDownload: verb("Keep", "Device", "remove download", Icon.Remove),
   StopTracking: verb("Keep", "Set", "stop tracking"),
   ResumeTracking: verb("Keep", "Set", "resume tracking"),
   StopReviewing: verb("Keep", "Set", "stop reviewing"),
@@ -87,8 +86,8 @@ export const VERBS = {
   MakeTodo: verb("Keep", "Set", "make todo"),
   MakeHabit: verb("Keep", "Set", "repeat daily"),
   Chat: verb("Make", "Navigate", "ask the librarian"),
-  Share: verb("Make", "Chooser", "share…", "Share"),
-  LinkTo: verb("Make", "Chooser", "link to…", "Link"),
+  Share: verb("Make", "Chooser", "share…", Icon.Share),
+  LinkTo: verb("Make", "Chooser", "link to…", Icon.Link),
   Metadata: verb("About", "Chooser", "metadata…"),
   PlaybackDefaults: verb("About", "Chooser", "playback defaults…"),
   LibrarySettings: verb("About", "Chooser", "library settings…"),
@@ -144,7 +143,7 @@ export const VERBS = {
   MoveEarlier: verb("Here", "Order", "move earlier"),
   MoveLater: verb("Here", "Order", "move later"),
   RemoveFromQueue: verb("Here", "Order", "remove from queue"),
-  PlayFromHere: verb("Here", "Device", "play from here", "Play"),
+  PlayFromHere: verb("Here", "Device", "play from here", Icon.Play),
   HabitHistory: verb("Here", "Chooser", "habit history…"),
   RemoveFromLibrary: verb("Here", "Chooser", "remove subscription…"),
   ImportDetails: verb("Here", "Navigate", "import details"),

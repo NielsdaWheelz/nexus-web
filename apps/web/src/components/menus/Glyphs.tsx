@@ -6,7 +6,6 @@ import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { verbDefinition, type VerbId } from "@/lib/menus/catalog";
 import type { Subject } from "@/lib/menus/subject";
 import { verbs } from "@/lib/menus/verbs";
-import * as Icon from "@/lib/ui/icons";
 import { deviceFor, runChoice } from "./MenuHost";
 
 export default function Glyphs({ subject, show, returnFocus }: {
@@ -20,8 +19,7 @@ export default function Glyphs({ subject, show, returnFocus }: {
   const menu = verbs(subject, deviceFor(runtime, subject.thing, activity));
   return menu?.rows.map(row => {
     if (row.kind === "Line" || !show.includes(row.verb)) return null;
-    const { glyph } = verbDefinition(row.verb);
-    const Glyph = glyph && Icon[glyph];
+    const { glyph: Glyph } = verbDefinition(row.verb);
     if (!Glyph) return null;
     return <Button key={row.key} iconOnly icon={<Glyph />} aria-label={row.word}
       tooltip={{ text: row.kind === "Blocked" ? `${row.word}: ${row.reason}` : row.word }}
