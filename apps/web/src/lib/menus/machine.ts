@@ -13,7 +13,6 @@ type OpenMenu = {
   readonly kind: "Open";
   readonly id: number;
   readonly face: { readonly kind: "Verbs" } | { readonly kind: "Turned"; readonly row: number; readonly until: number };
-  readonly lit: number | null;
   readonly opening: Opening | null;
   readonly contact: Contact | null;
 };
@@ -27,27 +26,27 @@ type RowPointer = Pointer & {
   readonly touch: boolean;
 };
 export type HostEvent =
-  | { readonly kind: "Open"; readonly id: number; readonly by: "Key" | "Tap"; readonly first: number | null }
+  | { readonly kind: "Open"; readonly id: number; readonly by: "Key" | "Tap" }
   | (Pointer & { readonly kind: "Open"; readonly by: "Mouse"; readonly now: number; readonly button: number })
   | (Pointer & { readonly kind: "PointerMove" })
   | (RowPointer & { readonly kind: "PointerDown" })
   | (RowPointer & { readonly kind: "PointerUp" })
-  | { readonly kind: "Activate"; readonly id: number; readonly target: Target; readonly now: number; readonly repeat: boolean }
-  | { readonly kind: "Light"; readonly id: number; readonly row: number | null }
+  | { readonly kind: "Activate"; readonly id: number; readonly target: Target; readonly now: number }
   | { readonly kind: "Cancel"; readonly id: number }
   | { readonly kind: "CancelPointer"; readonly id: number; readonly pointer: number };
 
 type Selection = { readonly blink: number; readonly perform: number };
 export type Effect =
   | { readonly kind: "Close"; readonly selected: Selection | null }
+  | { readonly kind: "FocusRest" }
   | { readonly kind: "SuppressClick"; readonly pointer: number; readonly button: number };
 
-type Transition = { readonly state: HostState; readonly effects: readonly Effect[] };
+type Transition<S extends HostState = HostState> = { readonly state: S; readonly effects: readonly Effect[] };
 export const CLOSED = { kind: "Closed" } as const satisfies HostState;
 const POINTER_GATE_MS = 250;
 const OPEN_SLOP_PX = 4;
 
-function next(state: HostState, ...effects: Effect[]): Transition {
+function next<S extends HostState>(state: S, ...effects: Effect[]): Transition<S> {
   return { state, effects };
 }
 
@@ -67,7 +66,7 @@ function choose(state: OpenMenu, target: Target, now: number, ...effects: Effect
   }
   if (target.kind === "Turn") {
     return next({ ...state, face: { kind: "Turned", row: target.row, until: now + POINTER_GATE_MS },
-      opening: null, contact: null, lit: 0 }, ...effects);
+      opening: null, contact: null }, ...effects);
   }
   if (target.kind !== "Act") return next(state, ...effects);
   return close({ blink: target.row, perform: target.row }, ...effects);
@@ -85,29 +84,29 @@ function pointerDown(state: OpenMenu, event: RowPointer): Transition {
   });
 }
 
-function retireContact(state: OpenMenu): OpenMenu {
-  const rest = state.face.kind === "Turned" ? 0 : null;
-  return { ...state, contact: null, lit: state.contact?.aim?.touchStart ? rest : state.lit };
+function retireContact(state: OpenMenu): Transition<OpenMenu> {
+  const retired = { ...state, contact: null };
+  return state.contact?.aim?.touchStart ? next(retired, { kind: "FocusRest" }) : next(retired);
 }
 
-function motion(state: OpenMenu, event: Pointer): OpenMenu {
+function motion(state: OpenMenu, event: Pointer): Transition<OpenMenu> {
   const { opening, contact } = state;
   const start = contact?.pointer === event.pointer ? contact.aim?.touchStart : null;
   const tracked = {
     ...state,
     opening: opening?.pointer === event.pointer && distance(opening.point, event.point) >= OPEN_SLOP_PX ? null : opening,
   };
-  return start && distance(start, event.point) > HOLD_SLOP_PX ? retireContact(tracked) : tracked;
+  return start && distance(start, event.point) > HOLD_SLOP_PX ? retireContact(tracked) : next(tracked);
 }
 
 function pointerUp(state: OpenMenu, event: Extract<HostEvent, { kind: "PointerUp" }>): Transition {
   const { contact } = state;
   if (contact?.pointer !== event.pointer || contact.button !== event.button) return next(state);
   // A coalesced move can be visible only in the matching release's coordinates.
-  const tracked = motion(state, event);
+  const { state: tracked, effects } = motion(state, event);
   const at = { ...tracked, contact: null };
   const target = event.target;
-  if (!target || !tracked.contact || (tracked.opening && event.now < tracked.opening.until)) return next(at);
+  if (!target || !tracked.contact || (tracked.opening && event.now < tracked.opening.until)) return next(at, ...effects);
   const aim = contact.aim;
   if (aim ? target.row !== aim.target.row || target.kind !== aim.target.kind : target.kind === "Destroy") return next(at);
   return choose(at, target, event.now, { kind: "SuppressClick", pointer: event.pointer, button: event.button });
@@ -117,13 +116,10 @@ function openMenu(state: OpenMenu, event: HostEvent): Transition {
   switch (event.kind) {
     case "PointerDown": return pointerDown(state, event);
     case "PointerUp": return pointerUp(state, event);
-    case "PointerMove": return next(motion(state, event));
+    case "PointerMove": return motion(state, event);
     case "CancelPointer":
-      return state.contact?.pointer === event.pointer ? next(retireContact(state)) : next(state);
-    case "Activate": return event.repeat ? next(state) : choose(state, event.target, event.now);
-    case "Light":
-      return event.row === state.lit || (state.face.kind === "Turned" && event.row === null) ? next(state)
-        : next({ ...state, lit: event.row });
+      return state.contact?.pointer === event.pointer ? retireContact(state) : next(state);
+    case "Activate": return choose(state, event.target, event.now);
     default: return next(state);
   }
 }
@@ -132,9 +128,9 @@ export function step(state: HostState, event: HostEvent): Transition {
   if (state.kind === "Closed") {
     if (event.kind !== "Open") return next(state);
     const opened = { kind: "Open", id: event.id, face: { kind: "Verbs" } } as const;
-    if (event.by !== "Mouse") return next({ ...opened, lit: event.first, opening: null, contact: null });
+    if (event.by !== "Mouse") return next({ ...opened, opening: null, contact: null });
     const { pointer, button, point, now } = event;
-    return next({ ...opened, lit: null, opening: { pointer, point, until: now + POINTER_GATE_MS },
+    return next({ ...opened, opening: { pointer, point, until: now + POINTER_GATE_MS },
       contact: { pointer, button, aim: null } }, { kind: "SuppressClick", pointer, button });
   }
   if (state.id !== event.id) return next(state);

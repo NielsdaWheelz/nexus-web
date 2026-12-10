@@ -13,10 +13,13 @@ import { isPointerClick } from "@/lib/ui/dragGesture";
 import { hasMenuChord, isActivationKey, isComposingKey, nextRovingIndexForKey, nextRovingMatch } from "@/lib/ui/rovingIndex";
 import styles from "./Menu.module.css";
 
-const targetSelector = "button[data-menu-kind][data-menu-row]:not([inert] *)";
+export const liveRow = "button[data-menu-kind][data-menu-row]:not([inert] *)";
 
-export function menuTarget(node: EventTarget | null): Target | null {
-  const button = node instanceof Element && node.closest<HTMLButtonElement>(targetSelector);
+export function menuButton(node: EventTarget | null): HTMLButtonElement | null {
+  return node instanceof Element ? node.closest<HTMLButtonElement>(liveRow) : null;
+}
+
+export function menuTarget(button: HTMLButtonElement | null): Target | null {
   return button ? { kind: button.dataset.menuKind as Target["kind"], row: Number(button.dataset.menuRow) } : null;
 }
 
@@ -33,16 +36,16 @@ export function MenuSheetHeader({ head }: { readonly head: MenuHead }) {
 type RowSurface = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "role" | "tabIndex">;
 type ButtonRow = Row | { readonly kind: "Keep" | "Destroy"; readonly word: string };
 
-function MenuRow({ row, index, description, lit, surface }: {
+function MenuRow({ row, index, description, surface }: {
   readonly row: ButtonRow; readonly index: number; readonly description?: string;
-  readonly lit: number | null; readonly surface: RowSurface;
+  readonly surface: RowSurface;
 }) {
   const blocked = row.kind === "Blocked";
   return <button type="button" {...surface}
     className={styles.row} aria-label={row.word} aria-disabled={blocked}
     aria-describedby={description} aria-haspopup={"verb" in row ? verbDefinition(row.verb).popup : undefined}
     aria-current={"current" in row ? row.current : undefined}
-    data-menu-row={index} data-menu-kind={row.kind} data-lit={lit === index}>
+    data-menu-row={index} data-menu-kind={row.kind}>
     <span className={styles.word} dir="auto">{row.word}</span>
     {blocked && <span className={styles.reason} id={description}>{row.reason}</span>}
   </button>;
@@ -54,8 +57,8 @@ function StatusLine({ line }: { readonly line: NonNullable<MenuModel["line"]> })
 
 type Turn = { readonly ask: Ask; readonly rect: DOMRectReadOnly };
 
-function TurnedFace({ turn, sheet, lit, id, surface }: {
-  readonly turn: Turn; readonly sheet: boolean; readonly lit: number | null; readonly id: string; readonly surface: RowSurface;
+function TurnedFace({ turn, sheet, id, surface }: {
+  readonly turn: Turn; readonly sheet: boolean; readonly id: string; readonly surface: RowSurface;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const { ask, rect } = turn;
@@ -96,17 +99,17 @@ function TurnedFace({ turn, sheet, lit, id, surface }: {
       <p id={`${id}-question`} className={styles.question}>{ask.question}</p>
       <p id={`${id}-consequence`} className={styles.consequence}>{ask.consequence}</p>
     </div>
-    <MenuRow row={{ kind: "Destroy", word: ask.act }} index={1} lit={lit} surface={surface} />
+    <MenuRow row={{ kind: "Destroy", word: ask.act }} index={1} surface={surface} />
     <div className={styles.gap} />
-    <MenuRow row={{ kind: "Keep", word: "keep" }} index={0} lit={lit} surface={surface}
+    <MenuRow row={{ kind: "Keep", word: "keep" }} index={0} surface={surface}
       description={`${id}-question ${id}-consequence`} />
   </div>;
 }
 
-export default function Menu({ menu, state, sheet, turn, onLight, onActivate, rootRef }: {
-  readonly menu: MenuModel; readonly state: { readonly lit: number | null };
+export default function Menu({ menu, sheet, turn, onActivate, rootRef }: {
+  readonly menu: MenuModel;
   readonly sheet: boolean; readonly turn: Turn | null; readonly rootRef: RefObject<HTMLDivElement | null>;
-  readonly onLight: (row: number | null) => void; readonly onActivate: (target: Target, repeat: boolean) => void;
+  readonly onActivate: (target: Target) => void;
 }) {
   const id = useId();
   const typeahead = useRef({ word: "", until: 0, turned: false });
@@ -120,7 +123,7 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
       return;
     }
     const face = (event.target as Element).closest<HTMLElement>("[data-menu-face]") ?? event.currentTarget;
-    const rows = [...face.querySelectorAll<HTMLButtonElement>(targetSelector)];
+    const rows = [...face.querySelectorAll<HTMLButtonElement>(liveRow)];
     if (face.dataset.order === "below") rows.reverse();
     const current = rows.findIndex(row => row === event.target);
     let index = nextRovingIndexForKey({ key, currentIndex: current,
@@ -141,32 +144,30 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
     const row = rows[index];
     if (row) {
       row.scrollIntoView({ block: "nearest", inline: "nearest" });
-      onLight(Number(row.dataset.menuRow));
+      row.focus({ preventScroll: true });
     }
   }
   const surface: RowSurface = sheet ? { tabIndex: 0 } : { role: "menuitem", tabIndex: -1 };
-  const lit = retiring ? null : state.lit;
   let previousSlot = "";
   const rows = menu.rows.flatMap((row, index) => {
     const slot = verbDefinition(row.verb).slot;
     const separate = previousSlot !== "" && previousSlot !== slot;
     previousSlot = slot;
     return [separate && <div key={`separator:${row.key}`} role="separator" className={styles.separator} />,
-      <MenuRow key={row.key} row={row} index={index} lit={lit} surface={surface}
+      <MenuRow key={row.key} row={row} index={index} surface={surface}
         description={row.kind === "Blocked" ? `${id}-reason-${index}` : undefined} />];
   });
-  const turned = turn && <TurnedFace turn={turn} sheet={sheet} lit={state.lit} id={id} surface={surface} />;
+  const turned = turn && <TurnedFace turn={turn} sheet={sheet} id={id} surface={surface} />;
   const room = turn && sheet && rootRef.current?.closest("[data-modal-backdrop]");
   return <div ref={rootRef} tabIndex={-1} className={styles.root}
     onKeyDown={keyDown}
     onContextMenu={event => event.preventDefault()}
-    onFocus={event => { const target = menuTarget(event.target); if (target) onLight(target.row); }}
     onClick={event => {
-      const target = menuTarget(event.target);
+      const target = menuTarget(menuButton(event.target));
       if (!target) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!isPointerClick(event.nativeEvent)) onActivate(target, false);
+      if (!isPointerClick(event.nativeEvent)) onActivate(target);
     }}>
     <div className={cx(sheet ? styles.sheet : styles.panel, retiring && styles.retiring)}
       role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title}

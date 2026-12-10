@@ -21,9 +21,9 @@ import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { getModalForTarget, interactionOwnedElsewhere, OverlayContext, useOverlay, useOverlayContainer } from "@/lib/ui/overlay";
 import { useAnchoredPosition, type Side } from "@/lib/ui/useAnchoredPosition";
 import { usePress } from "@/lib/ui/usePress";
-import Menu, { MenuSheetHeader, menuTarget } from "./Menu";
+import Menu, { liveRow, MenuSheetHeader, menuButton, menuTarget } from "./Menu";
 
-type OpeningInput<Event> = Event extends HostEvent ? Omit<Event, "id" | "first"> : never;
+type OpeningInput<Event> = Event extends HostEvent ? Omit<Event, "id"> : never;
 export type Start = OpeningInput<Extract<HostEvent, { kind: "Open" }>>;
 export type Source = Readonly<{
   opener: HTMLElement;
@@ -34,11 +34,10 @@ export type Source = Readonly<{
   rect: DOMRect;
   position: "Point" | "Control" | "Thing";
 }>;
-type Open = Extract<HostState, { kind: "Open" }>;
 type Presentation = { menu: MenuData; refresh: () => void; release: (() => void) | undefined; invocation: Source; sheet: boolean };
 type Frame = Presentation & {
-  state: Pick<Open, "id" | "face" | "lit">;
-  turn: { ask: Extract<Row, { kind: "Turn" }>["ask"]; rect: DOMRect } | null;
+  id: number;
+  turn: { row: number; ask: Extract<Row, { kind: "Turn" }>["ask"]; rect: DOMRect } | null;
 };
 type Router = {
   begin(source: Source, event: Start): void;
@@ -75,7 +74,7 @@ export function deviceFor({ ctx, busy }: ReturnType<typeof useActionRuntime>, th
 
 const point = (event: MouseEvent) => ({ x: event.clientX, y: event.clientY });
 const roomOf = (root: HTMLElement | null, sheet: boolean) => sheet ? root?.closest("[data-modal-backdrop]") : root;
-const liveRow = '[data-menu-kind]:not([inert] *)';
+const verbsFace = '[data-menu-face="Verbs"]';
 
 function leaveCopy(box: HTMLElement, row: number | null) {
   const rect = box.getBoundingClientRect();
@@ -92,10 +91,10 @@ function leaveCopy(box: HTMLElement, row: number | null) {
   const content = clone.querySelector<HTMLElement>("[data-sheet-content]");
   if (content) content.scrollTop = box.querySelector<HTMLElement>("[data-sheet-content]")!.scrollTop;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const button = clone.querySelector<HTMLElement>(`[data-menu-row="${row}"]`);
-  if (button) {
-    clone.querySelector('[data-lit="true"]')?.removeAttribute("data-lit");
-    button.dataset.lit = "true";
+  const highlighted = row ?? box.querySelector<HTMLElement>("[data-menu-row]:focus")?.dataset.menuRow;
+  const button = clone.querySelector<HTMLElement>(`[data-menu-row="${highlighted}"]`);
+  button?.setAttribute("data-lit", "true");
+  if (button && row !== null) {
     const lit = getComputedStyle(button).backgroundColor;
     button.animate([
       { backgroundColor: "transparent", offset: 0 }, { backgroundColor: "transparent", offset: 0.416 },
@@ -110,7 +109,7 @@ function leaveCopy(box: HTMLElement, row: number | null) {
 function menuFace(root: HTMLElement | null, sheet: boolean) {
   return roomOf(root, sheet)?.querySelector<HTMLElement>('[data-menu-face="Turned"]')
     ?? (sheet ? root?.closest<HTMLElement>("[data-modal-panel][id]")
-      : root?.querySelector<HTMLElement>('[data-menu-face="Verbs"]'));
+      : root?.querySelector<HTMLElement>(verbsFace));
 }
 
 export function MenuHost({ children }: { readonly children: ReactNode }) {
@@ -127,6 +126,10 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     inner.frame = view;
     flushSync(() => setFrame(view));
   };
+  const focusRest = (sheet: boolean) => {
+    roomOf(root.current, sheet)?.querySelector<HTMLElement>(`${verbsFace}:not([inert]), [data-menu-kind="Keep"]`)
+      ?.focus({ preventScroll: true });
+  };
   const dispatch = (event: HostEvent, opening?: Presentation) => {
     const before = inner.frame;
     const { state, effects } = step(inner.interaction, event);
@@ -134,6 +137,10 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     for (const effect of effects) {
       if (effect.kind === "SuppressClick") {
         suppressPointerReleaseClick(effect.pointer, effect.button);
+        continue;
+      }
+      if (effect.kind === "FocusRest") {
+        focusRest(before!.sheet);
         continue;
       }
       const { invocation, menu, refresh, sheet, release } = before!;
@@ -154,19 +161,21 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     }
 
     if (state.kind !== "Open") return;
-    if (before?.state.face === state.face && before.state.lit === state.lit) return;
+    const turned = state.face.kind === "Turned";
+    if (before && (before.turn !== null) === turned) return;
     const presentation = opening ?? before!;
-    let turn = before?.turn ?? null;
-    if (state.face.kind === "Turned" && turn === null) {
-      const row = presentation.menu.rows[state.face.row];
-      const rect = root.current?.querySelector(`[data-menu-row="${state.face.row}"]`)?.getBoundingClientRect();
+    let turn: Frame["turn"] = null;
+    if (turned) {
+      const at = state.face.row;
+      const row = presentation.menu.rows[at];
+      const rect = root.current?.querySelector(`[data-menu-row="${at}"]`)?.getBoundingClientRect();
       if (row?.kind !== "Turn" || !rect) { dispatch({ kind: "Cancel", id: state.id }); return; }
-      turn = { ask: row.ask, rect };
+      turn = { row: at, ask: row.ask, rect };
     }
-    paint({ ...presentation, state: { id: state.id, face: state.face, lit: state.lit }, turn });
-    const target = state.lit === null ? root.current?.querySelector<HTMLElement>('[data-menu-face="Verbs"]')
-      : roomOf(root.current, presentation.sheet)?.querySelector<HTMLElement>(`${liveRow}[data-menu-row="${state.lit}"]`);
-    target?.focus({ preventScroll: true });
+    const view = { ...presentation, id: state.id, turn };
+    paint(view);
+    if (event.kind === "Open" && event.by === "Key") root.current?.querySelector<HTMLElement>(liveRow)?.focus({ preventScroll: true });
+    else focusRest(view.sheet);
     if (opening) requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(opening.refresh, 0)));
   };
   const send = useRef(dispatch);
@@ -174,12 +183,12 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
   const reflowTurn = useRef(() => {});
   reflowTurn.current = () => {
     const view = inner.frame;
-    if (!view?.turn || view.state.face.kind !== "Turned") return;
-    const selector = `[data-menu-face="Verbs"] [data-menu-row="${view.state.face.row}"]`;
-    const row = root.current?.querySelector<HTMLElement>(selector);
-    row?.scrollIntoView({ block: "nearest" });
-    const rect = row?.getBoundingClientRect();
-    if (rect) paint({ ...view, turn: { ...view.turn, rect } });
+    if (!view?.turn) return;
+    const row = root.current?.querySelector(`${verbsFace} [data-menu-row="${view.turn.row}"]`);
+    if (!row) return;
+    // A shorter viewport can leave the chosen row below its original scrollport.
+    row.scrollIntoView({ block: "nearest", inline: "nearest" });
+    paint({ ...view, turn: { ...view.turn, rect: row.getBoundingClientRect() } });
   };
   const [router] = useState<Router>(() => ({
     ...press,
@@ -187,7 +196,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
       if (interactionOwnedElsewhere(source.opener)) return;
       const current = inner.frame;
       const toggle = source.position === "Control" && current?.invocation.opener === source.opener;
-      if (current) send.current({ kind: "Cancel", id: current.state.id });
+      if (current) send.current({ kind: "Cancel", id: current.id });
       if (toggle) return;
       const built = source.build();
       if (!built) return;
@@ -201,8 +210,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
       const presentation = { invocation: source, menu, refresh,
         release: source.retain(), sheet: getBrowserViewportKind() === "mobile" };
       if (source.position === "Control") source.opener.setAttribute("aria-expanded", "true");
-      send.current(incoming.by === "Mouse" ? { ...incoming, id }
-        : { ...incoming, id, first: incoming.by === "Key" ? 0 : null }, presentation);
+      send.current({ ...incoming, id }, presentation);
     },
     contact(event) {
       if (event instanceof PointerEvent && event.pointerType === "touch") return event;
@@ -216,24 +224,28 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     const lifetime = new AbortController();
     const options = { capture: true, signal: lifetime.signal };
     let resizeFrame = 0;
-    const cancel = () => { if (inner.frame) send.current({ kind: "Cancel", id: inner.frame.state.id }); };
+    const cancel = () => { if (inner.frame) send.current({ kind: "Cancel", id: inner.frame.id }); };
     const forward = (kind: "PointerDown" | "PointerMove" | "PointerUp", event: PointerEvent) => {
       if (!event.isPrimary) return;
       if (kind === "PointerDown") inner.lastDown = event;
       const frame = inner.frame;
       if (!frame) return;
-      const target = menuTarget(document.elementFromPoint(event.clientX, event.clientY));
+      const button = menuButton(document.elementFromPoint(event.clientX, event.clientY));
       const touch = event.pointerType === "touch";
-      const { id } = frame.state;
-      send.current({ id, kind, pointer: event.pointerId, point: point(event), now: event.timeStamp, target, button: event.button, touch });
-      if (kind === "PointerMove" && !touch) send.current({ kind: "Light", id, row: target?.row ?? null });
-      if (kind === "PointerDown" && touch && target) send.current({ kind: "Light", id, row: target.row });
+      const { id } = frame;
+      send.current({ id, kind, pointer: event.pointerId, point: point(event), now: event.timeStamp,
+        target: menuTarget(button), button: event.button, touch });
+      if (kind === "PointerMove" && !touch) {
+        const hover = button ?? root.current?.querySelector<HTMLElement>(`${verbsFace}:not([inert])`);
+        hover?.focus({ preventScroll: true });
+      }
+      if (kind === "PointerDown" && touch) button?.focus({ preventScroll: true });
     };
     window.addEventListener("pointerdown", event => forward("PointerDown", event), options);
     window.addEventListener("pointermove", event => forward("PointerMove", event), options);
     window.addEventListener("pointerup", event => forward("PointerUp", event), options);
     window.addEventListener("pointercancel", event => {
-      if (inner.frame) send.current({ kind: "CancelPointer", id: inner.frame.state.id, pointer: event.pointerId });
+      if (inner.frame) send.current({ kind: "CancelPointer", id: inner.frame.id, pointer: event.pointerId });
     }, options);
     window.addEventListener("blur", cancel, { signal: lifetime.signal });
     const resize = () => {
@@ -258,11 +270,10 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
   useMobileChromeHold(frame?.sheet === true);
   let presentation: ReactNode = null;
   if (frame) {
-    const id = frame.state.id;
+    const id = frame.id;
     const close = () => dispatch({ kind: "Cancel", id });
-    const menu = <Menu menu={frame.menu} state={frame.state} sheet={frame.sheet} turn={frame.turn} rootRef={root}
-      onLight={row => dispatch({ kind: "Light", id, row })}
-      onActivate={(target, repeat) => dispatch({ kind: "Activate", id, target, repeat, now: performance.now() })} />;
+    const menu = <Menu menu={frame.menu} sheet={frame.sheet} turn={frame.turn} rootRef={root}
+      onActivate={target => dispatch({ kind: "Activate", id, target, now: performance.now() })} />;
     presentation = frame.sheet
       ? <MobileSheet active stationaryEntrance heightLimit="available" ariaLabel={frame.menu.head.title} panelId={`menu-sheet-${id}`}
           renderHeader={() => <MenuSheetHeader head={frame.menu.head} />} onDismiss={close} returnFocusTo={frame.invocation.returnFocus}>

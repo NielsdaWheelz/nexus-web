@@ -92,19 +92,19 @@
   color: var(--ink-muted);
 }
 
-.row[data-lit="true"] { background: var(--accent-muted); }
-.sheet .row[data-lit="true"],
-.turnedSheet .row[data-lit="true"],
-:global([data-theme="light"]) .row[data-lit="true"] {
+.row:is(:focus, [data-lit="true"]) { background: var(--accent-muted); }
+.sheet .row:is(:focus, [data-lit="true"]),
+.turnedSheet .row:is(:focus, [data-lit="true"]),
+:global([data-theme="light"]) .row:is(:focus, [data-lit="true"]) {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .row:is([data-menu-kind="Turn"], [data-menu-kind="Destroy"]) { color: var(--danger); }
-.row:is([data-menu-kind="Turn"], [data-menu-kind="Destroy"])[data-lit="true"] {
+.row:is([data-menu-kind="Turn"], [data-menu-kind="Destroy"]):is(:focus, [data-lit="true"]) {
   background: color-mix(in srgb, var(--danger) 22%, transparent);
   color: var(--danger-ink);
 }
 .row[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
-.row[aria-disabled="true"][data-lit="true"] {
+.row[aria-disabled="true"]:is(:focus, [data-lit="true"]) {
   background: color-mix(in srgb, var(--ink) 14%, transparent);
 }
 
@@ -166,7 +166,7 @@
 
 @media (forced-colors: active) {
   .panel { border-color: CanvasText; background: Canvas; box-shadow: none; }
-  .row[data-lit="true"], .row[data-lit="true"]:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; }
+  .row:is(:focus, [data-lit="true"]) { outline: 1px solid Highlight; outline-offset: -1px; }
   .row[aria-disabled="true"], .reason, .consequence, .line { color: GrayText; }
   .separator { background: CanvasText; }
 }
