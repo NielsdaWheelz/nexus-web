@@ -19,3 +19,7 @@ fix: find the restore that runs after first user input (hosted reader restore in
 navigator) and make a user scroll supersede any pending restore.
 
 resolved when: the journey's first scroll holds in a 20-run repeat at phone width.
+
+on `8177d43fa`, all 20 physical first swipes held while a saved placement
+was pending. each return reached the held paragraph. the exact older
+sequence with the pane menu open remains untested by that cohort.

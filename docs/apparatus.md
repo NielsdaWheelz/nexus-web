@@ -2,7 +2,7 @@
 
 **promise.** a quote anywhere in nexus opens its book at those words. beside a book, each entry says first which words it is about. what the librarian marked is in pencil on the page, and its switch hides it. a long quote is cut by lines and opens over its neighbours, moving nothing.
 
-**status, 2026-12-10.** seven slices have local implementations. the production census skipped the eighth. the integrated browser arrival, physical page-turn, and physical lift checks passed. the remaining handset timings, first-scroll replay and spoken check are open.
+**status, 2026-12-10.** seven slices have local implementations. the production census skipped the eighth. browser arrival, physical page turn, reader timings and the 20 physical first-scroll trials passed. the spoken handset check remains open.
 
 the plan was written against main `821835309`. the owner approved the [prototype](https://claude.ai/artifact/MkXEhU5ovA5NJFQcLfaWXJ). the costs record where the design changed. owner rulings are marked **(owner)** and listed at the end, along with the changes from three reviews.
 
@@ -225,8 +225,8 @@ a half sheet. a hover card. a line from entry to words. folding footnotes: their
 
 ## records
 
-- [arrival through the position owner](issues/apparatus-arrival-position.md)
-  is the remaining integration for pr 5.
+- the arrival journeys verified one-time reveal, reload of a saved closed pane, and closed handset arrivals.
+- [reload before workspace metadata save](issues/workspace-reload-before-metadata-save.md) can restore the previous layout after a very fast close and reload.
 - [the fivefold size reduction](issues/apparatus-size-target.md) remains open.
 - closed by their journeys: [connections quote fold deferred and highlight row reads excerpt twice (4), librarian passage reference opens without revealing (9), selection swallows in-pane link clicks (10)](#proof).
 - amended by pr 4: [forced colours flatten highlights](issues/forced-colours-flatten-highlights.md).
