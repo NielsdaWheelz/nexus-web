@@ -8,8 +8,9 @@
 }
 
 .row {
+  --prompt-min: min(38%, 14ch);
   display: grid;
-  grid-template-columns: minmax(min(38%, 14ch), 1fr) minmax(auto, max-content) max-content;
+  grid-template-columns: minmax(var(--prompt-min), 1fr) minmax(auto, max-content) max-content;
   align-items: center;
   column-gap: var(--space-2);
   min-block-size: 48px;
@@ -49,9 +50,16 @@
 
 @media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
   .composer { --control-min-size: var(--size-xl); }
-  .send { block-size: var(--nexus-size); margin-inline-end: var(--nexus-seat); }
+  .row {
+    --prompt-min: min(14ch, max(0px, calc(100% - var(--control-min-size) - var(--nexus-size) - var(--nexus-seat) - 2 * var(--space-2))));
+  }
+  .send { inline-size: var(--nexus-size); block-size: var(--nexus-size); margin-inline-end: var(--nexus-seat); }
 }
 
 @media (768px < width <= 900px) and (orientation: landscape) and (pointer: coarse) {
   .composer { max-inline-size: min(var(--librarian-column), var(--content-max-width)); }
+}
+
+@media (forced-colors: active) {
+  .row:has(.input:focus-visible) { outline: 1px solid Highlight; outline-offset: -1px; }
 }
