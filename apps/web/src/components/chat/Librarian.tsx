@@ -60,6 +60,7 @@ export default function Librarian() {
   }, [port]);
   const commandOwner = useMemo(() => getLibrarianCommands(accountId), [accountId]);
   const command = useSyncExternalStore(commandOwner.subscribe, commandOwner.getSnapshot, () => IDLE_COMMAND);
+  const presentedQuestion = useSyncExternalStore(commandOwner.subscribe, commandOwner.getPresentedQuestion, () => null);
   const defect = useSyncExternalStore(commandOwner.subscribe, commandOwner.getDefect, () => null);
   const draft = useChatDraft(runtime.paneId);
   const { settleAdopted } = draft;
@@ -176,11 +177,11 @@ export default function Librarian() {
   const hold = recovery && command.kind !== "Idle" ? <Hold id={commandKey(command.command)} attempt={command.attempt} {...recovery} /> : null;
   const commandFeedback = defect ? <ChatOperationBoundary failure={defect} paneId={runtime.paneId} visitId={runtime.visitId}
     fallback={hold ?? <Fact line={{ fact: "this librarian action stopped unexpectedly." }} verbs={[{ label: "dismiss", commandKey: "dismiss librarian defect", run: commandOwner.clearDefect }]} />} /> : hold;
-  const sending = command.kind === "Busy" && command.command.kind !== "DeleteTurn" ? command.command : null;
-  const admissionText = sending !== null && sending.viewId === runtime.paneId && sending.visitId === visitId
-    && !(latest && (timeline?.order.some(turn => turn.run_id === sending.runId)
-      || adopted.some(turn => turn.run_id === sending.runId)))
-    ? (sending.kind === "Send" ? sending.request.content : sending.question).trimStart() : null;
+  const admission = command.kind === "Busy" && command.command.kind !== "DeleteTurn"
+    && command.command.viewId === runtime.paneId && command.command.visitId === visitId
+    && command.command.runId !== presentedQuestion ? command.command : null;
+  const admissionText = admission === null ? null
+    : (admission.kind === "Send" ? admission.request.content : admission.question).trimStart();
   const searching = reads.query.kind === "Search";
   const composer = composerEntry?.visitId === visitId ? composerEntry : null;
   return <div className={styles.surface}>
@@ -189,6 +190,7 @@ export default function Librarian() {
         {onHead => port && reads.timeline && reads.query.kind === "Timeline"
           ? <LibrarianTranscript key={reads.timeline.key} queryKey={reads.timeline.key} messageId={reads.query.messageId}
               scrollport={port} actionSlot={actionSlot} reveal={arrival?.visitId === visitId ? arrival.reveal : null} retireReveal={retireReveal}
+              admissionRunId={admission?.runId ?? null} onAdmissionPresented={commandOwner.acknowledgeQuestion}
               history={history} adopted={adopted} retryBlocked={retryBlocked} onRetry={retryTurn} onHead={onHead} />
           : reads.query.kind === "InvalidLink" ? <div className={styles.transcript}>
               <Fact line={{ fact: "this conversation link is invalid." }} />

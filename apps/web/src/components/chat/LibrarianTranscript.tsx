@@ -53,7 +53,8 @@ function containsTarget(event: SyntheticEvent<HTMLElement>): boolean {
 }
 
 /** The timeline's mounted scroll owner; search mounts a separate result surface. */
-export default function LibrarianTranscript({ history, adopted, messageId, queryKey, retryBlocked, onRetry, scrollport, actionSlot, reveal, retireReveal, onHead }: {
+export default function LibrarianTranscript({ history, adopted, messageId, queryKey, retryBlocked, onRetry, scrollport, actionSlot, reveal, retireReveal,
+  admissionRunId, onAdmissionPresented, onHead }: {
   queryKey: string;
   messageId: string | null;
   history: ServerValue<Timeline>;
@@ -64,6 +65,8 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   actionSlot: HTMLDivElement | null;
   reveal: LibrarianReveal | null;
   retireReveal(request: LibrarianReveal): void;
+  admissionRunId: string | null;
+  onAdmissionPresented(runId: string): void;
   onHead(title: string | null): void;
 }) {
   const { accountId } = useAuthenticatedAccount();
@@ -147,6 +150,23 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     }, view);
   scrollHandle.current = scroll.handle;
   const { subscribeGeometry } = scroll.handle;
+  useLayoutEffect(() => {
+    if (!visible || !presented || admissionRunId === null) return;
+    const measure = () => {
+      const row = transcript.current?.querySelector(`[data-chat-run="${CSS.escape(admissionRunId)}"]`);
+      const question = row?.querySelector('[data-role="user"] [data-message-content]');
+      if (!row || !question || getComputedStyle(question).visibility !== "visible") return;
+      const bounds = question.getBoundingClientRect();
+      const slot = row.getBoundingClientRect();
+      const band = paneVisibleBand(scrollport);
+      if (bounds.width === 0 || Math.min(bounds.bottom, slot.bottom, band.bottom) <= Math.max(bounds.top, slot.top, band.top)) return;
+      unsubscribe();
+      onAdmissionPresented(admissionRunId);
+    };
+    const unsubscribe = subscribeGeometry(measure);
+    measure();
+    return unsubscribe;
+  }, [admissionRunId, onAdmissionPresented, presented, scrollport, subscribeGeometry, visible]);
   useLayoutEffect(() => {
     if (!visible || !presented) return;
     let named: string | undefined;
