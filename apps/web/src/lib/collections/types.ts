@@ -7,8 +7,8 @@ import type { ResourceRowPrimary } from "@/components/ui/ResourceRow";
 import type { EmphasisSegment } from "@/lib/ui/emphasis";
 import type { ContributorCredit } from "@/lib/contributors/credits";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
-import type { MetadataSubject } from "@/lib/actions/subjects";
 import type { ResourceActionSubject } from "@/lib/actions/inlineActions";
+import type { Subject } from "@/lib/menus/subject";
 import type { Move, MoveOutcome, OrderRevision } from "./order";
 
 /** A complete manual-order scope. Its owner alone commits and reconciles moves. */
@@ -60,8 +60,8 @@ interface CollectionRowBase {
    */
   readonly resourceRef: CanonicalResourceRef | null;
   readonly selected: boolean;
-  readonly resourceActions?: ResourceActionSubject;
-  readonly podcastMetadata?: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;
+  readonly resourceActions?: Extract<ResourceActionSubject, { kind: "Media" }>;
+  readonly menu?: Pick<Subject, "thing" | "revalidate">;
 }
 
 export type CollectionRowView = CollectionRowBase & (

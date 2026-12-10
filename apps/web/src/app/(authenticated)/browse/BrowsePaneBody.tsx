@@ -189,7 +189,7 @@ function BrowseSourceSection({ queryKey, text, section, scoped, quiet, onStatus 
   const rows = list.items.flatMap((item) => {
     if (item.resolution.kind !== "InNexusMedia") {
       return [presentBrowseCandidate(item, item.kind === "Podcast" ? {
-        target: { kind: "Discovery", target: item.target }, feedKind: "podcast", title: item.title,
+        revalidate: actionFacts.revalidate,
         facts: feedActionFacts(actionFacts, { kind: "Discovery", target: item.target },
           list.failure !== null ? { kind: "Failed", error: list.failure.error, retry: list.retry, retrying: list.running !== null }
             : !list.fresh || list.running !== null ? { kind: "Resolving" } : null),

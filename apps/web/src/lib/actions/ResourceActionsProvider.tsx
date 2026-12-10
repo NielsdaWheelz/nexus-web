@@ -91,6 +91,12 @@ export type Overlay =
   | { readonly kind: "UnsubscribeFeed"; readonly feedId: string; readonly feedKind: "podcast" | "article"; readonly title: string; readonly libraryId: string | null; readonly successFocus?: ReturnFocusTarget }
   | { readonly kind: "RemoveFeedItems"; readonly feedId: string; readonly feedKind: "podcast" | "article"; readonly title: string };
 
+type OverlayOrigin = Readonly<{
+  anchor: ReturnFocusTarget;
+  returnFocusFallback: ReturnFocusTarget;
+  positionRect?: DOMRectReadOnly | null;
+}>;
+
 /** Everything a verb reads or calls; it changes only when one of those facts does. */
 export interface ActionContext {
   /** Whether this account's action owner is still mounted. */
@@ -132,7 +138,7 @@ export interface ActionContext {
   readonly admissions: ReturnType<typeof useMediaAdmissions>;
   readonly mediaContinuations: ReturnType<typeof useMediaContinuationOwner>;
   readonly feedLibraryCreation: ReturnType<typeof useDestinationCreation>;
-  readonly overlays: { readonly open: (overlay: Overlay, options?: { anchor: ReturnFocusTarget; returnFocusFallback: ReturnFocusTarget }) => void };
+  readonly overlays: { readonly open: (overlay: Overlay, origin?: OverlayOrigin) => void };
 }
 
 /** Server-only commands are fenced at invocation, including after confirmation.
@@ -289,11 +295,12 @@ export default function ResourceActionsProvider({
     read: () => ({ changed: false, unconfirmed: destinationCreation.readUnconfirmed(), stopsBrowserWork: false }),
   }), [workGuard, destinationCreation]);
   const [overlay, setOverlay] = useState<
-    (Overlay & { key: number; open: boolean; anchor: ReturnFocusTarget; focusFallback: ReturnFocusTarget }) | null
+    (Overlay & { key: number; open: boolean; anchor: ReturnFocusTarget; focusFallback: ReturnFocusTarget;
+      positionRect: DOMRectReadOnly | null }) | null
   >(null);
 
   // One overlay at a time; the metadata overlay closes through its exit.
-  const open = useCallback((next: Overlay, options?: { anchor: ReturnFocusTarget; returnFocusFallback: ReturnFocusTarget }) => {
+  const open = useCallback((next: Overlay, options?: OverlayOrigin) => {
     const opener =
       options !== undefined ? null : document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -306,7 +313,7 @@ export default function ResourceActionsProvider({
       current?.open && !(current.kind === "Metadata" && next.kind === "Metadata" &&
         next.subject.kind === "Media" && next.subject.jobId !== null)
         ? current
-        : { ...next, key: (current?.key ?? 0) + 1, open: true, anchor, focusFallback },
+        : { ...next, key: (current?.key ?? 0) + 1, open: true, anchor, focusFallback, positionRect: options?.positionRect ?? null },
     );
   }, []);
   const close = useCallback(

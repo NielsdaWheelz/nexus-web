@@ -1,6 +1,6 @@
 /** Browse result rows keep catalogue identity separate from membership. */
 
-import type { FeedActionSubject } from "@/lib/actions/inlineActions";
+import type { FeedActionFacts } from "@/lib/actions/inlineActions";
 import {
   browsePreviewHref,
   type BrowseCandidate,
@@ -9,12 +9,13 @@ import { BROWSE_SOURCE_LABELS } from "@/lib/browse/query";
 import { presentMedia } from "@/lib/collections/presenters/media";
 import type { CollectionRowView } from "@/lib/collections/types";
 import { selectMediaAuthors } from "@/lib/contributors/credits";
+import { discoveryFeedThing } from "@/lib/menus/subject";
 import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 
 /** An InNexusMedia candidate carries its resolved media summary. */
 export function presentBrowseCandidate(
   candidate: BrowseCandidate,
-  podcast?: FeedActionSubject,
+  podcast?: { readonly facts: FeedActionFacts; readonly revalidate: () => void },
 ): CollectionRowView {
   const { resolution } = candidate;
   const id = candidate.kind === "OwnedMedia"
@@ -43,8 +44,9 @@ export function presentBrowseCandidate(
     presentation: "Index",
     id,
     kind: candidate.kind === "Podcast" ? "podcast" : "search_result",
-    ...(candidate.kind === "Podcast" ? { podcastMetadata: { kind: "DiscoveryPodcast" as const, candidate } } : {}),
-    ...(podcast === undefined ? {} : { resourceActions: { kind: "Feed" as const, subject: podcast } }),
+    ...(candidate.kind === "Podcast" && podcast ? { menu: {
+      thing: discoveryFeedThing({ kind: "DiscoveryPodcast", candidate }, podcast.facts), revalidate: podcast.revalidate,
+    } } : {}),
     ...(candidate.kind !== "Podcast" && preview ? {
       resourceActions: {
         kind: "Media" as const,

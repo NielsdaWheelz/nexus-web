@@ -39,6 +39,7 @@ export function ResourceOverlays({
         readonly open: boolean;
         readonly anchor: ReturnFocusTarget;
         readonly focusFallback: ReturnFocusTarget;
+        readonly positionRect: DOMRectReadOnly | null;
       })
     | null;
   readonly close: () => void;
@@ -88,7 +89,7 @@ export function ResourceOverlays({
       ) : null}
       {overlay?.kind === "CollectionConsumption" ? <CollectionConsumptionDialog key={overlay.key} selection={overlay.selection} desiredState={overlay.desiredState} title={overlay.title} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
       {overlay?.kind === "CollectionLectern" ? <CollectionLecternDialog key={overlay.key} target={overlay.target} title={overlay.title} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
-      {overlay?.kind === "FeedLibraries" ? <FeedLibrariesOverlay key={overlay.key} target={overlay.target} feedKind={overlay.feedKind} title={overlay.title} successFocus={overlay.successFocus} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
+      {overlay?.kind === "FeedLibraries" ? <FeedLibrariesOverlay key={overlay.key} target={overlay.target} feedKind={overlay.feedKind} title={overlay.title} successFocus={overlay.successFocus} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} positionRect={overlay.positionRect} onClose={close} /> : null}
       {overlay?.kind === "TranscribePodcastEpisodes" ? <PodcastTranscriptDialog key={overlay.key} podcastId={overlay.podcastId} title={overlay.title} state={overlay.state} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
       {overlay?.kind === "LibrarySettings" ? (
         <LibrarySettingsDialog

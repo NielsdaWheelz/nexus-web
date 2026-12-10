@@ -22,7 +22,7 @@ import { usePaneIsPresented } from "@/lib/panes/paneRuntime";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 import { definePaneVisitDataKey, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
-import { importDetailsAction, importRecovery, recoveryCommand } from "./ImportActions";
+import { importRecovery, recoveryCommand } from "./ImportActions";
 import ImportWorkRow from "./ImportWorkRow";
 import styles from "./Imports.module.css";
 
@@ -185,7 +185,8 @@ function RegisterRow({ entry, group, animate, onSelect, ...props }: CollectionVi
   };
   const className = `${motion.fall ? styles.fall : ""} ${motion.ink ? styles.ink : ""}`;
   return "ref" in entry ? !("obligations" in entry)
-    ? <IndexedMediaRow {...props} mediaId={entry.media_id} className={className} onAnimationEnd={onAnimationEnd} occurrenceActions={[importDetailsAction(entry, onSelect)]} />
+    ? <IndexedMediaRow {...props} mediaId={entry.media_id} className={className} onAnimationEnd={onAnimationEnd}
+        occurrenceActions={[{ kind: "Available", verb: "ImportDetails", run: ({ opener }) => onSelect(entry.ref, opener) }]} />
     : <ImportWorkRow item={entry} selected={props.row.selected} onSelect={onSelect} className={className} onAnimationEnd={onAnimationEnd} listPosition={props.listPosition} />
     : <OpmlBatchRow batch={entry} selected={props.row.selected} onSelect={onSelect} className={className} onAnimationEnd={onAnimationEnd} listPosition={props.listPosition} />;
 }
