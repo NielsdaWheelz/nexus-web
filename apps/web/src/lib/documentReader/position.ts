@@ -52,6 +52,7 @@ export interface Positioner {
   /** Position cancellation ends with movement; inspection paint retains its host's lifetime. */
   position(to: PositionCommand, signal: AbortSignal, inspectionSignal: AbortSignal | null): Promise<NavOutcome>;
 }
+export const LINK_REPLACED = "ReaderLinkReplaced";
 export interface Position {
   state(): NavState;
   inspect(input: {
@@ -59,7 +60,7 @@ export interface Position {
     readonly signal?: AbortSignal;
   }): Promise<NavOutcome>;
   /** A followed link keeps the admitted excursion origin or saved cursor. */
-  enter(target: ReaderTarget, origin: NavState["origin"], signal?: AbortSignal): Promise<NavOutcome>;
+  enter(target: ReaderTarget, origin: NavState["origin"], from: "Bind" | "Bound", signal?: AbortSignal): Promise<NavOutcome>;
   restore(placement: Placement, state: NavSnapshot, signal?: AbortSignal): Promise<NavOutcome>;
   restoreSaved(locator: Locator, signal?: AbortSignal): Promise<NavOutcome>;
   seek(): { settle(moved: boolean): void; cancel(): void } | null;
@@ -179,11 +180,12 @@ export function createPosition(
     kind: Request["kind"],
     operation: NavigationFailure["operation"],
     inputOrigin: NavState["origin"] | undefined = undefined,
+    from?: "Bind" | "Bound",
   ): Request | null {
     if (kind !== "reflow") reflowTarget = null;
     // A superseded request keeps its departure: the viewport may be mid-move.
     const departure =
-      kind === "inspect" || kind === "return" || kind === "entry"
+      kind === "inspect" || kind === "return" || kind === "entry" && from === "Bound"
         ? surface()?.capture() ?? request?.departure ?? null
         : null;
     const previous = request?.previous ?? {
@@ -272,7 +274,10 @@ export function createPosition(
     if (req === null || signal === undefined) return run(req, target);
     const abort = () => {
       req.controller.abort();
-      if (request === req) cancel();
+      if (request !== req) return;
+      const departure = req.kind === "entry" && signal.reason === LINK_REPLACED ? req.departure : null;
+      cancel();
+      if (departure !== null) void run(begin("reflow", "Reflow"), departure);
     };
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
@@ -292,9 +297,9 @@ export function createPosition(
       req.inspectionSignal = signal ?? null;
       return ownedRun(req, target, signal);
     },
-    enter(target, origin, signal) {
+    enter(target, origin, from, signal) {
       if (signal?.aborted) return Promise.resolve({ kind: "Cancelled" });
-      const req = begin("entry", "Open", origin);
+      const req = begin("entry", "Open", origin, from);
       if (req !== null) req.inspectionSignal = signal ?? null;
       return ownedRun(req, target, signal);
     },

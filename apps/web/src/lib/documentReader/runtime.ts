@@ -440,7 +440,7 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       let linked = false;
       let linkFailure: Extract<NavOutcome, { kind: "Unavailable" }> | null = null;
       if (link && (link.kind === "Share" || !link.signal.aborted)) {
-        const result = position.enter(link.target, openingOrigin(claim, saved), link.kind === "Workspace" ? link.signal : undefined);
+        const result = position.enter(link.target, openingOrigin(claim, saved), "Bind", link.kind === "Workspace" ? link.signal : undefined);
         if (link.kind === "Workspace") followed = { activation: link.id, identity: doc.doc.identity, result };
         const placed = await result;
         if (link.kind === "Share") link.spend();
@@ -631,7 +631,7 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       const saved = state.progress?.kind === "Ready" ? savedLocator(state.progress.view) : null;
       const current = position.state();
       const origin = current.mode === "Exploring" ? current.origin : saved && { kind: "saved" as const, locator: saved };
-      const result = position.enter(target, origin, signal);
+      const result = position.enter(target, origin, "Bound", signal);
       followed = { activation, identity, result };
       return result;
     },

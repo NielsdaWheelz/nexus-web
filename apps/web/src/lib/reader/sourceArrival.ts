@@ -25,6 +25,7 @@ import type { MessageCitationArrival, SourceArrivalTarget, SourceTarget } from "
 import type { ReaderDestination } from "@/lib/documentReader/location";
 import type { ReaderDocument, ReaderTarget } from "@/lib/documentReader/model";
 import type { ReaderLink } from "@/lib/documentReader/runtime";
+import { LINK_REPLACED } from "@/lib/documentReader/position";
 import { getInteractionOwner, hasActiveInteractionOwner } from "@/lib/ui/overlay";
 import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
@@ -184,7 +185,8 @@ export function useSourceArrival(input: {
     write(next);
     if (!runtime.claimPaneEntryDelivery(delivery)) return;
     if (mobile && next.purpose === "Open" && !(next.target.kind === "reader_destination" && next.target.destination.target.kind === "evidence_item")) runtime.closeSecondaryPane({ restoreFocus: false });
-    work.current?.controller.abort();
+    const previous = work.current;
+    previous?.controller.abort(previous.visitId === runtime.visitId ? LINK_REPLACED : undefined);
     work.current = { visitId: runtime.visitId, activationId: next.activationId, controller: new AbortController(), resolution: null, application: null };
     spend(captured.current);
     freshFocus.current = next.purpose === "PaintAddress" ? null : next.activationId;
