@@ -29,7 +29,7 @@ export type WorkspacePaneEntry =
   | { readonly kind: "ComposeChat"; readonly text: string }
   | { readonly kind: "FocusPageField"; readonly field: "title" | "first-line" }
   | { readonly kind: "RevealDailyDate"; readonly focus?: true }
-  | { readonly kind: "InspectSource"; readonly target: SourceArrivalTarget; readonly purpose: "Open" | "RestoreVisit" }
+  | { readonly kind: "InspectSource"; readonly target: SourceArrivalTarget; readonly purpose: "Open" | "PaintAddress" | "RestoreVisit" }
   // page or daily pane: a new empty row at the end, focused (a latent day: its draft)
   | { readonly kind: "AppendNote" }
   // page or daily pane: the caret at the end of that note's row
