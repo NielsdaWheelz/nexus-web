@@ -92,6 +92,7 @@ export interface NexusRow {
   readonly keywords?: readonly string[];
   readonly state?: "Current" | "Shelved";
   readonly item?: Schema<"ResourceItemOut">;
+  readonly actionOwner?: Schema<"SearchOccurrenceOut">["action_owner"];
   readonly match?: Schema<"SearchMatchOut"> | null;
   readonly matchMethod?: "lexical" | "semantic" | null;
   readonly matchingPassage?: Schema<"SearchOccurrenceOut"> | null;

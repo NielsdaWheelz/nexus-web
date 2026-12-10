@@ -306,10 +306,11 @@ export function arrivalRows(input: Reference & {
     .map(match => ranked(localRow(match, panes, "Lexical", usage)));
   const remote = (results: readonly Schema<"SearchResourceOut">[], stream: NexusStream): NexusRow[] => results.map(result => ranked({
     ...resourceRow(result.item, panes, stream, content(result.match_method), usage),
-    match: result.match, matchMethod: result.match_method, matchingPassage: result.matching_passage,
+    actionOwner: result.action_owner, match: result.match, matchMethod: result.match_method, matchingPassage: result.matching_passage,
   }));
   const passages = (preview?.passages ?? []).map(passage => ranked({
-    ...resourceRow(passage.item, panes, "Passages", content(passage.match_method), usage), class: "Passage", match: passage.match, matchMethod: passage.match_method,
+    ...resourceRow(passage.item, panes, "Passages", content(passage.match_method), usage), class: "Passage",
+    actionOwner: passage.action_owner, match: passage.match, matchMethod: passage.match_method,
   }));
   // Local authored rows own their refs; otherwise the earlier stream does.
   const owners = new Map<string, NexusRow>();
@@ -328,7 +329,10 @@ export function arrivalRows(input: Reference & {
     const owner = ref ? owners.get(`Resource:${ref}`) : undefined;
     if (!owner || !admittedKeys.includes(owner.key) || owner.localMatch || owner.matchingPassage || !passage.item || !passage.matchMethod) continue;
     if (passage.rank.tier === "Latched" && owner.rank.tier !== "Latched") continue;
-    owners.set(owner.key, { ...owner, matchingPassage: { item: passage.item, match: passage.match ?? null, match_method: passage.matchMethod, matched_field: passage.item.activation.field === "annotation" ? "annotation" : null } });
+    owners.set(owner.key, { ...owner, matchingPassage: {
+      item: passage.item, action_owner: passage.actionOwner ?? null, match: passage.match ?? null,
+      match_method: passage.matchMethod, matched_field: passage.item.activation.field === "annotation" ? "annotation" : null,
+    } });
     owners.delete(passage.key);
   }
   const tailRoom = PASSAGE_CAP - input.shown.filter(row => row.class === "Passage").length;
