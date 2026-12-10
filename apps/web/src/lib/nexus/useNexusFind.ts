@@ -272,6 +272,17 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
     sources: { device, names, texts } as const,
     usage,
     preview,
+    revalidateResource(item: ResourceItem) {
+      if (reference.status === "ready" && reference.data === item) {
+        reference.revalidate({ passive: true });
+        return;
+      }
+      // The row keeps the exact item object from the phase that supplied its facts.
+      const phases = [[hybrid, hybridData], [lexical, lexicalData], [direct, directData]] as const;
+      const source = phases.find(([, data]) =>
+        data?.resources.some(row => row.item === item) || data?.saved.some(row => row.item === item));
+      source?.[0].revalidate({ passive: true });
+    },
     reference: referenceRef !== null && reference.status === "ready" && !reference.data.authored_by_viewer ? reference.data : null,
     referenceFailed: localReference === null && referenceRef !== null && reference.status === "failed",
     local: localShown,

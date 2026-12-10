@@ -916,6 +916,8 @@ export function useNexusController() {
     rootScroll,
     /** Held keys retain their band while fresh rows land after them. */
     list,
+    navigationToken,
+    revalidateResource: find.revalidateResource,
     groups: counted,
     continuations: continuationRows,
     selectedKey: key,

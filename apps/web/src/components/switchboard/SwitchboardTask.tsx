@@ -1,12 +1,13 @@
 "use client";
 
 // The thumb index reads down: a page above a fixed legend and field. A tap follows;
-// a held target opens beside. Open panes own their separate hold-and-drag gesture.
+// a held result or place opens its menu. Open panes own their separate hold-and-drag gesture.
 import * as Icon from "@/lib/ui/icons";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from "react";
 import AccountMenu from "@/components/appnav/AccountMenu";
 import { isAccountDestinationId } from "@/components/appnav/navModel";
 import AsterismMark from "@/components/AsterismMark";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import { HeldSlip } from "@/components/nexus/HeldSlip";
 import { NexusNotices, NexusRowBody, nexusRowAlias, nexusRowName, typedSideHead, windowed } from "@/components/nexus/NexusRow";
 import NexusPages from "@/components/nexus/NexusPages";
@@ -17,7 +18,9 @@ import { ExcerptText } from "@/components/resources/ResourceBody";
 import Button from "@/components/ui/Button";
 import { Legend, LegendSign } from "@/components/ui/Legend";
 import MobileSheet from "@/components/ui/MobileSheet";
+import { remoteArtwork } from "@/components/ui/Artwork";
 import collection from "@/components/ui/Collection.module.css";
+import type { Thing } from "@/lib/menus/subject";
 import type { NexusRow, NexusTargetActivation } from "@/lib/nexus/model";
 import { ARRIVAL_ONSET_MS, RESULT_CAP, STAR_GRACE_MS, STAR_ONSET_MS } from "@/lib/nexus/policy";
 import { flattenedPaste, NEXUS_COMMANDS } from "@/lib/nexus/query";
@@ -26,6 +29,7 @@ import { placeRows, rowName, searchContinuation, TEXT_ACTIONS } from "@/lib/nexu
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
 import { playerStatus } from "@/lib/player/barModel";
 import { usePlayerSession } from "@/lib/player/playerRuntime";
+import { itemLinkSource } from "@/lib/resourceGraph/links";
 import { cx } from "@/lib/ui/cx";
 import { isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
@@ -145,6 +149,43 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const earlier = controller.groups.filter(group => group.id === "Recent" || group.id === "Closed").flatMap(group => group.rows);
   const closedCount = earlier.filter(row => row.action.kind === "Available" && row.action.target.kind === "RestorePane").length;
   const openRows = controller.groups.find(group => group.id === "Open")?.rows ?? [];
+  const menuRows = [
+    ...names.filter(row => row.action.kind === "Available" && (row.item || row.key.startsWith("Destination:"))),
+    ...(holding ? [] : PLACES),
+  ];
+  const live = useRef({ controller, menuRows });
+  live.current = { controller, menuRows };
+  const { thing: menuGesture, more } = useThingMenu(opener => {
+    const row = menuRows.find(row => row.key === opener.dataset.nexusControl);
+    if (!row) return null;
+    const { item, actionOwner } = row;
+    const body = item?.preview.body;
+    const summary = actionOwner?.kind === "Media" ? actionOwner.summary
+      : body?.kind === "media" ? body.media_summary : null;
+    const library = actionOwner?.kind === "Library" && item?.action_ref === `library:${actionOwner.library.id}`
+      ? actionOwner.library : null;
+    const thing: Thing = summary ? { kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null }
+      : library ? { kind: "Library", library } : { kind: "Ref" };
+    return {
+      head: { title: summary?.title ?? library?.name ?? row.label,
+        cover: remoteArtwork(summary?.show?.image_url ?? (body?.kind === "named" ? body.image_url : null)) },
+      thing,
+      open: { kind: "Nexus", activate(disposition) {
+        const { controller: current, menuRows: rows } = live.current;
+        if (!opener.isConnected || !current.open || current.page !== controller.page || current.query !== controller.query
+          || current.navigationToken !== controller.navigationToken) return;
+        const candidate = rows.find(candidate => candidate.key === row.key);
+        const original = item?.activation, observed = candidate?.item?.activation;
+        if (!candidate || original?.kind !== observed?.kind || original?.href !== observed?.href
+          || original?.resource_ref !== observed?.resource_ref || original?.field !== observed?.field) return;
+        current.selectRow(row.key);
+        current.activate(row.action, { disposition }, row);
+      } },
+      link: item ? itemLinkSource(item) : null,
+      here: [],
+      revalidate: item ? () => controller.revalidateResource(item) : () => {},
+    };
+  });
   const activate = (row: NexusRow, event: TargetActivationEvent) => {
     const activation = targetActivation(event);
     if (!activation) return;
@@ -173,7 +214,8 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
     const name = rowName([pane ? paneCandidateName(controller, item) : nexusRowName(item, here, alias), marked ? "closed. activate to keep it open" : restores ? "closed" : null]);
     const selected = item.key === controller.selectedKey;
     const trailing = [sideHead, marked || restores ? "closed" : here ? "here" : null].filter(Boolean).join(" · ");
-    const gesture = hold(() => beside(item));
+    const menu = menuRows.includes(item);
+    const gesture = menu ? menuGesture : hold(() => beside(item));
     const excerpt = item.class === "Passage" && item.match ? windowed(item.match) : null;
     return <NexusPaneSortable key={item.key} controller={controller} row={item}>{drag => <div
       ref={drag.setNodeRef} style={paneDragStyle(drag)}
@@ -190,10 +232,11 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
           onTouchStart={event => { if (drag.enabled && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && isTopmostInteractionOwner("Nexus")) drag.listeners?.onTouchStart?.(event); }}
           onContextMenu={pane ? event => event.preventDefault() : gesture.onContextMenu}
           className={cx(nexus.primary, styles.primary)} data-nexus-control={item.key}
+          aria-haspopup={menu ? more["aria-haspopup"] : undefined}
           aria-labelledby={candidateId(item.key)} aria-current={here ? "page" : undefined}
           aria-disabled={item.action.kind === "Unavailable" || undefined}
           onClick={event => activate(item, event)}
-          onKeyDown={event => { if (!pane) gesture.onKeyDown(event); activate(item, event); }}>
+          onKeyDown={event => { if (!pane) gesture.onKeyDown?.(event); activate(item, event); }}>
           {item.class === "Passage" ? <span className={styles.passage}>
             <span className={styles.excerpt}>{item.action.kind === "Unavailable" ? item.action.reason : excerpt ? <ExcerptText excerpt={excerpt.excerpt} match={excerpt} /> : item.label}</span>
             <span className={styles.work}>{rowPrimaryText(item)}</span>
@@ -295,10 +338,10 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
           })}
         />;
       }) : <>{PLACES.map((place, index) => {
-        const gesture = hold(() => beside(place));
         return <LegendSign key={place.key} paired={index < TEXT_ACTIONS.length}
           data-nexus-control={place.key} aria-label={place.label} glyph={<place.icon size="1.25rem" aria-hidden="true" />}
-          {...gesture} onClick={event => activate(place, event)} onKeyDown={event => { gesture.onKeyDown(event); activate(place, event); }} />;
+          aria-haspopup={more["aria-haspopup"]} {...menuGesture}
+          onClick={event => activate(place, event)} onKeyDown={event => { menuGesture.onKeyDown?.(event); activate(place, event); }} />;
       })}
       <LegendSign className={styles.importSign} data-nexus-control="QuickAction:Nexus.Quick.Import"
         aria-label={controller.importing > 0 ? `import, ${controller.importing} importing` : "import"}

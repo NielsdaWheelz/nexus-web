@@ -8,7 +8,7 @@ import type { ExternalThing } from "./external";
 import type { PlayerDescriptor } from "@/lib/player/playerRuntime";
 import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
-import type { WorkspaceTargetActivationRequest } from "@/lib/workspace/targetActivation";
+import type { WorkspaceTargetActivationRequest, WorkspaceTargetDisposition } from "@/lib/workspace/targetActivation";
 import type { VerbId } from "./catalog";
 
 export type MediaThing = Readonly<{
@@ -64,7 +64,8 @@ export function discoveryFeedThing(candidate: DiscoveryThing["candidate"], facts
 }
 
 export type MenuHead = Readonly<{ title: string; byline?: string | null; cover?: ArtworkSource }>;
-export type OpenTarget = Omit<WorkspaceTargetActivationRequest, "disposition">;
+export type OpenTarget = Omit<WorkspaceTargetActivationRequest, "disposition">
+  | { readonly kind: "Nexus"; readonly activate: (disposition: WorkspaceTargetDisposition) => void };
 export type MenuOrigin = Readonly<{
   opener: HTMLElement | null;
   returnFocus: ReturnFocusTarget;

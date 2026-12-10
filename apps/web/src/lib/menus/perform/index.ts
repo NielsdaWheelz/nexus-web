@@ -20,7 +20,13 @@ export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: M
     case "External": return performExternal(choice, ctx, run, origin);
     case "Feed": return performFeed(choice, ctx, run, origin);
     case "Resource": return performResource(choice, ctx, run, origin);
-    case "Go": ctx.workspace().activateWorkspaceTarget({ ...choice.target, disposition: { kind: choice.disposition } }); break;
+    case "Go": {
+      const disposition = { kind: choice.disposition };
+      const { target } = choice;
+      if ("activate" in target) target.activate(disposition);
+      else ctx.workspace().activateWorkspaceTarget({ ...target, disposition });
+      break;
+    }
     case "Link": ctx.overlays.open({ kind: "LinkItem", source: choice.source },
       { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus }); break;
     case "Here": return (async () => {

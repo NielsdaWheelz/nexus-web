@@ -17,7 +17,7 @@ type Options = Readonly<{
 }>;
 const pointAnchor = ({ x, y }: Point) => new DOMRect(x - 3, y - 12, 6, 24);
 
-export function useThingMenu(build: () => Subject | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
+export function useThingMenu(build: (opener: HTMLElement) => Subject | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
   const router = useContext(MenuContext);
   const { run } = useActionRuntime();
   const sheet = useIsMobileViewport();
@@ -29,7 +29,7 @@ export function useThingMenu(build: () => Subject | null, { touch = "Hold", drag
     const focus = position === "Control" ? opener
       : opener.contains(document.activeElement) ? document.activeElement as HTMLElement
       : opener.querySelector<HTMLElement>("[data-row-focusable]") ?? opener;
-    router.begin({ opener, build: () => latest.current(), run, rect, position,
+    router.begin({ opener, build: () => latest.current(opener), run, rect, position,
       retain() { rowWindow?.interact(); return rowWindow?.pin(); },
       returnFocus: () => focus.isConnected && focus.tabIndex >= 0
         ? { element: focus, preventScroll: true } : returnFocus?.() ?? null }, event);
