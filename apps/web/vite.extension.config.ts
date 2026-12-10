@@ -1,6 +1,6 @@
 // Firefox extension bundles, selected by `mode`. build-extension.mjs
 // runs each mode once into apps/extension/dist and supplies the pinned
-// __NEXUS_ORIGIN__/__NEXUS_STORAGE_ORIGIN__ defines; this file owns only the
+// __NEXUS_ORIGIN__ define; this file owns only the
 // bundle shapes:
 //   popup       module page rooted at src/extension/popup.html
 //   background  self-contained classic script (persistent background page)

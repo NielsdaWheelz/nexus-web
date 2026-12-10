@@ -1,6 +1,6 @@
-// The installed extension's internal protocol. All bundles share this build.
-// The background owns operations; a popup activation is distinct from a server
-// create id. Reconnecting attaches to the same operation and never admits work.
+// What every bundle of the extension shares, all from one build: the port
+// names, the failure shape, the server projections the drop reads, x's
+// identities, the article packet and the bounded read of a document.
 
 import type { Schema } from "@/lib/api/wire";
 
@@ -10,9 +10,7 @@ export const CONTENT_PORT = "nexus-capture-content";
 export interface CaptureFailure {
   code: string;
   message: string;
-  requestId: string | null;
   status: number | null;
-  offline: boolean;
 }
 export class CaptureFailureError extends Error {
   constructor(readonly failure: CaptureFailure) {
@@ -21,63 +19,22 @@ export class CaptureFailureError extends Error {
   }
   get status(): number | null { return this.failure.status; }
 }
-export function failure(code: string, message: string, requestId: string | null = null,
-  status: number | null = null, offline = false): CaptureFailureError {
-  return new CaptureFailureError({ code, message, requestId, status, offline });
+export function failure(code: string, message: string, status: number | null = null): CaptureFailureError {
+  return new CaptureFailureError({ code, message, status });
 }
 
 /** Only this projection of the server summary is consumed by the receipt. */
-export type ReceiptSummary = Pick<Schema<"MediaSummaryOut">, "media_id" | "title" | "contributors" | "processing_status">;
-export type ExtensionItem = Omit<Schema<"ExtensionItemOut">, "summary"> & { summary: ReceiptSummary };
+export type ReceiptSummary = Pick<Schema<"MediaSummaryOut">, "media_id" | "title" | "original_published_date"> & {
+  contributors: Pick<Schema<"ContributorCreditOut">, "role" | "credited_name" | "contributor_display_name">[];
+};
+export interface ExtensionItem {
+  summary: ReceiptSummary;
+  has_readable_copy: boolean;
+  source_attempt: { id: string } | null;
+  placements: { all_membership: Pick<Schema<"LibraryPlacementsOut">["all_membership"], "library_id" | "order_revision" | "retained"> };
+}
 export type SaveTarget = Omit<Schema<"SaveTargetOut">, "item"> & { item: ExtensionItem | null };
 export type Preview = { title: string | null; byline: string | null };
-export type CapturePhase = "saving" | "permission" | "auth" | "saved" | "failed" | "unknown" | "unavailable" | "removed";
-export interface ViewState {
-  account_id: string | null;
-  required_origins: string[];
-  operation: {
-    id: string;
-    phase: CapturePhase;
-    preview: Preview;
-    host: string;
-    item: ExtensionItem | null;
-    open_url: string | null;
-    failure: CaptureFailure | null;
-    /** Advances only when this operation publishes a new failed attempt. */
-    failure_attempt: number;
-    retryable: boolean;
-    busy: boolean;
-    account_matches: boolean;
-    placement: { library_id: string; included: boolean; unknown: boolean } | null;
-    removal: "idle" | "reviewing" | "sending" | "unknown";
-    removal_preview: Schema<"MediaRemovalPreviewOut"> | null;
-  } | null;
-  notice: string | null;
-  revocation_failure: CaptureFailure | null;
-}
-
-export type ViewCommand =
-  | { kind: "connect"; activation_id: string; window_id: number }
-  | { kind: "open"; activation_id: string; window_id: number; tab_id: number; source_url: string }
-  | { kind: "attach"; activation_id: string; window_id: number; operation_id: string | null }
-  | { kind: "command"; activation_id: string; operation_id: string; account_id: string | null; action: ItemCommand }
-  | { kind: "retry_disconnect"; activation_id: string };
-export type ItemCommand =
-  | { kind: "login" }
-  | { kind: "permission"; granted: boolean }
-  | { kind: "retry" }
-  | { kind: "read" }
-  | { kind: "forget" }
-  | { kind: "place"; library_id: string; included: boolean }
-  | { kind: "review_removal" }
-  | { kind: "cancel_removal" }
-  | { kind: "remove" };
-export interface ViewMessage {
-  state: ViewState;
-  operation_id: string | null;
-  /** Programmatic attachment consumes the popup's first-focus admission. */
-  attached: boolean;
-}
 export interface AddXCommand {
   kind: "add_x";
   activation_id: string;
@@ -102,7 +59,7 @@ export function xTarget(url: string): { kind: "status" | "article"; id: string }
 export const ARTICLE_CONTENT_MAX_BYTES = 2 * 1024 * 1024;
 export const ARTICLE_SOURCE_MAX_BYTES = 64 * 1024;
 
-/** The one object an article capture uploads; its key order is part of its identity. */
+/** The uploaded object; the record freezes its serialized bytes and sha256 for replay. */
 export interface ArticlePacket {
   url: string;
   base_url: string;
@@ -116,28 +73,6 @@ export interface ArticlePacket {
   published_time: string | null;
 }
 
-/** The packet's utf-8 bytes in its fixed key order: nexus hashes what it
-    verified and this extension hashes these bytes. */
-export function serializePacket(
-  packet: ArticlePacket,
-): Uint8Array<ArrayBuffer> {
-  const { url, base_url, title, content_html, source_html } = packet;
-  const { byline, excerpt, site_name, published_time } = packet;
-  return new TextEncoder().encode(
-    JSON.stringify({
-      url,
-      base_url,
-      title,
-      content_html,
-      source_html,
-      byline,
-      excerpt,
-      site_name,
-      published_time,
-    }),
-  );
-}
-
 export async function sha256Hex(bytes: BufferSource): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(
@@ -147,7 +82,7 @@ export async function sha256Hex(bytes: BufferSource): Promise<string> {
 
 // --- documents -----------------------------------------------------------------
 
-export type DocumentKind = "pdf" | "epub";
+type DocumentKind = "pdf" | "epub";
 
 export const CONTENT_TYPE = {
   web_article: "application/json",
@@ -155,7 +90,7 @@ export const CONTENT_TYPE = {
   epub: "application/epub+zip",
 } as const;
 
-export type DocumentRead =
+type DocumentRead =
   | {
       kind: "document";
       documentKind: DocumentKind;
@@ -169,40 +104,21 @@ export type DocumentRead =
 // OCF spec fixes: an uncompressed `mimetype`, its name at offset 30, content at 38.
 const HEAD_BYTES = 58;
 
-// The head is copied into this script's own array: a page-principal download's
-// chunks belong to the page, whose buffers this compartment may not wrap.
-function classify(chunks: Uint8Array<ArrayBuffer>[]): DocumentKind | null {
-  const head = new Uint8Array(HEAD_BYTES);
-  let filled = 0;
-  for (const chunk of chunks) {
-    if (filled >= HEAD_BYTES) break;
-    const part = chunk.subarray(0, HEAD_BYTES - filled);
-    head.set(part, filled);
-    filled += part.byteLength;
-  }
-  const ascii = (start: number, end: number) =>
-    String.fromCharCode(...head.subarray(start, end));
-  if (ascii(0, 5) === "%PDF-") return "pdf";
-  const zip =
-    head[0] === 0x50 &&
-    head[1] === 0x4b &&
-    head[2] === 0x03 &&
-    head[3] === 0x04;
-  return zip &&
-    ascii(30, 38) === "mimetype" &&
-    ascii(38, 58) === "application/epub+zip"
-    ? "epub"
-    : null;
+// Blob joins a head split across chunks; latin1 preserves byte offsets in the zip header.
+async function classify(chunks: Uint8Array<ArrayBuffer>[]): Promise<DocumentKind | null> {
+  const head = new TextDecoder("latin1").decode(await new Blob(chunks).slice(0, HEAD_BYTES).arrayBuffer());
+  if (head.startsWith("%PDF-")) return "pdf";
+  return head.startsWith("PK\x03\x04") && head.slice(30) === "mimetypeapplication/epub+zip" ? "epub" : null;
 }
 
 function readFailure(code: string, message: string): DocumentRead {
-  return { kind: "failed", failure: { code, message, requestId: null, status: null, offline: false } };
+  return { kind: "failed", failure: { code, message, status: null } };
 }
 
 const notADocument = (): DocumentRead => readFailure("E_INVALID_FILE_TYPE", "the link isn’t a pdf or epub.");
 
 /** The last path segment of `url`, decoded, or null. */
-export function urlFilename(url: string): string | null {
+function urlFilename(url: string): string | null {
   try {
     return (
       decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "") || null
@@ -264,7 +180,7 @@ export async function readDocument(
     chunks.push(value);
     size += value.byteLength;
     if (kind === null && size >= HEAD_BYTES) {
-      kind = classify(chunks);
+      kind = await classify(chunks);
       if (kind === null) {
         // justify-ignore-error: the classified refusal owns the result even if
         // transport cleanup discovers that the peer already disconnected.
@@ -281,7 +197,7 @@ export async function readDocument(
       return readFailure("E_FILE_TOO_LARGE", `this ${kind ?? "file"} is over ${megabytes} megabytes.`);
     }
   }
-  kind ??= classify(chunks);
+  kind ??= await classify(chunks);
   if (kind === null) return notADocument();
   return {
     kind: "document",

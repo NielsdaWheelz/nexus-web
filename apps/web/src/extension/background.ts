@@ -1,674 +1,513 @@
-// One memory-only operation owner. Source/document/account are pinned before
-// acquisition; only credentials survive restart. The popup is a view, never a
-// writer. Unknown sends retain exact ids, bytes and guards until acknowledged,
-// fenced, or explicitly forgotten. There is no command queue.
-import { writeRefused } from "@/lib/api/writeOutcome";
-import { placementSettlement } from "@/lib/libraries/placementSettlement";
+// The shell around the drop (drop.ts; the contract is docs/book-drop.md). It
+// stores records in indexeddb, runs their effects against nexus and tells each
+// open popup what to show. It holds no truth of its own: memory keeps only what
+// rule 8 lists, so a restart loses work in flight, never a click.
 import type { Schema } from "@/lib/api/wire";
-import { expectCanonicalRfcUuid, expectExactRecord, expectNullableString, expectString } from "@/lib/validation";
-import { CONTENT_PORT, CONTENT_TYPE, CaptureFailureError, VIEW_PORT, failure, readDocument, serializePacket, sha256Hex,
-  xTarget, type CaptureFailure, type CapturePhase, type DocumentKind, type DocumentRead, type ExtensionItem,
-  type Preview, type SaveTarget, type ViewState, type ViewCommand, type ViewMessage, type ItemCommand } from "@/extension/capture";
-import { nexus, isCaptureDefect, putBytes, type ExtensionSession, type Nexus } from "@/extension/nexusClient";
+import { expectExactRecord, expectNullableString, expectString } from "@/lib/validation";
+import { CONTENT_PORT, CONTENT_TYPE, CaptureFailureError, VIEW_PORT, failure, readDocument, sha256Hex, xTarget,
+  type CaptureFailure } from "@/extension/capture";
+import { again, badge, effect, handover, held, refused, settle, slip, undo, type Card, type DropRecord, type Effect, type Gate,
+  type Outcome, type Payload, type Read, type Slip, type ViewCommand, type ViewMessage, type Write } from "@/extension/drop";
+import { nexus, putBytes, type ExtensionSession, type Nexus } from "@/extension/nexusClient";
 import type { ContentReply, ContentRequest } from "@/extension/content";
 
 declare const __NEXUS_ORIGIN__: string;
-declare const __NEXUS_STORAGE_ORIGIN__: string;
 const MENU_ID = "nexus-capture-link";
+const PEEK_ID = "nexus-show-drop";
 const DISCONNECT_ID = "nexus-disconnect";
 const CREDENTIAL_KEY = "nexusCaptureCredential";
+const ACCOUNT_KEY = "nexusDropAccount";
 const REQUEST_TIMEOUT_MS = 30_000;
-// justify-polling: processing has no extension push. Only a displayed receipt
-// polls, at a bounded backoff; reopening or Check again starts a fresh read.
+const PRESENTATION_MS = 5_000;
+const PICTURE_MAX_BYTES = 2 * 1024 * 1024;
+// justify-retry-schedule: an answer that says nothing is resent on this
+// schedule, then every minute. Seven refusals without a verdict, or seven
+// unanswered fetches of a file while online, end their record: a cause no
+// question can see.
+const RETRY_S = [1, 2, 4, 8, 15, 30, 60] as const;
+// justify-polling: processing has no extension push. Only a popup's kept
+// primary polls, at a bounded backoff; the next popup reads afresh.
 const RECEIPT_POLL_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
-const VERIFICATION_REJECTIONS = new Set(["E_SOURCE_INTEGRITY", "E_INVALID_FILE_TYPE", "E_FILE_TOO_LARGE", "E_CAPTURE_TOO_LARGE"]);
-const TERMINAL = new Set(["E_WIRE_MISMATCH", ...VERIFICATION_REJECTIONS,
-  "E_INVALID_REQUEST", "E_UPLOAD_INTENT_MISMATCH", "E_RESOURCE_CONFLICT", "E_FORBIDDEN", "E_CAPTURE_PAGE_GONE", "E_CAPTURE_TARGET_CHANGED",
-  "E_SOURCE_TARGET_AMBIGUOUS", "E_UPLOAD_GENERATION_STALE", "E_UPLOAD_CAPABILITY_EXPIRED", "E_UPLOAD_SESSION_NOT_FOUND", "E_STORAGE_MISSING"]);
-interface PinnedSource {
-  kind: "page" | "link" | "x";
-  window_id: number;
-  tab_id: number;
-  document_id: string | null;
-  frame_id: number;
-  source_url: string;
-  target_url: string;
-  same_origin: boolean;
+const UPLOAD_GONE = ["E_UPLOAD_GENERATION_STALE", "E_UPLOAD_CAPABILITY_EXPIRED", "E_UPLOAD_SESSION_NOT_FOUND"];
+const STORE_REFUSAL = failure("E_CAPTURE_STORE", "firefox couldn’t store this.").failure;
+const STORELESS = refused("storeless", 0, "", cardOf(""), failure("E_CAPTURE_STORE", "firefox couldn’t read the drop.").failure);
+const PAGE_GONE = failure("E_CAPTURE_PAGE_GONE", "the page closed before nexus finished reading it.").failure;
+const NO_ROOM = failure("E_CAPTURE_STORE", "firefox couldn’t store this. it may be out of space.").failure;
+const full = (error: unknown) => error instanceof DOMException && error.name === "QuotaExceededError";   // the store's quota, its one refusal a click is refused for
+
+type Session = ExtensionSession & { client: Nexus };
+interface Reading { id: string; at: number; url: string; card: Card }   // a tab read, under its record's id
+interface View {
+  window_id: number | null;                                  // set with its primary: until then the port is sent nothing
+  primary: string | null;
+  shown: Set<string>;                                        // every id this port was sent
+  refusals: Set<string>;                                     // of those, each it was sent as a refusal
+  picture: { url: string; cover: Slip["cover"] } | null;
+  learnt: { media_id: string; read: Read | null } | null;    // the kept primary's item
 }
-type Bytes = { kind: "web_article" | DocumentKind; blob: Blob; filename: string; size: number; sha256: string };
-type Write =
-  | { kind: "source"; request: Schema<"CreateExtensionSourceRequest"> }
-  | { kind: "capture"; request: Schema<"CreateCaptureRequest">; upload: Schema<"UploadRequired"> | null; uploaded: boolean; confirmation: Schema<"ConfirmCaptureRequest"> | null }
-  | { kind: "placement"; library_id: string; request: Schema<"PlaceItemRequest">; retaining: boolean }
-  | { kind: "removal"; request: Schema<"RemoveMediaRequest"> };
-interface Operation {
-  id: string;
-  activation_id: string;
-  source: PinnedSource;
-  preview: Preview;
-  phase: CapturePhase;
-  account_id: string | null;
-  lookup: SaveTarget | null;
-  bytes: Bytes | null;
-  write: Write | null;
-  sent: boolean;
-  unknown: boolean;
-  failure: CaptureFailure | null;
-  failure_attempt: number;
-  retryable: boolean;
-  item: ExtensionItem | null;
-  destination: { media_id: string; source_attempt_id: string | null; settled: boolean } | null;
-  removal_preview: Schema<"MediaRemovalPreviewOut"> | null;
-  required_origins: string[];
-  running: boolean;
-  reading: AbortController | null;
-  poll_index: number;
-}
+interface Claim { control: AbortController; rerun: boolean }   // rerun: the record moved, or a wake found it claimed
+// Rule 8: memory holds only derived things.
 let token: string | null = null;
-let session: (ExtensionSession & { client: Nexus }) | null = null;
-let operation: Operation | null = null;
-let stopped: CaptureFailure | null = null;
-let notice: string | null = null;
-let revocationFailure: CaptureFailure | null = null;
-let revoking = false;
-let contentWaiter: { accepts(sender: browser.runtime.MessageSender): boolean; resolve(port: browser.runtime.Port): void } | null = null;
-type View = { activation_id: string | null; window_id: number | null; operation_id: string | null; focused: boolean };
+let session: { token: string; identity: Promise<Session> } | null = null;
+let outdated = false;                                        // a 426 seen
+let unreachable = false;                                     // the last request to nexus got no response
+let misses = 0;                                              // session reads without an answer, running
+let pushes = 0;
+const presentations = new Map<number, { primary: string | null }>();   // by window: a popup opened on a record, awaiting its hello
+let clicks = Promise.resolve();                               // serialize the url check through birth, including its store commit
+const reads = new Map<number, Reading>();                     // by tab id: one read a tab
+const waiters = new Map<number, (port: browser.runtime.Port) => void>();   // content ports awaited, by tab id
 const views = new Map<browser.runtime.Port, View>();
-let presentation: { id: string; window_id: number; operation_id: string | null } | null = null;
+const claims = new Map<string, Claim>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const counts = new Map<string, { unanswered: number; unjudged: number; expiries: number }>();
+const confirms = new Map<string, Schema<"ConfirmCaptureRequest">>();   // by send id: the confirm whose bytes are up
 const ready = browser.storage.local.get(CREDENTIAL_KEY).then(stored => {
   const credential: unknown = stored[CREDENTIAL_KEY];
   if (typeof credential === "object" && credential !== null && "token" in credential && typeof credential.token === "string") token = credential.token;
 });
 
+// --- the store -----------------------------------------------------------------
+
+const database = new Promise<IDBDatabase>((resolve, reject) => {
+  const open = indexedDB.open("nexus-drop", 1);
+  open.onupgradeneeded = () => {   // a new shape bumps the version and empties the store: no migration
+    if (open.result.objectStoreNames.contains("records")) open.result.deleteObjectStore("records");
+    open.result.createObjectStore("records", { keyPath: "id" });
+  };
+  open.onsuccess = () => resolve(open.result);
+  open.onerror = () => reject(open.error);
+});
+/** One transaction. `body` issues each request from the callback of the one
+    before, so a get and the put it decides share it: no commit falls between. */
+async function transact<T>(mode: IDBTransactionMode, body: (records: IDBObjectStore, done: (value: T) => void) => void): Promise<T> {
+  const db = await database;
+  return new Promise<T>((resolve, reject) => {
+    const tx = db.transaction("records", mode);
+    let finish = () => reject(new Error("the drop's store answered nothing"));
+    body(tx.objectStore("records"), value => { finish = () => resolve(value); });
+    tx.oncomplete = () => finish();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+// justify-type-assertion: the store holds only records this build wrote; a new shape empties it.
+const all = () => transact<DropRecord[]>("readonly", (records, done) => {
+  const request = records.getAll(); request.onsuccess = () => done(request.result as DropRecord[]);
+});
+const get = (id: string) => transact<DropRecord | undefined>("readonly", (records, done) => {
+  const request = records.get(id); request.onsuccess = () => done(request.result as DropRecord | undefined);
+});
+const put = (record: DropRecord) => transact<void>("readwrite", (records, done) => { records.add(record).onsuccess = () => done(); });
+/** Every transition: get, apply, put, in one transaction. An apply that returns its record unchanged writes nothing. */
+const commit = (id: string, apply: (record: DropRecord) => DropRecord) => transact<void>("readwrite", (records, done) => {
+  const request = records.get(id);
+  request.onsuccess = () => {
+    const found = request.result as DropRecord | undefined;
+    const next = found === undefined ? found : apply(found);
+    if (next !== found) records.put(next);
+    done();
+  };
+});
+/** Delete a settled record no open port shows and no pending presentation
+    names: a kept or undone one at once, a refusal only once a port that showed
+    it as a refusal has closed (`closed`). */
+const sweep = (id: string, closed: boolean) => transact<void>("readwrite", (records, done) => {
+  const request = records.get(id);
+  request.onsuccess = () => {
+    const at = (request.result as DropRecord | undefined)?.stage.at;
+    const pinned = [...presentations.values()].some(pending => pending.primary === id) || [...views.values()].some(view => view.shown.has(id));
+    if (!pinned && (at === "Kept" || at === "Undone" || closed && at === "Refused")) records.delete(id);
+    done();
+  };
+});
+
 browser.menus.create({ id: MENU_ID, title: "add link to nexus", contexts: ["link"], targetUrlPatterns: ["http://*/*", "https://*/*"] });
+browser.menus.create({ id: PEEK_ID, title: "show the drop", contexts: ["browser_action"] });
 browser.menus.create({ id: DISCONNECT_ID, title: "disconnect from nexus", contexts: ["browser_action"] });
 browser.menus.onClicked.addListener((info, tab) => { void menuClick(info, tab); });
 browser.runtime.onConnect.addListener(port => {
   if (port.name === CONTENT_PORT) {
-    if (port.sender?.id === browser.runtime.id && contentWaiter !== null && contentWaiter.accepts(port.sender)) {
-      const waiter = contentWaiter; contentWaiter = null; waiter.resolve(port);
-    } else port.disconnect();
+    const tabId = port.sender?.tab?.id;
+    const waiter = tabId === undefined ? undefined : waiters.get(tabId);
+    if (port.sender?.id !== browser.runtime.id || port.sender.frameId !== 0 || tabId === undefined || waiter === undefined) { port.disconnect(); return; }
+    waiters.delete(tabId); waiter(port);
     return;
   }
   if (port.name !== VIEW_PORT || port.sender?.id !== browser.runtime.id || port.sender.tab !== undefined) { port.disconnect(); return; }
-  const view: View = { activation_id: null, window_id: null, operation_id: null, focused: false };
+  const view: View = { window_id: null, primary: null, shown: new Set(), refusals: new Set(), picture: null, learnt: null };
   views.set(port, view);
   port.onDisconnect.addListener(() => {
-    views.delete(port);
-    // A closed permission/auth view owns no sent mutation. A later grant may
-    // resume this same source, but cannot prevent a fresh explicit admission.
-    if (operation !== null && !operation.running && !operation.unknown
-      && (operation.phase === "permission" || operation.phase === "auth")) operation.retryable = true;
+    views.delete(port); view.picture = null; view.learnt = null;
+    // when a popup closes, every settled record it showed is deleted; a refusal only if it was shown as one
+    void Promise.all([...view.shown].map(id => sweep(id, view.refusals.has(id)))).then(push);
   });
-  port.onMessage.addListener(raw => { void viewCommand(port, view, raw as ViewCommand).catch(error => { void report(error).then(shown => { notice = shown.message; push(); }); }); });
-  push();
+  // justify-type-assertion: the port reaches our same-build popup only.
+  port.onMessage.addListener(raw => { void act(view, raw as ViewCommand); });
 });
-browser.runtime.onMessage.addListener((raw: unknown, sender) => {
-  if (sender.tab === undefined) return undefined;
-  return addX(raw, sender);
-});
-browser.permissions.onAdded.addListener(() => {
-  const op = operation;
-  if (op !== null && op.phase === "permission" && !op.running && !revoking && revocationFailure === null) void run(op, () => resume(op));
-});
+browser.runtime.onMessage.addListener((raw: unknown, sender) => addX(raw, sender));
+addEventListener("online", () => { void wake(); });
+addEventListener("offline", () => { void push(); });
+void ready.then(wake);
 
-function unresolved(op: Operation | null): boolean {
-  return op !== null && (op.running || op.unknown || (op.phase === "auth" || op.phase === "permission")
-    && [...views.values()].some(view => view.operation_id === op.id));
-}
-function matches(op: Operation): boolean { return op.account_id === null || op.account_id === session?.user_id; }
-function current(op: Operation): void {
-  if (operation !== op || session !== null && !matches(op)) throw failure("E_CAPTURE_TARGET_CHANGED", "the item or account changed. this request has not continued.");
-}
-function state(): ViewState {
-  const op = operation;
-  return { account_id: session?.user_id ?? null, required_origins: op?.required_origins ?? [], notice, revocation_failure: revocationFailure,
-    operation: op === null ? null : { id: op.id, phase: op.phase, preview: op.preview, host: new URL(op.source.target_url).hostname,
-      item: op.item, open_url: op.destination === null || op.phase === "unavailable" || op.phase === "removed" || !matches(op) ? null
-        : op.item?.has_readable_copy ? `${__NEXUS_ORIGIN__}/media/${op.destination.media_id}`
-          : `${__NEXUS_ORIGIN__}/imports?selected=${encodeURIComponent(`media:${op.destination.media_id}`)}`,
-      failure: stopped ?? op.failure, failure_attempt: op.failure_attempt, retryable: op.retryable, busy: op.running, account_matches: matches(op),
-      placement: op.write?.kind === "placement" ? { library_id: op.write.library_id, included: op.write.request.included, unknown: op.unknown } : null,
-      removal: op.write?.kind === "removal" ? op.unknown ? "unknown" : "sending" : op.removal_preview === null ? "idle" : "reviewing",
-      removal_preview: op.removal_preview } };
-}
-function push(attachedPort: browser.runtime.Port | null = null): void {
-  const snapshot = state();
-  for (const [port, view] of views) {
-    const bound = view.operation_id === snapshot.operation?.id;
-    const visible = bound ? snapshot : { ...snapshot, operation: null, required_origins: [],
-      notice: view.operation_id === null ? snapshot.notice : "this receipt is no longer available. click add to nexus for a new request." };
-    try { const message: ViewMessage = { state: visible, operation_id: view.operation_id, attached: port === attachedPort }; port.postMessage(message); }
-    catch { views.delete(port); } // justify-ignore-error: a native port may close before onDisconnect
-  }
-}
-function attach(port: browser.runtime.Port, view: View, id: string | null): void {
-  view.operation_id = id;
-  view.focused = true;
-  push(port);
-  if (operation?.id === id && operation.phase === "saved") { operation.poll_index = 0; void readReceipt(operation); }
-}
-async function viewCommand(port: browser.runtime.Port, view: View, command: ViewCommand): Promise<void> {
-  await ready;
-  if (!views.has(port)) return;
-  if (command.kind === "connect") {
-    if (view.activation_id !== null) return;
-    view.activation_id = command.activation_id; view.window_id = command.window_id;
-    push(); return;
-  }
-  if (view.activation_id !== command.activation_id) throw failure("E_CAPTURE_VIEW", "reopen this popup.");
-  if (command.kind === "attach") {
-    if (command.operation_id !== null && command.operation_id !== operation?.id) throw failure("E_CAPTURE_VIEW", "this save is no longer available.");
-    view.window_id = command.window_id;
-    attach(port, view, command.operation_id ?? (operation?.activation_id === command.activation_id ? operation.id : null)); return;
-  }
-  if (command.kind === "open") {
-    if (view.focused) return;
-    view.focused = true;
-    view.window_id = command.window_id;
-    if (presentation?.window_id === command.window_id) {
-      const pending = presentation; presentation = null;
-      attach(port, view, pending.operation_id === operation?.id ? pending.operation_id : null); return;
-    }
-    const source: PinnedSource = { kind: "page", window_id: command.window_id, tab_id: command.tab_id, document_id: null,
-      frame_id: 0, source_url: command.source_url, target_url: command.source_url, same_origin: true };
-    const op = admit(source, { title: null, byline: null }, command.activation_id);
-    attach(port, view, op?.id ?? operation?.id ?? null);
-    if (op !== null) void run(op, () => add(op, true));
-    return;
-  }
-  if (command.kind === "retry_disconnect") { await disconnect(view.window_id); return; }
-  const op = operation;
-  if (op === null || view.operation_id !== op.id || command.operation_id !== op.id || command.account_id !== (session?.user_id ?? null))
-    throw failure("E_CAPTURE_CHANGED", "the item or account changed. reopen this popup.");
-  await itemCommand(op, command.action);
-}
-function admit(source: PinnedSource, preview: Preview, activationId: string): Operation | null {
-  if (!/^https?:$/u.test(new URL(source.target_url).protocol)) { notice = "only http and https pages can be saved."; push(); return null; }
-  if (stopped !== null || revoking || revocationFailure !== null) { notice = stopped?.message ?? "finish disconnecting first."; push(); return null; }
-  if (unresolved(operation)) {
-    if (operation?.source.target_url !== source.target_url) notice = `another change is in progress for “${operation?.preview.title ?? "the current item"}”. this request has not started.`;
-    push(); return null;
-  }
-  const op: Operation = { id: crypto.randomUUID(), activation_id: activationId, source, preview, phase: "saving", account_id: null,
-    lookup: null, bytes: null, write: null, sent: false, unknown: false, failure: null, failure_attempt: 0, retryable: false, item: null, destination: null,
-    removal_preview: null, required_origins: [], running: false, reading: null, poll_index: 0 };
-  operation = op; notice = null; push(); return op;
-}
-async function present(windowId: number, op: Operation | null): Promise<void> {
-  const pending = { id: crypto.randomUUID(), window_id: windowId, operation_id: op?.id ?? null };
-  for (const [port, view] of views) {
-    if (view.focused && view.window_id === windowId) { attach(port, view, pending.operation_id); return; }
-  }
-  presentation = pending;
+// --- the pump --------------------------------------------------------------------
+
+/** One run a record: the claim is taken before the first await and held through
+    the commit, so a record never has two runs. A pump that finds the record
+    claimed has the holder run once more when it lets go. */
+async function pump(id: string): Promise<void> {
+  const holder = claims.get(id);
+  if (holder !== undefined) { holder.rerun = true; return; }
+  const claim: Claim = { control: new AbortController(), rerun: false };
+  claims.set(id, claim);
+  clearTimeout(timers.get(id)); timers.delete(id);
   try {
-    if (!(await browser.windows.get(windowId)).focused) throw failure("E_POPUP_FOCUS", "the source window is no longer focused.");
-    await browser.browserAction.openPopup({ windowId });
-  } catch {
-    // justify-ignore-error: presentation is optional; acquisition remains owned.
-    if (presentation === pending) presentation = null;
-  }
-}
-async function report(error: unknown): Promise<CaptureFailure> {
-  const timedOut = error instanceof DOMException && error.name === "TimeoutError";
-  const shown = error instanceof CaptureFailureError ? error.failure : timedOut
-    ? failure("E_CAPTURE_TIMEOUT", "the request did not finish in time.").failure : {
-    code: "E_CAPTURE_DEFECT", message: "the extension stopped unexpectedly.", requestId: null, status: null, offline: false,
-  };
-  if (!(error instanceof CaptureFailureError) && !timedOut) console.error("extension defect:", error);
-  if (isCaptureDefect(shown.code)) stopped ??= shown;
-  if (shown.status === 401) { token = null; session = null; await browser.storage.local.remove(CREDENTIAL_KEY); }
-  return shown;
-}
-async function run(op: Operation, action: () => Promise<void>): Promise<void> {
-  if (op.running || operation !== op) return;
-  op.reading?.abort(); op.reading = null;
-  op.running = true; op.failure = null; push();
-  try { if (stopped !== null) throw new CaptureFailureError(stopped); await action(); }
-  catch (error) {
-    if (operation !== op) return;
-    const shown = await report(error);
-    if (operation !== op) return;
-    if (op.sent && !writeRefused({ sent: true, status: shown.status, code: shown.code })) op.unknown = true;
-    op.failure = shown; op.failure_attempt += 1;
-    if (op.write?.kind === "placement" || op.write?.kind === "removal" || op.destination !== null) {
-      if (!op.unknown) op.write = null;
-      if (op.phase !== "unavailable") op.phase = op.destination === null ? "failed" : "saved";
-    } else op.phase = op.unknown ? "unknown" : "failed";
-    op.retryable = op.phase === "unavailable" || !TERMINAL.has(shown.code) && !isCaptureDefect(shown.code);
+    const credential = token;
+    if (credential === null || outdated) { await sweep(id, false); return; }   // a stopped gate holds sends, not deletions
+    // rule 7: the session before the record, so a handover its read brings is committed before the record is read
+    // justify-ignore-error: account counts its own failure once a read; this record waits on the schedule.
+    const current = await account(credential).catch(() => null);
+    const record = await get(id), next = record === undefined ? null : effect(record);
+    if (record === undefined || next === null) { await sweep(id, false); return; }
+    if (current === null) { later(id); return; }
+    let outcome: Outcome | null = null;
+    try { outcome = await run(record, next, current, claim.control.signal); }
+    catch (error) {
+      if (!claim.control.signal.aborted) outcome = classify(id, next, error);   // null: nothing known
+      // a 401 from nexus forgets the credential it carried; a storage put carries none
+      if (error instanceof CaptureFailureError && error.status === 401 && error.failure.code !== "E_UPLOAD_TRANSPORT") await signOut(credential);
+    }
+    if (outcome !== null) {
+      // rule 7: an answer settles only under the credential that asked it. a fetched file the store cannot take (its quota) is refused, not fetched again every wake
+      const apply = (found: Outcome) => (now: DropRecord) => effect(now)?.kind === next.kind && token === credential ? settle(now, found) : now;
+      await commit(id, apply(outcome)).catch((error: unknown) => {
+        if (outcome.kind !== "Fetched" || !full(error)) throw error;
+        return commit(id, apply({ kind: "Refused", failure: NO_ROOM }));
+      });
+      if (outcome.kind === "Refused" && next.kind === "Deliver" && next.write.kind === "Capture") confirms.delete(next.write.request.id);
+      counts.delete(id);
+      void push();
+    } else if (!claim.control.signal.aborted) { later(id); return; }
+    claim.rerun = true;
+  } catch (error) {
+    // a failed store step is no verdict; its stored stage waits on the same retry schedule.
+    console.error("drop store step failed:", error);
+    const count = counts.get(id) ?? { unanswered: 0, unjudged: 0, expiries: 0 };
+    count.unanswered += 1; counts.set(id, count);
+    later(id);
   } finally {
-    op.running = false; op.sent = false; push();
-    if (op.failure === null && op.phase === "saved") void readReceipt(op);
+    claims.delete(id);
+    if (claim.rerun) void pump(id);
   }
-}
-async function requireOrigins(op: Operation, extra: string[] = []): Promise<boolean> {
-  const missing: string[] = [];
-  for (const url of [__NEXUS_ORIGIN__, __NEXUS_STORAGE_ORIGIN__, ...extra]) {
-    const parsed = new URL(url); const origin = `${parsed.protocol}//${parsed.hostname}/*`;
-    if (!missing.includes(origin) && !await browser.permissions.contains({ origins: [origin] })) missing.push(origin);
-  }
-  if (operation !== op) throw failure("E_CAPTURE_CHANGED", "this request is no longer current.");
-  op.required_origins = missing;
-  if (missing.length > 0) { op.phase = "permission"; push(); return false; }
-  return true;
-}
-async function ensureSession(op: Operation): Promise<boolean> {
-  if (session === null && token !== null) {
-    const credential = token; const client = nexus(credential);
-    const identity = await client.session(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    if (credential !== token) throw failure("E_CAPTURE_CHANGED", "the account changed.");
-    session = { ...identity, client };
-  }
-  if (session === null) { op.phase = "auth"; push(); return false; }
-  current(op); op.account_id ??= session.user_id; return true;
-}
-function account(op: Operation): NonNullable<typeof session> {
-  current(op);
-  if (session === null || op.account_id !== session.user_id) throw failure("E_UNAUTHENTICATED", "sign in to save this item.");
-  return session;
-}
-async function pin(op: Operation): Promise<void> {
-  const source = op.source;
-  const tab = await browser.tabs.get(source.tab_id);
-  if (tab.windowId !== source.window_id || source.frame_id === 0 && tab.url !== source.source_url)
-    throw failure("E_CAPTURE_PAGE_GONE", "the source page changed. click add to nexus again.");
-  if (source.document_id !== null) return;
-  let injection: Injection;
-  try { injection = await inject({ tabId: source.tab_id }, sender => sender.tab?.id === source.tab_id && sender.frameId === 0 && sender.url === source.source_url, AbortSignal.timeout(REQUEST_TIMEOUT_MS)); }
-  catch (error) {
-    if (error instanceof CaptureFailureError && error.failure.code === "E_CAPTURE_INJECTION") return;
-    throw error;
-  }
-  source.document_id = injection.documentId;
-  const reply = await injection.request({ kind: "pin", source_url: source.source_url });
-  if (reply.kind !== "pinned") throw failure("E_CAPTURE_PAGE_GONE", "the source page changed. click add to nexus again.");
-  op.preview.title = reply.title && reply.title !== source.source_url ? reply.title : null;
-}
-async function add(op: Operation, needsPin = false): Promise<void> {
-  if (needsPin) await pin(op);
-  if (!await requireOrigins(op) || !await ensureSession(op)) return;
-  current(op);
-  if (navigator.onLine === false && op.write === null) throw failure("E_NETWORK", "you’re offline. this save hasn’t started.", null, null, true);
-  op.phase = "saving"; push();
-  const { client } = account(op);
-  op.lookup ??= await client.saveTarget(op.source.target_url, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-  current(op);
-  if (op.lookup.item?.has_readable_copy && op.write === null) {
-    op.item = op.lookup.item;
-    const all = op.item.placements.all_membership;
-    op.write = { kind: "placement", library_id: all.library_id, retaining: true,
-      request: { included: true, expected_order_revision: all.order_revision, expected_removal_revision: op.lookup.expected_removal_revision } };
-  }
-  if (op.write?.kind === "placement") { await sendPlacement(op); return; }
-  if (op.write === null && op.lookup.source.kind === "XStatus") {
-    op.write = { kind: "source", request: { id: crypto.randomUUID(), url: op.source.target_url,
-      expected_target: op.lookup.target, expected_removal_revision: op.lookup.expected_removal_revision } };
-  }
-  if (op.write?.kind === "source") {
-    op.sent = true;
-    const result = await client.source(op.write.request, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    accepted(op, result.media_id, result.source_attempt_id); return;
-  }
-  if (op.bytes === null) {
-    const acquired = await acquire(op);
-    if (acquired === null) return;
-    op.bytes = acquired;
-  }
-  const bytes = op.bytes;
-  if (op.lookup.source.kind !== "Browser") throw new Error("browser capture requires browser source");
-  op.write ??= { kind: "capture", request: { id: crypto.randomUUID(), kind: bytes.kind, source_url: op.source.target_url,
-    filename: bytes.filename, content_type: CONTENT_TYPE[bytes.kind], size_bytes: bytes.size, sha256: bytes.sha256,
-    source_binding: { x_article_id: op.lookup.source.x_article_id, target: op.lookup.target } }, upload: null, uploaded: false, confirmation: null };
-  const write = op.write;
-  if (write.kind !== "capture") throw new Error("capture write required");
-  if (!write.uploaded) {
-    op.sent = true;
-    const answer = await client.create(write.request, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    op.sent = false; op.unknown = false;
-    if (answer.kind === "Rejected") throw failure(answer.code, "nexus refused what arrived.", null, 422);
-    if (answer.kind === "Published") { accepted(op, answer.media_id, answer.source_attempt_id); return; }
-    write.upload = answer;
-    await putBytes(answer, bytes.blob, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    write.uploaded = true;
-  }
-  if (write.upload === null) throw new Error("uploaded bytes have no generation");
-  write.confirmation ??= { generation: write.upload.generation, expected_removal_revision: op.lookup.expected_removal_revision };
-  op.sent = true;
-  let result: Schema<"Published">;
-  try { result = await client.confirm(write.request.id, write.confirmation, AbortSignal.timeout(REQUEST_TIMEOUT_MS)); }
-  catch (error) {
-    // This owner checks the same session's persisted receipt before its guards.
-    // Its conflicts and persisted verification refusals fence that confirmation,
-    // including an unanswered send. Auth, wire and busy refusals prove nothing.
-    if (error instanceof CaptureFailureError && error.status !== null
-      && (error.status === 409 || VERIFICATION_REJECTIONS.has(error.failure.code))) { op.unknown = false; op.sent = false; }
-    throw error;
-  }
-  accepted(op, result.media_id, result.source_attempt_id);
-}
-function accepted(op: Operation, mediaId: string, attemptId: string | null): void {
-  current(op); op.phase = "saved"; op.write = null; op.bytes = null; op.unknown = false; op.sent = false; op.failure = null;
-  op.destination = { media_id: mediaId, source_attempt_id: attemptId, settled: attemptId === null };
-  push();
-}
-async function acquire(op: Operation): Promise<Bytes | null> {
-  const { source, lookup } = op;
-  const { limits } = account(op);
-  if (source.kind !== "link" && source.document_id !== null) {
-    const injection = await inject({ tabId: source.tab_id, documentIds: [source.document_id] }, sender => sender.documentId === source.document_id, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    const reply = await injection.request({ kind: "extract", source_url: source.source_url,
-      x_article: lookup?.source.kind === "Browser" && lookup.source.x_article_id !== null });
-    if (reply.kind === "unreadable") throw failure("E_CAPTURE_UNREADABLE", reply.message, null, 422);
-    if (reply.kind === "failed") throw new CaptureFailureError(reply.failure);
-    if (reply.kind !== "article") throw outsideContract(`answered ${reply.kind}`);
-    const bytes = serializePacket(reply.packet);
-    if (bytes.byteLength > limits.max_article_packet_bytes) throw failure("E_CAPTURE_TOO_LARGE", "this article is too large.");
-    current(op); op.preview = { title: reply.packet.title || op.preview.title, byline: reply.packet.byline };
-    return { kind: "web_article", blob: new Blob([bytes], { type: CONTENT_TYPE.web_article }), filename: "article.json", size: bytes.byteLength, sha256: await sha256Hex(bytes) };
-  }
-  const documentLimits = { pdf: limits.max_pdf_bytes, epub: limits.max_epub_bytes };
-  let result: DocumentRead;
-  if (source.document_id !== null && source.same_origin) {
-    const injection = await inject({ tabId: source.tab_id, documentIds: [source.document_id] }, sender => sender.documentId === source.document_id, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    const reply = await injection.request({ kind: "download", url: source.target_url, limits: documentLimits });
-    if (reply.kind !== "document" && reply.kind !== "failed") throw outsideContract(`answered ${reply.kind}`);
-    result = reply;
-  } else {
-    if (!await requireOrigins(op, [source.target_url])) return null;
-    let response: Response;
-    try { response = await fetch(source.target_url, { credentials: "include", redirect: "follow", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
-    catch { throw failure("E_CAPTURE_FETCH", "couldn’t download this link."); }
-    result = await readDocument(response, documentLimits);
-  }
-  if (result.kind === "failed") throw new CaptureFailureError(result.failure);
-  const buffer = await result.blob.arrayBuffer(); current(op);
-  op.preview.title ??= result.filename;
-  return { kind: result.documentKind, blob: new Blob([buffer], { type: CONTENT_TYPE[result.documentKind] }), filename: result.filename,
-    size: result.sizeBytes, sha256: await sha256Hex(buffer) };
-}
-interface Injection {
-  documentId: string;
-  request(message: ContentRequest): Promise<ContentReply>;
 }
 
-/** The native connecting document, not the script result, owns this request. */
-async function inject(target: browser.scripting.InjectionTarget,
-  accepts: (sender: browser.runtime.MessageSender) => boolean, signal: AbortSignal): Promise<Injection> {
-  signal.throwIfAborted();
+/** Nothing known: run again on the schedule, at its last step while offline,
+    unless the gate stops the pump. Sign-in, an update or `online` wakes it. */
+function later(id: string): void {
+  void push();
+  if (token === null || outdated) return;
+  const count = counts.get(id);
+  const tries = navigator.onLine === false ? RETRY_S.length : Math.min(Math.max(1, count?.unanswered ?? 0, count?.unjudged ?? 0, misses), RETRY_S.length);
+  timers.set(id, setTimeout(() => { void pump(id); }, RETRY_S[tries - 1] * 1000));
+}
+
+/** Sign-in, online, a popup opening, startup: every record runs now. */
+async function wake(): Promise<void> {
+  void push();
+  for (const record of await all()) void pump(record.id);
+}
+
+function gate(): Gate {
+  if (token === null) return "signed_out";
+  if (outdated) return "outdated";
+  return navigator.onLine === false || unreachable ? "offline" : "open";
+}
+
+/** The credential's session, read once a credential. A read that finds another
+    account hands every record over (rule 7) before it resolves, and a pump reads
+    its record only after it, so nothing frozen under one account is sent under
+    another. Its failures are the session's, counted here once a read: its 401
+    and 426 speak for the gate; any other answer is nothing known. */
+function account(credential: string): Promise<Session> {
+  if (session?.token === credential) return session.identity;
+  const client = nexus(credential);
+  const identity = client.session(AbortSignal.timeout(REQUEST_TIMEOUT_MS)).then(async read => {
+    const stored: unknown = (await browser.storage.local.get(ACCOUNT_KEY))[ACCOUNT_KEY];
+    if (stored !== read.user_id) {
+      if (stored !== undefined) {
+        for (const record of await all()) await commit(record.id, handover);
+        confirms.clear();
+        void push();
+      }
+      await browser.storage.local.set({ [ACCOUNT_KEY]: read.user_id });
+    }
+    return { ...read, client };
+  });
+  session = { token: credential, identity };
+  void identity.then(() => { misses = 0; unreachable = false; }, async (error: unknown) => {
+    if (session?.identity === identity) session = null;
+    if (error instanceof CaptureFailureError && error.status === 401) { await signOut(credential); return; }
+    if (error instanceof CaptureFailureError && error.status === 426) { outdated = true; return; }
+    misses += 1;
+    if (error instanceof CaptureFailureError) unreachable = error.failure.code === "E_NETWORK";
+    else console.error("extension defect:", error);
+  });
+  return identity;
+}
+
+/** Forget the credential, if it is still the one a request carried. */
+async function signOut(credential: string): Promise<void> {
+  if (token !== credential) return;
+  token = null; session = null;
+  await browser.storage.local.remove(CREDENTIAL_KEY);
+}
+
+/** One effect against the wire, under the session read before its record. What
+    it throws, `classify` reads. */
+async function run(record: DropRecord, next: Effect, current: Session, signal: AbortSignal): Promise<Outcome> {
+  const { client, limits } = current;
+  const timed = () => AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+  switch (next.kind) {
+    case "Lookup": {
+      const lookup = await client.saveTarget(next.url, timed());
+      unreachable = false;
+      return { kind: "Looked", lookup, send_id: crypto.randomUUID() };
+    }
+    case "Fetch": {
+      // the wait for headers is bounded; the body only by the claim and readDocument's limits, so a large file on a slow link arrives
+      const headers = new AbortController(), timer = setTimeout(() => headers.abort(), REQUEST_TIMEOUT_MS);
+      let response: Response;
+      try { response = await fetch(next.url, { credentials: "include", redirect: "follow", signal: AbortSignal.any([signal, headers.signal]) }); }
+      catch { throw failure("E_CAPTURE_FETCH", "couldn’t download this link."); }
+      finally { clearTimeout(timer); }
+      const read = await readDocument(response, { pdf: limits.max_pdf_bytes, epub: limits.max_epub_bytes });
+      signal.throwIfAborted();   // a read an undo cut short is no verdict on the file
+      if (read.kind === "failed") return { kind: "Refused", failure: read.failure };
+      const buffer = await read.blob.arrayBuffer();
+      return { kind: "Fetched", payload: { kind: read.documentKind, blob: read.blob,
+        filename: read.filename, size: read.sizeBytes, sha256: await sha256Hex(buffer) } };
+    }
+    case "Deliver":
+      try {
+        const landed = await deliver(next.write, client, timed);
+        unreachable = false;
+        return landed;
+      } catch (error) {
+        if (!(error instanceof CaptureFailureError) || (error.status !== 404 && error.status !== 409) || error.failure.code === "E_UPLOAD_TRANSPORT") throw error;
+        if (next.write.kind === "Capture" && UPLOAD_GONE.includes(error.failure.code)) { confirms.delete(next.write.request.id); throw error; }
+        return await judge(record.url, next.write, client, timed, error);
+      }
+    case "Remove":
+      try {
+        const preview = await client.removalPreview(next.media_id, timed());
+        await client.removeItem(next.media_id, { expected_acquisition_revision: preview.acquisition_revision }, timed());
+      } catch (error) { if (!(error instanceof CaptureFailureError && error.status === 404)) throw error; }
+      unreachable = false;
+      return { kind: "Removed" };
+  }
+}
+
+/** A write, sent byte for byte as it was frozen. A create accepted twice is not
+    a replay: it supersedes the upload before it. So the confirm whose bytes are
+    up is remembered and resent as it was, until told the upload is gone. The put
+    takes no claim: an undo lets it finish, then removes what it made. */
+async function deliver(write: Write, client: Nexus, timed: () => AbortSignal): Promise<Outcome> {
+  switch (write.kind) {
+    case "Source": {
+      const source = await client.source(write.request, timed());
+      return { kind: "Landed", media_id: source.media_id, attempt_id: source.source_attempt_id, mine: source.created };
+    }
+    case "Retain":
+      await client.place(write.library_id, write.media_id, write.request, timed());
+      return { kind: "Landed", media_id: write.media_id, attempt_id: null, mine: false };
+    case "Capture": {
+      let confirm = confirms.get(write.request.id);
+      if (confirm === undefined) {
+        const answer = await client.create(write.request, timed());
+        if (answer.kind === "Rejected") return { kind: "Refused", failure: failure(answer.code, "nexus refused what arrived.", 422).failure };
+        if (answer.kind === "Published") return { kind: "Landed", media_id: answer.media_id, attempt_id: answer.source_attempt_id, mine: answer.created };
+        await putBytes(answer, write.blob);
+        confirm = { generation: answer.generation, expected_removal_revision: write.removal_revision };
+        confirms.set(write.request.id, confirm);
+      }
+      const published = await client.confirm(write.request.id, confirm, timed());
+      confirms.delete(write.request.id);
+      return { kind: "Landed", media_id: published.media_id, attempt_id: published.source_attempt_id, mine: published.created };
+    }
+  }
+}
+
+/** A 404 or a 409 is not a verdict. Two fresh questions, each sent after the
+    refusal: did the world move under the write, and did the write land? Moved
+    and not landed is a Conflict; any other answer rethrows the refusal, which
+    is resent on the schedule. An answer the record holds is no evidence. */
+async function judge(url: string, write: Write, client: Nexus, timed: () => AbortSignal, refusal: CaptureFailureError): Promise<Outcome> {
+  try {
+    const now = await client.saveTarget(url, timed());
+    const bound = write.kind === "Source" ? write.request.expected_target : write.kind === "Capture" ? write.request.source_binding.target : null;
+    const revision = write.kind === "Capture" ? write.removal_revision : write.request.expected_removal_revision;
+    const target_moved = write.kind !== "Retain" && (now.target?.media_id !== bound?.media_id
+      || now.target?.expected_source_attempt_id !== bound?.expected_source_attempt_id);
+    if (!target_moved && now.expected_removal_revision === revision && (write.kind !== "Retain"
+      || now.item?.placements.all_membership.order_revision === write.request.expected_order_revision)) throw refusal;
+    if (write.kind === "Source" && await client.sourceAttempt(write.request.id, timed()).then(() => true, (error: unknown) => {
+      if (error instanceof CaptureFailureError && error.status === 404 && error.failure.code === "E_IMPORT_NOT_FOUND") return false;
+      throw error;
+    })) throw refusal;
+    if (write.kind === "Capture") {
+      const published = await client.discard(write.request.id, timed()).then(() => false, (error: unknown) => {
+        if (error instanceof CaptureFailureError && error.status === 409 && error.failure.code === "E_UPLOAD_ALREADY_PUBLISHED") return true;
+        throw error;
+      });
+      if (published) throw refusal;
+      confirms.delete(write.request.id);   // the session is gone
+    }
+    return { kind: "Conflict", target_moved };
+  } catch (error) {
+    // a question's own 401 or 426 still speaks for the gate; anything else is nothing known
+    if (error instanceof CaptureFailureError && (error.status === 401 || error.status === 426)) throw error;
+    throw refusal;
+  }
+}
+
+/** The answers table, by status first. Null: nothing known, resend later. */
+function classify(id: string, next: Effect, error: unknown): Outcome | null {
+  // justify-defect: an answer this build cannot decode refuses its record without knowing what landed.
+  if (!(error instanceof CaptureFailureError)) return { kind: "Refused", failure: defect(error) };
+  const count = counts.get(id) ?? { unanswered: 0, unjudged: 0, expiries: 0 };
+  counts.set(id, count);
+  const { code, status } = error.failure;
+  if (code === "E_NETWORK") unreachable = true;
+  else if (status !== null && code !== "E_UPLOAD_TRANSPORT") unreachable = false;
+  const refusal: Outcome = { kind: "Refused", failure: error.failure };
+  if (code === "E_UPLOAD_EXPIRED")   // back to create once
+    return ++count.expiries < 2 ? null : { kind: "Refused", failure: { ...error.failure, message: "this file took too long to upload." } };
+  // storage refused the put, whatever its status (back to create; its 5xx, 401 and 426 are not nexus's), or nexus refused a write and the questions found no verdict
+  if (code === "E_UPLOAD_TRANSPORT" && status !== null || next.kind === "Deliver" && (status === 404 || status === 409))
+    return ++count.unjudged < RETRY_S.length ? null : refusal;
+  if (status === null || status === 408 || status === 429 || status >= 500) {
+    // a file's seven tries count only while the browser reports itself online
+    if (next.kind !== "Fetch" || navigator.onLine !== false) count.unanswered += 1;
+    return next.kind === "Fetch" && count.unanswered >= RETRY_S.length ? refusal : null;
+  }
+  if (status === 401) return null;   // the pump forgets the credential it carried; the gate stops it
+  if (status === 426) { outdated = true; return null; }
+  if (status === 409 && code === "E_RESOURCE_CONFLICT") { count.unanswered += 1; return null; }   // busy, in Lookup or Remove
+  return refusal;
+}
+
+function defect(error: unknown): CaptureFailure {
+  console.error("extension defect:", error);
+  return failure("E_CAPTURE_DEFECT", "the extension stopped unexpectedly.").failure;
+}
+
+// --- clicks ----------------------------------------------------------------------
+
+/** What a click knows before any read: the url's host, and what it was handed. */
+function cardOf(url: string, title: string | null = null, byline: string | null = null): Card {
+  return { title, byline, published: null, site: URL.canParse(url) ? new URL(url).hostname : "", image: null };
+}
+
+/** A click: one record, or a read of the tab that ends in one, under the id the
+    popup is told. A url still moving, in the store or a read checked after it,
+    shows that record and makes no second. A link (no tab) is never read: an x
+    status sends its url alone, the rest are fetched. */
+function click(url: string, known: Card, tabId: number | null): Promise<string> {
+  const next = clicks.then(async () => {
+    const id = crypto.randomUUID(), at = Date.now();
+    if (!URL.canParse(url) || !/^https?:$/u.test(new URL(url).protocol))
+      return birth(refused(id, at, url, known, failure("E_CAPTURE_SOURCE", "nexus can’t add this page.").failure));
+    const moving = await all().then(stored => [...reads.values()].find(read => read.url === url) ?? stored.find(record => record.url === url && effect(record) !== null));
+    if (moving !== undefined) return moving.id;
+    if (xTarget(url)?.kind === "status") return birth(held(id, at, url, { kind: "XStatus" }, known));
+    if (tabId === null) return birth(held(id, at, url, { kind: "File" }, known));
+    const read: Reading = { id, at, url, card: known };
+    reads.set(tabId, read);
+    void take(tabId, read);
+    return id;
+  });
+  // justify-ignore-error: each caller owns its click's failure; the following click still runs.
+  clicks = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+async function birth(record: DropRecord): Promise<string> {
+  await put(record);
+  void push(); void pump(record.id);   // the badge and other windows' popups learn of it even while the gate holds its sends
+  return record.id;
+}
+
+/** A read of the tab, held in memory until it ends in a record: the page, a
+    refusal, or, when firefox lets no script read the tab, the url alone. */
+async function take(tabId: number, read: Reading): Promise<void> {
   const arrived: { port: browser.runtime.Port | null } = { port: null };
-  let refuseArrival = (_reason: unknown): void => {};
-  const waiter = { accepts, resolve: (_port: browser.runtime.Port): void => {} };
-  const arrival = new Promise<browser.runtime.Port>((resolve, reject) => {
-    refuseArrival = reject;
-    waiter.resolve = port => { arrived.port = port; resolve(port); };
+  let stop = (_reason: unknown): void => {};
+  const ended = new Promise<never>((_resolve, reject) => { stop = reject; });
+  const removed = (id: number) => { if (id === tabId) stop(new CaptureFailureError(PAGE_GONE)); };
+  const timer = setTimeout(() => stop(failure("E_CAPTURE_TIMEOUT", "reading this page did not finish in time.")), REQUEST_TIMEOUT_MS);
+  let waiter = (_port: browser.runtime.Port): void => {};
+  const reply = new Promise<Exclude<ContentReply, { kind: "card" }>>((resolve, reject) => {
+    waiter = port => {
+      arrived.port = port;
+      port.onDisconnect.addListener(() => reject(new CaptureFailureError(PAGE_GONE)));
+      port.onMessage.addListener(message => {
+        // justify-type-assertion: this port is bound to our same-build injected script.
+        const reply = message as ContentReply;
+        if (reply.kind === "card") { read.card = reply.card; void push(); }
+        else resolve(reply);
+      });
+      port.postMessage({ kind: "take", source_url: read.url } satisfies ContentRequest);
+    };
+    waiters.set(tabId, waiter);
   });
-  const abort = () => refuseArrival(failure("E_CAPTURE_TIMEOUT", "reading this page did not finish in time."));
-  contentWaiter = waiter;
-  signal.addEventListener("abort", abort, { once: true });
-  let port: browser.runtime.Port;
+  browser.tabs.onRemoved.addListener(removed);
+  let record: DropRecord;
   try {
-    const [results, connected] = await Promise.all([
-      browser.scripting.executeScript({ target, files: ["content.js"] }), arrival,
-    ]);
-    port = connected;
-    const [result] = results;
-    if (result === undefined || result.error !== undefined) throw outsideContract(`failed: ${String(result?.error ?? "no result")}`);
+    const script = browser.scripting.executeScript({ target: { tabId }, files: ["content.js"] }).then(([result]) => {
+      if (result === undefined || result.error !== undefined) {
+        console.error(`capture page script failed: ${String(result?.error ?? "no result")}`);
+        throw failure("E_CAPTURE_CONTENT", "nexus couldn’t read this page.");
+      }
+    }, () => { throw failure("E_CAPTURE_INJECTION", "firefox didn’t let nexus read this page."); });
+    // Both successes are required; tab removal and timeout end even an injection still waiting on the page's thread.
+    const [, result] = await Promise.race([Promise.all([script, reply]), ended]);
+    if (result.kind === "article") {
+      const bytes = new TextEncoder().encode(JSON.stringify(result.packet));
+      const payload: Payload = { kind: "web_article", blob: new Blob([bytes], { type: CONTENT_TYPE.web_article }), filename: "article.json",
+        size: bytes.byteLength, sha256: await sha256Hex(bytes) };
+      // the read's title and byline replace the page's metadata
+      record = held(read.id, read.at, read.url, { kind: "Page", payload },
+        { ...read.card, title: result.packet.title || read.card.title, byline: result.packet.byline ?? read.card.byline });
+    } else record = refused(read.id, read.at, read.url, read.card,
+      result.kind === "failed" ? result.failure : failure("E_CAPTURE_UNREADABLE", result.message, 422).failure);
   } catch (error) {
-    arrived.port?.disconnect();
-    if (error instanceof CaptureFailureError) throw error;
-    throw failure("E_CAPTURE_INJECTION", "firefox didn’t let nexus read this page.");
+    const injection = error instanceof CaptureFailureError && error.failure.code === "E_CAPTURE_INJECTION";
+    // firefox refusing a tab it will not script (its pdf viewer) is not a tab that closed or moved on before the read began
+    // justify-ignore-error: a tab firefox no longer has is a page that closed.
+    const there = injection && await browser.tabs.get(tabId).then(tab => tab.url === read.url, () => false);
+    record = there ? held(read.id, read.at, read.url, { kind: "File" }, read.card)
+      : refused(read.id, read.at, read.url, read.card, injection ? PAGE_GONE : error instanceof CaptureFailureError ? error.failure : defect(error));
   } finally {
-    if (contentWaiter === waiter) contentWaiter = null;
-    signal.removeEventListener("abort", abort);
+    clearTimeout(timer); browser.tabs.onRemoved.removeListener(removed);
+    if (waiters.get(tabId) === waiter) waiters.delete(tabId);
+    arrived.port?.disconnect();
   }
-  const documentId = port.sender?.documentId;
-  if (typeof documentId !== "string") { port.disconnect(); throw outsideContract("arrived with no document identity"); }
-  return { documentId, request: message => new Promise<ContentReply>((resolve, reject) => {
-    const clean = () => {
-      port.onMessage.removeListener(answer);
-      port.onDisconnect.removeListener(disconnected);
-      signal.removeEventListener("abort", timedOut);
-    };
-    const answer = (reply: object) => {
-      // justify-type-assertion: this port is bound to our same-build injected script.
-      clean(); resolve(reply as ContentReply);
-    };
-    const disconnected = () => { clean(); reject(failure("E_CAPTURE_PAGE_GONE", "couldn’t finish reading this page.")); };
-    const timedOut = () => { clean(); port.disconnect(); reject(failure("E_CAPTURE_TIMEOUT", "reading this page did not finish in time.")); };
-    port.onMessage.addListener(answer);
-    port.onDisconnect.addListener(disconnected);
-    signal.addEventListener("abort", timedOut, { once: true });
-    if (signal.aborted) timedOut(); else port.postMessage(message);
-  }) };
+  // rule 1: `added` only once stored. a page the store cannot take (its quota) is refused, not lost.
+  try { await put(record).catch((error: unknown) => { if (!full(error)) throw error; return put(refused(read.id, read.at, read.url, read.card, NO_ROOM)); }); }
+  finally { if (reads.get(tabId) === read) reads.delete(tabId); void push(); }
+  void pump(record.id);
 }
 
-function outsideContract(detail: string): CaptureFailureError {
-  console.error(`capture page script ${detail}`);
-  return failure("E_CAPTURE_CONTENT", "nexus couldn’t read this page.");
-}
-async function readReceipt(op: Operation): Promise<void> {
-  if (operation !== op || op.running || op.destination === null || op.reading !== null || op.write !== null || op.phase !== "saved" || !matches(op)) return;
-  const identity = session;
-  if (identity === null) return;
-  const destination = op.destination;
-  const controller = new AbortController();
-  op.reading = controller;
-  try {
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
-    const resolved = destination.source_attempt_id === null ? destination : await identity.client.sourceAttempt(destination.source_attempt_id, signal);
-    const snapshot = await identity.client.item(resolved.media_id, signal);
-    if (operation !== op || op.running || session !== identity || op.destination !== destination || op.phase !== "saved" || op.write !== null || op.reading !== controller) return;
-    if (snapshot.summary.media_id !== destination.media_id && op.removal_preview !== null) {
-      op.phase = "unavailable";
-      op.failure = failure("E_CAPTURE_TARGET_CHANGED", "this item’s destination changed. keep the item, then check its current destination.").failure;
-      op.failure_attempt += 1;
-      op.retryable = true;
-      return;
-    }
-    op.destination = { media_id: snapshot.summary.media_id, source_attempt_id: resolved.source_attempt_id, settled: resolved.settled };
-    op.item = snapshot; op.failure = null; op.retryable = false;
-  } catch (error) {
-    if (operation !== op || op.running || session !== identity || op.destination !== destination || op.reading !== controller || controller.signal.aborted) return;
-    const shown = await report(error);
-    // Reporting a 401 retires this credential. Any new command still retires
-    // the read before its asynchronous failure can replace the current view.
-    if (operation !== op || op.running || op.destination !== destination || op.reading !== controller || controller.signal.aborted
-      || session !== identity && !(shown.status === 401 && session === null)) return;
-    op.failure = shown; op.failure_attempt += 1; op.retryable = true;
-    if (op.failure.status === 404) { op.phase = "unavailable"; op.removal_preview = null; }
-  } finally { if (op.reading === controller) op.reading = null; push(); }
-  if (operation === op && op.phase === "saved" && op.failure === null && op.destination?.settled === false
-    && [...views.values()].some(view => view.operation_id === op.id) && op.poll_index < RECEIPT_POLL_MS.length) {
-    const delay = RECEIPT_POLL_MS[op.poll_index++];
-    setTimeout(() => {
-      if (op.failure === null && [...views.values()].some(view => view.operation_id === op.id)) void readReceipt(op);
-    }, delay);
-  }
-}
-async function sendPlacement(op: Operation): Promise<void> {
-  const write = op.write;
-  if (write?.kind !== "placement" || op.item === null) throw new Error("placement requires its frozen item");
-  const client = account(op).client;
-  const mediaId = op.item.summary.media_id;
-  const wasUnknown = op.unknown;
-  op.sent = true;
-  push();
-  try {
-    await client.place(write.library_id, mediaId, write.request, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-  } catch (error) {
-    if (!wasUnknown || !(error instanceof CaptureFailureError) || !writeRefused({ sent: true, status: error.status, code: error.failure.code })) throw error;
-    let snapshot: ExtensionItem;
-    try { snapshot = await client.item(mediaId, AbortSignal.timeout(REQUEST_TIMEOUT_MS)); }
-    catch { throw error; } // justify-ignore-error: failed observation cannot settle the earlier unanswered write
-    current(op);
-    const cell = snapshot.placements.placements.find(value => value.library_id === write.library_id);
-    const all = snapshot.placements.all_membership;
-    const settlement = placementSettlement({ desired: write.request.included, expected_revision: write.request.expected_order_revision,
-      expected_removal_revision: write.request.expected_removal_revision,
-      observed: write.retaining ? { included: all.retained, revision: all.order_revision }
-        : cell === undefined ? null : { included: cell.relation !== "Absent", revision: cell.order_revision },
-      removal_revision: snapshot.placements.removal_revision });
-    op.item = snapshot;
-    if (settlement === "Unknown") throw error;
-    op.unknown = false; op.sent = false;
-    if (settlement === "Superseded") throw error;
-  }
-  current(op);
-  op.unknown = false; op.sent = false; op.write = null; op.failure = null;
-  if (write.retaining) accepted(op, mediaId, op.item.source_attempt?.id ?? null);
-  else op.phase = "saved";
-}
-async function itemCommand(op: Operation, command: ItemCommand): Promise<void> {
-  if (op.running && command.kind === "permission") return;
-  if (op.running) { notice = "another change is in progress. this request has not started."; push(); return; }
-  if (command.kind === "forget") {
-    operation = null; notice = "forgot this request. a change already sent may still finish."; push(); return;
-  }
-  if (command.kind === "permission") {
-    if (op.phase !== "permission") return;
-    if (!command.granted) { op.phase = "failed"; op.retryable = true; op.failure = failure("E_CAPTURE_PERMISSION", "access was not granted. this save hasn’t started.").failure; op.failure_attempt += 1; push(); return; }
-    await run(op, () => resume(op)); return;
-  }
-  if (command.kind === "login") { await run(op, () => login(op)); return; }
-  current(op);
-  if (command.kind === "retry") {
-    if (op.destination !== null && op.write === null) { op.phase = "saved"; void readReceipt(op); return; }
-    await run(op, () => resume(op)); return;
-  }
-  if (op.unknown) throw failure("E_CAPTURE_BUSY", "check the unconfirmed change first.");
-  if (command.kind === "read") {
-    if (op.phase === "unavailable") op.phase = "saved";
-    op.poll_index = 0; void readReceipt(op); return;
-  }
-  if (command.kind === "cancel_removal") { op.removal_preview = null; push(); return; }
-  if (op.phase !== "saved" || op.item === null || op.destination === null) throw failure("E_CAPTURE_PHASE", "this item is not available to change.");
-  if (command.kind === "place") {
-    const cell = op.item.placements.placements.find(value => value.library_id === command.library_id);
-    if (cell === undefined || cell.blocked !== null) throw failure("E_LIBRARY_FORBIDDEN", "this library can’t be changed here.");
-    const request = { included: command.included, expected_order_revision: cell.order_revision,
-      expected_removal_revision: command.included ? op.item.placements.removal_revision : null };
-    await run(op, async () => {
-      await requireDestination(op);
-      op.removal_preview = null;
-      op.write = { kind: "placement", library_id: cell.library_id, retaining: false, request };
-      await sendPlacement(op);
-    }); return;
-  }
-  if (command.kind === "review_removal") {
-    await run(op, async () => {
-      await requireDestination(op);
-      const preview = await account(op).client.removalPreview(op.item!.summary.media_id, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-      current(op); op.removal_preview = preview;
-    }); return;
-  }
-  if (op.removal_preview === null || op.removal_preview.media_id !== op.item.summary.media_id) throw failure("E_CAPTURE_CHANGED", "review this removal again.");
-  const request = { expected_acquisition_revision: op.removal_preview.acquisition_revision };
-  await run(op, async () => {
-    await requireDestination(op);
-    op.write = { kind: "removal", request };
-    await sendRemoval(op);
-  });
-}
-/** A fresh choice cannot silently address a source's superseded holder. Reads
- * validate the frozen choice; they never replace its library/removal guards. */
-async function requireDestination(op: Operation): Promise<void> {
-  const destination = op.destination;
-  if (destination === null) throw new Error("saved control requires a destination");
-  if (destination.source_attempt_id === null) return;
-  const latest = await account(op).client.sourceAttempt(destination.source_attempt_id, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-  current(op);
-  if (latest.media_id !== destination.media_id) {
-    op.phase = "unavailable";
-    throw failure("E_CAPTURE_TARGET_CHANGED", "this item’s destination changed. check its current destination before making a new choice.");
-  }
-}
-/** Every return from auth, permission or retry resumes the same command. An
- * accepted receipt only rereads; it can never become another add by resuming. */
-async function resume(op: Operation): Promise<void> {
-  if (!await requireOrigins(op) || !await ensureSession(op)) return;
-  if (op.write?.kind === "removal") await sendRemoval(op);
-  else if (op.write?.kind === "placement") await sendPlacement(op);
-  else if (op.destination !== null && op.write === null) op.phase = "saved";
-  else await add(op);
-}
-async function sendRemoval(op: Operation): Promise<void> {
-  if (op.write?.kind !== "removal" || op.item === null) throw new Error("removal requires its frozen item");
-  op.sent = true;
-  push();
-  try { await account(op).client.removeItem(op.item.summary.media_id, op.write.request, AbortSignal.timeout(REQUEST_TIMEOUT_MS)); }
-  catch (error) {
-    // A newer acquisition fences this exact removal, including an unanswered
-    // predecessor. It requires a new review; never borrow the new revision.
-    if (error instanceof CaptureFailureError && error.status === 409) { op.unknown = false; op.sent = false; op.removal_preview = null; }
-    throw error;
-  }
-  current(op); op.phase = "removed"; op.write = null; op.unknown = false; op.sent = false; op.removal_preview = null; op.failure = null; push();
-}
-async function login(op: Operation): Promise<void> {
-  if (!await requireOrigins(op)) return;
-  const identityOp = op;
-  try {
-    // Auth recovery must not force forgetting an unanswered original-account
-    // command. Retire only the wrong account's credential, keeping that command.
-    if (session !== null && op.account_id !== null && session.user_id !== op.account_id) {
-      if (token !== null) await nexus(token).revoke(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-      token = null; session = null;
-      await browser.storage.local.remove(CREDENTIAL_KEY);
-    }
-    if (token === null) {
-      const state = crypto.randomUUID();
-      let returned: string;
-      try { returned = await browser.identity.launchWebAuthFlow({ interactive: true,
-        url: `${__NEXUS_ORIGIN__}/extension/connect/start?redirect_uri=${encodeURIComponent(browser.identity.getRedirectURL())}&state=${state}` }); }
-      catch { throw failure("E_CAPTURE_LOGIN", "sign-in didn’t finish."); }
-      if (operation !== identityOp) return;
-      const reply = new URLSearchParams(new URL(returned).hash.slice(1));
-      const issued = reply.get("token");
-      if (reply.get("state") !== state || issued === null) throw failure("E_CAPTURE_LOGIN", "sign-in didn’t finish.");
-      await browser.storage.local.set({ [CREDENTIAL_KEY]: { token: issued } });
-      token = issued; session = null;
-    }
-    await resume(op);
-  } finally { if (operation === identityOp) await present(op.source.window_id, op); }
-}
-async function disconnect(windowId: number | null): Promise<void> {
-  await ready;
-  if (unresolved(operation) || revoking) { notice = "another change is in progress. disconnect has not started."; push(); if (windowId !== null) await present(windowId, operation); return; }
-  revoking = true;
-  if (operation !== null && (operation.phase === "permission" || operation.phase === "auth")) {
-    operation.phase = "failed";
-    operation.required_origins = [];
-    operation.retryable = false;
-  }
-  const credential = token;
-  try {
-    if (credential !== null) await nexus(credential).revoke(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    if (token === credential) { token = null; session = null; await browser.storage.local.remove(CREDENTIAL_KEY); }
-    revocationFailure = null; notice = "disconnected from nexus.";
-  } catch (error) { revocationFailure = await report(error); session = null; notice = "couldn’t confirm disconnection."; }
-  finally { revoking = false; push(); if (windowId !== null) await present(windowId, null); }
-}
 async function menuClick(info: browser.menus.OnClickData, tab: browser.tabs.Tab | undefined): Promise<void> {
   await ready;
-  const windowId = tab?.windowId ?? (await browser.windows.getLastFocused()).id ?? null;
+  const windowId = tab?.windowId ?? (await browser.windows.getLastFocused()).id;
+  if (windowId === undefined) return;
   if (info.menuItemId === DISCONNECT_ID) { await disconnect(windowId); return; }
-  if (info.menuItemId !== MENU_ID || tab?.id === undefined || windowId === null || typeof info.linkUrl !== "string") return;
-  const frameId = info.frameId ?? 0;
-  const sourceUrl = info.frameUrl ?? info.pageUrl ?? tab.url;
-  if (sourceUrl === undefined) return;
-  const op = admit({ kind: "link", window_id: windowId, tab_id: tab.id, document_id: null, frame_id: frameId,
-    source_url: sourceUrl, target_url: info.linkUrl, same_origin: false }, { title: info.linkText?.trim() || null, byline: null }, crypto.randomUUID());
-  if (op !== null) void run(op, async () => {
-    if (typeof info.targetElementId !== "number") throw failure("E_CAPTURE_LINK", "that link is gone. right-click it again.");
-    const injection = await inject({ tabId: op.source.tab_id, frameIds: [frameId] }, sender => sender.tab?.id === op.source.tab_id && sender.frameId === frameId && sender.url === sourceUrl,
-      AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    op.source.document_id = injection.documentId;
-    const reply = await injection.request({ kind: "bind", targetElementId: info.targetElementId, linkUrl: op.source.target_url });
-    if (reply.kind !== "bound") throw failure("E_CAPTURE_LINK", "that link is gone. right-click it again.");
-    op.source.same_origin = reply.sameOrigin; await add(op);
-  });
-  await present(windowId, op ?? operation);
+  if (info.menuItemId === PEEK_ID) { await present(windowId, null); return; }
+  if (info.menuItemId !== MENU_ID || typeof info.linkUrl !== "string") return;
+  // justify-ignore-error: a failed birth opens the drop without the click; see the contract's trade-offs.
+  await present(windowId, await click(info.linkUrl, cardOf(info.linkUrl, info.linkText?.trim() || null), null).catch(() => null));
 }
+
 async function addX(raw: unknown, sender: browser.runtime.MessageSender): Promise<{ accepted: boolean; message: string | null }> {
   await ready;
   try {
@@ -684,10 +523,186 @@ async function addX(raw: unknown, sender: browser.runtime.MessageSender): Promis
     const preview = expectExactRecord(v.preview, ["title", "byline"], "preview");
     const title = expectNullableString(preview.title, "title"); const byline = expectNullableString(preview.byline, "byline");
     if ((title?.length ?? 0) > 1024 || (byline?.length ?? 0) > 1024) throw failure("E_CAPTURE_SOURCE", "nexus couldn’t identify this source.");
-    const op = admit({ kind: "x", window_id: sender.tab.windowId, tab_id: sender.tab.id, document_id: sender.documentId,
-      frame_id: 0, source_url: sourceUrl, target_url: targetUrl, same_origin: true }, { title, byline }, expectCanonicalRfcUuid(v.activation_id, "activation id"));
-    if (op !== null) void run(op, () => add(op, true));
-    await present(sender.tab.windowId, op ?? operation);
-    return { accepted: op !== null || operation?.source.target_url === targetUrl, message: notice };
-  } catch (error) { const shown = await report(error); return { accepted: false, message: shown.message }; }
+    // an x status sends its link with the share's preview; an x article is read in its tab, the only one that can read it
+    let storeMessage = STORE_REFUSAL.message;
+    // justify-ignore-error: the popup still opens on the drop; x's page receives the store failure.
+    const id = await click(targetUrl, cardOf(targetUrl, title, byline), sender.tab.id).catch((error: unknown) => {
+      if (full(error)) storeMessage = NO_ROOM.message;
+      return null;
+    });
+    await present(sender.tab.windowId, id);
+    return id === null ? { accepted: false, message: storeMessage } : { accepted: true, message: null };
+  } catch (error) {
+    return { accepted: false, message: error instanceof CaptureFailureError ? error.failure.message : "nexus couldn’t identify this source." };
+  }
+}
+
+// --- popups ----------------------------------------------------------------------
+
+async function act(view: View, command: ViewCommand): Promise<void> {
+  await ready;
+  switch (command.kind) {
+    case "hello": {
+      const pending = presentations.get(command.window_id);
+      let primary: string | null;
+      if (pending !== undefined) { presentations.delete(command.window_id); primary = pending.primary; }
+      else {   // a toolbar click on the window's active tab
+        const [tab] = await browser.tabs.query({ active: true, windowId: command.window_id });
+        // justify-ignore-error: a failed birth opens the drop without the click; see the contract's trade-offs.
+        primary = tab?.id === undefined ? null : await click(tab.url ?? "", cardOf(tab.url ?? ""), tab.id).catch(() => null);
+      }
+      view.window_id = command.window_id;   // only now is the port sent anything: its first frame carries its primary
+      show(view, primary);
+      void wake();
+      return;
+    }
+    case "undo":
+      await commit(command.id, record => {
+        const next = undo(record);
+        if (next !== record) claims.get(command.id)?.control.abort();
+        return next;
+      });
+      void push();
+      void pump(command.id);
+      return;
+    case "again": await commit(command.id, again); void push(); void pump(command.id); return;
+    case "sign_in": if (view.window_id !== null) await signIn(view.window_id, view.primary); return;
+  }
+}
+
+function show(view: View, primary: string | null): void {
+  view.primary = primary; view.learnt = null;
+  if (primary !== null) view.shown.add(primary);
+  void push();
+}
+
+/** Open the popup in a window on a record, or on the drop alone. A port already
+    answered there takes it as its primary; else it waits, one a window, for the
+    popup's hello, pinning its record five seconds at most. */
+async function present(windowId: number, primary: string | null): Promise<void> {
+  const open = [...views.values()].find(view => view.window_id === windowId);
+  if (open !== undefined) { show(open, primary); return; }
+  const pending = { primary };
+  presentations.set(windowId, pending);
+  const unpin = () => {
+    if (presentations.get(windowId) === pending) presentations.delete(windowId);
+    if (primary !== null) void sweep(primary, false);
+  };
+  setTimeout(unpin, PRESENTATION_MS);
+  try {
+    if ((await browser.windows.get(windowId)).focused) await browser.browserAction.openPopup({ windowId }); else unpin();
+  } catch { unpin(); } // justify-ignore-error: presentation is optional; the record is stored and the badge speaks for it.
+}
+
+/** Tell every answered popup what it shows, and the badge what waits. */
+async function push(): Promise<void> {
+  const turn = ++pushes;
+  let records: DropRecord[] | null = null;
+  // justify-ignore-error: an unavailable store shows its read failure without changing its records.
+  try { records = await all(); } catch { records = null; }
+  if (turn !== pushes) return;   // a later push carries newer state
+  const now = gate();
+  for (const [port, view] of views) {
+    if (view.window_id === null) continue;
+    const message: ViewMessage = records === null ? { primary: STORELESS.id, slips: [slip(STORELESS, now, null)] } : told(view, records, now);
+    try { port.postMessage(message); }
+    catch { views.delete(port); } // justify-ignore-error: a native port may close before onDisconnect
+  }
+  if (records !== null) void browser.browserAction.setBadgeText({ text: badge(records, new Set([...views.values()].flatMap(view => [...view.refusals])), now) });
+}
+
+/** What a port is sent: its primary; then every refusal; then every record still
+    moving or once shown here, newest first. A read in progress sends its own
+    slip under the id its record will take. */
+function told(view: View, records: DropRecord[], now: Gate): ViewMessage {
+  const stored = new Set(records.map(record => record.id));
+  const entries = [
+    ...records.filter(record => record.stage.at === "Refused" || effect(record) !== null || view.shown.has(record.id)).map(record => ({
+      at: record.at, refusal: record.stage.at === "Refused", record,
+      slip: slip(record, now, record.stage.at === "Kept" && view.learnt?.media_id === record.stage.media_id ? view.learnt.read : null) })),
+    ...[...reads.values()].filter(read => !stored.has(read.id)).map(read => ({ at: read.at, refusal: false, record: null,
+      slip: { id: read.id, url: read.url, card: read.card, cover: null, discs: ["breathing", "off", "off"], word: "reading",
+        tail: "keep this tab open", verbs: [], open_url: null } satisfies Slip })),
+  ].sort((a, b) => b.at - a.at);
+  const primary = entries.find(entry => entry.slip.id === view.primary);
+  const ordered = [...(primary === undefined ? [] : [primary]),
+    ...entries.filter(entry => entry !== primary && entry.refusal), ...entries.filter(entry => entry !== primary && !entry.refusal)];
+  for (const entry of ordered) { view.shown.add(entry.slip.id); if (entry.refusal) view.refusals.add(entry.slip.id); }
+  if (primary === undefined) return { primary: null, slips: ordered.map(entry => entry.slip) };
+  const image = primary.slip.card.image, stage = primary.record?.stage;
+  if (image !== null && view.picture?.url !== image) void picture(view, image);
+  if (stage?.at === "Kept" && view.learnt?.media_id !== stage.media_id) void poll(view, stage.media_id, stage.attempt_id);
+  const cover = view.picture !== null && view.picture.url === image ? view.picture.cover : null;
+  return { primary: primary.slip.id, slips: ordered.map(entry => entry === primary ? { ...entry.slip, cover } : entry.slip) };
+}
+
+/** The page's declared picture, once a port, without cookies or referrer, read
+    no further than its bound. It is never stored and never reaches nexus. */
+async function picture(view: View, url: string): Promise<void> {
+  const taken: { url: string; cover: Slip["cover"] } = { url, cover: null };
+  view.picture = taken;
+  try {
+    const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const type = response.headers.get("content-type")?.split(";")[0].trim() ?? "";
+    if (!response.ok || !type.startsWith("image/") || response.body === null) return;
+    const reader = response.body.getReader(), chunks: Uint8Array<ArrayBuffer>[] = [];
+    let size = 0;
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > PICTURE_MAX_BYTES) { await reader.cancel(); return; }
+      chunks.push(chunk.value);
+    }
+    taken.cover = { bytes: await new Blob(chunks).arrayBuffer(), type };
+    void push();
+  } catch { /* justify-ignore-error: a picture is decoration; without one the slip wears cloth. */ }
+}
+
+/** While a port's primary is kept, read its item: what makes it readable, and
+    the summary that replaces the card. */
+async function poll(view: View, media_id: string, attempt_id: string | null): Promise<void> {
+  const learnt: { media_id: string; read: Read | null } = { media_id, read: null };
+  view.learnt = learnt;
+  for (const delay of [0, ...RECEIPT_POLL_MS]) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+    const credential = token;
+    if (view.learnt !== learnt || credential === null) return;
+    try {
+      const { client } = await account(credential);
+      const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+      const attempt = attempt_id === null ? null : await client.sourceAttempt(attempt_id, signal);
+      const item = await client.item(attempt?.media_id ?? media_id, signal);
+      learnt.read = { readable: item.has_readable_copy, summary: item.summary };
+      void push();
+      if (item.has_readable_copy || attempt === null || attempt.settled) return;
+    } catch { return; } // justify-ignore-error: a receipt read is optional; the next popup reads afresh.
+  }
+}
+
+async function signIn(windowId: number, primary: string | null): Promise<void> {
+  try {
+    const state = crypto.randomUUID();
+    const returned = await browser.identity.launchWebAuthFlow({ interactive: true,
+      url: `${__NEXUS_ORIGIN__}/extension/connect/start?redirect_uri=${encodeURIComponent(browser.identity.getRedirectURL())}&state=${state}` });
+    const reply = new URLSearchParams(new URL(returned).hash.slice(1));
+    const issued = reply.get("token");
+    if (reply.get("state") !== state || issued === null) return;
+    await browser.storage.local.set({ [CREDENTIAL_KEY]: { token: issued } });
+    token = issued;
+    await account(issued);   // rule 7 now, though every pump reads the session before its record
+  } catch { /* justify-ignore-error: a sign-in that did not finish leaves its slips saying sign in to send. */ }
+  finally { await wake(); await present(windowId, primary); }
+}
+
+/** The drop opens at the press. The credential is forgotten only once nexus
+    confirms its revocation; the open drop's slips then say sign in to send. */
+async function disconnect(windowId: number): Promise<void> {
+  const credential = token;
+  void present(windowId, null);
+  if (credential === null) return;
+  // justify-ignore-error: the credential stays until nexus confirms its revocation; disconnecting again retries.
+  try { await nexus(credential).revoke(AbortSignal.timeout(REQUEST_TIMEOUT_MS)); } catch { return; }
+  await signOut(credential);
+  void push();
 }
