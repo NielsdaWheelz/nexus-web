@@ -166,8 +166,7 @@ export default function EvidenceRow({ entry, lead, actions, active, presence, pl
       if (event.pointerType !== "touch" && markId && !rowWindow.moving()) verbs.hover(markId);
     },
     onPointerMove: (event: React.PointerEvent) => {
-      if (event.pointerType !== "touch" && event.buttons === 0 && markId &&
-        (event.movementX !== 0 || event.movementY !== 0)) verbs.hover(markId);
+      if (event.isTrusted && event.pointerType !== "touch" && event.buttons === 0 && markId) verbs.hover(markId);
     },
     onPointerLeave: (event: React.PointerEvent) => {
       if (event.pointerType !== "touch" && markId) verbs.hover(null);
