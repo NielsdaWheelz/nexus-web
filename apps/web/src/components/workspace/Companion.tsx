@@ -18,7 +18,6 @@ import { paneSourceKey, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { FindResults } from "@/components/find/FindBar";
 import { observeScrollMotion, type ScrollMotion } from "@/lib/collections/scrollMotion";
 import { CompanionScrollMotion } from "@/lib/workspace/paneReturnMemento";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import HeaderMenuButton from "@/components/menus/HeaderMenuButton";
 import Button from "@/components/ui/Button";
 import MobileSheet from "@/components/ui/MobileSheet";
@@ -231,27 +230,12 @@ export function companionAction(
   paneId: string,
   expanded: boolean,
 ): PaneCompanionAction {
-  const menuLabels = {
-    collapsed: "Show inspector",
-    expanded: "Hide inspector",
-  };
   return {
-    kind: "command",
-    id: "resource-inspector-companion",
-    label: "Inspector",
+    label: expanded ? "Hide inspector" : "Show inspector",
     icon: <Icon.Inspector aria-hidden="true" />,
-    // the controller owns focus return.
-    restoreFocusOnClose: false,
-    state: expanded
-      ? {
-          kind: "disclosure",
-          expanded: true,
-          controls: paneSecondaryRegionId(paneId),
-          menuLabels,
-        }
-      : { kind: "disclosure", expanded: false, menuLabels },
-    onSelect: ({ triggerEl }) =>
-      controller.toggleSecondaryPane({ returnFocusTo: triggerEl }),
+    expanded,
+    controls: expanded ? paneSecondaryRegionId(paneId) : undefined,
+    toggle: opener => controller.toggleSecondaryPane({ returnFocusTo: opener }),
   };
 }
 
@@ -510,14 +494,8 @@ export default function Companion(props: {
     />
   ) : null;
   const header = (requestDismiss: () => void) => {
-    const resourceMenu = presentation === "Column" || !props.resourceRef ? null
-      : props.headerMenu ? <HeaderMenuButton subject={props.headerMenu} returnFocus={() => closeRef.current} />
-      : <ContextualActionMenu navigation={null}
-        sections={[]}
-        resourceRef={props.resourceRef}
-        title={props.resourceTitle}
-        subjectKey={`companion:${paneId}:${activeId}:${props.resourceRef}`}
-      />;
+    const resourceMenu = presentation !== "Column" && props.headerMenu
+      ? <HeaderMenuButton subject={props.headerMenu} returnFocus={() => closeRef.current} /> : null;
     const closeButton = (
       <Button
         ref={closeRef}

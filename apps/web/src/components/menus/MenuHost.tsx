@@ -4,7 +4,7 @@ import { createContext, useLayoutEffect, useRef, useState, type ReactNode } from
 import { createPortal, flushSync } from "react-dom";
 import MobileSheet from "@/components/ui/MobileSheet";
 import { busyActionIds, useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { admissionReason } from "@/lib/actions/catalog";
+import { admissionReason } from "@/lib/actions/command";
 import { isStaleBuild } from "@/lib/api/client";
 import { lecternControl, lecternMembershipIntent } from "@/lib/lectern/lectern";
 import { externalMediaId } from "@/lib/menus/external";

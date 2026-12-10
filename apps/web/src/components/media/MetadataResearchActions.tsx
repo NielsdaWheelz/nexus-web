@@ -7,7 +7,7 @@ import { Fact, Failed, VerbControl } from "@/components/feedback/Fact";
 import { sentence } from "@/components/feedback/stage";
 import { deviceFor } from "@/components/menus/MenuHost";
 import Button from "@/components/ui/Button";
-import { BLOCKED_COPY } from "@/lib/actions/catalog";
+import { BLOCKED_COPY } from "@/lib/actions/command";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { admissionTransport, TRANSPORT_LINES } from "@/lib/api/failure";
 import type { Schema } from "@/lib/api/wire";
@@ -68,10 +68,7 @@ export default function MetadataResearchActions({
     run({
       ref,
       id: "RetryMetadata",
-      label: metadataResearchLabel(null, retry.purpose),
       feedbackLabel: metadataResearchLabel(null, retry.purpose).toLowerCase(),
-      title: "",
-      confirmation: null,
       tracked: false,
       execute: () => landing(trigger, async () => {
         const result = await admissions.admit({ kind: "MetadataResearch", mediaId, title, purpose: retry.purpose,
@@ -86,7 +83,7 @@ export default function MetadataResearchActions({
   };
   const pendingFeedback = pending === null ? null : resendFeedback({ line: { fact: metadataOperationName(retry.purpose) },
     resend: { label: "retry", commandKey: `RetryMetadata:${pending.key}`, busy: pending.kind === "sending",
-      run: () => run({ ref, id: "RetryMetadata", label: "retry", feedbackLabel: "retry", title: "", confirmation: null, tracked: false,
+      run: () => run({ ref, id: "RetryMetadata", feedbackLabel: "retry", tracked: false,
         execute: () => admissions.retry(pending) }) } });
   return (
     <>

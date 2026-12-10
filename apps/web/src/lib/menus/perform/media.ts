@@ -140,7 +140,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   ResetProgress: ({ thing: { summary } }, { command, ctx, id, title }) => command("ResetProgress",
     () => ctx.consumption.resetProgress(id, summary.media_kind === "podcast_episode" ? { title, playable: summary.can_play } : null),
     { remote: true }),
-  RemoveFromNexus: ({ thing: { summary } }, { command, ctx, id, ref, focus }) => command("RemoveMedia", async acknowledge => {
+  RemoveFromNexus: ({ thing: { summary } }, { command, ctx, id, ref }) => command("RemoveMedia", async acknowledge => {
     try {
       await deleteMedia(id, summary.verbs.acquisition_revision);
     } catch (error) {
@@ -152,7 +152,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
     if (!ctx.isActive()) return;
     ctx.mediaContinuations.forgetDeletedMedia(id);
     settleDeletedResourcePanes({ workspace: ctx.workspace(), deletedRef: ref, fallbackHref: "/libraries" });
-  }, { rawWrite: true, remote: true, afterRemoval: focus.returnFocusFallback }),
+  }, { rawWrite: true, remote: true }),
 };
 
 export function performMedia<V extends MediaVerb>(
@@ -160,5 +160,5 @@ export function performMedia<V extends MediaVerb>(
 ): ReturnType<Run> {
   const { media_id: id, title } = choice.thing.summary;
   const ref = `media:${id}` as const;
-  return handlers[choice.verb](choice, { ctx, id, ref, title, ...menuCommands(ctx, run, origin, { ref, title }, true) });
+  return handlers[choice.verb](choice, { ctx, id, ref, title, ...menuCommands(ctx, run, origin, ref, true) });
 }

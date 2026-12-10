@@ -461,7 +461,7 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   return <ResourceBranch value={childrenBranch}>
     <li {...rootProps} ref={attachRow} className={cx(styles.row, props.inSource && styles.inSource, inRow && styles.inRow, rootProps?.className)}
       tabIndex={rootProps?.tabIndex ?? 0} aria-label={rootProps?.["aria-label"] ?? `outline item: ${label}`}
-      aria-haspopup={context["aria-haspopup"]}
+      aria-keyshortcuts={hasMenu ? "Shift+F10" : undefined}
       onContextMenu={event => {
         rootProps?.onContextMenu?.(event);
         if (ownsRowMenu(event.target)) context.onContextMenu?.(event);

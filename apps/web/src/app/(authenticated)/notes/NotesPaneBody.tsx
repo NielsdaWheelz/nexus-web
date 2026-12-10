@@ -137,7 +137,7 @@ export default function NotesPaneBody() {
   });
   usePaneChrome({
     primaryAction: { kind: "link", id: "NewPage", label: "new page", icon: <Icon.Add aria-hidden="true" />,
-      keepOnNarrowHeader: true, href: "/pages/new",
+      href: "/pages/new",
       onActivate: event => activateTargetLink({ event, runtime, target: { href: "/pages/new" }, entry: { kind: "FocusPageField", field: "title" } }) },
     query: { kind: "Collation", collation: {
       words: { label: "filter pages", value: visit.filter, applied: visit.filter,
@@ -145,7 +145,7 @@ export default function NotesPaneBody() {
         onSubmit: null, rows: {status: complete
           ? {kind: "Complete", visibleCount: current.total, totalCount: current.source_total, unit: UNIT}
           : {kind: error === null ? "Partial" : "Failed", visibleCount: 0, loadedCount: 0, unit: UNIT},
-        announce: complete}, notice: null, verbs: [] },
+        announce: complete}, notice: null },
       dimensions: [], order: { value: visit.order === "worked" ? null : "title", rest: "last worked in",
         keys: [{ label: "title", ways: [{ value: "title", label: null, word: "by title" }] }],
         onChange: value => setVisit(previous => ({...previous, order: value === "title" ? "title" : "worked"})), note: null },

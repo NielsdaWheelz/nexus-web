@@ -5,7 +5,6 @@ import { flushSync } from "react-dom";
 import ItemLink from "@/components/resources/ItemLink";
 import FeedAcquisitionDialog from "@/components/feeds/FeedAcquisitionDialog";
 import FeedEntryRemovalDialog from "@/components/feeds/FeedEntryRemovalDialog";
-import MediaRemovalDialog from "@/components/media/MediaRemovalDialog";
 import FeedStopDialog from "@/components/feeds/FeedStopDialog";
 import LibrarySettingsDialog from "@/components/LibrarySettingsDialog";
 import ResourceMetadataOverlay from "@/components/resources/ResourceMetadataOverlay";
@@ -114,7 +113,6 @@ export function ResourceOverlays({
       ) : null}
       {overlay?.kind === "SubscribeFeed" ? <FeedAcquisitionDialog key={overlay.key} mode="follow" target={overlay.target} feedKind={overlay.feedKind} title={overlay.title} libraryId={overlay.libraryId} onAccepted={overlay.onAccepted} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
       {overlay?.kind === "RemoveFeedEntry" ? <FeedEntryRemovalDialog key={overlay.key} mediaId={overlay.mediaId} title={overlay.title} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
-      {overlay?.kind === "RemoveMedia" ? <MediaRemovalDialog key={overlay.key} mediaId={overlay.mediaId} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
       {overlay?.kind === "UnsubscribeFeed" ? <FeedStopDialog key={overlay.key} feedId={overlay.feedId} feedKind={overlay.feedKind} title={overlay.title} libraryId={overlay.libraryId} items="keep" successFocus={overlay.successFocus} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
       {overlay?.kind === "RemoveFeedItems" ? <FeedStopDialog key={overlay.key} feedId={overlay.feedId} feedKind={overlay.feedKind} title={overlay.title} libraryId={null} items="remove" returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
     </PaneReturnVisitScope>

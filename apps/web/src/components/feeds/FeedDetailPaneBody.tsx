@@ -10,8 +10,7 @@ import { PlaybackSourceContext, captureSavedView, capturePlaybackSource } from "
 import CollectionView from "@/components/collections/CollectionView";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import IndexedMediaRow from "@/components/collections/IndexedMediaRow";
-import { admissionReason, BLOCKED_COPY } from "@/lib/actions/catalog";
-import type { FeedActionSubject } from "@/lib/actions/inlineActions";
+import { admissionReason, BLOCKED_COPY } from "@/lib/actions/command";
 import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
 import { useOutcome } from "@/components/feedback/Feedback";
 import { Fact, Failed } from "@/components/feedback/Fact";
@@ -194,7 +193,7 @@ function FeedDetailPane({ feedId, kind }: { readonly feedId: string; readonly ki
     words: {
       label: `filter ${noun}`, value: filterRows.query, applied: filterRows.query,
       onChange: filterRows.onQueryChange, onClear: filterRows.clearQuery,
-      standing: false, onSubmit: null, notice: null, verbs: [],
+      standing: false, onSubmit: null, notice: null,
       rows: { status: filterRows.rowStatus, announce: episodes.status === "ready" && episodeFailure === null },
     },
     dimensions: [],
@@ -252,13 +251,9 @@ function FeedDetailPane({ feedId, kind }: { readonly feedId: string; readonly ki
     if (kind === "podcast") here.push(review({ kind: "Review", verb: "TranscribeView",
       choice: { ...command, overlay: { kind: "TranscribePodcastEpisodes", podcastId: feedId, state: episodeStates[known], title } } }));
   }
-  const subject: FeedActionSubject | null = !live || !remoteReady() || podcast === undefined ? null : {
-    target: { kind: "Canonical", feed_id: feedId }, feedKind: kind, title: podcast.title,
-    facts: headError !== null
-      ? { kind: "Failed", observedSubscribed: ready?.source.kind === "live" ? following : null, error: headError, retry: head.refetch, retrying: head.status === "failed" ? head.retrying : head.status === "ready" && head.refreshing }
-      : head.status !== "ready" || head.refreshing || !head.fresh
-        ? { kind: "Resolving", observedSubscribed: ready?.source.kind === "live" ? following : null } : { kind: "Ready", resolution: { kind: "Canonical", feed_id: feedId, feed_kind: kind, title: head.data.feed.title, verbs: head.data.verbs } },
-  };
+  const subscription = !live || !remoteReady() ? null
+    : headError !== null ? "Failed"
+    : ready?.source.kind === "live" ? "Available" : "Checking";
   usePaneChrome({
     displayTitle: podcast?.title,
     views: {
@@ -311,7 +306,7 @@ function FeedDetailPane({ feedId, kind }: { readonly feedId: string; readonly ki
           {ready && podcast ? <FeedTitlePage feed={podcast} knownCount={ready.data.entry_counts.known_count} destinations={destinations}
             playbackSettings={ready.data.playback_settings}
             editPlayback={live && remoteReady() ? () => ctx.overlays.open({ kind: "PodcastSettings", podcastId: feedId }) : null}
-            subject={subject}
+            subscription={subscription}
             removal={live ? { reason } : null}
             revalidate={revalidate}
             lines={{

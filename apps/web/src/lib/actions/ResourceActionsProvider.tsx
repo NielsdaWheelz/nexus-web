@@ -22,13 +22,12 @@ import { useWorkGuard } from "@/lib/unsavedWork";
 import type { MetadataSubject } from "./subjects";
 import type { CollectionSelection, CollectionTarget } from "@/lib/consumption/api";
 import type { EpisodeState } from "@/lib/podcasts/api";
-import Button from "@/components/ui/Button";
-import Dialog from "@/components/ui/Dialog";
 import { useMediaContinuationOwner } from "@/lib/actions/mediaContinuation";
-import { actionOutcome, type ActionId } from "@/lib/actions/catalog";
 import {
   ResourceActionFailure,
   ResourceActionUnknown,
+  actionOutcome,
+  type ActionId,
   type ActionCommand,
 } from "@/lib/actions/command";
 import { ResourceOverlays } from "@/lib/actions/ResourceOverlays";
@@ -88,7 +87,6 @@ export type Overlay =
   | { readonly kind: "FeedLibraries"; readonly target: FeedTarget; readonly feedKind: "podcast" | "article"; readonly title: string; readonly successFocus?: ReturnFocusTarget }
   | { readonly kind: "SubscribeFeed"; readonly target: FeedTarget; readonly feedKind: "podcast" | "article"; readonly title: string; readonly libraryId: string | null; readonly onAccepted?: () => void }
   | { readonly kind: "RemoveFeedEntry"; readonly mediaId: string; readonly title: string }
-  | { readonly kind: "RemoveMedia"; readonly mediaId: string }
   | { readonly kind: "UnsubscribeFeed"; readonly feedId: string; readonly feedKind: "podcast" | "article"; readonly title: string; readonly libraryId: string | null; readonly successFocus?: ReturnFocusTarget }
   | { readonly kind: "RemoveFeedItems"; readonly feedId: string; readonly feedKind: "podcast" | "article"; readonly title: string };
 
@@ -140,20 +138,6 @@ export interface ActionContext {
   readonly mediaContinuations: ReturnType<typeof useMediaContinuationOwner>;
   readonly feedLibraryCreation: ReturnType<typeof useDestinationCreation>;
   readonly overlays: { readonly open: (overlay: Overlay, origin?: OverlayOrigin) => void };
-}
-
-/** Server-only commands are fenced at invocation, including after confirmation.
- * Player/queue/download and live writing operations retain their own policies. */
-const REMOTE_ACTIONS: ReadonlySet<string> = new Set<ActionId>([
-  "Metadata", "MarkCollectionFinished", "MarkCollectionUnread", "AddUnfinishedToLectern", "TranscribePodcastEpisodes", "LeaveLibrary", "Consumption", "ResetProgress", "LibraryPlacement", "LecternMembership",
-  "SubscribeFeed", "UnsubscribeFeed", "FeedLibraries", "AddEpisodeToAll", "RemoveFeedEntry", "RemoveFeedItems",
-  "RefreshFeed", "Chat", "Share", "DownloadOriginal",
-  "RetrySource", "RepairSource", "RepairSearch", "RefreshSource", "RetryUpload", "RetryMetadata",
-  "LibrarySettings", "PodcastSettings", "RemoveUpload", "Dismiss",
-  "RemoveMedia", "DeleteLibrary", "DeleteTurn", "RetryTurn",
-]);
-export function resourceActionRequiresRemote(id: string, tracked = true): boolean {
-  return REMOTE_ACTIONS.has(id.startsWith("View.") ? id.split(".")[1] : id) || id === "Transcript" && tracked;
 }
 
 interface Runtime {
@@ -238,7 +222,7 @@ type Execution = {
 
 /**
  * The shell's one action runtime: the facts every verb reads, the busy set,
- * confirmation and failure reporting, and the overlays verbs open.
+ * failure reporting and the overlays verbs open.
  */
 export default function ResourceActionsProvider({
   children,
@@ -284,7 +268,6 @@ export default function ResourceActionsProvider({
   // Native receipt uncertainty is durable device work, outside remote write admission/guards.
   const [localUnknown, setLocalUnknown] = useState<ReadonlyMap<string, { readonly line: Line; readonly attempt: number; readonly modal: Outcome["modal"] }>>(new Map());
   useLayoutEffect(() => () => { for (const attempt of attempts.values()) attempt.release(); }, [attempts]);
-  const [confirmation, setConfirmation] = useState<{ readonly command: ActionCommand; readonly outcome: Outcome } | null>(null);
   const podcastEpisodes = usePodcastEpisodeCommands(accountId, setDefect);
   const feeds = useFeedCommands(accountId, setDefect);
   const podcastSettings = usePodcastSettingsOwner(accountId, setDefect);
@@ -392,10 +375,6 @@ export default function ResourceActionsProvider({
       const workId = `resource-action:${key}`;
       const previous = attempts.get(key);
       if (previous?.phase === "Running" || command.tracked && busy.keys().has(key)) return;
-      if (command.confirmation) {
-        setConfirmation({ command, outcome });
-        return;
-      }
       const same = previous?.command === command;
       if (previous && previous.line !== null && !same &&
         !workGuard.confirmLoss({ scopes: [], ownerIds: [workId] })) return;
@@ -492,18 +471,6 @@ export default function ResourceActionsProvider({
   return (
     <RuntimeContext.Provider value={runtime}><WorkOverlayContext value={overlay?.kind === "HabitHistory" ? overlay.ref : null}>
       {children}
-      <Dialog open={confirmation !== null} title={confirmation?.command.confirmation?.title ?? "confirm change"}
-        returnFocusFallback={confirmation?.command.afterRemoval} onClose={() => setConfirmation(null)}>
-        {confirmation?.command.confirmation ? <>
-          <p>{confirmation.command.confirmation.body.replaceAll("{title}", () => confirmation.command.title)}</p>
-          <Button emphasis="strong" tone="danger" onClick={() => {
-            const { command, outcome } = confirmation;
-            setConfirmation(null);
-            run({ ...command, confirmation: null }, outcome);
-          }}>{confirmation.command.label}</Button>{" "}
-          <Button onClick={() => setConfirmation(null)}>cancel</Button>
-        </> : null}
-      </Dialog>
     </WorkOverlayContext></RuntimeContext.Provider>
   );
 }

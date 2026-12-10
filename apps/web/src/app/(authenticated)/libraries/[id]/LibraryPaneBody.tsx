@@ -292,12 +292,11 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   const here: HereRow[] = admitted ? Object.values(feedDirectories).map(({ verb, href }) => ({
     kind: "Available", verb, run: () => { router.push(href); },
   })) : [];
-  if (importHere) here.unshift({ kind: "Available", verb: "ImportHere", run: ({ opener }) => importHere(opener) });
   usePaneChrome({
     displayTitle: library === null ? undefined : name,
     primaryAction: importHere === null ? undefined : { kind: "command", id: "ViewAction.Library.Import",
       label: verbDefinition("ImportHere").word, icon: <Icon.Upload aria-hidden="true" />,
-      restoreFocusOnClose: false, onSelect: ({ triggerEl }) => importHere(triggerEl) },
+      onSelect: ({ triggerEl }) => importHere(triggerEl), narrowMenu: [{ kind: "Available", verb: "ImportHere", run: ({ opener }) => importHere(opener) }] },
     views: !admitted || library === null ? undefined : {
       label: "library view", value: projection ?? "", items: views,
       onSelect: value => change({ projection: value || null }),
@@ -305,7 +304,7 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
     query: !admitted || library === null ? undefined : { kind: "Collation", collation: {
       words: { label: "filter entries", value: filterRows.query, applied: filterRows.query,
         onChange: filterRows.onQueryChange, onClear: filterRows.clearQuery, standing: false, onSubmit: null,
-        rows: { status: filterRows.rowStatus, announce: list.status === "ready" && failure === null }, notice: null, verbs: [] },
+        rows: { status: filterRows.rowStatus, announce: list.status === "ready" && failure === null }, notice: null },
       dimensions: [{ kind: "One", id: "entry_type", label: "type", rest: "all types", restCount: list.status === "ready" ? shown.filter(entry => matchesPaneFilterQuery(text, fields(entry))).length : undefined, value: type,
         options: ENTRY_TYPES.map(option => ({ ...option,
           sign: mediaKindGlyph(option.value),

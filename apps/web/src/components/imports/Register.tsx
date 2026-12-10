@@ -6,7 +6,6 @@ import CollectionView, { type CollectionViewRowRenderProps } from "@/components/
 import IndexedMediaRow from "@/components/collections/IndexedMediaRow";
 import OpmlBatchRow from "@/components/feeds/OpmlBatchRow";
 import Button from "@/components/ui/Button";
-import { ACTION_CATALOG } from "@/lib/actions/catalog";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { apiFetch } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
@@ -120,8 +119,7 @@ export default function Register({ selected, onSelect }: {
   const dismissAll = async () => {
     if (dismissing) return;
     setDismissing(true);
-    try { await run({ ref: "imports", id: "Dismiss", label: ACTION_CATALOG.Dismiss.label, feedbackLabel: "dismiss", title: "imports",
-      confirmation: null, tracked: true, execute: () => dismissImports(dismissible) }); }
+    try { await run({ ref: "imports", id: "Dismiss", feedbackLabel: "dismiss", tracked: true, execute: () => dismissImports(dismissible) }); }
     finally { setDismissing(false); }
   };
   const error = register.status === "loading" ? null : register.error;

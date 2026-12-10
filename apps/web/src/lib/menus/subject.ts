@@ -1,5 +1,5 @@
 import type { ArtworkSource } from "@/components/ui/Artwork";
-import type { FeedActionFacts, FeedActionSubject } from "@/lib/actions/inlineActions";
+import type { FeedActionFacts, FeedActionSubject } from "@/lib/feeds/actionFacts";
 import type { PlaybackSource } from "@/lib/actions/playbackSource";
 import type { MetadataSubject } from "@/lib/actions/subjects";
 import type { Schema } from "@/lib/api/wire";

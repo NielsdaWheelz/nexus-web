@@ -181,11 +181,9 @@ export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplace
           if (navigation.handleKey(event.nativeEvent, composing)) { event.preventDefault(); event.stopPropagation(); }
         },
       },
-      verbs: [
-        ...(backToResults ? [{ kind: "command" as const, id: "back-to-results", label: "back to results", icon: null,
-          onSelect: () => router.back({ disposition: { kind: "Follow" } }) }] : []),
-        ...(searching ? [{ kind: "link" as const, id: "search-all-nexus", label: "search all nexus", icon: null,
-          href: searchHref({ ...emptySearchQuery(), text: applied }) }] : []),
+      actions: [
+        ...(backToResults ? [{ label: "back to results", run: () => router.back({ disposition: { kind: "Follow" } }) }] : []),
+        ...(searching ? [{ label: "search all nexus", href: searchHref({ ...emptySearchQuery(), text: applied }) }] : []),
       ],
     },
   } };

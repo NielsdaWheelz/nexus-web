@@ -6,7 +6,7 @@ import { useThingMenu } from "@/components/menus/useThingMenu";
 import Artwork, { remoteArtwork } from "@/components/ui/Artwork";
 import { Ledger, LedgerLine } from "@/components/ui/Ledger";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { admissionReason, BLOCKED_COPY } from "@/lib/actions/catalog";
+import { admissionReason, BLOCKED_COPY } from "@/lib/actions/command";
 import Tooltip from "@/components/ui/Tooltip";
 import type { ServerValue } from "@/lib/api/serverState";
 import type { LibraryFeedIndex } from "@/lib/feeds/api";

@@ -29,7 +29,7 @@ export function presentMedia(
     presentation: "Index",
     id: occurrence.id,
     kind: summary.media_kind === "podcast_episode" ? "podcast_episode" : "media",
-    resourceActions: { kind: "Media", subject: { kind: "Stored", summary }, knownDescriptor: occurrence.knownDescriptor ?? null },
+    media: { subject: { kind: "Stored", summary }, knownDescriptor: occurrence.knownDescriptor },
     primary: { ...occurrence.primary, paneLabelHint: summary.title },
     title: { text: summary.title },
     contributors: selectMediaAuthors(summary.contributors),

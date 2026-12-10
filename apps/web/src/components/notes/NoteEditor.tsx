@@ -1388,20 +1388,14 @@ function NoteEditorContent(props: NoteEditorProps) {
       transformPasted: (slice, current) => latest.current.projection || current.state.selection.$from.parent.attrs.presentation === "code"
         ? slice : (oneBlock(slice, schema) ?? slice),
       handleTextInput(current, _from, _to, text) {
-        const field = editingField(current.state), body = field?.node;
+        const field = editingField(current.state);
         if (field?.kind === "reference" && !current.composing && referenceRef.current.getState() === null)
           return beginTokenQuery(current, field, text);
-        if (
-          text !== "@" ||
-          current.composing ||
-          literalSuppressed.current?.row_id === field?.row_id ||
-          !field || !referenceFor(field) ||
-          referenceRef.current.getState() !== null ||
-          field?.kind !== "body" ||
-          body?.type !== schema.nodes.body ||
-          body.content.size !== 0
-        )
-          return false;
+        if (field?.kind !== "body" || text !== "@" || current.composing ||
+          literalSuppressed.current?.row_id === field.row_id || !referenceFor(field) ||
+          referenceRef.current.getState() !== null || field.node.type !== schema.nodes.body ||
+          field.node.content.size !== 0) return false;
+        const body = field.node;
         latest.current.history?.boundary();
         current.updateState(EditorState.create({doc:current.state.doc,selection:current.state.selection,plugins:current.state.plugins}));
         referenceRef.current.begin(bodyFromNode(body), field.row_id, referenceFor(field));

@@ -190,6 +190,8 @@ export const VERBS = {
   ClosePane: verb("Here", "Navigate", "close pane"),
   SharePlace: { slot: "Here", class: "Chooser", word: "share place…", popup: "dialog" },
   ImportHere: verb("Here", "Navigate", "import here"),
+  NewLibrary: verb("Here", "Chooser", "new library…"),
+  NewLibraryBeside: verb("Here", "Chooser", "new library beside…"),
   BrowsePodcasts: verb("Here", "Navigate", "browse podcasts"),
   BrowseFeeds: verb("Here", "Navigate", "browse feeds"),
   EditReadingBrief: verb("Here", "Chooser", "edit reading brief…"),

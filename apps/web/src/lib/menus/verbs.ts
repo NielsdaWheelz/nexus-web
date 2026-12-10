@@ -1,6 +1,6 @@
 import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
 import type { Schema } from "@/lib/api/wire";
-import type { ActionId } from "@/lib/actions/catalog";
+import type { ActionId } from "@/lib/actions/command";
 import type { LecternControl } from "@/lib/lectern/lectern";
 import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import { pinOffers, pinSelection, type PinRef } from "@/lib/offline/pins";

@@ -13,7 +13,7 @@ import ResourceBody from "@/components/resources/ResourceBody";
 // offline, including scope membership and clipped evidence. Unavailable local scope
 // inputs stay explicit; only readable peers retain their remote search owner.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type SyntheticEvent } from "react";
-import { feedActionFacts, type FeedActionSubject } from "@/lib/actions/inlineActions";
+import { feedActionFacts, type FeedActionSubject } from "@/lib/feeds/actionFacts";
 import { useFeedActionFacts } from "@/lib/feeds/useFeedActionFacts";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";

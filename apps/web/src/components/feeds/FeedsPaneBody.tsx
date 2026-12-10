@@ -24,7 +24,7 @@ import { getLibrary, librariesIndex, type Library } from "@/lib/libraries/api";
 import { useServerValue, type Visit } from "@/lib/api/serverState";
 import { usePaneIsActive, usePaneRouter, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { admissionReason, BLOCKED_COPY } from "@/lib/actions/catalog";
+import { admissionReason, BLOCKED_COPY } from "@/lib/actions/command";
 import { quoted, verbDefinition } from "@/lib/menus/catalog";
 import { remoteReady } from "@/lib/native/admission";
 import {
@@ -167,7 +167,7 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
     words: {
       label: `filter ${noun}`, value: filterRows.query, applied: filterRows.query,
       onChange: filterRows.onQueryChange, onClear: filterRows.clearQuery,
-      standing: false, onSubmit: null, notice: null, verbs: [],
+      standing: false, onSubmit: null, notice: null,
       rows: { status: filterRows.rowStatus, announce: list.status === "ready" && failure === null },
     },
     dimensions: [{
@@ -199,11 +199,11 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
   const browseWord = verbDefinition(browse.verb).word;
   usePaneChrome({
     header: { kind: "Section", meta: headerMeta },
-    primaryAction: { kind: "link", id: browse.verb, label: browseWord, href: browse.href, icon: <Icon.Browse aria-hidden="true" /> },
+    primaryAction: { kind: "link", id: browse.verb, label: browseWord, href: browse.href, icon: <Icon.Browse aria-hidden="true" />,
+      narrowMenu: [{ kind: "Available", verb: browse.verb, run: () => { router.push(browse.href); } }] },
     headerMenu: {
       thing: { kind: "Ref" }, link: null, revalidate: () => rawList.revalidate({ passive: true }),
       here: [
-        { kind: "Available", verb: browse.verb, run: () => { router.push(browse.href); } },
         { kind: "Available", verb: oppositeDrawing === "wall" ? "ShowAsWall" : "ShowAsRows", run: () => setDrawing(oppositeDrawing) },
       ],
     },

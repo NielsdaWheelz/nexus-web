@@ -4,6 +4,8 @@ import { useCallback, useRef, type AnimationEventHandler, type ComponentProps, t
 import { useThingMenu } from "@/components/menus/useThingMenu";
 import { useSortableContact } from "@/components/sortable/SortableList";
 import Glyphs, { externalRowGlyphs, feedRowGlyphs, mediaRowGlyphs } from "@/components/menus/Glyphs";
+import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
+import { externalThing } from "@/lib/menus/external";
 import { usePlaybackSource } from "@/lib/actions/playbackSource";
 import { useMediaRevalidate } from "@/lib/media/MediaSummaryProvider";
 import type { HereRow, Subject } from "@/lib/menus/subject";
@@ -58,7 +60,7 @@ export default function CollectionRow({
   const parsed = row.resourceRef === null ? null : parseResourceRef(row.resourceRef);
   // justify-defect: a nonnull collection ref identifies the displayed canonical resource.
   if (row.resourceRef !== null && parsed === null) throw new Error(`Invalid canonical collection resource ref: ${row.resourceRef}`);
-  const media = row.resourceActions ?? null;
+  const media = row.media ?? null;
   const type = media !== null ? resourceType("media", mediaSubjectKind(media.subject))
     : parsed !== null ? resourceType(parsed.scheme, null)
     : row.kind === "podcast" ? resourceType("podcast", null) : null;
@@ -68,17 +70,18 @@ export default function CollectionRow({
   const primaryControlRef = useRef<HTMLSpanElement>(null);
   const retryMedia = useMediaRevalidate();
   const playbackSource = usePlaybackSource();
+  const { ctx: { mediaContinuations } } = useActionRuntime();
   const setMore = useCallback((node: HTMLButtonElement | null) => { moreRef.current = node; }, []);
   const returnFocus = () => moreRef.current?.isConnected && moreRef.current.getClientRects().length
     ? moreRef.current : findPaneCollectionRowFocusTarget(paneId, row.id);
   useActionFocusRecovery(primaryControlRef, returnFocus);
   const stored = media?.subject.kind === "Stored" ? media.subject.summary : null;
   const href = row.primary.kind === "link" ? row.primary.href : null;
-  const external = row.menu?.thing.kind === "External";
+  const external = media?.subject.kind === "External" ? externalThing(media.subject, mediaContinuations) : null;
   const menuSubject: Subject = {
     head: { title: row.title.text, cover: remoteArtwork(row.artwork?.imageUrl ?? null),
       byline: row.contributors.map(credit => credit.credited_name).join(", ") || null },
-    thing: row.menu?.thing ?? (stored && href
+    thing: row.menu?.thing ?? external ?? (stored && href
       ? { kind: "Media", summary: stored, playbackSource, href, knownDescriptor: media?.knownDescriptor ?? null }
       : { kind: "Ref" }),
     open: !external && paneId && href ? { originPaneId: paneId, target: { href, labelHint: row.title.text } } : null,
@@ -94,7 +97,7 @@ export default function CollectionRow({
     ? <EmphasisSegments segments={row.title.segments} emphasisClassName={styles.mark} /> : row.title.text;
   const primary = typeLabel !== null && row.primary.kind !== "static"
     ? { ...row.primary, label: `${typeLabel}: ${row.primary.label ?? row.title.text}` } : row.primary;
-  const attention = media?.subject.kind === "Stored" && media.subject.summary.processing_status === "failed"
+  const attention = stored?.processing_status === "failed"
     ? "couldn’t process this. see its metadata." : null;
   const menuLabel = `more actions for ${row.title.text}${attention ? `: ${attention}` : ""}`;
   const hasMenu = rowActionsAvailable && (menuSubject.thing.kind !== "Ref"
@@ -111,7 +114,7 @@ export default function CollectionRow({
   </span>;
   let content: ComponentProps<typeof ResourceRow>["content"];
   switch (row.presentation) {
-    case "Index": content = { kind: "Index", metadata, facts: media?.subject.kind === "Stored" ? <MediaFacts summary={media.subject.summary} /> : null }; break;
+    case "Index": content = { kind: "Index", metadata, facts: stored ? <MediaFacts summary={stored} /> : null }; break;
     case "Details": content = { kind: "Details", body: row.context ? renderContext(row.context) : null }; break;
     case "Title": content = { kind: "Title" }; break;
     default: assertNever(row.presentation);

@@ -587,8 +587,7 @@ function MediaPane({ record, lease, overlay }: {
     if (media.kind === "video") return setVideoAt(ms);
     if (media.kind !== "podcast_episode") return;
     run({
-      ref: `media:${id}`, id: "Playback", label: "play", feedbackLabel: "play", title: media.title,
-      confirmation: null, tracked: false,
+      ref: `media:${id}`, id: "Playback", feedbackLabel: "play", tracked: false,
       execute: () => playAudio({ mediaId: id, knownDescriptor: media.playerDescriptor, positionMs: ms, source: null, recapture: false }),
     });
   }, [id, media, playAudio, run]);
@@ -972,10 +971,7 @@ function MediaPane({ record, lease, overlay }: {
   const openNext = (target: LecternItem, intent: OpenIntent) => run({
     ref: `media:${id}`,
     id: "Consumption",
-    label: "finish and open next",
     feedbackLabel: "finish and open next",
-    title: media.title,
-    confirmation: null,
     tracked: true,
     execute: () => openAsyncResult({ ctx, originPaneId: runtime.paneId, intent, create: async () => {
       await ctx.consumption.finish(id, { title: media.title, leaveLectern: true });

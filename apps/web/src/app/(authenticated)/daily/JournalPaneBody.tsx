@@ -171,7 +171,7 @@ function Journal({ arrival }: { arrival: string }) {
   const chrome = useMemo<PaneChrome>(() => ({
     displayTitle: name,
     primaryAction: { kind: "command", id: "Journal.Dates", label: "dates", icon: <Icon.Today aria-hidden="true" />,
-      hasPopup: "dialog", restoreFocusOnClose: false, keepOnNarrowHeader: true,
+      hasPopup: "dialog",
       onSelect: ({ triggerEl }) => setPicker({ date: readingDate, trigger: triggerEl }) },
   }), [name, readingDate]);
   usePaneChrome(chrome);

@@ -87,8 +87,7 @@ function presentWork(work: ContributorWork): CollectionRowView {
       ...row,
       id: work.href,
       primary: { ...row.primary, href: browsePreviewHref(work.target) },
-      resourceActions: {
-        kind: "Media",
+      media: {
         subject: {
           kind: "External",
           target: work.target,
@@ -96,7 +95,6 @@ function presentWork(work: ContributorWork): CollectionRowView {
           title: work.title,
           contributors: work.contributors,
         },
-        knownDescriptor: null,
       },
       contributors: selectMediaAuthors(work.contributors),
       context: null,
@@ -162,7 +160,7 @@ function AuthorPane({ handle }: { readonly handle: string }) {
     (text: string) =>
       rows.filter((row) => {
         // Stored media keep queue capture's filter contract; external works match authors.
-        const subject = row.resourceActions?.kind === "Media" ? row.resourceActions.subject : null;
+        const subject = row.media?.subject;
         return matchesPaneFilterQuery(
           text,
           subject?.kind === "Stored"
@@ -221,7 +219,7 @@ function AuthorPane({ handle }: { readonly handle: string }) {
     kind: "Collation" as const, collation: {
       words: { label: "filter works", value: filterRows.query, applied: filterRows.query,
         onChange: filterRows.onQueryChange, onClear: clearQuery, standing: false, onSubmit: null,
-        rows: { status: filterRows.rowStatus, announce: works.status === "ready" && worksFailure === null }, notice: null, verbs: [] },
+        rows: { status: filterRows.rowStatus, announce: works.status === "ready" && worksFailure === null }, notice: null },
       dimensions: [], order,
       reset: order.value !== null ? resetView : null,
     },
@@ -232,7 +230,8 @@ function AuthorPane({ handle }: { readonly handle: string }) {
   const contributorId = ref?.scheme === "contributor" ? ref.id : null;
   const contributorName = contributor?.display_name ?? null;
   const contributorThing = useMemo(() => contributorId === null ? null : { kind: "Contributor" as const, id: contributorId }, [contributorId]);
-  const reread = useCallback(() => detail.revalidate({ passive: true }), [detail.revalidate]);
+  const { revalidate: revalidateDetail } = detail;
+  const reread = useCallback(() => revalidateDetail({ passive: true }), [revalidateDetail]);
   const linkedItems = useMemo(
     () =>
       contributorThing !== null ? (

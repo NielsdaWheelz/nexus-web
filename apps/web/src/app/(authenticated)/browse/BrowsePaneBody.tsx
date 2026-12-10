@@ -17,8 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { feedActionFacts } from "@/lib/actions/inlineActions";
-import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
+import { feedActionFacts } from "@/lib/feeds/actionFacts";
 import { useFeedActionFacts } from "@/lib/feeds/useFeedActionFacts";
 import CollectionView from "@/components/collections/CollectionView";
 import DiscoveryTail from "@/components/collections/DiscoveryTail";
@@ -108,7 +107,7 @@ function useBrowseCollation(query: BrowseQuery | null, onQuery: (query: BrowseQu
         setDraft(normalized);
         onQuery({ ...query, text: normalized });
       },
-      rows: null, verbs: [],
+      rows: null,
       notice: invalid ? { kind: "Refused", line: { fact: "search text is over 200 characters or has control characters." } } : null,
       field: { "aria-keyshortcuts": "Enter Escape" },
     },
@@ -149,7 +148,6 @@ function BrowseSourceSection({ queryKey, text, section, scoped, quiet, onStatus 
 }) {
   const active = usePaneIsPresented();
   const runtime = usePaneRuntime();
-  const { ctx: { mediaContinuations } } = useActionRuntime();
   const display = useRenderEnvironment();
   const headingId = useId();
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -190,7 +188,7 @@ function BrowseSourceSection({ queryKey, text, section, scoped, quiet, onStatus 
   });
   const rows = list.items.flatMap((item) => {
     if (item.resolution.kind !== "InNexusMedia") {
-      return [presentBrowseCandidate(item, mediaContinuations, item.kind === "Podcast" ? {
+      return [presentBrowseCandidate(item, item.kind === "Podcast" ? {
         revalidate: () => actionFacts.revalidate({ passive: true }),
         facts: feedActionFacts(actionFacts, { kind: "Discovery", target: item.target },
           list.failure !== null ? { kind: "Failed", error: list.failure.error, retry: list.retry, retrying: list.running !== null }
@@ -201,7 +199,7 @@ function BrowseSourceSection({ queryKey, text, section, scoped, quiet, onStatus 
     const summary = summaries.resolve(resolution.media_summary);
     return summary === null ? [] : [presentBrowseCandidate({
       ...item, resolution: { ...resolution, media_summary: summary },
-    }, mediaContinuations)];
+    })];
   });
   const empty = list.complete && rows.length === 0 && list.failure === null;
   useEffect(() => {

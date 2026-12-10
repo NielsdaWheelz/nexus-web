@@ -11,9 +11,9 @@ import { Ledger, LedgerLine } from "@/components/ui/Ledger";
 import MediaImage from "@/components/ui/MediaImage";
 import { useThingMenu } from "@/components/menus/useThingMenu";
 import { ContributorCreditList, ContributorRoleGroups } from "@/components/contributors/ContributorCredits";
-import type { FeedActionSubject } from "@/lib/actions/inlineActions";
+import { admissionReason } from "@/lib/actions/command";
+import { installedApp } from "@/lib/native/admission";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { useFeedActions } from "@/lib/actions/useFeedActions";
 import { libraryDisplayName } from "@/lib/collections/presenters/library";
 import { creditName, selectMediaAuthors } from "@/lib/contributors/credits";
 import type { FeedDetail } from "@/lib/feeds/api";
@@ -28,7 +28,7 @@ import styles from "./FeedTitlePage.module.css";
 
 type Destination = FeedDetail["destinations"][number];
 
-export default function FeedTitlePage({ feed, knownCount, destinations, playbackSettings, editPlayback, subject, removal, revalidate, lines, detailsOpen, onDetails }: {
+export default function FeedTitlePage({ feed, knownCount, destinations, playbackSettings, editPlayback, subscription, removal, revalidate, lines, detailsOpen, onDetails }: {
   readonly feed: FeedDetail["feed"];
   readonly knownCount: number;
   readonly destinations: readonly Destination[];
@@ -36,7 +36,7 @@ export default function FeedTitlePage({ feed, knownCount, destinations, playback
   /** Null while the defaults can't be changed here: they read as last saved. */
   readonly editPlayback: (() => void) | null;
   /** Null offline or unadmitted: `not subscribed` then stands alone. */
-  readonly subject: FeedActionSubject | null;
+  readonly subscription: "Available" | "Checking" | "Failed" | null;
   readonly removal: { readonly reason: string | undefined } | null;
   readonly revalidate: () => void;
   /** Each null draws no line. */
@@ -100,7 +100,7 @@ export default function FeedTitlePage({ feed, knownCount, destinations, playback
       {ordered.length > 0 ? <SubscribedIn feed={feed} ordered={ordered} names={names} word={word} page={page}
         landmark={landmark} removal={removal} revalidate={revalidate} />
         : <LedgerLine label="not subscribed">
-          {subject === null ? null : <SubscribeWord subject={subject} control={word}
+          {subscription === null ? null : <SubscribeWord feed={feed} state={subscription} control={word}
             returnFocus={() => (word.current?.isConnected ? word.current : null) ?? firstName()}
             recover={firstName} />}
         </LedgerLine>}
@@ -177,20 +177,30 @@ function Wash({ url }: { readonly url: string }) {
 
 /** The subscription review, opened from the line that says the show is not followed. When the
  * word withdraws holding focus (a subscription landed, or the subject left), `recover` takes it. */
-function SubscribeWord({ subject, control, returnFocus, recover }: {
-  readonly subject: FeedActionSubject;
+function SubscribeWord({ feed, state, control, returnFocus, recover }: {
+  readonly feed: FeedDetail["feed"];
+  readonly state: "Available" | "Checking" | "Failed";
   readonly control: RefObject<HTMLButtonElement | null>;
   readonly returnFocus: () => HTMLElement | null;
   readonly recover: () => HTMLElement | null;
 }) {
-  const [action] = useFeedActions(subject);
+  const { ctx } = useActionRuntime();
+  const offline = installedApp && !ctx.online;
+  const waiting = !offline && state === "Checking";
+  const reason = offline ? admissionReason() : state === "Failed" ? "couldn’t check the subscription."
+    : waiting ? "checking the subscription." : undefined;
   const reasonId = useId();
   useActionFocusRecovery(control, recover);
   return <>
     <Button ref={control} className={styles.word} aria-haspopup="dialog"
-      aria-disabled={action.disabled || undefined} aria-describedby={action.disabledReason ? reasonId : undefined}
-      tooltip={action.disabledReason && !action.waiting ? { text: action.disabledReason } : undefined}
-      onClick={event => { if (!action.disabled) action.invoke({ trigger: event.currentTarget, returnFocus, afterRemoval: returnFocus }); }}>subscribe…</Button>
-    {action.disabledReason ? <span className="sr-only" id={reasonId}>{action.disabledReason}</span> : null}
+      aria-disabled={reason !== undefined || undefined} aria-describedby={reason ? reasonId : undefined}
+      tooltip={reason && !waiting ? { text: reason } : undefined}
+      onClick={event => {
+        if (reason !== undefined) return;
+        const opener = event.currentTarget;
+        ctx.overlays.open({ kind: "SubscribeFeed", target: { kind: "Canonical", feed_id: feed.id }, feedKind: feed.kind,
+          title: feed.title, libraryId: null }, { anchor: () => opener, returnFocusFallback: returnFocus });
+      }}>subscribe…</Button>
+    {reason ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
   </>;
 }

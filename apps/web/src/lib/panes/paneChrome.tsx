@@ -22,14 +22,14 @@ import type { OutlineCommand, OutlineCommandState } from "@/lib/notes/editorType
 import type { FindSession } from "@/lib/find/useFind";
 import { FIND_QUERY_LIMIT } from "@/lib/find/find";
 import type { PaneHeaderPublication } from "@/lib/panes/paneHeaderModel";
-import type { MenuHead, Subject } from "@/lib/menus/subject";
+import type { HereControl, MenuHead, Subject } from "@/lib/menus/subject";
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import type {
   WorkspaceSecondaryGroupId,
   WorkspaceSecondarySurfaceIdOf,
 } from "@/lib/panes/paneSecondaryModel";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
-import type { ActionDescriptor, MenuOption } from "@/lib/ui/actionDescriptor";
+import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
 import type {OutlineHistory} from "@/lib/notes/structure";
 import {useWorkHistoryKeys} from "@/lib/notes/useWorkHistoryKeys";
@@ -78,18 +78,15 @@ export type PaneRefresh =
     };
 
 /** The Inspector header action; the shell derives it from a published Companion. */
-export type PaneCompanionAction = Extract<
-  ActionDescriptor,
-  { readonly kind: "command" }
-> & {
-  readonly id: "resource-inspector-companion";
-  readonly icon: ReactElement;
-};
+export type PaneCompanionAction = Readonly<{
+  label: string;
+  icon: ReactElement;
+  expanded: boolean;
+  controls: string | undefined;
+  toggle(opener: HTMLElement): void;
+}>;
 
-export type PanePrimaryAction = Extract<
-  ActionDescriptor,
-  { readonly kind: "link" | "command" }
-> & { readonly icon: ReactElement; readonly keepOnNarrowHeader?: true };
+export type PanePrimaryAction = ActionDescriptor & { readonly narrowMenu?: readonly HereControl[] };
 
 export interface PaneViews {
   readonly label: string;
@@ -106,7 +103,7 @@ export interface PaneDrawing {
 /** The pane body owns the displayed noun and its passive read. The shell supplies its title and controls. */
 export type PaneMenu = Omit<Subject, "head" | "open"> & Partial<Pick<Subject, "open"> & Pick<MenuHead, "title" | "cover">>;
 
-interface PaneChromeBody {
+export interface PaneChrome {
   /** Source menus borrow their actual mounted writing history. */
   readonly workHistory?: OutlineHistory;
   /** Display title of the currently shown body; never canonical or writing evidence. */
@@ -120,12 +117,9 @@ interface PaneChromeBody {
   /** The pane's resource; its canonical actions end the More menu. */
   readonly resourceRef?: CanonicalResourceRef;
   readonly refresh?: PaneRefresh;
+  readonly headerMenu?: PaneMenu;
+  readonly drawing?: PaneDrawing;
 }
-
-export type PaneChrome = PaneChromeBody & (
-  | { readonly headerMenu: PaneMenu; readonly drawing?: PaneDrawing; readonly menuActions?: never }
-  | { readonly headerMenu?: never; readonly drawing?: never; readonly menuActions?: readonly MenuOption[] }
-);
 
 /**
  * The pane's Companion tabs in order, all of one group. The default shows

@@ -5,8 +5,7 @@ import MetadataResearchActions from "@/components/media/MetadataResearchActions"
 import { useThingMenu } from "@/components/menus/useThingMenu";
 import Button from "@/components/ui/Button";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
-import { BLOCKED_COPY } from "@/lib/actions/catalog";
-import type { ActionCommand } from "@/lib/actions/command";
+import { BLOCKED_COPY, type ActionCommand } from "@/lib/actions/command";
 import { useActionRuntime, useBusyActionIds } from "@/lib/actions/ResourceActionsProvider";
 import { assertNever } from "@/lib/assertNever";
 import { dismissImports, recoverMedia, type ImportItem, type MediaRecoveryOffer } from "@/lib/imports/api";
@@ -37,8 +36,7 @@ export function importRecovery(item: ImportItem): MediaRecoveryOffer | null {
 /** Exact source-owner expectation, used by both row and bulk recovery. */
 export function recoveryCommand(mediaId: string, offer: MediaRecoveryOffer): ActionCommand {
   const { word } = verbDefinition(offer.kind);
-  return { ref: `media:${mediaId}`, id: offer.kind, label: word, feedbackLabel: word, title: "",
-    confirmation: null, tracked: true, execute: () => recoverMedia(mediaId, offer) };
+  return { ref: `media:${mediaId}`, id: offer.kind, feedbackLabel: word, tracked: true, execute: () => recoverMedia(mediaId, offer) };
 }
 
 function useRecoveryAction(mediaId: string | null, offer: MediaRecoveryOffer | null): ImportAction | null {
@@ -53,14 +51,13 @@ function useRecoveryAction(mediaId: string | null, offer: MediaRecoveryOffer | n
 export function useDismissAction(item: ImportItem): ImportAction | null {
   const { run } = useActionRuntime();
   const outcome = useOutcome();
-  const { ref, dismissal, media_id, title } = item;
+  const { ref, dismissal, media_id } = item;
   const resource = media_id === null ? null : `media:${media_id}`;
   const busy = useBusyActionIds(resource).has("Dismiss");
   if (resource === null || dismissal === null) return null;
   const { through } = dismissal;
   return { verb: "Dismiss", reason: busy ? BLOCKED_COPY.Busy : undefined,
-    run: () => run({ ref: resource, id: "Dismiss", label: "dismiss", feedbackLabel: "dismiss", title,
-      confirmation: null, tracked: true, execute: async () => {
+    run: () => run({ ref: resource, id: "Dismiss", feedbackLabel: "dismiss", tracked: true, execute: async () => {
         await dismissImports([{ ref, through }]);
         outcome.say({ fact: "dismissed." });
       } }) };

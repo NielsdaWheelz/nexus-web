@@ -1,5 +1,4 @@
-import type { ActionId } from "@/lib/actions/catalog";
-import { ResourceActionFailure, type ActionCommand } from "@/lib/actions/command";
+import { ResourceActionFailure, type ActionId, type ActionCommand } from "@/lib/actions/command";
 import type { ActionContext, Overlay } from "@/lib/actions/ResourceActionsProvider";
 import { performPinMutation } from "@/lib/actions/pinMutation";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
@@ -53,17 +52,16 @@ type Options = {
   readonly tracked?: boolean;
   readonly rawWrite?: true;
   readonly remote?: boolean;
-  readonly afterRemoval?: MenuOrigin["returnFocus"];
 };
 
 /** Bind one invocation to the existing action and receipt owner. */
 export function menuCommands(ctx: ActionContext, run: Run, origin: MenuOrigin,
-  { ref, title }: { readonly ref: string; readonly title: string }, tracked = false) {
+  ref: string, tracked = false) {
   const paneId = origin.paneId ?? ctx.workspace().state.active_primary_pane_id;
   const focus = { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus, positionRect: origin.menuRect };
   const command = (id: ActionId, execute: ActionCommand["execute"], options: Options = {}) => run({
-    id, ref, title, label: origin.word, feedbackLabel: origin.word, confirmation: null,
-    tracked: options.tracked ?? tracked, rawWrite: options.rawWrite, afterRemoval: options.afterRemoval,
+    id, ref, feedbackLabel: origin.word,
+    tracked: options.tracked ?? tracked, rawWrite: options.rawWrite,
     execute(acknowledge) {
       if (options.remote && installedApp && !remoteReady()) throw admissionRefusal();
       return execute(acknowledge);
@@ -128,11 +126,11 @@ const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: Resour
   },
   MediaLibraries: ({ id }, { command, ctx, focus }) => command("LibraryPlacement",
     () => ctx.openLibraryPlacement([{ kind: "Media", id }], focus), { remote: true }),
-  LibraryExit: ({ ref, libraryId, verb }, { command, ctx, focus }) => command(verb, async acknowledge => {
+  LibraryExit: ({ ref, libraryId, verb }, { command, ctx }) => command(verb, async acknowledge => {
     await leave[verb](libraryId);
     acknowledge();
     if (ctx.isActive()) settleDeletedResourcePanes({ workspace: ctx.workspace(), deletedRef: ref, fallbackHref: "/libraries" });
-  }, { remote: true, rawWrite: true, tracked: true, afterRemoval: focus.returnFocusFallback }),
+  }, { remote: true, rawWrite: true, tracked: true }),
   RetryTurn: ({ questionId }, { navigate }) => navigate("RetryTurn", `/librarian?message=${questionId}`),
   DeleteTurn: ({ runId }, { command, ctx, paneId }) => command("DeleteTurn", async () => {
     const owner = getLibrarianCommands(ctx.accountId);
@@ -145,5 +143,5 @@ const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: Resour
 };
 
 export function performResource<A extends Act>(choice: ResourceChoice<A>, ctx: ActionContext, run: Run, origin: MenuOrigin): ReturnType<Run> {
-  return resourceActions[choice.act](choice, { ctx, origin, ...menuCommands(ctx, run, origin, choice) });
+  return resourceActions[choice.act](choice, { ctx, origin, ...menuCommands(ctx, run, origin, choice.ref) });
 }

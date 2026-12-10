@@ -62,7 +62,8 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   }, []);
   const transcript = useRef<HTMLDivElement>(null);
   const timeline = history.status === "ready" ? history.data : null;
-  const revalidateMenu = useCallback(() => history.revalidate({ passive: true }), [history.revalidate]);
+  const { revalidate } = history;
+  const revalidateMenu = useCallback(() => revalidate({ passive: true }), [revalidate]);
   const order = useMemo(() => {
     const canonical = timeline?.order ?? EMPTY_ORDER;
     const accepted = new Set(canonical.map(key => key.run_id));

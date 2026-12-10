@@ -114,7 +114,7 @@ function PageEditing({id, source, mayFocus}: {
     resourceRef: page !== null ? canonicalResourceRef({ scheme: "page", id }) : undefined,
     query: { kind: "Collation", collation: {
       words: { label: "filter open outline", value: filter, applied: filter, onChange: setFilter,
-        onClear: clearFilter, standing: false, onSubmit: null, rows: null, notice: null, verbs: [] },
+        onClear: clearFilter, standing: false, onSubmit: null, rows: null, notice: null },
       dimensions: [], order: null, reset: null,
     } },
   });

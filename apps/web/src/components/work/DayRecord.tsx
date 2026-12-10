@@ -76,7 +76,7 @@ function RecordItem({row, date, today, history, recover, rowProps, rank}: {
   return <WorkRowMenu resource={displayed} history={history} href={href} recover={recover}>
     {(rowMenu, signMenu) => <li {...rowMenu} {...rowProps} data-index={rank} data-collection-row-id={row.ref}
       data-habit={habit || undefined} className={styles.row} tabIndex={staticRow ? 0 : undefined}
-      aria-haspopup={staticRow ? signMenu["aria-haspopup"] : undefined}>
+      aria-keyshortcuts={staticRow ? "Shift+F10" : undefined}>
       <span className={styles.sign}><WorkCheckbox resource={displayed} today={today} date={date} history={history} menu={signMenu}/></span>
       {href === undefined ? <span>{label}</span> : <a href={href} data-row-focusable="true" aria-haspopup={signMenu["aria-haspopup"]}>{label}</a>}
       <AuthoredReadFailure {...read} noun="this note name"/>

@@ -1,5 +1,5 @@
 import type { LocalDate, ResourceProjection, WorkDesignation, WorkIndexItem } from "@nexus/authored/types";
-import type { ActionId } from "@/lib/actions/catalog";
+import type { ActionId } from "@/lib/actions/command";
 import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
 import type { OutlineHistory } from "@/lib/notes/structure";
 import type { TodoChoice } from "@/lib/notes/work";

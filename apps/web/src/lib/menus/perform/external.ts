@@ -9,7 +9,7 @@ export function performExternal(choice: ExternalChoice, ctx: ActionContext, run:
   const { title, target } = media;
   const owner = ctx.mediaContinuations;
   const live = () => owner.readSubject(target);
-  const { command, focus } = menuCommands(ctx, run, origin, { ref: `external:${target}`, title });
+  const { command, focus } = menuCommands(ctx, run, origin, `external:${target}`);
   const remote = { remote: true };
   switch (choice.act) {
     case "StartLectern": {

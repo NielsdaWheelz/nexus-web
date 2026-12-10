@@ -15,7 +15,7 @@ const todoId = { Status: "TodoStatus", DueDate: "TodoDueDate" } as const;
 
 export function performAuthored(choice: AuthoredChoice, ctx: ActionContext, run: Run, origin: MenuOrigin, revalidate: () => void) {
   const { ref } = choice;
-  const { command, focus, navigate, say } = menuCommands(ctx, run, origin, choice);
+  const { command, focus, navigate, say } = menuCommands(ctx, run, origin, choice.ref);
   const writer = () => {
     const writing = getWritingRuntime(ctx.accountId);
     const state = writing.snapshot();
@@ -73,6 +73,6 @@ export function performAuthored(choice: AuthoredChoice, ctx: ActionContext, run:
         revision = current.store_revision;
       }
       settle(revision);
-    }, { tracked: true, afterRemoval: focus.returnFocusFallback });
+    }, { tracked: true });
   }
 }

@@ -1,7 +1,6 @@
 import type { ComponentProps, ReactNode, Ref } from "react";
 import type { Line, Verbs } from "@/components/feedback/stage";
 import type { PaneFilterRowsStatus } from "@/lib/panes/paneFilterRows";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import type * as Icon from "@/lib/ui/icons";
 
 export interface PaneCollation {
@@ -52,7 +51,10 @@ export interface CollationWords {
   readonly onSubmit: (() => void) | null;
   readonly rows: { readonly status: PaneFilterRowsStatus; readonly announce: boolean } | null;
   readonly notice: { readonly kind: "Refused" | "Ready"; readonly line: Line; readonly verbs?: Verbs } | null;
-  readonly verbs: readonly ActionDescriptor[];
+  readonly actions?: readonly (
+    | { readonly label: string; readonly run: () => void }
+    | { readonly label: string; readonly href: string }
+  )[];
   readonly input?: Ref<HTMLInputElement>;
   readonly field?: Pick<ComponentProps<"input">, "onKeyDown" | "onCompositionStart" | "onCompositionEnd" | "role" | "aria-autocomplete" | "aria-expanded" | "aria-controls" | "aria-activedescendant" | "aria-keyshortcuts">;
 }

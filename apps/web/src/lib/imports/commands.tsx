@@ -77,9 +77,9 @@ export function useImportCommandOwner() {
     const id = command.kind === "RetryUpload" ? "RetryUpload" : "RemoveUpload";
     const fact = command.kind === "DiscardCapture" ? "couldn’t discard this capture." : UPLOAD_COMMAND_FACT[command.kind];
     const retry = { label: "retry", commandKey: key, run: () => send(command, command.revalidate) };
-    const complete = run({ ref: `upload:${command.sessionId}`, id, label: id === "RetryUpload" ? "retry upload" : "remove upload",
+    const complete = run({ ref: `upload:${command.sessionId}`, id,
       feedbackLabel: id === "RetryUpload" ? "retry upload" : "remove upload",
-      title: command.title, confirmation: null, tracked: true, execute: async () => {
+      tracked: true, execute: async () => {
         const prior = read().find(entry => keyOf(entry.command) === key);
         set(entries => [...entries.filter(entry => keyOf(entry.command) !== key), { command, unknown: prior?.unknown ?? 0, sending: true }]);
         const clear = () => set(entries => entries.filter(entry => entry.command !== command));

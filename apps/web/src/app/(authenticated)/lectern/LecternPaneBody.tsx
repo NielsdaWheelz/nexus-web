@@ -160,7 +160,7 @@ function LecternContent() {
       words: { label: "filter items", value: filterRows.query, applied: filterRows.query,
         onChange: filterRows.onQueryChange, onClear: filterRows.clearQuery, standing: false,
         onSubmit: null, rows: { status: filterRows.rowStatus, announce: lectern.status === "ready" && lectern.error === null },
-        notice: null, verbs: [] }, dimensions: [], order: null, reset: null,
+        notice: null }, dimensions: [], order: null, reset: null,
     } },
     header: { kind: "Section", meta: headerMeta },
   });

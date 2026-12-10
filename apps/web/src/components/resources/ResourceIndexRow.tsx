@@ -8,7 +8,7 @@ import { useThingMenu } from "@/components/menus/useThingMenu";
 import Artwork, { remoteArtwork } from "@/components/ui/Artwork";
 import ResourceRow from "@/components/ui/ResourceRow";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
-import type { FeedActionSubject } from "@/lib/actions/inlineActions";
+import type { FeedActionSubject } from "@/lib/feeds/actionFacts";
 import type { Schema } from "@/lib/api/wire";
 import MediaIdentity, { MediaFacts } from "@/components/media/MediaIdentity";
 import { useMediaRevalidate, useMediaSummaries } from "@/lib/media/MediaSummaryProvider";
