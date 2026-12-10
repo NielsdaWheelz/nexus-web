@@ -7,7 +7,8 @@ import {createPortal} from "react-dom";
 import {useRef, type ReactNode, type MouseEvent as ReactMouseEvent} from "react";
 import type {ResourceProjection} from "@nexus/authored/types";
 import type {ActionMenuContextAnchorProps} from "@/components/ui/ActionMenuHost";
-import {FullResourceBody} from "@/components/resources/ExcerptDisclosure";
+import {useWholeSource} from "@/components/resources/ExcerptDisclosure";
+import {lemma, Passage} from "@/components/resources/Passage";
 import ResourceMetadata from "@/components/resources/ResourceMetadata";
 import {Fact, Failed} from "@/components/feedback/Fact";
 import {authoredItem} from "@/lib/notes/presentation";
@@ -145,6 +146,11 @@ function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["retu
   </button>;
 }
 
+function NotePassage({resource, href}: {resource: ResourceProjection; href: string | null}) {
+  const whole = useWholeSource(authoredItem(resource, null, href));
+  return <Passage excerpt={resource.excerpt!} color={resource.color} door={href === null ? null : {target: {href}}} density={{kind: "clamped", lines: 4, whole}}/>;
+}
+
 export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history: OutlineHistory}) {
   const runtime = usePaneRuntime();
   const today = useAccountToday();
@@ -164,6 +170,9 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     const type = resourceType(scheme, null);
     const identity = resourceTypeName(type);
     const resource = row.resource;
+    const excerpt = !row.oversized ? resource?.excerpt : null;
+    const lang = excerpt?.kind === "content" ? excerpt.body.lang ?? undefined : undefined;
+    const head = excerpt ? lemma(row.label, lang, 6, 2).head : null;
     const workView = resource?.kind === "note" ? resource.work : null;
     const work = workView?.designation.kind === "card" && !workView.designation.enabled ? null : workView?.designation.kind ?? null;
     const day = row.day ?? today;
@@ -203,11 +212,11 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
           : check ? <WorkSign resource={resource!} today={today} date={day} history={history} context={context} anchorRef={ref} className={bullet} marker={marker}
             href={row.href} label={row.label} extended={extended}/>
           : row.href ? <a {...context} ref={ref} className={bullet} href={row.href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
-            aria-label={`open ${identity}: ${row.label}`} data-workspace-rich-target="true"
+            aria-label={head ?? `open ${identity}: ${row.label}`} lang={lang} data-workspace-rich-target="true"
             onClick={event => {if (!extended(event)) activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}});}}
             onKeyDown={event => {context.onKeyDown(event); if (!event.defaultPrevented) activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}});}}>{glyph}</a>
           : <button {...context} ref={ref} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-marker={marker}
-            data-row-focusable="true" aria-label={`actions for ${identity}: ${row.label}`} onClick={extended}>{glyph}</button>;
+            data-row-focusable="true" aria-label={`actions for ${identity}: ${head ?? row.label}`} lang={lang} onClick={extended}>{glyph}</button>;
         }}/>
     </span>;
     const discloseInert = coarse && !row.touchDisclose;
@@ -236,13 +245,14 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     </>;
     if (!row.oversized && row.kind === "reference" && resource?.kind === "highlight" && resource.source_ref !== null) {
       const locator = resource.selection?.locator;
-      const citation = {mount, page: locator?.type === "pdf_page_geometry" ? locator.page_number : null};
+      const citation = {mount, href: row.href, page: locator?.type === "pdf_page_geometry" ? locator.page_number : null};
       citations.get(resource.source_ref)!.push(citation);
     }
     return [createPortal(leading, mount.leading, `${row.row_id}:leading`), createPortal(disclose, mount.disclose, `${row.row_id}:disclose`), createPortal(trailing, mount.trailing, `${row.row_id}:trailing`),
       ...(returnLine ? [createPortal(returnLine, mount.dom, `${row.row_id}:return`)] : []),
       ...(row.kind === "reference" && row.ref !== null ? [createPortal(<>
-        {!row.oversized && resource?.kind === "highlight" ? <div className={styles.excerpt}><FullResourceBody item={authoredItem(resource, null, row.href)}/></div> : resource?.excerpt ? <FullResourceBody item={authoredItem(resource, null, row.href)} /> : row.href ? <a href={row.href} data-workspace-rich-target="true" onClick={event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})}>{row.label}</a> : row.label}
+        {excerpt && resource ? <div className={resource.kind === "highlight" ? styles.excerpt : undefined}><NotePassage resource={resource} href={row.href}/></div>
+          : row.href ? <a href={row.href} data-workspace-rich-target="true" onClick={event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})}>{row.label}</a> : row.label}
         {scheme === "media" ? <EpisodeBibliography mediaId={parsed!.id} returnFocus={() => mount.leading.querySelector<HTMLElement>("[data-row-focusable]")}/> : null}
       </>, mount.presentation, `${row.row_id}:content`), ...(!row.oversized && resource?.kind === "highlight" ? [createPortal(<HighlightAnnotation highlightRef={resource.ref} resource={resource} occurrenceKey={row.row_id} editable={row.annotation !== null} outline={row.annotation} onWorkOwners={row.workOwners}/>, mount.annotation, `${row.row_id}:annotation`)] : [])] : [])];
   };
@@ -271,7 +281,7 @@ function LinkedMessage({subject, children}: {subject: string; children(item: Res
   return children(remote.status === "ready" ? remote.data : null);
 }
 
-type Citation = {mount: OutlineRowMount; page: number | null};
+type Citation = {mount: OutlineRowMount; page: number | null; href: string | null};
 
 /** Each local resolve admits up to 100 distinct sources. Keep the excerpt and annotation mounted
  * when a source enters or leaves a batch. Only its citation depends on this read; a citation already
@@ -283,8 +293,8 @@ function HighlightCitations({sources, citations}: {sources: string[]; citations:
     {[...read.resources.values()].flatMap(resource => {
       const title = resource.title?.trim();
       if (!title) return [];
-      return (citations.get(resource.ref) ?? []).map(({mount, page}) => createPortal(
-        <span className={styles.citation}>{title}{page !== null ? <><span aria-hidden="true"> · </span>page {page}</> : null}</span>,
+      return (citations.get(resource.ref) ?? []).map(({mount, page, href}) => createPortal(
+        <span className={styles.citation}><span dir="auto">{title}</span>{href === null || page !== null ? <><span aria-hidden="true"> · </span>{href === null ? "source not on this device" : `page ${page}`}</> : null}</span>,
         mount.presentation, mount.row_id,
       ));
     })}

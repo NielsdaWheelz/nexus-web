@@ -12,7 +12,7 @@ import type {Intent} from "@nexus/authored/commands";
 import type {AuthoredQuery, LinkState, OutlineChildrenOccurrence, OutlineIndexItem, OutlineRange, PageCredit, ResourceProjection} from "@nexus/authored/types";
 import {CommandTooLargeError} from "@nexus/authored/types";
 import {classifyOutlineOccurrence, enterOutlineOccurrence, type OutlineBranch, type OutlineTarget} from "@/lib/resources/outlineProjection";
-import {localResourceHref, localResourceLabel} from "@/lib/resources/localResource";
+import {localReadingHref, localResourceLabel} from "@/lib/resources/localResource";
 import {pageTitle} from "@nexus/authored/queries";
 import type {NoteEditorHandle, TextEditorHandle, NoteEditorProjection, StructuralKeys} from "@/components/notes/NoteEditor";
 import type {OutlineRowChrome, OutlineRowMount} from "@/components/notes/OutlineEditorRow";
@@ -2886,7 +2886,7 @@ export class OutlineController {
     return null;
   }
   private href(row: OutlineRow): string | null {
-    return row.resource ? localResourceHref(row.resource) : row.ref ? `/${row.kind === "title" ? "pages" : "notes"}/${row.ref.split(":")[1]}` : null;
+    return row.resource ? localReadingHref(row.resource) : row.ref ? `/${row.kind === "title" ? "pages" : "notes"}/${row.ref.split(":")[1]}` : null;
   }
   /** Visible links on the row's resource across the loaded windows and the pending fields; 1 when unknown. */
   private mirrors(row: OutlineRow): number {return row.ref ? Math.max(1, this.incidence.get(row.ref)?.size ?? 0) : 1;}
@@ -2911,7 +2911,7 @@ export class OutlineController {
     dom.addEventListener("pointerdown", event => {
       const target = event.target, row = this.rows.get(id);
       if (event.button !== 0 || !(target instanceof Element) || target.closest(".ProseMirror") !== this.view?.dom || target.closest("[data-outline-occurrence]") !== dom || !row || row.gap) return;
-      const control = target.closest("a[href], button, input, textarea, select, [role='button'], .note-object-embed, [data-outline-annotation]");
+      const control = target.closest("a[href], button, input, textarea, select, [role='button'], .note-object-embed, [data-outline-annotation], [data-passage-text][data-door]");
       // a task's sign is a button, and a press on a control is the control's. shift on it ranges to its row, as on the
       // row's words: by its click the text anchor would be gone. the drag refuses shift, so it loses no mouse-down.
       const sign = event.shiftKey && control !== null && leading.contains(control) && control.matches('[data-outline-bullet][role="checkbox"]');
@@ -2938,7 +2938,7 @@ export class OutlineController {
     dom.addEventListener("click", event => {
       const activating = press; press = null;
       if (!activating || !(event.target instanceof Element) || event.target.closest("[data-outline-occurrence]") !== dom ||
-        event.target.closest("a[href], button, input, textarea, select, [role='button'], .note-object-embed, [data-outline-annotation]") || window.getSelection()?.isCollapsed === false) return;
+        event.target.closest("a[href], button, input, textarea, select, [role='button'], .note-object-embed, [data-outline-annotation], [data-passage-text][data-door]") || window.getSelection()?.isCollapsed === false) return;
       this.activateReference(id);
     });
     head.addEventListener("keydown", event => {

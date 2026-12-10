@@ -36,6 +36,16 @@ export function localResourceHref(resource: QueriedResourceProjection,
   return activationRef !== null && activationRef !== resource.ref ? highlightSourceHref(resource, activationRef) : routeFor(resource.ref);
 }
 
+/** Open saved words in the chosen reading, or keep a highlight whose local source is absent. */
+export function localReadingHref(resource: QueriedResourceProjection, readingRef: ResourceRef | null = null): string | null {
+  if (resource.kind !== "highlight") return localResourceHref(resource, { activationRef: readingRef });
+  const sourceRef = readingRef === resource.ref ? resource.source_ref : readingRef ?? resource.source_ref;
+  return sourceRef === resource.source_ref && sourceRef !== null &&
+    hasAuthoredContent(sourceRef) && resource.local_source_available !== true
+    ? routeFor(resource.ref)
+    : highlightSourceHref(resource, sourceRef);
+}
+
 /** Source navigation retains the captured highlight occurrence. */
 export function highlightSourceHref(resource: ResourceProjection, activationRef: ResourceRef | null = null): string | null {
   if (resource.kind !== "highlight") return null;

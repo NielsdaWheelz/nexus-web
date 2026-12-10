@@ -20,7 +20,7 @@ import BoundPageTitleEditor from "@/components/notes/BoundPageTitleEditor";
 import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
 import {parseBody} from "@nexus/authored/body";
 import type {ResourceProjection} from "@nexus/authored/types";
-import {selectedExcerpt, type ExcerptView} from "@nexus/authored/excerpt";
+import type {ExcerptView} from "@nexus/authored/excerpt";
 import LocalOutline from "@/components/notes/LocalOutline";
 import type {ActionMenuContextAnchorProps} from "@/components/ui/ActionMenu";
 import {useChangeStamp} from "@/lib/api/changes";
@@ -39,22 +39,23 @@ import {type ConnectionMutation, type ResolvedConnection} from "@/lib/resourceGr
 import {FactRemovalsContext, type FactRemovalCommand} from "@/lib/resourceGraph/useFactRemovals";
 import {hasAuthoredContent, parseResourceRef} from "@/lib/resourceGraph/resourceRef";
 import {resolveResourceItem} from "@/lib/resources/items";
-import {localResourceHref, localResourceLabel} from "@/lib/resources/localResource";
+import {localReadingHref, localResourceLabel} from "@/lib/resources/localResource";
 import {resourceMetadata} from "@/lib/resources/metadata";
 import {itemMediaKind, resourceType, resourceTypeName} from "@/lib/resources/type";
 import {classifyOutlineOccurrence, enterOutlineOccurrence} from "@/lib/resources/outlineProjection";
 import {assumeCanonicalResourceRef} from "@/lib/sharing/targets";
 import type {ActionDescriptor} from "@/lib/ui/actionDescriptor";
-import {suppressSelectionActivation, type TargetActivationEvent} from "@/lib/ui/targetActivation";
+import type {TargetActivationEvent} from "@/lib/ui/targetActivation";
 import {cx} from "@/lib/ui/cx";
 import {OpenOutlineScopes, ParentOutlineScope} from "@/lib/resourceGraph/openOutlineScopes";
 import {OutlineEmbeddingOccurrence} from "@/lib/notes/editorHost";
 import RemoteConnections, {useRemoteConnections} from "@/components/connections/RemoteConnections";
 import ContextualActionMenu, {type ContextActionSection} from "./ContextualActionMenu";
-import { FullResourceBody } from "./ExcerptDisclosure";
+import {useWholeSource} from "./ExcerptDisclosure";
+import {lemma, Passage} from "./Passage";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import { authoredItem } from "@/lib/notes/presentation";
-import ReaderExcerpt from "./ReaderExcerpt";
+import ResourceBody from "./ResourceBody";
 import excerptStyles from "./ReaderExcerpt.module.css";
 import {ResourceTypeIcon} from "./ResourceType";
 import ResourceMetadata from "./ResourceMetadata";
@@ -112,6 +113,7 @@ interface Presentation {
   ref: string;
   /** null: nothing names it yet, so the row names its type, never its raw ref. */
   label: string | null;
+  passage?: ExcerptView;
   href: string | null;
   marker?: string | null;
   primary: ReactNode;
@@ -172,20 +174,20 @@ function LocalRow(props:Shared&{subject:string}){
 }
 
 /** The row's one link to its resource; a null href renders its children alone. */
-function PrimaryLink({href, label, quote = false, children}: {href: string | null; label: string; quote?: boolean; children: ReactNode}) {
+function PrimaryLink({href, label, children}: {href: string | null; label: string; children: ReactNode}) {
   const runtime = usePaneRuntime();
   if (href === null) return children;
   const activate = (event: TargetActivationEvent) => activateTargetLink({event, runtime, target: {href, labelHint: label}});
-  return <a className={cx(styles.primaryLink, quote && styles.quote)} href={href} draggable={quote ? false : undefined}
-    aria-label={`open ${label}`} data-workspace-rich-target="true"
-    onClick={event => {
-      if (!quote || !suppressSelectionActivation(event)) activate(event);
-    }}
-    onKeyDown={activate}>{children}</a>;
+  return <a className={styles.primaryLink} href={href} aria-label={`open ${label}`} data-workspace-rich-target="true"
+    onClick={activate} onKeyDown={activate}>{children}</a>;
 }
 
-function SelectedQuote({excerpt, color, href, label}: {excerpt: ExcerptView; color: string | null; href: string | null; label: string}) {
-  return <PrimaryLink href={href} label={label} quote><ReaderExcerpt excerpt={selectedExcerpt(excerpt)} color={color}/></PrimaryLink>;
+function OutlinePassage({item, historical, alreadyRead = false}: {item: Item; historical?: boolean; alreadyRead?: boolean}) {
+  const whole = useWholeSource(item, historical || alreadyRead);
+  const body = item.preview.body;
+  if (body.kind !== "passage") throw new TypeError("outline passage requires a passage");
+  const href = item.activation.href;
+  return <Passage excerpt={body.excerpt} color={body.color} door={href === null ? null : {target: {href}}} density={{kind: "clamped", lines: 3, whole}}/>;
 }
 
 /** A server item's presentation; shared so a by-ref row keeps one Occurrence while its item arrives. */
@@ -194,24 +196,23 @@ function remotePresentation(item: Item, props: Shared): Presentation {
   const activation = item.activation, body = item.preview.body;
   const unavailable = activation.unavailable_reason === "location_unavailable" ? "quoted location unavailable"
     : activation.unavailable_reason === "source_unavailable" ? "source unavailable" : null;
-  const content = <FullResourceBody item={item} historical={props.historical || props.connection !== undefined}/>;
+  const content = body.kind === "passage" ? <OutlinePassage item={item} historical={props.historical}/>
+    : <ResourceBody body={body} full/>;
   const quote = props.inSource && body.kind === "passage" ? body : null;
   const title = item.preview.source?.title?.trim();
   const parts = metadata.parts.filter(({key}) => quote ? key !== "source" && key !== "location"
-    : key !== "source" || body.kind !== "passage" || activation.href === null || !title);
+    : key !== "source" || body.kind !== "passage");
   return {
     ref: item.ref, label: item.label, href: activation.href, actionRef: item.action_ref,
+    ...(body.kind === "passage" ? {passage: body.excerpt} : {}),
     activation, missing: item.missing, mediaKind: itemMediaKind(item), highlightId: null,
     linkSource: itemLinkSource(item, props.readingRef),
     ...(body.kind === "passage" && !item.ref.startsWith("passage_anchor:") ? {
       readingKey: JSON.stringify([item.action_ref, item.preview.source?.ref ?? null, body.excerpt, body.capture_revision, activation]),
     } : {}),
-    primary: quote ? quote.excerpt.kind === "content"
-      ? <SelectedQuote excerpt={quote.excerpt} color={quote.color} href={activation.href} label={item.label}/> : content
-      : <div className={styles.reference}>
-        {body.kind !== "passage" || activation.href ? <PrimaryLink href={activation.href} label={item.label}>
-          {body.kind === "passage" ? title || item.label : content}</PrimaryLink> : null}
-        {body.kind === "passage" ? content : null}
+    primary: quote ? content : <div className={styles.reference}>
+        {body.kind === "passage" ? <>{title ? <span dir="auto">{title}</span> : null}{content}</>
+          : <PrimaryLink href={activation.href} label={item.label}>{content}</PrimaryLink>}
         {metadata.bibliography.length ? <span className={factualStyles.bibliography}><span className={styles.separator} aria-hidden="true"> · </span>
           <ResourceMetadata parts={metadata.bibliography} linkSource/></span> : null}
       </div>,
@@ -241,7 +242,7 @@ function ReferenceRow(props: Shared & {subject: string}) {
   if(remote.status==="ready"&&remote.data.authored_by_viewer&&hasAuthoredContent(props.subject))return <LocalRow {...props} authoredByViewer/>;
   return <Occurrence {...props} presentation={remote.status === "ready" ? {...remotePresentation(remote.data, props), ref: props.subject} : {
     ref: props.subject, label,
-    href: stub ? localResourceHref(stub) : null, highlightId: null,
+    href: stub ? localReadingHref(stub) : null, highlightId: null,
     primary: label === null ? <span data-resource-primary className={styles.pending}/> : <span data-resource-primary className={factualStyles.named}>{label}</span>,
     status: remote.status === "failed" ? <Failed error={remote.error} noun="this item’s details" retry={{run: remote.refetch, busy: remote.retrying}}/> : null,
   }}/>;
@@ -259,27 +260,25 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
   const label = resource ? localResourceLabel(resource) : type;
   const terminal = classifyOutlineOccurrence({branch, targetRef: props.subject, edgeId: null}).kind === "reference";
   const editable = (props.editable ?? true) && !props.historical && !terminal;
-  const href = resource ? localResourceHref(resource, { activationRef: props.readingRef ?? null }) : null;
+  const href = resource ? localReadingHref(resource, props.readingRef) : null;
   const sourceLabel = heldSource ? prepared!.get(sourceRef!)?.resource : source.data?.rows[0]?.resource;
   const primary = !resource ? answered ? <Fact line={{fact: `this ${type} isn’t on this device.`}}/> : null
     : resource.kind === "note" ? editable ? <BoundNoteEditor noteRef={props.subject} label={`edit note: ${label}`} editable/>
       : <NoteBodyPreview body={parseBody(resource.body_pm_json)}/>
     : resource.kind === "page" ? editable ? <BoundPageTitleEditor pageRef={props.subject} label={`edit page title: ${label}`} editable
       placeholder={resource.local_date ?? "untitled page"}/> : <span data-resource-primary className={factualStyles.named}>{label}</span>
-    : resource.excerpt !== null ? <div className={props.inSource ? styles.quotation : styles.reference}>
-      {props.inSource ? <SelectedQuote excerpt={resource.excerpt} color={resource.color} href={href} label={label}/> : <>
-        {sourceLabel || href ? <PrimaryLink href={href} label={label}>{sourceLabel ? localResourceLabel(sourceLabel) : "highlight"}</PrimaryLink> : null}
-        {excerptAlreadyRead ? <ReaderExcerpt excerpt={resource.excerpt} color={resource.color} full />
-          : <FullResourceBody item={authoredItem(resource, props.readingRef ?? null, href)} />}
-      </>}
+    : resource.excerpt !== null ? <div className={props.inSource ? undefined : styles.reference}>
+      {sourceLabel ? <span dir="auto">{localResourceLabel(sourceLabel)}</span> : null}
+      <OutlinePassage item={authoredItem(resource, props.readingRef ?? null, href)} alreadyRead={excerptAlreadyRead || props.inSource}/>
     </div>
     : <span data-resource-primary className={factualStyles.named}>{label}</span>;
   return <Occurrence {...props} presentation={{
     ref: props.subject, label, href, primary,
+    ...(resource?.excerpt ? {passage: resource.excerpt} : {}),
     linkSource: resource?.visible ? directLinkSource(resource.ref, label) : null,
     highlightId: resource?.kind === "highlight" ? parsed.id : null,
     ...(resource?.kind === "highlight" ? {annotation: {resource, editable}} : {}),
-    status,
+    status: <>{status}{resource?.excerpt && href === null ? <p className={styles.status}>source not on this device</p> : null}</>,
   }}/>;
 }
 
@@ -293,6 +292,10 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const type = resourceType(parsed.scheme, presentation.mediaKind ?? null);
   const identity = resourceTypeName(type);
   const label = presentation.label ?? identity;
+  const passage = presentation.passage;
+  const lang = passage?.kind === "content" ? passage.body.lang ?? undefined : undefined;
+  const head = passage ? lemma(label, lang, 6, 2).head : null;
+  const controlName = head ?? label;
   const hasMark = presentation.marker != null;
   const marker = hasMark ? <span>{presentation.marker}</span> : parsed.scheme === "note_block" ? "•" : <ResourceTypeIcon type={type}/>;
   const bulletStyle = cx(styles.control, styles.bullet, hasMark && styles.mark, hasMark && excerptStyles.excerpt);
@@ -414,27 +417,27 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
       : `/settings/librarian?generation_id=${made.generation_id}&tool_call_id=${made.tool_call_id}#writes`});
   const bullet = (context: Partial<ActionMenuContextAnchorProps>) => href ? <a
     {...context} data-outline-bullet="true" className={bulletStyle} href={href}
-    aria-label={`open ${identity}: ${label}`} data-workspace-rich-target="true" data-row-focusable="true"
+    aria-label={head ?? `open ${identity}: ${label}`} lang={lang} data-workspace-rich-target="true" data-row-focusable="true"
     onClick={event => activateTargetLink({event, runtime, target: {href, labelHint: label}})}
     onKeyDown={event => {context.onKeyDown?.(event); if (!event.defaultPrevented)
       activateTargetLink({event, runtime, target: {href, labelHint: label}});}}>{marker}</a>
     : <button {...context} type="button" disabled={commands.length === 0} data-outline-bullet="true"
-      className={bulletStyle} aria-label={`actions for ${identity}: ${label}`} data-row-focusable="true">{marker}</button>;
+      className={bulletStyle} aria-label={`actions for ${identity}: ${controlName}`} lang={lang} data-row-focusable="true">{marker}</button>;
   const disclosure = terminal ? <button ref={attachDisclosure} type="button" className={styles.control}
-    disabled={disclosureDisabled} aria-label={`show earlier occurrence of ${label}`}
+    disabled={disclosureDisabled} aria-label={`show earlier occurrence of ${controlName}`}
     onClick={() => outline?.reveal(projection.target)} data-row-focusable="true"><Icon.Locate size={14}/></button>
     : hasChildren ? <button ref={attachDisclosure} type="button" className={styles.control}
-      aria-label={`${open ? "collapse" : "expand"} linked resources for ${label}`} aria-expanded={open}
+      aria-label={`${open ? "collapse" : "expand"} linked resources for ${controlName}`} aria-expanded={open}
       aria-controls={open ? childrenId : undefined} disabled={missing === true || disclosureDisabled}
       onClick={toggle} data-row-focusable="true"><Icon.Disclose open={open} size={14}/></button>
     : null;
   const anchor = commands.length ? <ContextualActionMenu navigation={null} title={label} subjectKey={`relationship:${occurrenceKey}`}
     sections={[{id: "Occurrence", actions: commands}]}
-    label={`relationship actions for ${label}`} renderContextAnchor={bullet}/> : bullet({});
+    label={`relationship actions for ${controlName}`} renderContextAnchor={bullet}/> : bullet({});
   if (projection.kind === "omit") return null;
   return <ResourceBranch value={childrenBranch}>
     <li {...rootProps} ref={attachRow} className={cx(styles.row, props.inSource && styles.inSource, inRow && styles.inRow, rootProps?.className)}
-      tabIndex={rootProps?.tabIndex ?? 0} aria-label={rootProps?.["aria-label"] ?? `outline item: ${label}`}
+      tabIndex={rootProps?.tabIndex ?? 0} aria-label={rootProps?.["aria-label"] ?? `outline item: ${passage ? identity : label}`}
       data-outline-occurrence={occurrenceKey} data-resource-ref={ref}>
       <div className={styles.head}>
         {inRow ? null : anchor}
@@ -459,7 +462,7 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
             fork: touch && runtime && activation.kind === "route" && activation.href !== null
               ? paneForkLink({ runtime, target: { href: activation.href, labelHint: label }, disabledReason: null }) : null,
           }} showSourceSubject={actionRef !== undefined && actionRef !== ref}
-          sections={rowActions ? [{id: "Occurrence", actions: rowActions}] : []} label={`more actions for ${label}`}/>
+          sections={rowActions ? [{id: "Occurrence", actions: rowActions}] : []} label={`more actions for ${controlName}`}/>
           {inRow ? anchor : null}{disclosure}</div>
       </div>
       {childrenStarted.current ? <div className={styles.children} data-outline-children="true"><section id={childrenId} aria-label="linked resources">
