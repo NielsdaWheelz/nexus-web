@@ -1,6 +1,6 @@
 # the reader: three hard cuts
 
-baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-research/) · [specimen](https://claude.ai/artifact/Dr6Q9f4PwASyVxkWMWJYMT). the owner approved the verdict on 2026-12-09 and ruled the fourteen answers at the end the same day. two rounds of adversarial review followed, the second by another model, and each contract was revised against its own; what they cut and corrected is in each contract's costs. the owner ruled answers 15 to 18 on what the first round reopened, and 19 to 33 on what the second opened. no code has changed.
+baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-research/) · [specimen](https://claude.ai/artifact/Dr6Q9f4PwASyVxkWMWJYMT). the owner approved the verdict on 2026-12-09 and ruled the fourteen answers at the end the same day. two rounds of adversarial review followed, the second by another model, and each contract was revised against its own; what they cut and corrected is in each contract's costs. the owner ruled answers 15 to 18 on what the first round reopened, and 19 to 33 on what the second opened. answer 34, on 2026-12-10, cut the position's capture rows. the page's prs 1 to 5 and the coordinates' 1 and 2 have landed.
 
 **the verdict.** the reader core (`lib/documentReader`) is nine weeks old and stays. three debts are rewritten: a column of generic web prose inside private-press chrome; five things that move the reader and no one that owns it; two programs that must compute the same text and do not. the address space, `(fragment, code-point offset)` into canonical text plus a quote, stays.
 
@@ -24,55 +24,56 @@ baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-
 
 ## order and shared files
 
-the page's first six prs land first: they are visible and delete the most. the position's wiring and owner land before the turn and the cursor, so both are built once, on its `shift`. the coordinates' first three prs run beside the page and the owner; its server, its cut and its client release together, last.
+the page's first six prs land first: they are visible and delete the most. the position's owner lands before the turn and the cursor, so both are built once, on its `shift`. the coordinates' first three prs run beside the page and the owner; its server, its cut and its client release together, last.
 
-`page 1–6 → position 1 → position 2 → page 7 → page 8 → page 9`. `position 3` follows page 7 and coordinates 3; `position 4` follows position 1; `position 5` follows position 4 and coordinates 3; `position 6` is the position's last. coordinates: `1 → 2 → 3`, then `4 → 5`, with 5 after page 8.
+`page 1–6 → the position's measurement → position 2 → page 7 → page 8 → page 9`. the measurement is not a pr; [the position's proof](reader-position.md#proof-and-delivery) says what it runs and what it must name before position 2 is written. `position 3` follows page 7 and coordinates 3; `position 6` is the position's last. positions 1, 4 and 5 are cut (answer 34). coordinates: `1 → 2 → 3`, then `4 → 5`, with 5 after page 8.
+
+the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and before page 6, with all of the position's prs after it. the index has not admitted it. its pr 2 and position 2 both edit both pane bodies, `scrollport.ts`, `DocumentReader.tsx` and the two surfaces. if its turn holds, its pr 2 deletes the capture's footer marker before position 2 is written. if it slips, the second to land resolves (rule 2).
 
 | file | page | position | coordinates | in flight |
 | --- | --- | --- | --- | --- |
 | `lib/documentReader/text/TextSurface.tsx` | 2, 4, 6, 7, 8 | 2 | 5 | — |
-| `lib/documentReader/text/paint.ts` | 2 | — | 5 | — |
+| `lib/documentReader/text/paint.ts` | 2 | — | 5 | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
 | `lib/documentReader/text/geometry.ts` | 7 | 2 | 5 | — |
-| `lib/documentReader/scrollport.ts` | 7, 8 | 2 | — | feat/seat |
+| `lib/documentReader/scrollport.ts` | 7, 8 | 2 | — | fore-edge/1-return, fore-edge/2-instrument |
 | `lib/documentReader/runtime.ts` | 7 | 2 | — | — |
-| `lib/documentReader/DocumentReader.tsx` | 3, 4, 6 | 2 | — | feat/seat |
-| `lib/documentReader/pdf/PdfSurface.tsx` | 3 | 2 | — | — |
-| `lib/documentReader/documentReader.module.css` | 2, 3, 4, 6, 8 | — | — | feat/seat |
-| `media/[id]/MediaPaneBody.tsx` | 2, 4, 6 | 1, 3, 6 | — | — |
-| `x/captures/[id]/CapturePaneBody.tsx` | 4 | 1 to 6 | — | — |
-| `lib/reader/host/useReaderPane.ts` | 7 | 1, 2, 3 | — | — |
-| `media/[id]/chrome.tsx` | 2, 3, 4 | 4 | — | — |
+| `lib/documentReader/DocumentReader.tsx` | 3, 4, 6 | 2 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
+| `lib/documentReader/pdf/PdfSurface.tsx` | 3 | 2 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
+| `lib/documentReader/documentReader.module.css` | 2, 3, 4, 6, 8 | — | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
+| `media/[id]/MediaPaneBody.tsx` | 2, 4, 6, 7 | 2, 3, 6 | — | apparatus/3-entries, apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk, feat/footnotes |
+| `x/captures/[id]/CapturePaneBody.tsx` | 4, 7 | 2, 3, 6 | — | — |
+| `media/[id]/chrome.tsx` | 2, 3, 4 | — | — | — |
 | `settings/reader/SettingsReaderPaneBody.tsx` | 2, 3, 4 | — | — | — |
-| `media/[id]/Transcript.tsx`, `media.module.css` | 6; 4 | — | — | feat/seat |
-| `app/s/PublicShareReader.tsx` | 3, 4 | 2, 3 | 5 | — |
+| `media/[id]/Transcript.tsx`, `media.module.css` | 6; 4 | — | — | — |
+| `app/s/PublicShareReader.tsx` | 3, 4 | 2, 3 | 5 | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
 | `lib/reader/ReaderContext.tsx` | 2, 3, 4 | — | — | — |
-| `media/[id]/SelectionDock.tsx` | — | 2, 5, 6 | — | feat/seat |
-| `lib/documentReader/chrome/CompactAnnotations.tsx` | — | 5, 6 | — | — |
-| `lib/documentReader/annotations.ts` | — | 3, 6 | 2, 3 | — |
-| `media/[id]/useAnnotationVerbs.ts` | — | 5, 6 | 3 | — |
+| `media/[id]/SelectionDock.tsx` | — | 2, 6 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
+| `lib/documentReader/chrome/CompactAnnotations.tsx` | — | 6 | — | — |
+| `lib/documentReader/annotations.ts` | — | 3, 6 | 2, 3 | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
+| `media/[id]/useAnnotationVerbs.ts` | — | 6 | 3 | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
 | `apps/web/eslint.config.mjs` | — | 6 | 2 | — |
 | `lib/authored/BrowserWorkspace.tsx` | 4 | 3 | — | — |
 | `lib/workspace/store.tsx` | — | 3 | — | — |
-| `apps/android/.../MainActivity.kt` | — | 3, if journey 6 needs it | — | inline-note-images |
+| `apps/android/.../MainActivity.kt` | — | 3, if journey 6 needs it | — | — |
 | `AuthenticatedShell.tsx`, `lib/authored/BrowserAdmittedWorkspace.tsx`, `lib/native/DeviceWorkspace.tsx` | 4 | — | — | — |
-| `lib/authored/binding.ts` | 5 | — | — | inline-note-images |
-| `lib/authored/BrowserEarlyRead.tsx` | 4 | — | — | inline-note-images |
-| `lib/authored/client.ts`, `sync.ts` | — | — | 2 | inline-note-images |
-| `app/globals.css`, `app/layout.tsx`, `lib/reader/typography.ts` | 3, 4; 4; 1, 4 | — | — | feat/seat |
-| `lib/api/wire.gen.ts`, `rust/server/src/wire_gen.rs`, `python/nexus/api/edge.py`, `DeviceSession.kt` | 5 | — | — | inline-note-images |
-| `node/authored/src/types.ts`, `schema.ts`, `lib/authored/signOut.ts` | 4 | — | — | inline-note-images |
+| `lib/authored/binding.ts` | 5 | — | — | — |
+| `lib/authored/BrowserEarlyRead.tsx` | 4 | — | — | — |
+| `lib/authored/client.ts`, `sync.ts` | — | — | 2 | — |
+| `app/globals.css`, `app/layout.tsx`, `lib/reader/typography.ts` | 3, 4; 4; 1, 4 | — | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
+| `lib/api/wire.gen.ts`, `rust/server/src/wire_gen.rs`, `python/nexus/api/edge.py`, `DeviceSession.kt` | 5 | — | — | apparatus/3-entries, apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk, apparatus/6-by-work, apparatus/7-link, feat/footnotes, feat/menus, feat/menus-k |
+| `node/authored/src/types.ts`, `schema.ts`, `lib/authored/signOut.ts` | 4 | — | — | — |
 | `node/authored/src/identity.ts`, `queries.ts` | — | — | 2 | — |
 | `node/authored/helper.mjs` (generated) | — | — | 2, 5 | whatever touches `node/authored/src` |
 | `python/nexus/services/text_quote.py`, `authored/__init__.py` | — | — | 2, 3 | — |
 | `python/nexus/services/html_apparatus.py`, `reader_publication.py` | — | — | 2, 4 | — |
 | `docker/Dockerfile.backend` | — | — | 1, 4 | — |
-| `lib/security/csp.ts` | — | — | 5 | inline-note-images |
+| `lib/security/csp.ts` | — | — | 5 | — |
 
 ## what the three delete
 
 - the server reader profile: table, routes, schema, compare-and-set, conflict holds, settings pane. rust migration row 40.
 - the reader theme, the face choice, the leading and width sliders, the hyphenation toggle, the three focus modes.
-- the runtime's restore fields, `fresh` and `cold`, the visit hook, the reader's restore-visit arrival, boot's re-offer of every link, three writes to the reader's scroll from outside its owner, the capture body's own ports, the compact annotation surface's two dialogs, the core's imports of the notes and the resources.
+- the runtime's restore fields, `fresh` and `cold`, the visit hook, the reader's restore-visit arrival, boot's re-offer of every link, two writes to the reader's scroll from outside its owner, the core's imports of the notes and the resources.
 - the typescript canonicalizer, the excerpt's private walker, five of six quote normalizers and two of three context rules, the python text walk, every lxml parse and write of stored html, the capture upload's slice check.
 
 ## decisions and their costs
@@ -124,7 +125,7 @@ a study loop. css multicolumn or paginated layout. reflowed pdf or a dark pdf pa
 11. **study.** "defer all study features; i'm not convinced of them yet."
 12. **link or place.** the saved place; a link is used once.
 13. **lost anchors.** a highlight that cannot be re-anchored is kept, unplaced, and listed.
-14. **captures** take the dock.
+14. **captures** take the dock. (superseded by answer 34.)
 
 after the first reviews, the same day:
 
@@ -149,4 +150,8 @@ after the second round, the same day. the recommendation was taken unless noted.
 30. **a changed capture or transcript** stops the cut and reopens the contract. read since as text or tree: the new serializer respells nearly every one (`it&#x27;s` becomes `it's`), and a respelling is rewritten in place. the owner confirmed that reading on 2026-12-09.
 31. **the stored profile** is dropped, not carried into a step.
 32. **find** paints and does not move when its source changes.
-33. **the core's edge is cut** after all. (the recommendation was to leave it.) a capture keeps its list of highlights.
+33. **the core's edge is cut** after all. (the recommendation was to leave it.) a capture keeps its list of highlights. (its dialogs stay too: answer 34.)
+
+on 2026-12-10, after the x posts plan ruled the capture pane deleted:
+
+34. **the capture rows,** the position's 1, 4 and 5, all of which build on the capture pane, are cut: "cut all three." the recommendation. the capture pane gains no find, ribbon or dock and is not rewired; the surviving rows carry its body across by the smallest change that keeps it working until the x posts cut deletes it. there is no shared pane hook.
