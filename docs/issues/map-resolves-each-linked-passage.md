@@ -1,6 +1,6 @@
 # the reader map computes unused quote context for linked passages
 
-status: open, accepted cost for [apparatus](../apparatus.md) row 6.
+status: open pending a timed rerun for [apparatus](../apparatus.md) row 6.
 
 every hosted document-map request builds a fresh projection in a repeatable-read
 snapshot. a newly mounted reader fetches the map when its document binds and the
@@ -18,9 +18,9 @@ in direct server builds, about 1 ms per passage. a profiled 200-link build took
 the map uses the offsets and discards the context. the browser runs were hours
 apart under shared host load, so their timings do not establish a comparison.
 
-resolve placement with the shared quote matcher without computing context.
-coordinates 3 and 4 own `python/nexus/services/text_quote.py` and its rewrite
-blocks this change. resolved when the same 200-link fixture still has the same
-keys, placements, and stale and part-boundary behavior, the query count stays
-flat from one link to 200, and its profile shows zero quote-context calls from
-the near-placement read.
+the map now takes the captured fragment offsets when the publication still
+matches. this also keeps repeated words from picking a different occurrence
+when a part clips the quote's context. stale passages still use the quote
+matcher in their own source. resolved when the 200-link fixture preserves keys
+and placements, the query count stays flat from one link to 200, and its profile
+shows zero quote-context calls for placements in the captured publication.

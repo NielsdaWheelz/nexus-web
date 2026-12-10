@@ -175,6 +175,7 @@ def write_reader_document_map(
             passage_connections=read_work_passage_connections(
                 db, viewer_id=viewer_id, reading_id=media_id, source_id=source_media_id
             ),
+            source_generation=scope.source_generation if scope is not None else generation,
             fragment_indexes=fragment_indexes,
             fragment_ranges=fragment_ranges,
             fragment_times=fragment_times,
