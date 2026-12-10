@@ -92,7 +92,7 @@ export default function ChatComposer({ catalog: catalogRead, command, owner, foc
     {refusal ? <Fact line={refusal.line} /> : null}
     {reason && refusal?.line.reason !== reason ? <Fact line={{ fact: reason }} /> : null}
     <div className={styles.row} ref={mobile ? viewport.registerSeat : undefined} data-librarian-composer={layout}>
-      <Textarea bare autoGrow={{ minRows: 1, maxRows: 8, refitKey: typeKey, onRows: reportRows }} ref={textarea} className={styles.input} value={draft.text} aria-label="ask the librarian" placeholder="ask the librarian"
+      <Textarea bare autoGrow={{ minRows: 1, maxRows: 8, refitKey: `${typeKey}:${layout}`, onRows: reportRows }} ref={textarea} className={styles.input} value={draft.text} aria-label="ask the librarian" placeholder="ask the librarian"
           onChange={event => {
             setText(event.target.value);
             if (entry.getSnapshot().draft.selection.kind === "Uninitialized") {
