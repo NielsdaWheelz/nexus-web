@@ -71,16 +71,19 @@ each owner, in the store ([Notes.tla](models/Notes.tla)):
 
 **landing.** an answer replaces `state.notes` and nothing else. it does not run `project`, which would re-place every root and repaint the page's marks.
 
-checked with tlc 2.19, three owners, two identities: 20,594 states, 2,256 distinct, no error.
+checked with tlc 2.19, three owners, two epochs, two repair tickets per epoch, and single-owner abstract chunks: 647,193 states, 48,944 distinct, no error.
 
 | invariant | says | the mutation that breaks it |
 | --- | --- | --- |
 | `OneFlight` | an owner is in the air exactly when one request of this epoch carries it | an owner wanted while flying · a failure or abort that forgets its owners · an owner the answer omits left flying |
 | `OwnWords` | held words belong to the publication on the page | a stale answer kept |
 | `Quiet` | without a press, an epoch asks for an owner once | a row that wants a failed owner by itself |
+| `OneRepair` | a stale repair ticket starts one map read | another chunk restarts the repair |
+| `PressAfterStale` | a stale epoch sends only explicitly pressed owners | an unseen row bypasses the stale gate |
 | `Settles` (liveness) | a wanted owner is answered, fails, or its epoch ends | — |
+| `RepairSettles` (liveness) | a map repair finishes or its epoch ends | — |
 
-not modelled: the chunk, the edition source, the account.
+the model checks abstract chunk interleavings and assumes a fair response or failure. it does not prove the latency budget, the edition transport, or account behaviour.
 
 ## capability and content
 
