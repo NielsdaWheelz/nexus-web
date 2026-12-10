@@ -8,8 +8,9 @@ import {
   type FindSource,
   type TextHit,
 } from "@/lib/find/find";
+import { formatClock } from "@/lib/formatClock";
 import type { Reader } from "../DocumentReader";
-import { clock, transcriptChapterAtPoint, type Structure, type TextDocument, type TextPoint, type TranscriptChapter } from "../model";
+import { transcriptChapterAtPoint, type Structure, type TextDocument, type TextPoint, type TranscriptChapter } from "../model";
 
 export interface TextFind {
   update(doc: TextDocument, structure: Structure): FindSource<TextHit>;
@@ -66,7 +67,7 @@ export function createTextFind(
       });
       return findInUnits(units, options, (hit) => {
         const unit = structure.unit(hit.unit)!;
-        const context = [structure.sectionAt({ kind: "text", unit: hit.unit, offset: hit.start })?.section.label, unit.time && clock(unit.time.startMs), unit.speaker];
+        const context = [structure.sectionAt({ kind: "text", unit: hit.unit, offset: hit.start })?.section.label, unit.time && formatClock(unit.time.startMs / 1000), unit.speaker];
         return { at: hit, context: context.filter((part): part is string => Boolean(part)) };
       }, anchor, doc.transcriptCoverage === "partial" ? "available transcript" : null);
     },
