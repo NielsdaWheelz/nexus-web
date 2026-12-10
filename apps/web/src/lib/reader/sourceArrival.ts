@@ -28,11 +28,12 @@ import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eve
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import { definePaneVisitDataKey, usePaneVisitData, usePaneVisitDataWriter } from "@/lib/workspace/paneReturnMemento";
+import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 
 interface ArrivalIntent {
   readonly activationId: string;
   readonly target: SourceArrivalTarget;
-  readonly purpose: "Open" | "RestoreVisit";
+  readonly purpose: Extract<WorkspacePaneEntry, {kind: "InspectSource"}>["purpose"];
   readonly phase: "Pending" | "Applied" | "Retired";
   readonly sourceIdentity: string | null;
 }
@@ -42,7 +43,7 @@ export interface SourceArrivalContext {
   readonly activationId: string;
   readonly signal: AbortSignal;
   /** Requested visit intent; restored separately reports matching applied inspection. */
-  readonly purpose: "Open" | "RestoreVisit";
+  readonly purpose: ArrivalIntent["purpose"];
   readonly restored: boolean;
   mayFocus(target?: HTMLElement): boolean;
 }
@@ -118,12 +119,16 @@ export function useSourceArrival(input: {
     write(next);
     setOwned({ visitId: latest.current.runtime.visitId, intent: next });
   }, [write]);
+  const spend = useCallback((intent: ArrivalIntent | null) => {
+    if (intent?.purpose === "Open") workspace().spendSource(intent.activationId);
+  }, [workspace]);
   const clear = useCallback(() => {
     operation.current?.abort();
     operation.current = null;
+    spend(captured.current);
     remember(null);
     publishStatus(null);
-  }, [publishStatus, remember]);
+  }, [publishStatus, remember, spend]);
   const supersede = useCallback(({ preserveSignal, retireFailure }: {
     preserveSignal: AbortSignal | null;
     retireFailure: boolean;
@@ -135,14 +140,16 @@ export function useSourceArrival(input: {
     const matching = status?.visitId === latest.current.runtime.visitId && status.activationId === intent.activationId;
     if (intent.phase === "Pending" && (!matching || status.pending)) {
       operation.current?.abort();
+      spend(intent);
       remember({ ...intent, phase: "Retired" });
       publishStatus(null);
     } else if (retireFailure && (intent.phase === "Applied" || matching && status.failure !== null)) {
       operation.current?.abort();
+      spend(intent);
       remember({ ...intent, phase: "Retired" });
       publishStatus(null);
     }
-  }, [publishStatus, remember]);
+  }, [publishStatus, remember, spend]);
 
   useLayoutEffect(() => {
     const delivery = runtime.paneEntryDelivery;
@@ -157,10 +164,11 @@ export function useSourceArrival(input: {
     if (mobile && next.purpose === "Open" && !(next.target.kind === "reader_destination" && next.target.destination.target.kind === "evidence_item")) runtime.closeSecondaryPane({ restoreFocus: false });
     operation.current?.abort();
     operation.current = null;
-    freshFocus.current = next.activationId;
+    spend(captured.current);
+    freshFocus.current = next.purpose === "PaintAddress" ? null : next.activationId;
     captured.current = next;
     setOwned({ visitId: runtime.visitId, intent: next });
-  }, [mobile, runtime, write]);
+  }, [mobile, runtime, spend, write]);
 
   const activationId = intent?.activationId ?? null;
   const { ready, sourceIdentity } = input;
@@ -216,9 +224,16 @@ export function useSourceArrival(input: {
     const controller = operation.current;
     const { signal } = controller;
     const pending: ArrivalStatus = { visitId, activationId: intent.activationId, sourceIdentity, pending: true, failure: null };
+    const refuse = (failure: NonNullable<ArrivalStatus["failure"]>) => {
+      spend(intent);
+      if (intent.purpose === "PaintAddress") {
+        remember({ ...intent, phase: "Retired" });
+        publishStatus(null);
+      } else publishStatus({ ...pending, pending: false, failure });
+    };
     if (!admitted) {
       publishStatus(pending);
-      latest.current.input.onAttempt?.(signal, intent.target);
+      if (intent.purpose !== "PaintAddress") latest.current.input.onAttempt?.(signal, intent.target);
     }
     if (signal.aborted || captured.current?.phase === "Retired") return;
     // A post names its current primary, which can arrive after failed work is
@@ -226,7 +241,7 @@ export function useSourceArrival(input: {
     if (intent.target.kind === "x_post" && sourceIdentity === null) return;
     if (!ready && intent.target.kind !== "invalid_destination") return;
     if (intent.target.kind === "invalid_destination") {
-      publishStatus({ ...pending, pending: false, failure: { title: intent.target.reason === "location_too_long" ? "this link is too long to open." : "this link is broken.", error: null } });
+      refuse({ title: intent.target.reason === "location_too_long" ? "this link is too long to open." : "this link is broken.", error: null });
       return;
     }
     if (intent.target.kind === "reader_destination" && intent.target.destination.source_identity !== sourceIdentity) {
@@ -234,11 +249,11 @@ export function useSourceArrival(input: {
       const title = target.kind === "range" || target.kind === "pdf_find"
         ? sourceIdentity === null ? "couldn’t find that match here." : "that match is from another version of this document."
         : sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.";
-      publishStatus({ ...pending, pending: false, failure: { title, error: null } });
+      refuse({ title, error: null });
       return;
     }
     if (intent.target.kind !== "x_post" && intent.sourceIdentity !== null && intent.sourceIdentity !== sourceIdentity) {
-      publishStatus({ ...pending, pending: false, failure: { title: sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.", error: null } });
+      refuse({ title: sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.", error: null });
       return;
     }
     const pinnedIntent = { ...intent, sourceIdentity };
@@ -311,7 +326,7 @@ export function useSourceArrival(input: {
           activationId: intent.activationId,
           signal,
           purpose: intent.purpose,
-          restored: intent.phase === "Applied" && intent.sourceIdentity === sourceIdentity,
+          restored: intent.purpose === "PaintAddress" || intent.phase === "Applied" && intent.sourceIdentity === sourceIdentity,
           mayFocus: (element) => {
             const owner = getInteractionOwner();
             const destinationModal = element && owner?.options.current.kind === "modal" && owner.element?.contains(element);
@@ -319,6 +334,7 @@ export function useSourceArrival(input: {
           },
         });
         if (!current()) return;
+        if (outcome !== "Unavailable") spend(intent);
         if (outcome === "Applied" && (target?.kind === "resource" || target?.kind === "source" && target.source.location.kind === "resource")) {
           remember(null);
           publishStatus(null);
@@ -332,9 +348,9 @@ export function useSourceArrival(input: {
           case "Unavailable":
             controller.abort();
             remember({ ...pinnedIntent, phase: "Pending" });
-            publishStatus({ ...pending, pending: false, failure: { title: latest.current.input.resolveLocally ? "couldn’t locate this passage in this version."
+            refuse({ title: latest.current.input.resolveLocally ? "couldn’t locate this passage in this version."
               : intent.target.kind === "reader_destination" && (intent.target.destination.target.kind === "range" || intent.target.destination.target.kind === "pdf_find")
-                ? "couldn’t find that match here." : "couldn’t open that location.", error: null } });
+                ? "couldn’t find that match here." : "couldn’t open that location.", error: null });
             break;
           case "Cancelled":
           case "FailureHandled":
@@ -348,10 +364,10 @@ export function useSourceArrival(input: {
         if (!current() || handleUnauthenticatedApiError(error)) return;
         if (!isApiError(error) || isSameSystemApiDefect(error)) { setDefect({ error }); return; }
         controller.abort();
-        publishStatus({ ...pending, pending: false, failure: {
+        refuse({
           title: "couldn’t open that location.",
           error: intent.target.kind === "message_citation" && error.code === "E_NOT_FOUND" ? null : error,
-        } });
+        });
       }
     };
     void run();
@@ -361,7 +377,7 @@ export function useSourceArrival(input: {
     // The stable activation id owns one operation. apply reads current host
     // callbacks; acknowledging the same intent does not create another arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- justify-eslint-override: activation, visit and source identity own the operation
-  }, [activationId, ready, restoreOutcome, runtime.visitId, sourceIdentity, workspace, publishStatus, remember, anchor, authored, waitingForPassage]);
+  }, [activationId, ready, restoreOutcome, runtime.visitId, sourceIdentity, workspace, publishStatus, remember, spend, anchor, authored, waitingForPassage]);
 
   useEffect(() => {
     if (!active || intent?.phase !== "Applied") return;
