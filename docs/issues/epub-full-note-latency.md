@@ -113,4 +113,52 @@ took 607.9 ms. the pane entrance outlasted 400 ms on both builds.
 the desktop rested samples took 93.2–119.6 ms. receipts and the frame
 measurement method are in `footnotes/pr2/{red,green}/journey-2-*-frame-pair.json`.
 
+### final row candidate, 2026-12-10
+
+macbook ran product commit `4276c0dda` in lab `20261210-104628-3e0bebd2d86d`.
+the 150-note epub missed the server's 200 ms gate in 7 of 20 samples.
+two of ten single-owner samples missed, with a maximum of 239.40 ms.
+five of ten 32-owner samples missed, with a maximum of 465.22 ms.
+the host reported load 32.65 on 18 logical cpus after the run. the cause of the misses remains open.
+the 12,000-note stand-in passed all 50, at most 112 ms, including 30 warm
+repeats. the pdf passed 50 at most 159.64 ms. the embedded article passed
+20 at most 144.15 ms and refused both a changed manifest and a bare generation.
+
+on desktop chromium in that macbook lab, the ten plain-entry rested presses
+took 44.4–84.1 ms with zero row-to-words gap. the ten immediate presses
+after an observed accepted map took 70.2–272.3 ms, and their requests
+began 3.9–11.0 ms after the press. a separate pre-map press took 705.8 ms
+while the map was still loading. the 12,000-note stand-in's ten held-word
+reopens took 133.8–181.3 ms. the trace navigated through an apparatus URL,
+so those are warmed reopens of the companion in fresh browser contexts.
+
+the installed android 15 emulator showed the row and its words in the same
+observed frame on ten presses. five of ten exceeded 400 ms. measured delivery
+was 302.2–737.3 ms and the entrance animation ended at 617.1–1,408.8 ms.
+one cold press started a request for the pressed owner 49.6 ms after the
+press. the following warm witness counted that same request again in its
+event list. both requests returned 200, with a same-publication reader reload
+between them. `473083b6e` fixes that invalidation, with an exact red and green
+transport case. the physical s22+ was unavailable.
+
+the `473083b6e` installed replay had one qualified cold sample at 337.9 ms.
+two real reader responses used the same publication identity and apparatus
+stamp. the owner had already returned 528.6 ms before the press. the row and
+words appeared together, with zero further requests for that owner. the
+browser connection closed before the second sample.
+
+the separate macbook lab `20261210-114551-87e4a7478313` passed all 20
+requests on a fresh 150-note fixture, at most 59.96 ms. its same-database
+profile measured 13.5–24.7 ms of service wall time for one note and 20.3–27.7
+ms for 32. it also imported the
+actual fitzgerald iliad and alter. the iliad had 26 owners, so the ordinary
+and full-book samples used one and 26. all 20 met 200 ms, at most 59.09 ms.
+its ten cold-entry and reopened presses reached the words within 51.70 ms.
+alter returned 32 notes at 211.87 ms once in 20 server samples. its cold-entry
+replay recorded two presses, at 385.6 and 267.1 ms, before the harness stopped.
+the cold press included main-thread intervals of 222 and 75 ms.
+the `473083b6e` rerun recorded 228.5 and 225.7 ms with zero extra owner reads.
+its second browser context opened with the companion already visible, so it
+could not supply another cold-entry sample.
+
 close when the owner's real books meet the gate and journeys 2 and 3.

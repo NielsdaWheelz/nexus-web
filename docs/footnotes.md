@@ -2,7 +2,7 @@
 
 **promise.** a footnote in the connections pane is its number and its words, once each. press the number in the page and the pane shows the note. press the number on the note and the page shows where it was called. nothing else is printed, and a press waits on nothing.
 
-**status.** in progress, 2026-12-10: the owner approved the specimen and asked for the whole plan, on branch `feat/footnotes`. pr 1 is built (`75053dc5f`) and reviewed: four opus readers, seven findings, none stood against the range (see review). baseline main `821835309`. owner answers of 2026-12-09 and 12-10 are marked **(owner)**. [model](models/Notes.tla) checked. adversarial review: HOLD, then HOLD on two gaps; every finding is folded and no third pass was run (see review). [specimen](https://claude.ai/artifact/BS3GxYp2mR9RzAULRG3gh1) drawn twice, approved by the owner. the source was read; the app was not rendered and nothing was measured.
+**status.** the owner approved the [specimen](https://claude.ai/artifact/BS3GxYp2mR9RzAULRG3gh1). the chip, read, row and scroll-rest repair are implemented locally on `feat/footnotes` at product commit `473083b6e`. macbook qualification uses integrated main `aac860eb2`. the [code budget](issues/footnotes-code-budget.md) remains open. owner answers are marked **(owner)**.
 
 **scope.** source-reference rows in the reader's connections pane (`media/[id]/evidence`), their chip, their wire and the read that feeds them. out: the public share reader's note dialog, the capture pane, note extraction, the menus rewrite, the fold.
 
@@ -65,13 +65,13 @@ each owner, in the store ([Notes.tla](models/Notes.tla)):
 | held | `ready` | the words, or rule 9's line when there are none | — |
 | failed | `failed` | the house failure line with `retry`; `the text changed.` for a changed publication | **retry**, a press → wanted |
 
-**epoch.** notes belong to one accepted map of one binding. the store's epoch moves when `bind` changes the document or the apparatus version, and when an accepted map's identity differs from the one before. then every owner is none. a map for a newer publication cannot supply notes until that publication is mounted. a request carries the map's identity and remembers its epoch; an answer from another epoch is dropped. requests ride their own abort controller, aborted when the epoch moves and never by the map's read, which aborts its own on every start.
+**epoch.** notes belong to one accepted map of one binding. the store's epoch moves when `bind` changes the mounted publication identity or apparatus/edition stamp, and when an accepted map's identity differs from the one before. then every owner is none. metadata and navigation can reload a mounted document under the same identity and stamp. a map for a newer publication cannot supply notes until that publication is mounted. a request carries the map's identity and remembers its epoch; an answer from another epoch is dropped. requests ride their own abort controller, aborted when the epoch moves and never by the map's read, which aborts its own on every start.
 
 **a changed publication.** the first live `E_READER_CONTENT_CHANGED` fails the request's owners and starts one map reread. other chunks can fail without restarting it. new passive wants against that stale map settle as failed without a request. a new identity moves the epoch. against the same map a press can ask again, but only after the reread finishes can a press authorize another reread.
 
 **landing.** an answer replaces `state.notes` and nothing else. it does not run `project`, which would re-place every root and repaint the page's marks.
 
-checked with tlc 2.19, three owners, two epochs, two repair tickets per epoch, and single-owner abstract chunks: 647,193 states, 48,944 distinct, no error.
+checked with tlc 2.19, three owners, two epochs, two repair tickets per epoch, and single-owner abstract chunks: 647,193 states, 48,944 distinct, no error. a second run admits two owners in one chunk and examines 25,317 states, 2,832 distinct, with the same invariants and liveness properties.
 
 | invariant | says | the mutation that breaks it |
 | --- | --- | --- |
@@ -84,6 +84,8 @@ checked with tlc 2.19, three owners, two epochs, two repair tickets per epoch, a
 | `RepairSettles` (liveness) | a map repair finishes or its epoch ends | — |
 
 the model checks abstract chunk interleavings and assumes a fair response or failure. it does not prove the latency budget, the edition transport, or account behaviour.
+
+**list rest.** observed motion restarts the note timer and preserves the one-second layout deadline from that motion. a due timer waits for a frame to publish eligibility. pending scroll offsets take precedence over a due timer. after 150 ms the frame can admit passive note reads, and after one second it can lift height reservations. a call press bypasses the list clock. tlc checked 534 distinct states. ignoring pending offsets admitted a premature read, and releasing layout at note rest lifted the hold early. the model assumes timers do not fire early and treats equal sampled offsets as no observed movement. [list rest model](models/EvidenceListRest.tla)
 
 ## capability and content
 
@@ -199,6 +201,9 @@ red, green, refactor, delete: journeys run through `./scripts/lab` in a dedicate
 | every author's note is a footnote (owner) | a bibliography citation sits under a chip named `footnotes` |
 | two chips (owner) | none found. a pane's hidden set lives for one visit (`paneReturnMemento.tsx:197`) and no build outlives it, so no saved view carries the old meaning |
 | the host wants notes at every rest | one request per rest in an annotated book, though most notes are never pressed |
+| each request carries at most 32 owners | a dense viewport can take two or more requests per rest. 64 leaves too little room in the server budget |
+| passive requests follow 150 ms of list rest, height reservations last 1 s | layout can keep a reserved height after a resting row has its words. one clock publishes both milestones |
+| an embedded article is fenced by the canonical text plan | the plan still reads the viewer's manifest. the note read can skip materializing the article's units |
 | notes are read by id, not by chapter or with the map | the host decides what is near. a chapter read would be cacheable and would change every saved edition. bodies in the map would add megabytes to a read that is already 25 mb for alter |
 | the row trusts the extractor's mark | a note that opens `1 Samuel` and was labelled `1` loses its first word, as it is mislabelled today. the repair is the extractor's |
 | a body is set as a quote is | on a phone a note is 18 px on a 290 px measure: about thirty characters a line |
@@ -209,7 +214,7 @@ red, green, refactor, delete: journeys run through `./scripts/lab` in a dedicate
 | the rows carry the list's gutter | the armed wash and the row's focus ring span the pane |
 | edition files keep the old route's path as their name | a name outlives its route. renaming it would re-cut every saved book |
 | the counts leave the wire | none found: no client, apk or extension reads them |
-| the row keeps the shared shell | the note is drawn by `ResourceOutlineRow`, so pr 3 waits on the menus rewrite |
+| the row keeps the shared shell | the footnote and menus changes meet in `ResourceOutlineRow`. the second to land carries `go to note` into the resulting menu |
 | three serial prs | the row, the part the owner asked for, lands last |
 | the mark's ink is `--ink-muted` | the room's rubric would be handsomer and would spend a colour nothing else uses yet |
 
@@ -230,6 +235,8 @@ a card or hover preview. the fold. the public share reader. the capture pane. th
 ## records
 
 - [epub full note latency](issues/epub-full-note-latency.md): pr 2's gate is its measure. it closes on journeys 2 and 3.
+- the read and row together still add code. [footnote code budget](issues/footnotes-code-budget.md)
+- the installed offline update from a pre-read edition awaits a live replay. [offline upgrade](issues/footnotes-offline-upgrade.md)
 - [connections quote fold deferred](issues/connections-quote-fold-deferred.md): unchanged; rule 10 leans on it.
 - [reader document map repeats mounted evidence](issues/reader-document-map-repeats-mounted-evidence.md): prs 2 and 3 take four fields from each note in the map.
 
@@ -270,3 +277,23 @@ the designer's sheet for pr 3 (2026-12-10) found one more: the margin took a cal
 unchecked by the review: all timing, the chip widths, and the model run (no runtime). the designer found three more in the drawing: the arrival was unstyled, the margin top-aligned a note's line, and the gutter clipped a hung mark.
 
 **pr 1, 2026-12-10.** four opus readers (contract, behaviour, cut, proof), each finding tried by a skeptic: seven found, none stood. the contract and cut readers found nothing. what the proof readers found true and outside the range is carried forward: the cost of two chips was overstated here (corrected above); the touch timings ran in desk chromium, unthrottled, and the first probe put one reveal at 431.5 ms on a path pr 1 does not touch, the phone's pane reopening; red evidence was not hashed and the journeys' sources were not kept. pr 2's proof times the press from a shut pane on the handset, records the commit and the presented frame, hashes red and keeps the journeys' sources beside the evidence.
+
+**read and row, 2026-12-10.** adversarial source review found duplicate stale map repairs, a generation-only bypass for a web article's manifest fence, a mismatch between the mounted document and newly accepted map, and passive note reads during motion inside a stable overscan window. the repairs coalesce stale chunks, compare the complete authorized identity, retire notes on a binding mismatch, and publish the note-rest milestone 150 ms after the last list motion. the same clock keeps the existing one-second height reservation. review also found a quadratic marker scan on first open and an already-admitted target reread. the placement pass indexes pdf markers and measures each extent once. the note response carries the admitted target resolution and ref in place of generic nested-row metadata.
+
+## qualification, 2026-12-10
+
+macbook lab `20261210-104628-3e0bebd2d86d` exercised product pin `4276c0dda` through the reader's normal entry points. temporary journeys live with the private evidence outside the checkout. the negative controls found duplicate note words, no body-home menu, a call-line error of 41.9 css px and passive reads during wheel motion. the finite model and seven mutations exercised the state machine independently of the browser.
+
+the live specimen covers both rooms at 360, 552 and 720 px and the desk beside a page at 1440 px. it includes the predecessor at 552 px and records the resting, hover, focus and armed states and the mark on fine and coarse pointers. the no-link specimen uses a real imported note with a valid unanchorable map resolution supplied by the harness.
+
+desktop chromium verified the independent chips, scoped owner omission, stale siblings and explicit retry, stable highlight marks, the row’s mark and words, call and home navigation, modified press, body links, height stability and edge marks. the row uses imported test publications for those checks. a focused chromium run with the exact list hook saw 23 trusted wheel events and 31 owner requests after 154.4 ms of rest. `473083b6e` passed the full-app trusted wheel case, four closed-pane rest batches with zero on return, and the three published librarian citation records remaining visible after hiding footnotes. the full-app wheel replay admitted 53 new owners in two batches beginning 177.6 ms after the final scroll.
+
+the second macbook lab `20261210-114551-87e4a7478313` verified that a held successful note reply cannot land across a real generation change. it imported the actual iliad and verified its first note's single mark, italic phrase, shared baseline and call-line alignment within 0.25 css px. the android emulator delivered words with the row on ten presses, with five 400 ms misses and one duplicate request following a same-publication reload. `473083b6e` preserves held and in-flight notes when the publication identity and apparatus stamp match. the exact predecessor reproduced the duplicate in the transport table. the repair passed all 16 cases, including true generation, stamp and edition changes.
+
+the same-stamp android replay showed its held words at 337.9 ms with zero owner requests. one sample completed. the independent `473083b6e` browser lab `20261210-123849-d976d1e2a547` passed all three follow-ups. a successful old reply stayed invisible across a real generation change. a delayed body in `all` grew once, from 28 to 92.375 css px. the mounted pdf printed `12` once in its gutter, and the mark's keyboard action and the row menu moved between the call and home.
+
+the offline lab prepared and verified both origin-bound android builds. its last attempt stopped at the predecessor's sign-in handoff before any offline assertion. a previous lab reached a ready edition on the predecessor before its upgrade harness failed. the offline issue records the boundaries and the exact installed replay still needed. [offline upgrade](issues/footnotes-offline-upgrade.md)
+
+the [latency record](issues/epub-full-note-latency.md) keeps the timing samples and their preconditions. the server's 150-note fixture missed seven times. desktop presses with an accepted map met the 400 ms budget in the corrected run. an earlier press at 705.8 ms landed before the map was accepted and is retained in the same record.
+
+the clean `4276c0dda` and `473083b6e` checkouts ran `./scripts/test` on macbook through the android and extension web builds, generated wire and citation comparisons, rust, and python checks. the authored-helper byte comparison failed at the known arm64 host boundary. the exact artifact comparison passed on x86_64 linux. a separate `4276c0dda` macbook checkout passed the remaining lint, web and extension typechecks, and migration checks at head `0367`. `473083b6e` passed its changed-file lint and web and extension typechecks. the first macbook browser lab removed its owned runtime, and the 102 independent evidence hashes matched on reopening. the detached browser checkout was removed after macbook's reboot released docker's handles. [helper byte check](issues/helper-bundle-is-reproducible-on-one-platform.md) [checkout cleanup](issues/lab-rehearsal-docker-open-files.md)
