@@ -78,7 +78,8 @@
 /* ===== Text ===== */
 
 .scrollport {
-  flex: 1 1 auto;
+  /* the port takes the free space whatever it holds, so trailing space cannot move the box that measures its inset. */
+  flex: 1 1 0;
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
