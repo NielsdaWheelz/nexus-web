@@ -20,13 +20,16 @@ from uuid import UUID
 from sqlalchemy import and_, delete, or_, select, text
 from sqlalchemy.orm import Session
 
+from nexus.auth.permissions import requested_media_ids_cte_sql
 from nexus.db.models import Fragment, ResourceEdge, ResourceViewState, XPostMedia
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas.resource_graph import EDGE_KINDS, CitationSnapshot, EdgeKind, EdgeOrigin
+from nexus.services.media_text_scope import text_scope_rows_sql
 from nexus.services.resource_graph.liveness import AUTHORED_LINK_ORIGINS, edge_live_sql
 from nexus.services.resource_graph.refs import ResourceRef, ResourceScheme, assert_resource_ref
 from nexus.services.resource_graph.resolve import assert_ref_visible
 from nexus.services.resource_items.capabilities import capability
+from nexus.services.resource_items.versions import invalidate_evidence
 
 Pair = tuple[str, UUID]
 CONNECTION_DISCOVERY_SOURCE_SCHEMES: tuple[ResourceScheme, ...] = (
@@ -35,7 +38,7 @@ CONNECTION_DISCOVERY_SOURCE_SCHEMES: tuple[ResourceScheme, ...] = (
     "note_block",
     "highlight",
 )
-_ASSISTANT_ENDPOINTS = ("media", "page", "note_block", "highlight")
+_ASSISTANT_ENDPOINTS = ("media", "page", "note_block", "highlight", "passage_anchor")
 # Every fact origin -> (source schemes, target schemes); None admits any visible resource.
 # Authored origins are absent: links belong to the semantic owner.
 _ENDPOINTS: dict[str, tuple[tuple[str, ...] | None, tuple[str, ...] | None]] = {
@@ -160,7 +163,52 @@ def create_edge(db: Session, *, viewer_id: UUID, input: EdgeCreate) -> EdgeOut:
         _invalid("Edge already exists")
     db.add(row)
     db.flush()
+    if input.origin == "assistant":
+        invalidate_assistant_edge_evidence(db, viewer_id, (input.source, input.target))
     return edge_out(row)
+
+
+def invalidate_assistant_edge_evidence(
+    db: Session, viewer_id: UUID, endpoints: Sequence[ResourceRef]
+) -> None:
+    """Wake exact media incidences and the readings that can show a passage end."""
+    media = {ref.id for ref in endpoints if ref.scheme == "media"}
+    passages = [ref.id for ref in endpoints if ref.scheme == "passage_anchor"]
+    if passages:
+        scope = text_scope_rows_sql("SELECT DISTINCT media_id FROM candidates")
+        media.update(
+            db.scalars(
+                text(f"""
+                    WITH anchors AS (
+                        SELECT p.owner_id, p.selector->'locator_hint' AS hint,
+                               a.state #>> '{{capture,value,publication,generation}}' AS captured
+                        FROM passage_anchors p JOIN authored_passages a
+                          ON a.account_id=p.user_id AND a.anchor_id=p.id::text
+                        WHERE p.id=ANY(:passages) AND p.user_id=:viewer_id AND p.owner_scheme='media'
+                    ), readable AS ({requested_media_ids_cte_sql()}),
+                    candidates AS (
+                        SELECT part.media_id, part.source_generation, anchor.hint, anchor.captured
+                        FROM anchors anchor JOIN media_parts part ON part.source_media_id=anchor.owner_id
+                        JOIN readable ON readable.media_id=part.media_id
+                    )
+                    SELECT owner_id FROM anchors JOIN readable ON readable.media_id=owner_id
+                    UNION
+                    SELECT candidate.media_id FROM candidates candidate
+                    WHERE candidate.captured IS DISTINCT FROM candidate.source_generation::text
+                       OR EXISTS (
+                           SELECT 1 FROM ({scope}) bounded
+                           WHERE bounded.reading_media_id=candidate.media_id
+                             AND bounded.fragment_id::text=candidate.hint->>'fragment_id'
+                             AND bounded.start_offset<=(candidate.hint->>'start_offset')::integer
+                             AND bounded.end_offset>=(candidate.hint->>'end_offset')::integer
+                       )
+                """),
+                {"viewer_id": viewer_id, "passages": passages},
+            )
+        )
+    invalidate_evidence(
+        db, projections={(viewer_id, ResourceRef("media", reading)) for reading in media}
+    )
 
 
 def replace_edges_for_origin(
@@ -272,10 +320,20 @@ def delete_edge(db: Session, *, viewer_id: UUID, edge_id: UUID) -> bool:
     if row.origin in AUTHORED_LINK_ORIGINS:
         raise AssertionError("authored links are removed by the semantic owner")
     db.execute(delete(ResourceViewState).where(ResourceViewState.edge_id == row.id))
-    return (
+    deleted = (
         db.scalar(delete(ResourceEdge).where(ResourceEdge.id == edge_id).returning(ResourceEdge.id))
         is not None
     )
+    if deleted and row.origin == "assistant":
+        invalidate_assistant_edge_evidence(
+            db,
+            viewer_id,
+            (
+                assert_resource_ref(f"{row.source_scheme}:{row.source_id}"),
+                assert_resource_ref(f"{row.target_scheme}:{row.target_id}"),
+            ),
+        )
+    return deleted
 
 
 def remove_machine_fact(db: Session, *, viewer_id: UUID, edge_id: UUID) -> bool:

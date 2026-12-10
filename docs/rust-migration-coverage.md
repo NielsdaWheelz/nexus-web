@@ -56,6 +56,8 @@ one pane or endpoint can expose many operations. the table assigns all 64 resour
 
 the authored core accepts 28 kinds of command, including eleven work commands and a batch that can contain other commands. it prepares the changes that devices sync. milestone 5 owns both command type definitions, including setting and restoring card answers and recording and restoring reviews. the daily new-card limit belongs to the versioned account settings in 2. an authored link created by a tool has the same write contract as one created in the editor. requesting transcription belongs to 3 and opening the resulting transcript belongs to 4. [authored commands](../node/authored/src/commands.ts) · [work commands](../node/authored/src/work.ts) · [sync operations](../python/nexus/api/routes/authored.py)
 
+milestone 5 also owns the passage captures made by `nexus.edge.create`. its assistant edge and all new passages commit with the tool receipt. undo removes the edge and retains its passages. [assistant writes](../python/nexus/services/tools/writes.py)
+
 ## operations outside the route tables
 
 | surface | where its contracts belong |
@@ -68,6 +70,8 @@ the authored core accepts 28 kinds of command, including eleven work commands an
 | scheduled and operator work | the first job cut carries its process, attempt, retention and cleanup guarantees. also account for worker startup cleanup, reviewed reader repairs, oracle seeding, integration import tools, backup and schema migration processes, and independently stored native host identity. 8 retires old packaging after the supported restore path works. [worker startup](../apps/worker/main.py) · [reader repair](../python/scripts/repair_reader_html.py) · [oracle seed](../python/nexus/services/oracle/corpus.py) · [work importer](../python/scripts/import_jarvis_work.py) · [release processes](../deploy/hetzner/docker-compose.yml) · [native identity](../apps/codex_agent/state.py) |
 
 compare the numbered tables with the named registries and file tree to check coverage at the pinned source. callbacks inside a bridge, optional providers enabled in a deployment, older stored data and failures after an external action need evidence at their actual boundary. refresh the affected entries when choosing a cut. the cut is ready to close when every affected caller and piece of stored or pending work has a disposition and the ordinary user action demonstrates the intended result. [cutover criteria](rust-migration.md#what-a-hard-cut-means)
+
+the librarian creates an assistant fact. a request to highlight still creates an authored highlight. each link input end is a tagged resource or quote and its receipt identifies the resolved ends by uri. [tool catalog](../python/nexus/services/tools/contract.py) · [receipt projection](../python/nexus/services/tools/presentation.py)
 
 ## audit invariants and identity in every slice
 
