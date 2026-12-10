@@ -28,7 +28,7 @@ import type { MediaAnnotationsState } from "../annotations";
 import EvidenceRow, { sourceTextKey, type EvidenceActions, type EvidenceEntry, type EvidenceOpenRequest } from "./EvidenceRow";
 import styles from "./EvidencePane.module.css";
 import { useMarginLayout, type MarginMeasurement, type MarginSource } from "@/lib/margin/useMarginLayout";
-import { evidenceRootKey, facets, FILTER_ICONS, FILTER_LABELS, FILTERS, matches, revealFacet, rootExtent, type Filter } from "./model";
+import { evidenceRootKey, facets, FILTER_ICONS, FILTER_LABELS, FILTERS, inViewportSpan, matches, revealFacet, rootExtent, type Filter } from "./model";
 
 interface ConnectionsView {
   hidden: ReadonlySet<Filter>;
@@ -194,16 +194,12 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
       if (document.status !== "ready" || current.document.status !== "ready" ||
         document.doc.identity !== current.document.doc.identity || !viewport || !placement || !bounds || publicationKey === null) return null;
       const {doc, structure} = current.document;
-      const span = Math.max(viewport.end - viewport.start, 0.001);
       const anchors: MarginMeasurement["anchors"][number][] = [];
       for (const entry of admitted) {
         const extent = extentOf(entry, doc);
         if (!extent) continue;
         const keep = retained.has(entry.key);
-        if (!keep && extent.kind === "text") {
-          const at = structure.fraction(extent.start);
-          if (at < viewport.start - span || at > viewport.end + span) continue;
-        }
+        if (!keep && extent.kind === "text" && !inViewportSpan(structure.fraction(extent.start), viewport)) continue;
         const geometry = reader.measurePassage({identity: doc.identity, anchor: extent.anchor});
         if (!keep && (!geometry || geometry.rect.bottom < bounds.top - bounds.height || geometry.rect.top > bounds.bottom + bounds.height)) continue;
         const line = geometry?.lines[0];
@@ -216,7 +212,7 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
       ]), viewport: {top: bounds.top, bottom: bounds.bottom}, anchors};
     },
   }), [admitted, document, publicationKey, reader]);
-  const {placements, requestMeasure} = useMarginLayout({active: aligned, source: marginSource,
+  const {placements, requestMeasure, reveal: revealInMargin} = useMarginLayout({active: aligned, source: marginSource,
     outer: pane, list, root: windowRoot, retainedKeys: () => held.current, onMoved: () => marginMoved.current?.()});
   const placedHeight = Math.max(0, ...placements.map(item => item.kind === "placed" ? item.offset + item.height : 0));
   const slots = useMemo(() => [
@@ -355,12 +351,13 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
     const primary = element.querySelector<HTMLElement>("[data-resource-primary]") ?? element;
     const rect = primary.getBoundingClientRect();
     const offset = rect.top - port.getBoundingClientRect().top;
-    if (offset < 0 || offset + Math.min(rect.height, port.clientHeight) > port.clientHeight) port.scrollBy({ top: offset, behavior: "instant" });
+    const key = element.closest<HTMLElement>("[data-group]")?.dataset.group;
+    const aboveOrigin = offset < 0 && key && revealInMargin(key);
+    if (!aboveOrigin && (offset < 0 || offset + Math.min(rect.height, port.clientHeight) > port.clientHeight)) port.scrollBy({ top: offset, behavior: "instant" });
     const top = primary.getBoundingClientRect().top - root.getBoundingClientRect().top;
     if (top < 0 || top + Math.min(rect.height, root.clientHeight) > root.clientHeight) root.scrollBy({ top, behavior: "instant" });
-    const key = element.closest<HTMLElement>("[data-group]")?.dataset.group;
     if (key) release(key);
-  }, [release]);
+  }, [release, revealInMargin]);
 
   const retry = { label: "retry", commandKey: "RetryConnections", run: onRetry };
   const failures = <>
@@ -382,7 +379,7 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
     const place = aligned ? placements.find((item) => item.key === entry.key) : undefined;
     const presence = !visible.has(entry.key) || aligned && !place ? "hidden" : place?.kind === "measuring" ? "measuring" : "shown";
     return <IndexRowWindow key={entry.key} window={rowWindow} id={entry.key}><EvidenceRow rowWindow={rowWindow} position={ranks.get(entry.key) ?? null} count={order.length} entry={entry} actions={actions} active={active === entry.key} presence={presence} placed={placedKeys.has(entry.key)}
-      sourceText={sourceText} onSourceTextChange={onSourceTextChange}
+      sourceText={sourceText} onSourceTextChange={onSourceTextChange} notes={state.notes}
       className={styles.group} style={place ? { position: "absolute", top: place.kind === "placed" ? place.offset : 0, width: "100%" } : undefined}
       unresolvedText={doc?.kind === "text"}
       openRequest={delivery && entryMatches(entry, delivery.id) ? delivery : null} reader={reader} revealInSidebar={revealInSidebar} onUnlink={unlink} /></IndexRowWindow>;

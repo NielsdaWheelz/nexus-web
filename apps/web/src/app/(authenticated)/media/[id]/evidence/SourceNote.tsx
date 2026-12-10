@@ -1,8 +1,7 @@
 "use client";
 
-// Only opened references read their complete targets, in authored order and at
-// the map's publication identity. Source activation/reader.inspect holds the
-// departure; this disclosure neither adopts a reading place nor writes progress.
+// The pane's annotation store holds complete targets in authored order.
+// Source activation and reader inspection hold the departure.
 import { useContext, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import HtmlRenderer from "@/components/HtmlRenderer";
 import { useOutcome } from "@/components/feedback/Feedback";
@@ -12,10 +11,10 @@ import { Ruling } from "@/components/feedback/Ruling";
 import Button from "@/components/ui/Button";
 import { assertNever } from "@/lib/assertNever";
 import { EditionOverlay } from "@/lib/offline/EditionOverlay";
-import { editionHtml, readEdition } from "@/lib/offline/readerEdition";
-import { apiFetch, isApiError } from "@/lib/api/client";
-import { usePaneFreeServerValue } from "@/lib/api/serverState";
-import type { ApiJson, Schema } from "@/lib/api/wire";
+import { editionHtml } from "@/lib/offline/readerEdition";
+import { isApiError } from "@/lib/api/client";
+import type { Schema } from "@/lib/api/wire";
+import type { Section } from "../annotations";
 import type { Reader } from "@/lib/documentReader/runtime";
 import { sourceTarget } from "@/lib/documentReader/model";
 import { readerLinkTarget } from "@/lib/documentReader/text/linkTarget";
@@ -24,14 +23,13 @@ import { activateReaderDestination } from "@/lib/documentReader/navigation";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { activateTargetAnchor, activateTargetLink } from "@/lib/panes/targetLinkActivation";
-import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import ResourceOutlineList from "@/components/resources/ResourceOutlineList";
 import { ResourceOutlineSourceRow } from "@/components/resources/ResourceOutlineRow";
 import { readerDestinationHref } from "../hostedReader";
 import type { EvidenceOpenRequest } from "./EvidenceRow";
 import styles from "./EvidencePane.module.css";
 
-export default function SourceNote({ occurrenceKey, reference, mediaId, identity, openRequest, reader, onContentChanged, disclosureKey, open, onOpenChange }: {
+export default function SourceNote({ occurrenceKey, reference, mediaId, identity, openRequest, reader, note, onRetry, disclosureKey, open, onOpenChange }: {
   readonly occurrenceKey: string;
   readonly disclosureKey: string;
   readonly open: boolean;
@@ -41,7 +39,8 @@ export default function SourceNote({ occurrenceKey, reference, mediaId, identity
   readonly identity: string;
   readonly openRequest: EvidenceOpenRequest | null;
   readonly reader: Reader;
-  readonly onContentChanged: () => void;
+  readonly note: Section<Schema<"ReaderApparatusDetailOut">["targets"]> | undefined;
+  readonly onRetry: () => void;
 }) {
   const expanded = open || openRequest?.isCurrent() === true;
   const button = useRef<HTMLButtonElement>(null);
@@ -57,47 +56,31 @@ export default function SourceNote({ occurrenceKey, reference, mediaId, identity
         onOpenChange(disclosureKey, !expanded);
       }}>source text{label ? ` · ${label}` : ""}</Button>
     {expanded ? <div ref={details} id={id} className={styles.sourceTargets}>
-      <SourceNoteDetail occurrenceKey={occurrenceKey} referenceRef={reference.resource_ref} mediaId={mediaId} identity={identity} reader={reader} onContentChanged={onContentChanged} />
+      <SourceNoteDetail occurrenceKey={occurrenceKey} referenceRef={reference.resource_ref} mediaId={mediaId} identity={identity} reader={reader} note={note} onRetry={onRetry} />
     </div> : null}
   </>;
 }
 
-function SourceNoteDetail({ occurrenceKey, referenceRef, mediaId, identity, reader, onContentChanged }: {
+function SourceNoteDetail({ occurrenceKey, referenceRef, mediaId, identity, reader, note, onRetry }: {
   readonly occurrenceKey: string;
   readonly referenceRef: string;
   readonly mediaId: string;
   readonly identity: string;
   readonly reader: Reader;
-  readonly onContentChanged: () => void;
+  readonly note: Section<Schema<"ReaderApparatusDetailOut">["targets"]> | undefined;
+  readonly onRetry: () => void;
 }) {
   const runtime = usePaneRuntime();
-  const item = parseResourceRef(referenceRef);
-  if (item?.scheme !== "reader_apparatus_item") throw new Error("Source note needs its apparatus resource");
   const overlay = useContext(EditionOverlay);
-  const detail = usePaneFreeServerValue({
-    key: `reader-apparatus:${mediaId}:${item.id}:${identity}:${overlay?.id ?? "live"}`,
-    edition: overlay !== null,
-    stale: overlay?.manifest.overlay ?? "",
-    load: async (signal) => {
-      try {
-        const path = `/api/media/${mediaId}/reader-apparatus/${item.id}?expected_identity=${encodeURIComponent(identity)}` as const;
-        const { data } = overlay
-          ? await readEdition<ApiJson<"/media/{media_id}/reader-apparatus/{item_id}", "get">>(overlay, "apparatus", signal, path)
-          : await apiFetch<ApiJson<"/media/{media_id}/reader-apparatus/{item_id}", "get">>(path, { signal });
-        return data;
-      } catch (error) {
-        if (!signal.aborted && isApiError(error) && error.code === "E_READER_CONTENT_CHANGED") onContentChanged();
-        throw error;
-      }
-    },
-  });
   const speak = useActiveRegion();
-  if (detail.status === "loading") return <Ruling />;
-  if (detail.error?.code === "E_READER_CONTENT_CHANGED") return <Fact line={{ fact: "the text changed." }} speak={speak}
-    verbs={[{ label: "retry", commandKey: "RereadConnections", run: onContentChanged }]} />;
-  if (detail.status === "failed") return <Failed error={detail.error} noun="note details" retry={{ run: detail.refetch, busy: detail.retrying }} />;
-  if (!detail.data.targets.length) return <Fact line={{ fact: "couldn’t find where this note points." }} speak={speak} />;
-  return <ResourceOutlineList scope={`reader-source:${referenceRef}`} ariaLabel="source targets">{detail.data.targets.map((target) => {
+  if (!note || note.status === "loading") return <Ruling />;
+  if (note.status === "failed") {
+    if (isApiError(note.error) && note.error.code === "E_READER_CONTENT_CHANGED") return <Fact line={{ fact: "the text changed." }} speak={speak}
+      verbs={[{ label: "retry", commandKey: "RereadConnections", run: onRetry }]} />;
+    return <Failed error={note.error} noun="note details" retry={{ run: onRetry, busy: note.retrying }} />;
+  }
+  if (!note.data.length) return <Fact line={{ fact: "couldn’t find where this note points." }} speak={speak} />;
+  return <ResourceOutlineList scope={`reader-source:${referenceRef}`} ariaLabel="source targets">{note.data.map((target) => {
     const { content, item } = target;
     let body: ReactNode;
     switch (content.kind) {

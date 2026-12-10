@@ -4,7 +4,7 @@ import * as Icon from "@/lib/ui/icons";
 import type { Schema } from "@/lib/api/wire";
 import { assertNever } from "@/lib/assertNever";
 import type { MarkAnchor, TextRange } from "@/lib/documentReader/DocumentReader";
-import type { ReaderDocument, ReaderPoint } from "@/lib/documentReader/model";
+import type { ReaderDocument, ReaderPoint, Structure, Viewport } from "@/lib/documentReader/model";
 import { targetOfResolution } from "../hostedReader";
 
 /** A server-derived root: source reference, assistant evidence or shared highlight. */
@@ -89,6 +89,23 @@ export function rootItem(root: EvidenceRoot): Schema<"ResourceItemOut"> {
 
 /** Text extents carry reading points; PDF anchors retain page-space quads.
  * Time ranges use intersecting units only. */
+export function inViewportSpan(at: number, viewport: Pick<Viewport, "start" | "end">): boolean {
+  const span = viewport.end - viewport.start;
+  return at >= viewport.start - span && at <= viewport.end + span;
+}
+
+export function near(roots: readonly EvidenceRoot[], doc: ReaderDocument, structure: Structure, viewport: Viewport): string[] {
+  const refs: string[] = [];
+  for (const root of roots) {
+    if (root.content.kind !== "SourceReference") continue;
+    const extent = rootExtent(root.resolution, doc);
+    if (!extent) continue;
+    const start = extent.kind === "text" ? extent.start : { kind: "pdf" as const, page: extent.anchor.page, y: 0 };
+    if (inViewportSpan(structure.fraction(start), viewport)) refs.push(root.ref);
+  }
+  return refs;
+}
+
 export function rootExtent(resolution: EvidenceRoot["resolution"], doc: ReaderDocument):
   | {
     readonly kind: "text";

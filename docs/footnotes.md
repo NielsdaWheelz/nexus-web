@@ -60,7 +60,7 @@ each owner, in the store ([Notes.tla](models/Notes.tla)):
 | state | in `notes` | row shows | leaves by |
 | --- | --- | --- | --- |
 | none | no entry | the pending rule | **want** → wanted. the only state a row or the place can want from |
-| wanted | `loading` | the pending rule | **flush**: the turn ends; every wanted owner leaves in one request, 64 to a chunk → flying |
+| wanted | `loading` | the pending rule | **flush**: the turn ends; every wanted owner leaves in one request, 32 to a chunk → flying |
 | flying | `loading` | the pending rule | **answer** → held, whether or not the answer names it · **fail** → failed |
 | held | `ready` | the words, or rule 9's line when there are none | — |
 | failed | `failed` | the house failure line with `retry`; `the text changed.` for a changed publication | **retry**, a press → wanted |
@@ -109,7 +109,7 @@ each designer fixes the content inside the schema and signs the journeys that sh
 **wire.** the revision follows `edge.py:35`: it moves once a release, in the first merged change that breaks the released client. pr 1 breaks nothing. pr 2 does (a route goes), so it carries the bump unless one has landed since the release. pr 3 rides it or bumps by the same rule.
 
 ```
-pr 2  GET /media/{media_id}/reader-notes?expected_identity=&ids=      1..64 owner ids
+pr 2  GET /media/{media_id}/reader-notes?expected_identity=&ids=      1..32 owner ids
         → ReaderApparatusDetailOut[]    one per owner found, in the order asked.
         an id that owns nothing here, or lies outside a scoped reading, is absent.
         E_READER_CONTENT_CHANGED as today.
@@ -168,7 +168,7 @@ red, green, refactor, delete: journeys run through `./scripts/lab` in a dedicate
 
 **specimen, before pr 3 (owner).** today's row; the new pane in each room at 360 (a phone), 552 and 832 px; the states; the mark in detail; the pane beside the page. the owner approves it or amends the capability table.
 
-**gate, pr 2's first commit.** `get_reader_notes` for 1 owner and for 64 answers within 200 ms at the server, cold and warm, on *the iliad*, alter's hebrew bible, a pdf with numbered citations and a web article with an embedded post (which re-reads the document once a request, `reader_apparatus.py:424`). on a miss: the bounded query of 2026-11-30 (the asked targets' html only, 1.8 kB against 383 kB; withdrawn then for an unrelated hash difference), then a smaller chunk. if 1 owner still misses, pr 2 stops and returns to the owner. neither repair touches the web article's document re-read; a miss there returns too.
+**gate, pr 2's first commit.** `get_reader_notes` for 1 owner and for 32 answers within 200 ms at the server, cold and warm, on *the iliad*, alter's hebrew bible, a pdf with numbered citations and a web article with an embedded post. the 64-owner chunk missed, including after the bounded query of 2026-11-30 (the asked targets' html only, 1.8 kB against 383 kB; withdrawn then for an unrelated hash difference). ordinary 64-owner reads on the large epub took 133 to 194 ms. the article checks its viewer-specific x manifest from the canonical text plan without loading bodies. if 1 owner still misses, return the server result to the owner. the supervisor authorized finishing the client for review if the article still misses.
 
 | # | pr | acceptance | red today |
 | --- | --- | --- | --- |

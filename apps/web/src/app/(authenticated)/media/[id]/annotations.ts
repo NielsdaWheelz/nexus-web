@@ -9,9 +9,9 @@ import { excerptTextParts } from "@nexus/authored/excerpt";
 // occurrences at that publication generation. Authored echoes never replace local rows.
 // Restored admission retries mounted remote evidence under its original account binding.
 // A failed re-read over a shown section says nothing: the section stands until a read lands.
-import { readEdition } from "@/lib/offline/readerEdition";
+import { editionMember, readEdition } from "@/lib/offline/readerEdition";
 import type { EditionLease } from "@/lib/offline/pins";
-import { apiFetch, captureApiAccount, isCurrentApiAccount } from "@/lib/api/client";
+import { apiFetch, captureApiAccount, isApiError, isCurrentApiAccount } from "@/lib/api/client";
 import { changeStamp } from "@/lib/api/changes";
 import { requestWithRetry } from "@/lib/api/retry";
 import { remoteReady, subscribeAdmission } from "@/lib/native/admission";
@@ -22,11 +22,13 @@ import type { RailMarker } from "@/lib/documentReader/chrome/MapRail";
 import { createReaderAnnotations, type AnnotationsState, type ReaderAnnotation } from "@/lib/documentReader/annotations";
 import type { Decorations, Mark, MarkAnchor, NoteRef } from "@/lib/documentReader/DocumentReader";
 import { localPoint, structureOf, type ReaderDocument } from "@/lib/documentReader/model";
+import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { localResourceLabel } from "@/lib/resources/localResource";
 import { evidenceRootKey, markerFacet, rootExtent, rootItem, type EvidenceRoot } from "./evidence/model";
 
 type WireDocumentMap = Schema<"ReaderDocumentMapOut">;
 type WireCaptureMap = Schema<"ReaderCaptureDocumentMapOut">;
+type NoteTargets = Schema<"ReaderApparatusDetailOut">["targets"];
 /** The derived server sections, already stripped of authored facts. */
 export type RemoteMap = Omit<WireDocumentMap, "evidence"> & {
   readonly evidence: Omit<WireDocumentMap["evidence"], "roots"> & { readonly roots: EvidenceRoot[] };
@@ -45,6 +47,7 @@ export interface MediaAnnotationsState {
   readonly local: AnnotationsState;
   readonly links: Section<readonly LocalLink[]>;
   readonly remote: Section<RemoteMap>;
+  readonly notes: ReadonlyMap<string, Section<NoteTargets>>;
   readonly remoteRead: { readonly failed: boolean; readonly running: boolean };
   readonly decorations: Pick<Decorations, "identity" | "marks" | "noteRefs">;
   readonly markers: readonly RailMarker[];
@@ -53,6 +56,7 @@ export interface MediaAnnotationsState {
 /** Server facts whose authority is now the local authored graph. */
 const AUTHORED_ORIGINS = new Set<Schema<"ReaderDirectFactOut">["origin"]>(["user", "note_body"]);
 const PAGE = 100;
+const NOTE_BATCH_LIMIT = 32;
 
 /** Remote roots keep source identity; only proven mounted occurrences receive placement. */
 function remoteRoots(
@@ -130,10 +134,99 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
   let remoteFailed = false;
   let remoteReading = false;
   let chatStamp = changeStamp("Chats");
-  let state: MediaAnnotationsState = { remoteRead: { failed: false, running: true }, local: local.getState(), links, remote, decorations: { identity: "", marks: [], noteRefs: [] }, markers: [] };
+  let state: MediaAnnotationsState = { remoteRead: { failed: false, running: true }, local: local.getState(), links, remote, notes: new Map(), decorations: { identity: "", marks: [], noteRefs: [] }, markers: [] };
   let controller = new AbortController();
   let stops: (() => void)[] = [];
   let linkReads = 0;
+  let noteEpoch = new AbortController();
+  let noteIdentity: string | null = null;
+  const wanted = new Map<string, { id: string; lease: EditionLease | null }>();
+
+  function publish(next: MediaAnnotationsState) {
+    state = next;
+    for (const listener of listeners) listener();
+  }
+
+  function resetNotes() {
+    noteEpoch.abort();
+    noteEpoch = new AbortController();
+    noteIdentity = null;
+    wanted.clear();
+    state = { ...state, notes: new Map() };
+  }
+
+  function landNotes(signal: AbortSignal, sections: Iterable<readonly [string, Section<NoteTargets>]>) {
+    if (signal.aborted || !isCurrentApiAccount(account)) return;
+    const notes = new Map(state.notes);
+    for (const [ref, section] of sections) notes.set(ref, section);
+    publish({ ...state, notes });
+  }
+
+  function failNotes(signal: AbortSignal, refs: readonly string[], error: unknown) {
+    if (signal.aborted || !isCurrentApiAccount(account)) return;
+    handleUnauthenticatedApiError(error);
+    landNotes(signal, refs.map(ref => [ref, { status: "failed", error, retrying: false }]));
+    if (isApiError(error) && error.code === "E_READER_CONTENT_CHANGED") void readRemote();
+  }
+
+  async function readNotes(signal: AbortSignal, identity: string, owners: readonly { ref: string; id: string }[]) {
+    const params = new URLSearchParams({ expected_identity: identity, ids: owners.map(owner => owner.id).join(",") });
+    const path = `/api/media/${mediaId}/reader-notes?${params}` as const;
+    try {
+      const { data } = await apiFetch<ApiJson<"/media/{media_id}/reader-notes", "get">>(path, { signal });
+      const targets = new Map(data.map(note => [note.reference_ref, note.targets]));
+      landNotes(signal, owners.map(({ ref }) => [ref, { status: "ready", data: targets.get(ref) ?? [] }]));
+    } catch (error) {
+      failNotes(signal, owners.map(owner => owner.ref), error);
+    }
+  }
+
+  async function readSavedNote(signal: AbortSignal, identity: string, ref: string, id: string, lease: EditionLease) {
+    // The original route path is the edition member's opaque name.
+    const path = `/api/media/${mediaId}/reader-apparatus/${id}?expected_identity=${encodeURIComponent(identity)}`;
+    try {
+      const targets = editionMember(lease, "apparatus", path)
+        ? (await readEdition<{ data: Schema<"ReaderApparatusDetailOut"> }>(lease, "apparatus", signal, path)).data.targets
+        : [];
+      landNotes(signal, [[ref, { status: "ready", data: targets }]]);
+    } catch (error) {
+      failNotes(signal, [ref], error);
+    }
+  }
+
+  function flushNotes(signal: AbortSignal, identity: string) {
+    if (signal.aborted || !isCurrentApiAccount(account)) return;
+    const pending = [...wanted];
+    wanted.clear();
+    const live: { ref: string; id: string }[] = [];
+    for (const [ref, { id, lease }] of pending) {
+      if (lease) void readSavedNote(signal, identity, ref, id, lease);
+      else live.push({ ref, id });
+    }
+    for (let first = 0; first < live.length; first += NOTE_BATCH_LIMIT) {
+      void readNotes(signal, identity, live.slice(first, first + NOTE_BATCH_LIMIT));
+    }
+  }
+
+  function askNotes(refs: readonly string[], previous: "failed" | undefined) {
+    const identity = noteIdentity;
+    if (identity === null || !isCurrentApiAccount(account)) return;
+    const waiting = wanted.size;
+    const signal = noteEpoch.signal;
+    const lease = overlay();
+    let notes: Map<string, Section<NoteTargets>> | null = null;
+    for (const ref of refs) {
+      if ((notes ?? state.notes).get(ref)?.status !== previous) continue;
+      const item = parseResourceRef(ref);
+      if (item?.scheme !== "reader_apparatus_item") continue;
+      wanted.set(ref, { id: item.id, lease });
+      notes ??= new Map(state.notes);
+      notes.set(ref, { status: "loading" });
+    }
+    if (!notes) return;
+    if (waiting === 0) queueMicrotask(() => flushNotes(signal, identity));
+    publish({ ...state, notes });
+  }
 
   function project(remoteReadSucceeded = false) {
     const accepted = maps;
@@ -191,8 +284,8 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
         id: marker.item_id, position: marker.position, end: marker.end_position, kind: marker.kind, tone: marker.tone, color: null, label: marker.label, preview: marker.preview })));
       markers.sort((a, b) => a.position - b.position);
     }
-    state = { remoteRead: { failed: remoteFailed, running: remoteReading }, local: localState, links, remote, decorations: { identity: doc?.identity ?? "", marks: [...localState.marks, ...shared], noteRefs }, markers };
-    for (const listener of listeners) listener();
+    publish({ remoteRead: { failed: remoteFailed, running: remoteReading }, local: localState, links, remote, notes: state.notes,
+      decorations: { identity: doc?.identity ?? "", marks: [...localState.marks, ...shared], noteRefs }, markers });
   }
 
   async function readRemote() {
@@ -226,6 +319,8 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
         })),
       ]);
       if (signal.aborted || doc !== mounted || !isCurrentApiAccount(account)) return;
+      if (maps?.media.identity !== media.identity) resetNotes();
+      noteIdentity = media.identity;
       maps = { media, captures, captureHostIdentity: mounted.identity };
       remoteFailed = false;
       project(true);
@@ -266,6 +361,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
     bind(next: ReaderDocument | null, nextApparatusVersion: string | null) {
       if (bound && next === doc && nextApparatusVersion === apparatusVersion) return;
       controller.abort();
+      resetNotes();
       const documentChanged = !bound || next !== doc;
       bound = true;
       doc = next;
@@ -275,6 +371,8 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
       project();
     },
     getState: () => state,
+    wantNotes: (refs: readonly string[]) => askNotes(refs, undefined),
+    retryNote: (ref: string) => askNotes([ref], "failed"),
     invalidateChats(stamp: string) {
       const changed = chatStamp !== stamp;
       chatStamp = stamp;

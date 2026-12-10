@@ -5,7 +5,7 @@
    owner. An answer lands only in the publication that asked for it. A failed
    owner is asked again only when the reader presses retry.
 
-   Not modelled: the 64-owner chunk, the edition source, the account. *)
+   Not modelled: the 32-owner chunk, the edition source, the account. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Owners, MaxIdentity,

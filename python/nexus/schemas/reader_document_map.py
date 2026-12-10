@@ -185,17 +185,9 @@ class ReaderEvidenceRootOut(_ReaderMapOut):
     direct_facts: list[ReaderDirectFactOut] = Field(default_factory=list)
 
 
-class ReaderEvidenceCountsOut(_ReaderMapOut):
-    highlights: int = Field(ge=0)
-    citations: int = Field(ge=0)
-    links: int = Field(ge=0)
-    machine_links: int = Field(ge=0)
-
-
 class ReaderEvidenceOut(_ReaderMapOut):
     apparatus_source: SourceAttributionOut | None
     roots: list[ReaderEvidenceRootOut] = Field(default_factory=list)
-    counts: ReaderEvidenceCountsOut
 
 
 class ReaderDocumentMapMarkerOut(_ReaderMapOut):

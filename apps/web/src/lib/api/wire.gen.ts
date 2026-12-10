@@ -2994,7 +2994,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/media/{media_id}/reader-apparatus/{item_id}": {
+    "/media/{media_id}/reader-notes": {
         parameters: {
             query?: never;
             header?: never;
@@ -3002,10 +3002,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Reader Apparatus Detail
-         * @description Complete source-note targets; no locator repair or reading-progress write.
+         * Get Reader Notes
+         * @description Read complete source-note targets for 1 to 32 comma-separated owner ids.
          */
-        get: operations["get_reader_apparatus_detail_media__media_id__reader_apparatus__item_id__get"];
+        get: operations["get_reader_notes_media__media_id__reader_notes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6205,6 +6205,11 @@ export interface components {
         Data_list_OracleReadingSummaryOut__: {
             /** Data */
             data: components["schemas"]["OracleReadingSummaryOut"][];
+        };
+        /** Data[list[ReaderApparatusDetailOut]] */
+        Data_list_ReaderApparatusDetailOut__: {
+            /** Data */
+            data: components["schemas"]["ReaderApparatusDetailOut"][];
         };
         /** Data[list[UserSearchOut]] */
         Data_list_UserSearchOut__: {
@@ -12551,17 +12556,6 @@ export interface components {
             /** Passage Anchor Id */
             passage_anchor_id: string | null;
         };
-        /** ReaderEvidenceCountsOut */
-        ReaderEvidenceCountsOut: {
-            /** Citations */
-            citations: number;
-            /** Highlights */
-            highlights: number;
-            /** Links */
-            links: number;
-            /** Machine Links */
-            machine_links: number;
-        };
         /** ReaderEvidenceHighlightOut */
         ReaderEvidenceHighlightOut: {
             /**
@@ -12607,7 +12601,6 @@ export interface components {
         /** ReaderEvidenceOut */
         ReaderEvidenceOut: {
             apparatus_source: components["schemas"]["SourceAttributionOut"] | null;
-            counts: components["schemas"]["ReaderEvidenceCountsOut"];
             /** Roots */
             roots: components["schemas"]["ReaderEvidenceRootOut"][];
         };
@@ -22750,15 +22743,15 @@ export interface operations {
             };
         };
     };
-    get_reader_apparatus_detail_media__media_id__reader_apparatus__item_id__get: {
+    get_reader_notes_media__media_id__reader_notes_get: {
         parameters: {
             query: {
                 expected_identity: string;
+                ids: string;
             };
             header?: never;
             path: {
                 media_id: string;
-                item_id: string;
             };
             cookie?: never;
         };
@@ -22770,7 +22763,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Data_ReaderApparatusDetailOut_"];
+                    "application/json": components["schemas"]["Data_list_ReaderApparatusDetailOut__"];
                 };
             };
             /** @description Validation Error */

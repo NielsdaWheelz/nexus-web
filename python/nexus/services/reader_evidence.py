@@ -23,7 +23,6 @@ from nexus.schemas.reader_document_map import (
     ReaderDirectFactOut,
     ReaderDocumentMapMarkerOut,
     ReaderEvidenceAnchorOut,
-    ReaderEvidenceCountsOut,
     ReaderEvidenceHighlightOut,
     ReaderEvidenceOut,
     ReaderEvidenceResolutionOut,
@@ -328,7 +327,6 @@ def build_reader_evidence(
         add_direct_fact(root, connection)
 
     standalone_count = len(packed_roots)
-    counts = {"highlights": 0, "citations": standalone_count, "links": 0, "machine_links": 0}
     roots_out = list(roots.values())
     for index, (key, root) in enumerate(roots.items()):
         slot = connected_order.get(
@@ -340,20 +338,6 @@ def build_reader_evidence(
                 zlib.compress(root.model_dump_json().encode(), level=1),
             )
         )
-        facets: set[str] = set()
-        if isinstance(root.content, ReaderEvidenceHighlightOut):
-            facets.add("highlights")
-        elif isinstance(root.content, ReaderEvidenceSourceReferenceOut):
-            facets.add("citations")
-        for fact in root.direct_facts:
-            if fact.origin == "citation" and fact.ordinal is not None:
-                facets.add("citations")
-            elif fact.origin in ("assistant", "discovery"):
-                facets.add("machine_links")
-            else:
-                facets.add("links")
-        for facet in facets:
-            counts[facet] += 1
     packed_markers.extend(
         (
             (marker.position, marker.kind, marker.item_id),
@@ -365,7 +349,6 @@ def build_reader_evidence(
         evidence=ReaderEvidenceOut(
             apparatus_source=apparatus_source,
             roots=[],
-            counts=ReaderEvidenceCountsOut(**counts),
         ),
         roots=packed_roots,
         markers=packed_markers,
