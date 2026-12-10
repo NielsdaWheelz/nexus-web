@@ -14,9 +14,10 @@
     "build:extension": "node scripts/build-extension.mjs",
     "gen:wire": "node scripts/gen-wire.mjs",
     "gen:chat-citations": "node scripts/gen-chat-citations.mjs",
-    "gen:authored-helper": "node scripts/gen-authored-helper.mjs",
-    "build:android": "bun run build:resume && bun run build:authored && vite build --config vite.android.config.ts",
+    "gen:authored-helper": "bun scripts/gen-authored-helper.mjs",
+    "build:android": "bun run build:resume && bun run build:text-rules && bun run build:authored && vite build --config vite.android.config.ts",
     "build:resume": "../../rust/podcast-resume/build-wasm \"$PWD/src/lib/player/generated-resume\"",
+    "build:text-rules": "../../rust/text/build-wasm/build node_modules/@nexus/authored/dist/text",
     "build:authored": "vite build --config vite.authored.config.ts"
   },
   "dependencies": {

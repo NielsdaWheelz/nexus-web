@@ -3,6 +3,8 @@
  * validation and Python's closed result decoder admit their published effects.
  * Exit 2 rejects input, 3 exceeds the input budget, and 1 reports an unexpected
  * failure. Stderr is diagnostic only. The platform owns SQL publication. */
+import { ready } from "./src/rules.ts";
+import { Buffer } from "node:buffer";
 import { readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { excerptSourceWindows, type ExcerptSourceEvent, ExcerptCaptureError, captureExcerpt, scopeExcerpt, captureRevision, excerptCanonicalProof, excerptSourceSelection, excerptTextParts, excerptView, validateExcerpt, validateExcerptBody, type ExcerptCapture, type ExcerptScope } from "./src/excerpt.ts";
@@ -11,7 +13,7 @@ import * as Y from "yjs";
 import { applyBodyEdits, bodyInline, encodeBytes, hydrateNote, readBody } from "./src/documents.ts";
 import { createHighlightIntent, createNoteIntent, foldPageCredit, prepareChange, type CommandContext, type Intent } from "./src/commands.ts";
 import { bodyHasContent, parseBody, type InlineNode } from "./src/body.ts";
-import { dailyId, linkId, normalizeQuote, passageId, passageKey, validateBindings } from "./src/identity.ts";
+import { dailyId, linkId, validateBindings } from "./src/identity.ts";
 import { generateKeyBetween } from "fractional-indexing";
 import type { Change, Corpus, PageCredit } from "./src/types.ts";
 type ServerCommand =
@@ -171,6 +173,9 @@ function* sourceInputEvents(): Generator<ExcerptSourceEvent> {
     yield frame as ExcerptSourceEvent;
   }
 }
+declare const __NEXUS_TEXT_BYTES__: string;
+await ready(Buffer.from(__NEXUS_TEXT_BYTES__, "base64"));
+
 async function main(): Promise<void> {
   if (process.argv[2] === "--source-window") {
     const header = closed(sourceFrames().next().value, "items");
@@ -269,15 +274,6 @@ async function main(): Promise<void> {
       closed(request, "op account_id local_date");
       result = { ref: `page:${dailyId(text(request.account_id), text(request.local_date))}` };
       break;
-    case "passage_binding": {
-      closed(request, "op account_id source_ref exact prefix suffix");
-      const normalized_exact = normalizeQuote(text(request.exact));
-      const prefix = normalizeQuote(text(request.prefix));
-      const suffix = normalizeQuote(text(request.suffix));
-      const anchor_id = passageId(text(request.account_id), text(request.source_ref), await passageKey(normalized_exact, prefix, suffix));
-      result = {anchor_id, normalized_exact, prefix, suffix};
-      break;
-    }
     case "prepare_server": {
       closed(request, "op account_id states replica_id command_seq lamport command page_credit");
       const account_id = text(request.account_id), states = corpus(request.states);

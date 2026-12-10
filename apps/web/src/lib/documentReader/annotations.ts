@@ -9,17 +9,15 @@ import type { SourceArrivalApplyTarget, SourceArrivalContext, SourceArrivalOutco
 import { createHighlightIntent, type Intent } from "@nexus/authored/commands";
 import { emptyBody, type NoteBody, type BodyJson } from "@nexus/authored/body";
 import { captureExcerpt, createPlainExcerpt, excerptCanonicalProof, excerptClipped, type ExcerptBody, type ExcerptView } from "@nexus/authored/excerpt";
-import { normalizeQuote, passageId, passageKey } from "@nexus/authored/identity";
+import { Normalizer, normalize, passage_id, quote_context } from "../../../node_modules/@nexus/authored/src/rules.ts";
 import type { AuthoredStore, HighlightColor, Locator, PassageState, QueryResult, SelectionCapture, SelectionLocation, ResourceProjection } from "@nexus/authored/types";
 import type { PreparedResource, PreparedResources } from "@/lib/resources/preparedResources";
 import type { LocalCommit, WritingRuntime } from "@/lib/notes/runtime";
-import { ScopeQuoteScanner, normalizeScopeText, sourcePassageRange } from "@nexus/authored/scope";
+import { ScopeQuoteScanner } from "@nexus/authored/scope";
 import type { DraftAnchor, Inspection, Mark, MarkAnchor, Reader } from "./DocumentReader";
 import { readingPublicationIdentity, type ReaderDocument, type ReaderTarget, type TextDocument, type TextUnit } from "./model";
 
-const CONTEXT = 64;
 const PAGE = 100;
-const WHITE = /[\p{White_Space}\u001c-\u001f]/u;
 
 export type Placement =
   | { readonly kind: "placed"; readonly anchor: MarkAnchor }
@@ -76,40 +74,7 @@ export function annotationSources(doc: ReaderDocument | null, mediaId: string): 
   return owners.size ? [...owners] : [mediaRef(doc.part?.mediaId ?? mediaId)];
 }
 
-/** A text selection's passage identity, exactly as the server's `text_quote` derives it:
- * NFC, every whitespace run one space, the normalized quote and the nearest 64 normalized
- * scalars each side, stripped of spaces only (python `strip` keeps U+FEFF; JS `trim` does
- * not). Raw code point offsets enter NFC space through their own normalized prefixes. */
 export interface PassageKey { readonly normalized_exact: string; readonly prefix: string; readonly suffix: string }
-const strip = (text: string) => text.replace(/^ +| +$/gu, "");
-function collapse(text: string): { normalized: string[]; boundaries: number[] } {
-  const nfc = chars(text.normalize("NFC"));
-  const normalized: string[] = [];
-  const boundaries = [0];
-  for (let i = 0; i < nfc.length;) {
-    let j = i + 1;
-    if (WHITE.test(nfc[i]!)) { while (j < nfc.length && WHITE.test(nfc[j]!)) j++; normalized.push(" "); }
-    else normalized.push(nfc[i]!);
-    boundaries.push(j);
-    i = j;
-  }
-  return { normalized, boundaries };
-}
-function passageOf(text: string, start: number, end: number): PassageKey | null {
-  const raw = chars(text);
-  const exact = strip(collapse(raw.slice(start, end).join("")).normalized.join(""));
-  // whitespace alone has no passage identity; the highlight still keeps its literal capture.
-  if (!exact) return null;
-  const { normalized, boundaries } = collapse(text);
-  const nfcStart = chars(raw.slice(0, start).join("").normalize("NFC")).length;
-  const nfcEnd = chars(raw.slice(0, end).join("").normalize("NFC")).length;
-  let from = boundaries.findIndex(boundary => boundary >= nfcStart);
-  let to = boundaries.findLastIndex(boundary => boundary <= nfcEnd);
-  while (from < to && normalized[from] === " ") from++;
-  while (to > from && normalized[to - 1] === " ") to--;
-  return { normalized_exact: exact, prefix: strip(normalized.slice(Math.max(0, from - CONTEXT), from).join("")),
-    suffix: strip(normalized.slice(to, to + CONTEXT).join("")) };
-}
 
 export interface Capture {
   readonly sourceRef: string;
@@ -123,7 +88,7 @@ export interface Capture {
 export function captureSelection(doc: ReaderDocument, mediaId: string, anchor: DraftAnchor, body: ExcerptBody | null, excerptStart: number | null, excerptEnd: number | null): Capture | null {
   if (anchor.kind === "pdf") {
     // the shared pdf canonicalization admits at most 512 quads and a 2000-code-point quote.
-    if (doc.kind !== "pdf" || doc.generation === null || anchor.quads.length > 512 || chars(anchor.exact).length > 2000) return null;
+    if (!anchor.exact.isWellFormed() || doc.kind !== "pdf" || doc.generation === null || anchor.quads.length > 512 || chars(anchor.exact).length > 2000) return null;
     const locator: Locator = { type: "pdf_page_geometry", media_id: mediaId, page_number: anchor.page, quads: anchor.quads.map(quad => ({ ...quad })),
       exact: anchor.exact, prefix: null, suffix: null, text_quote_selector: { exact: anchor.exact, prefix: null, suffix: null }, projection: null };
     // a geometric pdf selection has no textual passage anchor.
@@ -137,8 +102,10 @@ export function captureSelection(doc: ReaderDocument, mediaId: string, anchor: D
   const text = chars(unit.text);
   if (anchor.start < 0 || anchor.end > text.length || anchor.end <= anchor.start) return null;
   const exact = text.slice(anchor.start, anchor.end).join("");
-  const prefix = text.slice(Math.max(0, anchor.start - CONTEXT), anchor.start).join("");
-  const suffix = text.slice(anchor.end, anchor.end + CONTEXT).join("");
+  if (!exact.isWellFormed()) return null;
+  const {prefix, suffix} = quote_context(unit.text, anchor.start, anchor.end);
+  const normalized_exact = normalize(exact).text;
+  const passage = normalized_exact ? {normalized_exact, prefix, suffix} : null;
   if (excerptCanonicalProof(body).emitted !== text.slice(excerptStart, excerptEnd).join("")) return null;
   const extentIdentity = owner.captureId ? `capture:${owner.captureId}` : readingPublicationIdentity(doc);
   if (extentIdentity === null) return null;
@@ -146,13 +113,11 @@ export function captureSelection(doc: ReaderDocument, mediaId: string, anchor: D
   if (owner.captureId) {
     const sourceRef = `fragment:${owner.fragment}`;
     const locator: Locator = { type: "x_capture_offsets", capture_id: owner.captureId, fragment_id: owner.fragment, start_offset: anchor.start, end_offset: anchor.end, text_quote_selector: { exact, prefix, suffix } };
-    const passage = passageOf(unit.text, anchor.start, anchor.end);
     return { sourceRef, passage: passage && { ...passage, source_ref: sourceRef }, selection: { publication: { kind: "x_capture", capture_id: owner.captureId }, locator, quote_exact: exact, prefix, suffix, passage_ref: null, excerpt } };
   }
   const offsets = { media_id: owner.mediaId, fragment_id: owner.fragment, start_offset: anchor.start + unit.sourceStartOffset,
     end_offset: anchor.end + unit.sourceStartOffset, media_kind: null, text_quote_selector: { exact, prefix, suffix } };
   const locator: Locator = doc.format === "epub" ? { type: "epub_fragment_offsets", section_id: null, ...offsets } : { type: "web_text_offsets", ...offsets };
-  const passage = passageOf(unit.text, anchor.start, anchor.end);
   return { sourceRef: mediaRef(owner.mediaId), passage: passage && { ...passage, source_ref: doc.part ? mediaRef(mediaId) : mediaRef(owner.mediaId) },
     selection: { publication: owner.generation === null ? null : { kind: "reader", generation: owner.generation },
       locator, quote_exact: exact, prefix, suffix, passage_ref: null, excerpt } };
@@ -199,7 +164,7 @@ export function placeSelection(doc: ReaderDocument, mediaId: string, selection: 
   // Relocation reads only the whole owning publication; parts and threads show their own slice.
   if (doc.part || locator.media_id !== mediaId || !selection.quote_exact) return { kind: "unlocated" };
   const found: MarkAnchor[] = [];
-  const prefix = normalizeQuote(selection.prefix ?? ""), suffix = normalizeQuote(selection.suffix ?? "");
+  const prefix = normalize(selection.prefix ?? "").text, suffix = normalize(selection.suffix ?? "").text;
   for (const { unit } of units) {
     for (let at = unit.text.indexOf(selection.quote_exact); at >= 0; at = unit.text.indexOf(selection.quote_exact, at + 1)) {
       const start = chars(unit.text.slice(0, at)).length, end = start + chars(selection.quote_exact).length;
@@ -207,9 +172,8 @@ export function placeSelection(doc: ReaderDocument, mediaId: string, selection: 
     }
   }
   const fits = (anchor: Extract<MarkAnchor, { kind: "text" }>) => {
-    const text = chars(doc.units.find(unit => unit.id === anchor.unit)!.text);
-    const before = normalizeQuote(text.slice(Math.max(0, anchor.start - CONTEXT), anchor.start).join(""));
-    const after = normalizeQuote(text.slice(anchor.end, anchor.end + CONTEXT).join(""));
+    const text = doc.units.find(unit => unit.id === anchor.unit)!.text;
+    const {prefix: before, suffix: after} = quote_context(text, anchor.start, anchor.end);
     // saved context must overlap real text; an empty edge never vouches for a candidate.
     return (!prefix || before !== "" && (prefix.endsWith(before) || before.endsWith(prefix))) &&
       (!suffix || after !== "" && (suffix.startsWith(after) || after.startsWith(suffix)));
@@ -254,7 +218,7 @@ function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageSta
   });
   const scanner = new ScopeQuoteScanner(passage.normalized_exact, passage.prefix, passage.suffix);
   for (const unit of units) {
-    const normalized = normalizeScopeText(unit.text);
+    const normalized = new Normalizer().push(unit.text, true);
     scanner.add({ fragment_id: unit.id, start_offset: 0, normalized_text: normalized.normalized_text,
       normalized_start_offset: 0, edits: normalized.edits, start_cut: unit.sourceStartOffset > 0, end_cut: doc.part !== null });
     if (scanner.ambiguous) return null;
@@ -262,7 +226,8 @@ function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageSta
   const match = scanner.result;
   if (!match) return null;
   const unit = units.find(unit => unit.id === match.fragment_id)!;
-  const range = sourcePassageRange(unit.text, match.start_offset, match.end_offset, passage.normalized_exact);
+  const range = normalize(chars(unit.text).slice(match.start_offset, match.end_offset).join("")).text === passage.normalized_exact
+    ? {startOffset:match.start_offset,endOffset:match.end_offset} : null;
   if (!range) return null;
   const anchor = { kind: "text" as const, unit: unit.id, start: range.startOffset, end: range.endOffset };
   return { target: { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end },
@@ -523,7 +488,7 @@ async function boundCapture(store: AuthoredStore, accountId: string, capture: Ca
   if (!capture.passage) return { selection: capture.selection, intents: [] };
   const { normalized_exact, prefix, suffix, source_ref } = capture.passage;
   const bound = await store.query({ kind: "binding", key: { kind: "passage", source_ref, normalized_exact, prefix, suffix } });
-  const anchor = bound.binding_id ?? passageId(accountId, source_ref, await passageKey(normalized_exact, prefix, suffix));
+  const anchor = bound.binding_id ?? passage_id(accountId, source_ref, normalized_exact, prefix, suffix);
   const selection = { ...capture.selection, passage_ref: `passage_anchor:${anchor}` };
   return { selection, intents: [{ kind: "capture_passage", anchor_id: anchor, source_ref, normalized_exact, prefix, suffix,
     capture: { quote_exact: selection.quote_exact, publication: selection.publication, locator: selection.locator, excerpt: selection.excerpt } }] };

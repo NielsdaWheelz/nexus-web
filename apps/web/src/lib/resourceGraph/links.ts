@@ -1,13 +1,14 @@
 /** User links belong to the local authored graph. Server-owned citation, machine
  * facts retain their existing query/removal owners. Unlink observes
  * only the selected edge's add vector and never deletes either endpoint. */
+import { normalize, passage_id } from "../../../node_modules/@nexus/authored/src/rules.ts";
 import { apiFetch } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import type { Line } from "@/components/feedback/stage";
 import { createHighlightIntent, createNoteIntent, insertionPositions, type Intent } from "@nexus/authored/commands";
 import { bodyText, emptyBody, parseBody, type InlineNode } from "@nexus/authored/body";
 import { isVisible } from "@nexus/authored/merge";
-import { linkId, sortedEndpoints, normalizeQuote, passageId, passageKey } from "@nexus/authored/identity";
+import { linkId, sortedEndpoints } from "@nexus/authored/identity";
 import type { ResourceItem } from "@/lib/resources/items";
 import type { HighlightColor, PassageCapture, SelectionCapture } from "@nexus/authored/types";
 import type { LinkState } from "@nexus/authored/types";
@@ -255,15 +256,15 @@ export async function prepareTarget(runtime: WritingRuntime, target: LinkTarget)
   if (locator === null) throw new LinkInputRefusal();
   const selector = "text_quote_selector" in locator ? locator.text_quote_selector : null;
   const quote_exact = capture.quote_exact;
-  if (quote_exact === null || quote_exact.length === 0) throw new LinkInputRefusal();
-  const prefix = normalizeQuote(selector?.prefix ?? (locator.type === "pdf_page_geometry" ? locator.prefix ?? "" : ""));
-  const suffix = normalizeQuote(selector?.suffix ?? (locator.type === "pdf_page_geometry" ? locator.suffix ?? "" : ""));
-  const normalized_exact = normalizeQuote(quote_exact);
-  const source_ref = capturedTarget.owner_ref;
+  if (!quote_exact || !quote_exact.isWellFormed()) throw new LinkInputRefusal();
   const store = await runtime.store;
+  const prefix = normalize(selector?.prefix ?? (locator.type === "pdf_page_geometry" ? locator.prefix ?? "" : "")).text;
+  const suffix = normalize(selector?.suffix ?? (locator.type === "pdf_page_geometry" ? locator.suffix ?? "" : "")).text;
+  const normalized_exact = normalize(quote_exact).text;
+  const source_ref = capturedTarget.owner_ref;
   const replica = await store.readReplica();
   const known = await store.query({ kind: "binding", key: { kind: "passage", source_ref, normalized_exact, prefix, suffix } });
-  const anchor_id = known.binding_id ?? passageId(replica.account_id, source_ref, await passageKey(normalized_exact, prefix, suffix));
+  const anchor_id = known.binding_id ?? passage_id(replica.account_id, source_ref, normalized_exact, prefix, suffix);
   const publication = capture.publication;
   const source = parseResourceRef(source_ref);
   if (!source) throw new TypeError("Invalid passage source");
