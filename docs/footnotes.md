@@ -94,13 +94,13 @@ each designer fixes the content inside the schema and signs the journeys that sh
 
 | part | designer | good is |
 | --- | --- | --- |
-| **mark** | typographer | in the leading column, in place of the type sign. the reading face, lining tabular figures, `--ink-muted`, `--ink` on hover. it takes the body's size, line height and top padding, so the two share a baseline by construction. it ends 6 px short of the column's edge and runs left into the list's padding, which moves inside `.outline` so nothing clips it. the target is the column's: 44 px on a coarse pointer. |
-| **body** | typographer | the excerpt's type rule, exactly as a quote in the same pane, in `--ink`: 16 on 21.6 in a desk margin, the reader's own 18 on 27 on a phone. book form inside a note: no gap between paragraphs or bodies; all but the first indented 1em. the hung marks separate notes. |
+| **mark** | typographer | in the leading column, in place of the type sign. the reading face, lining tabular figures, `--ink-muted`, `--ink` on hover. it takes the body's size, line height and top padding, so the two share a baseline by construction. it ends 6 px short of the column's edge and runs left into the row's gutter: the rows bleed through the list's padding and carry it themselves, inside `.outline`, so nothing clips it. `.outline` is not padded; every outline in the app shares it. the target is the column's: 44 px on a coarse pointer. |
+| **body** | typographer | the excerpt's type rule, exactly as a quote in the same pane, in `--ink`: 16 on 21.6 in a desk margin, the reader's own 18 on 27 on a phone. book form inside a note: no gap between paragraphs or bodies; all but the first indented 1em. the hung marks separate notes. a raised or lowered figure in a body takes no line height, so it cannot deepen the first line and move the baseline. |
 | **withholding** | typographer | a pure function. when a body's mark equals the call's and the body's first token, less the same punctuation, is that mark, the token is not printed. otherwise the body prints whole. the body's mark is the extractor's (`html_apparatus.py:5467`), so `1.5 million` is safe and the row guesses nothing. |
-| **armed row** | interaction | the house's armed row: `--surface-2` and a 2 px inset accent bar (`Collection.module.css:100`), painted from the list's edge so a hung mark sits on it. the specimen draws the bar at the column's edge; this rule moves it. |
-| **beside the call** | typographer | in the margin a row's first line is centred on its passage's line, as a quote's is today. |
+| **armed row** | interaction | the house's armed row: `--surface-2` and a 2 px inset accent bar (`Collection.module.css:100`), painted from the list's edge so a hung mark sits on it. the specimen draws the bar at the column's edge; this rule moves it. it arms the pane's current row of any kind: one current row, one look. |
+| **beside the call** | typographer | in the margin a row's first line is centred on its passage's line, as a quote's is today. a call is a raised figure and its own box is not its line: the line is read from the text just before the call when the two share a line, else from the call. |
 | **chips** | interaction | `highlights · footnotes · citations · links · librarian links`. footnotes keeps `NotebookTabs`; citations takes `MessageSquareQuote`, a new `Icon.Citation`. five fit one row at 360 px (about 253 of 336). |
-| **menu** | interaction | the row's menu gains `go to note`: the reader moves to the first body's home. it is absent when that is where the mark already goes. |
+| **menu** | interaction | the row's menu gains `go to note`, first and alone in its section, under the `Locate` glyph: the reader moves to the first body's home. it is absent when that is where the mark already goes. |
 | **links in a body** | interaction | act as links in the page do. today's binding is kept. |
 | **words** | content | `footnotes`, `citations`, `go to note`, `this note’s text is missing.` the row and its tick on the map rail are named `footnote 1`; today both say `Passage`. the tick has no preview. the rail's word for it is `footnote`, not `citation`. |
 
@@ -135,7 +135,7 @@ pr 3  ReaderEvidenceOut.apparatus_source, ReaderEvidenceSourceItemOut.source    
 - rows: a source-reference row wants its owner once it is `shown` and the list reports it settled. the evidence row reads `outline.settled` itself; the shell's `rested` (`ResourceOutlineRow.tsx:387`) is private. a hidden or measuring row asks nothing (`EvidenceRow.tsx:57`), and neither does a fling.
 - `evidence/Note.tsx` (pr 3) replaces `SourceNote.tsx`: a function of one owner's `Section` and the call's mark. it draws the bodies in book form, withholds the mark, binds links as today. no disclosure, no fetch.
 - `ResourceOutlineRow.tsx` (pr 3): `Presentation` gains `marker`, drawn in the bullet in place of the type sign. the bullet is already the row's link to its activation, and stays the shell's button when there is none. `ResourceOutlineNoteRow` replaces `ResourceOutlineSourceRow`. the shell is otherwise unchanged.
-- `lib/margin/useMarginLayout.ts` (pr 3): a row with no `<mark>` is centred by its primary's line height. a block has no line rect, so this is a line-height read beside the existing test (`:136`).
+- `lib/margin/useMarginLayout.ts` (pr 3): a row with no `<mark>` is centred by its primary's line height. a block has no line rect, so this is a line-height read beside the existing test (`:136`). the pane's measure (`EvidencePane.tsx:209`) hands a source reference the line of the text before its call, not the call's raised box, which sits 6 to 7 px high (the designer's estimate).
 
 **composition.** route and pin → `get_reader_notes` → sql. host → store → pane → row → `Note`. the store is constructed once per media pane, as now; rows receive state and two verbs.
 
@@ -201,6 +201,9 @@ red, green, refactor, delete: journeys run through `./scripts/lab` in a dedicate
 | a body is set as a quote is | on a phone a note is 18 px on a 290 px measure: about thirty characters a line |
 | book form inside a note | a second body reads as a second paragraph |
 | the margin centres every row's first line | link rows beside the page move a few pixels |
+| a call's line is read from the text before it | one more range read for each footnote row in a measure. a call that opens a line, and a pdf's call, keep the call's own box and sit a few pixels high |
+| every current row is armed, not footnotes alone | highlight, link and librarian rows gain a wash and a bar they never had |
+| the rows carry the list's gutter | the armed wash and the row's focus ring span the pane |
 | edition files keep the old route's path as their name | a name outlives its route. renaming it would re-cut every saved book |
 | the counts leave the wire | none found: no client, apk or extension reads them |
 | the row keeps the shared shell | the note is drawn by `ResourceOutlineRow`, so pr 3 waits on the menus rewrite |
@@ -258,5 +261,7 @@ adversarial review, 2026-12-10, a fresh opus reader against the source at `82183
 | glyphs came from a specimen scheduled later; kept tests had no runner; `mark` was gated on attribution | the specimen is drawn; nothing is kept; contracts |
 
 a confirm pass on this text found the eleven remedied and two gaps, both folded: a row at rest must also be shown, and a book saved before pr 3 has no `mark`. it also corrected four details: `Filter` was typed by the wire's counts, the body's `mark` must skip the kind-name fallback, the margin change needs a line-height read, and two starts were credited to the owner that are this plan's.
+
+the designer's sheet for pr 3 (2026-12-10) found one more: the margin took a call's line from the call's own raised box. it is folded under *beside the call*, with the sheet's three additions (every current row arms; the rows carry the gutter; raised figures take no line height) and their costs.
 
 unchecked by the review: all timing, the chip widths, and the model run (no runtime). the designer found three more in the drawing: the arrival was unstyled, the margin top-aligned a note's line, and the gutter clipped a hung mark.
