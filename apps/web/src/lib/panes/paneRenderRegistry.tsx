@@ -41,8 +41,6 @@ const LOADERS: Record<LazyPaneRouteId, () => Promise<Module>> = {
   stats: () => import("@/app/(authenticated)/stats/StatsPaneBody"),
   settingsAccount: () =>
     import("@/app/(authenticated)/settings/account/SettingsAccountPaneBody"),
-  settingsReader: () =>
-    import("@/app/(authenticated)/settings/reader/SettingsReaderPaneBody"),
   settingsAppearance: () =>
     import(
       "@/app/(authenticated)/settings/appearance/SettingsAppearancePaneBody"

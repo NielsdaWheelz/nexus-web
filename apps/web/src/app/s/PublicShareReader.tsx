@@ -16,6 +16,7 @@ import { isApiError, readResponse, type ApiError } from "@/lib/api/client";
 import { useFailedReadRepair, useThrowLater } from "@/lib/api/serverState";
 import HtmlRenderer from "@/components/HtmlRenderer";
 import Dialog from "@/components/ui/Dialog";
+import { publicReaderFace } from "./face";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { Contents } from "@/lib/documentReader/chrome/Contents";
@@ -27,8 +28,7 @@ import DocumentReaderView, {
 } from "@/lib/documentReader/DocumentReader";
 import type { ReaderTarget } from "@/lib/documentReader/model";
 import { isAbortError } from "@/lib/errors";
-import { READER_FONT_STACKS, readerSurfaceStyle } from "@/lib/reader/typography";
-import type { ReaderProfile } from "@/lib/reader/ReaderContext";
+import { readerType } from "@/lib/reader/typography";
 import { publicFetch, publicSource } from "./publicSource";
 import styles from "./publicShare.module.css";
 
@@ -47,13 +47,6 @@ const ABSENT: State = { kind: "Absent" };
 const SHELL: Shell = { signIn: null };
 
 const TOKEN = /^#share=(nxshr1_[A-Za-z0-9_-]{43})$/;
-const PUBLIC_PROFILE: ReaderProfile = {
-  font_family: "serif",
-  font_size_px: 18,
-  line_height: 1.6,
-  column_width_ch: 68,
-  hyphenation: "auto",
-};
 
 export default function PublicShareReader() {
   const [state, setState] = useState<State>(RESOLVING);
@@ -138,7 +131,6 @@ export default function PublicShareReader() {
           key={state.kind}
           ref={main}
           className={`${styles.header} ${styles.gate}`}
-          style={readerSurfaceStyle(PUBLIC_PROFILE)}
           tabIndex={-1}
         >
           <div className={styles.brand}>Nexus</div>
@@ -285,7 +277,7 @@ function SharedDocument({
         <aside className={styles.callout} aria-label="Shared highlight">
           <span>Shared highlight</span>
           {highlight.quote !== null ? (
-            <blockquote style={{ fontFamily: READER_FONT_STACKS.serif }}>{highlight.quote}</blockquote>
+            <blockquote {...readerType}>{highlight.quote}</blockquote>
           ) : null}
         </aside>
       ) : null}
@@ -298,14 +290,13 @@ function SharedDocument({
         <DocumentReaderView
           playback={null}
           reader={reader}
-          profile={PUBLIC_PROFILE}
           isMobile={false}
           showCaptureTitle={false}
           decorations={decorations}
           onApparatus={(key, _rect, event) => { if (event === "activate") void openNote(key); }}
         />
       </main>
-      <Dialog open={note !== null || noteFailure !== null} title={note?.label ?? "note"}
+      <Dialog open={note !== null || noteFailure !== null} title={note?.label ?? "note"} className={publicReaderFace}
         onClose={() => { noteRequest.current?.abort(); setNote(null); setNoteFailure(null); }}>
         {noteFailure ? <Failed error={noteFailure.error} noun="this note’s contents"
           retry={{ run: () => void openNote(noteFailure.ordinal), busy: noteFailure.retrying }} /> : note ?
@@ -332,7 +323,7 @@ function PublicNote({ token, note, onContentChanged, onReturn }: {
     if (body.current) publicSource(token, onContentChanged).hydrate!(body.current, controller.signal);
     return () => controller.abort();
   }, [note, onContentChanged, token]);
-  return <div ref={body} onClickCapture={event => {
+  return <div ref={body} {...readerType} onClickCapture={event => {
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a") : null;
     if (link?.dataset.nexusFragmentId) {
       event.preventDefault();

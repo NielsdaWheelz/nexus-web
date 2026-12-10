@@ -28,7 +28,7 @@ import { WorkHistoryContext, useWorkHistory } from "@/lib/notes/work";
 import { usePaneChrome, usePaneTitleYield, type PaneChrome } from "@/lib/panes/paneChrome";
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
+import { useTypeKey } from "@/lib/theme/size";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { cx } from "@/lib/ui/cx";
 import * as Icon from "@/lib/ui/icons";
@@ -65,7 +65,7 @@ export default function JournalPaneBody() {
 function Journal({ arrival }: { arrival: string }) {
   const pane = requirePaneRuntime(usePaneRuntime(), "JournalPaneBody");
   const today = useAccountToday();
-  const profile = useReaderProfile();
+  const typeKey = useTypeKey();
   const { delivery, claim } = usePaneEntryDelivery();
   const reveal = usePaneRevealAnchor();
   const inputLease = usePaneInputLease();
@@ -128,7 +128,7 @@ function Journal({ arrival }: { arrival: string }) {
   const error = index.error ?? ranked.error;
   const retry = index.error === null ? ranked.retry : index.retry;
   const indexState = error !== null ? "failed" : admitted === null ? "pending" : "ready";
-  const window = useJournalWindow(order, root, indexState, presentationAllowance.pressured ? 0 : 1, profile, held);
+  const window = useJournalWindow(order, root, indexState, presentationAllowance.pressured ? 0 : 1, typeKey, held);
   const { opening, settle } = window;
   useLayoutEffect(() => {
     if (opening !== null && current.rankOf(opening) === null && !retained.has(opening)) settle(opening);

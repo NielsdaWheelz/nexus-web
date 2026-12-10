@@ -3,6 +3,9 @@
 import { Fragment, useEffect, useId, useState } from "react";
 import PaneSection from "@/components/ui/PaneSection";
 import PaneSurface from "@/components/ui/PaneSurface";
+import { readerType } from "@/lib/reader/typography";
+import { SizeSegments } from "@/lib/theme/sizeChoices";
+import sizeStyles from "@/lib/theme/sizeChoices.module.css";
 // Imported here only: the inscription registry is data-heavy and must stay out
 // of shared bundles; this body is a lazy chunk.
 import { elvishInscriptions } from "@/lib/theme/elvishInscriptions";
@@ -68,6 +71,10 @@ export default function SettingsAppearancePaneBody() {
             </label>
           ))}
         </fieldset>
+      </PaneSection>
+      <PaneSection title="text size">
+        <SizeSegments label="Choose how large reading and writing text is." description="Each browser keeps its own." />
+        <p {...readerType} className={sizeStyles.specimen} aria-hidden="true">Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.</p>
       </PaneSection>
       <PaneSection
         title="colophon"
