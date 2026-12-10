@@ -32,7 +32,7 @@ import { groupUnits, sourceTarget, type Placement, type Structure, type TextDocu
 import type { NavOutcome } from "../navigator";
 import type { ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
-import { inReaderTurnZone, measureScrollport, nextFrame, useScrollport } from "../scrollport";
+import { inReaderTurnZone, measureScrollport, nextFrame, shiftScrollport, useScrollport } from "../scrollport";
 import { createTextFind, type TextFind } from "./find";
 import { createTextGeometry, type TextGeometry } from "./geometry";
 import { createPainter, type Painter } from "./paint";
@@ -203,6 +203,11 @@ export default function TextSurface({
           return { kind: "Unavailable", reason: "SourceChanged" };
         }
         if (signal.aborted) return { kind: "Cancelled" };
+        if ("kind" in to && to.kind === "shift") {
+          const outcome = shiftScrollport(port, to.by);
+          placement.current = handle.capture();
+          return outcome;
+        }
         const before = port.scrollTop;
         const arrived = (): NavOutcome => {
           placement.current = handle.capture();

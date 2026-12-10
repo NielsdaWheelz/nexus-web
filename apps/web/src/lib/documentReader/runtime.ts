@@ -121,6 +121,8 @@ export interface Reader {
   /** Accept one turn if the mounted surface has text lines. */
   turn(direction: "forward" | "backward"): boolean;
   returnToSpot(): Promise<NavOutcome>;
+  /** A measured relative movement has the same ownership and progress as a wheel. */
+  shift(by: number): Promise<NavOutcome>;
   continueHere(): void;
   dismissNavigationFailure(expected: NavigationFailure): void;
   retireNavigationAttempt(): void;
@@ -292,6 +294,15 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
   function retireNavigationAttempt() {
     surface?.retireReflow();
     navigator.retireNavigationAttempt();
+  }
+
+  function takeInput(direction: "forward" | "backward" | "none") {
+    surface?.retireReflow();
+    options.host?.onIntent?.({ kind: "Read" });
+    input = { at: performance.now(), direction };
+    inputCount += 1;
+    isAway = false;
+    navigator.cancel();
   }
 
   async function applySnapshot(snapshot: CursorSnapshot) {
@@ -546,13 +557,11 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
         }),
       );
     },
-    input(direction) {
-      surface?.retireReflow();
-      options.host?.onIntent?.({ kind: "Read" });
-      input = { at: performance.now(), direction };
-      inputCount += 1;
-      isAway = false;
-      navigator.cancel();
+    input: takeInput,
+    shift(by) {
+      if (!Number.isFinite(by) || by === 0) return Promise.resolve({ kind: "Unchanged" });
+      takeInput(by > 0 ? "forward" : "backward");
+      return navigator.shift(by);
     },
     async reflow(change) {
       if (state.navigation.positioning) return navigator.reflow(change);

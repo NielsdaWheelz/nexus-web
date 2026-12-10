@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { reflowReaderPort } from "@/lib/documentReader/scrollport";
 import styles from "./WorkspaceHost.module.css";
 
 interface Props {
@@ -28,9 +29,8 @@ interface ScrollSnapshot {
   }[];
 }
 
-/** react's keyed dom moves reset descendant scroll offsets. capture before
- * mutation and restore before paint; reader navigation still owns its cursor.
- * a dom walk per affected layout change avoids coupling to each reader's dom. */
+/** React's keyed DOM moves reset descendant scroll offsets. Readers restore
+ * their logical placement. The canvas restores other ports' pixel positions. */
 export default class WorkspacePaneCanvas extends Component<
   Props,
   Record<string, never>,
@@ -111,7 +111,7 @@ export default class WorkspacePaneCanvas extends Component<
     for (const { root, offsets } of snapshot) {
       if (!root.isConnected || root.parentElement !== this.props.canvasRef.current) continue;
       for (const { element, top, left } of offsets) {
-        if (root.contains(element)) element.scrollTo({ top, left, behavior: "instant" });
+        if (root.contains(element) && !reflowReaderPort(element)) element.scrollTo({ top, left, behavior: "instant" });
       }
     }
   }

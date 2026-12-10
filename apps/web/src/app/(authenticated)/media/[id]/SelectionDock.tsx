@@ -136,8 +136,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     dismissOnOutside: false, onDismiss: dismissMobile });
   useKeyboardReport(mobileActive);
 
-  // A layout allocation may hide a low endpoint. Reveal it once, without a reader
-  // navigation or a second clearance band; subsequent handle movement owns its scroll.
+  // A layout allocation may hide a low endpoint. The reader reveals it once.
   const revealedSelection = useRef<string | null>(null);
   useLayoutEffect(() => {
     const selected = verbs.mobileSelection;
@@ -145,15 +144,14 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
     revealedSelection.current = selected.id;
     viewport.refreshGeometry();
     const geometry = reader.measurePassage(selected.capture);
-    const scrollport = readerScrollport.current;
     const first = geometry?.lines[0], last = geometry?.lines.at(-1);
-    if (!geometry || !scrollport || !first || !last) return;
+    if (!geometry || !first || !last) return;
     const room = Math.min(last.height, geometry.bounds.height / 4);
     const below = last.bottom + room - geometry.bounds.bottom;
     const above = first.top - room - geometry.bounds.top;
-    if (below > 0) scrollport.scrollTop += below;
-    else if (above < 0) scrollport.scrollTop += above;
-  }, [mobileActive, confirming, verbs.mobileSelection, viewport, reader, readerScrollport]);
+    if (below > 0) void reader.shift(below);
+    else if (above < 0) void reader.shift(above);
+  }, [mobileActive, confirming, verbs.mobileSelection, viewport, reader]);
 
   const current = useRef(verbs);
   current.current = verbs;
