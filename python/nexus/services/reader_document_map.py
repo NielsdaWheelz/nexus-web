@@ -32,7 +32,10 @@ from nexus.services import (
 from nexus.services.capabilities import is_document_status_ready
 from nexus.services.reader_document import admit_reading, transcript_identity
 from nexus.services.reader_publication import read_publication_generation
-from nexus.services.resource_graph.connections import read_incident_connections
+from nexus.services.resource_graph.connections import (
+    read_incident_connections,
+    read_work_passage_connections,
+)
 from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.resource_items.versions import versions_for_ref
 
@@ -168,6 +171,9 @@ def write_reader_document_map(
             apparatus=apparatus,
             connections=read_incident_connections(
                 db, viewer_id=viewer_id, endpoint=ResourceRef("media", media_id)
+            ),
+            passage_connections=read_work_passage_connections(
+                db, viewer_id=viewer_id, reading_id=media_id, source_id=source_media_id
             ),
             fragment_indexes=fragment_indexes,
             fragment_ranges=fragment_ranges,

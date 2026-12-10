@@ -24,6 +24,7 @@ import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { editionMember, readEdition } from "@/lib/offline/readerEdition";
 import type { SourceArrivalApplyTarget } from "@/lib/reader/sourceArrival";
 import type { SourceArrivalTarget, SourceLocator } from "@/lib/resources/sourceTarget";
+import { evidenceRootKey } from "./evidence/model";
 import { definePaneVisitDataKey, usePaneVisitData, usePaneVisitDataWriter } from "@/lib/workspace/paneReturnMemento";
 
 export function readerDestinationHref(mediaId: string, destination: ReaderDestination): string | null {
@@ -289,8 +290,9 @@ export async function resolveEditionArrival(
   if (!editionMember(lease, "document_map", path)) return null;
   const { data } = await readEdition<{ data: Schema<"ReaderDocumentMapOut"> | Schema<"ReaderCaptureDocumentMapOut"> }>(lease, "document_map", signal, path);
   if (data.identity !== doc.identity) return null;
-  const matches = data.evidence.roots.filter(root => request.kind === "resource" ? root.ref === request.resource_ref
-    : root.direct_facts.some(fact => fact.edge_id === request.edge_id));
+  const matches = data.evidence.roots.filter(root => request.kind === "resource"
+    ? (root.near ? evidenceRootKey(root) : root.ref) === request.resource_ref
+    : !root.near && root.direct_facts.some(fact => fact.edge_id === request.edge_id));
   if (matches.length !== 1) return null;
   const root = matches[0];
   if (ref.startsWith("media:") && root.content.kind === "SourceReference")

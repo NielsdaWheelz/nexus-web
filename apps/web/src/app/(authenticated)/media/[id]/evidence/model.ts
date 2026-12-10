@@ -30,8 +30,9 @@ export function factFacet(fact: Schema<"ReaderDirectFactOut">): Filter {
   return fact.origin === "assistant" || fact.origin === "discovery" ? "machine_links" : "links";
 }
 
-/** Distinct citations keep their own evidence even when their real target ref agrees. */
-export function evidenceRootKey(root: Pick<Schema<"ReaderEvidenceRootOut">, "ref" | "direct_facts">): string {
+/** Placed passages and citation occurrences keep their own identity. */
+export function evidenceRootKey(root: Pick<Schema<"ReaderEvidenceRootOut">, "ref" | "near" | "direct_facts">): string {
+  if (root.near) return `${root.direct_facts[0].edge_id}:${root.near}`;
   return root.direct_facts.find(fact => factFacet(fact) === "citations")?.edge_id ?? root.ref;
 }
 
@@ -61,6 +62,7 @@ export function markerFacet(root: EvidenceRoot): Filter {
 }
 
 export function matches(root: EvidenceRoot, id: string): boolean {
+  if (root.near) return evidenceRootKey(root) === id;
   return root.ref === id || root.direct_facts.some((fact) => fact.edge_id === id)
     || root.content.kind === "Highlight" && root.content.highlight_id === id
     || root.content.kind === "SourceReference" && (root.content.stable_key === id || root.content.marker_anchor_id === id);

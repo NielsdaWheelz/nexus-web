@@ -62,6 +62,7 @@ def _connection_statement(
     viewer_id: UUID,
     query: ConnectionScope,
     visible: set[str] | None = None,
+    owned_passages_only: bool = False,
 ) -> Select[tuple[ResourceEdge, bool, bool]] | None:
     refs = {ref.uri: ref for ref in map(require_ref, query.refs)}
     if visible is None:
@@ -113,7 +114,8 @@ def _connection_statement(
         owner = (
             text(
                 owner_rows_sql(
-                    f"SELECT resource_edges.{side}_scheme AS scheme, resource_edges.{side}_id AS id"
+                    f"SELECT resource_edges.{side}_scheme AS scheme, resource_edges.{side}_id AS id",
+                    derived_schemes=("passage_anchor",) if owned_passages_only else None,
                 )
             )
             .columns(scheme=String, id=SqlUUID, owner_scheme=String, owner_id=SqlUUID)
@@ -130,6 +132,15 @@ def _connection_statement(
                     scheme.in_(("evidence_span", "content_chunk")),
                 )
             )
+        owned_end = select(1).select_from(owner).where(or_(*owned)).correlate(ResourceEdge)
+        owned_passage = (
+            select(PassageAnchor.id)
+            .where(PassageAnchor.id == id_, PassageAnchor.user_id == viewer_id)
+            .correlate(ResourceEdge)
+            .exists()
+        )
+        if owned_passages_only:
+            return and_(scheme == "passage_anchor", owned_end.where(owned_passage).exists())
         visible_highlight = (
             select(Highlight.id)
             .where(
@@ -139,23 +150,12 @@ def _connection_statement(
             .correlate(ResourceEdge)
             .exists()
         )
-        owned_passage = (
-            select(PassageAnchor.id)
-            .where(PassageAnchor.id == id_, PassageAnchor.user_id == viewer_id)
-            .correlate(ResourceEdge)
-            .exists()
-        )
         return or_(
             exact,
-            select(1)
-            .select_from(owner)
-            .where(
-                or_(*owned),
+            owned_end.where(
                 or_(scheme != "highlight", visible_highlight),
                 or_(scheme != "passage_anchor", owned_passage),
-            )
-            .correlate(ResourceEdge)
-            .exists(),
+            ).exists(),
         )
 
     at_source = at("source")
@@ -166,8 +166,15 @@ def _connection_statement(
         "incoming": or_(at_target, and_(link, at_source)),
         "outgoing": or_(at_source, and_(link, at_target)),
     }[query.direction]
+    # Assistant occurrences use the graph's personal lane. The source-owned citation
+    # audience cannot admit a passage occurrence.
+    readable = (
+        and_(ResourceEdge.user_id == viewer_id, ResourceEdge.ordinal.is_(None))
+        if owned_passages_only
+        else edge_readable_filter(viewer_id)
+    )
     stmt = select(ResourceEdge, at_source, at_target).where(
-        edge_readable_filter(viewer_id), incident, text(edge_live_sql("resource_edges"))
+        readable, incident, text(edge_live_sql("resource_edges"))
     )
     filters = query.filters
     if filters.origins is not None:
@@ -454,27 +461,62 @@ def read_incident_connections(
 ) -> list[IncidentConnection]:
     """Read the selected display side of each ordered exact incident fact."""
     rows = order.ordered(db, viewer_id, endpoint)
-    others = _outline_others(db, viewer_id, rows, "both")
-    incidents = []
-    for edge, other, incoming in others:
-        snapshot = (
-            CitationSnapshot.model_validate(edge.snapshot) if edge.snapshot is not None else None
-        )
-        if edge.origin == "citation" and snapshot is not None:
-            assert snapshot.evidence is not None
-        incidents.append(
-            IncidentConnection(
-                edge_id=edge.id,
-                origin=cast(EdgeOrigin, edge.origin),
-                ordinal=edge.ordinal,
-                rationale=snapshot.rationale
-                if edge.origin in ("assistant", "discovery") and snapshot is not None
-                else None,
-                other=other,
-                incoming=incoming,
-            )
-        )
-    return incidents
+    return [
+        incident_connection(edge, other, incoming)
+        for edge, other, incoming in _outline_others(db, viewer_id, rows, "both")
+    ]
+
+
+def read_work_passage_connections(
+    db: Session, *, viewer_id: UUID, reading_id: UUID, source_id: UUID
+) -> list[tuple[ResourceEdge, ResourceRef, ResourceRef]]:
+    """Read one assistant occurrence per owned passage end in the admitted reading family.
+
+    The caller proves placement in a part before displaying a source passage.
+    """
+    refs = {f"media:{reading_id}", f"media:{source_id}"}
+    stmt = _connection_statement(
+        db,
+        viewer_id=viewer_id,
+        query=ConnectionScope(
+            refs=sorted(refs),
+            direction="both",
+            rollup="owner",
+            filters=ConnectionFiltersRequest(origins=["assistant"]),
+        ),
+        visible=refs,
+        owned_passages_only=True,
+    )
+    assert stmt is not None
+    occurrences = []
+    for edge, at_source, at_target in db.execute(
+        stmt.order_by(ResourceEdge.created_at, ResourceEdge.id)
+    ).tuples():
+        source = assert_resource_ref(f"{edge.source_scheme}:{edge.source_id}")
+        target = assert_resource_ref(f"{edge.target_scheme}:{edge.target_id}")
+        if at_source:
+            occurrences.append((edge, source, target))
+        if at_target:
+            occurrences.append((edge, target, source))
+    return occurrences
+
+
+def incident_connection(
+    edge: ResourceEdge, other: ResourceItemOut, incoming: bool
+) -> IncidentConnection:
+    snapshot = CitationSnapshot.model_validate(edge.snapshot) if edge.snapshot is not None else None
+    if edge.origin == "citation" and snapshot is not None:
+        assert snapshot.evidence is not None
+    return IncidentConnection(
+        edge_id=edge.id,
+        origin=cast(EdgeOrigin, edge.origin),
+        ordinal=edge.ordinal,
+        rationale=snapshot.rationale
+        if edge.origin in ("assistant", "discovery") and snapshot is not None
+        else None,
+        other=other,
+        incoming=incoming,
+    )
 
 
 def _source_occurrence(item: ResourceItemOut, edge: ResourceEdge) -> ResourceItemOut:

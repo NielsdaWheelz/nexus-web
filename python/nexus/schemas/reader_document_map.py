@@ -177,12 +177,13 @@ class ReaderDirectFactOut(_ReaderMapOut):
 
 
 class ReaderEvidenceRootOut(_ReaderMapOut):
-    """One exact resource; native content owns its placement when present."""
+    """One exact resource or a link occurrence placed at its near passage."""
 
     ref: str
     content: ReaderEvidenceContentOut
     resolution: ReaderEvidenceResolutionOut | None
     direct_facts: list[ReaderDirectFactOut] = Field(default_factory=list)
+    near: str | None = None
 
 
 class ReaderEvidenceCountsOut(_ReaderMapOut):

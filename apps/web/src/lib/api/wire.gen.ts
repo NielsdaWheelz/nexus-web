@@ -12605,13 +12605,15 @@ export interface components {
         };
         /**
          * ReaderEvidenceRootOut
-         * @description One exact resource; native content owns its placement when present.
+         * @description One exact resource or a link occurrence placed at its near passage.
          */
         ReaderEvidenceRootOut: {
             /** Content */
             content: components["schemas"]["ReaderEvidenceHighlightOut"] | components["schemas"]["ReaderEvidenceSourceReferenceOut"] | components["schemas"]["ReaderEvidenceResourceOut"];
             /** Direct Facts */
             direct_facts: components["schemas"]["ReaderDirectFactOut"][];
+            /** Near */
+            near: string | null;
             /** Ref */
             ref: string;
             /** Resolution */
