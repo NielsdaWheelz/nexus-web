@@ -19,7 +19,7 @@ import styles from "./Passage.module.css";
 
 export type Whole = { readonly kind: "read"; readonly item: ResourceItem } | { readonly kind: "held"; readonly excerpt: ExcerptView };
 export type Density = { readonly kind: "clamped"; readonly lines: 2 | 3 | 4; readonly whole: Whole } | { readonly kind: "whole" };
-export type PassageDoor = { readonly target: WorkspaceTarget; readonly entry?: WorkspacePaneEntry };
+export type PassageDoor = { readonly target: WorkspaceTarget; readonly entry?: Extract<WorkspacePaneEntry, { kind: "InspectSource" }> };
 
 export function lemma(text: string, locale: string | undefined, head: number, tail: number): { head: string; tail: string | null } {
   const label = text.trim().replace(/\s+/gu, " ");

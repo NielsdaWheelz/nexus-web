@@ -66,7 +66,8 @@ each designer fixes what good is, inside the schema, as one table of states × w
 // components/resources/Passage.tsx: the one drawing of saved words.
 export type Whole = { readonly kind: "read"; readonly item: ResourceItem } | { readonly kind: "held"; readonly excerpt: ExcerptView };
 export type Density = { readonly kind: "clamped"; readonly lines: 2 | 3 | 4; readonly whole: Whole } | { readonly kind: "whole" };
-export function Passage(props: { excerpt: ExcerptView; color: HighlightColor | null; density: Density; door: string | null }): ReactNode;
+export type PassageDoor = { readonly target: WorkspaceTarget; readonly entry?: Extract<WorkspacePaneEntry, { kind: "InspectSource" }> };
+export function Passage(props: { excerpt: ExcerptView; color: HighlightColor | null; density: Density; door: PassageDoor | null }): ReactNode;
 export function lemma(text: string, locale: string | undefined, head: number, tail: number): { head: string; tail: string | null }; // pure
 
 // lib/documentReader/DocumentReader.tsx. `Ink` is taken by InkStroke.tsx.
