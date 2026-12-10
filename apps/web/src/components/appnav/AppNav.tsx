@@ -10,10 +10,7 @@ import Tooltip from "@/components/ui/Tooltip";
 import { useImportIntake } from "@/lib/imports/intake";
 import { requestNexusOpen } from "@/lib/nexus/events";
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
-import {
-  activateTargetLink,
-  type AppNavActivationResult,
-} from "@/lib/panes/targetLinkActivation";
+import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { NAV_COLLAPSED_COOKIE } from "@/lib/renderEnvironment/types";
 import { playerStatus } from "@/lib/player/barModel";
@@ -66,13 +63,13 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
     setIndicator(item ? { top: item.offsetTop, height: item.offsetHeight } : null);
   }, [section, collapsed]);
 
-  // An ordinary rail link survives navigation and keeps focus. A menu item
-  // yields to a changed destination; an unchanged one returns to its trigger.
-  function navigate(
-    event: TargetActivationEvent,
-    item: NavItem,
-    fromMenu = false,
-  ): AppNavActivationResult {
+  function keepSourceFocus(paneId: string) {
+    const workspace = latestWorkspace();
+    const focus = workspace.pendingPaneFocus;
+    if (focus?.paneId === paneId) workspace.claimPaneFocus(focus);
+  }
+
+  function navigate(event: TargetActivationEvent, item: NavItem) {
     let result = null as WorkspaceTargetActivationResult | null;
     const handled = activateTargetLink({
       event,
@@ -87,14 +84,8 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         },
       },
     });
-    if (handled === "unhandled" || handled === "consumed" || result?.kind === "Cancelled") return handled === "unhandled" ? handled : "consumed";
-    if (result?.kind === "Unchanged" || (!fromMenu && handled === "handled-default")) {
-      const workspace = latestWorkspace();
-      const focus = workspace.pendingPaneFocus;
-      if (focus && focus.paneId === result?.paneId) workspace.claimPaneFocus(focus);
-      return "handled-source-focus";
-    }
-    return "handled-destination-focus";
+    if (result && result.kind !== "Cancelled" && (result.kind === "Unchanged" || handled === "handled-default"))
+      keepSourceFocus(result.paneId);
   }
 
   const home = NAV_RAIL[0];
@@ -209,18 +200,22 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         />
         <AccountMenu
           activeId={accountActive ? section : null}
-          placement="above"
-          align="start"
-          onNavigate={(event, item) => navigate(event, item, true)}
+          onNavigate={(href, labelHint) => {
+            const workspace = latestWorkspace();
+            const result = workspace.activateWorkspaceTarget({ originPaneId: workspace.state.active_primary_pane_id,
+              target: { href, labelHint }, disposition: { kind: "Follow" } });
+            if (result.kind === "Unchanged") keepSourceFocus(result.paneId);
+          }}
           renderTrigger={(trigger, accountMark) => (
             <Tooltip text="account" placement="right" openDelayMs={0}
-              disabled={!collapsed || trigger["aria-expanded"]} triggerRef={trigger.ref}
+              disabled={!collapsed}
               renderTrigger={help => (
                 <button
                   {...trigger}
                   {...help}
                   type="button"
                   className={cx(buttonClassName({}), styles.item)}
+                  onPointerDown={event => { help.onPointerDown(event); trigger.onPointerDown?.(event); }}
                   aria-describedby={cx(help["aria-describedby"], trigger["aria-describedby"]) || undefined}
                   aria-current={accountActive ? "page" : undefined}
                 >

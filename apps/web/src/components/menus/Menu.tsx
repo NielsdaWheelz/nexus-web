@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Artwork from "@/components/ui/Artwork";
 import { readMobileCssLength } from "@/lib/mobileShell/viewport";
@@ -41,10 +41,15 @@ function MenuRow({ row, index, description, lit, surface }: {
   return <button type="button" {...surface}
     className={styles.row} aria-label={row.word} aria-disabled={blocked}
     aria-describedby={description} aria-haspopup={"verb" in row ? verbDefinition(row.verb).popup : undefined}
+    aria-current={"current" in row ? row.current : undefined}
     data-menu-row={index} data-menu-kind={row.kind} data-lit={lit === index}>
     <span className={styles.word} dir="auto">{row.word}</span>
     {blocked && <span className={styles.reason} id={description}>{row.reason}</span>}
   </button>;
+}
+
+function StatusLine({ line }: { readonly line: NonNullable<MenuModel["line"]> }) {
+  return <div className={styles.status} role="status">{useSyncExternalStore(line.subscribe, line.read, line.read)}</div>;
 }
 
 type Turn = { readonly ask: Ask; readonly rect: DOMRectReadOnly };
@@ -167,7 +172,7 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
       role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title}
       data-menu-face="Verbs" tabIndex={-1}
       inert={retiring} aria-hidden={retiring}>
-      <div className={styles.face}>{rows}</div>
+      <div className={styles.face}>{menu.line && <StatusLine line={menu.line} />}{rows}</div>
     </div>
     {room ? createPortal(turned, room) : turned}
   </div>;

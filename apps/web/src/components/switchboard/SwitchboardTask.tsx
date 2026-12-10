@@ -313,16 +313,9 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         {...importHold} onClick={activateImport} onKeyDown={event => { importHold.onKeyDown(event); activateImport(event); }}>
         {controller.importing > 0 ? <span className={styles.importCount}>{controller.importing}</span> : null}
       </LegendSign>
-      <AccountMenu activeId={accountId} placement="above" align="end"
+      <AccountMenu activeId={accountId}
         renderTrigger={(trigger, mark) => <LegendSign {...trigger} glyph={mark} aria-current={accountId === null ? undefined : "page"} />}
-        onNavigate={(event, destination) => {
-          const activation = workspaceTargetActivationIntent(event);
-          if (activation.kind === "Unowned") return "unhandled";
-          event.preventDefault();
-          if (activation.kind === "Consume") return "consumed";
-          if (!controller.openTarget({ kind: "InternalHref", href: destination.href, labelHint: destination.label }, activation.intent === "new_pane" ? { disposition: { kind: "Fork" } } : undefined)) return "consumed";
-          return "handled-destination-focus";
-        }} />
+        onNavigate={(href, labelHint) => { controller.openTarget({ kind: "InternalHref", href, labelHint }); }} />
       </>}
     </Legend>
     <div className={styles.field}>

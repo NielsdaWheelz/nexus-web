@@ -4,15 +4,13 @@ import * as Icon from "@/lib/ui/icons";
 import { useCatalogState } from "@/lib/catalog/provider";
 import { heldReadingPositions } from "@/lib/reader/deviceProgress";
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
-import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement, type ReactNode } from "react";
-import ImportsBadge from "@/components/imports/ImportsBadge";
-import ActionMenu from "@/components/ui/ActionMenu";
-import collection from "@/components/ui/Collection.module.css";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
-import type { CommandVerb, Line, Verb } from "@/components/feedback/stage";
+import type { CommandVerb } from "@/components/feedback/stage";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import { isApiError } from "@/lib/api/client";
-import { conditionLine, MARK, useCondition, type Condition, type Mark } from "@/lib/account/condition";
+import { conditionLine, MARK, useCondition, type Mark } from "@/lib/account/condition";
 import { installedApp, publishAdmission, subscribeAdmission, updateRemedy } from "@/lib/native/admission";
 import { readDeviceStartup, sessionSignOut } from "@/lib/native/client";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
@@ -21,20 +19,15 @@ import { prepareAuthoredSignOut } from "@/lib/authored/signOut";
 import { STATUS_COPY } from "@/lib/authored/status";
 import { importAttentionDescription } from "@/lib/imports/copy";
 import { useImports } from "@/lib/imports/ImportsProvider";
+import type { HereRow } from "@/lib/menus/subject";
+import { placeMenu } from "@/lib/menus/verbs";
 import { useGuardedSignOut } from "@/lib/unsavedWork";
 import type { DestinationId } from "@/lib/navigation/destinations";
 import { unbindNativePlayer } from "@/lib/player/nativeEngine";
 import { localContentAvailable } from "@/lib/offline/localContent";
-import { useWorkspaceStore } from "@/lib/workspace/store";
-import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
-import type { AppNavActivationResult } from "@/lib/panes/targetLinkActivation";
-import type { ActionDescriptor, ActionSelectDetail } from "@/lib/ui/actionDescriptor";
-import type { TargetActivationEvent } from "@/lib/ui/targetActivation";
-import { cx } from "@/lib/ui/cx";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import { NAV_IMPORTS, NAV_SETTINGS, NAV_STATS, type NavItem } from "./navModel";
-import styles from "./AppNav.module.css";
 import accountStyles from "./AccountMenu.module.css";
 
 const SignOutContext = createContext<{ request: () => void; busy: boolean } | null>(null);
@@ -124,23 +117,13 @@ export function SignOutProvider({ children, browserLifetime }: { children: React
   );
 }
 
-/** Account navigation, the account's condition and import attention, shared by the rail and
- * mobile Nexus. The mark says, by shape, whether something here needs a person; phones have
- * none. The trigger's description is the current state, pulled only. Rows are live while the
- * menu is closed; opening latches the last rendered ones, so a status change cannot move a
- * published row under the hand. */
+/** Account navigation and one live status line, shared by the rail and phone Nexus. */
 export default function AccountMenu(props: {
   activeId: DestinationId | null;
-  placement: "above" | "below";
-  align: "start" | "center" | "end";
-  renderTrigger: (
-    trigger: Parameters<NonNullable<ComponentProps<typeof ActionMenu>["renderTrigger"]>>[0],
-    accountMark: ReactElement,
-  ) => ReactNode;
-  onNavigate: (event: TargetActivationEvent, item: NavItem) => AppNavActivationResult;
+  renderTrigger: (trigger: ButtonHTMLAttributes<HTMLButtonElement>, accountMark: ReactElement) => ReactNode;
+  onNavigate: (href: string, label?: string) => void;
 }) {
   const updateVerb = useTransportVerbs()("Update")?.[0] ?? null;
-  const workspace = useWorkspaceStore();
   const { signIn, busy: signingIn } = useAuthoredSignIn();
   const signOut = useSignOut();
   const guard = useWorkGuard();
@@ -178,146 +161,51 @@ export default function AccountMenu(props: {
   const receipt = !evidence.pending ? null : evidence.protected ? "saved on this device · waiting to sync"
     : status === "offline" ? "waiting for nexus to confirm your changes. keep this tab open and reconnect."
     : "waiting for nexus to confirm your changes";
-  const state = receipt ?? (condition !== null ? conditionLine(condition, commitFailed).fact : STATUS_COPY[status]);
-  // `syncDetail` gives `syncing` no detail but a running preparation's clause.
-  const preparation = status === "syncing" ? detail : null;
-  const live = accountRows(condition, commitFailed, preparation, {
-    signIn: { busy: signingIn || signOut.busy, run: signIn },
-    update: updateVerb,
-    restart: () => { if (guard.confirmDocumentExit()) window.location.reload(); },
-  });
-  if (receipt !== null) live.unshift({ kind: "custom", id: "account-save", label: receipt, render: () => <p className={accountStyles.status}>{receipt}</p> });
-  if (heldPositions) {
-    live.push({kind:"custom",id:"held-reading-position",label:"reading positions to review",render:()=>
-      <p className={accountStyles.status}>reading positions to review</p>});
+  const statusCopy = condition === null ? { fact: STATUS_COPY[status] } : conditionLine(condition, commitFailed);
+  const line = [receipt, condition === null && receipt !== null ? null : statusCopy.fact, statusCopy.reason,
+    status === "syncing" && condition === null ? detail : null].filter(Boolean).join(" ");
+  const published = useRef<{ text: string; changed: (() => void) | null }>({ text: line, changed: null });
+  useLayoutEffect(() => {
+    published.current.text = line;
+    published.current.changed?.();
+  }, [line]);
+
+  const { more } = useThingMenu(() => {
+    const rows: HereRow[] = [];
+    if (condition === "Stopped" || condition === "SyncLocal") rows.push({ kind: "Available", verb: "RestartNexus", run() {
+      if (guard.confirmDocumentExit()) window.location.reload();
+    } });
+    if (condition === "Update" && updateVerb && "run" in updateVerb)
+      rows.push({ kind: "Available", verb: "ContinueUpdate", run: () => updateVerb.run("default") });
+    if (condition === "SignIn") rows.push(signingIn || signOut.busy ? { kind: "Blocked", verb: "SignIn", reason: "in progress." }
+      : { kind: "Available", verb: "SignIn", run: signIn });
     for (const position of positions) {
-      const title = catalog?.media.get(position.id)?.summary.title;
-      if (position.unavailable) {
-        live.push({kind:"custom",id:position.key,label:"previous position retained",render:()=>
-          <p className={accountStyles.reason}>previous position retained · work unavailable</p>});
-        continue;
+      const verb = "ReviewPosition";
+      const key = position.key;
+      if (position.unavailable) rows.push({ kind: "Blocked", verb, key, word: "previous position retained", reason: "work unavailable." });
+      else {
+        const word = [catalog?.media.get(position.id)?.summary.title, position.place].filter(Boolean).join(" · ");
+        rows.push({ kind: "Available", verb, key, word, run: () => props.onNavigate(position.href) });
       }
-      const label=[title,position.place].filter(Boolean).join(" · ");
-      live.push({kind:"link",id:position.key,label,href:position.href,icon:null,
-        onActivate:event=>activateTargetLink({event,target:{href:position.href},runtime:{
-          activateTarget:({target,disposition})=>workspace.activateWorkspaceTarget({originPaneId:workspace.state.active_primary_pane_id,target,disposition})
-        }})});
     }
-  }
-  const [latched, setLatched] = useState<readonly ActionDescriptor[] | null>(null);
-  const link = (item: NavItem, current: boolean): ActionDescriptor => ({
-    kind: "custom",
-    id: item.id,
-    label: item.label,
-    render: ({ closeMenu, closeMenuWithoutFocus, presentation }) => (
-      <a
-        href={item.href}
-        data-workspace-rich-target="true"
-        role={presentation === "menu" ? "menuitem" : undefined}
-        tabIndex={presentation === "menu" ? -1 : 0}
-        className={collection.row}
-        aria-current={current ? "page" : undefined}
-        onClick={(event) => {
-          const result = props.onNavigate(event, item);
-          if (result === "handled-source-focus") closeMenu();
-          else if (result === "handled-destination-focus") closeMenuWithoutFocus();
-        }}
-        onKeyDown={(event) => {
-          const result = props.onNavigate(event, item);
-          if (result === "handled-source-focus") closeMenu();
-          else if (result === "handled-destination-focus") closeMenuWithoutFocus();
-        }}
-      >
-        <item.icon size={16} className={collection.adornment} aria-hidden="true" />
-        {item === NAV_IMPORTS ? <ImportsBadge label={item.label} count={count} /> : <span className={collection.content}>{item.label}</span>}
-      </a>
-    ),
-  });
-
-
-  const options: ActionDescriptor[] = [
-    ...latched ?? live,
-    link(NAV_STATS, props.activeId === "stats"),
-    link(NAV_IMPORTS, props.activeId === "imports"),
-    link(NAV_SETTINGS, props.activeId === "settings"),
-    {
-      kind: "command",
-      id: "signout",
-      label: "Sign out",
-      tone: "danger",
-      icon: null,
-      separatorBefore: true,
-      onSelect: signOut.request,
-      disabled: signOut.busy,
-    },
-  ];
-  if (localContentAvailable) {
-    options.splice(options.length - 2, 0, {
-      kind: "link",
-      id: "downloads",
-      label: "Downloads",
-      href: "/downloads",
-      icon: <Icon.Download aria-hidden="true" />,
-      onActivate: (event) => activateTargetLink({
-        event, target: { href: "/downloads" }, runtime: {
-          activateTarget: ({ target, disposition }) => workspace.activateWorkspaceTarget({
-            originPaneId: workspace.state.active_primary_pane_id, target, disposition,
-          }),
-        },
-      }),
+    const destination = (verb: HereRow["verb"], item: Pick<NavItem, "id" | "href" | "label">): HereRow => ({
+      kind: "Available", verb, current: props.activeId === item.id ? "page" : undefined, run: () => props.onNavigate(item.href, item.label),
     });
-  }
-
-  return (
-    <>
-      <ActionMenu
-        className={styles.account}
-        label="account"
-        placement={props.placement}
-        align={props.align}
-        onOpenChange={open => setLatched(open ? live : null)}
-        renderTrigger={(trigger) => props.renderTrigger({
-          ...trigger,
-          "aria-describedby": cx(trigger["aria-describedby"], descriptionId),
-        }, <span className={accountStyles.mark} aria-hidden="true">
-          <Icon.Account size={20} />
-          <span className={accountStyles.attention} data-shape={shape} data-mark={mark ?? undefined} />
-        </span>)}
-        source={{ kind: "Immediate", subjectKey: "account", title: "account", content: { sections: [{ id: "Account", label: null, options }] } }}
-      />
-      <span id={descriptionId} className="sr-only">{attention === null ? state : `${state}; ${attention}`}</span>
-    </>
-  );
-}
-
-type RowVerbs = { update: Verb | null; signIn: { busy: boolean; run: () => void }; restart: () => void };
-
-/** The condition's row and its verb, then a running preparation's row: each holds a row of its own. */
-function accountRows(condition: Condition | null, commitFailed: boolean, preparation: string | null, verbs: RowVerbs): ActionDescriptor[] {
-  const statusRow = (id: string, line: Line): ActionDescriptor => ({ kind: "custom", id, label: line.fact, render: () => <p className={accountStyles.status}>
-    {line.fact}{line.reason ? <span className={accountStyles.reason}> {line.reason}</span> : null}
-  </p> });
-  const prepared = preparation === null ? [] : [statusRow("account-preparation", { fact: preparation })];
-  if (condition === null) return prepared;
-  const verb = conditionVerb(condition, verbs);
-  return [statusRow("account-state", conditionLine(condition, commitFailed)), ...verb === null ? [] : [verb], ...prepared];
-}
-
-/** A condition's verb row is an ordinary command, so the menu closes before it runs. */
-function conditionVerb(condition: Condition, verbs: RowVerbs): ActionDescriptor | null {
-  const verb = (id: string, label: string, onSelect: (detail: ActionSelectDetail) => void, busy = false): ActionDescriptor =>
-    ({ kind: "command", id, label, icon: null, disabled: busy, onSelect });
-  switch (condition) {
-    case "Stopped":
-    case "SyncLocal": return verb("restart", "restart nexus", verbs.restart);
-    case "Update": {
-      const reload = verbs.update;
-      return reload && "run" in reload ? verb("reload", reload.label, detail => reload.run(detail.openIntent)) : null;
-    }
-    case "SignIn": return verb("sign-in", "sign in", verbs.signIn.run, verbs.signIn.busy);
-    case "Refused":
-    case "Lagging":
-    case "UpdateReady":
-    case "Offline": return null;
-  }
+    rows.push(destination("ReadingRecord", NAV_STATS), destination("Imports", NAV_IMPORTS));
+    if (localContentAvailable) rows.push({ kind: "Available", verb: "Downloads", run: () => props.onNavigate("/downloads") });
+    rows.push(destination("Settings", NAV_SETTINGS), signOut.busy ? { kind: "Blocked", verb: "SignOut", reason: "in progress." }
+      : { kind: "Available", verb: "SignOut", run: signOut.request });
+    return placeMenu({ title: "account" }, rows, { read: () => [published.current.text, attention].filter(Boolean).join(" "), subscribe(changed) {
+      published.current.changed = changed;
+      return () => { published.current.changed = null; };
+    } });
+  });
+  return <>
+    {props.renderTrigger({ ...more, "aria-label": "account", "aria-describedby": descriptionId },
+      <span className={accountStyles.mark} aria-hidden="true">
+        <Icon.Account size={20} />
+        <span className={accountStyles.attention} data-shape={shape} data-mark={mark ?? undefined} />
+      </span>)}
+    <span id={descriptionId} className="sr-only">{attention === null ? line : `${line} ${attention}`}</span>
+  </>;
 }

@@ -199,11 +199,6 @@
   border-top: 1px solid var(--edge-subtle);
 }
 
-.account {
-  position: relative;
-  display: flex;
-}
-
 @media (any-pointer: coarse) {
   .collapsed .brand {
     padding-inline: 0;

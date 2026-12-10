@@ -35,6 +35,19 @@
 
 .sheet { padding: var(--space-1) var(--space-2) 0; }
 .face { min-inline-size: 0; }
+.status {
+  box-sizing: border-box;
+  block-size: 3lh;
+  inline-size: 28ch;
+  max-inline-size: 100%;
+  margin-block: var(--space-1);
+  padding-inline: var(--space-2);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+  color: var(--ink-muted);
+  font: normal 450 var(--text-sm) / var(--leading-snug) var(--font-sans);
+}
 .row {
   display: flex;
   flex-wrap: wrap;

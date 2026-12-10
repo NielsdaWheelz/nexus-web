@@ -18,14 +18,15 @@ export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice 
   | { readonly kind: "Go"; readonly target: OpenTarget; readonly disposition: "Follow" | "Fork" }
   | { readonly kind: "Link"; readonly source: ItemLinkSource };
 
-type RowBase = Readonly<{ verb: VerbId; word: string; key: string }>;
+type RowBase = Readonly<{ verb: VerbId; word: string; key: string; current?: "page" }>;
 export type Row = RowBase & (
   | { readonly kind: "Act"; readonly choice: Choice }
   | { readonly kind: "Turn"; readonly choice: Choice; readonly ask: Ask }
   | { readonly kind: "Blocked"; readonly reason: string }
 );
 
-export type Menu = Readonly<{ head: MenuHead; rows: readonly [Row, ...Row[]] }>;
+type LiveLine = Readonly<{ read: () => string; subscribe: (changed: () => void) => () => void }>;
+export type Menu = Readonly<{ head: MenuHead; rows: readonly [Row, ...Row[]]; line?: LiveLine }>;
 export type Device = Readonly<{
   online: boolean;
   admissionReason: string | undefined;
@@ -60,17 +61,17 @@ function actionRow(title: string, verb: VerbId, choice: Choice, key: string = ve
 }
 
 function placeRows(title: string, here: readonly HereRow[]): Row[] {
-  return here.map(row => row.kind === "Blocked" ? blockedRow(row.verb, row.reason, row.key, row.word)
-    : actionRow(title, row.verb, { kind: "Here", run: row.run }, row.key, row.word));
+  return here.map(row => ({ current: row.current, ...(row.kind === "Blocked" ? blockedRow(row.verb, row.reason, row.key, row.word)
+    : actionRow(title, row.verb, { kind: "Here", run: row.run }, row.key, row.word)) }));
 }
 
-function orderedMenu(head: MenuHead, rows: readonly Row[]): Menu | null {
+function orderedMenu(head: MenuHead, rows: readonly Row[], line?: LiveLine): Menu | null {
   const [first, ...rest] = SLOTS.flatMap(slot => rows.filter(row => verbDefinition(row.verb).slot === slot));
-  return first ? { head, rows: [first, ...rest] } : null;
+  return first ? { head, rows: [first, ...rest], line } : null;
 }
 
-export function placeMenu(head: MenuHead, rows: readonly HereRow[]): Menu | null {
-  return orderedMenu(head, placeRows(head.title, rows));
+export function placeMenu(head: MenuHead, rows: readonly HereRow[], line?: LiveLine): Menu | null {
+  return orderedMenu(head, placeRows(head.title, rows), line);
 }
 
 export function verbs(subject: Subject, device: Device): Menu | null {

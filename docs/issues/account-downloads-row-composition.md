@@ -1,18 +1,12 @@
 # downloads account-menu device qualification
 
-gap: the repaired downloads row has not been qualified on a phone. no android
-device was attached during implementation; layout, enlarged text and native
-interaction remain unobserved.
+the shared account menu places downloads between imports and settings when the
+device exposes local content. its desktop renderer held row order, geometry and
+keyboard focus at 1280 and 320 pixels during a live status change. the installed
+phone still needs qualification for the downloads row, enlarged text and input.
 
-the downloads branch (`apps/web/src/components/appnav/AccountMenu.tsx:215–229`)
-uses the standard link descriptor, replacing the nested button/collection
-anatomy introduced in `b83aae99f` (#801). `ActionMenu.tsx:720-759` under
-`apps/web/src/components/ui/` owns layout, semantics and dismissal. consumed
-navigation keeps the menu open. an unhandled primary click dismisses the menu
-and leaves navigation to the browser.
-
-on the next matching installed android build, check account order: reading
-record, imports, downloads, settings, separator, sign out. resolve when downloads
-aligns with neighboring links, enlarged text fits, and navigation preserves
-unfinished writing and destination focus. check cancellation, dismissal and native
-modifier behavior. the row requires the android bridge.
+on a matching android build, check reading record, imports, downloads, settings,
+and the separator before sign out. resolve when downloads aligns with the other
+rows, enlarged text fits, and navigation preserves unfinished writing and lands
+focus in the destination. exercise the shared menu's opening, dismissal and
+navigation guards on the device bridge.

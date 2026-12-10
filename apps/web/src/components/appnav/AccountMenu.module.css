@@ -47,17 +47,3 @@
     border-color: CanvasText;
   }
 }
-
-.status {
-  margin: 0;
-  inline-size: 28ch;
-  max-inline-size: 100%;
-  padding: var(--space-1) var(--space-2);
-  color: var(--ink);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.reason {
-  color: var(--ink-muted);
-}
