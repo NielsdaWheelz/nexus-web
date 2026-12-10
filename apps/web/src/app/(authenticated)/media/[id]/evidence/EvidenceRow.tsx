@@ -5,20 +5,24 @@
 // only selects facets and reveal targets; the shared row owns resource commands.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import Button from "@/components/ui/Button";
+import * as Icon from "@/lib/ui/icons";
 import MachineText from "@/components/ui/MachineText";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import { ResourceOutlineContext } from "@/components/resources/ResourceOutlineList";
-import ResourceOutlineRow from "@/components/resources/ResourceOutlineRow";
+import ResourceOutlineRow, { ResourceOutlineNoteRow } from "@/components/resources/ResourceOutlineRow";
 import { ACTION_CATALOG } from "@/lib/actions/catalog";
 import { PlacementNote } from "@/lib/documentReader/chrome/ReaderAnnotation";
 import type { ReaderAnnotation } from "@/lib/documentReader/annotations";
+import type { ReaderDestination } from "@/lib/documentReader/location";
+import { sourceTarget } from "@/lib/documentReader/model";
 import type { Reader } from "@/lib/documentReader/runtime";
 import { useInteractionOwner } from "@/lib/ui/overlay";
 import type { AnnotationVerbs } from "../useAnnotationVerbs";
 import type { LocalLink, MediaAnnotations, MediaAnnotationsState } from "../annotations";
-import SourceNote from "./SourceNote";
+import { targetOfResolution, type Resolution } from "../hostedReader";
+import Note from "./Note";
 import styles from "./EvidencePane.module.css";
-import { factFacet, rootItem, type EvidenceRoot } from "./model";
+import { factFacet, type EvidenceRoot } from "./model";
 import type { useEvidenceWindow } from "./useEvidenceWindow";
 
 export interface EvidenceOpenRequest {
@@ -27,7 +31,7 @@ export interface EvidenceOpenRequest {
   readonly onResolved: (element: HTMLElement | null) => void;
 }
 
-export interface EvidenceActions extends Pick<MediaAnnotations, "wantNotes" | "retryNote"> {
+export interface EvidenceActions extends Pick<MediaAnnotations, "wantNotes" | "pressNote"> {
   readonly sourceContext: boolean;
   /** The media every whole-document link attaches to. */
   readonly mediaLabel: string;
@@ -40,19 +44,25 @@ export type EvidenceEntry =
   | { readonly kind: "link"; readonly key: string; readonly link: LocalLink }
   | { readonly kind: "remote"; readonly key: string; readonly root: EvidenceRoot };
 
-/** The same source reference can occur more than once in a mounted document. */
-export function sourceTextKey(entry: EvidenceEntry): string | null {
-  return entry.kind === "remote" && entry.root.content.kind === "SourceReference"
-    ? JSON.stringify([entry.root.source.media_id, entry.root.source.identity, `evidence/${entry.key}`]) : null;
+/** Turn an admitted note place into a link the mounted or saved reader can open directly. */
+function noteHref(reader: Reader, resolution: Resolution | null): string | null {
+  const current = reader.getState().document;
+  if (current.status !== "ready" || resolution === null) return null;
+  const { doc } = current;
+  const local = targetOfResolution(resolution, doc);
+  const target: ReaderDestination["target"] | null = local?.kind === "range"
+    ? sourceTarget(doc, { kind: "point", point: { kind: "text", unit: local.unit, offset: local.start } })
+    : local?.kind === "quads" ? local
+    : local?.kind === "point" && local.point.kind === "pdf" ? { kind: "pdf", page: local.point.page, view: { kind: "page_top", zoom: null } }
+    : null;
+  return target && reader.navigation ? reader.navigation.href({ source_identity: doc.identity, target }) : null;
 }
 
-export default function EvidenceRow({ entry, actions, active, presence, placed, unresolvedText, openRequest, reader, revealInSidebar, onUnlink, style, className, sourceText, onSourceTextChange, position, count, rowWindow, notes }: {
+export default function EvidenceRow({ entry, actions, active, presence, placed, unresolvedText, openRequest, reader, revealInSidebar, onUnlink, style, className, position, count, rowWindow, notes }: {
   readonly rowWindow: Pick<ReturnType<typeof useEvidenceWindow>, "observeRow" | "reserve" | "moving">;
   readonly position: number | null;
   readonly notes: MediaAnnotationsState["notes"];
   readonly count: number;
-  readonly sourceText: ReadonlySet<string>;
-  readonly onSourceTextChange: (key: string, open: boolean) => void;
   readonly entry: EvidenceEntry;
   readonly actions: EvidenceActions;
   readonly active: boolean;
@@ -78,7 +88,7 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
   const interactionOwner = useInteractionOwner();
   const occurrenceKey = `evidence/${entry.key}`;
   const outline = useContext(ResourceOutlineContext);
-  const { wantNotes, retryNote } = actions;
+  const { wantNotes, pressNote } = actions;
   const owner = entry.kind === "remote" && entry.root.content.kind === "SourceReference" ? entry.root.ref : null;
   const note = owner === null ? undefined : notes.get(owner);
   useEffect(() => {
@@ -123,13 +133,24 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
   }
   const { root } = entry;
   const content = root.content;
-  const disclosureKey = sourceTextKey(entry);
-  return <ResourceOutlineRow incoming={null} item={rootItem(root)} occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} inSource={placed && content.kind === "Highlight"}
-    linkSource={content.kind === "SourceReference" ? {ref: root.ref, label: content.label,
-      passage: {revision: content.link_revision, readingMediaId: root.source.media_id}} : undefined}
+  if (content.kind === "SourceReference") {
+    const { mark } = content;
+    const marker = mark !== null && [...mark].length <= 3 ? mark : null;
+    const href = placed ? noteHref(reader, root.resolution) : null;
+    const first = note?.status === "ready" ? note.data[0] : undefined;
+    const home = first && first.item.ref !== root.ref
+      ? noteHref(reader, first.resolution) ?? (first.item.activation.resource_ref !== `media:${root.source.media_id}` ? first.item.activation.href : null)
+      : null;
+    return <ResourceOutlineNoteRow incoming={null} reference={content} marker={marker} href={href}
+      occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} onChanged={actions.refresh}
+      linkSource={{ref: root.ref, label: content.label, passage: {revision: content.link_revision, readingMediaId: root.source.media_id}}}
+      rowActions={home && home !== href ? [{ kind: "link", id: "Resource.NoteHome", href: home, label: "go to note", icon: <Icon.Locate size={16} aria-hidden="true" /> }] : undefined}>
+      <Note mark={marker} mediaId={root.source.media_id} identity={root.source.identity} reader={reader} note={note} onRetry={() => pressNote(root.ref)} />
+    </ResourceOutlineNoteRow>;
+  }
+  return <ResourceOutlineRow incoming={null} item={content.item} occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} inSource={placed && content.kind === "Highlight"}
     historical={root.direct_facts.some(fact => factFacet(fact) === "citations")}
     omitResourceActions={!actions.sourceContext && content.kind === "Highlight" ? ["Share"] : undefined}
-    sourceContent={content.kind === "SourceReference" && disclosureKey !== null ? <SourceNote disclosureKey={disclosureKey} open={sourceText.has(disclosureKey)} onOpenChange={onSourceTextChange} occurrenceKey={occurrenceKey} reference={content} mediaId={root.source.media_id} identity={root.source.identity} openRequest={openRequest} reader={reader} note={note} onRetry={() => retryNote(root.ref)} /> : undefined}
     onChanged={actions.refresh}
     resourceDetails={<>
       {root.resolution?.kind === "Unavailable" ? <span className={styles.quiet}>location unavailable</span> : null}

@@ -35,9 +35,8 @@ import { measureScrollport, nextFrame, useScrollport } from "../scrollport";
 import { createTextFind, type TextFind } from "./find";
 import { createTextGeometry, type TextGeometry } from "./geometry";
 import { createPainter, type Painter } from "./paint";
-import { readerLinkTarget } from "./linkTarget";
+import { bindReaderLinks, readerLinkTarget, type ReaderLinkBinding } from "./linkTarget";
 import { activateReaderDestination, ReaderLink } from "../navigation";
-import type { ReaderDestination } from "../location";
 import styles from "../documentReader.module.css";
 
 export default function TextSurface({
@@ -72,7 +71,7 @@ export default function TextSurface({
   const viewRef = useRef(view);
   viewRef.current = view;
   const hovered = useRef("");
-  const linkDestinations = useRef(new WeakMap<HTMLAnchorElement, ReaderDestination>());
+  const linkDestinations = useRef(new WeakMap<HTMLAnchorElement, ReaderLinkBinding>());
   const [embeds, setEmbeds] = useState<
     readonly (readonly [string, HTMLElement])[]
   >([]);
@@ -274,36 +273,14 @@ export default function TextSurface({
   }, [identity, unitTree, embedded]);
 
   const apparatusDestination = view.apparatusDestination;
-  useLayoutEffect(() => {
-    const changes: { link: HTMLAnchorElement; href: string; rich: string | null; role: string | null; tabIndex: string | null }[] = [];
-    const bound = linkDestinations.current;
-    for (const link of column.current!.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+  useLayoutEffect(() => bindReaderLinks(column.current!, linkDestinations.current, (link) => {
       const note = link.matches("[data-reader-apparatus-item-id]") ? link : link.querySelector<HTMLElement>("[data-reader-apparatus-item-id]");
       const target = readerLinkTarget(link);
-      const portable=target?sourceTarget(doc,target):null;
-      const destination = note && apparatusDestination ? apparatusDestination(note.dataset.readerApparatusItemId!) : portable ? { source_identity: identity, target:portable } : null;
-      if (!destination) continue;
-      changes.push({ link, href: link.getAttribute("href")!, rich: link.getAttribute("data-workspace-rich-target"), role: link.getAttribute("role"), tabIndex: link.getAttribute("tabindex") });
-      bound.set(link, destination);
-      link.setAttribute("data-workspace-rich-target", "true");
-      const href = runtime.navigation?.href(destination);
-      if (href) link.setAttribute("href", href);
-      else if (runtime.navigation) {
-        // A destination beyond the host's URL bound still supports local inspection.
-        // Never leave a raw hash that would give native activation another target.
-        link.removeAttribute("href");
-        link.setAttribute("role", "link");
-        link.setAttribute("tabindex", "0");
-      }
-    }
-    return () => { for (const { link, href, rich, role, tabIndex } of changes) {
-      link.setAttribute("href", href);
-      if (rich === null) link.removeAttribute("data-workspace-rich-target"); else link.setAttribute("data-workspace-rich-target", rich);
-      if (role === null) link.removeAttribute("role"); else link.setAttribute("role", role);
-      if (tabIndex === null) link.removeAttribute("tabindex"); else link.setAttribute("tabindex", tabIndex);
-      bound.delete(link);
-    } };
-  }, [apparatusDestination, identity, runtime, units,doc]);
+      const portable = target ? sourceTarget(doc, target) : null;
+      const destination = note && apparatusDestination ? apparatusDestination(note.dataset.readerApparatusItemId!)
+        : portable ? { source_identity: identity, target: portable } : null;
+      return destination ? { destination, href: runtime.navigation?.href(destination) ?? null } : null;
+    }, runtime.navigation !== null), [apparatusDestination, identity, runtime, units, doc]);
 
   function openLink(event: TargetActivationEvent & { readonly target: EventTarget | null }) {
     const element = event.target instanceof Element ? event.target : null;
@@ -318,7 +295,7 @@ export default function TextSurface({
       if (activation.kind === "Open") viewRef.current.onApparatus(note.dataset.readerApparatusItemId!, note.getBoundingClientRect(), "activate", activation.intent);
       return true;
     }
-    const destination = link && linkDestinations.current.get(link);
+    const destination = link && linkDestinations.current.get(link)?.destination;
     if (destination) activateReaderDestination(runtime, destination, event, undefined, enter);
     return link !== null;
   }

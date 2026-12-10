@@ -111,11 +111,14 @@ function ReadyMap({ reader, evidence, ready }: MapRailProps & {
         target: { kind: "point", point }, local: null }];
     }),
     ...(evidence ? evidence.markers.map((marker): Tick => {
-      const description = clean(marker.preview ?? "") || clean(marker.label);
+      const category = categories[marker.kind];
+      const description = clean(marker.kind === "SourceReference" ? marker.label : marker.preview ?? "") || clean(marker.label);
       const graphemes = [...segmenter.segment(description)];
       const excerpt = graphemes.length > 120 ? `${graphemes.slice(0, 120).map(part => part.segment).join("")}…` : description;
       return { id: `evidence:${marker.id}`, position: marker.position, lane: "evidence", kind: marker.kind, tone: marker.tone, color: marker.color,
-        name: displayName(categories[marker.kind], excerpt, marker.position, marker.tone === "Warning"),
+        name: marker.kind === "SourceReference" && excerpt.startsWith(`${category} `)
+          ? displayName(excerpt, "", marker.position, marker.tone === "Warning")
+          : displayName(category, excerpt, marker.position, marker.tone === "Warning"),
         target: evidence.markerTarget(marker.id), local: () => evidence.onMarker(marker.id) };
     }) : []),
   ].sort((a, b) => a.position - b.position || (a.lane === b.lane ? 0 : a.lane === "structure" ? -1 : 1) || compareStableString(a.id, b.id));
@@ -165,7 +168,7 @@ function ReadyMap({ reader, evidence, ready }: MapRailProps & {
               onSelect: ({ openIntent }) => reader.navigation ? reader.navigation.activate(destination, openIntent, activate) : activate() };
         });
         return <div key={`${doc.identity}:${region.index}`} className={styles.regionBand} style={{ top: region.top, height: region.height }}>
-          {region.ticks.length === 1 ? <Tooltip text={`${first.name}. ${legend}`} renderTrigger={help => (
+          {region.ticks.length === 1 ? <Tooltip text={`${first.name}. ${legend}`} disabled={first.kind === "SourceReference"} renderTrigger={help => (
             <ReaderLink {...help} reader={reader} target={first.target} onDefault={local(first)} className={styles.region}
               aria-label={first.name} aria-describedby={[legendId, help["aria-describedby"]].filter(Boolean).join(" ")} />
           )} /> : <ClusterRegion options={options} label={`choose from ${region.ticks.length} destinations ${location}`}

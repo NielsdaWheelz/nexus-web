@@ -12,7 +12,6 @@ export type EvidenceRoot = Schema<"ReaderEvidenceRootOut"> & {
   readonly source: {
     readonly media_id: string;
     readonly identity: string;
-    readonly apparatus_source: Schema<"SourceAttributionOut"> | null;
   };
 };
 
@@ -72,19 +71,6 @@ export function revealFacet(root: EvidenceRoot, id: string, hidden: ReadonlySet<
   if (root.content.kind === "Highlight" && root.content.highlight_id === id) return "highlights";
   if (root.content.kind === "SourceReference" && (root.content.stable_key === id || root.content.marker_anchor_id === id)) return "footnotes";
   return FILTERS.find((facet) => facets(root).has(facet) && !hidden.has(facet)) ?? markerFacet(root);
-}
-
-export function rootItem(root: EvidenceRoot): Schema<"ResourceItemOut"> {
-  const content = root.content;
-  if (content.kind !== "SourceReference") return content.item;
-  return {
-    authored_by_viewer: false, ref: root.ref, action_ref: content.action_ref, label: content.label,
-    preview: {
-      body: { kind: "prose", excerpt: content.excerpt, message: null, format: "plain", image_count: 0 },
-      source: root.source.apparatus_source === null ? null : { ...root.source.apparatus_source, location_label: content.location_label },
-    },
-    activation: content.activation, missing: false,
-  };
 }
 
 /** Text extents carry reading points; PDF anchors retain page-space quads.

@@ -67,7 +67,7 @@ each owner, in the store ([Notes.tla](models/Notes.tla)):
 
 **epoch.** notes belong to one accepted map of one binding. the store's epoch moves when `bind` changes the document or the apparatus version, and when an accepted map's identity differs from the one before. then every owner is none. a request carries the map's identity and remembers its epoch; an answer from another epoch is dropped. requests ride their own abort controller, aborted when the epoch moves and never by the map's read, which aborts its own on every start (`annotations.ts:199`).
 
-**a changed publication.** `E_READER_CONTENT_CHANGED` fails the request's owners and re-reads the map once. a new identity moves the epoch and the rows want again. the same identity leaves them failed until a press.
+**a changed publication.** the first live `E_READER_CONTENT_CHANGED` fails the request's owners and starts one map reread. other chunks can fail without restarting it. new passive wants against that stale map settle as failed without a request. a new identity moves the epoch. against the same map a press can ask again, but only after the reread finishes can a press authorize another reread.
 
 **landing.** an answer replaces `state.notes` and nothing else. it does not run `project`, which would re-place every root and repaint the page's marks.
 
@@ -166,7 +166,7 @@ each pr deletes what it replaces and passes alone. pr 1 is about even. pr 2 adds
 
 red, green, refactor, delete: journeys run through `./scripts/lab` in a dedicated checkout, are hashed outside scratch and deleted before merge; `./scripts/test` runs on the cleaned head. the house keeps no test suite, so nothing is kept but the model.
 
-**specimen, before pr 3 (owner).** today's row; the new pane in each room at 360 (a phone), 552 and 832 px; the states; the mark in detail; the pane beside the page. the owner approves it or amends the capability table.
+**specimen, before pr 3 (owner).** today's row; the new pane in each room at 360 (a phone), 552 and 832 px; the states; the mark in detail; the pane beside the page. the owner approved the specimen. live checks use 720 px in place of 832 px (owner), the desk's companion maximum.
 
 **gate, pr 2's first commit.** `get_reader_notes` for 1 owner and for 32 answers within 200 ms at the server, cold and warm, on *the iliad*, alter's hebrew bible, a pdf with numbered citations and a web article with an embedded post. the 64-owner chunk missed, including after the bounded query of 2026-11-30 (the asked targets' html only, 1.8 kB against 383 kB; withdrawn then for an unrelated hash difference). ordinary 64-owner reads on the large epub took 133 to 194 ms. the article checks its viewer-specific x manifest from the canonical text plan without loading bodies. if 1 owner still misses, return the server result to the owner. the supervisor authorized finishing the client for review if the article still misses.
 

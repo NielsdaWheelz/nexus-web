@@ -12572,7 +12572,6 @@ export interface components {
         };
         /** ReaderEvidenceOut */
         ReaderEvidenceOut: {
-            apparatus_source: components["schemas"]["SourceAttributionOut"] | null;
             /** Roots */
             roots: components["schemas"]["ReaderEvidenceRootOut"][];
         };
@@ -12621,11 +12620,10 @@ export interface components {
             link_revision: string | null;
             /** Ref */
             ref: string;
-            source: components["schemas"]["SourceAttributionOut"] | null;
         };
         /**
          * ReaderEvidenceSourceReferenceOut
-         * @description A visible owner preview; its publication attribution is shared by Evidence.
+         * @description A note owner and its mark at the reader's own source position.
          */
         ReaderEvidenceSourceReferenceOut: {
             /** Action Ref */
@@ -12641,7 +12639,6 @@ export interface components {
              * @enum {string}
              */
             confidence: "exact" | "strong" | "probable";
-            excerpt: components["schemas"]["ExcerptOut"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -12651,8 +12648,8 @@ export interface components {
             label: string;
             /** Link Revision */
             link_revision: string | null;
-            /** Location Label */
-            location_label: string | null;
+            /** Mark */
+            mark: string | null;
             /** Marker Anchor Id */
             marker_anchor_id: string | null;
             /** Resource Ref */
@@ -12670,6 +12667,8 @@ export interface components {
             /** Content */
             content: components["schemas"]["ReaderSourceHtmlOut"] | components["schemas"]["ReaderSourceTextOut"] | components["schemas"]["ReaderSourceUnavailableOut"];
             item: components["schemas"]["ReaderEvidenceSourceItemOut"];
+            /** Mark */
+            mark: string | null;
             /** Resolution */
             resolution: components["schemas"]["ReaderEvidenceResolvedOut"] | components["schemas"]["ReaderEvidenceUnavailableOut"];
             /** Stable Key */

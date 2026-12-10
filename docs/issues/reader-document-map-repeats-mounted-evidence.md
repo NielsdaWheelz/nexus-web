@@ -14,3 +14,4 @@ source note, and hold the saved place. mounted epub ranges own source-reference 
 when the paired clients and api ship with these deletions.
 
 the footnote read removes the evidence counts from the media and capture maps.
+the footnote row drops the root excerpt, shared map attribution and target attribution, and replaces the root location label with its mark.

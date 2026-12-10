@@ -811,7 +811,7 @@ function MediaPane({ record, lease, overlay }: {
     if (item) {
       const remote = store.getState().remote;
       const owner = remote.status === "ready" ? remote.data.evidence.roots.find(root => root.content.kind === "SourceReference" && matchesEvidence(root, item)) : undefined;
-      if (owner) store.wantNotes([owner.ref]);
+      if (owner) store.pressNote(owner.ref);
       void requestEvidence(item, null);
     } else latestOpenRequest.current?.onResolved(null);
     requestSecondarySurface("resource-connections");
@@ -869,7 +869,7 @@ function MediaPane({ record, lease, overlay }: {
       mediaLabel: media.title,
       refresh: store.refresh,
       wantNotes: store.wantNotes,
-      retryNote: store.retryNote,
+      pressNote: store.pressNote,
     }),
     [annotate, closeNoteEdit, hover, hovered, media.kind, media.title, noteEdit, relocate, store],
   );

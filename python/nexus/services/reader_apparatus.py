@@ -81,13 +81,10 @@ from nexus.services.reader_locations import (
     locator_json,
     order_key_from_locator,
 )
-from nexus.services.reader_publication import (
-    read_publication_generation,
-    read_ready_publication_generation,
-)
+from nexus.services.reader_publication import read_ready_publication_generation
 from nexus.services.resource_graph.cleanup import delete_edges_for_deleted_resources
 from nexus.services.resource_graph.refs import ResourceRef
-from nexus.services.resource_items.items import passage_link_revision, source_attributions
+from nexus.services.resource_items.items import passage_link_revision
 from nexus.services.resource_items.locations import media_passages
 from nexus.services.resource_items.routing import (
     activations_from_resolved_passages,
@@ -395,7 +392,7 @@ def _media_apparatus(db: Session, *, state: _ApparatusState) -> Generator[Reader
             _owner_items_cte(ordered_targets=False)
             + """
             SELECT item.id, item.stable_key, item.kind, item.label,
-                   left(item.body_text, 601) AS body_text, NULL AS body_html_sanitized,
+                   NULL AS body_text, NULL AS body_html_sanitized,
                    item.locator, item.locator_status, item.confidence,
                    jsonb_build_object('marker_id', item.source_ref->'marker_id') AS source_ref,
                    item.sort_key
@@ -420,6 +417,15 @@ def _item_from_row(row: RowMapping | dict[str, Any]) -> ReaderApparatusItem:
     return ReaderApparatusItem.model_validate({**row, "locator": locator})
 
 
+def note_mark(item: ReaderApparatusItem, media_kind: str) -> str | None:
+    label = item.label or ""
+    if media_kind == "pdf" and item.kind == "bibliography_ref":
+        # Native link text is the whole hit rectangle, which can include nearby prose.
+        marks = re.findall(r"\[([0-9]+)\]", label)
+        return marks[0] if len(marks) == 1 else None
+    return label.strip().removeprefix("[").rstrip("].):").strip() or None
+
+
 def get_reader_notes(
     db: Session,
     *,
@@ -434,10 +440,10 @@ def get_reader_notes(
     generation = (
         state.scope.body_generation
         if state.scope is not None
-        else read_publication_generation(db, media_id=media_id)
+        else read_ready_publication_generation(db, media_id=media_id)
     )
     identity = f"g{generation}" if generation is not None else None
-    if generation is not None and reading.kind == "web_article" and ":x" in expected_identity:
+    if generation is not None and reading.kind == "web_article":
         plan = read_reader_text_plan(db, viewer_id, media_id, include_sections=False)
         identity = x_document_identity(generation, plan.units)
     if expected_identity != identity:
@@ -505,7 +511,6 @@ def get_reader_notes(
     )
     if state.scope is not None:
         _bound_scope_body_html(db, scope=state.scope, targets=targets)
-    reading_ref = ResourceRef("media", media_id)
     refs = [ResourceRef("reader_apparatus_item", target.id) for target in targets]
     passages = media_passages(
         db,
@@ -521,14 +526,6 @@ def get_reader_notes(
         missing_ref_uris=frozenset(),
         passages=passages,
     )
-    attribution = (
-        source_attributions(db, viewer_id=viewer_id, refs=[reading_ref]).get(reading_ref.uri)
-        if targets
-        else None
-    )
-    can_read_original = state.scope is None or (
-        bool(targets) and can_read_media(db, viewer_id, source_media_id)
-    )
     fragment_indexes = {str(row["id"]): int(row["idx"]) for row in fragments}
     targets_out: dict[UUID, ReaderEvidenceSourceTargetOut] = {}
     for target in targets:
@@ -543,20 +540,17 @@ def get_reader_notes(
             content = ReaderSourceUnavailableOut()
         activation = activations[target.resource_ref]
         passage = passages.get(target.resource_ref)
-        source = attribution if activation.resource_ref == reading_ref.uri else None
-        if source is not None and can_read_original and target.label:
-            source = source.model_copy(update={"location_label": target.label})
         targets_out[target.id] = ReaderEvidenceSourceTargetOut(
             item=ReaderEvidenceSourceItemOut(
                 ref=target.resource_ref,
                 action_ref=activation.resource_ref,
                 label=target.label or target.kind.replace("_", " "),
                 activation=activation,
-                source=source,
                 link_revision=passage_link_revision(passage.owner, passage.quote, passage.locator)
                 if passage is not None
                 else None,
             ),
+            mark=note_mark(target, state.media_kind),
             stable_key=target.stable_key,
             apparatus_kind=target.kind,
             content=content,
