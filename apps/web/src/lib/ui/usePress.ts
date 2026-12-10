@@ -14,10 +14,15 @@ type Contact = {
 };
 type Track = (element: HTMLElement, phase: "Waiting" | "Held" | "Ended") => void;
 type Press = Contact & (
-  | { kind: "Hold"; frame: number | null; run(opening: HoldOpening): void;
+  | { kind: "Hold"; frame: number | null; timer: number | null; run(opening: HoldOpening): void;
       phase: "Waiting" | "Armed" | "Opened"; track?: Track }
   | { kind: "Tap"; run(): void }
 );
+
+function stopHoldClock(press: Extract<Press, { kind: "Hold" }>) {
+  if (press.frame !== null) cancelAnimationFrame(press.frame);
+  if (press.timer !== null) window.clearTimeout(press.timer);
+}
 
 /** Admit one press to its original control. A timed hold hands off the live pointer. */
 export function usePress({ active, admits, resetOn }: {
@@ -36,7 +41,7 @@ export function usePress({ active, admits, resetOn }: {
     const press = pending.current;
     pending.current = null;
     if (press?.kind === "Hold") {
-      if (press.frame !== null) cancelAnimationFrame(press.frame);
+      stopHoldClock(press);
       press.track?.(press.element, "Ended");
     }
   }, []);
@@ -107,7 +112,7 @@ export function usePress({ active, admits, resetOn }: {
       const start = contact(event);
       if (!start) return;
       const press: Extract<Press, { kind: "Hold" }> = {
-        ...start, kind: "Hold", run, track, phase: "Waiting", frame: null,
+        ...start, kind: "Hold", run, track, phase: "Waiting", frame: null, timer: null,
       };
       pending.current = press;
       press.track?.(press.element, "Waiting");
@@ -115,12 +120,9 @@ export function usePress({ active, admits, resetOn }: {
 
       const deadline = start.began + HOLD_MS;
       const finishHold = () => {
-        if (pending.current !== press) return;
-        if (performance.now() < deadline) {
-          press.frame = requestAnimationFrame(finishHold);
-          return;
-        }
+        if (pending.current !== press || press.phase !== "Waiting" || performance.now() < deadline) return;
         if (!current(press)) { cancel(); return; }
+        stopHoldClock(press);
         press.track?.(press.element, "Held");
         if (releaseInPlace || press.track) {
           suppressPointerReleaseClick(press.pointer);
@@ -128,7 +130,13 @@ export function usePress({ active, admits, resetOn }: {
         } else cancel();
         if (!releaseInPlace) run({ by: "Hold", pointer: press.pointer, contact: press });
       };
-      press.frame = requestAnimationFrame(finishHold);
+      // A timer can arrive before a stalled frame; a frame can beat the timer queue.
+      const onFrame = () => {
+        if (performance.now() >= deadline) finishHold();
+        else press.frame = requestAnimationFrame(onFrame);
+      };
+      press.frame = requestAnimationFrame(onFrame);
+      press.timer = window.setTimeout(finishHold, Math.ceil(deadline - performance.now()));
     },
     onContextMenu(event: MouseEvent<HTMLElement>) {
       event.preventDefault();
