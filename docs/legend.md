@@ -289,6 +289,8 @@ all eight timed inputs passed five warm samples each. the worst was hold at 332.
 
 the `c48d686aa` replay again passed all 40 warm samples. the maxima were selection 39.4, highlight 129.8, hold 326.4, note focus 23.9, card focus 41.5, note send 30.2, more 213.1 and disc 125.0 ms. both pdf replays and the timings were reopened and hash-checked under `nexus-legend-final-c48d686aa-desktop`.
 
+runtime `4df1d433e` passed all 40 warm samples. the maxima were selection 36.2, highlight 112.9, hold 345.8, note focus 27.2, card focus 41.3, note send 30.2, more 277.4 and disc 141.8 ms. the full replay passed 65 of 72 executions. six misses came from intercepted setup clicks or ambiguous locators. one note saved after another pane's recolour passed once and failed to show its note after reopening once. the two dedicated ask cases passed twice each. the loaded stale model kept the draft in the reader. typed rejection after handoff kept the quoted question editable in the librarian and made no run, note or highlight. the receipts were reopened and hash-checked under `nexus-legend-final-4df1d433e-desktop` and `nexus-legend-reader-ask-4df1d433e.BKLy5Y`. the detached checkout was removed.
+
 ### source size after review
 
 physical lines and typescript syntax sites at runtime revision `4df1d433e`, compared with `782f24b76`. sites count conditionals, case/default clauses, loops, catch clauses, short-circuit operators and optional chains. css has no typescript sites.
