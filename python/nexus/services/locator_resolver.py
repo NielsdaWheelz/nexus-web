@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 from uuid import UUID
 
+from nexus_text import quote_context
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
@@ -99,11 +100,7 @@ def read_passage_sources(
         if media_ids
         else []
     )
-    pdfs = {
-        id_: text_quote.normalize_for_match(words or "")
-        for id_, kind, words in media
-        if kind == "pdf"
-    }
+    pdfs = {id_: text_quote.match_text(words or "") for id_, kind, words in media if kind == "pdf"}
     kinds = {id_: kind for id_, kind, _ in media}
     canonical = {id_: id_ for id_, _, _ in media}
     ranges: dict[UUID, list[tuple[UUID, int, int]]] = {id_: [] for id_ in media_ids}
@@ -140,7 +137,7 @@ def read_passage_sources(
                     fragment_id,
                     t_start,
                     t_end,
-                    text_quote.normalize_for_match(words[start:end]),
+                    text_quote.match_text(words[start:end]),
                     start,
                     start > 0,
                     end < len(words),
@@ -213,7 +210,7 @@ def read_passage_sources(
                         fragment_id,
                         fragment.t_start_ms,
                         fragment.t_end_ms,
-                        text_quote.normalize_for_match(fragment.canonical_text[start:end]),
+                        text_quote.match_text(fragment.canonical_text[start:end]),
                         start,
                         start > 0,
                         end < len(fragment.canonical_text),
@@ -230,7 +227,7 @@ def read_passage_sources(
             ranges[fragment_id] = [(fragment_id, 0, len(words))]
             sources[fragment_id] = [
                 text_quote.NormalizedOwnerSource(
-                    fragment_id, None, None, text_quote.normalize_for_match(words)
+                    fragment_id, None, None, text_quote.match_text(words)
                 )
             ]
     notes = (
@@ -409,11 +406,7 @@ def resolve_passage_selector(
         )
         if words is None:
             return PassageSelectorResolution(QuoteStatus.no_match, "", "", None)
-        sources = [
-            text_quote.NormalizedOwnerSource(
-                None, None, None, text_quote.normalize_for_match(words)
-            )
-        ]
+        sources = [text_quote.NormalizedOwnerSource(None, None, None, text_quote.match_text(words))]
         match = text_quote.match_quote_in_sources(
             sources, exact=exact, prefix=prefix, suffix=suffix
         )
@@ -469,9 +462,7 @@ def _resolve_pdf_passage(
         return PassageSelectorResolution(QuoteStatus.no_match, "", "", None)
 
     hit = candidates[0]
-    context_prefix, context_suffix = text_quote.context_window(
-        normalized, start=hit.normalized_start, end=hit.normalized_end
-    )
+    context = quote_context(normalized.source, hit.raw_start, hit.raw_end)
     page_number = next(
         (page for page, start, end in reads.pdf_pages[media_id] if start <= hit.raw_start < end),
         None,
@@ -486,7 +477,7 @@ def _resolve_pdf_passage(
             and isinstance(hint.get("quads"), list)
         ):
             locator["quads"] = hint["quads"]
-    return PassageSelectorResolution(QuoteStatus.unique, context_prefix, context_suffix, locator)
+    return PassageSelectorResolution(QuoteStatus.unique, context.prefix, context.suffix, locator)
 
 
 def evidence_resolution(

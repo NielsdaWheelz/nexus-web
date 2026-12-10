@@ -29,6 +29,7 @@ from uuid import UUID
 
 from lxml.etree import ParserError, iterwalk
 from lxml.html import HtmlElement
+from nexus_text import normalize
 
 from nexus.errors import ApiError, ApiErrorCode, ResourceLimitError
 from nexus.schemas.reader import NavigationTextPointOut, NavigationTextRangeOut
@@ -44,7 +45,7 @@ from nexus.services.html_tree import inner_html, parse_html_document, serialize_
 from nexus.services.parser_temp import nested_utf8_byte_length, utf8_byte_length
 from nexus.services.reader_apparatus import stable_token
 from nexus.services.sanitize_html import hides
-from nexus.services.text_quote import NormalizedText, find_quote_candidates, normalize_for_match
+from nexus.services.text_quote import NormalizedText, find_quote_candidates, match_text
 from nexus.text import normalize_whitespace
 
 _ENDNOTE_TOKENS = frozenset({"endnote", "endnotes", "doc-endnote", "doc-endnotes"})
@@ -2406,10 +2407,10 @@ def attach_fragment_locators(
                 )
             if span is None and locator_text:
                 if normalized_text is None:
-                    normalized_text = normalize_for_match(canonical_text)
+                    normalized_text = match_text(canonical_text)
                 candidates = find_quote_candidates(
                     normalized_text,
-                    exact=normalize_for_match(locator_text).text.strip(),
+                    exact=normalize(locator_text).text,
                     prefix="",
                     suffix="",
                 )

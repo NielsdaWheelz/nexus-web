@@ -12,6 +12,7 @@
     "./types": "./src/types.ts",
     "./documents": "./src/documents.ts",
     "./body": "./src/body.ts",
+    "./rules": "./src/rules.ts",
     "./identity": "./src/identity.ts",
     "./merge": "./src/merge.ts",
     "./commands": "./src/commands.ts",

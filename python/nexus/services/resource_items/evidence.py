@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from nexus_text import normalize
 from pydantic import TypeAdapter
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -777,7 +778,6 @@ def _bounded_locator(
     source_identity: str | None = None,
 ) -> RetrievalLocator | None:
     """Prove only a stored locator's selected words; stale evidence is not requoted."""
-    from nexus.services.text_quote import normalize_for_match
 
     raw = locator.model_dump(mode="json")
     kind = locator.type
@@ -847,7 +847,7 @@ def _bounded_locator(
     if size > byte_limit:
         raise PromptEvidenceTooLarge(owner.uri)
     words = db.scalar(text(sql), parameters)
-    if normalize_for_match(words).text.strip() != normalize_for_match(exact).text.strip():
+    if normalize(words).text != normalize(exact).text:
         return None
     return locator
 
@@ -2041,7 +2041,6 @@ def resolve_source_target(
                     WebTextOffsetsTargetOut,
                 )
                 from nexus.services import locator_resolver
-                from nexus.services.passage_anchors import normalize_quote_text
 
                 try:
                     sources = locator_resolver.read_passage_sources(
@@ -2051,7 +2050,7 @@ def resolve_source_target(
                         db,
                         owner_scheme=ref.scheme,
                         owner_id=ref.id,
-                        exact=normalize_quote_text(quote.exact),
+                        exact=normalize(quote.exact).text,
                         locator_hint={"kind": "time"} if locator.kind == "TimeRange" else None,
                         source_reads=sources,
                     )

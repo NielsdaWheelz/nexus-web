@@ -1,7 +1,6 @@
 "use client";
 
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { readerSurfaceStyle } from "@/lib/reader/typography";
+import { readerType } from "@/lib/reader/typography";
 import { assertNever } from "@/lib/assertNever";
 import { createElement, Fragment, type ReactNode } from "react";
 import { EXCERPT_STRUCTURAL_CONTAINERS, excerptPointOffsets, type ExcerptNode, type ExcerptView } from "@nexus/authored/excerpt";
@@ -10,7 +9,6 @@ import styles from "./ReaderExcerpt.module.css";
 
 /** Passive evidence only: no source targets, assets, publisher styles or landmarks. */
 export default function ReaderExcerpt({ excerpt, color, full = false }: { excerpt: ExcerptView; color: string | null; full?: boolean }) {
-  const profile = useReaderProfile();
   if (excerpt.kind === "table_summary") return <span className={styles.notice}>table excerpt</span>;
   const { body } = excerpt;
   const at = excerptPointOffsets(body.content);
@@ -59,7 +57,7 @@ export default function ReaderExcerpt({ excerpt, color, full = false }: { excerp
     const rendered = createElement(tag, attributes, children);
     return node.kind === "table" ? <div key={key} className={styles.tableScroll}>{rendered}</div> : rendered;
   }
-  return <div data-resource-primary className={`${readerStyles.renderer} ${styles.excerpt}`} data-structure={body.structure} style={readerSurfaceStyle(profile)} lang={body.lang ?? undefined} dir={body.dir ?? undefined}>
+  return <div data-resource-primary className={`${readerStyles.renderer} ${styles.excerpt}`} data-structure={body.structure} {...readerType} lang={body.lang ?? undefined} dir={body.dir ?? undefined}>
     {excerpt.omitted_before ? <span className={styles.notice} aria-label="earlier text omitted">…</span> : null}
     {body.content.map(render)}
     {body.structure !== "captured" && start === end ? <mark className={styles.selected} data-color={color ?? undefined}><span className={styles.notice} data-excerpt-interface>selected region</span></mark> : null}

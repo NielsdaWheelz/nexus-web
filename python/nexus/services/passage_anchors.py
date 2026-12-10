@@ -3,13 +3,6 @@
 import hashlib
 import json
 
-from nexus.services import text_quote
-
-
-def normalize_quote_text(text: str) -> str:
-    """Canonical quote normalization: NFC, whitespace runs -> U+0020, trimmed."""
-    return text_quote.normalize_for_match(text).text.strip()
-
 
 def compute_anchor_key(*, exact: str, prefix: str, suffix: str) -> str:
     """sha256 hex over canonical JSON of the already-normalized quote identity."""

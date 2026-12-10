@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { OpenReadLink } from "@/components/resources/ResourceReference";
 import { isApiError } from "@/lib/api/client";
+import { readerType } from "@/lib/reader/typography";
 import NoteReadPage from "./NoteReadPage";
 import LibraryReadPage from "@/lib/libraries/LibraryReadPage";
 import type { startLibraryView } from "@/lib/libraries/entryRead";
@@ -54,8 +55,8 @@ function EarlyNote({ entry, placement, local, proceed, open }: {
   useUsablePaint(page !== null, proceed);
   useEffect(() => { if (failed && page === null) proceed(); }, [failed, page, proceed]);
   return <SelectedReadHome placement={placement} className={styles.firstRead}>
-    {page !== null ? <NoteReadPage page={page} remoteImageAccount={entry.accountId} open={(...args) => { if (!placement.open(...args)) open(...args); }} waiting={waiting ?? (local ? null : "device storage is unavailable in this tab.")}
-      reading={reading} navigate={setCursor} />
+    {page !== null ? <div {...readerType}><NoteReadPage page={page} remoteImageAccount={entry.accountId} open={(...args) => { if (!placement.open(...args)) open(...args); }} waiting={waiting ?? (local ? null : "device storage is unavailable in this tab.")}
+      reading={reading} navigate={setCursor} /></div>
       : !failed ? <p role="status">opening note…</p> : null}
     {failed ? <p role="status">couldn’t open this note. <button type="button" onClick={() => setAttempt(n => n + 1)}>retry</button></p> : null}
   </SelectedReadHome>;

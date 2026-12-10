@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "@/lib/ui/cx";
 import ChoiceField from "./ChoiceField";
 import Segments from "./Segments";
@@ -7,7 +7,7 @@ import styles from "./ChoiceField.module.css";
 /** Native exclusive choice: one fieldset, its radios sharing one name. */
 export default function RadioGroup<V extends string>({
   label, value, choices, onChange, disabled, description, presentation = "Inline", legend = "Visible",
-  "aria-describedby": describedBy,
+  ordinal, "aria-describedby": describedBy,
 }: {
   readonly label: string;
   readonly value: V;
@@ -17,14 +17,23 @@ export default function RadioGroup<V extends string>({
   readonly description?: string;
   readonly presentation?: "Inline" | "Segmented";
   readonly legend?: "Visible" | "Hidden";
+  readonly ordinal?: true;
   readonly "aria-describedby"?: string;
 }) {
   const name = useId();
   const descriptionId = useId();
   const segmented = presentation === "Segmented";
-  const fields = choices.map((choice) => <ChoiceField key={choice.value} type="radio" name={name} value={choice.value} label={choice.label} help={choice.help} disabled={choice.disabled} presentation={segmented ? "Segment" : "Inline"} checked={value === choice.value} onChange={() => onChange(choice.value)} />);
+  function stopAtEdge(event: KeyboardEvent<HTMLFieldSetElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof HTMLInputElement)) return;
+    const current = event.target.value;
+    if ((event.key === "ArrowRight" || event.key === "ArrowDown") && current === choices.at(-1)?.value ||
+      (event.key === "ArrowLeft" || event.key === "ArrowUp") && current === choices[0]?.value) event.preventDefault();
+  }
+  const fields = choices.map((choice) => <ChoiceField key={choice.value} type="radio" name={name} value={choice.value}
+    label={choice.label} help={choice.help} disabled={choice.disabled} presentation={segmented ? "Segment" : "Inline"}
+    checked={value === choice.value} onChange={() => onChange(choice.value)} />);
   return (
-    <fieldset className={styles.group} disabled={disabled}
+    <fieldset className={styles.group} disabled={disabled} onKeyDown={ordinal ? stopAtEdge : undefined}
       aria-describedby={cx(describedBy, description && descriptionId) || undefined}>
       <legend className={legend === "Hidden" ? "sr-only" : undefined}>{label}</legend>
       {segmented ? <Segments value={value}>{fields}</Segments> : <div className={styles.choices}>{fields}</div>}

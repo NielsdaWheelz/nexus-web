@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import styles from "./ResizeHandle.module.css";
 
 /**
- * A column's right-edge separator: drag, or ←/→ (16px), Home, End. It reports
+ * A column's edge separator: drag, or ←/→ (16px), Home, End. It reports
  * clamped widths; the owner stores them.
  */
 export default function ResizeHandle(props: {
+  readonly edge: "leading" | "trailing";
   readonly label: string;
-  /** The id of the region it resizes. */
+  /** The ids of the regions it resizes. */
   readonly controls: string;
   readonly widthPx: number;
   readonly minWidthPx: number;
@@ -17,13 +18,14 @@ export default function ResizeHandle(props: {
   readonly onResize: (widthPx: number) => void;
 }) {
   const { widthPx, minWidthPx, maxWidthPx, onResize } = props;
+  const direction = props.edge === "leading" ? -1 : 1;
   const clamp = (value: number) =>
     Math.min(maxWidthPx, Math.max(minWidthPx, value));
-  const stopDrag = useRef<(() => void) | null>(null);
-  useEffect(() => () => stopDrag.current?.(), []);
+  const drag = useRef<{ pointerId: number; startX: number; widthPx: number } | null>(null);
   return (
     <div
       className={styles.handle}
+      data-edge={props.edge === "leading" ? "leading" : undefined}
       role="separator"
       aria-label={props.label}
       aria-controls={props.controls}
@@ -32,31 +34,28 @@ export default function ResizeHandle(props: {
       aria-valuemax={maxWidthPx}
       aria-valuenow={widthPx}
       tabIndex={0}
-      onMouseDown={(event) => {
-        if (event.button !== 0) return;
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
         event.preventDefault();
-        stopDrag.current?.();
-        const startX = event.clientX;
-        const doc = event.currentTarget.ownerDocument;
-        const move = (moveEvent: MouseEvent) =>
-          onResize(clamp(widthPx + moveEvent.clientX - startX));
-        const stop = () => {
-          doc.body.style.cursor = "";
-          doc.body.style.userSelect = "";
-          doc.removeEventListener("mousemove", move);
-          doc.removeEventListener("mouseup", stop);
-          stopDrag.current = null;
-        };
-        doc.body.style.cursor = "col-resize";
-        doc.body.style.userSelect = "none";
-        doc.addEventListener("mousemove", move);
-        doc.addEventListener("mouseup", stop);
-        stopDrag.current = stop;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.dataset.dragging = "";
+        drag.current = { pointerId: event.pointerId, startX: event.clientX, widthPx };
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (start?.pointerId === event.pointerId)
+          onResize(clamp(start.widthPx + direction * (event.clientX - start.startX)));
+      }}
+      onLostPointerCapture={(event) => {
+        if (drag.current?.pointerId !== event.pointerId) return;
+        delete event.currentTarget.dataset.dragging;
+        drag.current = null;
       }}
       onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
         const byKey: Partial<Record<string, number>> = {
-          ArrowLeft: clamp(widthPx - 16),
-          ArrowRight: clamp(widthPx + 16),
+          ArrowLeft: clamp(widthPx - direction * 16),
+          ArrowRight: clamp(widthPx + direction * 16),
           Home: minWidthPx,
           End: maxWidthPx,
         };

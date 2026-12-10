@@ -4,6 +4,7 @@
 // over the media's publication and cursor, the annotations painted over it,
 // find, the chrome around it, and reading activity. Everything positional is
 // the reader's; this file only composes.
+import { normalize } from "@nexus/authored/rules";
 import {
   useCallback,
   useEffect,
@@ -74,14 +75,12 @@ import {
   paneSourceKey,
   requirePaneRuntime,
   usePaneIsActive,
-  usePaneIsVisible,
   usePaneIsPresented,
   usePaneRuntime,
 } from "@/lib/panes/paneRuntime";
 import { usePlayerCommands } from "@/lib/player/playerRuntime";
 import { useArrivalFailure, useSourceArrival, type SourceArrivalContext, type SourceArrivalOutcome } from "@/lib/reader/sourceArrival";
 import { deviceProgress, retainedProgress } from "@/lib/reader/deviceProgress";
-import { useReaderContext } from "@/lib/reader/ReaderContext";
 import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import type { OpenIntent, TargetActivationEvent } from "@/lib/ui/targetActivation";
@@ -221,7 +220,6 @@ function MediaRoute({ id }: { readonly id: string }) {
   const titleJob = operation?.purpose === "title" ? operation.job_id : null;
   const speak = useActiveRegion();
   const isMobile = useIsMobileViewport();
-  const { profile } = useReaderContext();
   const record = usePaneFreeServerValue({
     key: lease ? `saved-media:${lease.id}` : remote ? `/media/${id}` : null,
     edition: lease !== null,
@@ -243,7 +241,7 @@ function MediaRoute({ id }: { readonly id: string }) {
   const gone = remote && (failure?.code === "E_MEDIA_NOT_FOUND" || observation.status === "ready" && observation.observation === null);
   // A state page scrolls itself and takes the ordinary pane clearance.
   const statePage = (content: ReactNode) => <div className={styles.stateScrollport} data-mobile={isMobile} ref={paneScrollRef}>{content}</div>;
-  if (choice.kind === "loading") return <ReaderRuling profile={profile} />;
+  if (choice.kind === "loading") return <ReaderRuling />;
   if (choice.kind === "unavailable") return statePage(<Fact line={{ fact: "this saved edition isn’t available." }} speak={speak} />);
   if (gone) return statePage(<Fact line={{ fact: "this item isn’t available to you." }} speak={speak} />);
   if (record.status === "ready") return <div className={styles.layout}>
@@ -253,14 +251,14 @@ function MediaRoute({ id }: { readonly id: string }) {
     <MediaPane record={record} lease={lease} overlay={overlay} />
   </div>;
   if (failure !== null && failure.status === 426) return statePage(<Failed error={failure} noun="this item’s details" />);
-  if (record.status === "loading" && (lease !== null || admitted || admission === "Checking")) return <ReaderRuling profile={profile} />;
+  if (record.status === "loading" && (lease !== null || admitted || admission === "Checking")) return <ReaderRuling />;
   const summary = lease !== null || catalog.data === null ? null : catalogMedia(catalog.data, id);
   if (summary !== null) return statePage(<SavedMedia summary={summary} record={record} />);
   if (lease === null && catalogOnly) return statePage(
     <UnavailableSavedMedia error={catalog.data !== null ? { code: "E_CATALOG_COVERAGE" } : catalog.error ?? { code: "E_CATALOG_UNAVAILABLE" }} />);
   return record.status === "failed"
     ? statePage(<Failed error={record.error} noun="this item’s details" retry={{ run: record.refetch, busy: record.retrying }} />)
-    : <ReaderRuling profile={profile} />;
+    : <ReaderRuling />;
 }
 
 function UnavailableSavedMedia({ error }: { readonly error: { readonly code: string } }) {
@@ -301,13 +299,11 @@ function MediaPane({ record, lease, overlay }: {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
   const { requestSecondarySurface } = runtime;
   const paneActive = usePaneIsActive();
-  const paneVisible = usePaneIsVisible();
   const presented = usePaneIsPresented();
   const observing = useObservationDemand(presented);
   const liveObservation = useRef(observing);
   liveObservation.current = observing;
   const isMobile = useIsMobileViewport();
-  const { profile } = useReaderContext();
   const lectern = lecternItems(useLectern());
   const { ctx, run } = useActionRuntime();
   const { openShare } = useShareController();
@@ -760,11 +756,8 @@ function MediaPane({ record, lease, overlay }: {
         const range = localRange(unit, locator.start_offset, locator.end_offset);
         if (!unit || !range) return "Unavailable";
         if (locator.text_quote_selector) {
-          // Same quote identity as text_quote.py; a relocation retains its original words.
-          const normalized = (value: string) => value.normalize("NFC")
-            .replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ").replace(/^ | $/g, "");
           const selected = Array.from(unit.text).slice(range.start, range.end).join("");
-          if (normalized(selected) !== normalized(locator.text_quote_selector.exact)) return "Unavailable";
+          if (normalize(selected).text !== normalize(locator.text_quote_selector.exact).text) return "Unavailable";
         }
       }
       if (locator.type === "transcript_time_range" && doc.kind === "text" && locator.text_quote_selector) {
@@ -817,11 +810,11 @@ function MediaPane({ record, lease, overlay }: {
     : doc?.kind === "text" && doc.units.some(unit => unit.xPost?.owner && `fragment:${unit.xPost.owner.fragment_id}` === sourceRef) ? { kind: "x_capture", label: "post" }
     : media.part_source && doc?.kind === "text" && doc.part && sourceRef === `media:${doc.part.mediaId}` ? { kind: "media", label: media.part_source.title }
     : null, [doc, id, media]);
-  const verbs = useAnnotationVerbs({ reader, mediaId: id, sourceLabel, isMobile, canQuote, active: paneActive && paneVisible, store, marks, openEvidence });
+  const verbs = useAnnotationVerbs({ reader, mediaId: id, sourceLabel, isMobile, canQuote, active: paneActive && presented, store, marks, openEvidence });
   verbsRef.current = { isMobile, verbs };
 
   const [ink, setInk] = useState<Ink | null>(null);
-  const stroke = ink && paneActive && paneVisible && ink.passage.identity === doc?.identity ? ink : null;
+  const stroke = ink && paneActive && presented && ink.passage.identity === doc?.identity ? ink : null;
   const completeInk = useCallback((id: string) => setInk(current => current?.id === id ? null : current), []);
   useLayoutEffect(() => {
     if (!ink) return;
@@ -909,7 +902,7 @@ function MediaPane({ record, lease, overlay }: {
   const bounds = verbs.bounds;
   const boundsPrompt: Line | null = !bounds ? null : bounds.issue ?? (bounds.phase === "Submitting" ? null : { fact: bounds.scope.kind === "quote"
     ? "select text matching the original quote." : bounds.scope.kind === "page" ? "select the new passage on this page." : "select the new passage in this section." });
-  const { head, summary } = useReaderChrome({
+  const { head, summary, sizeSheet } = useReaderChrome({
     media,
     // a refresh that finds the item gone retires its inspector; any other refresh failure says nothing.
     gone: record.error?.code === "E_MEDIA_NOT_FOUND",
@@ -978,7 +971,6 @@ function MediaPane({ record, lease, overlay }: {
         transcriptReaderKey={snapshot?.transcript_reader_key ?? null}
         reader={reader}
         head={head}
-        profile={profile}
         isMobile={isMobile}
         showCaptureTitle={false}
         failure={(error, retry) => isApiError(error) ? <Failed error={error} noun="this document’s contents" retry={retry} /> : null}
@@ -1041,6 +1033,7 @@ function MediaPane({ record, lease, overlay }: {
       {stroke ? <InkStroke key={stroke.id} ink={stroke} reader={reader} onComplete={completeInk} /> : null}
       {media.kind === "pdf" ? prompt : null}
       {isMobile ? <PositionRibbon reader={reader} /> : null}
+      {sizeSheet}
       <SelectionDock
         onMarked={(markId, passage, color) => {
           const pane = root.current;

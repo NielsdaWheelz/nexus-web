@@ -33,7 +33,7 @@ no new copy.
 8. **an excursion's movement writes no saved place** and reports no reading position. the saved place is written only while reading (on movement, on adopt, on hide) and by a ruling.
 9. **a held place blocks saving** until the reader rules on it. the progress port owns revisions and rulings and decides follow or hold when a place arrives, as now.
 10. **a visit is as old as the saved place it saw.** it records that revision. at bind, a newer one is a place from elsewhere: a reading visit yields to it; an exploring visit is restored and the place is held.
-11. **layout preserves, it does not claim.** a resize, a zoom, a late image, a face arriving, an occlusion change or a pane reorder re-applies the current logical place: the claim's target until the first input, the placement after.
+11. **layout preserves, it does not claim.** a resize, a zoom, a step change, a late image, a face arriving, an occlusion change or a pane reorder re-applies the current logical place: the claim's target until the first input, the placement after.
 12. **hidden means hidden.** `visibilitychange` and `pagehide` are away; `blur` is not. hidden lasts until the read that showing starts has answered, as now.
 13. **the positioner answers every command:** landed, with the placement it measured; refused, the target is not in this text; or superseded.
 14. **400 ms** from open, reload, pane switch or a resolved link press to the settled place, usable. bind needs the document and the first read of the saved place, asked for together. a slow read is a slow open, never an open somewhere else first.

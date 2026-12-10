@@ -9,7 +9,6 @@
 // place. A menu row never earns one; with no sign it keeps its blank slot. Size belongs
 // to the slot (`--control-icon-size`, `.menuItemIcon`); waiting belongs to `control.tsx`.
 import {
-  ALargeSmall,
   ArrowDown,
   ArrowUp,
   AudioLines,
@@ -45,9 +44,7 @@ import {
   LocateFixed,
   Lock,
   Map as MapDrawing,
-  Maximize2,
   MessageSquare,
-  Minimize2,
   Minus,
   NotebookTabs,
   Palette,
@@ -106,8 +103,6 @@ export const Redo: Glyph = Redo2;                     // put it back
 export const Image: Glyph = ImageDrawing;             // the image inside a note
 export const Add: Glyph = Plus;                       // one more here
 export const Save: Glyph = SaveDrawing;               // keep this
-export const Maximize: Glyph = Maximize2;             // this alone
-export const Restore: Glyph = Minimize2;              // back among the others
 export const ZoomIn: Glyph = ZoomInDrawing;           // closer
 export const ZoomOut: Glyph = ZoomOutDrawing;         // further
 export const Copy: Glyph = CopyDrawing;               // duplicate to the clipboard
@@ -171,7 +166,6 @@ export const Player: Glyph = Headphones;              // the player
 export const Inspector: Glyph = PanelRight;           // the side panel
 export const Settings: Glyph = SettingsDrawing;       // how it behaves
 export const Appearance: Glyph = Palette;             // how it looks
-export const ReaderSettings: Glyph = ALargeSmall;     // how text reads
 export const Keyboard: Glyph = KeyboardDrawing;       // the keys
 
 // Marks.

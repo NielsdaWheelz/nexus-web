@@ -2,8 +2,9 @@
 // normalization) and paints the text layer; the reader owns scope, the active
 // match and movement (pdf.js find never scrolls). The narrow scope is the page
 // at the reading position when the first query starts.
+import { Normalizer } from "@nexus/authored/rules";
 import type { PassageState } from "@nexus/authored/types";
-import { ScopeQuoteScanner, ScopeTextNormalizer } from "@nexus/authored/scope";
+import { ScopeQuoteScanner } from "@nexus/authored/scope";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { EventBus, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import {
@@ -198,7 +199,7 @@ export function createPdfFind(
       const document = pdf;
       if (!document || signal.aborted) return null;
       const scanner = new ScopeQuoteScanner(passage.normalized_exact, passage.prefix, passage.suffix);
-      const normalizer = new ScopeTextNormalizer();
+      const normalizer = new Normalizer();
       const keep = Array.from(passage.prefix + passage.normalized_exact + passage.suffix).length + 2;
       const pages: { page: number; start: number }[] = [];
       let tail = "", base = 0, raw = 0, edits: [number, number][] = [];
@@ -206,8 +207,8 @@ export function createPdfFind(
         const text = await pageText(page, signal, true) + "\n";
         if (signal.aborted || pdf !== document) return null;
         pages.push({ page, start: raw });
-        raw += Array.from(text.normalize("NFC")).length;
-        const normalized = normalizer.push(text, page === document.numPages);
+        raw += Array.from(text).length;
+        const normalized = normalizer.push(text.toWellFormed(), page === document.numPages);
         edits.push(...normalized.edits);
         const window = tail + normalized.normalized_text;
         scanner.add({ fragment_id: "pdf", start_offset: 0, normalized_text: window,
