@@ -2,7 +2,7 @@
 
 **promise.** a quote anywhere in nexus opens its book at those words. beside a book, each entry says first which words it is about. what the librarian marked is in pencil on the page, and its switch hides it. a long quote is cut by lines and opens over its neighbours, moving nothing.
 
-**status, 2026-12-10.** seven slices have local implementations. the production census skipped the eighth. the reader's placement and turn code is integrated locally. browser keys and a lower-third touch passed the turn checks. the full arrival, handset and spoken qualification remains open.
+**status, 2026-12-10.** seven slices have local implementations. the production census skipped the eighth. the integrated browser arrival, physical page-turn, and physical lift checks passed. the remaining handset timings, first-scroll replay and spoken check are open.
 
 the plan was written against main `821835309`. the owner approved the [prototype](https://claude.ai/artifact/MkXEhU5ovA5NJFQcLfaWXJ). the costs record where the design changed. owner rulings are marked **(owner)** and listed at the end, along with the changes from three reviews.
 
