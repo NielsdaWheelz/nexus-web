@@ -11,6 +11,7 @@ import { Ruling } from "@/components/feedback/Ruling";
 import { StageAnchor } from "@/components/feedback/Slips";
 import ImportLine, { type ButtonVerb } from "@/components/nexus/ImportLine";
 import Button from "@/components/ui/Button";
+import Dialog from "@/components/ui/Dialog";
 import { ApiError, isApiError, readResponse, requestWithDeadline, WIRE_HEADER } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import { useFailedReadRepair } from "@/lib/api/serverState";
@@ -18,6 +19,7 @@ import { loginPath, parseReturnTarget } from "@/lib/auth/urls";
 import { extractLinks } from "@/lib/extractLinks";
 import { ADMIT_LIMIT, ImportIntakeProvider, useImportIntake, type IntakeLine } from "@/lib/imports/intake";
 import { lineView, linkPointer } from "@/lib/imports/lineView";
+import { verbDefinition, type Ask } from "@/lib/menus/catalog";
 import { formatLocalDateInTimeZone, isLocalDate } from "@/lib/localDate";
 import { dailyId, linkId } from "@nexus/authored/identity";
 import { isVisible } from "@nexus/authored/merge";
@@ -128,6 +130,9 @@ function SharedImports({ links, share }: { links: readonly string[]; share: Shar
   const [preparing, setPreparing] = useState(share.kind === "Activity" && total > 0 && total <= ADMIT_LIMIT);
   const [failure, setFailure] = useState<unknown | null>(null);
   const [attempt, retry] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const [dismissal, setDismissal] = useState<{ ask: Ask; opener: HTMLButtonElement; run: () => void } | null>(null);
   useFailedReadRepair(failure !== null, preparing, () => { setPreparing(true); retry(value => value + 1); });
   useEffect(() => {
     if (share.kind !== "Activity" || hasAdmitted || total === 0 || total > ADMIT_LIMIT) return;
@@ -162,7 +167,7 @@ function SharedImports({ links, share }: { links: readonly string[]; share: Shar
     }
   }
   return <>
-    <h1 className={styles.heading}>import</h1>
+    <h1 ref={heading} tabIndex={-1} className={styles.heading}>import</h1>
     {total > ADMIT_LIMIT ? <Fact line={{ fact: `100 at a time. this has ${total}.` }} /> : null}
     {failure !== null ? <Failed error={failure} noun="shared files" retry={{ busy: preparing, run: () => { setPreparing(true); retry(value => value + 1); } }} />
       : preparing ? <Ruling /> : null}
@@ -170,10 +175,26 @@ function SharedImports({ links, share }: { links: readonly string[]; share: Shar
       {!hasAdmitted && share.kind === "Manual" ? links.map(url => <div className={styles.pointer} key={url} title={url}>{linkPointer(url)}</div>) : null}
       {intake.lines.map(line => {
         const view = lineView(line);
-        return <div className={styles.line} key={line.id}><ImportLine line={line} view={view} tabbable onVerb={verb => press(line, verb)}
-          onDismiss={() => view.dismiss === "Stop" ? intake.stop(line.id) : intake.remove(line.id)} /></div>;
+        const choice = intake.dismissal(line);
+        const action = choice && verbDefinition(choice.kind);
+        return <div className={styles.line} key={line.id}>
+          <ImportLine line={line} view={view} tabbable onVerb={verb => press(line, verb)}>
+            {choice && action ? <Button aria-label={`${action.word} ${view.one.text}`} onClick={event => {
+              if (action.class === "Destroy") setDismissal({ ask: action.ask(view.one.text), opener: event.currentTarget, run: choice.run });
+              else choice.run();
+            }}>{action.word}</Button> : null}
+          </ImportLine>
+        </div>;
       })}
     </div>
+    {dismissal ? <Dialog open title={dismissal.ask.question} initialFocus={() => keep.current}
+      returnFocusTo={() => dismissal.opener} returnFocusFallback={() => heading.current} onClose={() => setDismissal(null)}>
+      <p>{dismissal.ask.consequence}</p>
+      <div className={styles.actions}>
+        <Button ref={keep} onClick={() => setDismissal(null)}>keep</Button>
+        <Button tone="danger" onClick={() => { setDismissal(null); dismissal.run(); }}>{dismissal.ask.act}</Button>
+      </div>
+    </Dialog> : null}
     <div className={styles.actions}>
       {!hasAdmitted && share.kind === "Manual" ? <>
         <Button disabled={total === 0 || total > ADMIT_LIMIT} onClick={() => admit({ links, files: [], into: [] })}>

@@ -3,11 +3,9 @@
 /**
  * One intake line, two rows on every shell: line one is the pointer, mono, until the work is
  * readable, then its title in the reader's face; line two is what is true now. It renders a
- * `lineView` and runs nothing: its surface runs the verb its button names, and supplies a
- * settled line's menu as `children`, since only the workspace has resource actions.
+ * `lineView` and runs nothing: its surface supplies the trailing actions and runs them.
  */
 import { useState, type ReactNode } from "react";
-import * as Icon from "@/lib/ui/icons";
 import Button from "@/components/ui/Button";
 import ButtonLink from "@/components/ui/ButtonLink";
 import type { IntakeLine } from "@/lib/imports/intake";
@@ -20,14 +18,12 @@ export type ButtonVerb = Exclude<LineVerb, { kind: "Arm" | "Open" | "OpenOrigina
 /** A line's spoken name: line one, then line two with its ` · ` read as a pause. */
 export const lineName = (view: LineView) => `${view.one.text}, ${view.two.replaceAll(" · ", ", ")}`;
 
-export default function ImportLine({ line, view, tabbable, onVerb, onDismiss, children }: {
+export default function ImportLine({ line, view, tabbable, onVerb, children }: {
   readonly line: IntakeLine;
   readonly view: LineView;
   /** Whether its controls are in the tab order: the selected line's, or every line's on a phone. */
   readonly tabbable: boolean;
   readonly onVerb: (verb: ButtonVerb) => void;
-  readonly onDismiss: () => void;
-  /** The settled line's menu. */
   readonly children?: ReactNode;
 }) {
   // the ink crossfades once, when the work becomes readable here; a line already titled
@@ -47,7 +43,7 @@ export default function ImportLine({ line, view, tabbable, onVerb, onDismiss, ch
       </div>
       <div className={styles.two} data-tone={view.tone}>{view.two}</div>
     </div>
-    <div className={styles.tail}>
+    <div className={styles.tail} data-row-actions-control="">
       {verb === null || verb.kind === "Arm" || verb.kind === "Open" ? null
         : verb.kind === "OpenOriginal"
           ? <ButtonLink href={verb.href} target="_blank" rel="noopener noreferrer" tabIndex={tabIndex}
@@ -55,9 +51,6 @@ export default function ImportLine({ line, view, tabbable, onVerb, onDismiss, ch
           : <Button tabIndex={tabIndex} aria-label={`${verb.label} ${view.one.text}`} className={styles.verb}
             onClick={() => onVerb(verb)}>{verb.label}</Button>}
       {children}
-      {view.dismiss === null ? null
-        : <Button iconOnly icon={<Icon.Dismiss size={16} aria-hidden="true" />} tabIndex={tabIndex} className={styles.dismiss}
-          aria-label={`${view.dismiss.toLowerCase()} ${view.one.text}`} onClick={onDismiss} />}
     </div>
     {view.rule === null ? null
       : <div role="progressbar" aria-label={`uploading ${view.one.text}`} aria-valuemin={0} aria-valuemax={100}
