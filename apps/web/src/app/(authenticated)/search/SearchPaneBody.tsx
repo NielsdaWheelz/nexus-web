@@ -556,7 +556,7 @@ function SearchResult({ row, selection, podcastSubject, revalidateFeeds, afterRe
   const href = item.activation.href;
   const displayItem = row.item.ref === selection?.ref ? { ...row.item, activation: selection.activation } : row.item;
   return <ResourceIndexRow
-    item={displayItem} podcastSubject={podcastSubject} revalidateFeeds={revalidateFeeds}
+    item={displayItem} podcastSubject={podcastSubject} actionSummary={row.media_action_owner} revalidateFeeds={revalidateFeeds}
     afterRemoval={afterRemoval} occurrenceKey={`search:${row.item.ref}`} match={row.match} matchMethod={row.match_method}
     occurrenceLabel={evidence !== row ? ["matching passage", item.preview.source?.location_label].filter(Boolean).join(" · ") : undefined}
     excerpt={<>

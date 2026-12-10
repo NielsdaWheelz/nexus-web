@@ -47,7 +47,8 @@ from nexus.schemas.search import (
 from nexus.schemas.search_types import SearchPageInfo
 from nexus.services.contributors import resolve_contributor_ids_by_handles
 from nexus.services.embeddings import embed_texts_async, embedding_model
-from nexus.services.resource_graph.refs import ResourceRef
+from nexus.services.media import media_summaries
+from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 from nexus.services.search import navigation
 from nexus.services.search.admission import search_session_async
 from nexus.services.search.indexed import IndexedRead, present
@@ -278,10 +279,32 @@ def _present(
             terms=terms,
         )
 
-        def occurrence(hit: DiscoveryHit) -> SearchOccurrenceOut:
-            item, match = shown[(hit.ref.uri, hit.reading_media_id)]
+        # Only independently presented rows open menus; nested evidence uses its parent's menu.
+        keys = [(hit.ref.uri, hit.reading_media_id) for hit in occurrences] + [
+            (row.ref.uri, row.own.reading_media_id if row.own else None) for row in resources
+        ]
+        media_refs = {}
+        for key in keys:
+            item, _ = shown[key]
+            if (
+                not item.missing
+                and item.ref != item.action_ref
+                and item.action_ref.startswith("media:")
+            ):
+                media_refs[key] = assert_resource_ref(item.action_ref)
+        media = media_summaries(
+            db, viewer_id=viewer_id, media_ids=sorted({ref.id for ref in media_refs.values()})
+        )
+        media_by_occurrence = {
+            key: media[ref.id] for key, ref in media_refs.items() if ref.id in media
+        }
+
+        def occurrence(hit: DiscoveryHit, *, nested: bool = False) -> SearchOccurrenceOut:
+            key = hit.ref.uri, hit.reading_media_id
+            item, match = shown[key]
             return SearchOccurrenceOut(
                 item=item,
+                media_action_owner=None if nested else media_by_occurrence.get(key),
                 match=match,
                 match_method="lexical" if hit.lexical else "semantic",
                 matched_field="annotation"
@@ -291,30 +314,33 @@ def _present(
                 else None,
             )
 
-        return [
-            SearchResourceOut(
-                section=row.section,
-                item=shown[(row.ref.uri, row.own.reading_media_id if row.own else None)][0],
-                name_match=cast(
-                    NameMatch | None, (None, "substring", "prefix", "exact")[row.own.name_tier]
+        presented_resources = []
+        for row in resources:
+            key = row.ref.uri, row.own.reading_media_id if row.own else None
+            item, match = shown[key]
+            presented_resources.append(
+                SearchResourceOut(
+                    section=row.section,
+                    item=item,
+                    media_action_owner=media_by_occurrence.get(key),
+                    name_match=cast(
+                        NameMatch | None, (None, "substring", "prefix", "exact")[row.own.name_tier]
+                    )
+                    if row.own
+                    else None,
+                    match=match if row.own and terms else None,
+                    match_method=("lexical" if row.own.lexical else "semantic")
+                    if row.own and terms
+                    else None,
+                    matched_field="annotation"
+                    if row.own and row.own.family == "highlight_annotation"
+                    else "quote"
+                    if row.own and row.own.family == "highlight"
+                    else None,
+                    matching_passage=occurrence(row.passage, nested=True) if row.passage else None,
                 )
-                if row.own
-                else None,
-                match=shown[(row.ref.uri, row.own.reading_media_id if row.own else None)][1]
-                if row.own and terms
-                else None,
-                match_method=("lexical" if row.own.lexical else "semantic")
-                if row.own and terms
-                else None,
-                matched_field="annotation"
-                if row.own and row.own.family == "highlight_annotation"
-                else "quote"
-                if row.own and row.own.family == "highlight"
-                else None,
-                matching_passage=occurrence(row.passage) if row.passage else None,
             )
-            for row in resources
-        ], [occurrence(hit) for hit in occurrences]
+        return presented_resources, [occurrence(hit) for hit in occurrences]
     finally:
         logger.info("search.presentation.end", mono_ns=time.monotonic_ns())
 

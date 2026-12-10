@@ -10,8 +10,8 @@ import ResourceRow from "@/components/ui/ResourceRow";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import type { FeedActionSubject } from "@/lib/actions/inlineActions";
 import MediaIdentity, { MediaFacts } from "@/components/media/MediaIdentity";
-import { useMediaRevalidate } from "@/lib/media/MediaSummaryProvider";
-import { useResolvedResourceItem } from "@/lib/media/mediaSummary";
+import { useMediaRevalidate, useMediaSummaries } from "@/lib/media/MediaSummaryProvider";
+import { useResolvedResourceItem, type MediaSummary } from "@/lib/media/mediaSummary";
 import { canonicalFeedThing, type Subject } from "@/lib/menus/subject";
 import { resourceMetadata } from "@/lib/resources/metadata";
 import type { ResourceItem } from "@/lib/resources/items";
@@ -29,9 +29,10 @@ type MatchMethod = Parameters<typeof resourceMetadata>[0]["matchMethod"];
 
 export default function ResourceIndexRow({
   item: supplied, occurrenceKey, excerpt, match = null, matchMethod = null,
-  occurrenceLabel, podcastSubject, revalidateFeeds, afterRemoval,
+  occurrenceLabel, podcastSubject, actionSummary: seededOwner, revalidateFeeds, afterRemoval,
 }: {
   podcastSubject?: FeedActionSubject;
+  actionSummary: MediaSummary | null;
   revalidateFeeds: () => void;
   afterRemoval?: () => HTMLElement | null;
   item: ResourceItem;
@@ -44,6 +45,7 @@ export default function ResourceIndexRow({
   const pane = usePaneRuntime();
   const revalidate = useMediaRevalidate();
   const item = useResolvedResourceItem(supplied);
+  const retainedOwner = useMediaSummaries(seededOwner ? [seededOwner] : []);
   const parsed = parseResourceRef(item.ref);
   // justify-defect: canonical row identity must satisfy the resource-ref grammar.
   if (parsed === null) throw new Error(`Invalid canonical resource index ref: ${item.ref}`);
@@ -95,14 +97,17 @@ export default function ResourceIndexRow({
   const contributors = source?.contributors ?? (body.kind === "named" ? body.contributors : null) ?? [];
   const href = item.activation.href;
   const feed = podcastSubject ? canonicalFeedThing(podcastSubject) : null;
+  const ownerMedia = seededOwner === null ? summary : retainedOwner.resolve(seededOwner);
   const subject: Subject = {
-    head: { title, byline: (summary?.contributors ?? contributors).map(credit => credit.credited_name).join(", "),
+    head: { title: ownerMedia?.title ?? title, byline: (summary?.contributors ?? contributors).map(credit => credit.credited_name).join(", "),
       cover: remoteArtwork(summary?.show?.image_url ?? (body.kind === "named" ? body.image_url : null)) },
-    thing: summary && href ? { kind: "Media", summary, href, playbackSource: null, knownDescriptor: null }
+    thing: ownerMedia ? { kind: "Media", summary: ownerMedia, href: `/media/${ownerMedia.media_id}`,
+      playbackSource: null, knownDescriptor: null }
       : feed ?? { kind: "Ref" },
     open: pane && href ? { originPaneId: pane.paneId, target: { href, labelHint: item.label } } : null,
     link: itemLinkSource(item), here: [],
-    revalidate: summary ? () => revalidate([summary.media_id]) : feed ? revalidateFeeds : () => {},
+    revalidate: seededOwner ? retainedOwner.retry
+      : summary ? () => revalidate([summary.media_id]) : feed ? revalidateFeeds : () => {},
   };
   const hasMenu = subject.thing.kind !== "Ref" || subject.open !== null || subject.link !== null;
   const { thing, more } = useThingMenu(() => subject, { returnFocus: () => returnFocus() ?? afterRemoval?.() ?? null });
@@ -126,7 +131,7 @@ export default function ResourceIndexRow({
     </ResourceIndexTitle>}
     content={{ kind: "Search", metadata: rowMetadata, facts: summary ? <MediaFacts summary={summary} /> : null, excerpt }}
     controls={hasMenu && <>
-      <Glyphs subject={subject} show={summary ? mediaRowGlyphs : feedRowGlyphs} returnFocus={returnFocus} />
+      <Glyphs subject={subject} show={ownerMedia ? mediaRowGlyphs : feedRowGlyphs} returnFocus={returnFocus} />
       <OverflowMenuButton {...more} ref={setMore} data-row-actions-control="" aria-label={menuLabel} />
       {attention && <span className={styles.attentionMark} aria-hidden="true">!</span>}
     </>}

@@ -92,6 +92,7 @@ def resources(db: Session, r: Retrieval, families: Sequence[str]) -> list[Search
             SearchResourceOut(
                 section="primary",
                 item=item,
+                media_action_owner=None,
                 name_match=None,
                 match=None,
                 match_method=None,
@@ -143,6 +144,7 @@ def resources(db: Session, r: Retrieval, families: Sequence[str]) -> list[Search
             SearchResourceOut(
                 section="primary",
                 item=item,
+                media_action_owner=None,
                 name_match=name.tier,
                 match=_evidence(name.literal, r.terms),
                 match_method="lexical",

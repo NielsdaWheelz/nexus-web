@@ -14311,6 +14311,7 @@ export interface components {
             match_method: "lexical" | "semantic";
             /** Matched Field */
             matched_field: ("quote" | "annotation") | null;
+            media_action_owner: components["schemas"]["MediaSummaryOut"] | null;
         };
         /** SearchPageInfo */
         SearchPageInfo: {
@@ -14443,6 +14444,7 @@ export interface components {
             /** Matched Field */
             matched_field: ("quote" | "annotation") | null;
             matching_passage: components["schemas"]["SearchOccurrenceOut"] | null;
+            media_action_owner: components["schemas"]["MediaSummaryOut"] | null;
             /** Name Match */
             name_match: ("exact" | "prefix" | "substring") | null;
             /**
