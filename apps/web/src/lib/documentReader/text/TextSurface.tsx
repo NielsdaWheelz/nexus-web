@@ -13,10 +13,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { readerType } from "@/lib/reader/typography";
+import { useTypeKey } from "@/lib/theme/size";
 import HtmlRenderer from "@/components/HtmlRenderer";
 import ButtonLink from "@/components/ui/ButtonLink";
 import { cx } from "@/lib/ui/cx";
@@ -73,11 +76,9 @@ export default function TextSurface({
   const [embeds, setEmbeds] = useState<
     readonly (readonly [string, HTMLElement])[]
   >([]);
-  const { profile, decorations, activePassage, isMobile } = view;
+  const { decorations, activePassage, isMobile } = view;
+  const typeKey = useTypeKey();
   const embedded = view.renderEmbed !== undefined || doc.embeds.some((embed) => embed.provider === "x") || unitTree.byEmbed.size > 0;
-  // Estimated px per codepoint: one line of the column holds about its width in characters.
-  const density =
-    (profile.font_size_px * profile.line_height) / profile.column_width_ch;
 
   const measure = useCallback((cause: "Observation" | "Geometry") => {
     const capture = geometry.current?.capture();
@@ -211,6 +212,8 @@ export default function TextSurface({
       find.repaint();
     };
   }, [identity, format, units, length, ranges, measure, runtime, embeds, geometryChanged, retireReflow, captureSelection, textMarksAt]);
+
+  useLayoutEffect(() => geometryChanged("Layout"), [geometryChanged, typeKey]);
 
   useLayoutEffect(() => {
     if (finder.current) runtime.updateFind(finder.current.update(doc, structure));
@@ -385,9 +388,8 @@ export default function TextSurface({
             data-playback-current={playback !== null ? "true" : undefined}
             data-playback-warm={playback?.warm || undefined}
             className={cx(styles.unit, format === "transcript" && styles.transcriptUnit)}
-            style={{
-              containIntrinsicSize: `auto ${Math.ceil(24 + unit.length * density)}px`,
-            }}
+            // justify-type-assertion: React CSSProperties omits custom properties.
+            style={{ "--unit-lines": Math.max(1, Math.ceil(unit.length / 65)) } as CSSProperties}
           >
             {unit.xPost ? <div className={styles.postMeta} data-reader-metadata="">
               {unit.xPost.relation !== "primary" ? <p>{({ quoted: "quoted post", replied_to: "replying to", retweeted: "reposted post", embedded: "embedded post" } as const)[unit.xPost.relation]}</p> : null}
@@ -464,6 +466,7 @@ export default function TextSurface({
       {view.before ? <div ref={lead}>{view.before}</div> : null}
       <div
         ref={column}
+        {...readerType}
         className={styles.column}
         onClick={click}
         onKeyDown={openLink}

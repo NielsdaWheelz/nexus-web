@@ -2,7 +2,7 @@ import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { SolarEffects } from "@/components/theme/SolarEffects";
-import { readThemeCookie } from "@/lib/theme/cookie";
+import { readSizeCookie, readThemeCookie } from "@/lib/theme/cookie";
 import { ROOM_CHROME } from "@/lib/theme/room";
 import { getEnv } from "@/lib/env";
 import { PRODUCT_DESCRIPTOR, PRODUCT_NAME } from "@/lib/productIdentity";
@@ -130,11 +130,12 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const theme = await readThemeCookie();
+  const [theme, step] = await Promise.all([readThemeCookie(), readSizeCookie()]);
   return (
     <html
       lang="en"
       data-theme={theme}
+      data-size={step || undefined}
       className={`${inter.variable} ${jetbrainsMono.variable} ${ebGaramond.variable} ${cormorant.variable} ${imFellEnglish.variable} ${unifrakturMaguntia.variable}`}
     >
       <head><link rel="manifest" href="/manifest.webmanifest" /></head>

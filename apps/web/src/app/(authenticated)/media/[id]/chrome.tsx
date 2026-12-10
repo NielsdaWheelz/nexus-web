@@ -16,19 +16,16 @@ import { mediaSummaryFromDetail, type MediaDetail } from "@/lib/media/mediaDetai
 import { useMediaSummaries } from "@/lib/media/MediaSummaryProvider";
 import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneChrome, usePaneLayout } from "@/lib/panes/paneChrome";
-import { getPaneRouteIcon } from "@/lib/panes/paneRouteModel";
-import { getDestination } from "@/lib/navigation/destinations";
 import { requirePaneRuntime, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { paneSecondaryRegionId } from "@/lib/panes/paneSecondaryModel";
-import { useReaderContext } from "@/lib/reader/ReaderContext";
-import { readerSurfaceStyle } from "@/lib/reader/typography";
+import { parseStep, setStep, useStep } from "@/lib/theme/size";
+import { sizeChoices } from "@/lib/theme/sizeChoices";
+import sizeStyles from "@/lib/theme/sizeChoices.module.css";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
 import { createRandomId } from "@/lib/createRandomId";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { hasActiveInteractionOwner, isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { isEditableTarget } from "@/lib/ui/eventTarget";
-
-const ReaderSettingsIcon = getPaneRouteIcon(getDestination("reader").href);
 
 export function useReaderChrome(input: {
   readonly media: MediaDetail;
@@ -50,7 +47,7 @@ export function useReaderChrome(input: {
   const { ctx } = useActionRuntime();
   const runtime = requirePaneRuntime(usePaneRuntime(), "useReaderChrome");
   const { requestSecondarySurface, toggleSecondaryPane, paneId } = runtime;
-  const { profile } = useReaderContext();
+  const step = useStep();
   const documentFailed = useReaderState(reader, (s) => s.document.status === "failed");
   const kind = useReaderState(reader, (s) => (s.document.status === "ready" ? s.document.doc.kind : null));
   const sectioned = useReaderState(reader, (s) => s.document.status === "ready" && s.document.doc.kind === "text" && s.document.doc.sections.length > 0);
@@ -69,11 +66,9 @@ export function useReaderChrome(input: {
   const summary = summaries.resolve(seed);
   const navigation = useMemo(
     () => readable && (kind === "pdf" && hasPdf || kind === "text" && sectioned)
-      ? { label: kind === "pdf" ? "PDF controls" : "section navigation", content: isMobile
-          ? <div style={{ display: "contents", ...readerSurfaceStyle(profile) }}><ReaderNavigation reader={reader} /></div>
-          : <ReaderNavigation reader={reader} /> }
+      ? { label: kind === "pdf" ? "PDF controls" : "section navigation", content: <ReaderNavigation reader={reader} /> }
       : undefined,
-    [hasPdf, isMobile, kind, profile, readable, reader, sectioned],
+    [hasPdf, kind, readable, reader, sectioned],
   );
   usePaneChrome(
     useMemo(
@@ -97,15 +92,18 @@ export function useReaderChrome(input: {
           ? { kind: "Find" as const, session: find }
           : undefined,
         resourceRef: canonicalResourceRef({ scheme: "media", id }),
-        menuActions: [{
-          kind: "link" as const,
-          id: "ViewAction.Reader.Settings",
-          label: getDestination("reader").label,
-          icon: <ReaderSettingsIcon />,
-          href: getDestination("reader").href,
-        }],
+        menuActions: readable && !pdf ? [{
+          kind: "choice" as const,
+          id: "View.TextSize",
+          label: "text size",
+          value: String(step),
+          choices: sizeChoices,
+          ordinal: true as const,
+          trackClassName: sizeStyles.sizeTrack,
+          onChange: (value: string) => setStep(parseStep(value)),
+        }] : undefined,
       }),
-      [summary, documentFailed, find, id, input.gone, isMobile, navigation, media, readable],
+      [summary, documentFailed, find, id, input.gone, isMobile, navigation, media, pdf, readable, step],
     ),
   );
   // a pdf's own width is the pane's minimum; the map rail sits beside the body.

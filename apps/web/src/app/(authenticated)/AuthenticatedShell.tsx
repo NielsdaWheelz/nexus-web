@@ -33,7 +33,6 @@ import { AuthoredProvider, useAuthoredSignIn } from "@/lib/authored/provider";
 import UnauthenticatedApiBoundary from "@/lib/auth/UnauthenticatedApiBoundary";
 import { ActivityCapture } from "@/lib/consumption/capture";
 import { LibraryOrderProvider } from "@/lib/collections/order";
-import { readerSurfaceStyle } from "@/lib/reader/typography";
 import { ImportsProvider } from "@/lib/imports/ImportsProvider";
 import { ImportIntakeHost, ImportIntakeProvider } from "@/lib/imports/intake";
 import { LecternProvider } from "@/lib/lectern/lectern";
@@ -53,16 +52,11 @@ import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { GlobalPlayerProvider } from "@/lib/player/playerRuntime";
 import { PlayerPresentationProvider, usePlayerPresentation } from "@/lib/player/presentation";
-import {
-  ReaderProvider,
-  useReaderContext,
-  type ReaderProfile,
-} from "@/lib/reader/ReaderContext";
+import { ReaderProvider } from "@/lib/reader/ReaderContext";
 import { RenderEnvironmentProvider } from "@/lib/renderEnvironment/provider";
 import type { RenderEnvironment } from "@/lib/renderEnvironment/types";
 import { ShareControllerProvider } from "@/lib/sharing/controller";
 import type { WorkspaceState } from "@/lib/workspace/model";
-import { estimatePrimaryWidthPx } from "@/lib/workspace/paneSizing";
 import { useWorkspaceStore, WorkspaceStoreProvider } from "@/lib/workspace/store";
 import type { InitialPresentations } from "@/lib/workspace/presentationRead";
 import { WorkspacePresentationsProvider } from "@/lib/workspace/presentations";
@@ -72,7 +66,6 @@ import styles from "./layout.module.css";
 export default function AuthenticatedShell(props: {
   browserLifetime?: string;
   account: AuthenticatedAccount;
-  readerProfile: ReaderProfile;
   renderEnvironment: RenderEnvironment;
   initialState: WorkspaceState;
   initialPresentations?: InitialPresentations;
@@ -105,7 +98,7 @@ export default function AuthenticatedShell(props: {
                   <ImportIntakeProvider accountId={props.account.accountId}>
                     <ActivityCapture />
                     <ServerArrivalsProvider>
-                      <ReaderProvider initialProfile={props.readerProfile}>
+                      <ReaderProvider>
                         <Workspace accountId={props.account.accountId} initialState={props.initialState}
                           browserLifetime={props.browserLifetime} initialPresentations={props.initialPresentations} locationLinkFailure={props.locationLinkFailure} bindSignIn={bindSignIn} />
                       </ReaderProvider>
@@ -137,13 +130,9 @@ function Workspace(props: {
   const { signIn, busy } = useAuthoredSignIn();
   useLayoutEffect(() => { bindSignIn(signIn, busy); }, [bindSignIn, signIn, busy]);
   useLayoutEffect(() => () => bindSignIn(null, false), [bindSignIn]);
-  const { profile } = useReaderContext();
-  // The reader column is every pane's preferred and default width: the server
-  // estimates it from the profile, and this hidden probe measures it.
+  // Measure the default before panes mount. Existing panes keep their opening width.
   const probe = useRef<HTMLDivElement>(null);
-  const [columnWidthPx, setColumnWidthPx] = useState(() =>
-    estimatePrimaryWidthPx(profile),
-  );
+  const [columnWidthPx, setColumnWidthPx] = useState<number | null>(null);
   useLayoutEffect(() => {
     const node = probe.current!;
     const measure = () => {
@@ -154,7 +143,7 @@ function Workspace(props: {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [profile]);
+  }, []);
   // Native owns account binding; these subscriptions read its committed local facts
   // for this account and retire with it.
   useEffect(() => installedApp ? connectLocalContent({ accountId, indexPath: "/_nexus/device/downloads.json" }) : undefined, [accountId]);
@@ -165,9 +154,8 @@ function Workspace(props: {
         ref={probe}
         aria-hidden="true"
         className={styles.columnProbe}
-        style={readerSurfaceStyle(profile)}
       />
-      <WorkspaceStoreProvider
+      {columnWidthPx !== null && <WorkspaceStoreProvider
         browserLifetime={props.browserLifetime} initialState={props.initialState}
         columnWidthPx={columnWidthPx}
       >
@@ -218,7 +206,7 @@ function Workspace(props: {
             </MediaSummaryProvider>
           </MobileChromeProvider>
         </SignOutProvider>
-      </WorkspaceStoreProvider>
+      </WorkspaceStoreProvider>}
     </PlayerPresentationProvider>
   );
 }

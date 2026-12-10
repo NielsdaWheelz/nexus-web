@@ -36,7 +36,6 @@ import { useCompactAnnotations } from "@/lib/documentReader/chrome/CompactAnnota
 import { useMobileChrome } from "@/lib/mobileShell/chrome";
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { requirePaneRuntime, usePaneIsActive, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
-import { useReaderContext } from "@/lib/reader/ReaderContext";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { useSourceArrival } from "@/lib/reader/sourceArrival";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
@@ -74,7 +73,6 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
   const memory = useChatSelection();
   const catalog = usePaneFreeServerValue(memory.catalog);
   const store = useAuthoredStore();
-  const { profile } = useReaderContext();
   const mobile = useIsMobileViewport();
   const chrome = useMobileChrome();
   const viewport = useMobileViewport();
@@ -313,7 +311,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     </section> : map.status === "failed" ? <button type="button" onClick={map.refetch}>retry evidence</button> : null}
   </>;
   return <>
-    <DocumentReaderView reader={reader} profile={profile} isMobile={mobile} playback={null}
+    <DocumentReaderView reader={reader} isMobile={mobile} playback={null}
       brow={<StageAnchor kind="Pane" paneId={runtime.paneId} />}
       decorations={annotations.decorations} inspection={inspection} onSelection={annotations.onSelection} onMarks={annotations.onMarks}
       renderCitation={citation => <ReaderCitation {...citation} />}

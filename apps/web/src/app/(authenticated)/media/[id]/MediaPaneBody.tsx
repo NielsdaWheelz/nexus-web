@@ -80,7 +80,6 @@ import {
 import { usePlayerCommands } from "@/lib/player/playerRuntime";
 import { useArrivalFailure, useSourceArrival, type SourceArrivalContext, type SourceArrivalOutcome } from "@/lib/reader/sourceArrival";
 import { deviceProgress, retainedProgress } from "@/lib/reader/deviceProgress";
-import { useReaderContext } from "@/lib/reader/ReaderContext";
 import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import type { OpenIntent, TargetActivationEvent } from "@/lib/ui/targetActivation";
@@ -219,7 +218,6 @@ function MediaRoute({ id }: { readonly id: string }) {
   const titleJob = operation?.purpose === "title" ? operation.job_id : null;
   const speak = useActiveRegion();
   const isMobile = useIsMobileViewport();
-  const { profile } = useReaderContext();
   const record = usePaneFreeServerValue({
     key: lease ? `saved-media:${lease.id}` : remote ? `/media/${id}` : null,
     edition: lease !== null,
@@ -241,7 +239,7 @@ function MediaRoute({ id }: { readonly id: string }) {
   const gone = remote && (failure?.code === "E_MEDIA_NOT_FOUND" || observation.status === "ready" && observation.observation === null);
   // A state page scrolls itself and takes the ordinary pane clearance.
   const statePage = (content: ReactNode) => <div className={styles.stateScrollport} data-mobile={isMobile} ref={paneScrollRef}>{content}</div>;
-  if (choice.kind === "loading") return <ReaderRuling profile={profile} />;
+  if (choice.kind === "loading") return <ReaderRuling />;
   if (choice.kind === "unavailable") return statePage(<Fact line={{ fact: "this saved edition isn’t available." }} speak={speak} />);
   if (gone) return statePage(<Fact line={{ fact: "this item isn’t available to you." }} speak={speak} />);
   if (record.status === "ready") return <div className={styles.layout}>
@@ -251,14 +249,14 @@ function MediaRoute({ id }: { readonly id: string }) {
     <MediaPane record={record} lease={lease} overlay={overlay} />
   </div>;
   if (failure !== null && failure.status === 426) return statePage(<Failed error={failure} noun="this item’s details" />);
-  if (record.status === "loading" && (lease !== null || admitted || admission === "Checking")) return <ReaderRuling profile={profile} />;
+  if (record.status === "loading" && (lease !== null || admitted || admission === "Checking")) return <ReaderRuling />;
   const summary = lease !== null || catalog.data === null ? null : catalogMedia(catalog.data, id);
   if (summary !== null) return statePage(<SavedMedia summary={summary} record={record} />);
   if (lease === null && catalogOnly) return statePage(
     <UnavailableSavedMedia error={catalog.data !== null ? { code: "E_CATALOG_COVERAGE" } : catalog.error ?? { code: "E_CATALOG_UNAVAILABLE" }} />);
   return record.status === "failed"
     ? statePage(<Failed error={record.error} noun="this item’s details" retry={{ run: record.refetch, busy: record.retrying }} />)
-    : <ReaderRuling profile={profile} />;
+    : <ReaderRuling />;
 }
 
 function UnavailableSavedMedia({ error }: { readonly error: { readonly code: string } }) {
@@ -305,7 +303,6 @@ function MediaPane({ record, lease, overlay }: {
   const liveObservation = useRef(observing);
   liveObservation.current = observing;
   const isMobile = useIsMobileViewport();
-  const { profile } = useReaderContext();
   const lectern = lecternItems(useLectern());
   const { ctx, run } = useActionRuntime();
   const { openShare } = useShareController();
@@ -954,7 +951,6 @@ function MediaPane({ record, lease, overlay }: {
         transcriptReaderKey={snapshot?.transcript_reader_key ?? null}
         reader={reader}
         head={head}
-        profile={profile}
         isMobile={isMobile}
         showCaptureTitle={false}
         failure={(error, retry) => isApiError(error) ? <Failed error={error} noun="this document’s contents" retry={retry} /> : null}

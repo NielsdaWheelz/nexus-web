@@ -1,0 +1,47 @@
+.sizeTrack { align-self: start; }
+.sizeTrack [data-step] { inline-size: 32px; padding-inline: 0; }
+
+.sizeTrack [data-step] > span[aria-hidden="true"] {
+  display: block;
+  font-family: var(--font-literata), Georgia, serif;
+  font-weight: 400;
+  font-size: 19.5px;
+  line-height: 1;
+}
+
+.glyph { font-size: var(--glyph); }
+.sizeTrack [data-step="-2"] { --glyph: 12px; }
+.sizeTrack [data-step="-1"] { --glyph: 13px; }
+.sizeTrack [data-step="0"] { --glyph: 14px; }
+.sizeTrack [data-step="1"] { --glyph: 15px; }
+.sizeTrack [data-step="2"] { --glyph: 16.5px; }
+.sizeTrack [data-step="3"] { --glyph: 18px; }
+.sizeTrack [data-step="4"] { --glyph: 19.5px; }
+
+.sizeTrack [data-step="0"]::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 3px;
+  inset-inline-start: calc(50% - 5px);
+  inline-size: 10px;
+  block-size: 1px;
+  background: currentColor;
+  opacity: .6;
+  pointer-events: none;
+}
+
+@media (any-pointer: coarse) {
+  .sizeTrack { display: flex; inline-size: 100%; }
+  .sizeTrack [data-step] { flex: 1 1 0; inline-size: auto; min-inline-size: 36px; }
+  .sizeTrack [data-step="0"]::after { inset-block-end: 5px; }
+}
+
+@media (forced-colors: active) {
+  .sizeTrack [data-step="0"]::after { background: CanvasText; opacity: 1; }
+}
+
+.specimen[data-type-role] {
+  max-inline-size: var(--reader-column);
+  line-height: var(--reader-line);
+  color: var(--ink);
+}

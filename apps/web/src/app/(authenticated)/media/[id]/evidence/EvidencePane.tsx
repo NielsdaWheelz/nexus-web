@@ -19,7 +19,7 @@ import { useCompanionPresentation } from "@/components/workspace/companionPresen
 import { useWritingRuntime } from "@/lib/notes/hooks";
 import { LocalCommitError } from "@/lib/notes/runtime";
 import { deleteLink } from "@/lib/resourceGraph/links";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
+import { useTypeKey } from "@/lib/theme/size";
 import { useReaderState, type Reader } from "@/lib/documentReader/DocumentReader";
 import type { ReaderDocument, ReaderPoint } from "@/lib/documentReader/model";
 import type { MarkAnchor } from "@/lib/documentReader/DocumentReader";
@@ -88,7 +88,7 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
   const restore = useRef(saved?.browse?.anchor ?? null);
   const restoreAnchor = useRef<(() => void) | null>(null);
   const memory = useRef<Memory>(saved?.browse?.memory ?? { metrics: "", heights: new Map() });
-  const readerProfile = useReaderProfile();
+  const typeKey = useTypeKey();
   const [focused, setFocused] = useState<string | null>(null);
   const held = useRef<ReadonlySet<string>>(new Set());
   const marginMoved = useRef<(() => void) | null>(null);
@@ -230,7 +230,7 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
   }, [updateBrowse]);
   const rowWindow = useEvidenceWindow({scope: publicationKey, slots, aligned, placements: placements.map(place => place.key),
     demand: arrival ?? focusRequest?.key ?? (aligned ? null : restore.current?.key) ?? null, focused, root: windowRoot, port: list, outer: pane,
-    memory, profile: JSON.stringify([readerProfile.font_family, readerProfile.font_size_px, readerProfile.line_height]),
+    memory, typeKey,
     onGeometry: () => { restoreAnchor.current?.(); requestMeasure(); }, onAnchor});
   const mountedKeys = rowWindow.rendered.map(slot => slot.key).join();
   held.current = rowWindow.held;

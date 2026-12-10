@@ -139,7 +139,7 @@ the repo has no durable test suite, by decision. journeys are temporary playwrig
 | 6. signs | a shut note with children shows a halo and no chevron until hover. a shut todo with children shows its chevron. a return-only bullet shows neither. forced colours draws a ring. |
 | 7. return alone | a bullet with children, opened: no return line, during the read and after. a singly linked bullet, opened: the return line, once its read settles. give it a child: the return leaves. remove the child: it comes back. |
 | 8. margin | at 832px a todo's tail and a repeat count stand in the track; the words run at least 34rem; a three-line tail grows its row and overlaps nothing; the same holds in a past journal day. at 800px they are at the row's end as before. an embedded outline in the inspector is unchanged at any width. |
-| 9. presentation | press, study, elvish; coarse pointer; reduced motion; forced colours; a profile at 12px and at 28px, and at 40ch and 120ch. |
+| 9. presentation | press, study, elvish; coarse pointer; reduced motion; forced colours; steps −2 and +4 on a desk and on a phone. |
 
 ## decisions and their costs
 

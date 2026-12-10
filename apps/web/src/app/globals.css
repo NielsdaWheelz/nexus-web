@@ -165,6 +165,24 @@
   --accent-page: var(--brand-fg-on-light);
 }
 
+/* The size step resolves in the same viewport class as the workspace. */
+:root { --reader-font-size-px: 21px; --reader-line: 32px; --reader-line-height: calc(32 / 21); --reader-glyph: 16px; --reader-column: 31em; --unit-lines: 1; }
+:root[data-size="-2"] { --reader-font-size-px: 19px; --reader-line: 28px; --reader-line-height: calc(28 / 19); --reader-glyph: 14px; }
+:root[data-size="-1"] { --reader-font-size-px: 20px; --reader-line: 30px; --reader-line-height: calc(30 / 20); --reader-glyph: 16px; }
+:root[data-size="1"] { --reader-font-size-px: 22px; --reader-line: 33px; --reader-line-height: calc(33 / 22); --reader-glyph: 16px; }
+:root[data-size="2"] { --reader-font-size-px: 24px; --reader-line: 36px; --reader-line-height: calc(36 / 24); --reader-glyph: 16px; }
+:root[data-size="3"] { --reader-font-size-px: 26px; --reader-line: 39px; --reader-line-height: calc(39 / 26); --reader-glyph: 16px; }
+:root[data-size="4"] { --reader-font-size-px: 28px; --reader-line: 42px; --reader-line-height: calc(42 / 28); --reader-glyph: 16px; }
+@media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
+  :root { --reader-font-size-px: 18px; --reader-line: 27px; --reader-line-height: calc(27 / 18); --reader-glyph: 14px; }
+  :root[data-size="-2"] { --reader-font-size-px: 14px; --reader-line: 21px; --reader-line-height: calc(21 / 14); --reader-glyph: 14px; }
+  :root[data-size="-1"] { --reader-font-size-px: 16px; --reader-line: 24px; --reader-line-height: calc(24 / 16); --reader-glyph: 14px; }
+  :root[data-size="1"] { --reader-font-size-px: 19px; --reader-line: 28px; --reader-line-height: calc(28 / 19); --reader-glyph: 14px; }
+  :root[data-size="2"] { --reader-font-size-px: 20px; --reader-line: 30px; --reader-line-height: calc(30 / 20); --reader-glyph: 16px; }
+  :root[data-size="3"] { --reader-font-size-px: 22px; --reader-line: 33px; --reader-line-height: calc(33 / 22); --reader-glyph: 16px; }
+  :root[data-size="4"] { --reader-font-size-px: 24px; --reader-line: 36px; --reader-line-height: calc(36 / 24); --reader-glyph: 16px; }
+}
+
 /* A host beside a text uses margin type; a full-screen companion keeps page type. */
 [data-type-role="margin"] {
   --content-font-size: var(--text-sm);
@@ -175,31 +193,34 @@
   --excerpt-max-size: var(--text-md);
 }
 
-/* Authored notes are set in the reader profile: `readerType` supplies it on the same element. The
-   size rule is ReaderExcerpt.module.css's; the two must stay equal. The leading is a number at every
-   level and reads the margin's own input, never `--content-line-height`, which this role writes for
-   its children: a role nested directly in a role would otherwise read its own output. */
+/* Leading stays a number for nested text. Margins supply their own scale and leading. */
+:root, [data-type-role="reader"] {
+  --reader-font-family: var(--font-literata), "Iowan Old Style", Georgia, "Noto Serif", serif;
+}
+
 [data-type-role="reader"] {
-  --role-leading: var(--margin-leading, var(--reader-line-height, var(--leading-normal)));
+  --role-leading: var(--margin-leading, var(--reader-line-height));
   font-family: var(--reader-font-family, var(--font-serif));
-  font-size: min(var(--reader-font-size-px, var(--text-md)),
-    max(.875rem, calc(var(--reader-font-size-px, var(--text-md)) * var(--excerpt-scale, 1))),
+  font-size: min(var(--reader-font-size-px),
+    max(.875rem, calc(var(--reader-font-size-px) * var(--excerpt-scale, 1))),
     var(--excerpt-max-size, 100rem));
+  font-weight: var(--reader-weight);
   line-height: var(--role-leading);
+  letter-spacing: 0;
+  font-kerning: normal;
   font-variant-numeric: oldstyle-nums proportional-nums;
   --outline-disclose: 16px;
   --outline-sign: max(20px, 1.25em);
   --outline-text-start: calc(var(--outline-disclose) + var(--outline-sign));
-  --reader-measure: calc(var(--reader-column-width-ch, 65ch) + var(--outline-text-start));
+  --reader-measure: calc(var(--reader-column) + var(--outline-text-start));
   --outline-indent: var(--outline-sign);
-  --outline-glyph: 14px;
+  --outline-glyph: var(--reader-glyph);
   --outline-pad: max(2px, .125em);
   --outline-row-pitch: calc(1lh + 2 * var(--outline-pad));
   --ruling-pitch: var(--outline-row-pitch);
   --control-font-family: var(--font-sans);
 }
 [data-type-role="reader"] > * { --content-font-size: 1em; --content-line-height: var(--role-leading); }
-[data-type-role="reader"][data-type-scale="large"] { --outline-glyph: 16px; }
 [data-type-role="margin"] [data-type-role="reader"] { --outline-glyph: 14px; }
 @media (any-pointer: coarse) {
   [data-type-role="reader"] {

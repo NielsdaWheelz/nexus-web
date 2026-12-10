@@ -75,7 +75,7 @@ export function journalOrder(description: Extract<DailyIndexResult, {kind: "desc
 
 /** The reservations define date placement and reading order. */
 export function useJournalWindow(order: JournalOrder, root: RefObject<HTMLDivElement | null>, index: "pending" | "ready" | "failed",
-  overscan: 0 | 1, typography: object, held: boolean) {
+  overscan: 0 | 1, typography: string, held: boolean) {
   const beforeLayout = usePaneBeforeLayout();
   const [sizes, setSizes] = useState<ReadonlyMap<string, number>>(() => new Map());
   const prefix = useMemo(() => {
@@ -247,6 +247,8 @@ export function useJournalWindow(order: JournalOrder, root: RefObject<HTMLDivEle
     const fonts = () => update(natural.current.keys(), true);
     const restyle = style.current === typography ? null : requestAnimationFrame(fonts);
     style.current = typography;
+    const room = new MutationObserver(fonts);
+    room.observe(document.documentElement, { attributeFilter: ["data-theme"] });
     document.fonts.addEventListener("loadingdone", fonts);
     port.addEventListener("scroll", readViewport, { passive: true });
     settleMeasurements.current = () => {
@@ -265,6 +267,7 @@ export function useJournalWindow(order: JournalOrder, root: RefObject<HTMLDivEle
       if (restyle !== null) cancelAnimationFrame(restyle);
       resize.disconnect();
       observer.current = null;
+      room.disconnect();
       document.fonts.removeEventListener("loadingdone", fonts);
       port.removeEventListener("scroll", readViewport);
     };

@@ -168,17 +168,18 @@
   }
 }
 
-.column,
 .frame[data-reader-kind="text"] .measure {
-  max-width: var(--reader-column-width-ch, 65ch);
+  max-width: calc(var(--reader-column) + 2 * var(--space-4));
   margin-inline: auto;
-  font-family: var(--reader-font-family, var(--font-serif));
-  font-size: var(--reader-font-size-px, var(--text-md));
+  font-size: var(--reader-font-size-px);
 }
 
-.column {
+.column[data-type-role] {
+  box-sizing: content-box;
+  max-width: var(--reader-column);
+  margin-inline: auto;
   padding-block: var(--space-4);
-  line-height: var(--reader-line-height, var(--leading-normal));
+  line-height: var(--reader-line);
 }
 
 .unit > [data-reader-text] {
@@ -188,6 +189,7 @@
 /* Preserve auto's containment when positioning temporarily forces a unit visible. */
 .unit {
   contain: layout style paint;
+  contain-intrinsic-block-size: auto calc(var(--unit-lines) * var(--reader-line));
   content-visibility: auto;
   overflow-clip-margin: 1px; /* The find underline can hang one pixel below the last line. */
   margin-bottom: var(--space-6);
@@ -225,6 +227,13 @@
   margin: var(--space-4) 0;
   padding-inline-start: var(--space-4);
   border-inline-start: 2px solid var(--edge);
+}
+
+.postMeta,
+.capture,
+.time {
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-normal);
 }
 
 .postMeta,
@@ -361,11 +370,6 @@
 .pdfInspection:not([data-reader-inspection="exact"]) {
   border-style: dashed;
 }
-@media (max-width: 600px) {
-  .frame[data-hyphenation="auto"] .column {
-    hyphens: auto;
-  }
-}
 
 /* A basis tall enough to fill a pane that sizes to its content (the phone's);
  * a definite pane shrinks it to fit. */
@@ -403,7 +407,7 @@
 
 /* A cold reader is ruled at its line pitch, wherever the ruling stands. */
 .readerPitch {
-  --ruling-pitch: calc(var(--reader-font-size-px, var(--text-md)) * var(--reader-line-height, var(--leading-normal)));
+  --ruling-pitch: var(--reader-line);
 }
 
 .pdfFrame > .readerState {

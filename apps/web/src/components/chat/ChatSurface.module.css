@@ -11,7 +11,7 @@
   background: var(--surface-canvas);
   font-family: var(--reader-font-family, var(--font-serif));
   font-size: var(--reader-font-size-px, var(--text-md));
-  --librarian-measure: min(var(--reader-column-width-ch, 66ch), 72ch);
+  --librarian-measure: var(--reader-column);
   --librarian-gutter: var(--space-4);
   --librarian-column: calc(var(--librarian-measure) + 2 * var(--librarian-gutter));
   --question-font: var(--weight-medium) max(var(--text-lg), calc(var(--reader-font-size-px, var(--text-md)) * 1.125)) / 1.4 var(--font-sans);
