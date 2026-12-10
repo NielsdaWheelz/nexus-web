@@ -41,12 +41,7 @@ class FeedState:
     title: str
 
     def verbs(self) -> wire.FeedVerbsOut:
-        return wire.FeedVerbsOut(
-            subscribed=self.subscribed,
-            has_entries=self.has_entries,
-            feed_url=self.feed_url,
-            website_url=self.website_url,
-        )
+        return wire.FeedVerbsOut.model_validate(self, from_attributes=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,23 +68,31 @@ def active_subscription_rows_sql() -> str:
     """
 
 
-def feed_states(db: Session, *, viewer_id: UUID, feed_ids: list[UUID]) -> dict[UUID, FeedState]:
-    if not feed_ids:
-        return {}
-    # a live, directly filed entry is workspace-visible without traversing containment.
-    rows = db.execute(
-        text(f"""
+# a live, directly filed entry is workspace-visible without traversing containment.
+_FILED_FEEDS = f"""
         WITH filed_feeds AS MATERIALIZED (
             SELECT DISTINCT e.feed_id FROM feed_entries e
             JOIN ({library_entries.all_membership_rows_sql()}) member ON member.media_id=e.media_id
             WHERE e.feed_id=ANY(CAST(:ids AS uuid[]))
               AND {media_eligible_sql("e.media_id", viewer_param=":viewer_id")}
         )
+    """
+
+_FEED_VERB_COLUMNS = f"""
+    EXISTS(SELECT 1 FROM ({active_subscription_rows_sql()}) s WHERE s.feed_id=p.id) AS subscribed,
+    filed.feed_id IS NOT NULL AS has_entries
+"""
+
+
+def feed_states(db: Session, *, viewer_id: UUID, feed_ids: list[UUID]) -> dict[UUID, FeedState]:
+    if not feed_ids:
+        return {}
+    rows = db.execute(
+        text(f"""
+        {_FILED_FEEDS}
         SELECT p.id,p.kind,p.title,p.website_url,
                CASE WHEN {exportable_feed_sql("p.id")} THEN p.feed_url END AS feed_url,
-               EXISTS(SELECT 1 FROM ({active_subscription_rows_sql()}) s
-                      WHERE s.feed_id=p.id) AS subscribed,
-               filed.feed_id IS NOT NULL AS has_entries
+               {_FEED_VERB_COLUMNS}
         FROM feeds p LEFT JOIN filed_feeds filed ON filed.feed_id=p.id
         WHERE p.id=ANY(CAST(:ids AS uuid[])) AND p.id IN ({readable_feed_ids_sql()})
     """),
@@ -206,12 +209,15 @@ def hydrate_compact_feed_targets(
 def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
     db: Session, viewer_id: UUID, ids: list[UUID], model: type[T]
 ) -> tuple[dict[UUID, T], dict[UUID, wire.FeedRecurringOut]]:
+    if not ids:
+        return {}, {}
+    scoped = model is wire.FeedIndexItemOut
     fields = [key for key in model.model_fields if key not in ("contributors", "verbs")]
     columns = {
         f"p.{key}"
         if key != "feed_url"
         else f"CASE WHEN {exportable_feed_sql('p.id')} THEN p.feed_url ELSE NULL END AS feed_url"
-        for key in fields
+        for key in (fields + ["feed_url", "website_url"] if scoped else fields)
     }
     columns.update(
         f"p.{key}"
@@ -228,14 +234,18 @@ def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
             "last_catchup_error_detail",
         )
     )
+    if scoped:
+        columns.add(_FEED_VERB_COLUMNS)
     rows = (
         db.execute(
             text(f"""
+        {_FILED_FEEDS if scoped else ""}
         SELECT {", ".join(sorted(columns))},r.started_at AS run_started_at,
             (r.completed_at IS NULL AND r.failed_at IS NULL AND r.cancelled_at IS NULL
                 AND COALESCE(j.status IN ('pending', 'failed', 'running'), FALSE)) AS work_in_flight,
             COALESCE(hj.status IN ('pending','failed','running'),false) AS history_work_in_flight
         FROM feeds p
+        {"LEFT JOIN filed_feeds filed ON filed.feed_id=p.id" if scoped else ""}
         LEFT JOIN feed_runs r ON r.id=p.head_run_id
         LEFT JOIN background_jobs j ON j.id=r.job_id
         LEFT JOIN feed_runs hr ON hr.id=p.catchup_run_id
@@ -248,15 +258,12 @@ def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
         .all()
     )
     credits = load_contributor_credits_for_podcasts(db, ids)
-    states = (
-        feed_states(db, viewer_id=viewer_id, feed_ids=ids) if model is wire.FeedIndexItemOut else {}
-    )
     shows = {}
     recurring = {}
     for row in rows:
         payload = {k: row[k] for k in fields} | {"contributors": credits[row["id"]]}
-        if model is wire.FeedIndexItemOut:
-            payload["verbs"] = states[row["id"]].verbs()
+        if scoped:
+            payload["verbs"] = {key: row[key] for key in wire.FeedVerbsOut.model_fields}
         shows[row["id"]] = model.model_validate(payload)
         recurring[row["id"]] = wire.FeedRecurringOut(
             state=("running" if row["run_started_at"] else "pending")

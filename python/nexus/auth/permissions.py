@@ -51,17 +51,17 @@ def media_eligible_sql(
     media_expr: str, *, viewer_param: str | None = None, include_tearing_down: bool = False
 ) -> str:
     """Read liveness for an existing media id. Authority belongs to the caller."""
-    predicates = []
-    if viewer_param is not None:
-        predicates.append(f"""NOT EXISTS (
-            SELECT 1 FROM user_media_deletions d
-            WHERE d.media_id = {media_expr} AND d.user_id = {viewer_param}
-        )""")
-    if not include_tearing_down:
-        predicates.append(f"""NOT EXISTS (
-            SELECT 1 FROM media_teardown_intents ti WHERE ti.media_id = {media_expr}
-        )""")
-    return " AND ".join(predicates) or "TRUE"
+    visible = (
+        "TRUE"
+        if viewer_param is None
+        else f"""NOT EXISTS (
+        SELECT 1 FROM user_media_deletions d
+        WHERE d.media_id = {media_expr} AND d.user_id = {viewer_param}
+    )"""
+    )
+    if include_tearing_down:
+        return visible
+    return f"{visible} AND NOT EXISTS (SELECT 1 FROM media_teardown_intents ti WHERE ti.media_id = {media_expr})"
 
 
 def contained_media_ids_cte_sql(
