@@ -2,7 +2,7 @@
 
 **promise.** the desk shows every pane you have, once, in one row, in your order. a shown pane shows its page. a shelved pane stands where it is as a spine with its name on it. press a spine and it opens where it stands, in the frame of the press. the desk never scrolls sideways, so the window's edge cuts no page. a pane leaves the desk only when you shelve or close it, or when you open something and the room is gone. then the pane you used longest ago is shelved, in place, where you can see it.
 
-**status.** in build since 2026-12-10 on `feat/desk`, from main `a1940a88d`; the plan was written against `821835309` and no owned file changed between them. model checked. owner answers of 2026-12-09 and 2026-12-10 are marked **(owner)**. the owner gave the go for code on 2026-12-10. two adversarial reviews held it, the first on a blocker and seven majors, the second on five majors; all are folded in and the last revision is unreviewed ([review](#review)). [prototype](https://claude.ai/artifact/H9Xd5XDhQvAJcBDardD4Vu) shows the look and the hands, not the store.
+**status.** built on 2026-12-10 on `feat/desk`, from main `a1940a88d`; not pushed, not merged. the plan was written against `821835309` and no owned file changed between them. model checked. owner answers of 2026-12-09 and 2026-12-10 are marked **(owner)**; the owner gave the go for code on 2026-12-10. the plan was held twice in review and the build was reviewed at every step ([review](#review)). what was not observed is in [records](#records). [prototype](https://claude.ai/artifact/H9Xd5XDhQvAJcBDardD4Vu) shows the look and the hands, not the store.
 
 **reading of the request.** "pane tabs" is the strip of pane chips above the desk. the view tabs inside a pane (`components/ui/Tabs.tsx`) stay.
 
@@ -301,6 +301,14 @@ lab chromium, by role and name. fixture: seven panes, the first and third stored
 
 also: the slowest press-to-row in journeys 2 and 8 is recorded and under 400 ms. `./scripts/test` passes. tlc repeats the model.
 
+a review of the cases found six rows sound, eleven weak and one wrong: an assertion true before its act, a wait that hid the frame it claimed, a width never measured. all were strengthened before the last runs, and three rows were added:
+
+| # | base | journey | asserts |
+| --- | --- | --- | --- |
+| 19 | – | focus a pane's search field; all four chords | the title, the shown panes and the spines do not change. the field keeps focus. |
+| 20 | – | 390 × 844; the header and its menu | no `Shelve`, no `Open alone`, no desk close. |
+| 21 | – | one library open twice, both shelved | each spine's spoken name carries its detail and `pane i of n`. |
+
 ## proof and delivery
 
 the lab runs in a second checkout at the revision under test, with its own synthetic account, and nobody edits that checkout during a run (`./scripts/lab --help`). the macbook mandate and `rehearse-worktree` are retired (dev-server `d060b87`, nexus #1216).
@@ -310,6 +318,8 @@ the lab runs in a second checkout at the revision under test, with its own synth
 2. **green.** k, then s and p against k's contracts.
 3. **refactor.** apply the house rules. report the line budget. get an independent adversarial review of the diff.
 4. **finish.** delete the lab cases and the table test. update the records. the model and this doc remain.
+
+**as built.** red: nineteen cases on the base `86298d372`; eleven red at their first target-only assertion, seven guards passing, and 18 failing as a guard because the base's phone palette said `minimized` (it is a red row). green: the core, shell and palette were written without sight of the cases and passed them with one product change, 18's. the final commit `bee22e150` passed all twenty-two cases in two full runs, the fifth and seventh of seven, so not twice in a row as the bar above asks: four runs each lost one or two cases, different ones each time, in the fixture's page load, to `net::ERR_NETWORK_CHANGED` from other labs' docker networks on the shared host, and one run never logged in for the same cause. no run failed an assertion about the desk. before the last one-line change the tree passed twice in a row. press to first frame, seven samples each: a spine 64 to 163 ms and once 312 ms while the model checker ran beside it; a companion 40 to 109 ms. the model was re-run on the final tree: 63,856 states, no error. `./scripts/test` passes on it, with both packages built and the css token and icon checks. the cases and the table test are deleted. line budget against main: +1,131 −1,692 in `apps/web/src`, 47 files. step 0's reproduction of [pane-resize-clamped-anchor](issues/pane-resize-clamped-anchor.md) was not done: it needs firefox and a library of two hundred entries, and the lab is chromium; journey 12 guards the reader's first line instead. evidence is in `~/.local/state/nexus/desk/` on the build host, outside the repo.
 
 ## decisions and their costs
 
@@ -336,7 +346,8 @@ the lab runs in a second checkout at the revision under test, with its own synth
 - **first paint is css shares of what is stored.** cost: a state stored on a monitor and loaded on a laptop overflows the row, clipped, until the width arrives.
 - **a spine has two acts and no menu.** open alone is one step further: open, then the key or the header's menu. a hold on a spine is free for the drag.
 - **no desk, no desk verbs.** a phone, and a desktop before its first measure, refuse shelve and open alone and derive nothing. the host asks the browser for its width class in the effect, because the hook says "desktop" on every device until hydration ends.
-- **too many spines narrow; they do not scroll or stack.** cost: past about thirty on a laptop a spine is a sliver with a tooltip.
+- **too many spines narrow; they do not scroll or stack.** cost: past about thirty on a laptop a spine is a sliver with a tooltip. seen in the lab: thirty panes in an 800 px desk are twenty-nine blank slivers of 16 px, named only by hover, focus or the palette; in a 1,680 px desk all thirty keep their names. the one shown pane, at its 320 px floor, truncates its own title.
+- **the ribbon overlaps the back button's box by 12 px.** the header's gutter is narrower than a mark large enough to read as the current pane's. presses pass through it and the chevron stays clear. cost: the button's hover fill shows behind the ribbon's foot.
 - **no reorder key on the desk.** the palette's list keeps it.
 - **tests are deleted at finish.** the model is the durable proof of the rules. cost: nothing in the repo re-checks the shell.
 - **illegal states stay representable on the wire** (no stored-open pane, a shelved current pane). the server refuses them and `settle` cannot produce them. a wire change would make them unrepresentable; it is not worth a migration.
@@ -353,7 +364,9 @@ rows and grids. groups. torn-off windows. pinned panes. saved arrangements. a pr
 
 - closed by the cut: [pane-current-state-has-two-names](issues/pane-current-state-has-two-names.md); [pane-canvas-reads-geometry-twice](issues/pane-canvas-reads-geometry-twice.md).
 - touched: [release-pane-controls](issues/release-pane-controls.md) loses its strip clause. [release-lit-rule](issues/release-lit-rule.md): the rule is no longer lit by brushing.
-- not verified by this plan: touch, a screen reader, real pane bodies, a pdf in a narrow slot, the frame cost of re-dividing through the nav's 200 ms transition. the prototype ran in headless chromium with a mouse and keys, without a page error.
+- touched: [outline-reference-zoom-pane-position](issues/outline-reference-zoom-pane-position.md) (two of its three suspects are deleted; not re-observed), [key-chords-spelled-three-ways](issues/key-chords-spelled-three-ways.md), `docs/seat.md`.
+- opened: [desk-unobserved-inputs](issues/desk-unobserved-inputs.md): touch, a screen reader's speech, forced colours, reduced motion, the solar room, the fade, firefox and webkit, the frame cost with heavy panes. [downloads-unavailable-notice-has-no-inset](issues/downloads-unavailable-notice-has-no-inset.md), older than the desk, seen beside a spine.
+- observed in the lab, so no longer open: real pane bodies, a book re-wrapping beside a new pane, a pdf in a narrow slot.
 
 ## review
 
@@ -396,6 +409,10 @@ the text after the second pass has had no independent read.
 | --- | --- |
 | core and store | no blocker, no major. one reviewer rebuilt `ShownAt` and `Settle` from the model and compared them with `desk.ts` on every state of one to five panes, 33.9 million checks: equal. six minors fixed: a dead export (`need`, now only a word), rounding that belonged to the host, a redundant guard, two vacuous rows in the throwaway table, and the sheet case missing from this plan's `resized`. |
 | shell and palette | no blocker, no major. eighteen minors fixed, three refuted. the ones a hand would feel: a spine's close ignored the mac's delete key; a header close was invisible but live on a touch-only desk; pane bodies were admitted before the desk was measured. the rest were leftovers of the cut. |
+| the cases | six rows sound, eleven weak, one wrong; all strengthened and three added (above). the green worker's edits to the cases weakened nothing. |
+| the look, from eleven lab stills | six defects fixed: a foot line under every spine that made the run a toolbar, a ribbon too small to be the mark, a hovered spine equal to its divider, no divider before the desk's verbs, a ghost fainter than a hovered spine, a close shown after a mouse press. one refused: the view tabs' brass underline is also an accent at rest, and changing it is app-wide. |
+| refactor | seventeen cuts proposed, each checked by a second reader; fifteen applied, two refused by the worker because they changed timing or a portal's focus. the desk's key hook was inlined into the host and `"NoDesk"` merged into `"NotShown"`. a load-time blink was found by reading and fixed: the fade ran on mount, so every server-painted pane dropped to nothing at hydration. |
+| the refactor commit | two readers compared it with its parent, one by 300,000 random states through the old and new `slots` and `resized`: no disagreement. one minor fixed: a widened phone no longer faded in its new panes. |
 
 ## owner answers
 
