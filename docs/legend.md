@@ -193,7 +193,7 @@ export function LegendSign(props: ComponentProps<"button"> & {
   glyph: ReactNode; caption?: string; badge?: ReactNode; lit?: boolean; paired?: boolean; busy?: boolean; refused?: string | null }): ReactNode;
 ```
 
-`usePalettePress`, `HOLD_MS` and `HOLD_SLOP_PX` move to `lib/ui/usePress.ts` as `usePress({ active, admits, resetOn })`. `admits: () => boolean` is the guard its handlers test: the nexus passes `() => isTopmostInteractionOwner("Nexus")`, the reader its pane's activity. `tap` keeps its contract. a hold reports its pointer identity or keyboard origin. the fan opts into timed mouse hold, while the nexus keeps its pointer admission. use one 300 ms threshold for both, leaving 100 ms for render and paint.
+`usePalettePress`, `HOLD_MS` and `HOLD_SLOP_PX` move to `lib/ui/usePress.ts` as `usePress({ active, admits, resetOn })`. `admits: () => boolean` is the guard its handlers test: the nexus passes `() => isTopmostInteractionOwner("Nexus")`, the reader its pane's activity. `tap` keeps its contract. a hold reports its pointer identity or keyboard origin. the fan opts into timed mouse hold, while the nexus keeps its pointer admission. both use the shared 400 ms hold threshold. measure rendering from hold completion.
 
 **the dock** (`media/SelectionDock.tsx`, `media/ColourFan.tsx`, `media/media.module.css`).
 
@@ -335,7 +335,7 @@ physical lines and typescript syntax sites at runtime revision `4df1d433e`, comp
 - **a whole highlight embedded in a note opens its saved source location.** the note editor supplies the existing reading address for inline and block embeds. reaching the highlight's detail now takes its separate annotation or detail link.
 - **`page` does not pair while a slip is held.** cost: a page from held text is two taps, `use as words` then page. the alternative drops the slip in silence.
 - **the legend is 48 px in the band and 56 px in the nexus.** one component, one custom property. the band's row is the disc's, so the disc reads as the row's sixth sign. cost: two heights for one name.
-- **one 300 ms hold threshold.** 500 ms could never meet rule 13. the nexus's hold-to-open-beside fires 200 ms earlier. the browser and webview runs time the first usable frame.
+- **one 400 ms hold threshold.** the menus plan sets the shared threshold for the fan and nexus. time the first usable frame from hold completion in the browser and webview.
 - **the wipe runs for 160 ms.** the first browser replay measured a 233.3 ms handoff with a 200 ms wipe. the final line's animation event now owns the handoff. the shorter animation leaves room for the browser's start and delivery frames.
 - **one recovery notice per durable write.** a visible passage supplies the account notice's place, exact retry and draft copy action. on leaving the pane the account takes its presentation back. preparation failures still belong to the passage. this adds one explicit address to the feedback contract.
 - **the reopened note belongs to the visit.** the composer identifies its protected work by the same visit and highlight as the note editor. hiding an editor can no longer release its first note if another pane deletes the mark.

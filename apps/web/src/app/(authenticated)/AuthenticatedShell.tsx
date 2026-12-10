@@ -37,6 +37,7 @@ import { ImportsProvider } from "@/lib/imports/ImportsProvider";
 import { ImportIntakeHost, ImportIntakeProvider } from "@/lib/imports/intake";
 import { LecternProvider } from "@/lib/lectern/lectern";
 import { LibraryPlacementControllerProvider } from "@/lib/libraries/placementController";
+import { MenuHost } from "@/components/menus/MenuHost";
 import { MediaSummaryProvider } from "@/lib/media/MediaSummaryProvider";
 import { MediaAdmissionsProvider, MediaAdmissionsHost } from "@/lib/media/admissions";
 import MetadataOutcomeHost from "@/lib/media/MetadataOutcomeHost";
@@ -174,6 +175,7 @@ function Workspace(props: {
                     <ShareControllerProvider>
                       <WorkspacePlayer accountId={accountId}>
                         <ResourceActionsProvider>
+                          <MenuHost>
                           <WorkspaceCanvas>{(player, readerComposition) => <AuthenticatedWorkspaceErrorBoundary>
                             <ChatSelectionProvider>
                               <ResourceActionPresentation />
@@ -200,6 +202,7 @@ function Workspace(props: {
                               </ImportsProvider>
                             </ChatSelectionProvider>
                           </AuthenticatedWorkspaceErrorBoundary>}</WorkspaceCanvas>
+                        </MenuHost>
                         </ResourceActionsProvider>
                       </WorkspacePlayer>
                     </ShareControllerProvider>

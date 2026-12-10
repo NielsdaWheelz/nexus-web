@@ -1,5 +1,6 @@
 "use client";
 
+import { HOLD_MS, HOLD_SLOP_PX } from "@/lib/ui/hold";
 import {
   Fragment,
   memo,
@@ -184,7 +185,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
   const overlay = useOverlayContainer();
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: HOLD_MS, tolerance: HOLD_SLOP_PX } }),
   );
   useLayoutEffect(() => { painted.current = destination; }, [destination]);
 

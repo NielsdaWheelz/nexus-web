@@ -25,8 +25,10 @@ export type MeasuredAnchor = () => AnchorMeasurement | null;
 
 export interface AnchorOptions {
   readonly enabled: boolean;
-  /** Default "below"; with `flip`, the other side when this one does not fit. */
-  readonly placement?: "above" | "below" | "right";
+  /** Measure once for an invocation with a fixed anchor rectangle. */
+  readonly track?: boolean;
+  /** `at` starts at the anchor's top-left, clamped to the visible bounds. */
+  readonly placement?: "above" | "below" | "right" | "at";
   readonly align?: "start" | "center" | "end";
   readonly gap?: number;
   readonly flip?: boolean;
@@ -95,6 +97,7 @@ function beside(
   bounds: Bounds,
   options: AnchorOptions,
 ): Placed {
+  if (options.placement === "at") return { top: anchor.top, left: anchor.left, side: "edge" };
   const gap = options.gap ?? 4;
   if (options.placement === "right") {
     const right = anchor.right + gap;
@@ -288,7 +291,7 @@ export function useAnchoredPosition<T extends HTMLElement>(
     floating.style.setProperty("--anchored-max-height", `${maxHeight}px`);
     let box = floating.getBoundingClientRect();
     let placement = opts.placement;
-    if (rect !== null && opts.keepAnchorVisible && !opts.textSelection && placement !== "right") {
+    if (rect !== null && opts.keepAnchorVisible && !opts.textSelection && placement !== "right" && placement !== "at") {
       const gap = opts.gap ?? 4;
       const above = Math.max(0, Math.min(rect.top - gap, bounds.bottom) - bounds.top);
       const below = Math.max(0, bounds.bottom - Math.max(rect.bottom + gap, bounds.top));
@@ -354,9 +357,9 @@ export function useAnchoredPosition<T extends HTMLElement>(
     );
   }, [anchor]);
 
-  const { enabled, subscribeContentClearance, subscribeAnchor } = options;
+  const { enabled, track = true, subscribeContentClearance, subscribeAnchor } = options;
   useLayoutEffect(() => {
-    if (enabled) measure();
+    if (enabled && track) measure();
   });
   useLayoutEffect(() => {
     if (!enabled) {
@@ -364,6 +367,7 @@ export function useAnchoredPosition<T extends HTMLElement>(
       return;
     }
     measure();
+    if (!track) return;
     let frame = 0;
     const later = () => {
       frame ||= requestAnimationFrame(() => {
@@ -396,7 +400,7 @@ export function useAnchoredPosition<T extends HTMLElement>(
       viewport?.removeEventListener("scroll", measure);
       viewport?.removeEventListener("resize", measure);
     };
-  }, [anchor, enabled, subscribeContentClearance, subscribeAnchor, measure]);
+  }, [anchor, enabled, track, subscribeContentClearance, subscribeAnchor, measure]);
 
   return { ref, ...placed, placed: placed.style !== HIDDEN };
 }
