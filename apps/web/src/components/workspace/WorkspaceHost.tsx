@@ -137,8 +137,8 @@ export default function WorkspaceHost() {
   const interactionOwner = useInteractionOwner();
   const { say } = useOutcome();
   const rowRef = useRef<HTMLDivElement>(null);
-  // Take 45 characters' share of the opening measure: the 31em column holds about 65.
-  const shortPx = Math.max(FLOOR_PX, Math.ceil(columnWidthPx * 45 / 65));
+  // Scale the column from 65 to 45 characters, preserving the probe's 64px inline padding.
+  const shortPx = Math.max(FLOOR_PX, Math.ceil((columnWidthPx - 64) * 45 / 65) + 64);
   useLayoutEffect(() => {
     const row = rowRef.current!;
     const measure = () => {
