@@ -280,7 +280,8 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
       // The row keeps the exact item object from the phase that supplied its facts.
       const phases = [[hybrid, hybridData], [lexical, lexicalData], [direct, directData]] as const;
       const source = phases.find(([, data]) =>
-        data?.resources.some(row => row.item === item) || data?.saved.some(row => row.item === item));
+        data?.resources.some(row => row.item === item) || data?.saved.some(row => row.item === item)
+          || data?.passages.some(row => row.item === item));
       source?.[0].revalidate({ passive: true });
     },
     reference: referenceRef !== null && reference.status === "ready" && !reference.data.authored_by_viewer ? reference.data : null,

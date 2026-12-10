@@ -8,9 +8,10 @@ import Button from "@/components/ui/Button";
 import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
 import { useThrowLater } from "@/lib/api/serverState";
 import type { NexusPage } from "@/lib/nexus/model";
-import { prepareActionSelect } from "@/lib/ui/actionDescriptor";
 import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
+import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import ImportPage from "./ImportPage";
+import { useNexusMenu } from "./NexusRow";
 import type { NexusController } from "./useNexusController";
 import styles from "@/components/switchboard/Switchboard.module.css";
 
@@ -33,6 +34,8 @@ function Header({ title, subtitle, onBack }: { title: string; subtitle?: ReactNo
 
 function Page({ controller, mobile, scrollRef }: { controller: NexusController; mobile: boolean; scrollRef?: RefObject<HTMLElement | null> }) {
   const { page } = controller;
+  const destinations = page.kind === "ChooseBrowse" ? controller.choices.filter(row => row.action.kind === "Available") : [];
+  const { thing, more } = useNexusMenu(controller, destinations);
   switch (page.kind) {
     case "Root":
       return null;
@@ -49,9 +52,13 @@ function Page({ controller, mobile, scrollRef }: { controller: NexusController; 
           {text ? <p className={styles.textPreview}>{text}</p> : null}
           <div className={styles.choices}>
             {controller.choices.map((row) => {
-              const activate = (event: import("@/lib/ui/targetActivation").TargetActivationEvent) => {
-                const detail = prepareActionSelect(event, null);
-                if (detail) controller.activate(row.action, { disposition: { kind: detail.openIntent === "new_pane" ? "Fork" : "Follow" } });
+              const opensMenu = destinations.includes(row);
+              const activate = (event: TargetActivationEvent) => {
+                const activation = workspaceTargetActivationIntent(event);
+                if (activation.kind === "Unowned") return;
+                event.preventDefault();
+                if (activation.kind === "Open")
+                  controller.activate(row.action, { disposition: { kind: activation.intent === "new_pane" ? "Fork" : "Follow" } });
               };
               return (
               <button
@@ -59,8 +66,10 @@ function Page({ controller, mobile, scrollRef }: { controller: NexusController; 
                 type="button"
                 data-nexus-control={row.key}
                 aria-disabled={row.action.kind === "Unavailable" || undefined}
+                aria-haspopup={opensMenu ? more["aria-haspopup"] : undefined}
+                {...(opensMenu ? thing : {})}
                 onClick={activate}
-                onKeyDown={activate}
+                onKeyDown={event => { if (opensMenu) thing.onKeyDown?.(event); activate(event); }}
               >
                 <row.icon size={20} aria-hidden="true" />
                 <span>

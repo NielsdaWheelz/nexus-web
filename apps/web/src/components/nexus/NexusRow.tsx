@@ -151,7 +151,7 @@ function sameActivation(opened: ResourceItem | undefined, current: ResourceItem 
 
 export function useNexusMenu(controller: NexusController, rows: readonly NexusRow[], {
   returnFocus, showExcerpt,
-}: { returnFocus?: MenuOrigin["returnFocus"]; showExcerpt?: (item: ResourceItem) => void } = {}) {
+}: { returnFocus?: MenuOrigin["returnFocus"]; showExcerpt?: (item: ResourceItem, opener: HTMLElement | null) => void } = {}) {
   const live = useRef({ controller, rows });
   live.current = { controller, rows };
   return useThingMenu(opener => {
@@ -190,7 +190,7 @@ export function useNexusMenu(controller: NexusController, rows: readonly NexusRo
     }
     const capture = passage ?? item;
     if (showExcerpt && capture?.preview.body.kind === "passage" && capture.preview.body.capture_revision !== null)
-      here.push({ kind: "Available", verb: "ShowExcerpt", run: () => showExcerpt(capture) });
+      here.push({ kind: "Available", verb: "ShowExcerpt", run: ({ opener }) => showExcerpt(capture, opener) });
 
     const ref = row.secondary?.kind === "TargetMenu" ? row.secondary.resourceRef : null;
     return {

@@ -8,11 +8,12 @@ import AccountMenu from "@/components/appnav/AccountMenu";
 import { isAccountDestinationId } from "@/components/appnav/navModel";
 import AsterismMark from "@/components/AsterismMark";
 import { HeldSlip } from "@/components/nexus/HeldSlip";
-import { NexusNotices, NexusRowBody, nexusRowAlias, nexusRowName, typedSideHead, useNexusMenu, windowed } from "@/components/nexus/NexusRow";
+import { NexusNotices, NexusRowBody, hasNexusMenu, nexusRowAlias, nexusRowName, typedSideHead, useNexusMenu, windowed } from "@/components/nexus/NexusRow";
 import NexusPages from "@/components/nexus/NexusPages";
 import { NexusPaneDrag, NexusPaneSortable, paneCandidateName, paneRowName, paneDragStyle } from "@/components/nexus/NexusPaneList";
 import type { NexusController } from "@/components/nexus/useNexusController";
 import { PlayerGlyph } from "@/components/player/PlayerGlyph";
+import { ExcerptDialog } from "@/components/resources/ExcerptDisclosure";
 import { ExcerptText } from "@/components/resources/ResourceBody";
 import Button from "@/components/ui/Button";
 import { Legend, LegendSign } from "@/components/ui/Legend";
@@ -26,6 +27,7 @@ import { placeRows, rowName, searchContinuation, TEXT_ACTIONS } from "@/lib/nexu
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
 import { playerStatus } from "@/lib/player/barModel";
 import { usePlayerSession } from "@/lib/player/playerRuntime";
+import type { ResourceItem } from "@/lib/resources/items";
 import { cx } from "@/lib/ui/cx";
 import { isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
@@ -76,7 +78,9 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   }, []);
   const taskPointerId = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [excerpt, setExcerpt] = useState<{ item: ResourceItem; opener: HTMLElement | null } | null>(null);
   if (!controller.open && expanded) setExpanded(false);
+  if (!controller.open && excerpt !== null) setExcerpt(null);
   const typed = controller.rootMode === "Typed";
   const holding = typed || controller.held !== null;
   const { hold, tap } = usePress({
@@ -146,10 +150,12 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const closedCount = earlier.filter(row => row.action.kind === "Available" && row.action.target.kind === "RestorePane").length;
   const openRows = controller.groups.find(group => group.id === "Open")?.rows ?? [];
   const menuRows = [
-    ...names.filter(row => row.action.kind === "Available" && (row.item || row.key.startsWith("Destination:"))),
+    ...(passagesShown ? results : names).filter(hasNexusMenu),
     ...(holding ? [] : PLACES),
   ];
-  const { thing: menuGesture, more } = useNexusMenu(controller, menuRows);
+  const { thing: menuGesture, more } = useNexusMenu(controller, menuRows, {
+    showExcerpt: (item, opener) => setExcerpt({ item, opener }),
+  });
   const activate = (row: NexusRow, event: TargetActivationEvent) => {
     const activation = targetActivation(event);
     if (!activation) return;
@@ -359,6 +365,8 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
       onPointerDownCapture={event => { taskPointerId.current = event.pointerId; }}
       onPointerCancelCapture={event => { if (taskPointerId.current === event.pointerId) taskPointerId.current = null; }} onClickCapture={admitClick}>
       {controller.page.kind === "Root" ? root : <NexusPages scrollRef={importBody} controller={controller} mobile />}
+      {excerpt !== null ? <ExcerptDialog item={excerpt.item} onClose={() => setExcerpt(null)}
+        returnFocusTo={() => excerpt.opener?.isConnected ? excerpt.opener : headingRef.current} /> : null}
     </div>
   </MobileSheet>;
 }
