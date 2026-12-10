@@ -437,7 +437,7 @@ function SearchResults({ query, accountId, shown, inputRef, commit, collation }:
     return holdingWithdrawal
       ? <li key={id} data-collection-row-id={id} style={heldDiscoverySlotStyle(slotHeights.get(id) ?? null)} aria-hidden="true" />
       : <SearchResult key={id} row={row} selection={visit.selection} podcastSubject={stale ? undefined : podcastFor(row)}
-          revalidateFeeds={actionFacts.revalidate} afterRemoval={afterRemoval(group, index)} />;
+          revalidateFeeds={() => actionFacts.revalidate({ passive: true })} afterRemoval={afterRemoval(group, index)} />;
   };
   return <PaneRefreshAnchor identity={visit.adopted?.key ?? key} value={refreshValue} ready={enabled && !stale}>
     <div ref={root} data-pane-return-scope="Search.Results" onPointerDownCapture={select} onFocusCapture={select} onKeyDownCapture={event => {

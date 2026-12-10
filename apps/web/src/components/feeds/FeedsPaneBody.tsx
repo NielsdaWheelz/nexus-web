@@ -245,7 +245,7 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
             imageUrl: row.image_url,
             contributors: row.contributors,
           }),
-          menu: { thing: { kind: "Feed", feed: row }, revalidate: rawList.revalidate },
+          menu: { thing: { kind: "Feed", feed: row }, revalidate: () => rawList.revalidate({ passive: true }) },
         }))}
         status={list.status === "loading" ? "loading" : "ready"}
         ariaLabel={`subscribed ${noun}`}
