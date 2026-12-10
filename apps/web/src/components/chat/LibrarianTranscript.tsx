@@ -259,7 +259,8 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
             {turn && formats
               ? <ChatTurn turn={turn} passage={passage}
                   day={newDay ? { label: newYear ? `${label} ${year}` : label, full: formats.full.format(date) } : null}
-                  time={formats.time.format(date)} refresh={history.revalidate} onInspect={scroll.handle.inspectDisclosure}
+                  time={formats.time.format(date)} refresh={history.revalidate} revalidateMenu={() => history.revalidate({ passive: true })}
+                  onInspect={scroll.handle.inspectDisclosure}
                   onRetry={() => onRetry(turn.run_id)} retryBlocked={retryBlocked} inlineAttachments={references.inlineAttachments}
                   citationPassages={references.passagesByMessage.get(turn.assistant_message.id) ?? EMPTY_CITATION_PASSAGES}
                   onReadTurn={bodies.adopt} onRevealReferences={references.reveal} />

@@ -164,7 +164,8 @@ export function useNexusMenu(controller: NexusController, rows: readonly NexusRo
     const library = actionOwner?.kind === "Library" && item?.action_ref === `library:${actionOwner.library.id}`
       ? actionOwner.library : null;
     const thing: Thing = summary ? { kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null }
-      : library ? { kind: "Library", library } : { kind: "Ref" };
+      : library ? { kind: "Library", library }
+      : item && actionOwner?.kind === "Message" ? { kind: "Message", ref: item.action_ref, turn: actionOwner } : { kind: "Ref" };
 
     const stillShown = () => {
       const { controller: current, rows } = live.current;

@@ -8,10 +8,10 @@ import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
 import * as Icon from "@/lib/ui/icons";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { useOutcome } from "@/components/feedback/Feedback";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import Button from "@/components/ui/Button";
 import { MarkdownMessage, TextPreview } from "./MarkdownMessage";
 import type { CitationPassages } from "@/lib/chat/markdownPassages";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import { useFailedReadRepair } from "@/lib/api/serverState";
@@ -39,7 +39,7 @@ const FAILURE_REASON = {
 
 /** Tailing paints one pending turn. A terminal read alone adopts its final text,
  * citations, trust trail and capabilities; stream loss never implies failure. */
-export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, retryBlocked, day, time, inlineAttachments, citationPassages, onReadTurn, onRevealReferences }: {
+export default function ChatTurn({ turn, passage, refresh, revalidateMenu, onInspect, onRetry, retryBlocked, day, time, inlineAttachments, citationPassages, onReadTurn, onRevealReferences }: {
   turn: Turn;
   passage: { messageId: string; start: number; end: number } | null;
   day: { label: string; full: string } | null;
@@ -48,6 +48,7 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
   inlineAttachments: boolean;
   citationPassages: CitationPassages;
   refresh(): void;
+  revalidateMenu(): void;
   onRetry(): void;
   onReadTurn(turn: Turn): void;
   onInspect(trigger: HTMLElement): void;
@@ -153,8 +154,9 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
   const shown = run?.run_selection.display_at_dispatch;
   const longQuestion = saved.user_message.content.length > 280 || /\r?\n[ \t]*\r?\n/.test(saved.user_message.content);
   const Question = longQuestion ? "p" : "h2";
+  const { thing, controls } = useMessageTools(saved, text, revalidateMenu);
   if (defect) throw defect.error;
-  return <article className={styles.leaf}>
+  return <article {...thing} className={styles.leaf}>
     <div className={styles.message} data-message-id={saved.user_message.id} data-role="user" role="group" aria-label="your message">
       {day ? <div className={styles.day}>
         <time className={styles.dayTime} dateTime={saved.user_message.created_at} aria-label={day.full}>{day.label}</time>
@@ -203,7 +205,7 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
         </div>
         <div className={styles.footRight}>
           {saved.can_cancel ? <Button disabled={stopping || !!stopped} onClick={() => void stop()}>cancel</Button> : null}
-          <div className={styles.quiet}><MessageMenu pending={pending} messageId={message.id} content={text} question={saved.user_message} /></div>
+          <div className={styles.quiet}>{controls}</div>
         </div>
       </div>
       {message.trust_trail ? <MessageDetails id={detailsId} message={message} actions={actions} open={details} undone={undone} trigger={trigger} onInspect={onInspect} /> : null}
@@ -211,7 +213,8 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
   </article>;
 }
 
-function MessageMenu({ pending, messageId, content, question }: { pending: boolean; messageId: string; content: string; question: { id: string; content: string } }) {
+function useMessageTools(turn: Turn, content: string, revalidate: () => void) {
+  const { user_message: question, assistant_message: answer, run_id, can_retry, can_delete } = turn;
   const answerCopy = useCopyFeedback(content);
   const questionCopy = useCopyFeedback(question.content);
   const copyTrigger = useRef<HTMLButtonElement>(null);
@@ -226,15 +229,20 @@ function MessageMenu({ pending, messageId, content, question }: { pending: boole
     } }]);
     else setDefect({ error });
   });
-  const ref = canonicalResourceRef({scheme: "message", id: messageId});
+  const ref = canonicalResourceRef({ scheme: "message", id: answer.id });
+  const { thing, more } = useThingMenu(() => ({
+    head: { title: truncateText(question.content, 120) || "librarian turn" },
+    thing: { kind: "Message", ref, turn: { run_id, user_message_id: question.id, can_retry, can_delete } },
+    open: null, link: answer.status === "pending" ? null : directLinkSource(ref, truncateText(content, 120) || "librarian answer"),
+    here: [{ kind: "Available", verb: "CopyQuestion", run: () => copyText(question, questionCopy.copy) }],
+    revalidate,
+  }), { touch: "Select" });
   if (defect) throw defect.error;
-  return <><Button ref={copyTrigger} iconOnly icon={answerCopy.copied ? <Icon.Check /> : <Icon.Copy />} aria-label="copy answer" disabled={!content} onClick={() => void copyText({ id: messageId, content }, answerCopy.copy)} />
+  const controls = <><Button ref={copyTrigger} iconOnly icon={answerCopy.copied ? <Icon.Check /> : <Icon.Copy />} aria-label="copy answer" data-row-actions-control=""
+    disabled={!content} onClick={() => void copyText({ id: answer.id, content }, answerCopy.copy)} />
     {answerCopy.occurrence ? <Announcement text="copied" level="Polite" occurrence={answerCopy.occurrence} /> : null}
     {questionCopy.occurrence ? <Announcement text="copied" level="Polite" occurrence={questionCopy.occurrence} /> : null}
-    <ContextualActionMenu label="turn actions" title="turn actions" subjectKey={ref} resourceRef={ref}
-      linkSource={pending ? null : directLinkSource(ref, truncateText(content, 120) || "librarian answer")} navigation={null}
-      omitResourceActions={["RetryTurn"]} sections={[{id: "Occurrence", actions: [{
-        kind: "command", id: "CopyQuestion", label: "copy question", icon: null,
-        onSelect: () => void copyText(question, questionCopy.copy),
-      }]}]} renderTrigger={binding => <OverflowMenuButton {...binding} />} /></>;
+    <OverflowMenuButton {...more} aria-label="turn actions" data-row-actions-control="" data-row-focusable="" />
+  </>;
+  return { thing, controls };
 }
