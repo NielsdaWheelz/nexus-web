@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Leaf } from "@/components/notes/Leaf";
 import { parseBody, type InlineNode } from "@nexus/authored/body";
 import { selectedExcerpt } from "@nexus/authored/excerpt";
@@ -14,22 +14,22 @@ import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
 import ReaderExcerpt from "@/components/resources/ReaderExcerpt";
 import Button from "@/components/ui/Button";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
-import { useAuthoredActions } from "@/lib/actions/useAuthoredActions";
 import { createRandomId } from "@/lib/createRandomId";
 import { formatLocalDateInTimeZone } from "@/lib/localDate";
+import { useAuthoredThing } from "@/lib/menus/useAuthoredThing";
 import { ACCOUNT_DAY_UNAVAILABLE, useAccountToday } from "@/lib/notes/accountDay";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { cardsDueLabel, tryWorkCommand, useWorkHistory } from "@/lib/notes/work";
 import { usePaneChrome, usePaneTitleYield } from "@/lib/panes/paneChrome";
-import { usePaneIsPresented } from "@/lib/panes/paneRuntime";
-import { highlightSourceHref, localResourceHref } from "@/lib/resources/localResource";
-import type { MenuOption } from "@/lib/ui/actionDescriptor";
+import { usePaneIsPresented, usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { directLinkSource } from "@/lib/resourceGraph/links";
+import { highlightSourceHref, localResourceHref, localResourceLabel } from "@/lib/resources/localResource";
 import { isEditableTarget, isInteractiveTarget } from "@/lib/ui/eventTarget";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 import styles from "./cards.module.css";
 
 type Resource = QueriedResourceProjection;
-type Held = {card: Resource} & ({phase: "question"} | {phase: "revealing"} | {phase: "answer"; answer: Resource | null});
+type Held = {card: Resource; visit: symbol} & ({phase: "question"} | {phase: "revealing"} | {phase: "answer"; answer: Resource | null});
 
 export default function CardsPaneBody() {
   const today = useAccountToday();
@@ -69,32 +69,30 @@ export default function CardsPaneBody() {
     if (held !== null) setHeld(null);
     if (restoredRef !== null) setRestoredRef(null);
   } else if (held === null && question.data !== null && questionRevision === dueRevision) {
-    if (candidate?.work?.designation.enabled && candidate.work.card) setHeld({card: candidate, phase: "question"});
+    if (candidate?.work?.designation.enabled && candidate.work.card) setHeld({card: candidate, visit: Symbol(), phase: "question"});
     if (restoredRef !== null) setRestoredRef(null);
   } else if (held?.phase === "revealing" && answerRead.result !== null) {
-    setHeld({card: held.card, phase: "answer", answer: answerRead.result.resource});
+    setHeld({...held, phase: "answer", answer: answerRead.result.resource});
   }
 
-  const advance = (revision: string, leaving?: string) => {
+  const advance = (revision: string, visit?: symbol) => {
     setAfterRevision(previous => BigInt(revision) > previous ? BigInt(revision) : previous);
-    setHeld(previous => leaving !== undefined && previous?.card.ref !== leaving ? previous : null);
+    setHeld(previous => visit !== undefined && previous?.visit !== visit ? previous : null);
   };
-  const ref = held?.card.ref ?? null;
-  const authored = useAuthoredActions(ref, (id, receipt) => {
-    if (ref !== null && (id === "StopCard" || id === "DeleteNote")) advance(receipt.store_revision, ref);
+  const pane = usePaneRuntime();
+  const card = held?.card ?? null;
+  const authored = useAuthoredThing(card, history ?? undefined);
+  const label = useMemo(() => card === null ? "cards" : localResourceLabel(card), [card]);
+  const thing = authored.thing();
+  const href = card === null ? null : localResourceHref(card);
+  usePaneChrome(held === null || thing.kind !== "Authored" ? {displayTitle: "cards"} : {
+    displayTitle: "cards",
+    headerMenu: {
+      title: label, here: [], revalidate: authored.revalidate, link: directLinkSource(held.card.ref, label),
+      open: pane && href ? {originPaneId: pane.paneId, target: {href, labelHint: label}} : null,
+      thing: {...thing, onCommitted: revision => advance(revision, held.visit)},
+    },
   });
-  const {prepare} = authored;
-  useEffect(() => {
-    if (ref === null) return;
-    const controller = new AbortController();
-    prepare(controller.signal);
-    return () => controller.abort();
-  }, [ref, prepare]);
-  const menu: MenuOption[] = ref === null ? [] : [
-    {kind: "link", id: "Open", label: "open note", icon: null, href: `/notes/${ref.slice(11)}`},
-    ...(authored.read?.actions.filter(action => action.id === "StopCard" || action.id === "DeleteNote") ?? []),
-  ];
-  usePaneChrome({displayTitle: "cards", menuActions: menu});
   usePaneTitleYield(title);
   const settledEmpty = current?.total === 0 && head === null;
   usePaneReturnReady(today === null || held !== null || settledEmpty || due.error !== null || question.error !== null, dueRevision);
@@ -108,7 +106,7 @@ export default function CardsPaneBody() {
 
   function reveal() {
     focusNext.current = true;
-    setHeld(previous => previous?.phase === "question" ? {card: previous.card, phase: "revealing"} : previous);
+    setHeld(previous => previous?.phase === "question" ? {...previous, phase: "revealing"} : previous);
   }
 
   async function grade(value: 1 | 3) {
@@ -135,10 +133,10 @@ export default function CardsPaneBody() {
       focusNext.current = true;
       if (commit !== null) {
         setLastReviewDay(day);
-        advance(commit.store_revision, ref);
+        advance(commit.store_revision, held.visit);
       } else {
         // The held card can become unavailable elsewhere while it is on screen.
-        advance((await (await history.runtime.store).readReplica()).store_revision, ref);
+        advance((await (await history.runtime.store).readReplica()).store_revision, held.visit);
       }
     } catch (error) {
       setFailure({error});

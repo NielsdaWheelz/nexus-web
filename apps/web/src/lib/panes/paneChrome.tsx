@@ -107,7 +107,7 @@ export interface PaneDrawing {
 }
 
 /** The pane body owns the displayed noun and its passive read. The shell supplies its title and controls. */
-export type PaneMenu = Omit<Subject, "head" | "open"> & Pick<MenuHead, "cover">;
+export type PaneMenu = Omit<Subject, "head" | "open"> & Partial<Pick<Subject, "open"> & Pick<MenuHead, "title" | "cover">>;
 
 interface PaneChromeBody {
   /** Source menus borrow their actual mounted writing history. */

@@ -24,9 +24,9 @@ export function performAuthored(choice: AuthoredChoice, ctx: ActionContext, run:
   };
   const write = async (intent: WorkIntent, history: OutlineHistory | null) => {
     const writing = writer();
-    try { await (history ? workCommand(history, intent) : writing.run(intent)); }
+    try { return await (history ? workCommand(history, intent) : writing.run(intent)); }
     catch (error) {
-      if (error instanceof LocalCommitError) { await error.completion; return; }
+      if (error instanceof LocalCommitError) return await error.completion;
       if (error instanceof WorkConversionError) throw new ResourceActionFailure({ fact: workConversion });
       if (error instanceof WorkUnavailableError) throw new ResourceActionFailure({ fact: error.message });
       throw error;
@@ -35,7 +35,8 @@ export function performAuthored(choice: AuthoredChoice, ctx: ActionContext, run:
   switch (choice.act) {
     case "Edit": return navigate(choice.entry.kind, choice.href, choice.entry);
     case "Designate": return command(choice.id, async () => {
-      await write({ kind: "set_work_designation", ref, designation: choice.designation }, choice.history);
+      const receipt = await write({ kind: "set_work_designation", ref, designation: choice.designation }, choice.history);
+      if (ctx.isActive()) choice.onCommitted?.(receipt.store_revision);
       say(choice.done);
     }, { tracked: true });
     case "History": return command("HabitHistory", () => ctx.overlays.open({
@@ -54,21 +55,24 @@ export function performAuthored(choice: AuthoredChoice, ctx: ActionContext, run:
     }
     case "Remove": return command(choice.id, async () => {
       const writing = writer();
-      const settle = () => {
+      const settle = (revision: string) => {
         if (!ctx.isActive()) return;
         settleDeletedResourcePanes({ workspace: ctx.workspace(), deletedRef: ref, fallbackHref: "/notes" });
+        choice.onCommitted?.(revision);
         ctx.feedback.say({ fact: choice.done });
       };
-      try { await deleteResource(writing, { ref }); }
+      let revision: string;
+      try { revision = (await deleteResource(writing, { ref })).store_revision; }
       catch (error) {
         if (error instanceof LocalCommitError) {
-          void error.completion.then(() => { settle(); revalidate(); }, () => undefined);
+          void error.completion.then(receipt => { settle(receipt.store_revision); revalidate(); }, () => undefined);
           throw new ResourceActionFailure({ fact: "couldn’t delete it yet.", reason: "the change isn’t saved on this device." });
         }
         const current = await (await writing.store).query({ kind: "resource", ref });
         if (current.rows.some(row => row.resource.visible)) throw error;
+        revision = current.store_revision;
       }
-      settle();
+      settle(revision);
     }, { tracked: true, afterRemoval: focus.returnFocusFallback });
   }
 }

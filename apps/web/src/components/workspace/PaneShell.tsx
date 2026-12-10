@@ -423,7 +423,7 @@ function PaneView({
   if (close) deskRows.push({ kind: "Available", verb: "ClosePane", run: close });
   const headerMenu = body?.headerMenu;
   const byline = header.kind === "Resource" && header.resource.status === "Ready" ? header.resource.byline : undefined;
-  const menuHead = { title: header.title, cover: headerMenu?.cover,
+  const menuHead = { title: headerMenu?.title ?? header.title, cover: headerMenu?.cover,
     byline: byline?.kind === "Authors" ? byline.authors.map(author => author.label).join(", ") : byline?.label };
   const unconverted = !headerMenu && body &&
     (body.resourceRef || body.resourceActions || body.drawing || body.menuActions?.length || primary && !primary.keepOnNarrowHeader);
@@ -451,7 +451,7 @@ function PaneView({
       companionAction={inspector}
       menu={unconverted ? { kind: "Existing", here, deskRows, menuActions } : { kind: "Subject", subject: {
         thing: headerMenu?.thing ?? { kind: "Ref" }, link: headerMenu?.link ?? null, revalidate: headerMenu?.revalidate ?? (() => {}),
-        head: menuHead, open: null, here: [...here, ...(headerMenu?.here ?? []), ...deskRows],
+        head: menuHead, open: headerMenu?.open ?? null, here: [...here, ...(headerMenu?.here ?? []), ...deskRows],
       } }}
       onClose={close}
       resourceRef={body?.resourceRef}

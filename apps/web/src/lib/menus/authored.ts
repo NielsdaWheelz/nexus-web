@@ -19,6 +19,7 @@ export type AuthoredThing = Readonly<{
   today: LocalDate | null;
   history: OutlineHistory | null;
   editor?: AuthoredEditorBinding;
+  onCommitted?: (revision: string) => void;
 }>;
 
 type AuthoredEditor = Extract<WorkspacePaneEntry, { kind:
@@ -26,8 +27,10 @@ type AuthoredEditor = Extract<WorkspacePaneEntry, { kind:
 type RemoveAction = "DeletePage" | "DeleteNote" | "DeleteHighlight";
 type AuthoredAct =
   | { readonly act: "Edit"; readonly href: string; readonly entry: AuthoredEditor }
-  | { readonly act: "Remove"; readonly id: RemoveAction; readonly done: string }
-  | { readonly act: "Designate"; readonly id: ActionId; readonly designation: WorkDesignation; readonly history: OutlineHistory | null; readonly done: string }
+  | (Pick<AuthoredThing, "onCommitted"> & (
+      | { readonly act: "Remove"; readonly id: RemoveAction; readonly done: string }
+      | { readonly act: "Designate"; readonly id: ActionId; readonly designation: WorkDesignation; readonly history: OutlineHistory | null; readonly done: string }
+    ))
   | { readonly act: "Todo"; readonly value: TodoChoice; readonly today: LocalDate; readonly history: OutlineHistory | null }
   | { readonly act: "History"; readonly history: OutlineHistory; readonly date: LocalDate };
 
@@ -44,7 +47,7 @@ type RemovalVerb = RemoveAction | typeof deleteWork[keyof typeof deleteWork];
 type DesignationVerb = typeof tracking[keyof typeof tracking][0 | 2] | "MakeTodo" | "MakeHabit";
 
 export function authoredChoices(thing: AuthoredThing, title: string, device: Device, add: AddRow, block: BlockRow) {
-  const { record, pending, today, history } = thing;
+  const { record, pending, today, history, onCommitted } = thing;
   const { ref } = record;
   const parsed = parseResourceRef(ref);
   if (parsed === null) return;
@@ -56,7 +59,7 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
     if (thing.editor?.kind === entry.kind) add(verb, { kind: "Here", run: thing.editor.open });
     else if (destination !== null) offer(verb, { act: "Edit", href: destination, entry });
   };
-  const remove = (id: RemoveAction, verb: RemovalVerb = id) => offer(verb, { act: "Remove", id, done: VERBS[verb].done }, blocked(id));
+  const remove = (id: RemoveAction, verb: RemovalVerb = id) => offer(verb, { act: "Remove", id, done: VERBS[verb].done, onCommitted }, blocked(id));
   if ("kind" in record && record.kind === "highlight") {
     const source = highlightSourceHref(record);
     edit(record.body_pm_json === null ? "Annotate" : "EditAnnotation", { kind: "EditHighlightAnnotation", highlightId: id });
@@ -79,7 +82,7 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
   const designation = work?.designation;
   const recorded = work !== null && (work.lifecycle?.state === "done" || work.habit_dates.length > 0 || work.card?.first_on != null);
   const designate = (verb: DesignationVerb, id: ActionId, designation: WorkDesignation, reason?: string) =>
-    offer(verb, { act: "Designate", id, history, designation, done: VERBS[verb].done }, blocked(id, reason));
+    offer(verb, { act: "Designate", id, history, designation, done: VERBS[verb].done, onCommitted }, blocked(id, reason));
   if (designation) {
     const [stop, stopId, resume, resumeId] = tracking[designation.kind];
     designate(designation.enabled ? stop : resume, designation.enabled ? stopId : resumeId, { ...designation, enabled: !designation.enabled });

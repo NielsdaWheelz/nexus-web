@@ -10,7 +10,7 @@ import { createElement, useCallback, useState, useSyncExternalStore } from "reac
 import type { LocalDate, ResourceProjection } from "@nexus/authored/types";
 import { useOptionalAuthoredStore } from "@/lib/authored/provider";
 import { useWritingRuntime } from "@/lib/notes/hooks";
-import { LocalCommitError, type LocalCommit } from "@/lib/notes/runtime";
+import { LocalCommitError } from "@/lib/notes/runtime";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { deleteResource } from "@/lib/resourceGraph/links";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
@@ -40,7 +40,7 @@ const noSubscription = () => () => {};
  * `prepare` reads the local projection once per menu request; nothing stays subscribed.
  * `read.actions` is empty unless `ref` is an owned authored resource (a source stub never is).
  */
-export function useAuthoredActions(ref: string | null, onCommitted?: (id: ActionId, receipt: LocalCommit) => void): {
+export function useAuthoredActions(ref: string | null): {
   readonly prepare: (signal: AbortSignal) => void;
   readonly read: { readonly request: AbortSignal; readonly label: string | null; readonly actions: readonly ActionDescriptor[] } | null;
 } {
@@ -94,14 +94,12 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
     const settle = () => { if (ctx.isActive()) settleDeletedResourcePanes({ workspace: ctx.workspace(), deletedRef: owned, fallbackHref: "/notes" }); };
     const workKind = resource.kind === "note" ? resource.work?.designation.kind : null;
     const remove = (actionId: "DeleteNote" | "DeletePage" | "DeleteHighlight") => command(actionId, async () => {
-      const finish = (receipt: LocalCommit) => {settle(); onCommitted?.(actionId, receipt);};
-      let receipt: LocalCommit;
       try {
-        receipt = await deleteResource(writing, { ref: owned });
+        await deleteResource(writing, { ref: owned });
       } catch (error) {
         if (error instanceof LocalCommitError) {
           // the runtime keeps the frozen delete and its retry beside the affected writing; panes settle whenever it lands.
-          void error.completion.then(finish, () => undefined);
+          void error.completion.then(settle, () => undefined);
           throw new ResourceActionFailure({ fact: "couldn’t delete it yet.", reason: "the change isn’t saved on this device." });
         }
         // deleted elsewhere between choosing and confirming is a refusal; anything else is a defect.
@@ -109,7 +107,7 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
         if (current.rows.length > 0) throw error;
         throw new ResourceActionFailure({ fact: "it was already deleted." });
       }
-      finish(receipt);
+      settle();
     }, { tracked: true, blocked: pending, label: workKind ? `delete this ${workKind}` : undefined,
       confirmation: workKind ? {title: `delete this ${workKind}?`,
         body: workKind === "card" ? "deletes the note “{title}” everywhere. its answer stays."
@@ -121,19 +119,17 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
         const work = resource.work, designation = work?.designation ?? null;
         const recorded = work !== null && (work.lifecycle?.state === "done" || work.habit_dates.length > 0 || work.card?.first_on != null);
         const conversion = "use a new note to change work type while completion history exists.";
-        const write = async (id: ActionId, intent: WorkIntent) => {
+        const write = async (intent: WorkIntent) => {
           try {
-            let receipt: LocalCommit;
-            if (history) receipt = await workCommand(history, intent);
-            else {try {receipt = await writing.run(intent);} catch (error) {if (error instanceof LocalCommitError) receipt = await error.completion; else throw error;}}
-            onCommitted?.(id, receipt);
+            if (history) await workCommand(history, intent);
+            else {try {await writing.run(intent);} catch (error) {if (error instanceof LocalCommitError) await error.completion; else throw error;}}
           } catch (error) {
             if (error instanceof WorkConversionError) throw new ResourceActionFailure({fact:conversion});
             if (error instanceof WorkUnavailableError) throw new ResourceActionFailure({fact:error.message});
             throw error;
           }
         };
-        const change = (id: ActionId, label: string, intent: WorkIntent, blocked?: string) => command(id, () => write(id, intent),
+        const change = (id: ActionId, label: string, intent: WorkIntent, blocked?: string) => command(id, () => write(intent),
           {label, tracked:true, confirmation:null, blocked:pending ?? blocked});
         const actions: ActionDescriptor[] = [];
         if (designation) {
@@ -164,7 +160,7 @@ export function useAuthoredActions(ref: string | null, onCommitted?: (id: Action
                 if (day === null) return;
                 const label = ACTION_CATALOG[id].label;
                 const choose = (fact: TodoChoice) => run({ref: owned, id, label, feedbackLabel: label, title,
-                  confirmation: null, tracked: true, execute: () => write(id, fact.kind === "Status"
+                  confirmation: null, tracked: true, execute: () => write(fact.kind === "Status"
                     ? {kind: "set_todo", ref: owned, today: day, lifecycle: fact.lifecycle}
                     : {kind: "set_todo", ref: owned, today: day, lifecycle: null, due_date: fact.date})});
                 const paneId = triggerEl?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? pane?.paneId ?? null;
