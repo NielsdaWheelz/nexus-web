@@ -52,14 +52,15 @@ export interface Positioner {
   /** Position cancellation ends with movement; inspection paint retains its host's lifetime. */
   position(to: PositionCommand, signal: AbortSignal, inspectionSignal: AbortSignal | null): Promise<NavOutcome>;
 }
+export const LINK_REPLACED = "ReaderLinkReplaced";
 export interface Position {
   state(): NavState;
   inspect(input: {
     readonly target: ReaderTarget | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
     readonly signal?: AbortSignal;
-  }, kind?: "inspect" | "entry"): Promise<NavOutcome>;
-  /** A fresh entry (deep link): exploring from the start, origin = the saved cursor. */
-  enter(target: ReaderTarget, saved: Locator | null): Promise<NavOutcome>;
+  }): Promise<NavOutcome>;
+  /** A followed link keeps the admitted excursion origin or saved cursor. */
+  enter(target: ReaderTarget, origin: NavState["origin"], from: "Bind" | "Bound", signal?: AbortSignal): Promise<NavOutcome>;
   restore(placement: Placement, state: NavSnapshot, signal?: AbortSignal): Promise<NavOutcome>;
   restoreSaved(locator: Locator, signal?: AbortSignal): Promise<NavOutcome>;
   seek(): { settle(moved: boolean): void; cancel(): void } | null;
@@ -79,6 +80,7 @@ export interface Position {
   cancel(): void;
   interrupt(early?: NavState["origin"]): void;
   dismissNavigationFailure(expected: NavigationFailure): void;
+  showOpenFailure(reason: NavFailure): void;
   retireNavigationAttempt(): void;
   invalidateOrigin(identity: string): void;
 }
@@ -102,7 +104,7 @@ interface Request {
 }
 
 type PositionEvent =
-  | { readonly kind: "Begin"; readonly command: Request["kind"]; readonly saved: Locator | null; readonly departure: Placement | null }
+  | { readonly kind: "Begin"; readonly command: Request["kind"]; readonly origin: NavState["origin"] | undefined; readonly departure: Placement | null }
   | { readonly kind: "Settle"; readonly command: Request["kind"]; readonly operation: NavigationFailure["operation"];
       readonly previous: NavSnapshot; readonly outcome: NavOutcome; readonly returned: boolean }
   | { readonly kind: "Input"; readonly origin: NavState["origin"] | undefined };
@@ -110,12 +112,12 @@ type PositionEvent =
 export function decide(state: NavState, event: PositionEvent): NavState {
   switch (event.kind) {
     case "Begin": {
-      const { command, saved, departure } = event;
+      const { command, origin, departure } = event;
       const exploring = command === "inspect" || command === "entry";
       return {
         ...state,
         mode: exploring ? "Exploring" : state.mode,
-        origin: command === "entry" ? saved && { kind: "saved", locator: saved }
+        origin: command === "entry" ? origin ?? null
           : command === "inspect" && state.mode === "Reading" && departure !== null
             ? { kind: "placement", placement: departure } : state.origin,
         originUnavailable: command === "entry" ? false : state.originUnavailable,
@@ -177,13 +179,13 @@ export function createPosition(
   function begin(
     kind: Request["kind"],
     operation: NavigationFailure["operation"],
-    saved: Locator | null = null,
     inputOrigin: NavState["origin"] | undefined = undefined,
+    from?: "Bind" | "Bound",
   ): Request | null {
     if (kind !== "reflow") reflowTarget = null;
     // A superseded request keeps its departure: the viewport may be mid-move.
     const departure =
-      kind === "inspect" || kind === "return"
+      kind === "inspect" || kind === "return" || kind === "entry" && from === "Bound"
         ? surface()?.capture() ?? request?.departure ?? null
         : null;
     const previous = request?.previous ?? {
@@ -196,7 +198,7 @@ export function createPosition(
       fail(operation, "CaptureUnavailable");
       return null;
     }
-    if (kind === "inspect" && state.mode === "Reading" && !state.positioning) {
+    if ((kind === "inspect" || kind === "entry") && state.mode === "Reading" && !state.positioning) {
       hooks.beforeExplore();
     }
     const next: Request = {
@@ -209,7 +211,7 @@ export function createPosition(
       inspectionSignal: null,
     };
     request = next;
-    publish(decide(state, { kind: "Begin", command: kind, saved, departure }));
+    publish(decide(state, { kind: "Begin", command: kind, origin: inputOrigin, departure }));
     return next;
   }
 
@@ -272,7 +274,10 @@ export function createPosition(
     if (req === null || signal === undefined) return run(req, target);
     const abort = () => {
       req.controller.abort();
-      if (request === req) cancel();
+      if (request !== req) return;
+      const departure = req.kind === "entry" && signal.reason === LINK_REPLACED ? req.departure : null;
+      cancel();
+      if (departure !== null) void run(begin("reflow", "Reflow"), departure);
     };
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
@@ -285,26 +290,31 @@ export function createPosition(
 
   return {
     state: () => state,
-    async inspect({ target, signal }, kind = "inspect") {
+    async inspect({ target, signal }) {
       if (signal?.aborted) return { kind: "Cancelled" };
-      const req = begin(kind, "Open");
+      const req = begin("inspect", "Open");
       if (req === null) return { kind: "Unavailable", reason: "CaptureUnavailable" };
       req.inspectionSignal = signal ?? null;
       return ownedRun(req, target, signal);
     },
-    enter: (target, saved) => run(begin("entry", "Open", saved, saved && { kind: "saved", locator: saved }), target),
+    enter(target, origin, from, signal) {
+      if (signal?.aborted) return Promise.resolve({ kind: "Cancelled" });
+      const req = begin("entry", "Open", origin, from);
+      if (req !== null) req.inspectionSignal = signal ?? null;
+      return ownedRun(req, target, signal);
+    },
     async restore(placement, previous, signal) {
       if (signal?.aborted) return { kind: "Cancelled" };
       cancel();
       publish({ mode: previous.mode, origin: previous.origin, originUnavailable: previous.originUnavailable, positioning: false, failure: null });
-      const req = begin("reflow", "Restore", null, previous.mode === "Exploring" ? previous.origin : { kind: "placement", placement });
+      const req = begin("reflow", "Restore", previous.mode === "Exploring" ? previous.origin : { kind: "placement", placement });
       return ownedRun(req, placement, signal);
     },
     restoreSaved(locator, signal) {
       if (signal?.aborted) return Promise.resolve({ kind: "Cancelled" });
       const target = hooks.locate(locator);
       if (target === null) return Promise.resolve({ kind: "Unavailable", reason: "TargetUnavailable" });
-      return ownedRun(begin("apply", "Restore", null, { kind: "saved", locator }), target, signal);
+      return ownedRun(begin("apply", "Restore", { kind: "saved", locator }), target, signal);
     },
     apply(to, purpose, signal) {
       return signal?.aborted ? Promise.resolve({ kind: "Cancelled" }) : ownedRun(begin("apply", purpose), to, signal);
@@ -375,6 +385,7 @@ export function createPosition(
     dismissNavigationFailure(expected) {
       if (state.failure === expected) publish({ ...state, failure: null });
     },
+    showOpenFailure: reason => { fail("Open", reason); },
     retireNavigationAttempt,
     invalidateOrigin(identity) {
       const { origin } = state;

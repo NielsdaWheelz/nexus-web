@@ -179,7 +179,7 @@ export function placeSelection(doc: ReaderDocument, mediaId: string,
     start:span.start - unit.sourceStartOffset, end:span.end - unit.sourceStartOffset}};
 }
 
-function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageState, canonicalSourceRef: string | null): {
+export function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageState, canonicalSourceRef: string | null): {
   target: ReaderTarget; inspection: Inspection;
 } | null {
   const {locator, publication} = passage.capture.value;
@@ -221,7 +221,7 @@ export async function openSavedPassage(
   }
   if (!location) return "Unavailable";
   if (!context.restored) {
-    const outcome = await reader.inspect({ target: location.target, signal: context.signal });
+    const outcome = await reader.follow(context.activationId, location.target, context.signal);
     switch (outcome.kind) {
       case "Unavailable": return "FailureHandled";
       case "Cancelled": return "Cancelled";

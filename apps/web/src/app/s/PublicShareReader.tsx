@@ -28,6 +28,7 @@ import DocumentReaderView, {
 } from "@/lib/documentReader/DocumentReader";
 import type { ReaderTarget } from "@/lib/documentReader/model";
 import { isAbortError } from "@/lib/errors";
+import { useHostPolicy } from "@/lib/host/policy";
 import { readerType } from "@/lib/reader/typography";
 import { publicFetch, publicSource } from "./publicSource";
 import styles from "./publicShare.module.css";
@@ -191,6 +192,7 @@ function SharedDocument({
   const noteRequest = useRef<AbortController | null>(null);
   useEffect(() => () => noteRequest.current?.abort(), []);
   const mark = useMemo(() => sharedMark(share), [share]);
+  const host = useHostPolicy();
   const options = useMemo(() => {
     const target: ReaderTarget | null =
       mark === null
@@ -206,9 +208,15 @@ function SharedDocument({
     return {
       source: publicSource(token, changed),
       progress: null,
-      entry: { kind: "Public" as const, target },
+      entry: { visit: null, link() {
+        const href = "/s#share=" + token;
+        if (!target || host.hasSourceOffer(href)) return null;
+        const activation = crypto.randomUUID();
+        host.offerSource(href, activation);
+        return { kind: "Share" as const, target, spend: () => host.spendSource(activation) };
+      } },
     };
-  }, [changed, mark, token]);
+  }, [changed, host, mark, token]);
   const reader = useDocumentReader(token, options);
   const identity = useReaderState(reader, (state) =>
     state.document.status === "ready" ? state.document.doc.identity : null,
