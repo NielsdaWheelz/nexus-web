@@ -70,7 +70,7 @@ export default function TextSurface({
   const placement = useRef<Placement | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
-  const hovered = useRef("");
+  const hovered = useRef<string | null>(null);
   const linkDestinations = useRef(new WeakMap<HTMLAnchorElement, ReaderLinkBinding>());
   const [embeds, setEmbeds] = useState<
     readonly (readonly [string, HTMLElement])[]
@@ -98,11 +98,9 @@ export default function TextSurface({
 
   const textMarksAt = useCallback((x: number, y: number, target: EventTarget | null) => {
     if (!(target instanceof Element) || !column.current?.contains(target) || target.closest("a, [data-reader-apparatus-item-id]") || isInteractiveTarget(target, column.current)) return [];
-    const ids = painter.current?.hit(x, y) ?? [];
-    const current = viewRef.current.decorations;
     const unit = target.closest<HTMLElement>("[data-reader-unit]")?.dataset.readerUnit;
-    return current?.identity === identity
-      ? ids.flatMap(id => current.marks.filter(mark => mark.id === id && (mark.anchor.kind !== "text" || mark.anchor.unit === unit)))
+    return viewRef.current.decorations?.identity === identity
+      ? painter.current?.hit(x, y).filter(({ anchor }) => anchor.kind === "text" && anchor.unit === unit) ?? []
       : [];
   }, [identity]);
 
@@ -319,11 +317,12 @@ export default function TextSurface({
 
   /** Hover hit-tests marks under a mouse; only a change is reported. */
   function hover(event: MouseEvent<HTMLDivElement>) {
-    const ids = painter.current?.hit(event.clientX, event.clientY) ?? [];
-    event.currentTarget.style.cursor = ids.length ? "pointer" : "";
-    if (ids.join(" ") === hovered.current) return;
-    hovered.current = ids.join(" ");
-    viewRef.current.onMarks?.({ kind: "hover", ids });
+    const marks = painter.current?.hit(event.clientX, event.clientY) ?? [];
+    event.currentTarget.style.cursor = marks.length ? "pointer" : "";
+    const id = marks.find(({ ink }) => ink.kind === "fill")?.id ?? null;
+    if (id === hovered.current) return;
+    hovered.current = id;
+    viewRef.current.onMarks?.({ kind: "hover", id });
     const note = (event.target as Element).closest<HTMLElement>(
       "[data-reader-apparatus-item-id]",
     );

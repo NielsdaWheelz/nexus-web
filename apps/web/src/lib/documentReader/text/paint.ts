@@ -1,14 +1,14 @@
 // Paint with css custom highlights and bind exact source references to existing links.
 // Each unit within one viewport of the visible band registers StaticRanges in
 // shared highlight names. Marks (topmost first) split into disjoint segments;
-// a segment paints its topmost fill or pencil and keeps every covering id,
+// a segment paints its topmost fill or pencil and keeps every covering mark,
 // topmost first, for hit-testing. A unit repaints when the decorations change,
 // when its dom (re)mounts and when it enters or leaves the window; layout
 // changes need nothing (static ranges follow the text through every reflow).
-import type { Decorations, Inspection, Passage, TextRange } from "../DocumentReader";
+import type { Decorations, Inspection, Mark, Passage, TextRange } from "../DocumentReader";
 import type { TextGeometry } from "./geometry";
 
-type Piece = { start: number; end: number; ids: readonly string[] };
+type Piece = { start: number; end: number; marks: readonly Mark[] };
 type NoteBinding = { before: string | null; written: string };
 
 // WebKit paints decorations only at nonnegative priorities. Find uses 4 and 5.
@@ -51,7 +51,7 @@ function share(owner: string, name: string, ranges: readonly StaticRange[]) {
 export interface Painter {
   paint(decorations: Decorations | undefined, passage: Passage | null | undefined, inspection: Inspection | null | undefined): void;
   /** The marks under a client point, topmost first. */
-  hit(x: number, y: number): readonly string[];
+  hit(x: number, y: number): readonly Mark[];
   /** Units within the paint window; `onNear` hears it change. */
   readonly near: ReadonlySet<string>;
   onNear(listener: () => void): void;
@@ -84,7 +84,7 @@ export function createPainter(
     const marks = near.has(unit)
       ? (decorations?.marks ?? []).flatMap((mark) =>
           mark.anchor.kind === "text" && mark.anchor.unit === unit
-            ? [{ ...mark.anchor, id: mark.id, ink: mark.ink }]
+            ? [{ ...mark.anchor, mark }]
             : [],
         )
       : [];
@@ -105,17 +105,16 @@ export function createPainter(
       if (!active.length) continue;
       active.sort((a, b) => a - b);
       const end = bounds[i + 1];
-      const over = active.map((m) => marks[m]);
-      const ids = over.map((m) => m.id);
+      const over = active.map((m) => marks[m].mark);
       const ranges = pieces(unit, start, end);
       const fill = over.find(mark => mark.ink.kind === "fill")?.ink;
       add(fill?.kind === "fill" ? `hl-${fill.color}` : "hl-pencil", ranges);
-      if (hover?.kind === "mark" && ids.includes(hover.id)) add("hl-hover", ranges);
-      if (ids.includes(decorations?.focused ?? "")) add("hl-focus", ranges);
+      if (hover?.kind === "mark" && over.some(mark => mark.id === hover.id)) add("hl-hover", ranges);
+      if (over.some(mark => mark.id === decorations?.focused)) add("hl-focus", ranges);
       for (const r of ranges) {
         const list = nodes.get(r.startContainer) ?? [];
         nodes.set(r.startContainer, list);
-        list.push({ start: r.startOffset, end: r.endOffset, ids });
+        list.push({ start: r.startOffset, end: r.endOffset, marks: over });
       }
     }
     if (near.has(unit) && hover?.kind === "passage" && hover.anchor.kind === "text" && hover.anchor.unit === unit)
@@ -247,7 +246,7 @@ export function createPainter(
           ?.dataset.readerUnit ?? "";
       const list = (char && index.get(unit)?.get(char.node)) || [];
       const piece = list.find((p) => p.start <= char!.at && char!.at < p.end);
-      return piece?.ids ?? [];
+      return piece?.marks ?? [];
     },
     dispose() {
       observer.disconnect();
