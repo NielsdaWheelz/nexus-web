@@ -14,7 +14,7 @@ import { ACTION_CATALOG } from "@/lib/actions/catalog";
 import { PlacementNote } from "@/lib/documentReader/chrome/ReaderAnnotation";
 import type { ReaderAnnotation } from "@/lib/documentReader/annotations";
 import type { ReaderDestination } from "@/lib/documentReader/location";
-import { sourceTarget } from "@/lib/documentReader/model";
+import { localPoint, sourceTarget, sourceUnit } from "@/lib/documentReader/model";
 import type { Reader } from "@/lib/documentReader/runtime";
 import { useInteractionOwner } from "@/lib/ui/overlay";
 import type { AnnotationVerbs } from "../useAnnotationVerbs";
@@ -47,15 +47,21 @@ export type EvidenceEntry =
 /** Turn an admitted note place into a link the mounted or saved reader can open directly. */
 function noteHref(reader: Reader, resolution: Resolution | null): string | null {
   const current = reader.getState().document;
-  if (current.status !== "ready" || resolution === null) return null;
+  if (current.status !== "ready" || resolution?.kind !== "Resolved" || !reader.navigation) return null;
   const { doc } = current;
+  const { locator } = resolution.anchor;
+  if ("fragment_id" in locator && "start_offset" in locator) {
+    const unit = sourceUnit(doc, locator.fragment_id);
+    const start = localPoint(unit, locator.start_offset);
+    // A piece may show the note's start while clipping its last line.
+    const target = unit && start && start.point.offset < unit.length ? sourceTarget(doc, start) : null;
+    return target ? reader.navigation.href({ source_identity: doc.identity, target }) : null;
+  }
   const local = targetOfResolution(resolution, doc);
-  const target: ReaderDestination["target"] | null = local?.kind === "range"
-    ? sourceTarget(doc, { kind: "point", point: { kind: "text", unit: local.unit, offset: local.start } })
-    : local?.kind === "quads" ? local
+  const target: ReaderDestination["target"] | null = local?.kind === "quads" ? local
     : local?.kind === "point" && local.point.kind === "pdf" ? { kind: "pdf", page: local.point.page, view: { kind: "page_top", zoom: null } }
     : null;
-  return target && reader.navigation ? reader.navigation.href({ source_identity: doc.identity, target }) : null;
+  return target ? reader.navigation.href({ source_identity: doc.identity, target }) : null;
 }
 
 export default function EvidenceRow({ entry, actions, active, presence, placed, unresolvedText, openRequest, reader, revealInSidebar, onUnlink, style, className, position, count, rowWindow, notes }: {
@@ -138,9 +144,7 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
     const marker = mark !== null && [...mark].length <= 3 ? mark : null;
     const href = placed ? noteHref(reader, root.resolution) : null;
     const first = note?.status === "ready" ? note.data[0] : undefined;
-    const home = first && first.item.ref !== root.ref
-      ? noteHref(reader, first.resolution) ?? (first.item.activation.resource_ref !== `media:${root.source.media_id}` ? first.item.activation.href : null)
-      : null;
+    const home = first && first.item.ref !== root.ref ? noteHref(reader, first.resolution) : null;
     return <ResourceOutlineNoteRow incoming={null} reference={content} marker={marker} href={href}
       occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} onChanged={actions.refresh}
       linkSource={{ref: root.ref, label: content.label, passage: {revision: content.link_revision, readingMediaId: root.source.media_id}}}

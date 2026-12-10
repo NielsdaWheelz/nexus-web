@@ -104,17 +104,11 @@ SourceContent = Annotated[
 
 class ReaderEvidenceSourceItemOut(_ReaderMapOut):
     ref: str
-    action_ref: str
-    label: str
-    activation: ResourceActivationOut
-    link_revision: str | None
 
 
 class ReaderEvidenceSourceTargetOut(_ReaderMapOut):
     item: ReaderEvidenceSourceItemOut
     mark: str | None
-    stable_key: str
-    apparatus_kind: ReaderApparatusItemKind
     content: SourceContent
     resolution: ReaderEvidenceResolutionOut
 

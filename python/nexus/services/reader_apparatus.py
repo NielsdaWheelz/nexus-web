@@ -73,8 +73,7 @@ from nexus.services.media_text_scope import (
 from nexus.services.reader_document import (
     AdmittedReading,
     admit_reading,
-    read_reader_text_plan,
-    x_document_identity,
+    admitted_publication_identity,
 )
 from nexus.services.reader_locations import (
     locator_is_current_for_media,
@@ -84,12 +83,7 @@ from nexus.services.reader_locations import (
 from nexus.services.reader_publication import read_ready_publication_generation
 from nexus.services.resource_graph.cleanup import delete_edges_for_deleted_resources
 from nexus.services.resource_graph.refs import ResourceRef
-from nexus.services.resource_items.items import passage_link_revision
-from nexus.services.resource_items.locations import media_passages
-from nexus.services.resource_items.routing import (
-    activations_from_resolved_passages,
-    route_for_visible_apparatus_item,
-)
+from nexus.services.resource_items.routing import route_for_visible_apparatus_item
 from nexus.services.search import projection
 
 SUPPORTED_MEDIA_KINDS = frozenset({"web_article", "epub", "pdf"})
@@ -437,16 +431,7 @@ def get_reader_notes(
     """Read the selected owners' ordered targets in one publication snapshot."""
     reading = admit_reading(db, viewer_id=viewer_id, media_id=media_id)
     state = _read_state(db, reading)
-    generation = (
-        state.scope.body_generation
-        if state.scope is not None
-        else read_ready_publication_generation(db, media_id=media_id)
-    )
-    identity = f"g{generation}" if generation is not None else None
-    if generation is not None and reading.kind == "web_article":
-        plan = read_reader_text_plan(db, viewer_id, media_id, include_sections=False)
-        identity = x_document_identity(generation, plan.units)
-    if expected_identity != identity:
+    if expected_identity != admitted_publication_identity(db, reading):
         raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Reader publication changed")
     if state.id is None or state.status not in ("ready", "partial"):
         return []
@@ -511,21 +496,6 @@ def get_reader_notes(
     )
     if state.scope is not None:
         _bound_scope_body_html(db, scope=state.scope, targets=targets)
-    refs = [ResourceRef("reader_apparatus_item", target.id) for target in targets]
-    passages = media_passages(
-        db,
-        viewer_id=viewer_id,
-        refs=refs,
-        reading_media_ids={ref.uri: media_id for ref in refs},
-        include_excerpts=False,
-    )
-    activations = activations_from_resolved_passages(
-        db,
-        viewer_id=viewer_id,
-        refs=refs,
-        missing_ref_uris=frozenset(),
-        passages=passages,
-    )
     fragment_indexes = {str(row["id"]): int(row["idx"]) for row in fragments}
     targets_out: dict[UUID, ReaderEvidenceSourceTargetOut] = {}
     for target in targets:
@@ -538,21 +508,9 @@ def get_reader_notes(
             content = ReaderSourceTextOut(text=target.body_text)
         else:
             content = ReaderSourceUnavailableOut()
-        activation = activations[target.resource_ref]
-        passage = passages.get(target.resource_ref)
         targets_out[target.id] = ReaderEvidenceSourceTargetOut(
-            item=ReaderEvidenceSourceItemOut(
-                ref=target.resource_ref,
-                action_ref=activation.resource_ref,
-                label=target.label or target.kind.replace("_", " "),
-                activation=activation,
-                link_revision=passage_link_revision(passage.owner, passage.quote, passage.locator)
-                if passage is not None
-                else None,
-            ),
+            item=ReaderEvidenceSourceItemOut(ref=target.resource_ref),
             mark=note_mark(target, state.media_kind),
-            stable_key=target.stable_key,
-            apparatus_kind=target.kind,
             content=content,
             resolution=apparatus_resolution(
                 target,

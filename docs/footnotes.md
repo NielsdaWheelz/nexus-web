@@ -65,7 +65,7 @@ each owner, in the store ([Notes.tla](models/Notes.tla)):
 | held | `ready` | the words, or rule 9's line when there are none | — |
 | failed | `failed` | the house failure line with `retry`; `the text changed.` for a changed publication | **retry**, a press → wanted |
 
-**epoch.** notes belong to one accepted map of one binding. the store's epoch moves when `bind` changes the document or the apparatus version, and when an accepted map's identity differs from the one before. then every owner is none. a request carries the map's identity and remembers its epoch; an answer from another epoch is dropped. requests ride their own abort controller, aborted when the epoch moves and never by the map's read, which aborts its own on every start (`annotations.ts:199`).
+**epoch.** notes belong to one accepted map of one binding. the store's epoch moves when `bind` changes the document or the apparatus version, and when an accepted map's identity differs from the one before. then every owner is none. a map for a newer publication cannot supply notes until that publication is mounted. a request carries the map's identity and remembers its epoch; an answer from another epoch is dropped. requests ride their own abort controller, aborted when the epoch moves and never by the map's read, which aborts its own on every start.
 
 **a changed publication.** the first live `E_READER_CONTENT_CHANGED` fails the request's owners and starts one map reread. other chunks can fail without restarting it. new passive wants against that stale map settle as failed without a request. a new identity moves the epoch. against the same map a press can ask again, but only after the reread finishes can a press authorize another reread.
 
@@ -118,15 +118,15 @@ pr 2  ReaderEvidenceCountsOut, ReaderEvidenceOut.counts                deleted: 
 pr 3  ReaderEvidenceSourceReferenceOut   location_label → mark (stated for every owner; today only
         with an attribution, reader_evidence.py:179); label reads `footnote 1`; excerpt deleted
 pr 3  ReaderEvidenceSourceTargetOut      gains mark: the body's own label, or null. never the kind-name
-        fallback the item's label takes today (reader_apparatus.py:540)
-pr 3  ReaderEvidenceOut.apparatus_source, ReaderEvidenceSourceItemOut.source      deleted
+        fallback the item's label takes today. item.ref, content and resolution remain
+pr 3  ReaderEvidenceOut.apparatus_source and the nested generic row fields      deleted
 ```
 
 `content` stays the union it is: `Html | Text | Unavailable`.
 
 **downloaded editions.** one file per owner, with the name and shape it has now (`pin_publication.py:554`): the old route's path as an opaque key, one `ReaderApparatusDetailOut` as the body. saved books keep working and `routes/pins.py` is untouched. pr 3's field changes reach new pins only. a book saved before it has no `mark` on its roots or its notes: missing is null. its row shows the type sign, prints the body whole and keeps its old name.
 
-**server.** `get_reader_apparatus_detail` becomes `get_reader_notes(ids)`: one admission, one publication check, one fragment index, one query for the asked owners' targets, one pass of `_source_body_html` over them. the route and the pin are its two callers. pr 2 also deletes both counts computations (`reader_evidence.py`, `services/reader_document_map.py:352`). pr 3: the root is built with `mark` and the new `label` and without `excerpt`; `_media_apparatus` selects `NULL` for `body_text`; the read drops its attribution; `reader_evidence_markers.py:153` takes the label and no preview; `services/reader_document_map.py:395` loses `apparatus_source`.
+**server.** `get_reader_apparatus_detail` becomes `get_reader_notes(ids)`: one admission, one publication check, one fragment index, one query for the asked owners' targets, one pass of `_source_body_html` over them. the route and the pin are its two callers. pr 2 also deletes both counts computations. pr 3 sends the root's mark and label without an excerpt, omits the map's attribution, and uses the root label without a tick preview. a pdf call's native link can cover nearby prose, so its mark requires exactly one bracketed number in the retained label. home uses the returned resolution in the current reading; the target keeps its ref for row identity and the pin's dependency scan.
 
 **client.**
 - `media/[id]/annotations.ts`: `MediaAnnotationsState` gains `notes: ReadonlyMap<string, Section<Targets>>`, keyed by owner ref, in the `Section` union the file has. the store gains `wantNotes(refs)` and `retryNote(ref)`, the machine above, and the edition read beside the map's (`overlay()` at the time of asking; one local read per owner). `project` carries `notes` through. failures pass through the map's own handler. no module state.

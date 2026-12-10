@@ -12611,13 +12611,6 @@ export interface components {
         };
         /** ReaderEvidenceSourceItemOut */
         ReaderEvidenceSourceItemOut: {
-            /** Action Ref */
-            action_ref: string;
-            activation: components["schemas"]["ResourceActivationOut"];
-            /** Label */
-            label: string;
-            /** Link Revision */
-            link_revision: string | null;
             /** Ref */
             ref: string;
         };
@@ -12659,11 +12652,6 @@ export interface components {
         };
         /** ReaderEvidenceSourceTargetOut */
         ReaderEvidenceSourceTargetOut: {
-            /**
-             * Apparatus Kind
-             * @enum {string}
-             */
-            apparatus_kind: "footnote_ref" | "endnote_ref" | "bibliography_ref" | "sidenote_ref" | "margin_note_ref" | "footnote" | "endnote" | "bibliography_entry" | "sidenote" | "margin_note" | "reference_section";
             /** Content */
             content: components["schemas"]["ReaderSourceHtmlOut"] | components["schemas"]["ReaderSourceTextOut"] | components["schemas"]["ReaderSourceUnavailableOut"];
             item: components["schemas"]["ReaderEvidenceSourceItemOut"];
@@ -12671,8 +12659,6 @@ export interface components {
             mark: string | null;
             /** Resolution */
             resolution: components["schemas"]["ReaderEvidenceResolvedOut"] | components["schemas"]["ReaderEvidenceUnavailableOut"];
-            /** Stable Key */
-            stable_key: string;
         };
         /** ReaderEvidenceUnavailableOut */
         ReaderEvidenceUnavailableOut: {
