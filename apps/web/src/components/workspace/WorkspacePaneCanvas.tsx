@@ -4,7 +4,6 @@ import {
   Component,
   type ReactNode,
   type RefObject,
-  type WheelEventHandler,
 } from "react";
 import styles from "./WorkspaceHost.module.css";
 
@@ -16,8 +15,7 @@ interface Props {
     readonly isVisible: boolean;
   }[];
   readonly canvasRef: RefObject<HTMLDivElement | null>;
-  readonly maximized: boolean;
-  readonly onWheel: WheelEventHandler<HTMLDivElement>;
+  readonly several: boolean;
   readonly children: ReactNode;
 }
 
@@ -123,8 +121,7 @@ export default class WorkspacePaneCanvas extends Component<
       <div
         ref={this.props.canvasRef}
         className={styles.paneCanvas}
-        data-maximized={this.props.maximized || undefined}
-        onWheel={this.props.onWheel}
+        data-several={this.props.several || undefined}
       >
         {this.props.children}
       </div>

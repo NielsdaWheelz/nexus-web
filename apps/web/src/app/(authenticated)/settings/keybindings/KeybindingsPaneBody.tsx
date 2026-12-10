@@ -5,7 +5,7 @@ import PaneSection from "@/components/ui/PaneSection";
 import PaneSurface from "@/components/ui/PaneSurface";
 import { presentSettingsRow } from "@/lib/collections/presenters/settings";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
-import { formatShortcut, librarianLineShortcuts, outlineShortcuts, PANE_STRIP_SHORTCUTS, SHORTCUTS } from "@/lib/shortcuts";
+import { formatShortcut, librarianLineShortcuts, outlineShortcuts, SHORTCUTS, SPINE_SHORTCUTS } from "@/lib/shortcuts";
 import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
 
 export default function KeybindingsPaneBody() {
@@ -30,15 +30,12 @@ export default function KeybindingsPaneBody() {
           surface={false}
         />
       </PaneSection>
-      <PaneSection
-        title="pane strip"
-        description="These shortcuts apply while a pane title or one of its controls in the desktop strip has focus. Drag a title to reorder panes."
-      >
+      <PaneSection title="pane spines" description="These shortcuts apply while a spine has focus.">
         <CollectionView
-          returnScope="Settings.Keybindings.PaneStrip"
-          rows={PANE_STRIP_SHORTCUTS.map(presentSettingsRow)}
+          returnScope="Settings.Keybindings.PaneSpines"
+          rows={SPINE_SHORTCUTS.map(presentSettingsRow)}
           status="ready"
-          ariaLabel="pane strip shortcuts"
+          ariaLabel="pane spine shortcuts"
           surface={false}
         />
       </PaneSection>

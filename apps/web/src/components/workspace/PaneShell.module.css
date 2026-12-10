@@ -5,57 +5,22 @@
   height: 100%;
   min-height: 0;
   min-width: 0;
-  border-right: 1px solid var(--edge-subtle);
+  border-right: var(--stroke-hairline) solid var(--edge-subtle);
   background: var(--surface-canvas);
-  flex: 0 0 auto;
+  width: 100%;
+  flex: 1 1 0;
 }
 
 .primaryPane {
   position: relative;
   display: grid;
   container: primaryPane / inline-size;
-  flex: 0 0 auto;
+  flex: 1 1 0;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   min-height: 0;
   min-width: 0;
   background: var(--surface-canvas);
-}
-
-.primaryResizeHandle {
-  position: relative;
-  flex: 0 0 var(--resize-handle-width);
-  width: var(--resize-handle-width);
-  background: var(--surface-2);
-}
-
-.primaryResizeHandle::before {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 50%;
-  width: var(--stroke-hairline);
-  background: var(--edge-subtle);
-  content: "";
-  pointer-events: none;
-}
-
-.primaryResizeHandle:hover::before,
-.primaryResizeHandle:focus-within::before {
-  background: var(--accent);
-}
-
-.primaryResizeHandle:focus-within {
-  outline: var(--focus-ring-width) solid var(--ring);
-  outline-offset: calc(-1 * var(--focus-ring-width));
-}
-
-.paneShell[data-maximized="true"] {
-  width: 100%;
-  flex: 1 1 0;
-}
-
-.paneShell[data-maximized="true"] .primaryPane {
-  flex: 1 1 0;
 }
 
 .chromeFrame {
@@ -65,8 +30,7 @@
 }
 
 /* One hairline at the chrome's foot, lit while the body's scroll port is
-   above 0 (paneScroll.ts writes the shell's data-scrolled) or while the
-   pane is brushed from the strip. */
+   above 0 (paneScroll.ts writes the shell's data-scrolled). */
 .paneShell[data-mobile="false"] .chromeFrame {
   position: relative;
 }
@@ -77,7 +41,7 @@
   inset-inline: 0;
   inset-block-end: 0;
   block-size: var(--stroke-hairline);
-  background: var(--pane-header-rule-ink, transparent);
+  background: transparent;
   content: "";
   pointer-events: none;
   transition: background-color var(--duration-fast) var(--ease-glide);
@@ -85,7 +49,7 @@
 
 .paneShell[data-mobile="false"][data-scrolled] .chromeFrame::after,
 .paneShell[data-mobile="true"][data-controls-shown][data-scrolled] .chrome::after {
-  background: var(--pane-header-rule-ink, var(--edge-subtle));
+  background: var(--edge-subtle);
 }
 
 /* Where the chrome's foot is the header's, the focused Solar pane's lit vine
@@ -94,7 +58,7 @@
 :global([data-theme="elvish"]) .paneShell[data-mobile="false"][data-scrolled]:not([data-controls-shown]):focus-within .chromeFrame::after {
   background: color-mix(
     in srgb,
-    var(--pane-header-rule-ink, var(--edge-subtle)) calc((1 - var(--ornament-root)) * 100%),
+    var(--edge-subtle) calc((1 - var(--ornament-root)) * 100%),
     transparent
   );
 }
@@ -318,11 +282,6 @@
     forced-color-adjust: none;
     background: CanvasText;
   }
-
-  .paneShell[data-active="true"][data-mobile="false"] .primaryPane::before {
-    background: Highlight;
-    forced-color-adjust: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -352,20 +311,39 @@
 
 .paneShell[data-active="false"][data-mobile="false"] .chromeFrame { --pane-title-ink: var(--ink-muted); }
 .controlRow.viewRow { --pane-control-row-padding-block: 0px; }
-@media (forced-colors: active) {
-  .paneShell[data-active="true"][data-mobile="false"] .primaryPane::before {
-    position: absolute;
-    z-index: 12;
-    inset-block-start: 0;
-    inset-inline: 0;
-    block-size: var(--stroke-hairline);
-    background: Highlight;
-    forced-color-adjust: none;
-    content: "";
-    pointer-events: none;
-  }
-}
 .controlRow.viewRow { display: flex; flex-wrap: wrap; align-items: end; }
 .controlRow.viewRow[hidden] { display: none; }
 .controlRow.viewRow > [role="tablist"], .controlRow.viewRow > nav { flex: 0 1 auto; max-inline-size: 100%; }
 .enterHint { color: var(--ink-muted); font-size: var(--text-xs); }
+
+.paneShell[data-active="false"]:not(:hover, :focus-within) [data-action-id="Pane.Close"] {
+  opacity: 0;
+}
+
+/* The ribbon: the one mark of the current pane, hung from the top edge only where two or more
+   panes are shown. It sits in the header's gutter, left of the back button. */
+:global([data-several]) .paneShell[data-active="true"][data-mobile="false"] .primaryPane::before {
+  position: absolute;
+  z-index: 12;
+  inset-block-start: 0;
+  inset-inline-start: var(--space-1);
+  inline-size: var(--space-2);
+  block-size: var(--space-5);
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  content: "";
+  pointer-events: none;
+}
+
+/* The Solar hangs it in gilt. */
+:global([data-theme="elvish"] [data-several]) .paneShell[data-active="true"][data-mobile="false"] .primaryPane::before {
+  background: linear-gradient(180deg, var(--gilt-a), var(--gilt-b) 55%, var(--gilt-hi));
+}
+
+@media (forced-colors: active) {
+  :global([data-several]) .paneShell[data-active="true"][data-mobile="false"] .primaryPane::before,
+  :global([data-theme="elvish"] [data-several]) .paneShell[data-active="true"][data-mobile="false"] .primaryPane::before {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

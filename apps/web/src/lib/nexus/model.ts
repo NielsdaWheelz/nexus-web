@@ -90,7 +90,7 @@ export interface NexusRow {
   readonly detail?: string | null;
   /** Bylines a query may match as Substring. */
   readonly keywords?: readonly string[];
-  readonly state?: "Current" | "Minimized";
+  readonly state?: "Current" | "Shelved";
   readonly item?: Schema<"ResourceItemOut">;
   readonly match?: Schema<"SearchMatchOut"> | null;
   readonly matchMethod?: "lexical" | "semantic" | null;
@@ -141,7 +141,7 @@ export interface NexusPane {
   readonly id: string;
   readonly href: string;
   readonly resourceRef: string | null;
-  readonly visibility: "visible" | "minimized";
+  readonly shelved: boolean;
   readonly presentation: PanePresentation;
   readonly current: boolean;
 }

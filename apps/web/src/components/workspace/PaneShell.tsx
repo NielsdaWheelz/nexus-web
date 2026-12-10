@@ -39,7 +39,6 @@ import Companion, {
   type CompanionController,
 } from "@/components/workspace/Companion";
 import { CompanionPresentationContext, type CompanionPresentation } from "@/components/workspace/companionPresentation";
-import ResizeHandle from "@/components/workspace/ResizeHandle";
 import { useCatalogState } from "@/lib/catalog/provider";
 import { installedApp } from "@/lib/native/admission";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
@@ -87,9 +86,9 @@ import {
   useInteractionOwner,
 } from "@/lib/ui/overlay";
 import type { PaneVisit, WorkspacePane } from "@/lib/workspace/model";
+import { FLOOR_PX } from "@/lib/workspace/desk";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { usePaneReturnScrollport } from "@/lib/workspace/paneReturnMemento";
-import { primaryWidth } from "@/lib/workspace/paneSizing";
 import { useWorkspacePresentations } from "@/lib/workspace/presentations";
 import { useWorkspaceStore, type PaneHistoryOptions } from "@/lib/workspace/store";
 import styles from "./PaneShell.module.css";
@@ -107,10 +106,7 @@ interface PaneShellProps {
   readonly isMobile: boolean;
   readonly isVisible: boolean;
   readonly isPresented: boolean;
-  readonly isMaximized: boolean;
-  readonly availableWidthPx: number | null;
-  readonly columnWidthPx: number;
-  readonly onChromeMouseDown: (event: React.MouseEvent<HTMLElement>) => void;
+  readonly slotPx: number | null;
   readonly children: ReactNode;
 }
 
@@ -120,7 +116,7 @@ interface PaneShellProps {
  * Companion commands, and the shell every pane shares around the body.
  */
 export default function PaneShell(props: PaneShellProps) {
-  const { pane, bodyKey, isActive, isMobile } = props;
+  const { pane, bodyKey, isActive, isMobile, slotPx } = props;
   const { requestSecondarySurface, updateSecondaryPane } = useWorkspaceStore();
   const [body, setBody] = useState(() => ({
     key: bodyKey,
@@ -130,21 +126,17 @@ export default function PaneShell(props: PaneShellProps) {
     setBody({ key: bodyKey, chrome: createPaneChromeStore() });
   const { chrome } = body;
   const state = usePaneChromeState(chrome);
-  const railPx = isMobile ? 0 : Math.ceil(state.layout?.rail?.widthPx ?? 0);
   const blocked = useInteractionBlocked(paneSecondaryRegionId(pane.id));
   const [presentation, setPresentation] = useState<CompanionPresentation>(isMobile ? "FullScreen" : "Column");
-  const measured = !props.isMaximized || props.availableWidthPx !== null;
-  const desiredPresentation = isMobile ? "FullScreen" : (
-    props.isMaximized && props.availableWidthPx !== null &&
-    props.availableWidthPx < 320 + railPx + COMPANION_MIN_WIDTH_PX
-  ) ? "Sheet" : "Column";
+  const desiredPresentation = isMobile ? "FullScreen"
+    : slotPx !== null && slotPx < FLOOR_PX + COMPANION_MIN_WIDTH_PX ? "Sheet" : "Column";
   useLayoutEffect(() => {
-    if (!measured || blocked || desiredPresentation === presentation) return;
+    if (blocked || desiredPresentation === presentation) return;
     if (hasActiveInteractionOwner() && !isTopmostInteractionOwner(paneSecondaryRegionId(pane.id))) return;
     setPresentation(desiredPresentation);
-  }, [measured, blocked, desiredPresentation, presentation, pane.id]);
-  const companionMaxWidthPx = props.isMaximized && props.availableWidthPx !== null
-    ? Math.max(COMPANION_MIN_WIDTH_PX, Math.min(COMPANION_MAX_WIDTH_PX, props.availableWidthPx - 320 - railPx))
+  }, [blocked, desiredPresentation, presentation, pane.id]);
+  const companionMaxWidthPx = slotPx !== null
+    ? Math.max(COMPANION_MIN_WIDTH_PX, Math.min(COMPANION_MAX_WIDTH_PX, slotPx - FLOOR_PX))
     : COMPANION_MAX_WIDTH_PX;
   const latest = useRef({ secondary: pane.secondary, presentation, isVisible: props.isVisible });
   latest.current = { secondary: pane.secondary, presentation, isVisible: props.isVisible };
@@ -182,9 +174,6 @@ function PaneView({
   isActive,
   isMobile,
   isVisible,
-  isMaximized,
-  columnWidthPx,
-  onChromeMouseDown,
   chrome,
   state,
   controller,
@@ -200,7 +189,7 @@ function PaneView({
 }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "PaneShell");
   const { paneId, router } = runtime;
-  const { resizePrimaryPane } = useWorkspaceStore();
+  const { desk, shown, closePane, shelvePane, openPaneAlone } = useWorkspaceStore();
   const activateHistory = (back: boolean, event: TargetActivationEvent) => {
     const activation = workspaceTargetActivationIntent(event);
     if (activation.kind === "Unowned") return;
@@ -218,7 +207,7 @@ function PaneView({
   const principal = primary?.kind === "link" && !primary.onActivate
     ? { ...primary, onActivate: (event: TargetActivationEvent) => activateTargetLink({ event, runtime, target: primary.href === null ? null : { href: primary.href } }) }
     : primary;
-  const menuActions = body?.menuActions?.map((action) => action.kind === "link" && !action.onActivate
+  const menuActions = (body?.menuActions ?? []).map((action) => action.kind === "link" && !action.onActivate
     ? { ...action, onActivate: (event: TargetActivationEvent) => activateTargetLink({ event, runtime, target: action.href === null ? null : { href: action.href } }) }
     : action);
   const activatePrincipal = (event: MouseEvent<HTMLButtonElement | HTMLAnchorElement> | ReactKeyboardEvent<HTMLButtonElement | HTMLAnchorElement>) => {
@@ -409,6 +398,28 @@ function PaneView({
       )
     : undefined;
   const paneActions: ActionDescriptor[] = [];
+  if (!isMobile) {
+    const close: ActionDescriptor = {
+      kind: "command", id: "Pane.Close", label: "Close", icon: <Icon.Dismiss aria-hidden />,
+      onSelect: () => { closePane(paneId); },
+    };
+    paneActions.push({ ...close, label: `Close ${header.title}` });
+    if (desk) {
+      const onlyShown = shown.length === 1;
+      menuActions.push(
+        {
+          kind: "command", id: "Pane.Shelve", label: "Shelve", icon: null,
+          disabled: onlyShown, disabledReason: onlyShown ? "the desk keeps one pane open." : undefined,
+          restoreFocusOnClose: false, onSelect: () => { shelvePane(paneId); },
+        },
+        {
+          kind: "command", id: "Pane.OpenAlone", label: "Open alone", icon: null,
+          restoreFocusOnClose: false, onSelect: () => { openPaneAlone(paneId); },
+        },
+      );
+    }
+    menuActions.push(close);
+  }
   if (isMobile && words && !words.standing) paneActions.push({
     kind: "command", id: "Pane.Search", label: `${words.label}…`, icon: <Icon.Search aria-hidden="true" />,
     restoreFocusOnClose: false, onSelect: ({ triggerEl }) => { openQuery(triggerEl); },
@@ -482,7 +493,6 @@ function PaneView({
         onBack: event => activateHistory(true, event),
         onForward: event => activateHistory(false, event),
       }}
-      onMouseDown={isMobile ? undefined : onChromeMouseDown}
     />
   );
 
@@ -517,17 +527,7 @@ function PaneView({
     continuityKey: route.queryNavigation === "in-place" ? source : null,
   });
 
-  // ---- geometry: desktop only; clamping is render-only ---------------------
-  const layout = isMobile ? null : state.layout;
-  const width = primaryWidth({
-    storedPx: pane.primary_width_px,
-    columnPx: columnWidthPx,
-    routeMaxPx: route.width.maxWidthPx,
-    intrinsicPx: route.width.allowsIntrinsicPrimaryWidth
-      ? (layout?.intrinsicWidthPx ?? null)
-      : null,
-  });
-  const rail = layout?.rail ?? null;
+  const rail = isMobile ? null : state.layout?.rail ?? null;
   const railPx = rail ? Math.ceil(rail.widthPx) : 0;
 
   return (
@@ -541,7 +541,6 @@ function PaneView({
       data-mobile={isMobile}
       data-reader-composition={readerComposition || undefined}
       data-controls-shown={hasVisibleControls || undefined}
-      data-maximized={isMaximized || undefined}
       tabIndex={-1}
       onClickCapture={activateAnchor}
       onKeyDownCapture={activateAnchor}
@@ -549,11 +548,7 @@ function PaneView({
       <span id={landmarkLabelId} className="sr-only">
         {paneHeaderAccessibleName(header)}
       </span>
-      <div
-        ref={primaryGridRef}
-        className={styles.primaryPane}
-        style={isMobile || isMaximized ? undefined : { width: width.widthPx + railPx }}
-      >
+      <div ref={primaryGridRef} className={styles.primaryPane}>
         <div className={styles.chromeFrame}
           data-pane-chrome-focus={isMobile ? undefined : "true"} tabIndex={-1}>
           {surfaceHeader}
@@ -613,11 +608,7 @@ function PaneView({
         </div>
         <div
           className={styles.primaryContentRow}
-          style={{
-            gridTemplateColumns: isMobile || isMaximized
-              ? `minmax(0, 1fr)${rail ? ` ${railPx}px` : ""}`
-              : `${width.widthPx}px${rail ? ` ${railPx}px` : ""}`,
-          }}
+          style={{ gridTemplateColumns: `minmax(0, 1fr)${rail ? ` ${railPx}px` : ""}` }}
         >
           <div
             ref={scrollportRef}
@@ -646,18 +637,6 @@ function PaneView({
           }}/>
         </div> : null}
       </div>
-      {isMobile || isMaximized ? null : (
-        <div className={styles.primaryResizeHandle}>
-          <ResizeHandle
-            label={`Resize pane ${label}`}
-            controls={bodyId}
-            widthPx={width.widthPx}
-            minWidthPx={width.minWidthPx}
-            maxWidthPx={width.maxWidthPx}
-            onResize={(widthPx) => resizePrimaryPane(paneId, widthPx)}
-          />
-        </div>
-      )}
       <Companion
         resourceTitle={header.title}
         paneId={paneId}

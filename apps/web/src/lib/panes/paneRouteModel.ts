@@ -129,8 +129,6 @@ const BODY_MODE = {
   Reader: "document",
   Chat: "contained",
 } as const;
-const STANDARD_WIDTH = { maxWidthPx: 1400, allowsIntrinsicPrimaryWidth: false };
-const READER_WIDTH = { maxWidthPx: 2400, allowsIntrinsicPrimaryWidth: true };
 
 export type PaneBodyMode = (typeof BODY_MODE)[PaneReturnKind];
 /** Section context `None`: the title is the destination (index routes, unsupported). */
@@ -142,10 +140,6 @@ export type PaneRouteHeaderContract =
       readonly destinationId: DestinationId;
     }
   | { readonly kind: "Resource" };
-export interface PaneWidthContract {
-  maxWidthPx: number;
-  allowsIntrinsicPrimaryWidth: boolean;
-}
 export type PaneResourceLocator =
   | { kind: "resource_ref"; ref: string }
   | { kind: "contributor_handle"; handle: string };
@@ -162,7 +156,6 @@ interface PaneRouteTraits {
   returnKind: PaneReturnKind;
   bodyMode: PaneBodyMode;
   queryNavigation: "in-place" | null;
-  width: PaneWidthContract;
   groups: readonly WorkspaceSecondaryGroupId[];
   sections: readonly { readonly id: PaneRouteId; readonly href: string; readonly label: string }[];
   shareByRoute: boolean;
@@ -204,7 +197,6 @@ const TABLE = (Object.keys(PANE_PATHS) as PaneRouteId[]).map((id) => {
     returnKind,
     bodyMode: BODY_MODE[returnKind],
     queryNavigation: IN_PLACE.has(id) ? "in-place" : null,
-    width: returnKind === "Reader" ? READER_WIDTH : STANDARD_WIDTH,
     // Resource panes (but the oracle reading) offer the Resource Inspector;
     // imports and librarian offer their own.
     groups:
@@ -231,7 +223,6 @@ const UNSUPPORTED: PaneRouteTraits = {
   returnKind: "ShellScroll",
   bodyMode: "standard",
   queryNavigation: null,
-  width: STANDARD_WIDTH,
   groups: [],
   sections: [],
   shareByRoute: false,
