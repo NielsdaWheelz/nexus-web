@@ -2,7 +2,9 @@
 
 **promise.** a quote anywhere in nexus opens its book at those words. beside a book, each entry says first which words it is about. what the librarian marked is in pencil on the page, and its switch hides it. a long quote is cut by lines and opens over its neighbours, moving nothing.
 
-**status.** plan, 2026-12-10, no code. written against main `821835309`; main is now `a1940a88d` (coordinates 2). [prototype](https://claude.ai/artifact/MkXEhU5ovA5NJFQcLfaWXJ): the owner said `lgtm`; what it showed and this does not build is in the costs. owner rulings are marked **(owner)** and listed at the end. three hostile reviews followed the first draft and found it unsound in four places; what they changed is at the end. the source was read. nothing was run but the pencil probe.
+**status, 2026-12-10.** seven slices have local implementations. the production census skipped the eighth. the arrival and lower-third turn still need the integrated reader checks, and the handset and spoken checks are open.
+
+the plan was written against main `821835309`. the owner approved the [prototype](https://claude.ai/artifact/MkXEhU5ovA5NJFQcLfaWXJ). the costs record where the design changed. owner rulings are marked **(owner)** and listed at the end, along with the changes from three reviews.
 
 **scope.** the reader's connections pane and its page; the places a saved quote is drawn in a row, a note, an answer, a card; the librarian's link tool; the read that feeds the pane. one wire field. no table, no migration. out: captures (`x/captures`), the public reader, search rows, the palette's drawing, slips, footnote rows (the footnotes plan, branch `feat/footnotes`, owns them).
 
