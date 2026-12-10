@@ -90,18 +90,12 @@ export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptVie
   useOverlay(open, {
     kind: "transient", workspaceNavigation: "allow", dismissOnNavigation: true,
     inside: () => [lift.current, trigger.current],
-    onDismiss: reason => close(reason === "escape"),
+    onDismiss: (reason, press) => {
+      if (press) dropping.add(press);
+      close(reason === "escape");
+    },
   });
   useLayoutEffect(() => open ? rowWindow?.pin() : undefined, [open, rowWindow]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !lift.current?.contains(event.target) && !trigger.current?.contains(event.target))
-        dropping.add(event);
-    };
-    window.addEventListener("pointerdown", outside, true);
-    return () => window.removeEventListener("pointerdown", outside, true);
-  }, [open]);
 
   useLayoutEffect(() => {
     const element = root.current;
@@ -150,19 +144,19 @@ interface LiftProps {
   root: RefObject<HTMLDivElement | null>;
   lift: RefObject<HTMLDivElement | null>;
   id: string;
-  excerpt: ExcerptView;
+  excerpt: ExcerptView | null;
   color: HighlightColor | null;
   door: PassageDoor | null;
   close(restore: boolean): void;
   notice?: ReactNode;
 }
 
-function ReadingLift({ item, excerpt, door, ...props }: LiftProps & { item: ResourceItem }) {
+function ReadingLift({ item, excerpt, door, ...props }: LiftProps & { item: ResourceItem; excerpt: ExcerptView }) {
   const read = useFullExcerpt(item, true);
   const body = read.item.preview.body;
   const unavailable = read.item.activation.unavailable_reason === "source_unavailable" || read.item.missing;
   return <Lift {...props} door={unavailable || read.item.activation.href === null ? null : door}
-    excerpt={body.kind === "passage" ? body.excerpt : excerpt}
+    excerpt={read.showQuotation ? body.kind === "passage" ? body.excerpt : excerpt : null}
     notice={<>{read.notice}{unavailable && door !== null ? <Fact speak line={{ fact: "source unavailable" }} /> : null}</>} />;
 }
 
@@ -173,10 +167,10 @@ function liftTop(passage: { top: number }, lift: { height: number }, viewport: {
 function Lift({ root, lift, id, excerpt, color, door, close, notice }: LiftProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
-  const focusInFoot = useRef(false);
-  const selected = useMemo(() => selectedExcerpt(excerpt), [excerpt]);
+  const focusInControls = useRef(false);
+  const selected = useMemo(() => excerpt && selectedExcerpt(excerpt), [excerpt]);
   const scroll = (node: HTMLDivElement) => {
-    node.toggleAttribute("data-more-below", node.scrollHeight - node.clientHeight - node.scrollTop > 0.5);
+    node.toggleAttribute("data-more-below", selected !== null && node.scrollHeight - node.clientHeight - node.scrollTop > 0.5);
   };
   useLayoutEffect(() => {
     const frame = lift.current!;
@@ -192,26 +186,28 @@ function Lift({ root, lift, id, excerpt, color, door, close, notice }: LiftProps
     const edge = Number.parseFloat(outline.borderTopWidth);
     frame.style.insetInlineStart = `-${outline.borderInlineStartWidth}`;
     const viewport = { top: Math.max(0, top) + edge, bottom: Math.min(window.innerHeight, top + height) };
-    const type = getComputedStyle(words.querySelector("[data-resource-primary]") ?? words);
-    const line = Number.parseFloat(type.lineHeight);
-    words.style.fontSize = type.fontSize;
-    words.style.lineHeight = type.lineHeight;
     const cap = Math.min(height * 0.6, viewport.bottom - viewport.top) - footer.current!.getBoundingClientRect().height - 2 * edge;
-    words.style.maxBlockSize = `${Math.max(line, Math.floor(cap / line) * line)}px`;
+    if (selected) {
+      const type = getComputedStyle(words.querySelector("[data-resource-primary]") ?? words);
+      const line = Number.parseFloat(type.lineHeight);
+      words.style.fontSize = type.fontSize;
+      words.style.lineHeight = type.lineHeight;
+      words.style.maxBlockSize = `${Math.max(line, Math.floor(cap / line) * line)}px`;
+    } else words.style.maxBlockSize = `${Math.max(0, cap)}px`;
     frame.style.insetBlockStart = `${liftTop(quote, frame.getBoundingClientRect(), viewport) - root.current!.getBoundingClientRect().top - edge}px`;
     scroll(words);
-    if (focusInFoot.current && document.activeElement === document.body) words.focus({ preventScroll: true });
+    if (focusInControls.current && document.activeElement === document.body) words.focus({ preventScroll: true });
   });
   useLayoutEffect(() => { scroller.current?.focus({ preventScroll: true }); }, []);
   return <div ref={lift} className={styles.lift} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close(false);
   }}>
     <div ref={scroller} className={styles.scroller} role="group" aria-label="whole passage" id={id} tabIndex={0}
-      onScroll={event => scroll(event.currentTarget)} onFocus={() => { focusInFoot.current = false; }}>
-      <Words excerpt={selected} color={color} door={isTable(selected) ? null : door} full onFollow={() => close(false)} />
+      onScroll={event => scroll(event.currentTarget)} onFocus={event => { focusInControls.current = event.target !== event.currentTarget; }}>
+      {selected ? <Words excerpt={selected} color={color} door={isTable(selected) ? null : door} full onFollow={() => close(false)} /> : notice}
     </div>
-    <div ref={footer} className={styles.foot} onFocus={() => { focusInFoot.current = true; }}>
-      {notice}
+    <div ref={footer} className={styles.foot} onFocus={() => { focusInControls.current = true; }}>
+      {selected && notice}
       <Button className={styles.more} onClick={() => close(true)}>less</Button>
     </div>
   </div>;

@@ -99,7 +99,7 @@ class EdgeCreateInput(_Closed): kind: EdgeKind | None; rationale: str; source: E
 
 the [arrival reveal](models/ApparatusReveal.tla) moves from exact landing through map admission to an offered and settled reveal. a retained map may stand while a new edition reads. an offer can open a column so its row can mount. a newer arrival, a closed pane, or a restored visit retires the offer. settlement marks only a shown row for the current activation. tlc checked 338 distinct states and caught a retired reply, opening a sheet, discarding a pending reveal on the retained map, and marking a row before it shows. the rewrite has [its own model](models/Rewrite.tla).
 
-the [passage lift](models/PassageLift.tla) opens with the words in hand. a full read belongs to the lift that asked for it, and the press that dismisses a lift cannot follow another quote. tlc checked 4,615 distinct states. allowing a late answer into a new lift or allowing a dismissing press to follow produced a counterexample.
+the [passage lift](models/PassageLift.tla) opens with the words in hand. a full read belongs to the lift that asked for it. a refusal suppresses its quote while a retry runs. the press that dismisses a lift cannot follow another quote. tlc checked 6,369 distinct states. accepting a late answer, retaining refused words, and letting a dismissing press follow each produced a counterexample.
 
 ## boundaries
 
