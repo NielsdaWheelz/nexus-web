@@ -199,7 +199,7 @@ pr 4's code and its data release together, and pr 5 with them. an installed bund
 | 10 | select `b` in `a😀b`, the accented letter of a three-scalar cluster, a word across a collapsed run, and a made newline alone: the first three capture exactly those words, the last nothing | passes today; the regression case for runs |
 | 11 | a tuple captured by the previous build, uploaded after pr 2: accepted, and the commands behind it apply | passes today; the regression case for rule 7 |
 
-timing: rule 11, five cold and five warm, desk and handset. the refactor reports the wasm's compressed size, and lines and branches of `canonicalize.py`, `canonicalText/*` and `node/authored/src/{canonical,excerpt,identity,scope}.ts` against the base.
+timing: rule 11, five cold and five warm, desk and handset, on a web article at the capture cap until the restored corpus names the largest stored chapter. a pr before 5 owes that no path of rule 11 is slower than on its base, same device, same document; where the spread between runs is wider than the 50 ms it must resolve, it reports the spread. the 400 ms from a selection to its dock on the handset is owed by pr 5: the time is in its walkers ([selection-to-dock-over-400ms-on-a-cap-sized-article](issues/selection-to-dock-over-400ms-on-a-cap-sized-article.md)). the refactor reports the wasm's compressed size, and lines and branches of `canonicalize.py`, `canonicalText/*` and `node/authored/src/{canonical,excerpt,identity,scope}.ts` against the base.
 
 ## decisions and their costs
 
