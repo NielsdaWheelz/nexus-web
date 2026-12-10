@@ -29,10 +29,13 @@ import inspection from "./messageInspection.module.css";
 
 /** Tailing paints one pending turn. A terminal read alone adopts its final text,
  * citations, trust trail and capabilities; stream loss never implies failure. */
-export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, retryBlocked, day, time, inlineAttachments, citationPassages, onReadTurn, onRevealReferences }: {
+export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, retryBlocked, day, imprint, retry, time, inlineAttachments, citationPassages, onReadTurn, onRevealReferences }: {
   turn: Turn;
   passage: { messageId: string; start: number; end: number } | null;
   day: { label: string; full: string } | null;
+  imprint: string;
+  retry: string | null;
+  retried: boolean;
   time: string;
   retryBlocked: string | null;
   inlineAttachments: boolean;
@@ -158,14 +161,17 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
     <div className={styles.message} data-message-id={saved.user_message.id} data-role="user" role="group" aria-label="your message">
       {day ? <div className={styles.day}>
         <time className={styles.dayTime} dateTime={saved.user_message.created_at} aria-label={day.full}>{day.label}</time>
-        <span className={styles.dayLine} aria-hidden="true" />
-      </div> : null}
-      {saved.retry_of_run_id ? <p className={styles.retry}>retry of an earlier question</p> : null}
-      {longQuestion ? <h2 className="sr-only"><TextPreview content={saved.user_message.content} /></h2> : null}
-      <Question className={longQuestion ? styles.longQuestion : styles.question} data-message-content="true">{passage?.messageId === saved.user_message.id
-        ? <>{saved.user_message.content.slice(0, passage.start)}<mark className={inspection.literal} data-message-passage="true"
-            data-message-source-start={passage.start} data-message-source-end={passage.end}>{saved.user_message.content.slice(passage.start, passage.end)}</mark>{saved.user_message.content.slice(passage.end)}</>
-        : saved.user_message.content}</Question>
+        <span className={styles.imprint}>{imprint}</span>
+      </div> : imprint ? <p className={styles.imprint}>{imprint}</p> : null}
+      {retry ? <p className={styles.retry}>{retry}</p> : null}
+      <div className={styles.questionLine}>
+        {longQuestion ? <h2 className="sr-only"><TextPreview content={saved.user_message.content} /></h2> : null}
+        <Question className={styles.question} data-message-content="true">{passage?.messageId === saved.user_message.id
+          ? <>{saved.user_message.content.slice(0, passage.start)}<mark className={inspection.literal} data-message-passage="true"
+              data-message-source-start={passage.start} data-message-source-end={passage.end}>{saved.user_message.content.slice(passage.start, passage.end)}</mark>{saved.user_message.content.slice(passage.end)}</>
+          : saved.user_message.content}</Question>
+        <time className={styles.time} dateTime={saved.user_message.created_at}>{time}</time>
+      </div>
       {saved.user_message.attachments.length > 0 ? inlineAttachments ? <div className={styles.inlineReferences} data-type-role="margin">
         {saved.user_message.attachments.map((value, index) => <div className={styles.attachment} key={index} data-reference-key={`${saved.user_message.id}:attachment:${index}`}>
           <ReferenceFigure value={value} />
@@ -188,8 +194,8 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
           {message.trust_trail ? <Button ref={trigger} className={styles.trailDisclosure} icon={<Icon.Disclose open={details} />} aria-expanded={details} aria-controls={detailsId}
             onClick={event => { onInspect(event.currentTarget); setDetails(!details); }}>
             {pending ? <><span className={styles.live} aria-hidden="true"><span className={styles.dot} data-running={face.running || undefined} /><span className={styles.liveAct}>{face.act}</span></span><span className="sr-only">{face.spoken}</span></>
-              : <span className={styles.signature}><time className={styles.signatureTime} dateTime={saved.user_message.created_at}>{time}</time>{face.imprint ? ` · ${face.antigravity ? "antigravity subscription · " : ""}${face.imprint}` : null}</span>}
-          </Button> : <time className={styles.signature} dateTime={saved.user_message.created_at}>{time}</time>}
+              : <span className={styles.signature}>{face.imprint ? `${face.antigravity ? "antigravity subscription · " : ""}${face.imprint}` : null}</span>}
+          </Button> : null}
         </div>
         <div className={styles.footRight}>
           {face.kind === "Pending" && face.cancel !== "None" ? <Button disabled={face.cancel === "Requested"} onClick={() => void stop()}>cancel</Button> : null}

@@ -20,12 +20,12 @@ import { emptySearchQuery, type SearchQuery } from "@/lib/search/query";
 import { fetchSearchResultPage } from "@/lib/search/searchApi";
 import { searchHref } from "@/lib/search/searchParams";
 import { searchPrefixTimeoutMs } from "@/lib/search/policy";
-import { useHydratedBrowserTimeZone } from "@/lib/time/browserTimeZone";
 import { reconcileSearchActive, useSearchOptions, type SearchActive } from "@/lib/ui/searchOptions";
 import { workspaceTargetActivationIntent } from "@/lib/ui/targetActivation";
 import { definePaneVisitDataKey, PaneRefreshAnchor, usePaneForwardTravel, usePaneReturnScrollport, usePaneScrollMotion, usePaneVisitData, usePaneVisitDataWriter } from "@/lib/workspace/paneReturnMemento";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import { parseWorkspaceHref } from "@/lib/workspace/workspaceHref";
+import { useLibrarianFormats } from "./LibrarianTranscript";
 import styles from "./LibrarianSearch.module.css";
 
 type Row = ApiJson<"/search", "get">["results"][number];
@@ -206,7 +206,7 @@ function LibrarianSearchResults({ port, query, eligible, list, current, canConti
 }) {
   const content = navigation.listRef;
   const slotHeights = useDiscoverySlotHeights(content, rows, moving, list.failure?.withdrawn === true);
-  const timeZone = useHydratedBrowserTimeZone();
+  const formats = useLibrarianFormats();
   usePaneForwardTravel(port => { if (canContinue && nearDiscoveryTail(port, content.current, paneVisibleBand(port))) list.fetchAhead(); });
   useInitialDiscoveryDemand({ key: query, current: list.current, active: canContinue && list.active,
     viewport: () => port, content, run: list.fetchAhead });
@@ -228,7 +228,7 @@ function LibrarianSearchResults({ port, query, eligible, list, current, canConti
           ? <div key={row.item.ref} data-collection-row-id={row.item.ref}
             style={heldDiscoverySlotStyle(slotHeights.get(row.item.ref) ?? null)} aria-hidden="true" />
           : <MessageResult key={row.item.ref} row={row} current={current}
-            option={navigation.optionProps(row.item.ref)} timeZone={timeZone} />)}
+            option={navigation.optionProps(row.item.ref)} formats={formats} />)}
       </div>
       {list.current ? failureNotice : null}
       <DiscoveryTail label="continue searching messages" action={canContinue ? list.more : null}
@@ -238,26 +238,20 @@ function LibrarianSearchResults({ port, query, eligible, list, current, canConti
   </PaneRefreshAnchor>;
 }
 
-function MessageResult({ row, current, option, timeZone }: {
-  row: Row; current: boolean; option: ReturnType<ReturnType<typeof useSearchOptions>["optionProps"]>; timeZone: string | null;
+function MessageResult({ row, current, option, formats }: {
+  row: Row; current: boolean; option: ReturnType<ReturnType<typeof useSearchOptions>["optionProps"]>; formats: ReturnType<typeof useLibrarianFormats>;
 }) {
   const body = row.item.preview.body;
   // justify-defect: the message-only endpoint returns canonical message prose.
   if (body.kind !== "prose" || body.message === null) throw new Error("message search returned non-message prose");
   const message = body.message;
   const date = new Date(message.created_at);
-  const year = timeZone === null ? null : new Intl.DateTimeFormat("en", { timeZone, year: "numeric" });
-  const stamp = timeZone === null ? null : {
-    label: new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short",
-      year: year?.format(date) === year?.format(new Date()) ? undefined : "numeric" }).format(date).toLowerCase(),
-    full: date.toLocaleString("en-GB", { timeZone, dateStyle: "full", timeStyle: "long" }),
-  };
   return <a {...option} href={current ? row.item.activation.href ?? undefined : undefined}
     className={styles.searchResult} tabIndex={-1} aria-disabled={!current || option["aria-disabled"]}
     data-workspace-rich-target="true" data-collection-row-id={row.item.ref} data-row-focusable="">
     <span className={styles.searchExcerpt} data-speaker={message.role}><ExcerptText excerpt={row.match?.excerpt ?? body.excerpt} match={row.match} /></span>
     <span className={styles.searchMetadata}>{message.role === "user" ? "you" : "librarian"}
-      {stamp ? <> · <time dateTime={message.created_at} aria-label={stamp.full}>{stamp.label}</time></> : null}
+      {formats ? <> · <time dateTime={message.created_at} aria-label={formats.full(date)}>{formats.day(date)}</time></> : null}
       {message.status !== "complete" ? " · incomplete" : null}
     </span>
   </a>;

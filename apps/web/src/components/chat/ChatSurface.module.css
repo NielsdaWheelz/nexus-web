@@ -1,6 +1,3 @@
-/* The librarian's one resolved reading measure and its transcript apparatus. */
-@property --librarian-measure { syntax: "<length>"; inherits: true; initial-value: 700px; }
-
 .surface {
   flex: 1;
   display: flex;
@@ -11,16 +8,30 @@
   background: var(--surface-canvas);
   font-family: var(--reader-font-family);
   font-size: var(--reader-font-size-px);
-  --librarian-measure: var(--reader-column);
-  --librarian-gutter: var(--space-4);
-  --librarian-column: calc(var(--librarian-measure) + 2 * var(--librarian-gutter));
-  --question-font: var(--weight-medium) max(var(--text-lg), calc(var(--reader-font-size-px) * 1.125)) / 1.4 var(--font-sans);
-  --question-tracking: -0.011em;
-  --question-measure: var(--librarian-measure);
 }
+:global(:root) .surface {
+  --colloquy-size: 16;
+  --colloquy-line: 23;
+  --reader-font-size-px: calc(var(--colloquy-size) * 1px);
+  --reader-line: calc(var(--colloquy-line) * 1px);
+  --reader-line-height: calc(var(--colloquy-line) / var(--colloquy-size));
+  --librarian-measure: calc(34 * var(--reader-font-size-px));
+  --librarian-gutter: var(--space-6);
+  --librarian-column: calc(var(--librarian-measure) + 2 * var(--librarian-gutter));
+  --colloquy-axis: 3.5rem;
+  --colloquy-time: var(--text-xs);
+  --colloquy-margin: max(14px, calc(var(--reader-font-size-px) - 2px));
+  --colloquy-margin-line: round(nearest, calc(1.35 * var(--colloquy-margin)), 1px);
+  --question-font: italic var(--weight-medium) var(--reader-font-size-px) / var(--reader-line) var(--reader-font-family);
+}
+:global(:root[data-size="-2"]) .surface { --colloquy-size: 14; --colloquy-line: 20; }
+:global(:root[data-size="-1"]) .surface { --colloquy-size: 15; --colloquy-line: 22; }
+:global(:root[data-size="1"]) .surface { --colloquy-size: 17; --colloquy-line: 25; }
+:global(:root[data-size="2"]) .surface { --colloquy-size: 18; --colloquy-line: 26; }
+:global(:root[data-size="3"]) .surface { --colloquy-size: 20; --colloquy-line: 29; }
+:global(:root[data-size="4"]) .surface { --colloquy-size: 21; --colloquy-line: 30; }
 .surface > * { font-family: var(--font-sans); font-size: var(--body-font-size); }
 
-/* Message offsetTop is measured here. Every ancestor below this port stays unpositioned. */
 .scrollport {
   position: relative;
   display: flex;
@@ -51,43 +62,65 @@
 }
 .leaf { min-inline-size: 0; }
 .turnSlot { display: flow-root; flex: none; }
-.turnSlot[data-after-first] { padding-block-start: var(--space-12); }
+.turnSlot[data-after-first] { padding-block-start: var(--reader-line); }
 .message { min-inline-size: 0; }
-.message[data-role="user"] { margin-block-end: var(--space-4); }
-.question, .longQuestion {
+.message[data-role="user"] { margin-block-end: calc(.6 * var(--reader-line)); }
+.questionLine { display: flex; align-items: baseline; padding-inline-start: var(--colloquy-axis); }
+.question {
+  min-inline-size: 0;
+  inline-size: fit-content;
   margin: 0;
+  padding: 3px 8px;
+  border-radius: 2px;
+  background: var(--surface-3);
   color: var(--ink);
+  font: var(--question-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.question {
-  max-inline-size: var(--question-measure);
-  font: var(--question-font);
-  letter-spacing: var(--question-tracking);
-  text-wrap: balance;
-}
-.longQuestion {
-  font-family: var(--font-sans);
-  font-size: var(--reader-font-size-px);
-  font-weight: var(--weight-regular);
-  line-height: 1.5;
-}
 .answer { min-inline-size: 0; overflow-wrap: anywhere; }
 
-.day, .retry, .receipts, .foot, .openLatest, .absent, .latest, .attachmentReveal {
+.time, .imprint, .retry, .receipts, .foot, .openLatest, .absent, .latest, .attachmentReveal {
   color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  letter-spacing: var(--tracking-wide);
-  --control-font-size: var(--text-2xs);
+  font-family: var(--font-sans);
+  font-size: var(--colloquy-time);
+  --control-font-size: var(--colloquy-time);
   --control-icon-size: var(--text-sm);
   --control-min-size: var(--size-md);
 }
-.day { display: flex; align-items: center; gap: var(--space-3); margin-block-end: var(--space-3); }
-.dayTime { flex: none; }
-.dayLine { position: relative; flex: 1; border-block-start: var(--stroke-hairline) solid var(--edge-subtle); }
-.retry { margin: 0 0 var(--space-2); }
-.inlineReferences { display: grid; gap: var(--space-3); margin-block-start: var(--space-3); }
+.time {
+  order: -1;
+  flex: 0 0 var(--colloquy-axis);
+  margin-inline-start: calc(-1 * var(--colloquy-axis));
+  padding-inline-end: 10px;
+  line-height: 1;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.day {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block-end: 8px;
+  color: var(--ink-muted);
+}
+.dayTime {
+  order: -1;
+  flex: none;
+  font: var(--weight-medium) var(--colloquy-margin) / var(--colloquy-margin-line) var(--reader-font-family);
+  font-variant-caps: all-small-caps;
+  letter-spacing: .07em;
+}
+.imprint { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.imprint:empty { display: none; }
+.retry { margin: 0 0 var(--space-1); margin-inline-start: calc(var(--colloquy-axis) + 8px); }
+.inlineReferences {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: 6px;
+  margin-inline-start: var(--colloquy-axis);
+}
 .attachment { min-inline-size: 0; }
 .attachmentReveal { margin-block-start: var(--space-2); }
 
@@ -105,7 +138,6 @@
 .referenceButton { flex: none; white-space: nowrap; }
 .trailDisclosure { min-inline-size: 0; max-inline-size: 100%; text-align: start; }
 .signature, .liveAct { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.signatureTime { font-variant-numeric: tabular-nums; }
 .live { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
 .dot { flex: none; inline-size: 5px; block-size: 5px; border-radius: var(--radius-full); background: var(--accent); }
 .dot[data-running] { animation: pulse 1.2s ease-in-out infinite; }
@@ -144,36 +176,44 @@
 .dockAction { flex: none; height: 0; }
 .composerSlot { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 
-:global([data-theme="elvish"]) .dayLine {
-  border-block-start-color: color-mix(in srgb, var(--edge-subtle) calc((1 - var(--ornament)) * 100%), transparent);
-}
-:global([data-theme="elvish"]) .dayLine::after {
+:global([data-theme="elvish"]) .day::before {
   content: "";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: -6px;
+  flex: 1;
   block-size: 12px;
+  align-self: center;
   background: var(--gilt-b);
   mask: var(--elvish-vine) repeat-x center / 240px 12px;
   opacity: calc(.5 * var(--ornament));
   pointer-events: none;
 }
+
 @container primaryPane (max-width: 479px) {
-  .turnSlot[data-after-first] { padding-block-start: var(--space-10); }
   .latest { transform: translateY(calc(-1 * var(--pane-notice-clearance, 0px))); }
 }
 @media (any-pointer: coarse), (max-width: 768px) {
   .receipts, .foot, .attachmentReveal, .openLatest, .latest { --control-min-size: var(--size-xl); }
 }
 @media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
-  .surface { padding-bottom: var(--mobile-floor); }
+  :global(:root) .surface {
+    --colloquy-size: 14;
+    --colloquy-line: 20;
+    --librarian-gutter: var(--space-4);
+    --colloquy-axis: 2.75rem;
+    --colloquy-time: var(--text-2xs);
+    padding-bottom: var(--mobile-floor);
+  }
+  :global(:root[data-size="-2"]) .surface,
+  :global(:root[data-size="-1"]) .surface { --colloquy-size: 14; --colloquy-line: 20; }
+  :global(:root[data-size="1"]) .surface { --colloquy-size: 15; --colloquy-line: 22; }
+  :global(:root[data-size="2"]) .surface { --colloquy-size: 16; --colloquy-line: 23; }
+  :global(:root[data-size="3"]) .surface { --colloquy-size: 17; --colloquy-line: 25; }
+  :global(:root[data-size="4"]) .surface { --colloquy-size: 19; --colloquy-line: 28; }
   .composerSlot { display: flex; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) { .dot[data-running] { animation: none; } }
 @media (forced-colors: active) {
   .quiet { opacity: 1; }
-  .dayLine { border-block-start-color: CanvasText; }
-  :global([data-theme="elvish"]) .dayLine { border-block-start-color: CanvasText; }
+  .question { background: Canvas; outline: 1px solid CanvasText; }
   .dot { background: CanvasText; }
 }
 

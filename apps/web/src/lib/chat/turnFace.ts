@@ -48,6 +48,18 @@ export function imprintOf(turn: Turn): string {
   return shown ? `${shown.model_label} · ${shown.reasoning_label}` : "";
 }
 
+type Formats = Readonly<{ day(date: Date): string; time(date: Date): string }>;
+
+export function retryLabel(turn: Turn, order: readonly { run_id: string; created_at: string }[], formats: Formats): string | null {
+  if (!turn.retry_of_run_id) return null;
+  const original = order.find(key => key.run_id === turn.retry_of_run_id);
+  if (!original) return "retry of a deleted question";
+  const then = new Date(original.created_at);
+  const day = formats.day(then);
+  const sameDay = day === formats.day(new Date(turn.user_message.created_at));
+  return `retry of ${sameDay ? "" : `${day} `}${formats.time(then)}`;
+}
+
 export function turnFace(turn: Turn, live: Live | null, stop: Stop): TurnFace {
   const message = turn.assistant_message;
   const run = message.trust_trail?.run;

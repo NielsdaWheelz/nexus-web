@@ -30,11 +30,9 @@
 
 .input {
   display: block;
-  max-inline-size: var(--question-measure);
   min-height: 1lh;
   margin-block-start: var(--space-3);
   font: var(--question-font);
-  letter-spacing: var(--question-tracking);
   color: var(--ink);
   caret-color: var(--accent);
 }
