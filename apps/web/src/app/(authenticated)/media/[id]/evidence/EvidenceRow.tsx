@@ -26,7 +26,7 @@ import type { LocalLink, MediaAnnotations, MediaAnnotationsState } from "../anno
 import { targetOfResolution, type Resolution } from "../hostedReader";
 import Note from "./Note";
 import styles from "./EvidencePane.module.css";
-import { factFacet, type EvidenceRoot } from "./model";
+import { evidenceRootKey, factFacet, type EvidenceRoot } from "./model";
 import type { useEvidenceWindow } from "./useEvidenceWindow";
 
 export interface EvidenceOpenRequest {
@@ -41,7 +41,7 @@ export interface EvidenceActions extends Pick<MediaAnnotations, "wantNotes" | "p
   readonly mediaLabel: string;
   readonly mediaLanguage: string | undefined;
   readonly show: (anchor: MarkAnchor, event: TargetActivationEvent) => void;
-  readonly verbs: Pick<AnnotationVerbs, "noteEdit" | "annotate" | "hovered" | "hover" | "closeNoteEdit" | "relocate">;
+  readonly verbs: Pick<AnnotationVerbs, "noteEdit" | "annotate" | "hover" | "closeNoteEdit" | "relocate">;
   readonly refresh: () => void;
 }
 
@@ -158,11 +158,16 @@ export default function EvidenceRow({ entry, lead, actions, active, presence, pl
   };
   const highlightId = entry.kind === "highlight" ? entry.annotation.id
     : entry.kind === "remote" && entry.root.content.kind === "Highlight" ? entry.root.content.highlight_id : null;
+  const markId = highlightId ?? (entry.kind === "remote" ? evidenceRootKey(entry.root) : null);
   const rootProps = { hidden: presence === "hidden", style: { ...style, ...rowWindow.reserve(entry.key) }, className, "data-active": active || openRequest !== null, "data-group": entry.key, "data-margin-key": entry.key, "data-window-key": entry.key,
     "aria-posinset": position ?? undefined, "aria-setsize": count,
     // a row passing under a still pointer is no hover.
-    onMouseEnter: () => { if (highlightId && !rowWindow.moving()) verbs.hover(highlightId); },
-    onMouseLeave: () => { if (highlightId) verbs.hover(null); },
+    onPointerEnter: (event: React.PointerEvent) => {
+      if (event.pointerType !== "touch" && markId && !rowWindow.moving()) verbs.hover(markId);
+    },
+    onPointerLeave: (event: React.PointerEvent) => {
+      if (event.pointerType !== "touch" && markId) verbs.hover(null);
+    },
   };
   if (entry.kind === "highlight") {
     const { annotation } = entry;

@@ -281,7 +281,9 @@ export default function PdfSurface({
           element.className = styles.pdfMark;
           element.toggleAttribute("data-focused", mark.id === current?.focused);
           element.toggleAttribute("data-hovered", mark.id === current?.hovered);
-          element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;background:var(--highlight-page-${mark.color})`;
+          element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+          if (mark.ink.kind === "fill") element.style.background = `var(--highlight-page-${mark.ink.color})`;
+          else element.setAttribute("data-pencil", "");
           layer.append(element);
         }
       }

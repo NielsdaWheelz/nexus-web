@@ -1,7 +1,7 @@
 // Paint with css custom highlights and bind exact source references to existing links.
 // Each unit within one viewport of the visible band registers StaticRanges in
 // shared highlight names. Marks (topmost first) split into disjoint segments;
-// a segment paints in its topmost mark's colour and keeps every covering id,
+// a segment paints its topmost fill or pencil and keeps every covering id,
 // topmost first, for hit-testing. A unit repaints when the decorations change,
 // when its dom (re)mounts and when it enters or leaves the window; layout
 // changes need nothing (static ranges follow the text through every reflow).
@@ -84,7 +84,7 @@ export function createPainter(
     const marks = near.has(unit)
       ? (decorations?.marks ?? []).flatMap((mark) =>
           mark.anchor.kind === "text" && mark.anchor.unit === unit
-            ? [{ ...mark.anchor, id: mark.id, color: mark.color }]
+            ? [{ ...mark.anchor, id: mark.id, ink: mark.ink }]
             : [],
         )
       : [];
@@ -107,7 +107,8 @@ export function createPainter(
       const over = active.map((m) => marks[m]);
       const ids = over.map((m) => m.id);
       const ranges = pieces(unit, start, end);
-      add(`hl-${over[0].color}`, ranges);
+      const fill = over.find(mark => mark.ink.kind === "fill")?.ink;
+      add(fill?.kind === "fill" ? `hl-${fill.color}` : "hl-pencil", ranges);
       if (ids.includes(decorations?.hovered ?? "")) add("hl-hover", ranges);
       if (ids.includes(decorations?.focused ?? "")) add("hl-focus", ranges);
       for (const r of ranges) {

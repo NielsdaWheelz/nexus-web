@@ -58,6 +58,7 @@ import {
   useDocumentReader,
   useReaderState,
   type Decorations,
+  type Mark,
   type MarkAnchor,
   type Reader,
 } from "@/lib/documentReader/DocumentReader";
@@ -129,6 +130,12 @@ import styles from "./media.module.css";
 
 const FACETS = definePaneVisitDataKey<ReadonlySet<Filter>>("Reader.Facets");
 const EMPTY_FACETS: ReadonlySet<Filter> = new Set();
+const FORCED_COLOURS = "(forced-colors: active)";
+function subscribeForcedColours(change: () => void) {
+  const colors = matchMedia(FORCED_COLOURS);
+  colors.addEventListener("change", change);
+  return () => colors.removeEventListener("change", change);
+}
 
 export default function MediaPaneBody() {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
@@ -858,13 +865,26 @@ function MediaPane({ record, lease, overlay }: {
     check();
     return store.subscribe(check);
   }, [ink, stroke, completeInk, store]);
+  const forcedColours = useSyncExternalStore(subscribeForcedColours, () => matchMedia(FORCED_COLOURS).matches, () => false);
+  const pencils = useMemo(() => {
+    const marks: Mark[] = [];
+    const byEntry = new Map<string, string>();
+    if (!forcedColours) for (const {anchor, entries} of annotations.pencils) {
+      const admitted = entries.filter(entry => [...entry.facets].some(facet => !hidden.has(facet)));
+      if (!admitted.length) continue;
+      const { id } = admitted[0];
+      marks.push({ id, ink: { kind: "pencil" }, anchor });
+      for (const entry of admitted) byEntry.set(entry.id, id);
+    }
+    return { marks, byEntry };
+  }, [annotations.pencils, forcedColours, hidden]);
   const inkId = stroke?.id;
   const decorations = useMemo<Decorations>(() => ({
     ...annotations.decorations,
-    marks: inkId ? annotations.decorations.marks.filter(mark => mark.id !== inkId) : annotations.decorations.marks,
+    marks: [...annotations.decorations.marks.filter(mark => mark.id !== inkId), ...pencils.marks],
     focused: verbs.focused,
-    hovered: verbs.hovered,
-  }), [annotations.decorations, inkId, verbs.focused, verbs.hovered]);
+    hovered: verbs.hovered === null ? null : pencils.byEntry.get(verbs.hovered) ?? verbs.hovered,
+  }), [annotations.decorations, inkId, pencils, verbs.focused, verbs.hovered]);
   const paintedMarks = useRef(decorations.marks);
   useLayoutEffect(() => { paintedMarks.current = decorations.marks; }, [decorations.marks]);
   const activePassage = verbs.composer.activePassage;
@@ -911,10 +931,10 @@ function MediaPane({ record, lease, overlay }: {
       }
     }
   }, [companion, doc, reader, runtime]);
-  const { noteEdit, annotate, hovered, hover, closeNoteEdit, relocate } = verbs;
+  const { noteEdit, annotate, hover, closeNoteEdit, relocate } = verbs;
   const actions = useMemo<EvidenceActions>(
     () => ({
-      verbs: { noteEdit, annotate, hovered, hover, closeNoteEdit, relocate },
+      verbs: { noteEdit, annotate, hover, closeNoteEdit, relocate },
       sourceContext: media.kind !== "text_part",
       mediaLabel: media.title,
       mediaLanguage: media.language ?? undefined,
@@ -923,7 +943,7 @@ function MediaPane({ record, lease, overlay }: {
       wantNotes: store.wantNotes,
       pressNote: store.pressNote,
     }),
-    [annotate, closeNoteEdit, hover, hovered, media.kind, media.language, media.title, noteEdit, relocate, showLemma, store],
+    [annotate, closeNoteEdit, hover, media.kind, media.language, media.title, noteEdit, relocate, showLemma, store],
   );
   const evidence = useMemo(
     () => (

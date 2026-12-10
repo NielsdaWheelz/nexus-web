@@ -321,9 +321,9 @@ export function createReaderAnnotations(store: AuthoredStore, mediaId: string) {
       const locator = annotation.selection.locator;
       if (doc?.kind === "text" && locator.type === "x_capture_offsets" && anchor.kind === "text") {
         return doc.units.filter(unit => unit.xPost?.owner?.capture_id === locator.capture_id && unit.xPost.owner.fragment_id === locator.fragment_id)
-          .map(unit => ({ id: annotation.id, color: annotation.color, anchor: { ...anchor, unit: unit.id } }));
+          .map(unit => ({ id: annotation.id, ink: { kind: "fill" as const, color: annotation.color }, anchor: { ...anchor, unit: unit.id } }));
       }
-      return [{ id: annotation.id, color: annotation.color, anchor }];
+      return [{ id: annotation.id, ink: { kind: "fill" as const, color: annotation.color }, anchor }];
     })
       .sort((a, b) => size(a.anchor) - size(b.anchor) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     state = { ...state, annotations, marks };

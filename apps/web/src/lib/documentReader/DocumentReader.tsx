@@ -52,11 +52,13 @@ export type {
 export type { NavFailure, NavOutcome, NavState } from "./navigator";
 export type { ProgressState } from "./progress";
 
+export type MarkInk = { readonly kind: "fill"; readonly color: HighlightColor } | { readonly kind: "pencil" };
 export interface Mark {
   readonly id: string;
-  readonly color: HighlightColor;
+  readonly ink: MarkInk;
   readonly anchor: MarkAnchor;
 }
+export type FillMark = Mark & { readonly ink: Extract<MarkInk, { kind: "fill" }> };
 export type MarkAnchor =
   | {
       readonly kind: "text";

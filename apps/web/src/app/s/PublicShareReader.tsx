@@ -159,7 +159,7 @@ function sharedMark(share: Share): Mark | null {
   const { color, anchor } = share.highlight;
   return {
     id: "shared",
-    color,
+    ink: { kind: "fill", color },
     anchor:
       anchor.kind === "Text"
         ? {

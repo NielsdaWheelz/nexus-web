@@ -539,7 +539,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
           const own = store.annotation(mark.id);
           return <button key={mark.id} type="button" onClick={() => verbs.chooseMark(mark.id)}>
             {own ? localResourceLabel(own.projection) : "highlight"}
-            <span>{mark.color} · {own ? `your highlight${own.body ? " · annotation" : ""}` : "shared highlight"}</span>
+            <span>{mark.ink.color} · {own ? `your highlight${own.body ? " · annotation" : ""}` : "shared highlight"}</span>
           </button>;
         })}
       </div>

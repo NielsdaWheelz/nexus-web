@@ -345,6 +345,10 @@
 .frame ::highlight(hl-hover) {
   background-color: var(--accent-muted);
 }
+.frame ::highlight(hl-pencil) {
+  text-decoration: underline dotted 1px var(--ink-machine);
+  text-underline-offset: .28em;
+}
 .frame ::highlight(hl-focus) {
   text-decoration: underline 2px var(--accent);
 }
@@ -485,6 +489,7 @@
   pointer-events: none;
 }
 
+.pdfMark[data-pencil] { border-block-end: 1px dotted var(--ink-machine-page); }
 .pdfMark[data-hovered] {
   outline: 1px solid var(--accent-page);
 }
