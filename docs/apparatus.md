@@ -93,7 +93,7 @@ class EdgeCreateInput(_Closed): kind: EdgeKind | None; rationale: str; source: E
   `edge_create` locks the account, lowers each quote with `prepare_citation` as `card_create` does, commits the captures in one `authored.server_command`, then `create_edge`. `_ASSISTANT_ENDPOINTS` gains `passage_anchor`. the receipt's subjects come from the result's `source_uri` and `target_uri` (`presentation.py:191-197`); quote text is never a stored target key. the input limit and the refusals become `card.create`'s. `edge_create` and its undo call `invalidate_evidence` for each near owner. a passage outlives an undone link, in search too, as a card's does.
 - **composition.** the map is the one read. the store turns roots into entries and marks. the host owns facets and filters marks. the reader paints. the pane draws entries. `Passage` draws quotes. no layer reads another's state.
 
-**models.** none for the fold, the marks or the facets: each is a pure function over the map and one set. the reveal request keeps its shape and gains the arrival's fence. the rewrite gets a model before its code.
+**models.** none for the fold, the marks or the facets: each is a pure function over the map and one set. the reveal request keeps its shape and gains the arrival's fence. the rewrite has [one](models/Rewrite.tla).
 
 ## boundaries
 
@@ -112,10 +112,10 @@ each pr passes `./scripts/test` alone and reports net handwritten lines and bran
 
 **the rewrite (owner).** the librarian's old yellow highlights become pencil. it deletes authored highlights, which [reader](reader.md) lists as a non-goal of its own three contracts; this is a separate cut.
 
-- **what converts.** a highlight a successful, unreverted `nexus.highlight.create` receipt names; whose registers still carry the creating change's stamps (no annotation, colour and bounds untouched); whose every edge has origin `assistant`, with at least one; and which nothing else names. that last is an inventory in the manner of `0327`: card answers, message retrievals, view states, saved panes, grants, receipt arguments. a highlight in an x capture does not convert.
-- **how.** per account, under the account lock, with every replica at the head: capture the passage from the highlight's own selection; move each edge's end; drop an edge the move would duplicate, checked in both directions, and the moved edges' view states; delete the highlight through the authored command. receipts are not stamped. the rest stay yellow and are listed with the reason.
+- **what converts.** a highlight a successful, unreverted `nexus.highlight.create` receipt names; which is as written: its only dot is its creation's and nothing has deleted it, both registers carry that change's stamp, and its annotation is empty; whose every edge has origin `assistant`, with at least one; and which nothing else names. that last is an inventory in the manner of `0327`: card answers, message retrievals, view states, saved panes, grants, receipt arguments. a highlight in an x capture does not convert.
+- **how.** per account, under the account lock, in one transaction, with the owner's apps closed: capture the passage from the highlight's own selection; move each edge's end; drop an edge the move would duplicate, checked in both directions, and the moved edges' view states; delete the highlight through the authored command, over the dots the test read. receipts are not stamped. the server cannot see a device's outbox or how far it has read, so closed apps are the operator's word and not a check, as in [reader](reader.md) answer 28. the rest stay yellow and are listed with the reason.
 - **what is accepted.** a device with an unseen edit to a converted highlight revives it on sync: yellow, with no links, and pencil on the same words. restoring a backup from before brings the yellow back, with no converter left. a pinned edition shows no pencil for a converted link until it is pinned again.
-- **the model,** `docs/models/Rewrite.tla`, before the code: a highlight live, deleted or revived; one device's edit unseen, sent or merged; the link on the highlight or the passage. invariants: the link is never on nothing; no merged edit is lost; a revival is only ever the accepted one.
+- **the [model](models/Rewrite.tla)**: one highlight, its link, the server and one device whose edit is unmade, in its outbox or merged. the store's rule is observed-remove: a highlight shows while it holds a dot its last delete did not see, so a late edit revives it and nothing can rank a delete over an edit. invariants: the link never stands on nothing; a merged edit is never hidden; no outbox is held; a converted highlight is seen again only as the accepted revival. tlc 2.19: 10 distinct states, depth 5, no error. four mutations each break one: converting a touched highlight, or testing in one transaction and converting in another, hides a merged edit; deleting before moving leaves the link on nothing; refusing a late change at the server holds that device's outbox for good.
 
 ## hard cuts
 
@@ -199,7 +199,8 @@ three reviews, 2026-12-10, each by another model reading the code. the first dra
 - it made a whole quote one link. a quote is text now, with one short link beside it.
 - it drew the lemma only in the margin view, where it is least needed, and not on a phone.
 - it hid your own fill with a switch, lit the pane from the page, sent the title to the work and stamped receipts: all cut.
-- it called the rewrite safe. it is not; its accepted losses are stated and it gets a model.
+- it called the rewrite safe. it is not; its accepted losses are stated and it has a model.
+- it made the rewrite wait for every replica to reach the head. the server cannot see one; the precondition is closed apps.
 
 unverified still: every claim under step 0; that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
 
