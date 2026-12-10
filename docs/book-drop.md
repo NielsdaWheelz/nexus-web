@@ -387,7 +387,7 @@ slip:
 
 **hard cut.** no flag, no fallback, no second owner, no reader of an old shape. 1.1.8 keeps working against the same wire until it is replaced; nothing of it is stored, so nothing is migrated.
 
-**budget.** pr 1 remains capped at +200; pr 2 ends at 2,004 handwritten lines across the ten client files and `drop.ts`, an accepted honest floor in place of the 1,900 cap. the remaining lines own the transition table, storage and request lifetimes, extraction and evidence, checked wire projections and the slip; `xShare.ts` and the server remain untouched.
+**budget.** pr 1 met its +200 cap. pr 2 has 2,015 handwritten lines across the ten client files and `drop.ts`, against the original cap of 1,900. the original implementation counted 2,004 before the popup identity fix. the budget decision remains open.
 
 the popup chunk was 335,322 bytes with 32 drawings at `7abe4fb9a`; record both again, and no drawing may remain.
 
@@ -456,5 +456,5 @@ stated, not absorbed.
 - **the drop needs indexeddb.** a store that cannot open stops the drop; failure messages do not infer firefox's privacy settings. a failed drop read shows a lone `not added` slip in place of the drop until the next read succeeds; stored records are untouched.
 - **a stalled body holds its fetch.** after headers, the read waits until the browser ends it, an offered undo aborts it, or a restart discards the run; the header timeout does not bound the body.
 - **no lost-answer oracle in the lab.** an earlier one was stopped by automatic review and its record forbids retrying or rerouting it. the property rests on the model and on the seven server facts above. the owner may lift this; nothing here assumes it.
-- **five times fewer lines was not reached.** the owner's mutable fields go from 19 to none, its phases and flags to eight stages and four effects, the popup's controls to four verbs. the honest floor is accepted: what remains is reduction, decoding, readability and x's share menu, which this design does not touch, and the verdict costs what the modal review used to.
+- **five times fewer lines was not reached.** the owner's mutable fields go from 19 to none, its phases and flags to eight stages and four effects, the popup's controls to four verbs.
 - not in this cut: any server change; a cover or added date in nexus; admitting at create so `in nexus` precedes the upload; fetching article links on the server; undo until the first highlight or note; distinct conflict codes and the tombstone; the lit toolbar mark; chrome; android. all but the last three are the server phase, which waits on the rust acquisition milestone (`docs/rust-migration-prs.md` rows 16 and 18) **(owner)**.
