@@ -1477,8 +1477,8 @@ def current_locator(
             )
             selector = {**selector, "prefix": context.prefix, "suffix": context.suffix}
             raw = {**raw, "text_quote_selector": selector}
-        if not 0 <= start < end <= len(fragment["canonical_text"]) or _normal(words) != _normal(
-            exact
+        if not 0 <= start < end <= len(fragment["canonical_text"]) or not text_quote.reads(
+            words, exact
         ):
             return None
         return _with_words(raw, words)
@@ -1502,7 +1502,7 @@ def current_locator(
         ):
             return raw
         match = text_quote.place(
-            [text_quote.OwnerSource(None, None, None, words)],
+            text_quote.OwnerSources.literal(words),
             exact=exact,
             prefix=prefix,
             suffix=suffix,
@@ -1524,7 +1524,7 @@ def current_locator(
         if note is None or exact is None:
             return None
         match = text_quote.place(
-            [text_quote.OwnerSource(None, None, None, note.body_text)],
+            text_quote.OwnerSources.literal(note.body_text),
             exact=exact,
             prefix=prefix,
             suffix=suffix,
@@ -1547,7 +1547,7 @@ def current_locator(
             or exact is None
             or raw["start_offset"] != 0
             or raw["end_offset"] != len(message.content)
-            or _normal(message.content) != _normal(exact)
+            or not text_quote.reads(message.content, exact)
         ):
             return None
         return _with_words(raw, message.content)
@@ -1569,7 +1569,7 @@ def current_locator(
         # its page, never the old boxes.
         words = media.plain_text or ""
         hit = text_quote.place(
-            [text_quote.OwnerSource(None, None, None, words)],
+            text_quote.OwnerSources.literal(words),
             exact=exact,
             prefix=prefix,
             suffix=suffix,
@@ -1607,7 +1607,7 @@ def current_locator(
             and units[0]["t_start_ms"] == raw["t_start_ms"]
             and units[-1]["t_end_ms"] == raw["t_end_ms"]
             and exact is not None
-            and _normal(words) == _normal(exact)
+            and text_quote.reads(words, exact)
         )
         if not proven:
             return None

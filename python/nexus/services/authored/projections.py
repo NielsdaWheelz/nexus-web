@@ -24,7 +24,7 @@ from nexus.schemas.retrieval import (
     XCaptureOffsetsLocator,
 )
 from nexus.services.resource_graph.refs import require_ref
-from nexus.services.text_quote import CapturePlaces, OwnerSource, place_anchor
+from nexus.services.text_quote import OwnerSource, OwnerSources, place_anchor
 
 
 def project(
@@ -33,7 +33,6 @@ def project(
     result: MergeResult,
     *,
     public_highlight_changes: set[UUID],
-    capture_places: CapturePlaces,
 ) -> None:
     from nexus.services.media_deletion import lock_highlight_sources, release_highlight_sources
 
@@ -57,7 +56,7 @@ def project(
     locked_sources = lock_highlight_sources(db, previously_visible)
     visibility_changes = []
     changed_notes = []
-    sources: dict[tuple[str, UUID], list[OwnerSource]] = {}
+    sources: dict[tuple[str, UUID], OwnerSources] = {}
     for item in result.projections:
         if item.kind == "source":
             continue
@@ -137,7 +136,6 @@ def project(
                 account_id,
                 item,
                 public_highlight_changes=public_highlight_changes,
-                capture_places=capture_places,
                 sources=sources,
             )
             if existing is None and item.visible:
@@ -376,8 +374,7 @@ def _highlight(
     item: ResourceProjection,
     *,
     public_highlight_changes: set[UUID],
-    capture_places: CapturePlaces,
-    sources: dict[tuple[str, UUID], list[OwnerSource]],
+    sources: dict[tuple[str, UUID], OwnerSources],
 ) -> None:
     capture = item.selection
     assert capture is not None and item.source_ref is not None
@@ -423,30 +420,29 @@ def _highlight(
     if isinstance(
         locator, (WebTextOffsetsLocator, EpubFragmentOffsetsLocator, XCaptureOffsetsLocator)
     ):
-        key = (
-            UUID(str(locator.fragment_id)),
-            locator.start_offset,
-            locator.end_offset,
-            capture.quote_exact,
-            capture.prefix or "",
-            capture.suffix or "",
+        owner = (source.scheme, source.id)
+        if owner not in sources:
+            predicate = (
+                "id=:source" if isinstance(locator, XCaptureOffsetsLocator) else "media_id=:source"
+            )
+            rows = db.execute(
+                text(f"SELECT id,canonical_text FROM fragments WHERE {predicate} ORDER BY idx"),
+                {"source": source.id},
+            )
+            sources[owner] = OwnerSources(
+                OwnerSource(id_, None, None, words) for id_, words in rows
+            )
+        fragment, start, end = place_anchor(
+            sources[owner],
+            (
+                UUID(str(locator.fragment_id)),
+                locator.start_offset,
+                locator.end_offset,
+                capture.quote_exact,
+                capture.prefix or "",
+                capture.suffix or "",
+            ),
         )
-        placed = capture_places.get(key) if isinstance(locator, XCaptureOffsetsLocator) else None
-        if placed is None:
-            owner = (source.scheme, source.id)
-            if owner not in sources:
-                predicate = (
-                    "id=:source"
-                    if isinstance(locator, XCaptureOffsetsLocator)
-                    else "media_id=:source"
-                )
-                rows = db.execute(
-                    text(f"SELECT id,canonical_text FROM fragments WHERE {predicate} ORDER BY idx"),
-                    {"source": source.id},
-                ).all()
-                sources[owner] = [OwnerSource(id_, None, None, words) for id_, words in rows]
-            placed = place_anchor(sources[owner], key)
-        fragment, start, end = placed
         written = db.scalar(
             text(
                 "INSERT INTO highlight_fragment_anchors(highlight_id,fragment_id,start_offset,end_offset) "
@@ -462,7 +458,11 @@ def _highlight(
                 "e": end,
             },
         )
-        if written is not None:
+        if written is not None and item.visible:
+            if ref.id not in public_highlight_changes:
+                db.execute(
+                    text("UPDATE highlights SET updated_at=now() WHERE id=:id"), {"id": ref.id}
+                )
             public_highlight_changes.add(ref.id)
     elif isinstance(locator, PdfPageGeometryLocator):
         quads = locator.quads

@@ -579,7 +579,7 @@ def ask_page_context(
     if not words:
         return result
     match = text_quote.place(
-        [text_quote.OwnerSource(None, None, None, words)],
+        text_quote.OwnerSources.literal(words),
         exact=exact,
     )
     if match.raw_start is None or match.raw_end is None:

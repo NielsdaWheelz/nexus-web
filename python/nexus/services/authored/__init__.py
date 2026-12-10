@@ -36,7 +36,6 @@ from nexus.services.authored import helper
 from nexus.services.passage_anchors import compute_anchor_key
 from nexus.services.resource_graph.refs import require_ref
 from nexus.services.resource_items.versions import evidence_revision
-from nexus.services.text_quote import CapturePlaces, OwnerSource, place_anchor
 
 MAX_CHANGE_BYTES = 2 * 1024 * 1024
 MAX_ENVELOPE_BYTES = 3 * 1024 * 1024
@@ -276,7 +275,7 @@ def upload(db: Session, account_id: UUID, request: UploadChanges) -> AcceptedCha
             _validate_source(change, str(request.replica_id), frontier)
             remaining.append(change)
         if remaining:
-            capture_places = _validate_capture_sources(db, account_id, remaining)
+            _validate_capture_sources(db, account_id, remaining)
             result = _touched(
                 helper.merge(account_id, read_states(db, account_id, changes=remaining), remaining),
                 remaining,
@@ -288,7 +287,6 @@ def upload(db: Session, account_id: UUID, request: UploadChanges) -> AcceptedCha
                 max(int(c.lamport) for c in remaining),
                 result,
                 remaining,
-                capture_places=capture_places,
             )
             cursor += len(remaining)
             accepted = int(remaining[-1].command_seq)
@@ -304,11 +302,7 @@ def require_current_replica(db: Session, account_id: UUID, replica_id: UUID) -> 
         raise ApiError(ApiErrorCode.E_WIRE_MISMATCH, "Update nexus to sync")
 
 
-def _validate_capture_sources(
-    db: Session, account_id: UUID, changes: list[Change]
-) -> CapturePlaces:
-    places: CapturePlaces = {}
-    texts: dict[tuple[UUID, UUID], str] = {}
+def _validate_capture_sources(db: Session, account_id: UUID, changes: list[Change]) -> None:
     from nexus.schemas.retrieval import HighlightAnnotationOffsetsLocator, XCaptureOffsetsLocator
 
     created_highlights = {
@@ -358,17 +352,13 @@ def _validate_capture_sources(
                 raise InvalidRequestError(
                     ApiErrorCode.E_INVALID_REQUEST, "Capture identity mismatch"
                 )
-            owner = (locator.fragment_id, locator.capture_id)
-            if owner not in texts:
-                source = db.scalar(
-                    text(
-                        "SELECT f.canonical_text FROM fragments f JOIN x_post_capture_admissions a ON a.capture_id=f.x_post_capture_id AND a.user_id=:a WHERE f.id=:f AND f.x_post_capture_id=:c"
-                    ),
-                    {"a": account_id, "f": locator.fragment_id, "c": locator.capture_id},
-                )
-                if source is None:
-                    raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Capture not found")
-                texts[owner] = source
+            if not db.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM fragments f JOIN x_post_capture_admissions a ON a.capture_id=f.x_post_capture_id AND a.user_id=:a WHERE f.id=:f AND f.x_post_capture_id=:c)"
+                ),
+                {"a": account_id, "f": locator.fragment_id, "c": locator.capture_id},
+            ):
+                raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Capture not found")
             if (
                 locator.text_quote_selector is not None
                 and locator.text_quote_selector["exact"] != capture.quote_exact
@@ -376,19 +366,6 @@ def _validate_capture_sources(
                 raise InvalidRequestError(
                     ApiErrorCode.E_INVALID_REQUEST, "Capture quote disagrees with selector"
                 )
-            if isinstance(capture, SelectionCapture):
-                key = (
-                    locator.fragment_id,
-                    locator.start_offset,
-                    locator.end_offset,
-                    capture.quote_exact,
-                    capture.prefix or "",
-                    capture.suffix or "",
-                )
-                if key not in places:
-                    places[key] = place_anchor(
-                        [OwnerSource(locator.fragment_id, None, None, texts[owner])], key
-                    )
         for stub in change.source_stubs:
             publication = stub.capture.value.publication
             if publication is not None and publication.kind == "x_capture":
@@ -401,8 +378,6 @@ def _validate_capture_sources(
                 )
                 if not admitted:
                     raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Capture not found")
-
-    return places
 
 
 def _validate_source(change: Change, replica_id: str, frontier: dict[str, int]) -> None:
@@ -487,11 +462,9 @@ def _accept(
     lamport: int,
     result: MergeResult,
     changes: list[Change],
-    *,
-    capture_places: CapturePlaces | None = None,
 ) -> None:
     """Append an admitted nonempty command range under the caller's account lock."""
-    _persist(db, account_id, result, changes, capture_places or {})
+    _persist(db, account_id, result, changes)
     db.execute(
         text("""
             WITH head AS (
@@ -520,7 +493,6 @@ def _persist(
     account_id: UUID,
     result: MergeResult,
     changes: list[Change],
-    capture_places: CapturePlaces,
 ) -> None:
     markers: set[str] = set()
     substantive_pages: set[str] = set()
@@ -529,7 +501,7 @@ def _persist(
             if patch.kind == "page":
                 (markers if patch.is_work_marker() else substantive_pages).add(patch.ref)
     try:
-        _persist_unchecked(db, account_id, result, markers - substantive_pages, capture_places)
+        _persist_unchecked(db, account_id, result, markers - substantive_pages)
     except IntegrityError as exc:
         raise ConflictError(
             ApiErrorCode.E_RESOURCE_CONFLICT, "Conflicting authored identity binding"
@@ -541,7 +513,6 @@ def _persist_unchecked(
     account_id: UUID,
     result: MergeResult,
     marker_only_pages: set[str],
-    capture_places: CapturePlaces,
 ) -> None:
     for table, identities in (
         (
@@ -681,13 +652,7 @@ def _persist_unchecked(
                 ]
             }
         )
-    project(
-        db,
-        account_id,
-        result,
-        public_highlight_changes=public_highlight_changes,
-        capture_places=capture_places,
-    )
+    project(db, account_id, result, public_highlight_changes=public_highlight_changes)
 
 
 def daily_page_ref(db: Session, account_id: UUID, local_date: date) -> str:

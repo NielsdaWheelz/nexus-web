@@ -9,11 +9,10 @@ import type { SourceArrivalApplyTarget, SourceArrivalContext, SourceArrivalOutco
 import { createHighlightIntent, type Intent } from "@nexus/authored/commands";
 import { emptyBody, type NoteBody, type BodyJson } from "@nexus/authored/body";
 import { captureExcerpt, createPlainExcerpt, excerptCanonicalProof, excerptClipped, type ExcerptBody, type ExcerptView } from "@nexus/authored/excerpt";
-import { Normalizer, normalize, passage_id, place, quote_context, type Span } from "@nexus/authored/rules";
+import { normalize, passage_id, quote_context, Sources, type Span } from "@nexus/authored/rules";
 import type { AuthoredStore, HighlightColor, Locator, PassageState, QueryResult, SelectionCapture, SelectionLocation, ResourceProjection } from "@nexus/authored/types";
 import type { PreparedResource, PreparedResources } from "@/lib/resources/preparedResources";
 import type { LocalCommit, WritingRuntime } from "@/lib/notes/runtime";
-import { ScopeQuoteScanner } from "@nexus/authored/scope";
 import type { DraftAnchor, Inspection, Mark, MarkAnchor, Reader } from "./DocumentReader";
 import { readingPublicationIdentity, type ReaderDocument, type ReaderTarget, type TextDocument, type TextUnit } from "./model";
 
@@ -123,117 +122,77 @@ export function captureSelection(doc: ReaderDocument, mediaId: string, anchor: D
       locator, quote_exact: exact, prefix, suffix, passage_ref: null, excerpt } };
 }
 
-/** Units whose offsets this source owns, keyed by canonical fragment. */
-export function sourceUnits(doc: TextDocument, mediaId: string, source: string): { unit: TextUnit; generation: number | null; fragment: string }[] {
-  return doc.units.flatMap(unit => {
-    const owner = ownerOf(doc, mediaId, unit);
-    return owner && owner.captureId === null && owner.mediaId === source ? [{ unit, generation: owner.generation, fragment: owner.fragment }] : [];
-  });
-}
+const prepared = new WeakMap<readonly TextUnit[], Map<string, {
+  units: readonly TextUnit[];
+  fragments: ReadonlyMap<string, number>;
+  sources: Sources;
+}>>();
 
 /** Where a saved selection paints on this publication; null when it belongs elsewhere. */
-export function placeSelection(doc: ReaderDocument, mediaId: string, selection: SelectionLocation): Placement | null {
-  const { locator, publication } = selection;
-  if (locator.type === "pdf_page_geometry") {
+export function placeSelection(doc: ReaderDocument, mediaId: string,
+  selection: Omit<SelectionLocation, "locator"> & {locator: Locator | null},
+  sourceId = selection.locator && "media_id" in selection.locator ? selection.locator.media_id : mediaId,
+): Placement | null {
+  const {locator, publication} = selection;
+  if (locator?.type === "pdf_page_geometry") {
     if (doc.kind !== "pdf" || locator.media_id !== mediaId) return null;
     return publication?.kind === "reader" && doc.generation !== null && publication.generation === doc.generation
-      ? { kind: "placed", anchor: { kind: "pdf", page: locator.page_number, quads: locator.quads } } : { kind: "unlocated" };
+      ? {kind:"placed", anchor:{kind:"pdf", page:locator.page_number, quads:locator.quads}} : {kind:"unlocated"};
   }
   if (doc.kind !== "text") return null;
-  const capture = locator.type === "x_capture_offsets";
-  if (!capture && !("media_id" in locator)) return null;
-  const units = capture
-    ? doc.units.flatMap(unit => unit.xPost?.owner?.capture_id === locator.capture_id && unit.xPost.owner.fragment_id === locator.fragment_id
-      ? [{unit, generation: null, fragment: locator.fragment_id}] : [])
-    : sourceUnits(doc, mediaId, locator.media_id);
-  const fragment = "fragment_id" in locator ? units.findIndex(entry => entry.fragment === locator.fragment_id) : -1;
-  const mounted = units[fragment];
-  const whole = capture || doc.part === null && locator.media_id === mediaId;
-  if (!mounted && (capture || !whole)) return null;
-
-  const span = mounted && "start_offset" in locator
-    ? {fragment, start: locator.start_offset, end: locator.end_offset} : null;
-  const inUnit = span && mounted
-    && span.start >= mounted.unit.sourceStartOffset
-    && span.end <= mounted.unit.sourceStartOffset + mounted.unit.length
-    && span.start < span.end;
-  if (!capture && doc.part && !inUnit) return null;
-
-  const offer = ({unit}: {unit: TextUnit}, fragment: number) => ({
-    text: unit.text, fragment, base: unit.sourceStartOffset,
-    start_cut: unit.sourceStartOffset > 0, end_cut: !capture && doc.part !== null,
-  });
-  const quoted = [selection.quote_exact, selection.prefix ?? "", selection.suffix ?? ""] as const;
-  const anchor = (span: Span): Placement => {
-    const unit = units[span.fragment]!.unit;
-    return {kind: "placed", anchor: {kind: "text", unit: unit.id,
-      start: span.start - unit.sourceStartOffset, end: span.end - unit.sourceStartOffset}};
-  };
-  if (mounted && span) {
-    const result = place([offer(mounted, fragment)], span, ...quoted);
-    if (result.kind === "one" && result.span.start === span.start && result.span.end === span.end)
-      return anchor(result.span);
-    if (result.kind === "empty")
-      return inUnit && mounted.generation !== null && publication?.kind === "reader" && publication.generation === mounted.generation
-        ? anchor(span) : {kind: "unlocated"};
-    if (capture)
-      return result.kind === "one" ? anchor(result.span) : {kind: "unlocated"};
+  const capture = locator?.type === "x_capture_offsets" ? locator : null;
+  if (locator && !capture && !("media_id" in locator)) return null;
+  const key = capture ? `fragment:${capture.capture_id}:${capture.fragment_id}` : mediaRef(sourceId);
+  let reading = prepared.get(doc.units);
+  if (!reading) prepared.set(doc.units, reading = new Map());
+  let offered = reading.get(key);
+  if (!offered) {
+    const captureUnit = capture && doc.units.find(unit => unit.xPost?.owner?.capture_id === capture.capture_id
+      && unit.xPost.owner.fragment_id === capture.fragment_id);
+    const units = capture ? (captureUnit ? [captureUnit] : [])
+      : sourceId === (doc.part?.mediaId ?? mediaId) ? doc.units.filter(unit => unit.xPost === null) : [];
+    if (!units.length) return !capture && doc.part === null && sourceId === mediaId
+      ? {kind:"unlocated"} : null;
+    const fragments = new Map(units.map((unit, index) => [capture?.fragment_id ?? unit.id, index]));
+    const sources = new Sources(units.map((unit, index) => ({
+      text:unit.text, fragment:index, base:unit.sourceStartOffset, start_cut:false, end_cut:false,
+    })));
+    reading.set(key, offered = {units, fragments, sources});
   }
-  if (!whole) return {kind: "unlocated"};
-  const found = place(units.map(offer), null, ...quoted);
-  return found.kind === "one" ? anchor(found.span) : {kind: "unlocated"};
+  const fragment = locator && "fragment_id" in locator ? offered.fragments.get(locator.fragment_id) : undefined;
+  const mounted = fragment === undefined ? undefined : offered.units[fragment];
+  const hint = fragment !== undefined && mounted && locator && "start_offset" in locator
+    && locator.start_offset >= mounted.sourceStartOffset
+    && locator.end_offset <= mounted.sourceStartOffset + mounted.length
+    && locator.start_offset < locator.end_offset
+    ? {fragment, start:locator.start_offset, end:locator.end_offset} : null;
+  const hintOnly = !capture && doc.part !== null;
+  if (hintOnly && hint === null) return null;
+  const found = offered.sources.place(hint, selection.quote_exact, selection.prefix ?? "", selection.suffix ?? "", hintOnly);
+  const generation = doc.part?.generation ?? doc.generation;
+  const span: Span | null = found.kind === "one" ? found.span
+    : found.kind === "empty" && !capture && generation !== null && publication?.kind === "reader"
+      && publication.generation === generation ? hint : null;
+  if (span === null) return {kind:"unlocated"};
+  const unit = offered.units[span.fragment]!;
+  return {kind:"placed", anchor:{kind:"text", unit:unit.id,
+    start:span.start - unit.sourceStartOffset, end:span.end - unit.sourceStartOffset}};
 }
 
-/** A saved passage uses only this mounted source. Capture hints stay immutable;
- * missing or changed provenance needs one normalized quote in its owned units. */
 function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageState, canonicalSourceRef: string | null): {
   target: ReaderTarget; inspection: Inspection;
 } | null {
-  const ownReading = passage.source_ref === mediaRef(mediaId);
-  const { locator, publication, quote_exact } = passage.capture.value;
-  if (locator?.type === "x_capture_offsets") {
-    const placed = placeSelection(doc, mediaId, { locator, publication, quote_exact, prefix: passage.prefix, suffix: passage.suffix, passage_ref: `passage_anchor:${passage.anchor_id}` });
-    if (placed?.kind !== "placed" || placed.anchor.kind !== "text") return null;
-    const anchor = placed.anchor;
-    return { target: { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end }, inspection: { identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" } };
-  }
+  const {locator, publication} = passage.capture.value;
   const source = locator && "media_id" in locator ? mediaRef(locator.media_id) : canonicalSourceRef ?? passage.source_ref;
-  if (!ownReading && !annotationSources(doc, mediaId).includes(source)) return null;
-  const capturedGeneration = locator?.type === "pdf_page_geometry" && doc.kind === "pdf" ? doc.generation
-    : locator && "media_id" in locator && "fragment_id" in locator && doc.kind === "text"
-      ? sourceUnits(doc, mediaId, locator.media_id).find(entry => entry.fragment === locator.fragment_id)?.generation ?? null : null;
-  if (publication?.kind === "reader" && capturedGeneration !== null && publication.generation === capturedGeneration &&
-      locator && (locator.type === "web_text_offsets" || locator.type === "epub_fragment_offsets" || locator.type === "pdf_page_geometry")) {
-    const placed = placeSelection(doc, mediaId, { locator, publication, quote_exact,
-      prefix: passage.prefix, suffix: passage.suffix, passage_ref: `passage_anchor:${passage.anchor_id}` });
-    if (placed?.kind === "placed") {
-      const anchor = placed.anchor;
-      return { target: anchor.kind === "text" ? { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end }
-        : { kind: "quads", page: anchor.page, quads: anchor.quads },
-        inspection: { identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" } };
-    }
-  }
-  if (doc.kind !== "text") return null;
-  const units = doc.units.filter(unit => {
-    const owner = ownerOf(doc, mediaId, unit);
-    return owner !== null && (ownReading && source === passage.source_ref || mediaRef(owner.mediaId) === source);
-  });
-  const scanner = new ScopeQuoteScanner(passage.normalized_exact, passage.prefix, passage.suffix);
-  for (const unit of units) {
-    const normalized = new Normalizer().push(unit.text, true);
-    scanner.add({ fragment_id: unit.id, start_offset: 0, normalized_text: normalized.normalized_text,
-      normalized_start_offset: 0, edits: normalized.edits, start_cut: unit.sourceStartOffset > 0, end_cut: doc.part !== null });
-    if (scanner.ambiguous) return null;
-  }
-  const match = scanner.result;
-  if (!match) return null;
-  const unit = units.find(unit => unit.id === match.fragment_id)!;
-  const range = normalize(chars(unit.text).slice(match.start_offset, match.end_offset).join("")).text === passage.normalized_exact
-    ? {startOffset:match.start_offset,endOffset:match.end_offset} : null;
-  if (!range) return null;
-  const anchor = { kind: "text" as const, unit: unit.id, start: range.startOffset, end: range.endOffset };
-  return { target: { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end },
-    inspection: { identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" } };
+  if (locator?.type !== "x_capture_offsets" && passage.source_ref !== mediaRef(mediaId) && !annotationSources(doc, mediaId).includes(source)) return null;
+  const placed = placeSelection(doc, mediaId, {locator, publication, quote_exact:passage.normalized_exact,
+    prefix:passage.prefix, suffix:passage.suffix, passage_ref:`passage_anchor:${passage.anchor_id}`},
+    source.startsWith("media:") ? source.slice("media:".length) : mediaId);
+  if (placed?.kind !== "placed") return null;
+  const anchor = placed.anchor;
+  return {target: anchor.kind === "text" ? {kind:"range", unit:anchor.unit, start:anchor.start, end:anchor.end}
+    : {kind:"quads", page:anchor.page, quads:anchor.quads},
+    inspection:{identity:doc.identity, anchors:[anchor], pages:[], precision:"exact"}};
 }
 
 export type ActiveInspection = Inspection & { readonly activationId: string };

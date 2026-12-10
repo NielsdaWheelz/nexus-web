@@ -45,7 +45,7 @@ from nexus.services.html_tree import inner_html, parse_html_document, serialize_
 from nexus.services.parser_temp import nested_utf8_byte_length, utf8_byte_length
 from nexus.services.reader_apparatus import stable_token
 from nexus.services.sanitize_html import hides
-from nexus.services.text_quote import OwnerSource, place
+from nexus.services.text_quote import OwnerSource, OwnerSources, place
 from nexus.text import normalize_whitespace
 
 _ENDNOTE_TOKENS = frozenset({"endnote", "endnotes", "doc-endnote", "doc-endnotes"})
@@ -2377,6 +2377,7 @@ def attach_fragment_locators(
         or (item["kind"] not in body_kinds and str(item["stable_key"]) not in accepted_spans)
     }
     locator_text_by_key = _apparatus_locator_texts(html_sanitized, stamped_text_keys)
+    whole: OwnerSources | None = None
     result: list[dict[str, object]] = []
     for item in items:
         item = dict(item)
@@ -2408,18 +2409,19 @@ def attach_fragment_locators(
                 start, end = (
                     span_with_text[:2] if span_with_text is not None else (0, len(canonical_text))
                 )
-                words = canonical_text[start:end]
                 hint = None
-                if span_with_text is not None:
+                if span_with_text is None:
+                    if whole is None:
+                        whole = OwnerSources.literal(canonical_text)
+                    sources = whole
+                else:
+                    words = canonical_text[start:end]
+                    sources = OwnerSources([OwnerSource(None, None, None, words, base=start)])
                     exact_length = len(normalize(locator_text).text)
                     bounds = normalize(words).bounds
                     if exact_length < len(bounds):
                         hint = (None, start, start + bounds[exact_length])
-                hit = place(
-                    [OwnerSource(None, None, None, words, base=start)],
-                    exact=locator_text,
-                    hint=hint,
-                )
+                hit = place(sources, exact=locator_text, hint=hint)
                 if (
                     hit.raw_start is not None
                     and hit.raw_end is not None

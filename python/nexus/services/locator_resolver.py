@@ -67,10 +67,10 @@ class PassageSourceReads:
     media_kinds: dict[UUID, str]
     canonical_media: dict[UUID, UUID]
     ranges: dict[UUID, list[tuple[UUID, int, int]]]
-    sources: dict[UUID, list[text_quote.OwnerSource]]
-    note_texts: dict[UUID, str]
-    annotation_texts: dict[UUID, str]
-    pdf_texts: dict[UUID, str]
+    sources: dict[UUID, text_quote.OwnerSources]
+    note_texts: dict[UUID, text_quote.OwnerSources]
+    annotation_texts: dict[UUID, text_quote.OwnerSources]
+    pdf_texts: dict[UUID, text_quote.OwnerSources]
     pdf_pages: dict[UUID, list[tuple[int, int, int]]]
 
 
@@ -100,7 +100,11 @@ def read_passage_sources(
         if media_ids
         else []
     )
-    pdfs = {id_: words or "" for id_, kind, words in media if kind == "pdf"}
+    pdfs = {
+        id_: text_quote.OwnerSources.literal(words or "")
+        for id_, kind, words in media
+        if kind == "pdf"
+    }
     kinds = {id_: kind for id_, kind, _ in media}
     canonical = {id_: id_ for id_, _, _ in media}
     ranges: dict[UUID, list[tuple[UUID, int, int]]] = {id_: [] for id_ in media_ids}
@@ -228,7 +232,7 @@ def read_passage_sources(
             sources[fragment_id] = [text_quote.OwnerSource(fragment_id, None, None, words)]
     notes = (
         {
-            id_: words
+            id_: text_quote.OwnerSources.literal(words)
             for id_, words in db.execute(
                 text(
                     "SELECT id,body_text FROM note_blocks WHERE id=ANY(:ids) AND authored_visible"
@@ -241,7 +245,7 @@ def read_passage_sources(
     )
     annotations = (
         {
-            identity: body
+            identity: text_quote.OwnerSources.literal(body)
             for identity, body in db.execute(
                 text(
                     "SELECT id,annotation_body_text FROM highlights WHERE id=ANY(:ids) AND user_id=:viewer_id AND authored_visible AND annotation_body_pm_json IS NOT NULL"
@@ -261,7 +265,16 @@ def read_passage_sources(
             {"ids": list(pdfs)},
         ):
             pages[owner].append((page, start, end))
-    return PassageSourceReads(kinds, canonical, ranges, sources, notes, annotations, pdfs, pages)
+    return PassageSourceReads(
+        kinds,
+        canonical,
+        ranges,
+        {owner: text_quote.OwnerSources(entries) for owner, entries in sources.items()},
+        notes,
+        annotations,
+        pdfs,
+        pages,
+    )
 
 
 def admits_passage(
@@ -409,12 +422,11 @@ def resolve_passage_selector(
                 reads, media_id=owner_id, exact=exact, prefix=prefix, suffix=suffix, hint=hint
             )
     if owner_scheme in ("note_block", "highlight"):
-        words = (reads.note_texts if owner_scheme == "note_block" else reads.annotation_texts).get(
-            owner_id
-        )
-        if words is None:
+        sources = (
+            reads.note_texts if owner_scheme == "note_block" else reads.annotation_texts
+        ).get(owner_id)
+        if sources is None:
             return PassageSelectorResolution(QuoteStatus.no_match, "", "", None)
-        sources = [text_quote.OwnerSource(None, None, None, words)]
         match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix, hint=span_hint)
         if match.status is not QuoteStatus.unique:
             return PassageSelectorResolution(match.status, "", "", None)
@@ -427,12 +439,13 @@ def resolve_passage_selector(
             locator |= {
                 "kind": "highlight_annotation_text",
                 "highlight_id": str(owner_id),
-                "body_sha256": hashlib.sha256(words.encode("utf-8")).hexdigest(),
+                "body_sha256": hashlib.sha256(sources.entries[0].words.encode("utf-8")).hexdigest(),
             }
         return PassageSelectorResolution(QuoteStatus.unique, match.prefix, match.suffix, locator)
-    match = text_quote.place(
-        reads.sources.get(owner_id, []), exact=exact, prefix=prefix, suffix=suffix, hint=span_hint
-    )
+    sources = reads.sources.get(owner_id)
+    if sources is None:
+        sources = text_quote.OwnerSources([])
+    match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix, hint=span_hint)
     if match.status is not QuoteStatus.unique:
         return PassageSelectorResolution(match.status, "", "", None)
     if hint.get("kind") == "time" and match.t_start_ms is not None:
@@ -458,7 +471,7 @@ def _resolve_pdf_passage(
     hint: dict[str, Any],
 ) -> PassageSelectorResolution:
     match = text_quote.place(
-        [text_quote.OwnerSource(None, None, None, reads.pdf_texts[media_id])],
+        reads.pdf_texts[media_id],
         exact=exact,
         prefix=prefix,
         suffix=suffix,

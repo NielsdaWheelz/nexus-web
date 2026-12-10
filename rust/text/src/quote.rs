@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -135,18 +137,19 @@ pub fn quote_context(text: &str, start: u32, end: u32) -> (String, String) {
             suffix_len += 1;
         }
     });
+    trim_context(prefix.into_iter().collect(), suffix)
+}
+
+fn trim_context(prefix: String, suffix: String) -> (String, String) {
     (
-        prefix
-            .into_iter()
-            .collect::<String>()
-            .trim_matches(' ')
-            .to_string(),
-        suffix.trim_matches(' ').to_string(),
+        prefix.trim_matches(' ').into(),
+        suffix.trim_matches(' ').into(),
     )
 }
 
-pub struct Source<'a> {
-    pub text: &'a str,
+#[cfg_attr(feature = "native", derive(uniffi::Record))]
+pub struct Source {
+    pub text: String,
     pub fragment: u32,
     pub base: u32,
     pub start_cut: bool,
@@ -170,97 +173,199 @@ pub enum Placed {
     Empty,
 }
 
-pub fn place(
-    sources: &[Source],
-    hint: Option<Span>,
-    exact: &str,
-    prefix: &str,
-    suffix: &str,
-) -> Placed {
-    let exact = normalize(exact).text;
-    if exact.is_empty() {
-        return Placed::Empty;
+pub struct Sources(Vec<IndexedSource>);
+
+struct IndexedSource {
+    source: Source,
+    bytes: Vec<usize>,
+    normalized: OnceLock<NormalizedSource>,
+}
+
+impl IndexedSource {
+    fn range(&self, span: Span) -> Option<&str> {
+        let s = &self.source;
+        if span.fragment != s.fragment || span.start < s.base || span.start >= span.end {
+            return None;
+        }
+        let end = *self.bytes.get((span.end - s.base) as usize)?;
+        Some(&s.text[self.bytes[(span.start - s.base) as usize]..end])
     }
-    if let Some(hint) = hint
-        && sources.iter().any(|s| {
-            if s.fragment != hint.fragment || hint.start < s.base || hint.start >= hint.end {
-                return false;
-            }
-            let mut bytes = s
-                .text
-                .char_indices()
-                .map(|(byte, _)| byte)
-                .chain([s.text.len()]);
-            let Some(start) = bytes.nth((hint.start - s.base) as usize) else {
-                return false;
-            };
-            bytes
-                .nth((hint.end - hint.start - 1) as usize)
-                .is_some_and(|end| normalize(&s.text[start..end]).text == exact)
-        })
-    {
-        return Placed::One(hint);
+
+    fn normalized(&self) -> &NormalizedSource {
+        self.normalized
+            .get_or_init(|| NormalizedSource::new(&self.source.text))
     }
-    let prefix = normalize(prefix).text;
-    let suffix = normalize(suffix).text;
-    let mut all = Placed::None;
-    let mut contextual = Placed::None;
-    for s in sources {
-        let raw_bytes = raw_bytes(s.text);
-        let leading_space = s.text.starts_with(whitespace);
-        let trailing_space = s.text.ends_with(whitespace);
+}
+
+struct NormalizedSource {
+    text: String,
+    chars: Vec<(usize, u32, u32)>,
+    blocks: OnceLock<(Vec<u32>, Vec<u32>)>,
+}
+
+impl NormalizedSource {
+    fn new(raw: &str) -> Self {
         let mut text = String::new();
         let mut chars = Vec::new();
-        visit_trimmed(s.text, |ch, lo, hi| {
+        visit_trimmed(raw, |ch, lo, hi| {
             chars.push((text.len(), lo, hi));
             text.push(ch);
         });
-        let mut at = 0;
-        while let Some(found) = text[at..].find(&exact) {
-            let start = at + found;
-            let end = start + exact.len();
-            at = start + text[start..].chars().next().unwrap().len_utf8();
-            let first = chars.partition_point(|&(byte, _, _)| byte < start);
-            let after = chars.partition_point(|&(byte, _, _)| byte < end);
-            let matched = &chars[first..after];
-            let lo = matched.iter().map(|&(_, lo, _)| lo).min().unwrap();
-            let hi = matched.iter().map(|&(_, _, hi)| hi).max().unwrap();
-            // A match can cover only part of a decomposed scalar, or skip a mark
-            // that NFC moved. The projected raw interval must read the quote.
-            let raw = &s.text[raw_bytes[lo as usize]..raw_bytes[hi as usize]];
-            if normalize(raw).text != exact {
-                continue;
-            }
-            let span = Span {
-                fragment: s.fragment,
-                start: s.base + lo,
-                end: s.base + hi,
-            };
-            add_match(&mut all, span);
-            let before = text[..start].trim_end_matches(' ');
-            let after = text[end..].trim_start_matches(' ');
-            if (before.ends_with(&prefix)
-                || s.start_cut
-                    && prefix.strip_suffix(before).is_some_and(|rest| {
-                        before.is_empty() || !leading_space || rest.ends_with(' ')
-                    }))
-                && (after.starts_with(&suffix)
-                    || s.end_cut
-                        && suffix.strip_prefix(after).is_some_and(|rest| {
-                            after.is_empty() || !trailing_space || rest.starts_with(' ')
+        Self {
+            text,
+            chars,
+            blocks: OnceLock::new(),
+        }
+    }
+
+    fn context(&self, start: u32, end: u32) -> (String, String) {
+        // NFC can move scalars across raw boundaries. Block extrema let us skip
+        // the distant text without assuming that individual bounds are ordered.
+        const BLOCK: usize = 64;
+        let (starts, ends) = self.blocks.get_or_init(|| {
+            let blocks = self.chars.chunks(BLOCK);
+            let starts = blocks
+                .clone()
+                .scan(0, |max, block| {
+                    *max = (*max).max(block.iter().map(|&(_, lo, _)| lo).max().unwrap());
+                    Some(*max)
+                })
+                .collect();
+            let mut ends: Vec<_> = blocks
+                .rev()
+                .scan(u32::MAX, |min, block| {
+                    *min = (*min).min(block.iter().map(|&(_, _, hi)| hi).min().unwrap());
+                    Some(*min)
+                })
+                .collect();
+            ends.reverse();
+            (starts, ends)
+        });
+        let before = (ends.partition_point(|&min| min <= start) * BLOCK).min(self.chars.len());
+        let after = (starts.partition_point(|&max| max < end) * BLOCK).min(self.chars.len());
+        let at = |byte: usize| self.text[byte..].chars().next().unwrap();
+        let mut prefix: Vec<_> = self.chars[..before]
+            .iter()
+            .rev()
+            .filter(|&&(_, _, hi)| hi <= start)
+            .take(64)
+            .map(|&(byte, _, _)| at(byte))
+            .collect();
+        prefix.reverse();
+        let suffix = self.chars[after..]
+            .iter()
+            .filter(|&&(_, lo, _)| lo >= end)
+            .take(64)
+            .map(|&(byte, _, _)| at(byte))
+            .collect();
+        trim_context(prefix.into_iter().collect(), suffix)
+    }
+}
+
+impl Sources {
+    pub fn new(sources: Vec<Source>) -> Self {
+        Self(
+            sources
+                .into_iter()
+                .map(|source| IndexedSource {
+                    bytes: raw_bytes(&source.text),
+                    source,
+                    normalized: OnceLock::new(),
+                })
+                .collect(),
+        )
+    }
+
+    pub fn context(&self, span: Span) -> (String, String) {
+        let Some(source) = self.0.iter().find(|source| source.range(span).is_some()) else {
+            return (String::new(), String::new());
+        };
+        let base = source.source.base;
+        source
+            .normalized()
+            .context(span.start - base, span.end - base)
+    }
+
+    pub fn place(
+        &self,
+        hint: Option<Span>,
+        exact: &str,
+        prefix: &str,
+        suffix: &str,
+        hint_only: bool,
+    ) -> Placed {
+        let exact = normalize(exact).text;
+        if exact.is_empty() {
+            return Placed::Empty;
+        }
+        if let Some(hint) = hint
+            && self.0.iter().any(|source| {
+                source
+                    .range(hint)
+                    .is_some_and(|raw| normalize(raw).text == exact)
+            })
+        {
+            return Placed::One(hint);
+        }
+        if hint_only {
+            return Placed::None;
+        }
+        let prefix = normalize(prefix).text;
+        let suffix = normalize(suffix).text;
+        let mut all = Placed::None;
+        let mut contextual = Placed::None;
+        for source in &self.0 {
+            let s = &source.source;
+            let leading_space = s.text.starts_with(whitespace);
+            let trailing_space = s.text.ends_with(whitespace);
+            let NormalizedSource { text, chars, .. } = source.normalized();
+            let mut at = 0;
+            while let Some(found) = text[at..].find(&exact) {
+                let start = at + found;
+                let end = start + exact.len();
+                at = start + text[start..].chars().next().unwrap().len_utf8();
+                let first = chars.partition_point(|&(byte, _, _)| byte < start);
+                let after = chars.partition_point(|&(byte, _, _)| byte < end);
+                let matched = &chars[first..after];
+                let lo = matched.iter().map(|&(_, lo, _)| lo).min().unwrap();
+                let hi = matched.iter().map(|&(_, _, hi)| hi).max().unwrap();
+                // A match can cover only part of a decomposed scalar, or skip a mark
+                // that NFC moved. The projected raw interval must read the quote.
+                let raw = &s.text[source.bytes[lo as usize]..source.bytes[hi as usize]];
+                if normalize(raw).text != exact {
+                    continue;
+                }
+                let span = Span {
+                    fragment: s.fragment,
+                    start: s.base + lo,
+                    end: s.base + hi,
+                };
+                add_match(&mut all, span);
+                let before = text[..start].trim_end_matches(' ');
+                let after = text[end..].trim_start_matches(' ');
+                if (before.ends_with(&prefix)
+                    || s.start_cut
+                        && prefix.strip_suffix(before).is_some_and(|rest| {
+                            before.is_empty() || !leading_space || rest.ends_with(' ')
                         }))
-            {
-                add_match(&mut contextual, span);
-                if contextual == Placed::Many {
-                    return contextual;
+                    && (after.starts_with(&suffix)
+                        || s.end_cut
+                            && suffix.strip_prefix(after).is_some_and(|rest| {
+                                after.is_empty() || !trailing_space || rest.starts_with(' ')
+                            }))
+                {
+                    add_match(&mut contextual, span);
+                    if contextual == Placed::Many {
+                        return contextual;
+                    }
                 }
             }
         }
-    }
-    if contextual == Placed::None {
-        all
-    } else {
-        contextual
+        if contextual == Placed::None {
+            all
+        } else {
+            contextual
+        }
     }
 }
 
