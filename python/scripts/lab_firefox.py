@@ -180,13 +180,9 @@ def open_native_firefox(
 ) -> Iterator[NativeFirefox]:
     """open before application navigation; headless=False requires caller approval."""
     firefox = shutil.which("firefox")
-    if firefox is None and sys.platform == "darwin":
-        candidate = Path("/Applications/Firefox.app/Contents/MacOS/firefox")
-        if candidate.is_file():
-            firefox = str(candidate)
     geckodriver, certutil = shutil.which("geckodriver"), shutil.which("certutil")
     if firefox is None or geckodriver is None or certutil is None:
-        raise RuntimeError("native firefox requires installed firefox, geckodriver and certutil")
+        raise RuntimeError("native firefox requires firefox, geckodriver and certutil on PATH")
     state_dir = state_dir.resolve()
     profile = state_dir / "profile"
     profile.mkdir(parents=True, mode=0o700, exist_ok=True)

@@ -312,11 +312,13 @@ the surface, over `lab_firefox.NativeFirefox.command`:
 
 ```python
 def chrome(firefox, script: str, *args) -> JsonValue      # run in chrome context, then return to content
-def install(firefox, dist: Path) -> Extension             # zip dist to <state>/nexus.xpi, POST moz/addon/install {path, temporary: true}, pin the button
+def install(firefox, dist: Path, state_dir: Path) -> Extension  # zip dist to <state_dir>/nexus.xpi, POST moz/addon/install {path, temporary: true}, pin the button
+def offline(firefox, on: bool) -> None                    # Services.io.offline; going off also prunes open connections (fact 9)
+def held(extension, url: str, origin: str, ca_file: Path, wire_revision: int) -> int  # the oracle, below
 class Extension:
-    def click_toolbar(self) -> None
+    def click_toolbar(self) -> int                        # chrome's Date.now() just before the click
     def popup(self, script: str, *args) -> JsonValue      # in the open popup's document; raises when none is open
-    def press(self, name: str) -> None                    # focus the control with this accessible name, send a real Enter
+    def press(self, name: str) -> int                     # focus the one visible button so named, send a real Enter, check it landed there; chrome's Date.now() before it
     def close_popup(self) -> None                         # a native Escape
     def link_menu(self, css: str, label: str) -> None     # context-click a page element, run the labelled item
     def toolbar_menu(self, label: str) -> None            # the button's own context menu
@@ -325,15 +327,15 @@ class Extension:
 
 facts already paid for, proven on firefox 156 and 158, to be re-proven here:
 
-1. chrome context needs geckodriver's `--allow-system-access`, which `lab_firefox.py:236` passes.
+1. chrome context needs geckodriver's `--allow-system-access`, which `lab_firefox.py:232` passes.
 2. the button is not in the navbar: pin it with `CustomizableUI` from `moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs`, wait for `getWidget(id).provider`, then click the inner `toolbarbutton` of `capture_nexus_local-browser-action`.
 3. the popup is not a tab. reach its document with `document.querySelector('browser[webextension-view-type="popup"]').browsingContext.currentWindowGlobal.getActor("MarionetteCommands").executeScript(...)`; the background page with `ExtensionParent.GlobalManager.getExtension(id).backgroundContext.browsingContext` the same way.
 4. a synthetic `click()` in the popup is not user input: focus, then a real Enter. a native Escape closes the panel.
 5. the link menu: context-click, then `#contentAreaContextMenu menuitem[label=…]` `.doCommand()`, then `hidePopup()`.
-6. sign-in opens a new window; its form sits behind `<summary>Use email and password</summary>`. the popup closes when that window takes focus.
+6. sign-in opens a new window; its form sits behind `<summary>Use email and password</summary>`. headless, the popup stays open when that window takes focus (firefox 162, pr 1's probe), so a case closes it with `close_popup` after sign-in.
 7. `network.dns.localDomains = fixtures.nexus-capture.test` (set through `chrome`) points the fixture host at loopback; `.test` passes the server's url check.
 8. a restart keeps the profile under `state_dir` and the add-on's storage; the temporary add-on itself must be installed again.
-9. offline is `Services.io.offline = true` through `chrome`. `lab_firefox.py:264` already sets `network.disable-localhost-when-offline`, so the lab's loopback nexus goes dark with it; prove that, since every offline case leans on it.
+9. offline is `offline(firefox, True)`: `Services.io.offline = true` through `chrome`, then `net:prune-all-connections`. `lab_firefox.py:260` sets `network.disable-localhost-when-offline`, which refuses new loopback sockets, but on firefox 162 the h2 session the extension already holds to nexus answers until it is pruned (pr 1's probe). the prune closes idle connections, so a case goes offline only before the gesture under test, with nothing of the drop in flight. every offline case leans on this.
 
 not yet proven, and pr 1's to prove: `moz/addon/install` of the zipped build; the button's own context menu; popup timing through marionette; that a temporary add-on's indexeddb survives a restart and reinstall, shown with a throwaway write from `background` (if it does not, `extensions.webextensions.keepUuidOnUninstall` and `keepStorageOnUninstall`); and 1.1.8's optional origins on a fresh profile. 1.1.8 asks for them only from the popup's `allow access` press (`popup.tsx:78-86`) and otherwise parks (`background.ts:252`), so on the baseline every case presses `allow access` when it is offered, with `extensions.webextOptionalPermissionPrompts = false` so the request resolves without a doorhanger, or one more driver method that accepts it. a failure is reported, not worked around in the product.
 
@@ -341,7 +343,7 @@ the run must find a stock firefox, geckodriver and certutil on `PATH`, in a dire
 
 a case is a python file. `./scripts/lab --fake-providers -- python/.venv/bin/python apps/web/.nexus-lab/cases/book_drop.py`, from a dedicated checkout with no root or web dotenv files. it reads `NEXUS_LAB_CONTEXT`, builds the extension for the run (`NEXUS_EXTENSION_NEXUS_ORIGIN=<web_origin> bun run build:extension` in `apps/web`, with `NEXUS_EXTENSION_STORAGE_ORIGIN=<storage.origin>` until pr 2 deletes that pin), serves the fixtures from a thread, opens firefox with `web_tls.ca_file`, installs and signs in as `seed`.
 
-the oracle is the reader's own lookup, never a row count: the media row outlives a removal until its teardown job runs (`media_deletion.py:485-486`). `held(url)`: read the credential from the background's `browser.storage.local`, then `GET <web_origin>/api/extension/save-target?source_url=<url>` with that bearer and the wire header, verified against `web_tls.ca_file`. `target === null` is zero items; a target is one; 409 `E_SOURCE_TARGET_AMBIGUOUS` is a duplicate. budget: at most 200 lines of python.
+the oracle is the reader's own lookup, never a row count: the media row outlives a removal until its teardown job runs (`media_deletion.py:485-486`). `held(url)`: read the credential from the background's `browser.storage.local`, then `GET <web_origin>/api/extension/save-target?source_url=<url>` with that bearer and the wire header, verified against `web_tls.ca_file`, from outside firefox so it counts while firefox is offline. `target === null` is zero items; a target is one; 409 `E_SOURCE_TARGET_AMBIGUOUS` is a duplicate. budget: at most 200 lines of python.
 
 **pr 2 · `feat/book-drop`.** the hard cut, extension 1.2.0.
 
@@ -385,7 +387,7 @@ slip:
 
 ## acceptance
 
-real firefox, headless, through pr 1's driver. cases name controls by role and accessible name, never by class. an absence is asserted once, after a presence anchor on the same slip. each case times its own gestures against the doherty bounds. items are counted with `held`.
+real firefox, headless, through pr 1's driver. cases name controls by role and accessible name, never by class. an absence is asserted once, after a presence anchor on the same slip. each case times its own gestures against the doherty bounds: from the dispatch time `click_toolbar` or `press` returns to the popup's `Date.now()` in a `MutationObserver`, armed before a press with the awaited text asserted absent; a toolbar click makes a new document, so text already there at the first read is bounded by that read. a measured interval errs by under 5 ms either way (pr 1's probe). items are counted with `held`.
 
 1. **red.** write pr 2's cases first and record each failing on the baseline. the controls must pass there, pressing `allow access` when 1.1.8 offers it.
    - *not blocked.* add `slow.pdf` from `links.html` and hold its body. in a second tab click the toolbar on `article.html`. the second slip reaches `in nexus` while the first still says `added`. release the body; the first follows.
