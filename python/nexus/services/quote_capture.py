@@ -40,6 +40,11 @@ def resolve_quote(
     """Resolve against a locked, readable publication. Caller holds the authored head."""
     library_entries.lock_media_for_reference(db, media.id)
     assert_ref_visible(db, viewer_id=viewer, ref=media)
+    reading = db.get(Media, media.id)
+    if reading is None:
+        raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
+    if reading.kind == "pdf":
+        raise ApiError(ApiErrorCode.E_QUOTE_NOT_FOUND, "PDF text cannot be quoted yet")
     generation = lock_publication_generation(db, media_id=media.id)
     try:
         exact, prefix, suffix = (
@@ -69,8 +74,7 @@ def resolve_quote(
     assert match.raw_end is not None
     start, end = match.raw_start, match.raw_end
     fragment = db.get(Fragment, match.fragment_id)
-    reading = db.get(Media, media.id)
-    if fragment is None or reading is None:
+    if fragment is None:
         raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
     if fragment.x_post_capture_id is not None:
         from nexus.services.x_source import require_readable_x_capture
@@ -170,10 +174,14 @@ def prepare_citation(
     exact: str,
     prefix: str | None,
     suffix: str | None,
+    *,
+    allow_x_capture: bool = True,
 ) -> tuple[Citation, list[dict]]:
     from nexus.services.authored import passage_ref
 
     quote = resolve_quote(db, viewer, media, exact, prefix, suffix)
+    if not allow_x_capture and quote.source_ref.startswith("fragment:"):
+        raise ApiError(ApiErrorCode.E_QUOTE_NOT_FOUND, "X text cannot be quoted for a link yet")
     ref, binding, absent = passage_ref(
         db,
         viewer,

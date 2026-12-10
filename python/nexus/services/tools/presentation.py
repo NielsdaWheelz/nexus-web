@@ -189,11 +189,11 @@ def project(
             if uri and uri != subject:
                 detail.append(uri)
         case "nexus.edge.create":
-            uri = _text(args, "source_uri")
+            uri = _text(value, "source_uri")
             subject, target = _resource(uri, items)
             if uri and uri != subject:
                 detail.append(uri)
-            if destination := _named(_text(args, "target_uri"), items):
+            if destination := _named(_text(value, "target_uri"), items):
                 detail.append(f"to: {destination}")
         case "memory.save_note":
             if receipt := _text(value, "id"):

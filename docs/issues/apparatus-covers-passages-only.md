@@ -12,9 +12,9 @@ as they are.
   span lies in, the fact is not incident on `media:<id>`
   (`resource_graph/order.py:25-32`), so that reader never shows it. read from the
   other side it has no place and lists as a whole-document row.
-- **your own link on bare words.** a link you make to a passage that is not a
-  highlight is placed in the pane and has no ink on the page. pencil is the
-  librarian's.
+- **your own link on bare words.** the map does not find a user link by the
+  work containing its passage. a link with a bare media end still lists when
+  reading that media, through exact incidence. it has no pencil on the page.
 - **a link orphaned by its highlight.** deleting your highlight that carries a
   librarian link ends the link with it: the edge's end is no longer live. the
   words are not kept as a passage.

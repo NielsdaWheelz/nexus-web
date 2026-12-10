@@ -43,7 +43,7 @@ from nexus.services import (
 )
 from nexus.services.consumption import lectern
 from nexus.services.feeds import subscriptions
-from nexus.services.quote_capture import prepare_citation, resolve_quote
+from nexus.services.quote_capture import Citation, prepare_citation, resolve_quote
 from nexus.services.resource_graph.edges import EdgeCreate, create_edge, delete_edge
 from nexus.services.resource_graph.refs import (
     ResourceRef,
@@ -60,6 +60,8 @@ from nexus.services.tools.contract import (
     CardCreateSuccess,
     EdgeCreateInput,
     EdgeCreateSuccess,
+    EdgeQuote,
+    EdgeResource,
     HighlightCreateInput,
     HighlightCreateSuccess,
     LibraryAddInput,
@@ -70,6 +72,7 @@ from nexus.services.tools.contract import (
     PageCreateSuccess,
     QueueAddInput,
     QueueAddSuccess,
+    Quote,
     refuse,
 )
 from nexus.services.work import cards
@@ -77,7 +80,7 @@ from nexus.services.work import cards
 if TYPE_CHECKING:
     from nexus.services.tools.run import Call
 
-_URIS = ("resource_uri", "page_uri", "media_uri", "source_uri", "target_uri")
+_URIS = ("resource_uri", "page_uri", "media_uri")
 # owner refusals a write answers as a declared error; any other ApiError is a defect.
 _REFUSALS: dict[str, dict[ApiErrorCode, str]] = {
     "nexus.library.add": {
@@ -91,7 +94,14 @@ _REFUSALS: dict[str, dict[ApiErrorCode, str]] = {
         ApiErrorCode.E_LIMIT: "ResourceUnavailable",
         ApiErrorCode.E_MEDIA_DELETING: "ResourceUnavailable",
     },
-    "nexus.edge.create": {ApiErrorCode.E_INVALID_REQUEST: "Conflict"},
+    "nexus.edge.create": {
+        ApiErrorCode.E_INVALID_REQUEST: "Conflict",
+        ApiErrorCode.E_QUOTE_AMBIGUOUS: "QuoteAmbiguous",
+        ApiErrorCode.E_QUOTE_NOT_FOUND: "QuoteNotFound",
+        ApiErrorCode.E_MEDIA_NOT_READY: "ResourceUnavailable",
+        ApiErrorCode.E_MEDIA_DELETING: "ResourceUnavailable",
+        ApiErrorCode.E_READER_CONTENT_CHANGED: "Conflict",
+    },
     "nexus.highlight.create": {
         ApiErrorCode.E_INVALID_REQUEST: "InvalidInput",
         ApiErrorCode.E_QUOTE_AMBIGUOUS: "QuoteAmbiguous",
@@ -126,6 +136,14 @@ def _write[T: BaseModel](effect: Callable[[Any, Call], T]) -> Callable[[Any, Cal
     """Admission and the fence around one write effect."""
 
     def run(value: Any, call: Call) -> T:
+        edge_inputs = (
+            [
+                endpoint.quote.media_uri if isinstance(endpoint, EdgeQuote) else endpoint.uri
+                for endpoint in (value.source, value.target)
+            ]
+            if isinstance(value, EdgeCreateInput)
+            else []
+        )
         if call.run.chat_run_id is None:
             uris = [getattr(value, key, None) for key in _URIS]
             uris.extend(
@@ -133,7 +151,7 @@ def _write[T: BaseModel](effect: Callable[[Any, Call], T]) -> Callable[[Any, Cal
                 for key in ("question_quote", "answer_quote")
                 if (quote := getattr(value, key, None)) is not None
             )
-            if any(uri is not None and uri not in call.run.scope for uri in uris):
+            if any(uri is not None and uri not in call.run.scope for uri in [*uris, *edge_inputs]):
                 refuse("ResourceUnavailable")
         users.lock_viewer(call.db, call.principal)
         call.fence()  # held until the call's row completes with the effect
@@ -144,7 +162,7 @@ def _write[T: BaseModel](effect: Callable[[Any, Call], T]) -> Callable[[Any, Cal
             if declared is None and exc.code not in _UNAVAILABLE:
                 raise
             refuse(declared or "ResourceUnavailable")
-        if call.tool_id == "nexus.library.add":
+        if isinstance(value, LibraryAddInput):
             projection.refresh_viewer_contributors(
                 call.db,
                 list(
@@ -160,6 +178,7 @@ def _write[T: BaseModel](effect: Callable[[Any, Call], T]) -> Callable[[Any, Cal
             for key in RESOURCE_TARGET_KEYS
             if (uri := getattr(item, key, None)) is not None
         }
+        owners.update(uri.strip() for uri in edge_inputs)
         record_input_change(call.db, owners=owners)
         return result
 
@@ -331,29 +350,41 @@ def page_create(value: PageCreateInput, call: Call) -> PageCreateSuccess:
     return PageCreateSuccess(page_uri=page.uri)
 
 
-def card_create(value: CardCreateInput, call: Call) -> CardCreateSuccess:
-    db, viewer = call.db, call.principal
-    authored.lock_account(db, viewer)
-    cited = []
-    captures: dict[str, dict] = {}
-    for quote in (value.question_quote, value.answer_quote):
-        if quote is None:
-            cited.append(None)
-            continue
+def _capture_quote(
+    call: Call,
+    quote: Quote,
+    captures: dict[str, dict[str, Any]],
+    *,
+    allow_x_capture: bool = True,
+) -> Citation:
+    try:
         citation, intents = prepare_citation(
-            db,
-            viewer,
+            call.db,
+            call.principal,
             _ref(quote.media_uri, ("media",)),
             quote.exact,
             quote.prefix,
             quote.suffix,
+            allow_x_capture=allow_x_capture,
         )
-        for intent in intents:
-            key = (
-                intent["anchor_id"] if intent["kind"] == "capture_passage" else intent["source_ref"]
-            )
-            captures[key] = intent
-        cited.append(citation)
+    except ApiError as error:
+        if error.code != ApiErrorCode.E_INVALID_REQUEST:
+            raise
+        refuse("InvalidInput")
+    for intent in intents:
+        key = intent["anchor_id"] if intent["kind"] == "capture_passage" else intent["source_ref"]
+        captures[key] = intent
+    return citation
+
+
+def card_create(value: CardCreateInput, call: Call) -> CardCreateSuccess:
+    db, viewer = call.db, call.principal
+    authored.lock_account(db, viewer)
+    captures: dict[str, dict[str, Any]] = {}
+    question, answer_quote = (
+        _capture_quote(call, quote, captures) if quote is not None else None
+        for quote in (value.question_quote, value.answer_quote)
+    )
     item = uuid5(call.id, "nexus.card.create:card")
     page = _ref(value.page_uri, ("page",)).uri if value.page_uri is not None else None
     card, answer, placement = cards.create(
@@ -361,9 +392,9 @@ def card_create(value: CardCreateInput, call: Call) -> CardCreateSuccess:
         viewer,
         item=item,
         question=value.question_markdown or "",
-        question_cite=cited[0],
+        question_cite=question,
         answer_text=value.answer_markdown,
-        answer_cite=cited[1],
+        answer_cite=answer_quote,
         reverse=value.reverse,
         page_uri=page,
         daily=users.calendar_local_date(db, viewer) if page is None else None,
@@ -432,12 +463,29 @@ def highlight_create(value: HighlightCreateInput, call: Call) -> HighlightCreate
 
 
 def edge_create(value: EdgeCreateInput, call: Call) -> EdgeCreateSuccess:
-    endpoints = ("media", "page", "note_block", "highlight")
-    source, target = _ref(value.source_uri, endpoints), _ref(value.target_uri, endpoints)
     rationale, kind = _text(value.rationale), value.kind or "context"
+    db, viewer = call.db, call.principal
+    authored.lock_account(db, viewer)
+    captures: dict[str, dict[str, Any]] = {}
+    source, target = (
+        _ref(end.uri, ("media", "page", "note_block", "highlight"))
+        if isinstance(end, EdgeResource)
+        else assert_resource_ref(
+            _capture_quote(call, end.quote, captures, allow_x_capture=False).ref
+        )
+        for end in (value.source, value.target)
+    )
+    if captures:
+        authored.server_command(
+            db,
+            viewer,
+            command={"kind": "batch", "intents": list(captures.values())},
+            resource_refs=[],
+            link_ids=[],
+        )
     edge = create_edge(
-        call.db,
-        viewer_id=call.principal,
+        db,
+        viewer_id=viewer,
         input=EdgeCreate(
             source=source,
             target=target,

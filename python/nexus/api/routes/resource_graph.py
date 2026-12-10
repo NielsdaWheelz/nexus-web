@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Response
 
 from nexus.auth.middleware import ViewerDep
+from nexus.db.retries import retry_serializable
 from nexus.db.session import DbSession, RepeatableReadDbSession
 from nexus.responses import Data
 from nexus.schemas.resource_graph import (
@@ -46,7 +47,10 @@ def query_remote_children(
 @router.delete("/resource-graph/facts/{edge_id}", status_code=204)
 def remove_fact(edge_id: UUID, viewer: ViewerDep, db: DbSession) -> Response:
     """Idempotent: an absent fact is 204 again. Only discovery and assistant facts."""
-    if edges.remove_machine_fact(db, viewer_id=viewer.user_id, edge_id=edge_id):
-        record_input_change(db, owners=(f"link:{edge_id}",))
-    db.commit()
+
+    def attempt() -> None:
+        if edges.remove_machine_fact(db, viewer_id=viewer.user_id, edge_id=edge_id):
+            record_input_change(db, owners=(f"link:{edge_id}",))
+
+    retry_serializable(db, "remove_machine_fact", attempt)
     return Response(status_code=204)

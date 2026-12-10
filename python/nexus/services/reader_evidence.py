@@ -17,6 +17,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from nexus.db.models import ResourceEdge
 from nexus.schemas.document_embeds import DocumentEmbedOut
 from nexus.schemas.highlights import FragmentAnchorOut, TypedHighlightOut
 from nexus.schemas.reader_document_map import (
@@ -38,23 +39,24 @@ from nexus.schemas.resource_items import (
     SourceTargetOut,
     UnavailableSourceLocationOut,
 )
+from nexus.schemas.retrieval import EpubFragmentOffsetsLocator, WebTextOffsetsLocator
 from nexus.services.reader_apparatus import ReaderApparatusResponse, apparatus_resolution, note_mark
 from nexus.services.reader_document import AdmittedReading
-from nexus.services.reader_evidence_markers import build_markers
+from nexus.services.reader_evidence_markers import build_markers, evidence_root_key
 from nexus.services.reader_locations import (
     highlight_locator,
     locator_is_current_for_media,
     order_key_from_locator,
     timed_fragment_offset,
 )
-from nexus.services.resource_graph.connections import IncidentConnection
+from nexus.services.resource_graph.connections import IncidentConnection, incident_connection
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 from nexus.services.resource_items.evidence import (
     resolve_reader_citation_targets,
     resolve_resource_source_targets,
 )
 from nexus.services.resource_items.items import passage_link_revision, resource_items_out
-from nexus.services.resource_items.locations import media_passages
+from nexus.services.resource_items.locations import media_passages, read_linked_passage_locators
 from nexus.services.resource_items.routing import activations_from_resolved_passages
 
 ReaderRootOrder = tuple[int, str, int, str]
@@ -67,17 +69,19 @@ class ReaderEvidenceProjection:
     markers: list[tuple[ReaderMarkerOrder, bytes]]
 
 
+def _direct_fact(connection: IncidentConnection) -> ReaderDirectFactOut:
+    return ReaderDirectFactOut(
+        edge_id=connection.edge_id,
+        origin=connection.origin,
+        ordinal=connection.ordinal,
+        rationale=connection.rationale,
+    )
+
+
 def add_direct_fact(root: ReaderEvidenceRootOut, connection: IncidentConnection) -> None:
     """Keep the first exact edge on the root and expose rationale for machine facts."""
     if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
-        root.direct_facts.append(
-            ReaderDirectFactOut(
-                edge_id=connection.edge_id,
-                origin=connection.origin,
-                ordinal=connection.ordinal,
-                rationale=connection.rationale,
-            )
-        )
+        root.direct_facts.append(_direct_fact(connection))
 
 
 def build_reader_evidence(
@@ -88,6 +92,7 @@ def build_reader_evidence(
     highlights: list[TypedHighlightOut],
     apparatus: ReaderApparatusResponse,
     connections: list[IncidentConnection],
+    passage_connections: list[tuple[ResourceEdge, ResourceRef, ResourceRef]],
     fragment_indexes: dict[str, int],
     fragment_ranges: dict[str, tuple[int, int]],
     fragment_times: dict[str, tuple[int, int]],
@@ -311,6 +316,62 @@ def build_reader_evidence(
             roots[key] = root
         add_direct_fact(root, connection)
 
+    if passage_connections:
+        placements = {
+            anchor_id: _locator_resolution(
+                locator=locator,
+                ref=f"passage_anchor:{anchor_id}",
+                canonical_media_id=canonical_media_id,
+                fragment_indexes=fragment_indexes,
+                page_count=page_count,
+                fragment_ranges=fragment_ranges,
+                fragment_times=fragment_times,
+            )
+            for anchor_id, (_, locator) in read_linked_passage_locators(
+                db, viewer_id=viewer_id, anchors={near.id for _, near, _ in passage_connections}
+            ).items()
+            if locator is not None
+        }
+        occurrences = []
+        for edge, near, other in passage_connections:
+            resolution = placements.get(near.id) or ReaderEvidenceUnavailableOut(
+                reason="Unanchorable"
+            )
+            if reading.scope is not None:
+                if not isinstance(resolution, ReaderEvidenceResolvedOut):
+                    continue
+                locator = resolution.anchor.locator
+                if not isinstance(
+                    locator, (EpubFragmentOffsetsLocator, WebTextOffsetsLocator)
+                ) or not reading.scope.contains(
+                    UUID(str(locator.fragment_id)), locator.start_offset, locator.end_offset
+                ):
+                    continue
+            occurrences.append((edge, near, other, resolution))
+        far_items = items | {
+            item.ref: item
+            for item in resource_items_out(
+                db,
+                viewer_id=viewer_id,
+                refs=list(
+                    dict.fromkeys(other for _, _, other, _ in occurrences if other.uri not in items)
+                ),
+            )
+        }
+        for edge, near, other, resolution in occurrences:
+            item = far_items[other.uri]
+            incoming = edge.target_scheme == "passage_anchor" and edge.target_id == near.id
+            root = ReaderEvidenceRootOut(
+                ref=other.uri,
+                near=near.uri,
+                content=ReaderEvidenceResourceOut(item=item),
+                resolution=resolution,
+                direct_facts=[_direct_fact(incident_connection(edge, item, incoming))],
+            )
+            key = evidence_root_key(root)
+            first_facts[key] = len(first_facts)
+            roots[key] = root
+
     standalone_count = len(packed_roots)
     roots_out = list(roots.values())
     for index, (key, root) in enumerate(roots.items()):
@@ -354,7 +415,27 @@ def _resource_resolution(
         return ReaderEvidenceUnavailableOut(reason="Missing" if item.missing else "Unanchorable")
     if not isinstance(target.location, LocatedSourceLocationOut):
         return None
-    locator = target.location.locator.model_dump(mode="json")
+    return _locator_resolution(
+        locator=target.location.locator.model_dump(mode="json"),
+        ref=item.ref,
+        canonical_media_id=canonical_media_id,
+        fragment_indexes=fragment_indexes,
+        page_count=page_count,
+        fragment_ranges=fragment_ranges,
+        fragment_times=fragment_times,
+    )
+
+
+def _locator_resolution(
+    *,
+    locator: dict[str, object],
+    ref: str,
+    canonical_media_id: UUID,
+    fragment_indexes: dict[str, int],
+    page_count: int | None,
+    fragment_ranges: dict[str, tuple[int, int]],
+    fragment_times: dict[str, tuple[int, int]],
+) -> ReaderEvidenceResolutionOut:
     if not locator_is_current_for_media(
         locator,
         media_id=canonical_media_id,
@@ -373,7 +454,7 @@ def _resource_resolution(
             fragment_indexes=fragment_indexes,
             fragment_ranges=fragment_ranges,
             fragment_times=fragment_times,
-            ref=item.ref,
+            ref=ref,
         )
     except ValidationError:
         # justify-ignore-error: a local locator outside reader grammar is explicitly stale.
@@ -407,11 +488,9 @@ def _resolved(
 def _root_sort_key(
     root: ReaderEvidenceRootOut, first_facts: dict[str, int], owner_slot: int
 ) -> ReaderRootOrder:
-    from nexus.services.reader_evidence_markers import evidence_root_key
-
     key = evidence_root_key(root)
     if isinstance(root.resolution, ReaderEvidenceResolvedOut):
-        return (0, root.resolution.order_key, 0, root.ref)
+        return (0, root.resolution.order_key, 0, root.ref if root.near is None else key)
     if root.resolution is None:
         return (1, "", first_facts[key], key)
     return (2, root.resolution.sort_order_key or "", owner_slot, key)
