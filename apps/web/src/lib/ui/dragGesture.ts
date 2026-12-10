@@ -7,7 +7,8 @@ export function isPointerClick(event: MouseEvent): boolean {
 
 /**
  * Physical release ownership outlives the gesture and its mounted origin.
- * Consume only its matching trusted click or auxiliary click.
+ * A compatibility mousedown from this release must also leave focus where
+ * the choice put it. A fresh physical contact clears the claim first.
  */
 export function suppressPointerReleaseClick(pointerId: number, button = 0): void {
   const controller = new AbortController();
@@ -18,6 +19,9 @@ export function suppressPointerReleaseClick(pointerId: number, button = 0): void
   }, options);
   document.addEventListener("pointerdown", (event) => {
     if (event.isPrimary && (event.button === 0 || event.button === button)) clear();
+  }, options);
+  window.addEventListener("mousedown", (event) => {
+    if (event.isTrusted && event.button === button) event.preventDefault();
   }, options);
   // next's document root runs react capture handlers before later document listeners.
   window.addEventListener(button === 0 ? "click" : "auxclick", (event) => {
