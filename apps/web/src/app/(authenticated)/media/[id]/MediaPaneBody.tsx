@@ -75,7 +75,6 @@ import {
   paneSourceKey,
   requirePaneRuntime,
   usePaneIsActive,
-  usePaneIsVisible,
   usePaneIsPresented,
   usePaneRuntime,
 } from "@/lib/panes/paneRuntime";
@@ -300,7 +299,6 @@ function MediaPane({ record, lease, overlay }: {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
   const { requestSecondarySurface } = runtime;
   const paneActive = usePaneIsActive();
-  const paneVisible = usePaneIsVisible();
   const presented = usePaneIsPresented();
   const observing = useObservationDemand(presented);
   const liveObservation = useRef(observing);
@@ -812,11 +810,11 @@ function MediaPane({ record, lease, overlay }: {
     : doc?.kind === "text" && doc.units.some(unit => unit.xPost?.owner && `fragment:${unit.xPost.owner.fragment_id}` === sourceRef) ? { kind: "x_capture", label: "post" }
     : media.part_source && doc?.kind === "text" && doc.part && sourceRef === `media:${doc.part.mediaId}` ? { kind: "media", label: media.part_source.title }
     : null, [doc, id, media]);
-  const verbs = useAnnotationVerbs({ reader, mediaId: id, sourceLabel, isMobile, canQuote, active: paneActive && paneVisible, store, marks, openEvidence });
+  const verbs = useAnnotationVerbs({ reader, mediaId: id, sourceLabel, isMobile, canQuote, active: paneActive && presented, store, marks, openEvidence });
   verbsRef.current = { isMobile, verbs };
 
   const [ink, setInk] = useState<Ink | null>(null);
-  const stroke = ink && paneActive && paneVisible && ink.passage.identity === doc?.identity ? ink : null;
+  const stroke = ink && paneActive && presented && ink.passage.identity === doc?.identity ? ink : null;
   const completeInk = useCallback((id: string) => setInk(current => current?.id === id ? null : current), []);
   useLayoutEffect(() => {
     if (!ink) return;

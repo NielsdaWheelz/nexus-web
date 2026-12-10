@@ -1,8 +1,8 @@
 "use client";
 
 // The media pane's chrome around the reader: the header, document navigation,
-// find, the inspector (Contents and Connections), the view menu, the document map rail, the pane width
-// a pdf asks for, and the reader's g chords.
+// find, the inspector (Contents and Connections), the view menu, the document map rail,
+// and the reader's g chords.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import MobileSheet from "@/components/ui/MobileSheet";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
@@ -55,7 +55,6 @@ export function useReaderChrome(input: {
   const documentFailed = useReaderState(reader, (s) => s.document.status === "failed");
   const kind = useReaderState(reader, (s) => (s.document.status === "ready" ? s.document.doc.kind : null));
   const sectioned = useReaderState(reader, (s) => s.document.status === "ready" && s.document.doc.kind === "text" && s.document.doc.sections.length > 0);
-  const widthPx = useReaderState(reader, (s) => s.pdf?.widthPx ?? null);
   const hasPdf = useReaderState(reader, (s) => s.pdf !== null);
   const { id } = media;
   const pdf = media.kind === "pdf";
@@ -117,11 +116,9 @@ export function useReaderChrome(input: {
       [summary, documentFailed, find, id, input.gone, isMobile, media, pdf, readable, step],
     ),
   );
-  // a pdf's own width is the pane's minimum; the map rail sits beside the body.
   usePaneLayout(
     useMemo(
       () => ({
-        intrinsicWidthPx: pdf ? widthPx : null,
         rail:
           readable && !isMobile
             ? {
@@ -132,7 +129,7 @@ export function useReaderChrome(input: {
               }
             : null,
       }),
-      [input.markers, input.onMarker, input.markerTarget, isMobile, pdf, readable, reader, widthPx],
+      [input.markers, input.onMarker, input.markerTarget, isMobile, readable, reader],
     ),
   );
 

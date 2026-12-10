@@ -58,21 +58,20 @@ export function newPane(href: string, titleHint?: string): WorkspacePane {
 }
 
 /**
- * Moves a pane to `visit`. Width and Inspector survive only a move within one
- * resource (for a route naming none, within one route and path), and the
- * Inspector only while the new route still offers its group.
+ * Moves a pane to `visit`, keeping its share of the desk. The Inspector
+ * survives within a resource (or the same route and path) while the new
+ * route still offers its group.
  */
 export function moveTo(
   pane: WorkspacePane,
   visit: PaneVisit,
-  keepLayout = sameLayout(pane.current_visit.href, visit.href),
+  keepSecondary = sameLayout(pane.current_visit.href, visit.href),
 ): WorkspacePane {
-  const secondary = keepLayout ? pane.secondary : null;
+  const secondary = keepSecondary ? pane.secondary : null;
   const groups = resolvePaneRouteModel(visit.href).groups;
   return {
     ...pane,
     current_visit: visit,
-    primary_width_px: keepLayout ? pane.primary_width_px : null,
     secondary: secondary && groups.includes(secondary.group_id) ? secondary : null,
   };
 }

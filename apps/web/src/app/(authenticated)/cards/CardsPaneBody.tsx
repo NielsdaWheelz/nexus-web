@@ -21,7 +21,7 @@ import { ACCOUNT_DAY_UNAVAILABLE, useAccountToday } from "@/lib/notes/accountDay
 import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { cardsDueLabel, tryWorkCommand, useWorkHistory } from "@/lib/notes/work";
 import { usePaneChrome, usePaneTitleYield } from "@/lib/panes/paneChrome";
-import { usePaneIsVisible } from "@/lib/panes/paneRuntime";
+import { usePaneIsPresented } from "@/lib/panes/paneRuntime";
 import { highlightSourceHref, localResourceHref } from "@/lib/resources/localResource";
 import type { MenuOption } from "@/lib/ui/actionDescriptor";
 import { isEditableTarget, isInteractiveTarget } from "@/lib/ui/eventTarget";
@@ -33,7 +33,7 @@ type Held = {card: Resource} & ({phase: "question"} | {phase: "revealing"} | {ph
 
 export default function CardsPaneBody() {
   const today = useAccountToday();
-  const visible = usePaneIsVisible();
+  const visible = usePaneIsPresented();
   const { cardsNewPerDay, cardsPacingPending, calendarTimeZone } = useAuthenticatedAccount();
   const due = useAuthoredQuery(today === null || cardsPacingPending || !visible ? null : {kind: "cards_due", local_date: today, new_per_day: cardsNewPerDay});
   const {history, error} = useWorkHistory();

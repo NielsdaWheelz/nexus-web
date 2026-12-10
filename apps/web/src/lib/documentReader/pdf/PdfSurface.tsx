@@ -56,8 +56,6 @@ type PdfLink =
 
 const PASSAGE = "data-reader-passage";
 const INSPECTION = "data-reader-inspection";
-/** pdf.js leaves this much of the container's width beside a page fitted to it. */
-const PAGE_WIDTH_PADDING_PX = 40;
 
 /**
  * A host's own range reads as pdf.js's transport, read as pdf.js reads a url:
@@ -233,35 +231,14 @@ export default function PdfSurface({
     };
   }, []);
 
-  // The widest page at scale 1, measured once per opened pdf.
-  const natural = useRef<{ viewer: PDFViewer; px: number } | null>(null);
   const pdfState = useCallback((page: number): PdfState | null => {
     const viewer = live.current?.viewer;
     if (!viewer) return null;
-    if (natural.current?.viewer !== viewer) {
-      const widths = Array.from(
-        { length: viewer.pagesCount },
-        (_, i) => viewer.getPageView(i)?.viewport.width ?? 0,
-      );
-      natural.current = {
-        viewer,
-        px: Math.max(0, ...widths) / viewer.currentScale,
-      };
-    }
-    const zoom = chosenZoom(viewer);
-    const port = container.current!;
     return {
       page,
       pages: viewer.pagesCount,
-      zoom,
+      zoom: chosenZoom(viewer),
       scale: viewer.currentScale,
-      // Fitted, a pane this wide shows the widest page at scale 1; zoomed, at the zoom.
-      widthPx: Math.ceil(
-        natural.current.px * (zoom ?? 1) +
-          PAGE_WIDTH_PADDING_PX +
-          port.offsetWidth -
-          port.clientWidth,
-      ),
     };
   }, []);
 

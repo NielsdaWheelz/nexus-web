@@ -42,11 +42,11 @@ export type RecentItem = { entry: RecentEntry; presentation: PanePresentation; r
 
 const rank = (stream: NexusStream, tier: RankTier) => ({ stream, tier });
 
-function paneState(pane: NexusPane): "Current" | "Minimized" | undefined {
-  return pane.current ? "Current" : pane.visibility === "minimized" ? "Minimized" : undefined;
+function paneState(pane: NexusPane): NexusRow["state"] {
+  return pane.current ? "Current" : pane.shelved ? "Shelved" : undefined;
 }
 
-function paneRow(pane: NexusPane, tier: RankTier, usage: UsageMap, recency: number): NexusRow {
+function paneRow(pane: NexusPane, tier: RankTier, usage: UsageMap): NexusRow {
   const { presentation } = pane;
   return {
     class: "Resource", key: `Pane:${pane.id}`, localMatch: null, label: presentation.title, icon: paneGlyph(pane.href, presentation.mediaKind),
@@ -55,7 +55,7 @@ function paneRow(pane: NexusPane, tier: RankTier, usage: UsageMap, recency: numb
     action: { kind: "Available", target: { kind: "PaneOpen", paneId: pane.id } },
     secondary: { kind: "ClosePane", paneId: pane.id },
     learns_selection: true,
-    href: pane.href, evidence: false, frecency: frecency(pane.href, usage), recency, rank: rank("Navigation", tier),
+    href: pane.href, evidence: false, frecency: frecency(pane.href, usage), recency: pane.recency, rank: rank("Navigation", tier),
   };
 }
 
@@ -203,8 +203,6 @@ function plainSearch(query: NexusQuery): boolean {
 export function syncRows(input: Reference & {
   readonly query: NexusQuery;
   readonly panes: readonly NexusPane[];
-  /** Pane ids, most recently active first. */
-  readonly mru: readonly string[];
   readonly recent: readonly RecentItem[];
   readonly usage: UsageMap;
   /** The canonical href law 5 owns for this text, or null. */
@@ -251,8 +249,7 @@ export function syncRows(input: Reference & {
       ? resolvePaneRouteModel(pane.href).pathname : pane.href;
     const tier = tierOf(href, presentation.title, presentation.status === "Ready" && presentation.detail ? [presentation.detail] : []);
     if (tier === null) continue;
-    const recency = panes.length - input.mru.indexOf(pane.id);
-    const row = paneRow(pane, tier, usage, recency);
+    const row = paneRow(pane, tier, usage);
     if (pane.resourceRef === null) {
       // A place that is already open keeps its row and gains the pane's state.
       const routeId = resolveWorkspaceActivationRouteId(pane.href);
@@ -373,12 +370,10 @@ export function continuations(query: NexusQuery): NexusRow[] {
   return query.text && (query.intent.kind === "Search" || query.intent.kind === "CommandLookup") ? [searchContinuation(query)] : [];
 }
 
-/** The blank selection, the phone's panes in strip order, then recents and closed panes.
+/** The blank selection, the phone's panes in workspace order, then recents and closed panes.
  * The phone excludes every open resource from recents; the desktop excludes its current resource. */
 export function blankRows(input: {
   readonly panes: readonly NexusPane[];
-  /** Pane ids, most recently active first: the rows' recency only. */
-  readonly mru: readonly string[];
   readonly recent: readonly RecentItem[];
   readonly tabs: boolean;
   readonly closed: readonly ClosedItem[];
@@ -388,10 +383,9 @@ export function blankRows(input: {
   const { panes } = input;
   const current = panes.find(pane => pane.current);
   const holds = (pane: NexusPane, item: RecentItem) => item.resourceRef !== null ? pane.resourceRef === item.resourceRef : pane.href === item.entry.href;
-  const recency = (pane: NexusPane) => panes.length - input.mru.indexOf(pane.id);
   const recents = input.recent.filter(item => input.tabs ? !panes.some(pane => holds(pane, item)) : !current || !holds(current, item)).slice(0, RECENT_CAP);
   return [
-    ...(input.tabs ? panes.map(pane => paneRow(pane, "PrefixOrToken", NO_USAGE, recency(pane))) : []),
+    ...(input.tabs ? panes.map(pane => paneRow(pane, "PrefixOrToken", NO_USAGE)) : []),
     ...recents.map(item => {
       const row = recentRow(item, panes, "PrefixOrToken", NO_USAGE, true);
       const matching = panes.some(pane => holds(pane, item));
@@ -464,9 +458,9 @@ export function rowName(parts: readonly (string | null | undefined)[]): string {
     .map((part, index, kept) => index === kept.length - 1 || /[….?!]$/.test(part) ? part : `${part}.`).join(" ");
 }
 
-/** Only facts already in the supplied projection distinguish a target; `minimized` is the one state word. */
+/** Only facts already in the supplied projection distinguish a target. */
 export function rowFacts(row: NexusRow): string {
-  const state = row.state === "Minimized" ? "minimized" : null;
+  const state = row.state === "Shelved" ? "shelved" : null;
   if (!row.item) return [row.detail, state].filter(Boolean).join(" · ");
   const metadata = resourceMetadata({ item: row.item, matchMethod: row.matchMethod });
   const sourceIsTitle = row.item.preview.body.kind === "passage" && parseResourceRef(row.item.ref)?.scheme !== "highlight";

@@ -63,7 +63,6 @@ export interface PdfState {
   readonly zoom: number | null;
   /** The rendered scale, fitted or chosen. */
   readonly scale: number;
-  readonly widthPx: number;
 }
 export interface ReaderState {
   readonly document:
