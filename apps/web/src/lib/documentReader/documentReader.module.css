@@ -232,7 +232,6 @@
 .postMeta,
 .capture,
 .time {
-  font-weight: var(--weight-regular);
   line-height: var(--leading-normal);
 }
 
@@ -440,10 +439,6 @@
 
 @media (max-width: 768px),
   (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
-  .head {
-    padding-block-start: var(--mobile-pane-content-offset, 0px);
-  }
-
   .frame[data-reader-overlay] .statusStack:is(:not([data-docked]):not(:empty), [data-docked]:has(> :not(:last-child))) {
     --control-min-size: var(--size-xl);
     display: flex;

@@ -162,10 +162,10 @@ export default function TextSurface({
         if (anchor && text.arrived(to)) return arrived();
         // A passage preserved through a resize is usually in an already-painted unit.
         // Flipping its content visibility forces a second style pass over the chapter.
-        const unit = "offsetPx" in to && to.point.kind === "text"
-          ? column.current?.querySelector(`[data-reader-unit="${CSS.escape(to.point.unit)}"]`)
+        const body = "offsetPx" in to && to.point.kind === "text"
+          ? column.current?.querySelector(`[data-reader-unit="${CSS.escape(to.point.unit)}"] > [data-reader-text]`)
           : null;
-        let release = unit?.checkVisibility({ contentVisibilityAuto: true }) ? null : text.realize(to);
+        let release = body?.checkVisibility({ contentVisibilityAuto: true }) ? null : text.realize(to);
         try {
           // A resize below the passage needs no correction. Waiting a frame
           // here would mistake continuing native inertia for a failed move.

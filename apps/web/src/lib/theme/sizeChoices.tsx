@@ -23,7 +23,7 @@ export const sizeChoices = STEPS.map(step => ({
 export function SizeSegments({ label, description }: { readonly label: string; readonly description?: string }) {
   const step = useStep();
   return <div className={styles.sizeGroup}>
-    <RadioGroup label={label} description={description} legend={description ? "Visible" : "Hidden"}
+    <RadioGroup label={label} description={description}
       presentation="Segmented" ordinal value={String(step)} choices={sizeChoices} onChange={value => setStep(parseStep(value))} />
   </div>;
 }

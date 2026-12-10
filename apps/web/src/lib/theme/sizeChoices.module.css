@@ -30,7 +30,14 @@
   pointer-events: none;
 }
 
-.sheet { padding: var(--space-2) var(--space-4); }
+.sheet { --sheet-handle-size: var(--size-sm); }
+.sheet .sizeGroup { padding: 0 var(--space-4) var(--space-2); }
+.sheet legend {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-snug);
+}
 
 @media (any-pointer: coarse) {
   .sizeTrack,

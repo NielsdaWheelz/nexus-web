@@ -16,6 +16,7 @@ import { isApiError, readResponse, type ApiError } from "@/lib/api/client";
 import { useFailedReadRepair, useThrowLater } from "@/lib/api/serverState";
 import HtmlRenderer from "@/components/HtmlRenderer";
 import Dialog from "@/components/ui/Dialog";
+import { publicReaderFace } from "./face";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { Contents } from "@/lib/documentReader/chrome/Contents";
@@ -295,7 +296,7 @@ function SharedDocument({
           onApparatus={(key, _rect, event) => { if (event === "activate") void openNote(key); }}
         />
       </main>
-      <Dialog open={note !== null || noteFailure !== null} title={note?.label ?? "note"}
+      <Dialog open={note !== null || noteFailure !== null} title={note?.label ?? "note"} className={publicReaderFace}
         onClose={() => { noteRequest.current?.abort(); setNote(null); setNoteFailure(null); }}>
         {noteFailure ? <Failed error={noteFailure.error} noun="this note’s contents"
           retry={{ run: () => void openNote(noteFailure.ordinal), busy: noteFailure.retrying }} /> : note ?

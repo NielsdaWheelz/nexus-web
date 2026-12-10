@@ -51,6 +51,7 @@ export function useReaderChrome(input: {
   const { requestSecondarySurface, toggleSecondaryPane, paneId } = runtime;
   const step = useStep();
   const [sizeOpener, setSizeOpener] = useState<HTMLElement | null>(null);
+  if (!isMobile && sizeOpener !== null) setSizeOpener(null);
   const documentFailed = useReaderState(reader, (s) => s.document.status === "failed");
   const kind = useReaderState(reader, (s) => (s.document.status === "ready" ? s.document.doc.kind : null));
   const sectioned = useReaderState(reader, (s) => s.document.status === "ready" && s.document.doc.kind === "text" && s.document.doc.sections.length > 0);
@@ -168,12 +169,12 @@ export function useReaderChrome(input: {
     };
   }, [ctx, id, media.title, paneActive, paneId, requestSecondarySurface, toggleSecondaryPane]);
   return {
-    head: navigation,
+    head: isMobile ? undefined : navigation,
     summary,
-    sizeSheet: sizeOpener && <MobileSheet active ariaLabel="text size" scrim="soft" handleLabel="close text size"
+    sizeSheet: isMobile && sizeOpener && <MobileSheet active ariaLabel="text size" scrim="soft" handleLabel="close text size" className={sizeStyles.sheet}
       onDismiss={() => setSizeOpener(null)} returnFocusTo={() => ({ element: sizeOpener, preventScroll: true })}
       initialFocus={panel => panel.querySelector<HTMLInputElement>('input[type="radio"]:checked')}>
-      <div className={sizeStyles.sheet}><SizeSegments label="text size" /></div>
+      <SizeSegments label="text size" />
     </MobileSheet>,
   };
 }

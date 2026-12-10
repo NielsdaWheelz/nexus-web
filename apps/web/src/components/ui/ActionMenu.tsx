@@ -647,7 +647,7 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
         <div data-menu-row={option.id} className={styles.choiceRow}>
           <RadioGroup label={option.label} value={option.value} choices={option.choices} onChange={option.onChange}
             presentation="Segmented" legend="Hidden" description={option.disabled ? option.disabledReason : undefined}
-            disabled={option.disabled} ordinal={option.ordinal} />
+            disabled={option.disabled} />
         </div>
       </li>;
       const reason = option.disabled && option.disabledReason ? `${menuId}-reason-${index}` : undefined;
