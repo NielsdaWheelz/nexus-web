@@ -2,16 +2,20 @@
 
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useFocusReturn } from "@/components/feedback/Fact";
-import ResourceCover from "@/components/resources/ResourceCover";
-import { remoteArtwork } from "@/components/ui/Artwork";
+import { useThingMenu } from "@/components/menus/useThingMenu";
+import Artwork, { remoteArtwork } from "@/components/ui/Artwork";
 import { Ledger, LedgerLine } from "@/components/ui/Ledger";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { projectFeedLibraryRemovalAction } from "@/lib/actions/project";
+import { admissionReason, BLOCKED_COPY } from "@/lib/actions/catalog";
+import Tooltip from "@/components/ui/Tooltip";
 import type { ServerValue } from "@/lib/api/serverState";
 import type { LibraryFeedIndex } from "@/lib/feeds/api";
 import type { Library } from "@/lib/libraries/api";
-import { remoteReady } from "@/lib/native/admission";
+import { quoted } from "@/lib/menus/catalog";
+import { feedRef, type HereRow } from "@/lib/menus/subject";
+import { installedApp, remoteReady } from "@/lib/native/admission";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import styles from "./LibrarySources.module.css";
 
@@ -73,7 +77,7 @@ function SourceLine({ kind, library, subscriptions, source, section }: {
   return <LedgerLine label={<><a ref={word} href={href}>{noun}</a><span> · {count}</span></>}>
     <ul ref={strip} className={styles.strip}>
       {subscriptions.slice(0, shown).map((show, index) => <SourceCover key={show.feed.id} show={show} library={library}
-        source={source} blocked={blocked} section={section}
+        source={source} blocked={blocked}
         afterRemoval={() => {
           const neighbors = [...subscriptions.slice(index + 1), ...subscriptions.slice(0, index).reverse()];
           for (const neighbor of neighbors) {
@@ -88,30 +92,44 @@ function SourceLine({ kind, library, subscriptions, source, section }: {
 }
 
 /** A cover's lifetime owns recovery after an accepted removal or a narrower strip. */
-function SourceCover({ show, library, source, blocked, section, afterRemoval }: {
+function SourceCover({ show, library, source, blocked, afterRemoval }: {
   readonly show: LibraryFeedIndex["subscriptions"][number];
   readonly library: Library;
   readonly source: Extract<ServerValue<LibraryFeedIndex>, { status: "ready" }>;
   readonly blocked: "TemporarilyUnavailable" | null;
-  readonly section: RefObject<HTMLElement | null>;
   readonly afterRemoval: () => HTMLElement | null;
 }) {
   const root = useRef<HTMLLIElement>(null);
-  const { ctx, run } = useActionRuntime();
+  const { ctx } = useActionRuntime();
   const paneId = usePaneRuntime()?.paneId;
   useFocusReturn(root, afterRemoval);
   const { feed } = show;
-  const removal = !library.is_default && source.source.kind === "live" ? projectFeedLibraryRemovalAction({
-    feedId: feed.id, feedKind: feed.kind, title: feed.title, libraryId: library.id, libraryName: library.name,
-    canRemove: source.data.can_add_content, blocked, ctx, run,
-    focus: {
-      get trigger() { return root.current?.querySelector<HTMLAnchorElement>("a") ?? null; },
-      returnFocus: () => root.current?.querySelector<HTMLAnchorElement>("a") ?? section.current ?? findPaneLandmarkFocusTarget(paneId),
-      afterRemoval,
-    },
-  }) : undefined;
   const noun = feed.kind === "podcast" ? "podcast" : "feed";
-  return <li ref={root}><ResourceCover resourceRef={`${feed.kind === "podcast" ? "podcast" : "feed"}:${feed.id}`} href={`/${feed.kind === "podcast" ? "podcasts" : "feeds"}/${feed.id}`}
-    title={feed.title} label={`${noun}: ${feed.title}`} source={remoteArtwork(feed.image_url)} removal={removal}
-    subjectKey={`library:${library.id}:${feed.id}`} className={styles.cover} /></li>;
+  const href = `/${noun}s/${feed.id}`;
+  const cover = remoteArtwork(feed.image_url);
+  const { thing, more } = useThingMenu(() => {
+    const here: HereRow[] = [];
+    if (!library.is_default && source.source.kind === "live") {
+      const label = { verb: "RemoveFromLibrary", word: `remove from ${quoted(library.name)}…` } as const;
+      const reason = installedApp && !ctx.online ? admissionReason() : blocked !== null ? BLOCKED_COPY[blocked]
+        : source.data.can_add_content ? null : "a library admin must remove this subscription.";
+      here.push(reason !== null ? { ...label, kind: "Blocked", reason } : {
+        ...label, kind: "Available", run: origin => ctx.overlays.open({
+          kind: "UnsubscribeFeed", feedId: feed.id, feedKind: feed.kind, title: feed.title,
+          libraryId: library.id, successFocus: afterRemoval,
+        }, { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus, positionRect: origin.menuRect }),
+      });
+    }
+    return {
+      head: { title: feed.title, cover }, thing: { kind: "Feed", feed }, here,
+      open: paneId ? { originPaneId: paneId, target: { href, labelHint: feed.title } } : null,
+      link: directLinkSource(feedRef(feed), feed.title),
+      revalidate: () => source.revalidate({ passive: true }),
+    };
+  }, { returnFocus: afterRemoval });
+  return <li ref={root}><Tooltip text={feed.title} renderTrigger={tooltip => <a
+    {...thing} {...tooltip} href={href} aria-label={`${noun}: ${feed.title}`} aria-haspopup={more["aria-haspopup"]}
+    data-pane-label-hint={feed.title} className={styles.cover}
+    onPointerDown={event => { tooltip.onPointerDown(event); thing.onPointerDown?.(event); }}
+  ><Artwork title={feed.title} source={cover} size="fill" /></a>} /></li>;
 }
