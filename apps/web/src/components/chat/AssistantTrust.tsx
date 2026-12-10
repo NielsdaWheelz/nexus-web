@@ -1,7 +1,6 @@
 "use client";
 
 import Button from "@/components/ui/Button";
-import ResourceLink from "@/components/resources/ResourceLink";
 
 import { useEffect, useId } from "react";
 import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
@@ -79,17 +78,13 @@ export default function AssistantTrust({ messageId, actions, undone, onUndone }:
       const card = tool.canonical_tool_id === "nexus.card.create";
       const kicker = ref && !card ? writeKicker(ref) : tool.activity.verb;
       const target = card ? tool.activity.subject : ref?.label ?? tool.activity.subject;
-      const activityTarget = tool.activity.target;
-      const receiptItem = activityTarget?.kind === "resource"
-        && (card || !ref || activityTarget.item.ref === `${ref.kind}:${ref.id}`) ? activityTarget.item : null;
+      const href = tool.receipt_destination?.href;
       const reverted = tool.reverted_at !== null || (tool.id !== null && undone.has(tool.id));
       return <div key={tool.tool_call_index} className={styles.receipt} role="listitem">
         <span className={styles.receiptKicker}>{kicker}</span>
         <span className={styles.receiptBody} data-leaf="receipt">
           {target ? <span className={styles.receiptTarget} data-undone={reverted || undefined}>
-            {receiptItem ? <ResourceLink item={receiptItem} label={target} />
-              : !ref && activityTarget?.kind === "external" ? <a href={activityTarget.href}>{target}</a>
-              : target}
+            {href ? <a href={href} data-pane-label-hint={target}>{target}</a> : target}
           </span> : null}
           {tool.activity.outcome ? <span className={styles.receiptOutcome}>{target ? " · " : ""}{tool.activity.outcome}</span> : null}
         </span>
