@@ -34,7 +34,7 @@ function useAddress(): Address {
 
 export interface Outcome {
   readonly modal: Layer | null;
-  say(line: Line, verbs?: Verbs): Retract;
+  say(line: Line, verbs?: Verbs, replacementKey?: string): Retract;
   /** `title` is the command's fact; its reason and verb come from the transport. `verb` is the
    * owner's retry, shown only where the transport offers one, so a stale build gets reload alone.
    * An abort is no outcome and shows nothing. A defect rethrows through the owner's boundary. */
@@ -52,7 +52,7 @@ export function useOutcome(): Outcome & { at(modal: Layer | null): Outcome } {
   return useMemo(() => {
     const at = (origin: Layer | null): Outcome => ({
       modal: origin,
-      say: (line, verbs) => stage.say({ address, modal: origin, line, verbs: verbs ?? null }),
+      say: (line, verbs, replacementKey) => stage.say({ address, modal: origin, line, verbs: verbs ?? null, replacementKey }),
       fail(error, title, verb) {
         if (isAbortError(error)) return () => {};
         if (!isApiError(error) || isSameSystemApiDefect(error)) {
@@ -96,9 +96,12 @@ export function useResendFeedback(): (input: { line: Line; resend: CommandVerb |
  * and stands it where it now renders; two owners of one id share one row, standing where the
  * earlier renders; an owner whose id changes lets the old row go at once. `attempt` keys speech,
  * so a failed retry speaks again. */
-export function Hold({ id, attempt = 0, line, verbs, risk = false, modal }: { id: string; attempt?: number; line: Line; verbs?: Verbs | null; risk?: boolean; modal?: Layer | null }) {
+export function Hold({ id, attempt = 0, line, verbs, risk = false, modal, address: ownedAddress }: {
+  id: string; attempt?: number; line: Line; verbs?: Verbs | null; risk?: boolean; modal?: Layer | null; address?: Address;
+}) {
   const stage = useStage();
-  const address = useAddress();
+  const localAddress = useAddress();
+  const address = ownedAddress ?? localAddress;
   const frame = useContext(OverlayContext);
   const owner = useRef<Owner>({ address });
   useLayoutEffect(() => {

@@ -19,13 +19,14 @@ import ResourceOutlineRow from "@/components/resources/ResourceOutlineRow";
 import Dialog from "@/components/ui/Dialog";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useWritingRuntime } from "@/lib/notes/hooks";
+import { useCardNotice, useLocalWorkHistory } from "@/lib/notes/work";
 import { LocalCommitError, isAuthoredStorageFailure, type LocalCommit } from "@/lib/notes/runtime";
 import { applyDraftBody } from "@/lib/notes/editorBinding";
 import { deleteResource } from "@/lib/resourceGraph/links";
 import { localResourceLabel } from "@/lib/resources/localResource";
 import { bodyHasContent, emptyBody, type NoteBody } from "@nexus/authored/body";
 import HighlightAnnotation from "@/components/notes/HighlightAnnotation";
-import {useLinkedWorkCapture} from "@/components/notes/LinkedTodoDialog";
+import { useCardDialog } from "@/components/notes/CardDialog";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import { useEditorDraft } from "@/lib/notes/editorHost";
 import type { Layer } from "@/lib/ui/overlay";
@@ -77,7 +78,8 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   const [open, setOpen] = useState<Open | null>(null);
   const selectionLayer = useRef<Layer | null>(null);
   const annotationLayer = useRef<Layer | null>(null);
-  const linkedWork = useLinkedWorkCapture(open, () => null);
+  const {history, error: historyError} = useLocalWorkHistory();
+  const card = useCardDialog(open, history, useCardNotice(), () => null);
   const skipReturn = useRef(false);
   // New selections own ephemeral writing; existing highlights own their body.
   const draft = useEditorDraft<{body: NoteBody; revision: number; attachment: boolean; hyperlink: boolean}>(`Compact.Annotation:${mediaId}`, () => ({body: emptyBody(), revision: 0, attachment: false, hyperlink: false}), value => ({changed: bodyHasContent(value.body) || value.hyperlink, unconfirmed: false, stopsBrowserWork: value.attachment}));
@@ -203,6 +205,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
     history={null} onEditorReady={selectionReady} onEdit={edit => setNote(edit.after)} onSave={onSave}
     onAttachmentActiveChange={attachment => draft.set(value => ({...value, attachment}))} onLinkInputActiveChange={hyperlink => draft.set(value => ({...value, hyperlink}))} />;
   if (defect) throw defect.error;
+  if (historyError) throw historyError;
   const retry: Verb | null = issue?.kind === "Unsaved" ? {label: "retry", commandKey: "RetryAnnotationSave", run: issue.retry, busy} : null;
   const issueField = issue?.kind === "TooLarge" || retry !== null && !hasNote;
   const issueNotice = issue?.kind === "TooLarge" ? <Field id={issueId} line={{ fact: "this passage is too long to save." }} />
@@ -212,36 +215,34 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
     : <Field id={issueId} line={{ fact: "couldn’t save the highlight." }} verbs={[retry]} />;
   // the save the field refuses is what it describes; NoteEditor takes no description of its own.
   const saveDescribedBy = [sourceChanged ? changedId : null, issueField ? issueId : null].filter(Boolean).join(" ") || undefined;
-  const workControls = <>
-    {(["todo", "card"] as const).map(kind => kind === "card" && open?.kind !== "selection" ? null : <Button key={kind} aria-haspopup="dialog" disabled={!linkedWork.history || blocked || busy || sourceChanged ||
+  const cardControl = <>
+    <Button aria-label="make a card" aria-haspopup="dialog" disabled={!history || blocked || busy || sourceChanged ||
       (open?.kind === "selection" ? note.hyperlink || note.attachment : !annotation)} onClick={event => {
       const trigger = event.currentTarget, anchor = () => ({element: trigger, preventScroll: true as const});
       if (open?.kind === "selection") {
         const current = reader.getState().document;
         if (current.status !== "ready" || current.doc.identity !== open.identity) {outcome.at(selectionLayer.current).say({fact: "select the passage again."}); return;}
-        const {sourceRef, selection} = open.capture;
-        linkedWork.open(kind, {kind: "selection", sourceRef, selection, color: "yellow",
-          sourceLabel: sourceRef === `media:${mediaId}` || sourceRef.startsWith("fragment:") ? source.label : null}, anchor);
+        const {sourceRef} = open.capture;
+        card.open({kind: "selection", id: crypto.randomUUID(), capture: open.capture, color: "yellow",
+          source: sourceRef === `media:${mediaId}` || sourceRef.startsWith("fragment:") ? source : null}, anchor);
       } else if (annotation?.projection.capture_revision)
-        linkedWork.open(kind, {kind: "highlight", ref: annotation.ref, revision: annotation.projection.capture_revision}, anchor);
-    }}>{`add linked ${kind}`}</Button>)}
-    {linkedWork.history?.canUndo() ? <Button onClick={() => linkedWork.history?.undo()}>undo linked item</Button> : null}
-    {linkedWork.history?.canRedo() ? <Button onClick={() => linkedWork.history?.redo()}>redo linked item</Button> : null}
-    {linkedWork.dialog}
+        card.open({kind: "highlight", ref: annotation.ref, revision: annotation.projection.capture_revision}, anchor);
+    }}>card</Button>
+    {card.dialog}
   </>;
   const panel = <>
     <Dialog open={manualCopy !== null} title="copy unsaved writing" onClose={() => setManualCopy(null)} initialFocus={panel => panel.querySelector("textarea")}>
       <textarea aria-label="unsaved writing" readOnly value={manualCopy ?? ""} onFocus={event => event.currentTarget.select()} />
     </Dialog>
     <Dialog open={open?.kind === "selection"} interactionLayer={selectionLayer} title={chat ? "selected passage" : "annotate passage"} onClose={close} skipReturnFocus={() => skipReturn.current}>
-      {open?.kind === "selection" ? <div className={styles.compactAnnotation} onKeyDown={linkedWork.onKeyDown}>
+      {open?.kind === "selection" ? <div className={styles.compactAnnotation}>
         <ReaderExcerpt excerpt={excerptView(open.capture.selection.excerpt, "full", { kind: "capture" })} color={chat ? null : "yellow"} full />
         {sourceChanged ? <Field id={changedId} line={{ fact: "the text changed.", reason: "your words are kept." }} /> : null}
         {editor(chat ? "write an annotation or ask a question…" : "write an annotation…", () => queueMicrotask(save))}
         <div className={styles.compactActions}>
-          <Button emphasis="strong" aria-busy={busy} aria-describedby={saveDescribedBy} disabled={sourceChanged || busy || blocked || issue?.kind === "Unsaved" || note.hyperlink || note.attachment} onClick={save}>{hasNote ? "save annotation" : "save highlight"}</Button>
-          {chat ? <Button disabled={sourceChanged || busy || note.hyperlink || note.attachment} onClick={ask}>ask librarian</Button> : null}
-          {workControls}
+          <Button emphasis="strong" aria-label="note on this passage" aria-busy={busy} aria-describedby={saveDescribedBy} disabled={sourceChanged || busy || blocked || issue?.kind === "Unsaved" || note.hyperlink || note.attachment} onClick={save}>note</Button>
+          {chat ? <Button aria-label="ask the librarian" disabled={sourceChanged || busy || note.hyperlink || note.attachment} onClick={ask}>ask</Button> : null}
+          {cardControl}
           <Button onClick={close}>cancel</Button>
         </div>
       </div> : null}
@@ -255,7 +256,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
       </ul> : null}
     </Dialog>
     <Dialog open={open?.kind === "annotation"} interactionLayer={annotationLayer} title="highlight" onClose={close} skipReturnFocus={() => skipReturn.current}>
-      {shownAnnotation ? <div className={styles.compactAnnotation} onKeyDown={linkedWork.onKeyDown}>
+      {shownAnnotation ? <div className={styles.compactAnnotation}>
         <AnnotationQuote annotation={shownAnnotation} />
         {activeMark ? <Button onClick={() => { const anchor = activeMark.anchor; if (!close()) return; void reader.inspect({ target: anchor.kind === "text" ? { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end } : { kind: "quads", page: anchor.page, quads: anchor.quads }, signal: new AbortController().signal }); }}>view in source</Button> : null}
         {!annotation ? <Field id={changedId} line={{ fact: "this highlight isn’t available.", reason: "your words are kept." }} /> : null}
@@ -263,8 +264,8 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
           <HighlightAnnotation highlightRef={shownAnnotation.ref} resource={annotation?.display?.projection ?? null} occurrenceKey={`compact:${shownAnnotation.ref}`} onWorkOwners={protectOwners} />
         </PreparedResourcesContext> : null}
         <div className={styles.compactActions}>
-          {chat ? <Button disabled={!annotation?.display || busy} onClick={ask}>ask librarian</Button> : null}
-          {workControls}
+          {chat ? <Button aria-label="ask the librarian" disabled={!annotation?.display || busy} onClick={ask}>ask</Button> : null}
+          {cardControl}
           <Button tone="danger" aria-busy={busy} aria-describedby={!annotation ? changedId : undefined} disabled={!annotation || busy || blocked || !writing} onClick={() => commit(() => deleteResource(writing!, { ref: shownAnnotation.ref }), (_receipt, same) => {if (same) close();}, "Delete")}>delete highlight</Button>
         </div>
         {issueNotice}

@@ -45,6 +45,7 @@ import { ChatSelectionProvider } from "@/lib/chat/selectionMemory";
 import { useChatWorkOwners } from "@/lib/chat/drafts";
 import { MobileChromeProvider } from "@/lib/mobileShell/chrome";
 import { MobileViewportProvider } from "@/lib/mobileShell/viewport";
+import { HeldProvider } from "@/lib/passage/held";
 import { requestNexusOpen } from "@/lib/nexus/events";
 import { PinProvider } from "@/lib/offline/PinProvider";
 import { connectLocalContent } from "@/lib/offline/localContent";
@@ -195,14 +196,16 @@ function Workspace(props: {
                                   <MediaContinuationHost />
                                   <WorkspacePresentationsProvider key={accountId} accountId={accountId} initial={props.initialPresentations}>
                                     <WorkspaceNavigation>
-                                      <Nexus />
-                                      <div className={styles.layout}>
-                                        <AppNav />
-                                        <main className={styles.main} data-reader-composition={readerComposition || undefined}>
-                                          <WorkspaceHost />
-                                          {player}
-                                        </main>
-                                      </div>
+                                      <HeldProvider>
+                                        <Nexus />
+                                        <div className={styles.layout}>
+                                          <AppNav />
+                                          <main className={styles.main} data-reader-composition={readerComposition || undefined}>
+                                            <WorkspaceHost />
+                                            {player}
+                                          </main>
+                                        </div>
+                                      </HeldProvider>
                                     </WorkspaceNavigation>
                                   </WorkspacePresentationsProvider>
                                 </ImportIntakeHost>

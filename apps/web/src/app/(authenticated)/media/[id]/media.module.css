@@ -65,19 +65,11 @@
 
 /* ===== Selection dock and annotation surfaces ===== */
 
-.dock {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-}
 
 .composerSurface {
   flex-direction: column;
 }
 
-/* This temporary band occupies layout space. The reader measures the smaller
- * scrollport; only actual chrome/keyboard clearance belongs in this padding. */
 .mobileComposer {
   --control-min-size: var(--size-xl);
   position: relative;
@@ -95,151 +87,136 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  width: min(24rem, var(--floating-action-content-max-width));
-  max-height: var(--floating-action-content-max-height);
-  overflow-y: auto;
+  inline-size: min(24rem, var(--floating-action-content-max-width));
+  max-block-size: var(--floating-action-content-max-height);
+  min-block-size: 0;
   padding: var(--space-2);
 }
 
 .selectionComposer[data-mobile="true"] {
-  --control-min-size: var(--size-xl);
   flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  width: 100%;
-  max-height: none;
+  inline-size: 100%;
+  max-block-size: none;
   gap: 0;
   padding: 0;
-  overflow-y: auto;
 }
-
-.selectionComposer > * {
-  flex-shrink: 0;
-}
-
-.selectionInput {
-  padding: var(--space-2);
-  border-top: var(--stroke-hairline) solid var(--edge-subtle);
-}
-
-.selectionDetails {
-  flex: 1 1 auto;
-  min-height: 0;
-  max-block-size: min(30vh, 12rem);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-2);
-}
-
-.selectionDetails:empty {
-  display: none;
-}
-
-.selectionDetails:has(> [data-dock-foot]) { padding-block-end: 0; }
-
-/* A provisional range's feedback changes without moving its actions. Keep the
- * same slot after focus freezes the capture, through the eventual native click. */
-.selectionDetails[data-fresh="true"] {
-  display: block;
-  flex: 0 1 var(--size-xl);
-  block-size: var(--size-xl);
-  max-block-size: var(--size-xl);
-  padding-block: 0;
-}
-
-.selectionInputRow {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: stretch;
-  min-width: 0;
-  min-height: var(--size-xl);
-  max-block-size: min(30vh, 12rem);
-  border-block-start: var(--stroke-hairline) solid var(--edge-subtle);
-}
-
-.selectionInputRow .selectionInput {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 0;
-}
-
-.selectionSecondary {
-  display: flex;
-  flex: none;
-  align-self: end;
-}
-
-.selectionSecondary > div { display: flex; }
 
 .mobileComposer [data-dock-foot] {
-  --control-min-size: var(--nexus-size);
   min-block-size: var(--nexus-size);
   padding-right: var(--nexus-seat);
 }
 
-.selectionRefinement[data-dock-foot] {
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: flex-end;
+.legendRow {
+  --legend-size: var(--size-md);
+  --legend-strip-padding: 0px;
+  --legend-sign-width: auto;
+  --legend-sign-flex: 1 1 0px;
+  flex: none;
+  min-inline-size: 0;
 }
 
-.selectionRefinement[data-dock-foot] > button,
-.selectionSecondary button { block-size: var(--nexus-size); }
+.selectionComposer[data-mobile="true"] .legendRow {
+  --legend-size: var(--nexus-size);
+  --legend-sign-min-width: 44px;
+}
 
-.selectionRefinement[data-dock-foot] > button { padding-inline: var(--space-1); }
-.selectionRefinement[data-dock-foot] > span { flex-basis: 12ch; max-block-size: none; }
+.legendRow .readerSign {
+  block-size: var(--legend-size);
+  padding: 0;
+  gap: var(--space-1);
+  overflow: hidden;
+  container: passage-sign / inline-size;
+}
+
+.legendRow .readerSign[data-reader-sign="highlight"] { touch-action: none; }
+.readerSign:has([data-legend-caption]) > :first-child { inline-size: 24px; block-size: 20px; flex: none; }
+.highlightGlyph { position: relative; display: grid; place-items: center; border-radius: var(--radius-sm); }
+.readerSign:not([data-refused]) .highlightGlyph { color: var(--ink); }
+.highlightColour {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: calc(-1 * var(--space-1));
+  inline-size: 1rem;
+  block-size: 3px;
+  margin-inline: auto;
+  border-radius: var(--radius-full);
+  forced-color-adjust: none;
+}
+
+.legendRow .moreSign {
+  display: flex;
+  flex: var(--legend-sign-flex);
+  min-inline-size: var(--legend-sign-min-width, 0px);
+}
+.moreSign .readerSign { inline-size: 100%; }
+
+@container passage-sign (inline-size < 7ch) {
+  .readerSign[data-reader-sign="highlight"] [data-legend-caption] { display: none; }
+}
+@container passage-sign (inline-size < 4.5ch) {
+  .readerSign [data-legend-caption] { display: none; }
+}
 
 .selectionRefinement {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
-  min-block-size: var(--size-xl);
+  block-size: var(--nexus-size);
 }
 
 .selectionRefinement > span {
   flex: 1 1 auto;
-  min-width: 0;
-  max-block-size: var(--size-xl);
-  overflow-y: auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+.selectionRefinement > button { flex: none; block-size: var(--nexus-size); padding-inline: var(--space-1); }
 
-.selectionRefinement > button {
-  flex: none;
+.passageSlip,
+.noteSlip {
+  padding: var(--space-2);
+  min-block-size: 0;
 }
-
-.selectionInput :global([contenteditable="true"]) {
-  max-block-size: min(30vh, 12rem);
-  overflow-y: auto;
+.noteSlip:empty { display: none; }
+.passageSlip {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  border-inline-start: var(--stroke-hairline) solid;
   overflow-wrap: anywhere;
 }
-
-.selectionInputRow .selectionInput :global([contenteditable="true"]) {
-  max-block-size: none;
-  overflow: visible;
+.noteSlip {
+  max-block-size: min(30vh, 6lh);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
-.selectionIcon {
-  --control-icon-size: 16px;
-  flex: none;
+.selectionInput {
+  position: relative;
+  min-block-size: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border-block-start: var(--stroke-hairline) solid var(--edge-subtle);
 }
 
-.highlightControl {
-  display: inline-flex;
-  flex: none;
+.selectionInput[data-field-open="false"] { display: none; }
+.selectionInput :global([contenteditable="true"]) {
+  max-block-size: min(30vh, 5lh);
+  padding-inline-end: var(--size-xl);
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
-
-.highlightColour {
+.clearDraft {
   position: absolute;
-  inset-inline: 0;
-  bottom: calc(-1 * var(--space-1));
-  height: 3px;
-  border-radius: var(--radius-full);
+  inset-block-start: var(--space-1);
+  inset-inline-end: calc(var(--nexus-seat) + var(--space-1));
 }
+.legendKeys { color: var(--ink-muted); font-size: var(--text-xs); }
 
-.colourPopover {
+.colourFan {
   z-index: var(--z-popover);
   width: max-content;
   padding: var(--space-2);
@@ -250,82 +227,41 @@
   overflow: auto;
 }
 
-.dock[data-mobile="true"] {
-  --control-min-size: var(--size-xl);
-  padding: var(--space-2);
-}
-
 .colours {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
 }
-
 .colour {
   display: grid;
   place-items: center;
   flex: none;
-  width: var(--size-md);
-  height: var(--size-md);
+  inline-size: 44px;
+  block-size: 44px;
   padding: 0;
-  color: var(--ink);
   background: transparent;
   border: var(--stroke-hairline) solid transparent;
   border-radius: var(--radius-md);
   cursor: pointer;
 }
-
 .colourFill {
   display: grid;
   place-items: center;
   width: var(--size-sm);
   height: var(--size-sm);
+  color: var(--ink);
   border-radius: var(--radius-full);
 }
-
-.colour[aria-pressed="true"] {
-  border-color: var(--ink);
-}
-
-.colour:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-
-.colour[aria-disabled="true"] {
-  cursor: default;
-}
-
-.colours[data-size="comfortable"] .colour,
-.selectionComposer[data-mobile="true"] .colour {
-  width: var(--size-xl);
-  height: var(--size-xl);
-}
-
-@media (any-pointer: coarse) {
-  .colour {
-    width: var(--size-xl);
-    height: var(--size-xl);
-  }
-}
+.colour[aria-pressed="true"],
+.colour[data-preview] { border-color: var(--ink); }
+.colour:focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: 2px; }
 
 @media (forced-colors: active) {
-  .colourPopover {
-    color: CanvasText;
-    background: Canvas;
-    border-color: CanvasText;
-    box-shadow: none;
-  }
-
-  .colour {
-    color: ButtonText;
-    border-color: ButtonText;
-  }
-
-  .colour[aria-pressed="true"] {
-    border-color: Highlight;
-  }
+  .highlightColour { outline: var(--stroke-hairline) solid ButtonText; outline-offset: calc(-1 * var(--stroke-hairline)); }
+  .colourFan { color: CanvasText; background: Canvas; border-color: CanvasText; box-shadow: none; }
+  .colour[aria-pressed="true"], .colour[data-preview] { border-color: Highlight; }
+  .colourFill { forced-color-adjust: none; }
 }
 
 .chooser {
@@ -453,4 +389,23 @@
 
 .strip[data-mobile="true"] ~ * {
   --mobile-pane-content-offset: 0px;
+}
+
+/* A settled mark owns this short stroke until the reader's paint takes over. */
+.inkStroke { position: absolute; overflow: clip; pointer-events: none; }
+.inkStroke > span {
+  position: absolute;
+  background: currentColor;
+  animation: passageInk linear both;
+}
+.inkStroke[data-pdf] { mix-blend-mode: multiply; }
+@keyframes passageInk {
+  from { transform: scaleX(var(--ink-start, 0)); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inkStroke > span { animation: none; }
+}
+@media (forced-colors: active) {
+  .inkStroke > span { background: Highlight; forced-color-adjust: none; }
 }

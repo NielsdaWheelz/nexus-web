@@ -36,17 +36,17 @@ function Page({ controller, mobile, scrollRef }: { controller: NexusController; 
   switch (page.kind) {
     case "Root":
       return null;
-    case "UseText":
     case "ChooseCreate":
-    case "ChooseBrowse":
+    case "ChooseBrowse": {
+      const text = page.kind === "ChooseCreate" ? page.draft : page.query;
       return (
         <section className={styles.page}>
           <Header
-            title={page.kind === "UseText" ? "use this text" : page.kind === "ChooseCreate" ? "create" : "browse"}
+            title={page.kind === "ChooseCreate" ? "create" : "browse"}
             onBack={controller.back}
             mobile={mobile}
           />
-          {(page.kind === "UseText" ? page.text : page.kind === "ChooseCreate" ? page.draft : page.query) ? <p className={styles.textPreview}>{page.kind === "UseText" ? page.text : page.kind === "ChooseCreate" ? page.draft : page.query}</p> : null}
+          {text ? <p className={styles.textPreview}>{text}</p> : null}
           <div className={styles.choices}>
             {controller.choices.map((row) => {
               const activate = (event: import("@/lib/ui/targetActivation").TargetActivationEvent) => {
@@ -72,6 +72,7 @@ function Page({ controller, mobile, scrollRef }: { controller: NexusController; 
           </div>
         </section>
       );
+    }
     case "CaptureWriting":
       return <CaptureWriting page={page} controller={controller} mobile={mobile} />;
     case "CreateLibrary":
@@ -115,7 +116,7 @@ function CaptureWriting({ page, controller, mobile }: { mobile: boolean; page: E
   });
   return (
     <section className={styles.page}>
-      <Header title={pageTitle ? "new page" : "add to today"} onBack={controller.back} mobile={mobile} />
+      <Header title={pageTitle ? "new page" : "note to today"} onBack={controller.back} mobile={mobile} />
       <p>{page.text}</p>
       <Button aria-busy={running || undefined} aria-disabled={page.submit.kind !== "Retryable" || undefined} onClick={retry}>retry</Button>
       {atRisk ? <Hold id={page.id} attempt={failed?.failures} risk line={{ fact: pageTitle ? "this page isn’t saved yet." : "this note isn’t saved yet." }} verbs={[

@@ -3,6 +3,8 @@
 // The Nexus session: open/closed, the page state machine, the list (list.ts holds its bands and
 // selection), pane recency and close marks, and the one activation core every
 // row, verb, keybinding, open request and workflow goes through.
+import { bodyText } from "@nexus/authored/body";
+import { HeldCitationRefusal, heldBody, useTakeHeld, type Held } from "@/lib/passage/held";
 import { useRecent } from "@/lib/recent/store";
 import { recentTargetKey } from "@/lib/recent/model";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -46,7 +48,7 @@ import {
 } from "@/lib/nexus/model";
 import { NEXUS_COMMANDS, parseNexusQuery } from "@/lib/nexus/query";
 import { canonicalHref, latchedHref, normalizeQuery } from "@/lib/nexus/rank";
-import { arrivalRows, blankRows, choiceRows, continuations, learnedHref, nexusGroups, syncRows, type ClosedItem } from "@/lib/nexus/rows";
+import { arrivalRows, blankRows, choiceRows, continuations, learnedHref, nexusGroups, syncRows, TEXT_ACTIONS, type ClosedItem } from "@/lib/nexus/rows";
 import { PASSAGE_CAP } from "@/lib/nexus/policy";
 import { useNexusFind } from "@/lib/nexus/useNexusFind";
 import { usePlayerPresentation } from "@/lib/player/presentation";
@@ -97,6 +99,7 @@ export function useNexusController() {
   const { accountId, calendarTimeZone } = useAuthenticatedAccount();
   const guard = useWorkGuard();
   const viewport = useViewportState();
+  const takeHeld = useTakeHeld();
   const { platform, displayTimeZone } = useRenderEnvironment();
   const intake = useImportIntake();
   const { beginVisit } = intake;
@@ -111,6 +114,7 @@ export function useNexusController() {
   const [open, writeOpen] = useState(false);
   const visible = useRef(open);
   const [query, setQueryState] = useState("");
+  const [held, setHeld] = useState<Held | null>(null);
   const [composing, setComposing] = useState(false);
   const [page, writePage] = useState<NexusPage>({ kind: "Root" });
   const currentPage = useRef(page);
@@ -166,14 +170,13 @@ export function useNexusController() {
   });
   const setOpen = useCallback((next: boolean) => {
     if (next && !visible.current) beginVisit();
+    if (!next) setHeld(null);
     visible.current = next;
     setShown(next && currentPage.current.kind === "Import");
     writeOpen(next);
   }, [setShown, beginVisit]);
   const [focusRevision, setFocusRevision] = useState(0);
   const [list, setList] = useState(EMPTY);
-  /** A reader selection read at open. */
-  const [useText, setUseText] = useState<string | null>(null);
   const [marked, setMarked] = useState<readonly string[]>([]);
   const nexusOutcome = useCallback(() => {
     const modal = interactionLayer.current;
@@ -333,7 +336,7 @@ export function useNexusController() {
   });
   const reordering = reorder.draggingPaneId !== null;
   const latched = parsed.text && find.usage ? latchedHref(normalizeQuery(parsed.text), find.usage) : null;
-  const layout = !parsed.text ? JSON.stringify([viewport.isMobile, reordering, useText])
+  const layout = !parsed.text ? JSON.stringify([viewport.isMobile, reordering])
     : parsed.intent.kind === "CommandLookup" && viewport.isMobile ? "phone lookup" : "typed";
   const lastRoot = useRef<{ query: string; layout: string } | null>(null);
   const opening = list === EMPTY;
@@ -351,7 +354,7 @@ export function useNexusController() {
       const blankCandidates = !parsed.text ? blankRows({ panes, mru, recent: [
         ...heldRecent.flatMap(key => recentItems.filter(item => recentTargetKey(item.entry.target) === key)),
         ...recentItems.filter(item => !heldRecent.includes(recentTargetKey(item.entry.target))),
-      ], useText, tabs: viewport.isMobile, closed: closedItems, closedCap: viewport.isMobile ? Infinity : PASSAGE_CAP }) : [];
+      ], tabs: viewport.isMobile, closed: closedItems, closedCap: viewport.isMobile ? Infinity : PASSAGE_CAP }) : [];
 
       // Confirm loss against the displayed choice before an arrival can outrank it.
       const gone = new Set(Array.from(find.missingLocal, ref => `Resource:${ref}`));
@@ -386,7 +389,7 @@ export function useNexusController() {
       const arrivals = arrivalRows({ ...sync, preview: find.preview, local: find.localArrivals, missingLocal: find.missingLocal, shown: next.rows });
       return arrive(next, arrivals.filter(row => !gone.has(row.key)), now);
     });
-  }, [open, opening, page.kind, query, layout, parsed, continuationRows, panes, mru, recentItems, useText, latched, find.usage, find.reference, find.referenceFailed, find.localReference, find.localReferenceMissing, find.preview, find.localArrivals, find.missingLocal, presentations, viewport.isMobile, closedItems]);
+  }, [open, opening, page.kind, query, layout, parsed, continuationRows, panes, mru, recentItems, latched, find.usage, find.reference, find.referenceFailed, find.localReference, find.localReferenceMissing, find.preview, find.localArrivals, find.missingLocal, presentations, viewport.isMobile, closedItems]);
   const groups = useMemo(() => nexusGroups({ blank: rootMode === "Blank", rows: list.rows, continuations: continuationRows }),
     [rootMode, list.rows, continuationRows]);
   const allRows = rootMode === "Blank" ? list.rows : [...list.rows, ...continuationRows];
@@ -422,7 +425,7 @@ export function useNexusController() {
       return null;
     }
     const current = currentPage.current;
-    if ((current.kind === "UseText" || current.kind === "ChooseCreate" || current.kind === "ChooseBrowse") && current.activation.disposition.kind === "Fork") {
+    if ((current.kind === "ChooseCreate" || current.kind === "ChooseBrowse") && current.activation.disposition.kind === "Fork") {
       activation = current.activation;
     }
     return run(action.target, activation, row);
@@ -430,10 +433,11 @@ export function useNexusController() {
 
   function sourceOwnerIds(target: NexusTarget | null = null): readonly string[] {
     const current = currentPage.current;
-    if (current.kind === "Root" || current.kind === "ChooseBrowse" || current.kind === "UseText" || current.kind === "Import") return [];
+    if (current.kind === "Root" || current.kind === "ChooseBrowse" || current.kind === "Import") return [];
     if (current.kind === "ChooseCreate" && target !== null) {
       const transferred = target.kind === "CreateLibrary" ? target.nameDraft
         : target.kind === "CreateTitledPage" ? target.title
+        : target.kind === "Ask" ? target.text
         : target.kind === "InternalHref" && target.entry?.kind === "ComposeChat" ? target.entry.text
         : target.kind === "OpenDailyPage" && target.entry.kind === "AppendNote" ? target.entry.initialText : null;
       if (transferred === current.draft) return [];
@@ -473,16 +477,38 @@ export function useNexusController() {
     return { mode: open ? rootMode : "Blank", control: row?.key ?? "Search", query: open ? query : "" };
   }
 
-  function choiceReturn(row: NexusRow | undefined, activation: NexusTargetActivation, origin: NexusRootOrigin | undefined): ChoiceReturn {
-    return origin ? { kind: "Root", origin } : page.kind === "UseText" ? { ...page, activation } : { kind: "Root", origin: rootOrigin(row) };
+  function heldRefusal(word: NexusCommandId | "today"): string | null {
+    if (held === null) return null;
+    if (TEXT_ACTIONS.some(action => action.command === word && !action.holds)) return "use as words before making a page.";
+    if (word === "Nexus.Quick.Note" && held.kind === "Passage" && held.cite === null)
+      return "a pdf passage can’t be quoted yet. highlight it first.";
+    return null;
   }
 
   /** The one activation core. */
   function run(target: NexusTarget, activation: NexusTargetActivation, row?: NexusRow, origin?: NexusRootOrigin): WorkspaceTargetActivationResult | null {
     reorder.cancel({ silent: true });
+    const refusal = target.kind === "CreateTitledPage" ? heldRefusal("Nexus.Quick.Page")
+      : target.kind === "OpenDailyPage" && target.entry.kind === "AppendNote" ? heldRefusal("Nexus.Quick.Note") : null;
+    if (refusal !== null) { announce(refusal); return { kind: "Cancelled" }; }
+    if (target.kind === "Ask") {
+      if (held?.kind === "Passage") {
+        if (!guard.confirmLoss({ scopes: [], ownerIds: sourceOwnerIds(target) })) return { kind: "Cancelled" };
+        const line = held.ask(target.text);
+        if (line !== null) { nexusOutcome().say(line); return { kind: "Cancelled" }; }
+        finishNavigation(null);
+        return null;
+      }
+      const text = held === null ? target.text : [target.text.trim(), held.text].filter(Boolean).join("\n\n");
+      target = { kind: "InternalHref", href: "/librarian", labelHint: "librarian",
+        ...(text ? { entry: { kind: "ComposeChat", text } } : {}) };
+    }
+    if (target.kind === "CreateTitledPage" && !target.title.trim())
+      target = { kind: "InternalHref", href: "/pages/new", entry: { kind: "FocusPageField", field: "title" } };
     if (target.kind !== "InternalHref" && target.kind !== "PaneOpen" && target.kind !== "OpenDailyPage" &&
       target.kind !== "Resource" &&
       !guard.confirmLoss({ scopes: [], ownerIds: sourceOwnerIds(target) })) return { kind: "Cancelled" };
+    const returnTo: ChoiceReturn = { kind: "Root", origin: origin ?? rootOrigin(row) };
     switch (target.kind) {
       case "RestorePane":
         if (!latestWorkspace().recentlyClosedPanes.some(closed => closed.pane.id === target.paneId)) { announce(WITHDRAWN); return null; }
@@ -513,19 +539,15 @@ export function useNexusController() {
         return null;
       }
       case "CreateLibrary":
-        setPage({ kind: "CreateLibrary", libraryId: crypto.randomUUID(), name: target.nameDraft, activation, submit: { kind: "Ready" }, returnTo: !origin && page.kind === "ChooseCreate" ? page : choiceReturn(row, activation, origin) });
-        setOpen(true);
-        return null;
-      case "UseText":
-        setPage({ kind: "UseText", text: target.text, origin: origin ?? rootOrigin(row), activation });
+        setPage({ kind: "CreateLibrary", libraryId: crypto.randomUUID(), name: target.nameDraft, activation, submit: { kind: "Ready" }, returnTo: !origin && page.kind === "ChooseCreate" ? page : returnTo });
         setOpen(true);
         return null;
       case "ChooseCreate":
-        setPage({ kind: "ChooseCreate", draft: target.initialDraft, returnTo: choiceReturn(row, activation, origin), activation });
+        setPage({ kind: "ChooseCreate", draft: target.initialDraft, returnTo, activation });
         setOpen(true);
         return null;
       case "ChooseBrowse":
-        setPage({ kind: "ChooseBrowse", query: target.query, returnTo: choiceReturn(row, activation, origin), activation });
+        setPage({ kind: "ChooseBrowse", query: target.query, returnTo, activation });
         setOpen(true);
         return null;
     }
@@ -538,9 +560,10 @@ export function useNexusController() {
         return { kind: "Cancelled" };
       }
       const text = target.entry.kind === "AppendNote" ? target.entry.initialText : "";
-      if (text.trim()) {
+      const slip = target.entry.kind === "AppendNote" ? held : null;
+      if (text.trim() || slip !== null) {
         if (!guard.confirmLoss({ scopes: [], ownerIds: sourceOwnerIds(target) })) return { kind: "Cancelled" };
-        beginCapture({ kind: "Today", localDate }, text, origin ?? rootOrigin(row), activation);
+        beginCapture({ kind: "Today", localDate }, text, origin ?? rootOrigin(row), activation, slip);
         return null;
       }
       materialized = { kind: "OpenDailyPage", date: { kind: "LocalDate", value: localDate },
@@ -555,11 +578,18 @@ export function useNexusController() {
     return result;
   }
 
-  function beginCapture(destination: WritingCapture["destination"], text: string, origin: NexusRootOrigin, activation: NexusTargetActivation) {
+  function beginCapture(destination: WritingCapture["destination"], text: string, origin: NexusRootOrigin, activation: NexusTargetActivation, slip: Held | null = null) {
     const id = crypto.randomUUID();
     const runtime = getWritingRuntime(accountId);
-    capture({ kind: "CaptureWriting", destination, id, text, origin, activation, submit: { kind: "Running", unconfirmed: false, failures: 0 } },
-      () => destination.kind === "Today" ? captureToday(runtime, destination.localDate, id, text) : createTitledPage(runtime, id, text));
+    const gloss = slip === null ? text : text.trim();
+    const preview = slip === null ? text : [gloss, slip.text].filter(Boolean).join("\n");
+    capture({ kind: "CaptureWriting", destination, id, text: preview, origin, activation, submit: { kind: "Running", unconfirmed: false, failures: 0 } },
+      async () => {
+        if (destination.kind === "Page") return createTitledPage(runtime, id, text);
+        const citation = slip?.kind === "Passage" ? await slip.cite?.(runtime) : undefined;
+        const body = slip === null ? bodyText(text) : heldBody(gloss, slip, citation?.ref ?? null);
+        return captureToday(runtime, destination.localDate, id, body, citation?.intents ?? []);
+      });
   }
 
   function capture(running: WritingCapture & { readonly submit: Extract<ReplayableSubmitState, { kind: "Running" }> }, write: () => Promise<unknown>) {
@@ -569,12 +599,12 @@ export function useNexusController() {
         await write();
       } catch (error) {
         if (ctx.sessionSignal().aborted) return null;
-        if (running.destination.kind === "Page" && error instanceof CommandTooLargeError) {
+        if (error instanceof HeldCitationRefusal || (running.destination.kind === "Page" && error instanceof CommandTooLargeError)) {
           if (visible.current && currentPage.current === running) {
             rootFocus.current = "Search";
             setQuery(running.origin.query);
             setPage({ kind: "Root" });
-            say({ fact: "shorten this page title." });
+            say(error instanceof HeldCitationRefusal ? error.line : { fact: "shorten this page title." });
           }
           return null;
         }
@@ -682,7 +712,7 @@ export function useNexusController() {
     setAnnouncement("");
     if (exit.kind === "Replace") { openIntent(exit.intent, exit.opener); return null; }
     setPage({ kind: "Root" });
-    if (exit.kind === "Close") { setUseText(null); setOpen(false); }
+    if (exit.kind === "Close") setOpen(false);
     return null;
   }
 
@@ -701,11 +731,9 @@ export function useNexusController() {
       transferFocus.current = null;
     }
     rootFocus.current = null;
-    const selection = open ? null : document.getSelection();
-    const selected = selection !== null && !selection.isCollapsed ? selection.toString().trim() : "";
     const query = intent.kind === "Root" ? intent.query ?? "" : "";
     if (query !== "") rootFocus.current = "Search";
-    setUseText(intent.kind === "Root" && query === "" && selected ? selected : null);
+    setHeld(!visible.current && intent.kind === "Root" && query === "" ? takeHeld(latestWorkspace().state.active_primary_pane_id) : null);
     if (intent.kind === "Import" && intent.into.length > 0) intake.setInto(intent.into);
     setQueryState(query);
     setList(EMPTY);
@@ -720,7 +748,6 @@ export function useNexusController() {
 
   function setQuery(next: string) {
     reorder.cancel({ restoreFocus: false });
-    setUseText(null);
     if (!reordering) setReorderSpeech("");
     setQueryState(next);
     if (next !== query) rootScroll.current.Typed = 0;
@@ -772,12 +799,7 @@ export function useNexusController() {
       return setPage(page.returnTo);
     }
     const destination = page.kind === "ChooseCreate" || page.kind === "ChooseBrowse" || page.kind === "CreateLibrary" ? page.returnTo
-      : page.kind === "UseText" || page.kind === "CaptureWriting" ? { kind: "Root" as const, origin: page.origin } : null;
-    if (destination?.kind === "UseText") {
-      rootFocus.current = page.kind === "ChooseBrowse" ? "Choice:browse…" : "Choice:create…";
-      setPage(destination);
-      return;
-    }
+      : page.kind === "CaptureWriting" ? { kind: "Root" as const, origin: page.origin } : null;
     if (destination?.kind === "Root") rootFocus.current = destination.origin.control;
     performExit(exit);
   }
@@ -833,14 +855,15 @@ export function useNexusController() {
   }
 
   function runLegend(word: NexusCommandId | "today", activation: NexusTargetActivation = PROGRAMMATIC_NEXUS_TARGET_ACTIVATION) {
-    const argument = viewport.isMobile && parsed.intent.kind === "Search" && (word === "Nexus.Quick.Note" || word === "Nexus.Quick.Chat") ? query : commandArgument;
+    const usesField = word === "Nexus.Quick.Note" || word === "Nexus.Quick.Chat";
+    const argument = usesField && (held !== null || viewport.isMobile && parsed.intent.kind === "Search") ? query : commandArgument;
     return activate(word === "today"
       ? { kind: "Available", target: { kind: "OpenDailyPage", date: { kind: "Today" }, entry: { kind: "View" } } }
       : NEXUS_COMMANDS[word].action(argument), activation);
   }
 
   function runTextAction(id: NexusTextCommandId, text: string) {
-    if (!visible.current || currentPage.current.kind !== "Root" || !text.trim()) return;
+    if (!visible.current || currentPage.current.kind !== "Root" || (!text.trim() && held === null)) return;
     const fork = id === "Nexus.Quick.Chat" && !panes.some(pane => matchWorkspaceTargetHref(pane.href, "/librarian") !== null);
     return activate(NEXUS_COMMANDS[id].action(text), { disposition: { kind: fork ? "Fork" : "Follow" } });
   }
@@ -860,7 +883,7 @@ export function useNexusController() {
       }
     }
     if (!matchesShortcut(SHORTCUTS["Nexus.Open"], event, platform)) return;
-    if (hasActiveInteractionOwner() && !isTopmostInteractionOwner("Nexus")) return;
+    if (hasWorkspaceNavigationBlocker() && !isTopmostInteractionOwner("Nexus")) return;
     event.preventDefault();
     if (event.repeat) return;
     if (!open) requestExit({ kind: "Replace", intent: { kind: "Root" }, opener: null });
@@ -891,6 +914,14 @@ export function useNexusController() {
     isMobile: viewport.isMobile,
     hydrated: viewport.hydrated,
     query,
+    held,
+    heldRefusal,
+    letGo() { setHeld(null); },
+    useAsWords() {
+      if (held === null) return;
+      setQuery([query.trim(), held.text.replace(/\s*[\r\n]+\s*/g, " ")].filter(Boolean).join(" "));
+      setHeld(null);
+    },
     parsed,
     commandArgument,
     page,
@@ -938,6 +969,7 @@ export function useNexusController() {
       if (row.action.kind !== "Available") return null;
       const target = row.action.target;
       if (target.kind === "InternalHref") return target.href;
+      if (held === null && (target.kind === "Ask" || target.kind === "CreateTitledPage")) return learnedHref(target);
       if (target.kind === "Resource") return target.activation.kind === "route" ? target.activation.href : null;
       if (target.kind === "OpenDailyPage") {
         const date = dailyDateFor(target.date, calendarTimeZone);
@@ -961,7 +993,7 @@ export function useNexusController() {
     announceImport,
     back,
     escape,
-    openRoot: () => requestExit({ kind: "Replace", intent: { kind: "Root" }, opener: null }),
+    openRoot: (opener: HTMLElement | null) => requestExit({ kind: "Replace", intent: { kind: "Root" }, opener }),
     /** The sheet's dismissals: the drag, a child page, then the palette; back and escape clear text first. */
     guardClose(reason: DismissRequestReason): DismissDecision {
       if (reorder.cancel()) return "blocked";

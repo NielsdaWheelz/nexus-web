@@ -529,8 +529,7 @@ async function boundCapture(store: AuthoredStore, accountId: string, capture: Ca
     capture: { quote_exact: selection.quote_exact, publication: selection.publication, locator: selection.locator, excerpt: selection.excerpt } }] };
 }
 
-/** Commits one new highlight, its passage, its source stub and its annotation atomically. */
-export async function createHighlight(runtime: WritingRuntime, input: {
+type NewHighlight = {
   /** Minted by the caller so a retried local commit keeps the same highlight. */
   readonly id: string;
   readonly capture: Capture;
@@ -538,25 +537,44 @@ export async function createHighlight(runtime: WritingRuntime, input: {
   /** The literal label this host knows for the capture's source, if any. */
   readonly source: SourceLabel | null;
   readonly annotation: NoteBody | null;
-}): Promise<LocalCommit> {
+};
+
+async function prepareReaderCapture(store: AuthoredStore, accountId: string, capture: Capture, source: SourceLabel | null) {
+  const passage = await boundCapture(store, accountId, capture);
+  const sourceRef = capture.sourceRef;
+  // A known label refreshes the stub. An unknown source keeps its retained label.
+  if (source || !(await store.query({ kind: "resource", ref: sourceRef })).rows.length) {
+    passage.intents.push({ kind: "capture_source", source_ref: sourceRef,
+      capture: { kind: source?.kind ?? "media", label: source?.label ?? "source", publication: passage.selection.publication } });
+  }
+  return passage;
+}
+
+export async function citeReaderCapture(runtime: WritingRuntime, capture: Capture, source: SourceLabel | null): Promise<{ ref: string; intents: Intent[] }> {
+  const { selection, intents } = await prepareReaderCapture(await runtime.store, runtime.accountId, capture, source);
+  if (selection.passage_ref === null) throw new Error("a citation requires a bound reader capture");
+  return { ref: selection.passage_ref, intents };
+}
+
+export async function highlightIntents(store: AuthoredStore, accountId: string, input: NewHighlight): Promise<Intent[]> {
+  const {id, capture, color, source, annotation} = input;
+  const { selection, intents } = await prepareReaderCapture(store, accountId, capture, source);
+  intents.push(createHighlightIntent(highlightRef(id), capture.sourceRef, selection, color, annotation ?? emptyBody()));
+  return intents;
+}
+
+/** Commits one new highlight, its passage, its source stub and its annotation atomically. */
+export async function createHighlight(runtime: WritingRuntime, input: NewHighlight): Promise<LocalCommit> {
   const frozen = structuredClone(input);
-  const initializer = createHighlightIntent(highlightRef(frozen.id), frozen.capture.sourceRef, frozen.capture.selection, frozen.color, frozen.annotation ?? emptyBody());
   const store = await runtime.store;
-  const { account_id } = await store.readReplica();
-  const ref = highlightRef(frozen.id);
-  const { sourceRef } = frozen.capture;
-  const passage = await boundCapture(store, account_id, frozen.capture);
-  const intents: Intent[] = [...passage.intents];
-  // a known label refreshes the stub; an unknown source keeps its captured label or its type.
-  const known = frozen.source !== null || (await store.query({ kind: "resource", ref: sourceRef })).rows.length > 0;
-  if (frozen.source || !known) intents.push({ kind: "capture_source", source_ref: sourceRef,
-    capture: { kind: frozen.source?.kind ?? "media", label: frozen.source?.label ?? "source", publication: passage.selection.publication } });
-  intents.push({ ...initializer, ref, selection: passage.selection });
+  const intents = await highlightIntents(store, runtime.accountId, frozen);
   return runtime.run({ kind: "batch", intents });
 }
 
 export function recolorHighlight(runtime: WritingRuntime, annotation: ReaderAnnotation, color: HighlightColor): Promise<LocalCommit> {
-  return runtime.run({ kind: "update_highlight", ref: annotation.ref, selection: null, color });
+  const {ref} = annotation;
+  return runtime.run({kind: "batch", intents: [{kind: "require_highlight_capture", ref, revision: null},
+    {kind: "update_highlight", ref, selection: null, color}]});
 }
 
 /** Publication, extent, quote, context and passage move together; identity, colour and annotation stay. */

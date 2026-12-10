@@ -15,7 +15,7 @@ import { dailyId, linkId, normalizeQuote, passageId, passageKey, validateBinding
 import { generateKeyBetween } from "fractional-indexing";
 import type { Change, Corpus, PageCredit } from "./src/types.ts";
 type ServerCommand =
-  | Exclude<Intent, { kind: "create_note" | "create_highlight" | "add_link" | "batch" }>
+  | Exclude<Intent, { kind: "create_note" | "create_highlight" | "add_link" | "batch" | "require_highlight_capture" }>
   | { kind: "create_note"; ref: string; body_pm_json: unknown }
   | (Omit<Extract<Intent, {kind:"create_highlight"}>, "body_update"> & {body_pm_json:unknown})
   | { kind: "clear_annotation"; ref: string }

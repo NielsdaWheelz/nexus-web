@@ -53,7 +53,7 @@ import {useAuthoredQuery} from "@/lib/notes/hooks";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import {authoredItem} from "@/lib/notes/presentation";
 import {hasAuthoredContent} from "@/lib/resourceGraph/resourceRef";
-import {embedDisplayLabel, localResourceHref} from "@/lib/resources/localResource";
+import {embedDisplayLabel, highlightSourceHref, localResourceHref} from "@/lib/resources/localResource";
 import ResourceLink from "@/components/resources/ResourceLink";
 import {
   enterOutlineOccurrence,
@@ -2511,7 +2511,8 @@ function useEmbeddedResource(resourceRef: string) {
   const held = prepared?.has(resourceRef) ?? false;
   const read = useAuthoredQuery(held ? null : {kind: "resource", ref: resourceRef});
   const resource = held ? prepared?.get(resourceRef)?.resource : read.data?.rows[0]?.resource;
-  return {held, read, resource};
+  const readingRef = resource?.kind === "highlight" && highlightSourceHref(resource) !== null ? resource.source_ref : null;
+  return {held, read, resource, readingRef};
 }
 
 function EmbeddedResource({
@@ -2541,9 +2542,9 @@ function EmbeddedLabel(props: {resourceRef: string; label: string | null}
   & ({kind: "mention"; field: "annotation" | null} | {kind: "annotation"})) {
   const {resourceRef, label} = props;
   const runtime = usePaneRuntime();
-  const {held, read, resource} = useEmbeddedResource(resourceRef);
+  const {held, read, resource, readingRef} = useEmbeddedResource(resourceRef);
   if (props.kind === "mention") {
-    const href = resource ? localResourceHref(resource, {activationField: props.field}) : null;
+    const href = resource ? localResourceHref(resource, {activationRef: readingRef, activationField: props.field}) : null;
     const text = embedDisplayLabel(resourceRef, props.field, label);
     if (href === null) return text;
     const activate = (event: TargetActivationEvent) => activateTargetLink({event, runtime, target: {href, labelHint: text}});
@@ -2560,7 +2561,7 @@ function EmbeddedLabel(props: {resourceRef: string; label: string | null}
 function EmbeddedWholeResource({resourceRef, scope, branch, atomic, inRow, onRevealRoot, beforeCollapse}: {
   resourceRef: string; scope: string; branch: OutlineBranch; atomic: boolean; inRow: boolean; onRevealRoot(): void; beforeCollapse?(): Promise<boolean>;
 }) {
-  const {held, read, resource} = useEmbeddedResource(resourceRef);
+  const {held, read, resource, readingRef} = useEmbeddedResource(resourceRef);
   const serverOwned = resource ? !resource.authored_by_viewer : (held || read.data !== null) && !hasAuthoredContent(resourceRef);
   const [resolved, setResolved] = useState<ResourceItem | null>(null);
   const [failure, setFailure] = useState<unknown | null>(null);
@@ -2589,9 +2590,9 @@ function EmbeddedWholeResource({resourceRef, scope, branch, atomic, inRow, onRev
   const owned = resource?.authored_by_viewer ? resource : null;
   return <>
     {!owned && !item && read.error !== null ? <AuthoredReadFailure {...read} noun="this item"/> : null}
-    {owned || item ? atomic ? <ResourceLink item={owned ? authoredItem(owned, null, localResourceHref(owned)) : item!}/> : (
+    {owned || item ? atomic ? <ResourceLink item={owned ? authoredItem(owned, readingRef, localResourceHref(owned, {activationRef: readingRef})) : item!}/> : (
       <ResourceOutlineList scope={scope} ariaLabel="Embedded resource" branch={branch} onRevealRoot={onRevealRoot}>
-        <ResourceOutlineRow beforeCollapse={beforeCollapse} editable={false} inRow={inRow} incoming={null} defaultOpen={false}
+        <ResourceOutlineRow beforeCollapse={beforeCollapse} editable={false} inRow={inRow} incoming={null} defaultOpen={false} readingRef={readingRef}
           {...owned ? {resource: owned} : {item: item!}} occurrenceKey={scope}/>
       </ResourceOutlineList>
      ) : failure !== null ? <Failed error={failure} noun="embedded items" retry={{busy: loading, run: () => setAttempt(value => value + 1)}}/>

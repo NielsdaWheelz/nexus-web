@@ -1,7 +1,7 @@
 /** Local note gestures. Captures freeze their date/id/body and commit the page,
  * independent note and first relationship together. Retry uses LocalCommitError,
  * never a second create. Deletion observes only the addressed page's liveness. */
-import { bodyText } from "@nexus/authored/body";
+import { bodyText, type NoteBody } from "@nexus/authored/body";
 import { isVisible } from "@nexus/authored/merge";
 import { dailyId } from "@nexus/authored/identity";
 import { createNoteIntent, type Intent } from "@nexus/authored/commands";
@@ -31,11 +31,11 @@ export function createTitledPage(runtime: WritingRuntime, id: string, title: str
   const ref = `page:${id}`;
   return runtime.run({ kind: "create_page", ref, title, local_date: null }, {}, new PageWritingOrigin(ref).credit());
 }
-export async function captureToday(runtime: WritingRuntime, localDate: string, noteId: string, text: string) {
+export async function captureToday(runtime: WritingRuntime, localDate: string, noteId: string, body: NoteBody, prelude: readonly Intent[]) {
   const page = await dailyPage(runtime, localDate);
   const ref = `note_block:${noteId}`;
   const link = await prepareLink(runtime, {source_ref:page.ref,target_ref:ref,source_label:null,target_label:null,after:null});
-  return runtime.run({kind:"batch", intents:[...page.prelude, createNoteIntent(ref, bodyText(text)), ...link.intents]});
+  return runtime.run({kind:"batch", intents:[...page.prelude, ...prelude, createNoteIntent(ref, body), ...link.intents]});
 }
 export async function captureTodoToday(history: OutlineHistory, localDate: string, text: string, due: string | null): Promise<void> {
   const {runtime} = history;
@@ -46,7 +46,7 @@ export async function captureTodoToday(history: OutlineHistory, localDate: strin
     ...page.prelude, createNoteIntent(ref, bodyText(text)), link,
     {kind:"set_work_designation", ref, designation:{kind:"todo", enabled:true}},
     {kind:"set_todo", ref, lifecycle:{state:"next_up", completed_on:null}, due_date:due, today:localDate},
-  ]);
+  ]).result;
 }
 export type DailyLocator = { readonly kind: "Today" } | { readonly kind: "LocalDate"; readonly value: string };
 export function dailyDateFor(locator: DailyLocator, calendarTimeZone: string): string | null {

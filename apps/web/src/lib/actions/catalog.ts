@@ -118,7 +118,7 @@ export const ACTION_CATALOG = {
   SubscribeFeed: { label: "Subscribe", icon: null, group: "Organize" },
   UnsubscribeFeed: { label: "Unsubscribe", icon: null, group: "Organize" },
   Chat: {
-    label: "ask librarian",
+    label: "ask the librarian",
     icon: Icon.Chat,
     group: "CreateTransform",
   },
