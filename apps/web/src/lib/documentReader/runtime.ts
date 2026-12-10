@@ -655,7 +655,10 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
     },
     dismissNavigationFailure: (expected) => position.dismissNavigationFailure(expected),
     retireNavigationAttempt,
-    resolveHandoff: async (choice) => sync?.resolve(choice),
+    async resolveHandoff(choice) {
+      if (choice === "Canonical" && state.progress?.kind === "Ready" && state.progress.handoff !== null) navigate();
+      await sync?.resolve(choice);
+    },
     retrySave: () => sync?.retry(),
     retryLoad: () => { if (loading === null) void load({ recoverPosition: true }); },
     revalidate() {
