@@ -34,6 +34,7 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | null, { t
       returnFocus: () => focus.isConnected && focus.tabIndex >= 0
         ? { element: focus, preventScroll: true } : returnFocus?.() ?? null }, event);
   };
+  const openByKey = (opener: HTMLElement) => start(opener, { kind: "Open", by: "Key" }, "Thing");
   const thing: HTMLAttributes<HTMLElement> = {
     onContextMenu(event) {
       if (event.defaultPrevented) return;
@@ -53,7 +54,7 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | null, { t
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || !isMenuKey(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      start(event.currentTarget, { kind: "Open", by: "Key" }, "Thing");
+      openByKey(event.currentTarget);
     },
     onPointerDown(event) {
       if (event.pointerType !== "touch") return;
@@ -93,5 +94,5 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | null, { t
       tap.onClick(event);
     },
   };
-  return { thing, more };
+  return { thing, more, openByKey };
 }

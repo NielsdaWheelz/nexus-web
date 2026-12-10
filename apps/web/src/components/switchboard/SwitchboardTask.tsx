@@ -7,9 +7,8 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperti
 import AccountMenu from "@/components/appnav/AccountMenu";
 import { isAccountDestinationId } from "@/components/appnav/navModel";
 import AsterismMark from "@/components/AsterismMark";
-import { useThingMenu } from "@/components/menus/useThingMenu";
 import { HeldSlip } from "@/components/nexus/HeldSlip";
-import { NexusNotices, NexusRowBody, nexusRowAlias, nexusRowName, typedSideHead, windowed } from "@/components/nexus/NexusRow";
+import { NexusNotices, NexusRowBody, nexusRowAlias, nexusRowName, typedSideHead, useNexusMenu, windowed } from "@/components/nexus/NexusRow";
 import NexusPages from "@/components/nexus/NexusPages";
 import { NexusPaneDrag, NexusPaneSortable, paneCandidateName, paneRowName, paneDragStyle } from "@/components/nexus/NexusPaneList";
 import type { NexusController } from "@/components/nexus/useNexusController";
@@ -18,9 +17,7 @@ import { ExcerptText } from "@/components/resources/ResourceBody";
 import Button from "@/components/ui/Button";
 import { Legend, LegendSign } from "@/components/ui/Legend";
 import MobileSheet from "@/components/ui/MobileSheet";
-import { remoteArtwork } from "@/components/ui/Artwork";
 import collection from "@/components/ui/Collection.module.css";
-import type { Thing } from "@/lib/menus/subject";
 import type { NexusRow, NexusTargetActivation } from "@/lib/nexus/model";
 import { ARRIVAL_ONSET_MS, RESULT_CAP, STAR_GRACE_MS, STAR_ONSET_MS } from "@/lib/nexus/policy";
 import { flattenedPaste, NEXUS_COMMANDS } from "@/lib/nexus/query";
@@ -29,7 +26,6 @@ import { placeRows, rowName, searchContinuation, TEXT_ACTIONS } from "@/lib/nexu
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
 import { playerStatus } from "@/lib/player/barModel";
 import { usePlayerSession } from "@/lib/player/playerRuntime";
-import { itemLinkSource } from "@/lib/resourceGraph/links";
 import { cx } from "@/lib/ui/cx";
 import { isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
@@ -153,39 +149,7 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
     ...names.filter(row => row.action.kind === "Available" && (row.item || row.key.startsWith("Destination:"))),
     ...(holding ? [] : PLACES),
   ];
-  const live = useRef({ controller, menuRows });
-  live.current = { controller, menuRows };
-  const { thing: menuGesture, more } = useThingMenu(opener => {
-    const row = menuRows.find(row => row.key === opener.dataset.nexusControl);
-    if (!row) return null;
-    const { item, actionOwner } = row;
-    const body = item?.preview.body;
-    const summary = actionOwner?.kind === "Media" ? actionOwner.summary
-      : body?.kind === "media" ? body.media_summary : null;
-    const library = actionOwner?.kind === "Library" && item?.action_ref === `library:${actionOwner.library.id}`
-      ? actionOwner.library : null;
-    const thing: Thing = summary ? { kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null }
-      : library ? { kind: "Library", library } : { kind: "Ref" };
-    return {
-      head: { title: summary?.title ?? library?.name ?? row.label,
-        cover: remoteArtwork(summary?.show?.image_url ?? (body?.kind === "named" ? body.image_url : null)) },
-      thing,
-      open: { kind: "Nexus", activate(disposition) {
-        const { controller: current, menuRows: rows } = live.current;
-        if (!opener.isConnected || !current.open || current.page !== controller.page || current.query !== controller.query
-          || current.navigationToken !== controller.navigationToken) return;
-        const candidate = rows.find(candidate => candidate.key === row.key);
-        const original = item?.activation, observed = candidate?.item?.activation;
-        if (!candidate || original?.kind !== observed?.kind || original?.href !== observed?.href
-          || original?.resource_ref !== observed?.resource_ref || original?.field !== observed?.field) return;
-        current.selectRow(row.key);
-        current.activate(row.action, { disposition }, row);
-      } },
-      link: item ? itemLinkSource(item) : null,
-      here: [],
-      revalidate: item ? () => controller.revalidateResource(item) : () => {},
-    };
-  });
+  const { thing: menuGesture, more } = useNexusMenu(controller, menuRows);
   const activate = (row: NexusRow, event: TargetActivationEvent) => {
     const activation = targetActivation(event);
     if (!activation) return;

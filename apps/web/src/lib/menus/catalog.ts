@@ -134,7 +134,7 @@ export const VERBS = {
   RemoveSuggestion: verb("Here", "Set", "remove suggested connection"),
   ViewCreation: verb("Here", "Navigate", "view creation"),
   OpenMatchingPassage: verb("Here", "Navigate", "open matching passage"),
-  ShowExcerpt: verb("Here", "Device", "show excerpt"),
+  ShowExcerpt: verb("Here", "Chooser", "show excerpt"),
   CopyQuestion: verb("Here", "Device", "copy question"),
   CopyAnswer: verb("Here", "Device", "copy answer"),
   CopyPassage: verb("Here", "Device", "copy passage"),
