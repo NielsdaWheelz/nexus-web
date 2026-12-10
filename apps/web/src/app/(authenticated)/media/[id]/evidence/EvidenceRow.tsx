@@ -65,7 +65,7 @@ function noteHref(reader: Reader, resolution: Resolution | null): string | null 
 }
 
 export default function EvidenceRow({ entry, actions, active, presence, placed, unresolvedText, openRequest, reader, revealInSidebar, onUnlink, style, className, position, count, rowWindow, notes }: {
-  readonly rowWindow: Pick<ReturnType<typeof useEvidenceWindow>, "observeRow" | "reserve" | "moving">;
+  readonly rowWindow: Pick<ReturnType<typeof useEvidenceWindow>, "observeRow" | "reserve" | "moving" | "canReadNotes">;
   readonly position: number | null;
   readonly notes: MediaAnnotationsState["notes"];
   readonly count: number;
@@ -86,7 +86,7 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
   readonly className?: string;
 }) {
   const row = useRef<HTMLLIElement | null>(null);
-  const { observeRow } = rowWindow;
+  const { observeRow, canReadNotes } = rowWindow;
   const attachRow = useCallback((node: HTMLLIElement | null) => {
     row.current = node;
     observeRow(entry.key, node);
@@ -98,8 +98,8 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
   const owner = entry.kind === "remote" && entry.root.content.kind === "SourceReference" ? entry.root.ref : null;
   const note = owner === null ? undefined : notes.get(owner);
   useEffect(() => {
-    if (owner !== null && note === undefined && presence === "shown" && outline?.settled(occurrenceKey)) wantNotes([owner]);
-  }, [note, occurrenceKey, outline, owner, presence, wantNotes]);
+    if (owner !== null && note === undefined && presence === "shown" && canReadNotes() && outline?.settled(occurrenceKey)) wantNotes([owner]);
+  }, [canReadNotes, note, occurrenceKey, outline, owner, presence, wantNotes]);
   useLayoutEffect(() => {
     if (presence !== "shown" || !openRequest?.isCurrent()) return;
     const element = row.current;
