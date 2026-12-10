@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session, selectinload
 
 from nexus.auth.permissions import (
     can_read_media,
-    highlight_readability_filter,
     highlight_visibility_filter,
     visible_media_ids_cte_sql,
 )
@@ -84,36 +83,6 @@ def annotation_locator(highlight_id: UUID, body_text: str) -> dict[str, object] 
         "end_offset": len(body_text),
         "text_quote_selector": {"exact": body_text, "prefix": None, "suffix": None},
         "body_sha256": hashlib.sha256(body_text.encode("utf-8")).hexdigest(),
-    }
-
-
-@dataclass(frozen=True, slots=True)
-class HighlightActionFacts:
-    is_owner: bool
-    edit_bounds_applicable: bool
-
-
-def highlight_action_facts(
-    db: Session, *, viewer_id: UUID, highlight_ids: list[UUID]
-) -> dict[UUID, HighlightActionFacts]:
-    """Action facts for readable highlights."""
-
-    ordered = list(dict.fromkeys(highlight_ids))
-    if not ordered:
-        return {}
-    rows = db.execute(
-        select(Highlight.id, Highlight.user_id, Highlight.anchor_kind).where(
-            Highlight.id.in_(ordered),
-            ((Highlight.user_id == viewer_id) & Highlight.authored_visible)
-            | highlight_readability_filter(viewer_id),
-        )
-    ).all()
-    return {
-        highlight_id: HighlightActionFacts(
-            is_owner=user_id == viewer_id,
-            edit_bounds_applicable=anchor_kind == "fragment_offsets",
-        )
-        for highlight_id, user_id, anchor_kind in rows
     }
 
 

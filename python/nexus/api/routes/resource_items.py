@@ -22,7 +22,6 @@ from nexus.responses import Data
 from nexus.schemas.reader_excerpts import ExcerptMode
 from nexus.schemas.resource_items import (
     ResolveSourceTargetRequest,
-    ResourceActionsOut,
     ResourceItemOut,
     SourceTargetOut,
 )
@@ -34,7 +33,7 @@ from nexus.schemas.resource_search import (
     TargetPageFailure,
 )
 from nexus.services.resource_graph.refs import require_ref
-from nexus.services.resource_items import actions, evidence, items
+from nexus.services.resource_items import evidence, items
 from nexus.services.search import pickers
 from nexus.services.search.policy import FOREGROUND_SEARCH_SECONDS
 from nexus.services.source_excerpt import SourceExcerptFormatLimit
@@ -167,12 +166,3 @@ def get_resource_item(
             expected_capture_revision=expected_capture_revision,
         )
     )
-
-
-@router.get("/{resource_ref}/actions")
-def get_resource_actions(
-    resource_ref: str, viewer: ViewerDep, db: RepeatableReadDbSession
-) -> Data[ResourceActionsOut]:
-    """The viewer's verbs on one ref now; an invisible ref has none."""
-    ref = require_ref(resource_ref)
-    return Data(data=actions.resource_actions(db, viewer_id=viewer.user_id, ref=ref))

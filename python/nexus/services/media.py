@@ -470,31 +470,17 @@ def _capabilities(
 
 @dataclass(frozen=True, slots=True)
 class MediaFacts:
-    """What the action menu and Imports decide on, for one visible media. ``creator_*`` is
-    what its creator would be offered, so a blocked action stays discoverable."""
+    """Facts Imports reads for one visible media."""
 
     summary: MediaSummaryOut
-    canonical_source_url: str | None
-    audio_url: str | None
-    """A podcast episode's https enclosure: what Android downloads for offline listening."""
-    transcript_state: str | None
-    has_file: bool
     can_read: bool
     can_play: bool
-    can_delete: bool
-    progress_resettable: bool
     metadata: MetadataEnrichmentView
     source_offer: RetrySourceOffer | RepairSourceOffer | None
     source_restriction: SourceRecoveryRestriction | None
     """Why the source owner offers this viewer nothing, when it says (Imports reads it)."""
-    creator_source_offer: RetrySourceOffer | RepairSourceOffer | None
     search_offer: RepairSearchOffer | None
     search_restriction: Literal["NotOwner"] | None
-    creator_search_offer: RepairSearchOffer | None
-    source_attempt_id: UUID | None
-    """The latest source attempt: what a refresh replaces."""
-    refreshable: bool
-    refresh_authorized: bool
 
 
 def media_facts(
@@ -510,34 +496,19 @@ def media_facts(
     facts: dict[UUID, MediaFacts] = {}
     for media_id, row in rows.items():
         article_content = summaries[media_id].x_article_content
-        source, search, refreshable, refresh_authorized = _recovery(
+        source, search, _, _ = _recovery(
             row, is_creator=row.is_creator, article_content=article_content
         )
-        creator_source, creator_search, _, _ = _recovery(
-            row, is_creator=True, article_content=article_content
-        )
-        enclosure = row.external_playback_url if row.kind == "podcast_episode" else None
         facts[media_id] = MediaFacts(
             summary=summaries[media_id],
-            canonical_source_url=row.canonical_source_url,
-            audio_url=enclosure if enclosure and enclosure.startswith("https://") else None,
-            transcript_state=row.transcript_state,
-            has_file=row.has_file,
             can_read=_reading(row, pdf_quote_text_ready=False)[0],
             can_play=row.external_playback_url is not None
             and (row.kind in _TRANSCRIPT_KINDS or row.persisted_status == "ready_for_reading"),
-            can_delete=row.can_delete,
-            progress_resettable=states[media_id].resettable,
             metadata=metadata[media_id],
             source_offer=None if isinstance(source, str) else source,
             source_restriction=source if isinstance(source, str) else None,
-            creator_source_offer=None if isinstance(creator_source, str) else creator_source,
             search_offer=None if isinstance(search, str) else search,
             search_restriction=search if isinstance(search, str) else None,
-            creator_search_offer=None if isinstance(creator_search, str) else creator_search,
-            source_attempt_id=row.attempt_id,
-            refreshable=refreshable,
-            refresh_authorized=refresh_authorized,
         )
     return facts
 
