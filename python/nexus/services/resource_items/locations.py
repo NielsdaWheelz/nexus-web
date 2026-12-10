@@ -24,6 +24,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from nexus_text import normalize, quote_context
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -557,14 +558,15 @@ def _resolve_scoped_media_passage(
         else:
             # Current source matching evidence is not a historical capture. Its proved
             # publication supplies canonical affixes inside this exact reading.
+            context = (
+                quote_context(words[bounds[0] : bounds[1]], start - bounds[0], end - bounds[0])
+                if words is not None and bounds is not None
+                else None
+            )
             quote = quote.model_copy(
                 update={
-                    "prefix": words[max(bounds[0], start - 64) : start]
-                    if words is not None and bounds is not None
-                    else None,
-                    "suffix": words[end : min(bounds[1], end + 64)]
-                    if words is not None and bounds is not None
-                    else None,
+                    "prefix": context.prefix if context else None,
+                    "suffix": context.suffix if context else None,
                 }
             )
         locator = {
@@ -1358,7 +1360,7 @@ def location_reads(
 
 
 def _normal(words: str) -> str:
-    return text_quote.normalize_for_match(words).text.strip()
+    return normalize(words).text
 
 
 def _with_words(raw: dict[str, Any], words: str) -> dict[str, Any]:
@@ -1442,11 +1444,12 @@ def current_locator(
             )
             if bounds is None:
                 return None
-            selector = {
-                **selector,
-                "prefix": fragment["canonical_text"][max(bounds[0], start - 64) : start],
-                "suffix": fragment["canonical_text"][end : min(bounds[1], end + 64)],
-            }
+            context = quote_context(
+                fragment["canonical_text"][bounds[0] : bounds[1]],
+                start - bounds[0],
+                end - bounds[0],
+            )
+            selector = {**selector, "prefix": context.prefix, "suffix": context.suffix}
             raw = {**raw, "text_quote_selector": selector}
         if not 0 <= start < end <= len(fragment["canonical_text"]) or _normal(words) != _normal(
             exact
@@ -1473,11 +1476,7 @@ def current_locator(
         ):
             return raw
         match = text_quote.match_quote_in_sources(
-            [
-                text_quote.NormalizedOwnerSource(
-                    None, None, None, text_quote.normalize_for_match(words)
-                )
-            ],
+            [text_quote.NormalizedOwnerSource(None, None, None, text_quote.match_text(words))],
             exact=_normal(exact),
             prefix=_normal(prefix),
             suffix=_normal(suffix),
@@ -1501,7 +1500,7 @@ def current_locator(
         match = text_quote.match_quote_in_sources(
             [
                 text_quote.NormalizedOwnerSource(
-                    None, None, None, text_quote.normalize_for_match(note.body_text)
+                    None, None, None, text_quote.match_text(note.body_text)
                 )
             ],
             exact=_normal(exact),
@@ -1549,11 +1548,7 @@ def current_locator(
         words = media.plain_text or ""
         normalized = _normal(exact)
         hit = text_quote.match_quote_in_sources(
-            [
-                text_quote.NormalizedOwnerSource(
-                    None, None, None, text_quote.normalize_for_match(words)
-                )
-            ],
+            [text_quote.NormalizedOwnerSource(None, None, None, text_quote.match_text(words))],
             exact=normalized,
             prefix=_normal(prefix),
             suffix=_normal(suffix),

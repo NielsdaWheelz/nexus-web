@@ -1,13 +1,13 @@
-/* The librarian's answer follows the reader profile; controls keep their own hand. */
+/* The librarian's answer follows the text size step; controls keep their own hand. */
 .prose {
   position: relative;
   min-inline-size: 0;
   max-inline-size: 100%;
   color: var(--ink-machine);
-  font-family: var(--reader-font-family, var(--font-serif));
-  font-size: var(--reader-font-size-px, var(--text-md));
+  font-family: var(--reader-font-family);
+  font-size: var(--reader-font-size-px);
   font-weight: var(--weight-regular);
-  line-height: var(--reader-line-height, var(--leading-normal));
+  line-height: var(--reader-line-height);
   letter-spacing: normal;
   overflow-wrap: anywhere;
 }

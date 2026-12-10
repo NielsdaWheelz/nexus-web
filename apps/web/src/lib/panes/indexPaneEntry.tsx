@@ -19,7 +19,7 @@ import { decodeEmptyView, decodeLibraryView, libraryViewNeedsIdentity } from "@/
 import { useMediaQueryRevision } from "@/lib/media/MediaSummaryProvider";
 import { listFeeds, listFeedEntries } from "@/lib/feeds/api";
 
-import { requirePaneRuntime, usePaneEntryDelivery, usePaneIsActive, usePaneIsVisible, usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { requirePaneRuntime, usePaneEntryDelivery, usePaneIsActive, usePaneIsPresented, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import type { PaneRouteId } from "@/lib/panes/paneRouteModel";
 import { SuggestionEntryRead, QuickReadsEntryRead, suggestionRead, browseSelectionRead } from "@/lib/panes/suggestionEntryReads";
 import { getQuickReads } from "@/lib/suggestions";
@@ -78,7 +78,7 @@ function EpisodesEntry({ query, params, children }: EntryProps) {
   const text = indexPaneQuery("podcastDetail", query)!;
   const group = useLiveGroup(`${id}?${text}`);
   const active = usePaneIsActive();
-  const visible = usePaneIsVisible();
+  const visible = usePaneIsPresented();
   const consumption = useChangeStamp("Consumption");
   const seen = useRef(consumption);
   if (active && visible) seen.current = consumption;

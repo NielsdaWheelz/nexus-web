@@ -2,7 +2,7 @@
 
 import "@/app/workspaceFonts.css";
 // Installed entry: committed local state mounts independently of credential
-// admission. Later bootstrap may refresh identity/profile, never live navigation.
+// admission. Later bootstrap may refresh identity, never live navigation.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CatalogProvider } from "@/lib/catalog/provider";
 import AuthenticatedShell from "@/app/(authenticated)/AuthenticatedShell";
@@ -92,7 +92,6 @@ export default function DeviceWorkspace({ renderEnvironment }: { renderEnvironme
           account={{ accountId: binding.account.account_id, calendarTimeZone: binding.account.calendar_time_zone,
             cardsNewPerDay: binding.account.cards_new_per_day, cardsPacingPending: cardsPacingPending && navigator.onLine }}
           deviceContent={<CardsReminderForecast key={binding.account.calendar_time_zone} />}
-          readerProfile={binding.reader_profile}
           renderEnvironment={renderEnvironment}
           initialState={initial.current}
           locationLinkFailure={null}

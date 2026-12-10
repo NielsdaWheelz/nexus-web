@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 from uuid import UUID
 
+from nexus_text import normalize
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
@@ -40,7 +41,6 @@ from nexus.services.resource_items.evidence import admit_evidence, capture_evide
 from nexus.services.search.candidates import SearchResultMediaOut, SearchResultOut
 from nexus.services.search.project import build_source_label
 from nexus.services.search.service import get_search_result
-from nexus.services.text_quote import normalize_for_match
 
 STRICT_LOCATOR = frozenset(
     {
@@ -397,10 +397,7 @@ def insert_retrieval(
                 body_sql = ""
             if body_sql:
                 literal = db.scalar(text(body_sql), parameters)
-                if (
-                    literal is None
-                    or normalize_for_match(literal).text != normalize_for_match(quote.exact).text
-                ):
+                if literal is None or normalize(literal).text != normalize(quote.exact).text:
                     reference = reference.model_copy(update={"locator": None})
                     quote = None
                 elif literal != quote.exact:

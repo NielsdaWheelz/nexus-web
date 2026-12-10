@@ -7,6 +7,7 @@ import {uploadOwedImage, readOrFetchImage} from "./imageTransfer";
  * An already admitted SQL commit finishes before the next queued preparation read.
  * This needs no cross-port ordering assumption or durable mutation ledger. */
 import { changedResourceRefs } from "@nexus/authored/queries";
+import { ready } from "@nexus/authored/rules";
 import { FORMAT_REVISION, indexValue, isCapturedIndexQuery, type CommitFrame, type AuthoredQuery, type StateSelection } from "@nexus/authored/types";
 import { ApiError, readResponse } from "@/lib/api/client";
 import { WIRE_REVISION } from "@/lib/api/wire.gen";
@@ -20,6 +21,8 @@ import { syncStatus } from "./status";
 
 interface WorkerScope { onconnect: ((event: MessageEvent) => void) | null; close(): void }
 const scope = self as unknown as WorkerScope;
+// Dispatch can retry a failed startup load.
+void ready().catch(() => undefined);
 const ports = new Set<MessagePort>();
 const admitted = new WeakSet<MessagePort>();
 const indexOrders = new WeakMap<MessagePort, Set<string>>();
@@ -262,10 +265,18 @@ async function operation(port: MessagePort, op: string, input: Record<string, un
 scope.onconnect = event => {
   const port = event.ports[0];
   ports.add(port);
-  port.onmessage = ({ data }) => {
+  port.onmessage = async ({ data }) => {
     if (!data || typeof data.id !== "number" || typeof data.op !== "string") return;
+    if (data.op !== "protocol" && data.op !== "close" && data.op !== "retire") {
+      try { await ready(); }
+      catch {
+        port.postMessage({id: data.id, ok: false, error: "couldn’t load the reader text rule", status: null, code: "E_AUTHORED_LOCAL"});
+        return;
+      }
+    }
     const submit = () => {
       const answer = async () => {
+        if (!ports.has(port)) return;
         if (commandsPaused && (data.op === "command_begin" || data.op === "commit" || data.op === "device_change")) { deferred.push(submit); return; }
         try {
           const result = await operation(port, data.op, data);

@@ -28,10 +28,12 @@ switch native page zoom 100%→200%, then text zoom 100%→200% at 1440 px windo
 use firefox's actual zoom controls or privileged `ZoomManager`; css scaling and
 viewport emulation do not reproduce this observation faithfully.
 
-inspect `components/workspace/usePaneCanvas.ts:229` (active-pane resize reveal),
-`components/workspace/WorkspacePaneCanvas.tsx:84` (scroll capture/restoration), and
-`components/workspace/WorkspacePaneStrip.tsx:253` (horizontal reveal), alongside
-`components/resources/ResourceOutline.module.css`; paths are under `apps/web/src`.
+the desk (`docs/desk.md`, 2026-12-10) deleted the sideways pane rail and two of the
+three suspects, `usePaneCanvas.ts` and `WorkspacePaneStrip.tsx`. the row no longer
+scrolls, so the pane should have nowhere to go. this is expected, not observed: the
+firefox reproduction above has not been rerun on the desk. if it still fails, inspect
+`components/workspace/WorkspaceHost.tsx` (the desk's measure) and
+`components/workspace/WorkspacePaneCanvas.tsx` (scroll restoration) under `apps/web/src`.
 resolved when the active pane remains visible after full/text zoom
 transitions at normal and narrow widths, with the native reference selection target
 still reachable and no unintended horizontal document overflow.

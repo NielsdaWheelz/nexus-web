@@ -69,6 +69,7 @@
 }
 
 .handleHeader {
+  min-height: var(--sheet-handle-size, var(--size-xl));
   padding-top: 0;
 }
 
@@ -76,12 +77,21 @@
   position: relative;
   display: block;
   width: 100%;
-  min-height: var(--size-xl);
+  min-height: var(--sheet-handle-size, var(--size-xl));
   padding: 0;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
   cursor: pointer;
+}
+
+@media (any-pointer: coarse) {
+  .handle::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    block-size: calc(var(--size-xl) - var(--sheet-handle-size, var(--size-xl)));
+  }
 }
 
 .grabber {

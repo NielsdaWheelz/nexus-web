@@ -78,7 +78,7 @@ export async function prepareAuthoredSignOut(accountId: string, confirm: (messag
           try { await store.whenUploaded(replica, AbortSignal.timeout(3000)); accepted = true; }
           catch { accepted = false; }
         }
-        const lanes = ["profile", "cursor", "activity", "playback"] as const;
+        const lanes = ["cursor", "activity", "playback"] as const;
         const pending = await Promise.all(lanes.flatMap(lane => (["pending", "blocked"] as const).map(status => store.deviceRows(lane, { status }))));
         const nativePending = !browser && await (await import("@/lib/native/client")).pendingNativeDeviceWork();
         const images = await store.imageDebt();

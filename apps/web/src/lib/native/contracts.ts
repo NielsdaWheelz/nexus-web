@@ -6,13 +6,12 @@ export type RemoteAdmission = 'Checking' | 'Ready' | 'Unavailable' | 'SignInRequ
 export type SignInResult = 'Restored' | 'Cancelled' | 'DifferentAccount' | 'Failed';
 export interface NativeBootstrap {
   account: { account_id: string; calendar_time_zone: string; cards_new_per_day: number };
-  reader_profile: Schema<'ReaderProfileOut'>;
   workspace: Schema<'WorkspaceState-Output'>;
   refresh_after_ms: number;
 }
 export interface DeviceStartup {
   format_version: 1;
-  binding: (Pick<NativeBootstrap, 'account' | 'reader_profile' | 'workspace'> & {
+  binding: (Pick<NativeBootstrap, 'account' | 'workspace'> & {
     workspace_revision: Schema<'OrderRevision'>;
   }) | null;
 }

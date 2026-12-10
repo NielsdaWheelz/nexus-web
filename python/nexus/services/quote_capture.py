@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from nexus_text import normalize
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -12,7 +13,6 @@ from nexus.errors import ApiError, ApiErrorCode
 from nexus.services import library_entries, text_quote
 from nexus.services.capabilities import is_text_document_ready
 from nexus.services.media_text_scope import read_media_text_scope
-from nexus.services.passage_anchors import normalize_quote_text
 from nexus.services.reader_publication import lock_publication_generation
 from nexus.services.resource_graph.refs import ResourceRef
 from nexus.services.resource_graph.resolve import assert_ref_visible
@@ -41,13 +41,16 @@ def resolve_quote(
     library_entries.lock_media_for_reference(db, media.id)
     assert_ref_visible(db, viewer_id=viewer, ref=media)
     generation = lock_publication_generation(db, media_id=media.id)
+    try:
+        exact, prefix, suffix = (
+            normalize(exact).text,
+            normalize(prefix or "").text,
+            normalize(suffix or "").text,
+        )
+    except UnicodeEncodeError as error:
+        raise ApiError(ApiErrorCode.E_INVALID_REQUEST, "Quote contains a lone surrogate") from error
     match = text_quote.resolve_owner_quote(
-        db,
-        owner_scheme="media",
-        owner_id=media.id,
-        exact=normalize_quote_text(exact),
-        prefix=normalize_quote_text(prefix or ""),
-        suffix=normalize_quote_text(suffix or ""),
+        db, owner_scheme="media", owner_id=media.id, exact=exact, prefix=prefix, suffix=suffix
     )
     if match.status is not text_quote.QuoteStatus.unique:
         code, message = {
@@ -69,7 +72,6 @@ def resolve_quote(
     reading = db.get(Media, media.id)
     if fragment is None or reading is None:
         raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-    bounds = (0, len(fragment.canonical_text))
     if fragment.x_post_capture_id is not None:
         from nexus.services.x_source import require_readable_x_capture
 
@@ -89,11 +91,7 @@ def resolve_quote(
             scope = read_media_text_scope(db, media.id)
             if not scope.contains(fragment.id, start, end):
                 raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
-            interval = next(i for i in scope.fragment_intervals if i.fragment_id == fragment.id)
-            bounds, generation = (
-                (interval.start_offset, interval.end_offset),
-                scope.source_generation,
-            )
+            generation = scope.source_generation
         elif fragment.media_id != media.id:
             raise ApiError(ApiErrorCode.E_MEDIA_NOT_FOUND, "Media not found")
         source = db.get(Media, fragment.media_id)
@@ -113,8 +111,8 @@ def resolve_quote(
             None if readiness.transcript_coverage is None else str(readiness.transcript_coverage),
         ):
             raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media not ready")
-        source_ref = f"media:{source.id}"
-        source_label, source_kind = source.title, "media"
+        source_ref = f"media:{media.id}"
+        source_label, source_kind = reading.title, "media"
         publication = None if generation is None else {"kind": "reader", "generation": generation}
         locator = {
             "type": "epub_fragment_offsets" if source.kind == "epub" else "web_text_offsets",
@@ -127,10 +125,7 @@ def resolve_quote(
         if source.kind == "epub":
             locator["section_id"] = None
     words = fragment.canonical_text[start:end]
-    prefix = fragment.canonical_text[
-        max(bounds[0], start - text_quote.PREFIX_SUFFIX_WINDOW) : start
-    ]
-    suffix = fragment.canonical_text[end : min(bounds[1], end + text_quote.PREFIX_SUFFIX_WINDOW)]
+    prefix, suffix = match.prefix, match.suffix
     locator["text_quote_selector"] = {"exact": words, "prefix": prefix, "suffix": suffix}
     frozen = source_excerpts(
         db,

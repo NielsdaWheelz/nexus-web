@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
+from nexus_text import normalize
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -578,9 +579,9 @@ def ask_page_context(
     words = _pdf_words(db, media_id, span["start_offset"], span["end_offset"])
     if not words:
         return result
-    normalized = text_quote.normalize_for_match(exact).text.strip()
+    normalized = normalize(exact).text
     match = text_quote.match_quote_in_sources(
-        [text_quote.NormalizedOwnerSource(None, None, None, text_quote.normalize_for_match(words))],
+        [text_quote.NormalizedOwnerSource(None, None, None, text_quote.match_text(words))],
         exact=normalized,
     )
     match = text_quote.project_note_match(words, match, exact=normalized)

@@ -277,7 +277,7 @@ export class Persistence {
       if (BigInt(frame.change.command_seq) !== BigInt(current.command_seq) + BigInt(1)) throw new Error("authored command sequence gap");
       if (frame.expected_store_revision !== current.store_revision) return { kind: "stale", store_revision: current.store_revision };
       const states = await this.changeStates(frame.change);
-      await validateBindings(current.account_id, states, [frame.change]);
+      validateBindings(current.account_id, states, [frame.change]);
       const merged = mergeChanges(states, [frame.change]);
       await this.write(merged);
       for (const image of frame.images ?? []) await this.saveImage(image, "owed");

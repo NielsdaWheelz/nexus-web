@@ -8,7 +8,7 @@ import {scrollFrame} from "@/lib/collections/scrollFrame";
 export interface EvidenceSlot {key: string; estimate: number}
 /** A row and its top, measured from the port's top. */
 export interface Anchor {key: string; offset: number}
-/** Each row's last true height, valid for one list width, font and reader profile. */
+/** Each row's last true height, valid for one list width, font and size step. */
 export interface Memory {metrics: string; heights: Map<string, number>}
 /** The visible band, in the list's own coordinates. */
 interface Frame {top: number; bottom: number}
@@ -64,7 +64,7 @@ export function useEvidenceWindow(input: {
   scope: string | null; slots: readonly EvidenceSlot[]; aligned: boolean;
   placements: readonly string[]; demand: string | null; focused: string | null;
   root: RefObject<HTMLDivElement | null>; port: RefObject<HTMLDivElement | null>; outer: RefObject<HTMLDivElement | null>;
-  memory: RefObject<Memory>; profile: string; onGeometry(): void; onAnchor(anchor: Anchor): void;
+  memory: RefObject<Memory>; typeKey: string; onGeometry(): void; onAnchor(anchor: Anchor): void;
 }) {
   const {scope, slots, aligned, placements, demand, focused, root, port, outer, memory} = input;
   const [pins, setPins] = useState<ReadonlyMap<symbol, string>>(() => new Map());
@@ -249,9 +249,9 @@ export function useEvidenceWindow(input: {
       anchor.current = row && key !== undefined ? {key, y: row.getBoundingClientRect().top - origin} : null;
     };
     const tick = () => {
-      const {slots, memory, profile, onAnchor} = latest.current;
+      const {slots, memory, typeKey, onAnchor} = latest.current;
       let publish = false;
-      const metrics = JSON.stringify([list.clientWidth, getComputedStyle(list).font, profile]);
+      const metrics = JSON.stringify([list.clientWidth, getComputedStyle(list).font, typeKey]);
       if (list.clientWidth > 0 && memory.current.metrics !== metrics) {
         // In place: the pane's return snapshot holds this same memory.
         memory.current.metrics = metrics;

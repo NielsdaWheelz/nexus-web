@@ -13,6 +13,7 @@ from typing import cast
 from uuid import UUID
 from weakref import WeakValueDictionary
 
+from nexus_text import normalize
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -359,7 +360,7 @@ def _passage_identities(
     )
     keys: dict[str, tuple[ResourceRef, str]] = {}
     for uri, (owner, quote) in quotes.items():
-        normalized = passage_anchors.normalize_quote_text(quote.exact)
+        normalized = normalize(quote.exact).text
         if not normalized:
             continue
         resolution = locator_resolver.resolve_passage_selector(
@@ -367,8 +368,8 @@ def _passage_identities(
             owner_scheme=owner.scheme,
             owner_id=owner.id,
             exact=normalized,
-            prefix=passage_anchors.normalize_quote_text(quote.prefix or ""),
-            suffix=passage_anchors.normalize_quote_text(quote.suffix or ""),
+            prefix=normalize(quote.prefix or "").text,
+            suffix=normalize(quote.suffix or "").text,
             source_reads=sources,
         )
         if resolution.status is QuoteStatus.unique:

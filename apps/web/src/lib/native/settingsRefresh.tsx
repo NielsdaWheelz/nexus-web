@@ -22,13 +22,9 @@ export function DeviceSettingsProvider({ children, browserLifetime }: { children
         window.dispatchEvent(new Event("nexus:device-settings-refreshed"));
       } else if (browserLifetime !== null && navigator.locks) {
         await navigator.locks.request(browserSettingsRefreshLock, async () => {
-          const [me, reader] = await Promise.all([
-            apiFetch<ApiJson<"/me", "get">>("/api/me"),
-            apiFetch<ApiJson<"/me/reader-profile", "get">>("/api/me/reader-profile"),
-          ]);
+          const me = await apiFetch<ApiJson<"/me", "get">>("/api/me");
           await saveBrowserSettings({
             account: { account_id: me.data.user_id, calendar_time_zone: me.data.calendar_time_zone, cards_new_per_day: me.data.cards_new_per_day },
-            reader_profile: reader.data,
           }, browserLifetime);
         });
       }

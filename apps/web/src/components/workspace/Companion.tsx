@@ -596,6 +596,7 @@ export default function Companion(props: {
         >
           <CompanionSlot presentation="Column" mount={mount} />
           <ResizeHandle
+            edge="leading"
             label={`Resize ${title(activeId)}`}
             controls={`${baseId}-${activeId}-panel`}
             widthPx={widthPx}
