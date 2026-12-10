@@ -116,7 +116,7 @@ export function usePress({ active, admits, resetOn }: {
           press.phase = releaseInPlace ? "Armed" : "Opened";
         } else cancel();
         if (!releaseInPlace) run({ by: "Hold", pointer: press.pointer, contact: press });
-      }, HOLD_MS) : null };
+      }, Math.max(0, Math.ceil(start.began + HOLD_MS - performance.now()))) : null };
       pending.current = press;
       press.track?.(press.element, "Waiting");
     },
