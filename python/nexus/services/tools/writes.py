@@ -357,15 +357,20 @@ def _capture_quote(
     *,
     allow_x_capture: bool = True,
 ) -> Citation:
-    citation, intents = prepare_citation(
-        call.db,
-        call.principal,
-        _ref(quote.media_uri, ("media",)),
-        quote.exact,
-        quote.prefix,
-        quote.suffix,
-        allow_x_capture=allow_x_capture,
-    )
+    try:
+        citation, intents = prepare_citation(
+            call.db,
+            call.principal,
+            _ref(quote.media_uri, ("media",)),
+            quote.exact,
+            quote.prefix,
+            quote.suffix,
+            allow_x_capture=allow_x_capture,
+        )
+    except ApiError as error:
+        if error.code != ApiErrorCode.E_INVALID_REQUEST:
+            raise
+        refuse("InvalidInput")
     for intent in intents:
         key = intent["anchor_id"] if intent["kind"] == "capture_passage" else intent["source_ref"]
         captures[key] = intent
