@@ -399,7 +399,8 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
     bind(next: ReaderDocument | null, nextApparatusVersion: string | null) {
       if (bound && next === doc && nextApparatusVersion === apparatusVersion) return;
       controller.abort();
-      resetNotes();
+      // Metadata may reload the document without changing its note publication.
+      if (next?.identity !== doc?.identity || nextApparatusVersion !== apparatusVersion) resetNotes();
       const documentChanged = !bound || next !== doc;
       bound = true;
       doc = next;
