@@ -21,7 +21,6 @@
   inset-inline-start: 50%;
   inline-size: var(--stroke-hairline);
   transform: translateX(-50%);
-  background: transparent;
   content: "";
   pointer-events: none;
   transition: background-color var(--duration-fast) var(--ease-glide);

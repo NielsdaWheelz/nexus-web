@@ -100,37 +100,31 @@ export function slots(
     };
   }).sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
   const widths = new Map<string, number>();
-  const width = desk.widthPx;
-  let left = width - (state.panes.length - shares.length) * desk.spinePx;
+  let left = desk.widthPx - (state.panes.length - shares.length) * desk.spinePx;
   if (shares.length === 1) {
-    const pane = shares[0]!;
-    widths.set(pane.id, Math.min(width, Math.max(FLOOR_PX, left)));
+    widths.set(shares[0]!.id, Math.min(desk.widthPx, Math.max(FLOOR_PX, left)));
     return widths;
   }
 
   // Fix panes whose proportional share misses their floor, then divide the balance.
   while (shares.length > 0) {
     const scale = left / shares.reduce((sum, pane) => sum + pane.weight, 0);
-    let fixed = 0;
-    const free = shares.filter(pane => {
-      if (pane.weight * scale >= pane.floor) return true;
-      widths.set(pane.id, pane.floor);
-      fixed += pane.floor;
-      return false;
-    });
-    if (fixed > 0) {
-      left -= fixed;
-      shares = free;
-      continue;
+    const under = shares.filter(pane => !(pane.weight * scale >= pane.floor));
+    if (under.length === 0) {
+      const rounded = shares.map(({ id, weight }) => {
+        const exact = weight * scale;
+        const px = Math.floor(exact);
+        return { id, px, remainder: exact - px };
+      }).sort((a, b) => b.remainder - a.remainder);
+      const extra = left - rounded.reduce((sum, pane) => sum + pane.px, 0);
+      rounded.forEach((pane, index) => widths.set(pane.id, pane.px + (index < extra ? 1 : 0)));
+      return widths;
     }
-    const rounded = shares.map(({ id, weight }) => {
-      const exact = weight * scale;
-      const px = Math.floor(exact);
-      return { id, px, remainder: exact - px };
-    }).sort((a, b) => b.remainder - a.remainder);
-    const extra = left - rounded.reduce((sum, pane) => sum + pane.px, 0);
-    rounded.forEach((pane, index) => widths.set(pane.id, pane.px + (index < extra ? 1 : 0)));
-    break;
+    for (const pane of under) {
+      widths.set(pane.id, pane.floor);
+      left -= pane.floor;
+    }
+    shares = shares.filter(pane => !under.includes(pane));
   }
   return widths;
 }
@@ -141,12 +135,14 @@ export function resized(
   change: Resize,
 ): ReadonlyMap<string, Drawn> {
   const widths = new Map(now);
-  if (change.kind === "Rule" && change.leftId !== change.rightId) {
-    const left = state.panes.find(pane => pane.id === change.leftId);
-    const right = state.panes.find(pane => pane.id === change.rightId);
+  if (change.kind === "Rule") {
     const leftPx = widths.get(change.leftId);
     const rightPx = widths.get(change.rightId);
-    if (left && right && leftPx !== undefined && rightPx !== undefined) {
+    if (leftPx === undefined || rightPx === undefined) return new Map();
+    if (change.leftId !== change.rightId) {
+      const left = state.panes.find(pane => pane.id === change.leftId);
+      const right = state.panes.find(pane => pane.id === change.rightId);
+      if (!left || !right) return new Map();
       const total = leftPx + rightPx;
       const leftFloor = FLOOR_PX + (companionOut(left) ? COMPANION_MIN_WIDTH_PX : 0);
       const rightFloor = FLOOR_PX + (companionOut(right) ? COMPANION_MIN_WIDTH_PX : 0);
@@ -154,7 +150,7 @@ export function resized(
       widths.set(left.id, next);
       widths.set(right.id, total - next);
     }
-  }
+  } else if (!widths.has(change.paneId)) return new Map();
 
   const drawn = new Map<string, Drawn>();
   for (const pane of state.panes) {

@@ -70,8 +70,9 @@ export default function SurfaceHeader({
   drawing,
   podcastMetadata,
   companionAction: companion,
-  paneActions = [],
-  menuActions = [],
+  paneActions,
+  menuActions,
+  onClose,
   resourceRef,
   navigation,
   frameRef,
@@ -94,8 +95,9 @@ export default function SurfaceHeader({
     ) => void;
   };
   companionAction?: PaneCompanionAction;
-  paneActions?: readonly ActionDescriptor[];
-  menuActions?: readonly MenuOption[];
+  paneActions: readonly ActionDescriptor[];
+  menuActions: readonly MenuOption[];
+  onClose?: () => void;
   resourceRef?: CanonicalResourceRef;
   navigation: SurfaceHeaderNavigation;
   frameRef: RefObject<HTMLDivElement | null>;
@@ -141,13 +143,10 @@ export default function SurfaceHeader({
     kind: "choice", id: "View.Drawing", label: "drawing", value: drawing.value,
     choices: drawing.choices, onChange: drawing.onChange,
   }] : menuActions;
-  const close = paneActions.find(action => action.id === "Pane.Close");
-  const paneMenuActions = paneActions.filter(action => action !== close);
-  const actions = [...paneMenuActions, ...viewActions];
   const movePrimaryToMenu = narrow && !primaryAction?.action.keepOnNarrowHeader;
   const displaced = movePrimaryToMenu ? [primaryAction?.action].filter((action): action is PanePrimaryAction => action !== undefined) : [];
-  const seen = new Set(actions.map(action => action.id));
-  const projectedPaneActions = [...paneMenuActions, ...displaced.filter(action => {
+  const seen = new Set([...paneActions, ...viewActions].map(action => action.id));
+  const projectedPaneActions = [...paneActions, ...displaced.filter(action => {
     if (seen.has(action.id)) return false;
     seen.add(action.id);
     return true;
@@ -302,16 +301,15 @@ export default function SurfaceHeader({
                 }}
               />
             ) : null}
-            {close?.kind === "command" && close.icon ? <Button
+            {onClose ? <Button
               iconOnly
-              icon={close.icon}
+              icon={<Icon.Dismiss aria-hidden />}
               className={styles.headerButton}
-              aria-label={close.label}
-              data-action-id={close.id}
+              aria-label={`Close ${header.title}`}
+              data-action-id="Pane.Close"
               tooltip={{ text: "close pane" }}
               onClick={event => {
-                const detail = prepareActionSelect(event, event.currentTarget);
-                if (detail) close.onSelect(detail);
+                if (prepareActionSelect(event, event.currentTarget)) onClose();
               }}
             /> : null}
           </div>

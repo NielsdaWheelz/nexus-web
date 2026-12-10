@@ -193,10 +193,8 @@ export function matchesShortcut(
 }
 
 export function formatShortcut(shortcut: Shortcut, platform: PlatformKind): string {
-  const key = shortcut.key === "ArrowRight" ? "→"
-    : shortcut.key === "ArrowLeft" ? "←"
-    : shortcut.key === "ArrowUp" ? "↑"
-    : shortcut.key === "ArrowDown" ? "↓" : shortcut.key.toUpperCase();
+  const glyph: Partial<Record<Shortcut["key"], string>> = { ArrowRight: "→", ArrowLeft: "←", ArrowUp: "↑", ArrowDown: "↓" };
+  const key = glyph[shortcut.key] ?? shortcut.key.toUpperCase();
   return usesMeta(platform)
     ? `${shortcut.alt ? "⌥" : "⌘"}${shortcut.shift ? "⇧" : ""}${key}`
     : `${shortcut.alt ? "Alt" : "Ctrl"}+${shortcut.shift ? "Shift+" : ""}${key}`;

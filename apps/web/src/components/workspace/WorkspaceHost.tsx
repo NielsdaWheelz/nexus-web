@@ -36,20 +36,20 @@ import { renderPane } from "@/lib/panes/paneRenderRegistry";
 import { paneMountKey, resolvePaneRouteModel, type PaneRouteId } from "@/lib/panes/paneRouteModel";
 import { COMPANION_MIN_WIDTH_PX } from "@/lib/panes/paneSecondaryModel";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { getBrowserViewportKind, useViewportState } from "@/lib/renderEnvironment/provider";
+import { getBrowserViewportKind, useRenderEnvironment, useViewportState } from "@/lib/renderEnvironment/provider";
 import { paneGlyph } from "@/lib/resources/type";
+import { matchesShortcut, SHORTCUTS } from "@/lib/shortcuts";
 import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { getInteractionGeneration, hasActiveInteractionOwner, hasWorkspaceNavigationBlocker, useInteractionOwner } from "@/lib/ui/overlay";
-import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
+import { isEditableTarget, isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
 import { nextRovingIndexForKey } from "@/lib/ui/rovingIndex";
 import { FLOOR_PX } from "@/lib/workspace/desk";
-import { useDeskKeybindings } from "@/lib/workspace/deskKeybindings";
 import {
   findPaneChromeFocusTarget,
   findPaneLandmarkFocusTarget,
 } from "@/lib/workspace/paneDom";
 import { isFieldFocusDelivery } from "@/lib/workspace/targetActivation";
-import { shortMeasurePx } from "@/lib/workspace/paneSizing";
+import { estimatePrimaryWidthPx } from "@/lib/workspace/paneSizing";
 import { useWorkspacePresentations } from "@/lib/workspace/presentations";
 import {
   useLatestWorkspace,
@@ -102,14 +102,7 @@ function PaneWrap({ paneId, mobile, shelved, ...props }: {
   mobile: boolean;
   shelved: boolean;
 } & Pick<ComponentProps<"div">, "id" | "style" | "onFocus" | "onKeyDown" | "children">) {
-  const { node, setNodeRef, listeners, isDragging } = useDraggable({ id: paneId, disabled: mobile });
-  useLayoutEffect(() => {
-    if (shelved || mobile || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const animation = node.current?.querySelector(`:scope > .${styles.slot}`)?.animate(
-      [{ opacity: 0 }, {}], { duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-    );
-    return () => animation?.cancel();
-  }, [mobile, node, shelved]);
+  const { setNodeRef, listeners, isDragging } = useDraggable({ id: paneId, disabled: mobile });
   const canDrag = (event: MouseEvent<HTMLDivElement> | TouchEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || hasWorkspaceNavigationBlocker()) return false;
     const { target, currentTarget } = event;
@@ -141,17 +134,15 @@ export default function WorkspaceHost() {
   const presentations = useWorkspacePresentations();
   const activeId = state.active_primary_pane_id;
   const { isMobile, hydrated } = useViewportState();
+  const { platform } = useRenderEnvironment();
   const latestWorkspace = useLatestWorkspace();
   const interactionOwner = useInteractionOwner();
   const { say } = useOutcome();
   const rowRef = useRef<HTMLDivElement>(null);
-  const shortPx = shortMeasurePx(useReaderProfile());
+  const profile = useReaderProfile();
+  const shortPx = Math.max(FLOOR_PX, estimatePrimaryWidthPx({ ...profile, column_width_ch: Math.min(45, profile.column_width_ch) }));
   useLayoutEffect(() => {
-    const row = rowRef.current;
-    if (getBrowserViewportKind() !== "desktop" || !row) {
-      setDesk(null);
-      return;
-    }
+    const row = rowRef.current!;
     const measure = () => {
       if (getBrowserViewportKind() !== "desktop") {
         setDesk(null);
@@ -182,6 +173,18 @@ export default function WorkspaceHost() {
       cancelAnimationFrame(frame);
     };
   }, [isMobile, setDesk, shortPx]);
+
+  const shownBefore = useRef<readonly string[] | null>(null);
+  useLayoutEffect(() => {
+    const before = shownBefore.current;
+    shownBefore.current = shown;
+    if (!before || isMobile || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const id of shown) {
+      if (!before.includes(id)) rowRef.current
+        ?.querySelector(`:scope > [data-pane-id="${CSS.escape(id)}"] > .${styles.slot}`)
+        ?.animate([{ opacity: 0 }, {}], { duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+    }
+  }, [shown, isMobile]);
 
   const panes = useMemo(() => state.panes.map(pane => {
     const { title: label, detail, mediaKind } = presentations.forVisit(pane.current_visit);
@@ -325,10 +328,32 @@ export default function WorkspaceHost() {
       for (const event of NAVIGATION_ATTENTION_EVENTS) window.removeEventListener(event, cancelDestinationFocus, true);
     };
   }, [latestWorkspace]);
-  useDeskKeybindings({
-    onActivated: requestPaneFocus,
-    onShelveRefused: () => say({ fact: "the desk keeps one pane open." }),
-  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target) || hasWorkspaceNavigationBlocker()) return;
+      const key = (["pane-next", "pane-previous", "pane-shelve", "pane-alone"] as const)
+        .find(id => matchesShortcut(SHORTCUTS[id], event, platform));
+      if (!key) return;
+      const workspace = latestWorkspace();
+      const current = workspace.state.active_primary_pane_id;
+      if (key === "pane-shelve") {
+        const result = workspace.shelvePane(current);
+        if (result !== "NotShown") event.preventDefault();
+        if (result === "OnlyShownPane") say({ fact: "the desk keeps one pane open." });
+      } else if (key === "pane-alone") {
+        const result = workspace.openPaneAlone(current);
+        if (!result) return;
+        event.preventDefault();
+        requestPaneFocus(result.paneId);
+      } else {
+        event.preventDefault();
+        const result = workspace.activateAdjacentPane({ direction: key === "pane-next" ? "Next" : "Previous" });
+        if (result.kind === "Activated") requestPaneFocus(result.paneId);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [latestWorkspace, platform, requestPaneFocus, say]);
 
   const [spineStops, setSpineStops] = useState<readonly string[]>([]);
   const restoreFocus = useRef<string | null>(null);
@@ -380,7 +405,6 @@ export default function WorkspaceHost() {
     if (workspace.state.active_primary_pane_id !== paneId) workspace.activatePane(paneId);
   };
 
-  let run: readonly string[] = [];
   return (
     <section className={styles.host} aria-label="Workspace host">
       <title>{`${active.label} · Nexus`}</title>
@@ -427,16 +451,14 @@ export default function WorkspaceHost() {
           >
             {rendered.flatMap(({ pane, route, label, detail, Glyph, bodyKey, shelved, isPresented }, index) => {
               const slotPx = isMobile ? null : slots.get(pane.id) ?? null;
-              const right = !shelved && slotPx !== null
-                ? rendered.slice(index + 1).find(item => !item.shelved) : undefined;
+              const nextShown = rendered.findIndex((item, at) => at > index && !item.shelved);
+              const right = !shelved && slotPx !== null && nextShown !== -1 ? rendered[nextShown] : undefined;
               const rightPx = right ? slots.get(right.pane.id) : undefined;
-              const startsRun = shelved && (index === 0 || !rendered[index - 1]!.shelved);
-              if (startsRun) {
-                const end = rendered.findIndex((item, at) => at > index && !item.shelved);
-                run = rendered.slice(index, end === -1 ? undefined : end).map(item => item.pane.id);
-              }
-              const runIds = run;
-              const tabStop = spineStops.find(id => runIds.includes(id)) ?? runIds[0];
+              const runIds = shelved ? rendered.slice(
+                rendered.findLastIndex((item, at) => at < index && !item.shelved) + 1,
+                nextShown === -1 ? undefined : nextShown,
+              ).map(item => item.pane.id) : [];
+              const startsRun = runIds[0] === pane.id;
               const spokenName = panes.some(item => item.pane.id !== pane.id && item.label === label)
                 ? [label, detail, `pane ${index + 1} of ${panes.length}`].filter(Boolean).join(", ") : label;
               const secondary = pane.secondary?.visibility === "visible" ? pane.secondary : null;
@@ -474,7 +496,7 @@ export default function WorkspaceHost() {
                     name={label}
                     spokenName={spokenName}
                     glyph={<Glyph aria-hidden size={16} />}
-                    tabStop={tabStop === pane.id}
+                    tabStop={(spineStops.find(id => runIds.includes(id)) ?? runIds[0]) === pane.id}
                     onOpen={event => {
                       if (event.altKey || event.ctrlKey || event.metaKey || hasWorkspaceNavigationBlocker()) return;
                       store.activateWorkspacePane({ paneId: pane.id, disposition: { kind: event.shiftKey ? "Fork" : "Follow" } });

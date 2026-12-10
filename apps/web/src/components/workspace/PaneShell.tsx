@@ -397,12 +397,8 @@ function PaneView({
       )
     : undefined;
   const paneActions: ActionDescriptor[] = [];
-  if (!isMobile) {
-    const close: ActionDescriptor = {
-      kind: "command", id: "Pane.Close", label: "Close", icon: <Icon.Dismiss aria-hidden />,
-      onSelect: () => { closePane(paneId); },
-    };
-    paneActions.push({ ...close, label: `Close ${header.title}` });
+  const close = isMobile ? undefined : () => { closePane(paneId); };
+  if (close) {
     if (desk) {
       const onlyShown = shown.length === 1;
       menuActions.push(
@@ -417,7 +413,10 @@ function PaneView({
         },
       );
     }
-    menuActions.push(close);
+    menuActions.push({
+      kind: "command", id: "Pane.Close", label: "Close", icon: <Icon.Dismiss aria-hidden />,
+      onSelect: close,
+    });
   }
   if (isMobile && words && !words.standing) paneActions.push({
     kind: "command", id: "Pane.Search", label: `${words.label}…`, icon: <Icon.Search aria-hidden="true" />,
@@ -485,6 +484,7 @@ function PaneView({
       companionAction={inspector}
       paneActions={paneActions}
       menuActions={menuActions}
+      onClose={close}
       resourceRef={body?.resourceRef}
       navigation={{
         back: adjacent(pane.history.back.at(-1)),

@@ -3,14 +3,11 @@
    Every transition reads --duration-fast, which globals.css zeroes under reduced motion. */
 .spine {
   container: spine / inline-size;
-  position: relative;
   display: flex;
   flex: 0 1 var(--pane-spine-width);
   flex-direction: column;
-  box-sizing: border-box;
   min-width: 0;
   height: 100%;
-  min-height: 0;
   border-inline-end: var(--stroke-hairline) solid var(--edge-subtle);
   background: var(--surface-sunken);
   color: var(--ink-muted);

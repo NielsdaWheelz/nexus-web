@@ -142,6 +142,7 @@ export interface NexusPane {
   readonly href: string;
   readonly resourceRef: string | null;
   readonly shelved: boolean;
+  readonly recency: number;
   readonly presentation: PanePresentation;
   readonly current: boolean;
 }

@@ -170,7 +170,6 @@
   inset-inline: 0;
   inset-block-end: 0;
   block-size: var(--stroke-hairline);
-  background: transparent;
   content: "";
   pointer-events: none;
   transition: background-color var(--duration-fast) var(--ease-glide);

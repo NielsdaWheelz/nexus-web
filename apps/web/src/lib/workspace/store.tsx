@@ -690,9 +690,8 @@ function createWorkspaceStore(
       record(find(paneId));
       return "committed";
     },
-    shelvePane(paneId: string): "Shelved" | "OnlyShownPane" | "NotShown" | "NoDesk" {
-      if (!data.desk) return "NoDesk";
-      if (!data.shown.includes(paneId)) return "NotShown";
+    shelvePane(paneId: string): "Shelved" | "OnlyShownPane" | "NotShown" {
+      if (!data.desk || !data.shown.includes(paneId)) return "NotShown";
       const active = data.shown.find(id => id !== paneId);
       if (!active) return "OnlyShownPane";
       const next = updatePane({ ...data.state, active_primary_pane_id: active }, paneId, pane => ({
@@ -702,9 +701,6 @@ function createWorkspaceStore(
       return "Shelved";
     },
     resizePanes(change: Resize): void {
-      if (!data.desk) return;
-      if (change.kind === "Rule" ? !data.slots.has(change.leftId) || !data.slots.has(change.rightId)
-        : !data.slots.has(change.paneId)) return;
       commit(withResizedPanes(data.state, change));
     },
     requestSecondarySurface(
@@ -721,7 +717,7 @@ function createWorkspaceStore(
       if (getSecondaryGroupForSurface(next.active_surface_id) !== next.group_id) return;
       const secondary = { ...next, width_px: companionWidthPx(next.width_px) };
       const state = updatePane(data.state, paneId, (p) => ({ ...p, secondary }));
-      commit(patch.width_px !== undefined && data.slots.has(paneId)
+      commit(patch.width_px !== undefined
         ? withResizedPanes(state, { kind: "Companion", paneId, companionPx: secondary.width_px })
         : state);
     },
