@@ -2421,13 +2421,9 @@ def attach_fragment_locators(
                     bounds = normalize(words).bounds
                     if exact_length < len(bounds):
                         hint = (None, start, start + bounds[exact_length])
-                hit = place(sources, exact=locator_text, hint=hint)
-                if (
-                    hit.raw_start is not None
-                    and hit.raw_end is not None
-                    and (span_with_text is None or hit.raw_start == start)
-                ):
-                    span = hit.raw_start, hit.raw_end
+                hit = place(sources, exact=locator_text, hint=hint).span
+                if hit is not None and (span_with_text is None or hit.start == start):
+                    span = hit.start, hit.end
                     locator_text = canonical_text[span[0] : span[1]]
         elif span_with_text is not None:
             start, end, locator_text = span_with_text

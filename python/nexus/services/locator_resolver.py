@@ -422,12 +422,12 @@ def resolve_passage_selector(
         if sources is None:
             return PassageSelectorResolution(QuoteStatus.no_match)
         match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix, hint=span_hint)
-        if match.status is not QuoteStatus.unique:
+        if match.span is None:
             return PassageSelectorResolution(match.status)
         locator: dict[str, Any] = {
             "kind": "text",
-            "start_offset": match.raw_start,
-            "end_offset": match.raw_end,
+            "start_offset": match.span.start,
+            "end_offset": match.span.end,
         }
         if owner_scheme == "highlight":
             locator |= {
@@ -435,13 +435,12 @@ def resolve_passage_selector(
                 "highlight_id": str(owner_id),
                 "body_sha256": hashlib.sha256(sources.entries[0].words.encode("utf-8")).hexdigest(),
             }
-        assert match.span is not None
         return PassageSelectorResolution(
             QuoteStatus.unique, locator, (sources.prepared, match.span)
         )
     sources = reads.sources.get(owner_id) or text_quote.OwnerSources([])
     match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix, hint=span_hint)
-    if match.status is not QuoteStatus.unique:
+    if match.span is None:
         return PassageSelectorResolution(match.status)
     if hint.get("kind") == "time" and match.t_start_ms is not None:
         # Times are recomputed from the matched fragment, not trusted from the hint.
@@ -450,10 +449,9 @@ def resolve_passage_selector(
         locator = {
             "kind": "text",
             "fragment_id": str(match.fragment_id),
-            "start_offset": match.raw_start,
-            "end_offset": match.raw_end,
+            "start_offset": match.span.start,
+            "end_offset": match.span.end,
         }
-    assert match.span is not None
     return PassageSelectorResolution(QuoteStatus.unique, locator, (sources.prepared, match.span))
 
 
@@ -468,9 +466,9 @@ def _resolve_pdf_passage(
 ) -> PassageSelectorResolution:
     sources = reads.pdf_texts[media_id]
     match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix)
-    start_offset = match.raw_start
-    if start_offset is None:
+    if match.span is None:
         return PassageSelectorResolution(match.status)
+    start_offset = match.span.start
     page_number = next(
         (page for page, start, end in reads.pdf_pages[media_id] if start <= start_offset < end),
         None,
@@ -485,7 +483,6 @@ def _resolve_pdf_passage(
             and isinstance(hint.get("quads"), list)
         ):
             locator["quads"] = hint["quads"]
-    assert match.span is not None
     return PassageSelectorResolution(QuoteStatus.unique, locator, (sources.prepared, match.span))
 
 

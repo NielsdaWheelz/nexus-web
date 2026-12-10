@@ -578,15 +578,15 @@ def ask_page_context(
     words = _pdf_words(db, media_id, span["start_offset"], span["end_offset"])
     if not words:
         return result
-    match = text_quote.place(
+    placement = text_quote.place(
         text_quote.OwnerSources.literal(words),
         exact=exact,
-    )
-    if match.raw_start is None or match.raw_end is None:
+    ).span
+    if placement is None:
         if len(words) <= 1024:
             result.append(("page text", words))
         return result
-    before, after = match.raw_start, match.raw_end
+    before, after = placement.start, placement.end
     if before:
         result.append(
             (

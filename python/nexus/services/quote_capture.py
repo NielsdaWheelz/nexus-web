@@ -64,9 +64,8 @@ def resolve_quote(
             text_quote.QuoteStatus.empty_exact: (ApiErrorCode.E_INVALID_REQUEST, "quote is blank"),
         }[match.status]
         raise ApiError(code, message)
-    assert match.fragment_id is not None and match.raw_start is not None
-    assert match.raw_end is not None and match.span is not None
-    start, end = match.raw_start, match.raw_end
+    assert match.fragment_id is not None and match.span is not None
+    start, end = match.span.start, match.span.end
     fragment = db.get(Fragment, match.fragment_id)
     reading = db.get(Media, media.id)
     if fragment is None or reading is None:

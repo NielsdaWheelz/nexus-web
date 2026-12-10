@@ -1,6 +1,6 @@
 # document maps exceed 400 ms with 200 highlights
 
-opening the map for a media or its part can take more than 400 ms with 200 visible highlights. this predates prepared placement sources. the coordinates pr 3 review set 400 ms as the wall-time target for a map with 200 marks.
+opening the map for a media or its part can take more than 400 ms with 200 visible highlights. this predates prepared placement sources. [rule 3 of the reader contract](../reader.md#rules-for-all-three) sets the 400 ms wall-time budget for the first correct usable result.
 
 reproduce with a web article and a part covering its text, 200 valid nonoverlapping highlight anchors, and one admitted viewer. time `write_reader_document_map` from entry until the last response byte is serialized. on 2026-12-10 the fixture held 1,834 canonical code points. main (`35d3e03dc`) and coordinates pr 3 each ran five cold and five warm samples in interleaved pairs against the same lab database and article. times below are milliseconds. parentheses show the range.
 

@@ -1241,8 +1241,8 @@ class LocationReads:
     fragments: list[Any]
     pdfs: dict[UUID, tuple[int | None, text_quote.OwnerSources | None]]
     pages: list[Any]
-    notes: dict[UUID, tuple[str, text_quote.OwnerSources]]
-    annotations: dict[UUID, tuple[str, text_quote.OwnerSources]]
+    notes: dict[UUID, text_quote.OwnerSources]
+    annotations: dict[UUID, text_quote.OwnerSources]
     messages: dict[UUID, Any]
     passages: locator_resolver.PassageSourceReads
 
@@ -1352,13 +1352,13 @@ def location_reads(
     from nexus.services.note_bodies import read_notes
 
     notes = {
-        id_: (row.body_text, text_quote.OwnerSources.literal(row.body_text))
+        id_: text_quote.OwnerSources.literal(row.body_text)
         for id_, row in read_notes(db, viewer_id=viewer_id, note_ids=note_ids).items()
     }
     from nexus.services.highlights import read_highlight_annotations
 
     annotations = {
-        id_: (row.body_text, text_quote.OwnerSources.literal(row.body_text))
+        id_: text_quote.OwnerSources.literal(row.body_text)
         for id_, row in read_highlight_annotations(
             db,
             viewer_id=viewer_id,
@@ -1489,16 +1489,16 @@ def current_locator(
             return None
         return _with_words(raw, words)
     if kind == "highlight_annotation_offsets":
-        annotation = reads.annotations.get(owner.id)
+        sources = reads.annotations.get(owner.id)
         if (
             owner.scheme != "highlight"
             or target.field != "annotation"
             or str(owner.id) != raw["highlight_id"]
-            or annotation is None
+            or sources is None
             or exact is None
         ):
             return None
-        words, sources = annotation
+        words = sources.entries[0].words
         digest = hashlib.sha256(words.encode("utf-8")).hexdigest()
         start, end = raw["start_offset"], raw["end_offset"]
         if (
@@ -1507,45 +1507,44 @@ def current_locator(
             and words[start:end] == exact
         ):
             return raw
-        match = text_quote.place(
+        span = text_quote.place(
             sources,
             exact=exact,
             prefix=prefix,
             suffix=suffix,
             hint=(None, start, end),
-        )
-        if match.status is not text_quote.QuoteStatus.unique:
+        ).span
+        if span is None:
             return None
         return _with_words(
             {
                 **raw,
-                "start_offset": match.raw_start,
-                "end_offset": match.raw_end,
+                "start_offset": span.start,
+                "end_offset": span.end,
                 "body_sha256": digest,
             },
-            words[match.raw_start : match.raw_end],
+            words[span.start : span.end],
         )
     if kind == "note_block_offsets":
-        note = reads.notes.get(owner.id)
-        if note is None or exact is None:
+        sources = reads.notes.get(owner.id)
+        if sources is None or exact is None:
             return None
-        words, sources = note
-        match = text_quote.place(
+        span = text_quote.place(
             sources,
             exact=exact,
             prefix=prefix,
             suffix=suffix,
             hint=(None, raw["start_offset"], raw["end_offset"]),
-        )
-        if match.status is not text_quote.QuoteStatus.unique:
+        ).span
+        if span is None:
             return None
         located = {
             **raw,
-            "start_offset": match.raw_start,
-            "end_offset": match.raw_end,
+            "start_offset": span.start,
+            "end_offset": span.end,
             "body_version": None,
         }
-        return _with_words(located, words[match.raw_start : match.raw_end])
+        return _with_words(located, sources.entries[0].words[span.start : span.end])
     if kind == "message_offsets":
         message = reads.messages.get(UUID(raw["message_id"]))
         if (
@@ -1575,21 +1574,20 @@ def current_locator(
             return None
         # Historical geometry has no publication proof: a unique current quote can recover
         # its page, never the old boxes.
-        hit = text_quote.place(
+        span = text_quote.place(
             sources,
             exact=exact,
             prefix=prefix,
             suffix=suffix,
-        )
-        start, end = hit.raw_start, hit.raw_end
-        if start is None or end is None:
+        ).span
+        if span is None:
             return None
         pages = [
             page
             for page in reads.pages
             if page["media_id"] == owner.id
-            and page["start_offset"] <= start < page["end_offset"]
-            and end <= page["end_offset"]
+            and page["start_offset"] <= span.start < page["end_offset"]
+            and span.end <= page["end_offset"]
         ]
         if len(pages) != 1:
             return None

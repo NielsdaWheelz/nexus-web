@@ -59,8 +59,6 @@ class OwnerSources:
 class OwnerQuoteMatch:
     status: QuoteStatus
     fragment_id: UUID | None = None
-    raw_start: int | None = None
-    raw_end: int | None = None
     span: Span | None = None
     t_start_ms: int | None = None
     t_end_ms: int | None = None
@@ -107,8 +105,6 @@ def place(
         return OwnerQuoteMatch(
             QuoteStatus.unique,
             fragment,
-            span.start,
-            span.end,
             span,
             source.t_start_ms,
             source.t_end_ms,
