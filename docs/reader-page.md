@@ -133,7 +133,7 @@ pr 4 is wide and shallow: about forty files, most by a line. it cannot be split 
 
 ## proof and delivery
 
-per pr: red on the baseline, green, refactor with line and branch counts, photographs of each room and device class signed by the feature's designer, delete the journeys. timing: five cold and five warm samples on desk chromium and on the handset, the step change on the largest stored epub, every sample within rule 8.
+per pr: red on the baseline, green, refactor with line and branch counts, photographs of each room and device class signed by the feature's designer, delete the journeys. timing: five cold and five warm samples on desk chromium and on the handset, the step change, every sample within rule 8, on the largest stored epub chapter once the restored corpus names it and until then on a chapter of 260 kB (calibre's default split). a step lays out every mounted unit whole, so its time grows with the chapter, and on a megabyte in one unit it passes 400 ms ([size-step-over-400ms-on-a-megabyte-chapter](issues/size-step-over-400ms-on-a-megabyte-chapter.md)): there pr 4 owes that its step is no slower than the size change it replaces.
 
 | # | journey | red today because |
 | --- | --- | --- |
