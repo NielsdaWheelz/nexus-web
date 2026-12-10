@@ -373,10 +373,13 @@ def _passage_identities(
             source_reads=sources,
         )
         if resolution.status is QuoteStatus.unique:
+            assert resolution.context_span is not None
+            prepared, span = resolution.context_span
+            context = prepared.context(span)
             keys[uri] = (
                 owner,
                 passage_anchors.compute_anchor_key(
-                    exact=normalized, prefix=resolution.prefix, suffix=resolution.suffix
+                    exact=normalized, prefix=context.prefix, suffix=context.suffix
                 ),
             )
     bindings = [{"source_ref": owner.uri, "semantic_key": key} for owner, key in keys.values()]

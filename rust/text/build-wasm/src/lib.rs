@@ -72,3 +72,57 @@ pub fn passage_id(
         .map_err(|_| JsError::new("invalid account id"))?;
     Ok(quote::passage_id(account, source_ref, exact, prefix, suffix).to_string())
 }
+
+#[wasm_bindgen]
+pub struct Source(quote::Source);
+
+#[wasm_bindgen]
+impl Source {
+    #[wasm_bindgen(constructor)]
+    pub fn new(text: String, fragment: u32, base: u32, start_cut: bool, end_cut: bool) -> Source {
+        Self(quote::Source {
+            text,
+            fragment,
+            base,
+            start_cut,
+            end_cut,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct Span(quote::Span);
+
+#[wasm_bindgen]
+impl Span {
+    #[wasm_bindgen(constructor)]
+    pub fn new(fragment: u32, start: u32, end: u32) -> Span {
+        Span(quote::Span {
+            fragment,
+            start,
+            end,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct Sources(quote::Sources);
+
+#[wasm_bindgen]
+impl Sources {
+    #[wasm_bindgen(constructor)]
+    pub fn new(sources: Vec<Source>) -> Self {
+        Self(quote::Sources::new(
+            sources.into_iter().map(|s| s.0).collect(),
+        ))
+    }
+
+    pub fn place(&self, hint: Option<Span>, exact: &str, prefix: &str, suffix: &str) -> Vec<u32> {
+        match self.0.place(hint.map(|h| h.0), exact, prefix, suffix) {
+            quote::Placed::One(s) => vec![0, s.fragment, s.start, s.end],
+            quote::Placed::Many => vec![1],
+            quote::Placed::None => vec![2],
+            quote::Placed::Empty => vec![3],
+        }
+    }
+}

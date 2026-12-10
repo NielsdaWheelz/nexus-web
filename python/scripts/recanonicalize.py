@@ -424,7 +424,7 @@ def count_passages(db: psycopg.Connection[DictRow]) -> None:
 def count_anchors(db: psycopg.Connection[DictRow]) -> None:
     outcomes: Counter[str] = Counter()
     media_id = capture_id = None
-    sources: list[rule.Source] = []
+    sources: rule.Sources | None = None
     fragments: list[UUID] = []
     scope = text_scope_rows_sql("SELECT %(media)s::uuid AS media_id")
     with db.cursor("recanonicalize_anchors") as cursor:
@@ -436,7 +436,7 @@ def count_anchors(db: psycopg.Connection[DictRow]) -> None:
         """)
         for row in cursor:
             media, capture = row["anchor_media_id"], row["x_post_capture_id"]
-            if (media, capture) != (media_id, capture_id) or not sources:
+            if (media, capture) != (media_id, capture_id) or sources is None:
                 media_id, capture_id = media, capture
                 if media is not None:
                     rows = db.execute(
@@ -460,7 +460,7 @@ def count_anchors(db: psycopg.Connection[DictRow]) -> None:
                     """,
                         (capture,),
                     )
-                fragments, sources = [], []
+                fragments, offered = [], []
                 for item in rows:
                     text, start, end = (
                         item["canonical_text"],
@@ -469,7 +469,7 @@ def count_anchors(db: psycopg.Connection[DictRow]) -> None:
                     )
                     if item["id"] not in fragments:
                         fragments.append(item["id"])
-                    sources.append(
+                    offered.append(
                         rule.Source(
                             text=text[start:end],
                             fragment=fragments.index(item["id"]),
@@ -478,6 +478,7 @@ def count_anchors(db: psycopg.Connection[DictRow]) -> None:
                             end_cut=end < len(text),
                         )
                     )
+                sources = rule.Sources(offered)
             hint = (
                 rule.Span(
                     fragment=fragments.index(row["fragment_id"]),
@@ -487,7 +488,7 @@ def count_anchors(db: psycopg.Connection[DictRow]) -> None:
                 if row["fragment_id"] in fragments
                 else None
             )
-            placed = rule.place(sources, hint, row["exact"], row["prefix"], row["suffix"])
+            placed = sources.place(hint, row["exact"], row["prefix"], row["suffix"])
             outcome = type(placed).__name__.split(".")[-1]
             outcomes[outcome] += 1
             if isinstance(placed, rule.Placed.ONE):
