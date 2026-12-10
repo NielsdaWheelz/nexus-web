@@ -82,17 +82,19 @@ class ReaderEvidenceProjection:
     markers: list[tuple[ReaderMarkerOrder, bytes]]
 
 
+def _direct_fact(connection: IncidentConnection) -> ReaderDirectFactOut:
+    return ReaderDirectFactOut(
+        edge_id=connection.edge_id,
+        origin=connection.origin,
+        ordinal=connection.ordinal,
+        rationale=connection.rationale,
+    )
+
+
 def add_direct_fact(root: ReaderEvidenceRootOut, connection: IncidentConnection) -> None:
     """Keep the first exact edge on the root and expose rationale for machine facts."""
     if all(fact.edge_id != connection.edge_id for fact in root.direct_facts):
-        root.direct_facts.append(
-            ReaderDirectFactOut(
-                edge_id=connection.edge_id,
-                origin=connection.origin,
-                ordinal=connection.ordinal,
-                rationale=connection.rationale,
-            )
-        )
+        root.direct_facts.append(_direct_fact(connection))
 
 
 def build_reader_evidence(
@@ -378,17 +380,13 @@ def build_reader_evidence(
         }
         for edge, near, other, resolution in occurrences:
             item = far_items[other.uri]
+            incoming = edge.target_scheme == "passage_anchor" and edge.target_id == near.id
             root = ReaderEvidenceRootOut(
                 ref=other.uri,
                 near=near.uri,
                 content=ReaderEvidenceResourceOut(item=item),
                 resolution=resolution,
-            )
-            add_direct_fact(
-                root,
-                incident_connection(
-                    edge, item, edge.target_scheme == "passage_anchor" and edge.target_id == near.id
-                ),
+                direct_facts=[_direct_fact(incident_connection(edge, item, incoming))],
             )
             key = evidence_root_key(root)
             first_facts[key] = len(first_facts)
