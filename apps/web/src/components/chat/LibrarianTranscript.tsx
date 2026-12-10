@@ -11,6 +11,7 @@ import { codepointLength, codepointToUtf16 } from "@nexus/authored/codepoints";
 import { imprintOf, retryLabel } from "@/lib/chat/turnFace";
 import type { Timeline, Turn, TurnKey } from "@/lib/chat/wire";
 import { useChatDraft } from "@/lib/chat/drafts";
+import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneIsPresented, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
 import { useSourceArrival, useArrivalFailure } from "@/lib/reader/sourceArrival";
 import { useHydratedBrowserTimeZone } from "@/lib/time/browserTimeZone";
@@ -52,7 +53,7 @@ function containsTarget(event: SyntheticEvent<HTMLElement>): boolean {
 }
 
 /** The timeline's mounted scroll owner; search mounts a separate result surface. */
-export default function LibrarianTranscript({ history, adopted, messageId, queryKey, retryBlocked, onRetry, scrollport, actionSlot, reveal, retireReveal }: {
+export default function LibrarianTranscript({ history, adopted, messageId, queryKey, retryBlocked, onRetry, scrollport, actionSlot, reveal, retireReveal, onHead }: {
   queryKey: string;
   messageId: string | null;
   history: ServerValue<Timeline>;
@@ -63,6 +64,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   actionSlot: HTMLDivElement | null;
   reveal: LibrarianReveal | null;
   retireReveal(request: LibrarianReveal): void;
+  onHead(title: string | null): void;
 }) {
   const { accountId } = useAuthenticatedAccount();
   const runtime = requirePaneRuntime(usePaneRuntime(), "librarian transcript");
@@ -144,6 +146,33 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
       saveReadingPosition({ queryKey, position: scrollHandle.current?.captureReadingPosition() ?? null });
     }, view);
   scrollHandle.current = scroll.handle;
+  const { subscribeGeometry } = scroll.handle;
+  useLayoutEffect(() => {
+    if (!visible || !presented) return;
+    let named: string | undefined;
+    const measure = () => {
+      const band = paneVisibleBand(scrollport);
+      const slot = band.bottom > band.top
+        ? Array.from(transcript.current?.querySelectorAll<HTMLElement>("[data-chat-run]") ?? []).find(row => {
+          const rect = row.getBoundingClientRect();
+          return rect.top < band.top && rect.bottom > band.top;
+        })
+        : undefined;
+      const question = slot?.querySelector('[data-role="user"] [data-message-content]');
+      const answer = slot?.querySelector('[data-role="assistant"] [data-message-content]')?.getBoundingClientRect();
+      const run = question && question.getBoundingClientRect().bottom <= band.top
+        && answer && answer.top <= band.top && answer.bottom > band.top ? slot?.dataset.chatRun : undefined;
+      if (run === named) return;
+      named = run;
+      onHead(run === undefined ? null : question?.textContent?.split(/\r?\n/, 1)[0].trim() || null);
+    };
+    measure();
+    const unsubscribe = subscribeGeometry(measure);
+    return () => {
+      unsubscribe();
+      if (named !== undefined) onHead(null);
+    };
+  }, [onHead, presented, scrollport, subscribeGeometry, visible]);
   const references = useLibrarianReferences({ scope, queryKey, turns, ready: history.status === "ready", port: scrollport, transcript, scroll: scroll.handle });
   const restoreReady = restoreId === null || bodies.get(restoreId) !== null || !order.some(key => key.run_id === restoreId)
     || bodies.unavailable(restoreId) || bodies.error(restoreId) !== null;

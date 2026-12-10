@@ -180,10 +180,10 @@ export default function Librarian() {
   return <div className={styles.surface}>
     <div ref={setPort} className={styles.scrollport} tabIndex={0} aria-label="librarian reading pane">
       <LibrarianVisit key={visitId} port={port} history={history} onReaderDisplacement={onReaderDisplacement}>
-        {port && reads.timeline && reads.query.kind === "Timeline"
+        {onHead => port && reads.timeline && reads.query.kind === "Timeline"
           ? <LibrarianTranscript key={reads.timeline.key} queryKey={reads.timeline.key} messageId={reads.query.messageId}
               scrollport={port} actionSlot={actionSlot} reveal={arrival?.visitId === visitId ? arrival.reveal : null} retireReveal={retireReveal}
-              history={history} adopted={adopted} retryBlocked={retryBlocked} onRetry={retryTurn} />
+              history={history} adopted={adopted} retryBlocked={retryBlocked} onRetry={retryTurn} onHead={onHead} />
           : reads.query.kind === "InvalidLink" ? <div className={styles.transcript}>
               <Fact line={{ fact: "this conversation link is invalid." }} />
               <Button className={styles.openLatest} onClick={() => router.replace("/librarian")}>open latest</Button>
@@ -209,7 +209,7 @@ function LibrarianVisit({ port, history, onReaderDisplacement, children }: {
   port: HTMLDivElement | null;
   history: ServerValue<Timeline>;
   onReaderDisplacement(): void;
-  children: ReactNode;
+  children(onHead: (title: string | null) => void): ReactNode;
 }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "LibrarianVisit");
   const reads = useLibrarianEntryReads();
@@ -218,11 +218,12 @@ function LibrarianVisit({ port, history, onReaderDisplacement, children }: {
   const { searching, query, refresh } = search;
   const { router, activateTarget } = runtime;
   const { refetch } = history;
+  const [head, setHead] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (invalid && port) writeScrollPosition(port, 0);
   }, [invalid, port]);
   usePaneReturnReady(search.searching ? search.ready : reads.timeline === null || history.status !== "loading");
-  usePaneChrome({ menuActions: [{
+  usePaneChrome({ displayTitle: searching ? undefined : head ?? undefined, menuActions: [{
     kind: "command", id: "ReadingBrief.Edit", label: "Edit reading brief…", icon: null, restoreFocusOnClose: false,
     onSelect: ({ openIntent }) => {
       const entry = { kind: "FocusReadingBrief" } as const;
@@ -243,5 +244,5 @@ function LibrarianVisit({ port, history, onReaderDisplacement, children }: {
       }
       return null;
     } } });
-  return <div className={styles.visit}>{search.searching ? search.content : children}</div>;
+  return <div className={styles.visit}>{search.searching ? search.content : children(setHead)}</div>;
 }
