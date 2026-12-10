@@ -124,7 +124,7 @@ each pr passes `./scripts/test` alone and reports net handwritten lines and bran
 - the highlight pane's `view in source`.
 - `EdgeCreateInput.source_uri`, `target_uri`.
 - `EvidencePane`'s `hidden` state.
-- the journeys, before merge.
+- the journeys and every test, before merge.
 
 ## proof
 
@@ -151,7 +151,7 @@ each pr passes `./scripts/test` alone and reports net handwritten lines and bran
 | 13 | presentation: every state in the designers' tables, at 200% text, with a screen reader (the quote is heard; the link is short), in forced colours (rows, no pencil, no press), a pdf in the press room | — |
 | 14 | the rewrite on a restore: each converted link is pencil with both ends; each skipped one is yellow and listed; a device with an unseen edit ends as the plan says | — |
 
-red, green, refactor, delete, through `./scripts/lab`; five cold and five warm, desk and handset, each inside rule 15. kept: unit tests of `lemma`, of the painter's fill-else-pencil segment, of the selection guard; server tests of the by-work read (one end, both ends, a sibling part, another viewer's passage, a citation on a passage) and of the tool's two ends.
+red, green, refactor, delete, through `./scripts/lab`; five cold and five warm, desk and handset, each inside rule 15. no test is kept: this repository has no runner and tracks no test, so a kept one would be a file nobody runs. each journey's cases and evidence stay outside the repository, named in its pull request.
 
 ## decisions and their costs
 
@@ -218,6 +218,8 @@ three reviews, 2026-12-10, each by another model reading the code. the first dra
 a design panel for pr 1 followed, the same day: three designers, two critics, one sheet kept outside the repo. it found that `Passage`'s four props could not feed the full read (hence `whole`), that `more` must sit on its own line and wait for more than its own height, that a table excerpt needs `more` to be seen at all, and that the fixture's bar is the lemma's and not the clamp's. the supervisor cut the sheet's measuring of the `⋯` gap, its second placement rule and its freeze of the fold under focus.
 
 a second panel, for pr 3 and 4, found that near words are a slice of the page and not an excerpt (so the lemma is the entry's and not a density), that two isolates misorder an arabic lemma, that the fixture's figure was set in a type #1239 retired, that the phone has no turn zone yet, and that a gloss written from one end misreads at the other.
+
+the first draft also kept unit and server tests. the repository tracks none and runs none; that sentence is cut.
 
 unverified still: every claim under step 0; that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
 
