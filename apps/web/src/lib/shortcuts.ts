@@ -39,15 +39,29 @@ export const SHORTCUTS = {
   },
   "pane-next": {
     label: "Next pane",
-    description: "Moves to the next visible pane, except while typing or using a menu or dialog.",
+    description: "Moves to the next pane and opens it if shelved, except while typing or using a menu or dialog.",
     key: "ArrowRight",
     shift: true,
     alt: false,
   },
   "pane-previous": {
     label: "Previous pane",
-    description: "Moves to the previous visible pane, except while typing or using a menu or dialog.",
+    description: "Moves to the previous pane and opens it if shelved, except while typing or using a menu or dialog.",
     key: "ArrowLeft",
+    shift: true,
+    alt: false,
+  },
+  "pane-shelve": {
+    label: "Shelve pane",
+    description: "Shelves the current pane, except while typing or using a menu or dialog.",
+    key: "ArrowDown",
+    shift: true,
+    alt: false,
+  },
+  "pane-alone": {
+    label: "Open pane alone",
+    description: "Shelves every other pane, except while typing or using a menu or dialog.",
+    key: "ArrowUp",
     shift: true,
     alt: false,
   },
@@ -62,56 +76,29 @@ export const SHORTCUTS = {
 
 export const NEW_PANE_HINT = "shift-click or shift-enter opens in a new pane";
 
-export const PANE_STRIP_DESCRIPTION = "left/right browse pane titles and close controls, then minimize and layout. home/end reach the first title/last control. enter or space activates. shift+enter opens the focused title's page in a new pane. tab leaves the strip. delete or backspace closes the focused pane. shift+m maximizes or restores layout. shift+h minimizes the focused pane. middle-press closes a chip.";
-
-// These keys belong to the focused toolbar control, not the app-wide matcher.
-export const PANE_STRIP_SHORTCUTS = [
+export const SPINE_SHORTCUTS = [
   {
-    id: "PaneStrip.Browse",
-    title: "Browse pane titles and controls",
-    description: "Moves focus through titles and controls, including minimized panes and disabled minimize. Wraps at either end without activating a pane.",
-    meta: "← / →",
+    id: "PaneSpine.Browse",
+    title: "Browse shelved panes",
+    description: "Moves focus along a run of spines without opening one.",
+    meta: "← / →, Home / End",
   },
   {
-    id: "PaneStrip.Edge",
-    title: "First or last control",
-    description: "Focuses the first title or the layout control without activating it.",
-    meta: "Home / End",
+    id: "PaneSpine.Open",
+    title: "Open shelved pane",
+    description: "Opens the focused spine's pane where it stands. Shift+Enter opens its page in a new pane.",
+    meta: "Enter",
   },
   {
-    id: "PaneStrip.Open",
-    title: "Activate title or control",
-    description: "A title selects its pane and enters its content. Shift-click or Shift+Enter on a title opens its current page in a new pane. A management control keeps focus in the strip.",
-    meta: "Enter / Space",
+    id: "PaneSpine.Close",
+    title: "Close shelved pane",
+    description: "Closes the focused spine's pane once per press. Focus moves to the next spine.",
+    meta: "Delete",
   },
   {
-    id: "PaneStrip.Leave",
-    title: "Leave the strip",
-    description: "Tab or Shift+Tab leaves from the current roving control.",
-    meta: "Tab / Shift+Tab",
-  },
-  {
-    id: "PaneStrip.Close",
-    title: "Close pane",
-    description: "Closes the focused pane once per press. The resource remains available.",
-    meta: "Delete / Backspace",
-  },
-  {
-    id: "PaneStrip.Maximize",
-    title: "Maximize or restore layout",
-    description: "Maximizes the focused pane, or restores the canvas when that pane is already maximized. Focus stays in the strip.",
-    meta: "Shift+M",
-  },
-  {
-    id: "PaneStrip.Minimize",
-    title: "Minimize pane",
-    description: "Minimizes the focused title or close control's pane once per press, keeping focus. The last visible pane stays visible and explains why.",
-    meta: "Shift+H",
-  },
-  {
-    id: "PaneStrip.MiddleClose",
-    title: "Close chip",
-    description: "A middle press closes that pane without selecting it or starting a drag.",
+    id: "PaneSpine.MiddleClose",
+    title: "Close with a middle press",
+    description: "A middle press on a spine closes its pane without opening it.",
     meta: "Middle-click",
   },
 ] as const;
@@ -206,8 +193,8 @@ export function matchesShortcut(
 }
 
 export function formatShortcut(shortcut: Shortcut, platform: PlatformKind): string {
-  const key = shortcut.key === "ArrowRight" ? "→"
-    : shortcut.key === "ArrowLeft" ? "←" : shortcut.key.toUpperCase();
+  const glyph: Partial<Record<Shortcut["key"], string>> = { ArrowRight: "→", ArrowLeft: "←", ArrowUp: "↑", ArrowDown: "↓" };
+  const key = glyph[shortcut.key] ?? shortcut.key.toUpperCase();
   return usesMeta(platform)
     ? `${shortcut.alt ? "⌥" : "⌘"}${shortcut.shift ? "⇧" : ""}${key}`
     : `${shortcut.alt ? "Alt" : "Ctrl"}+${shortcut.shift ? "Shift+" : ""}${key}`;

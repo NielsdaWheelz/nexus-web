@@ -130,7 +130,7 @@
   --navbar-width: 240px;
   --navbar-collapsed-width: 48px;
   --pane-chrome-header-height: max(60px, 3.75rem);
-  --pane-strip-height: 40px;
+  --pane-spine-width: 28px;
   /* platform protection; shell geometry consumes it once. */
   --viewport-safe-top: env(safe-area-inset-top);
   --viewport-safe-right: env(safe-area-inset-right);
@@ -163,6 +163,10 @@
   --highlight-page-purple: #ddccfb;
   --find-page: #06717a;
   --accent-page: var(--brand-fg-on-light);
+}
+
+@media (any-pointer: coarse) {
+  :root { --pane-spine-width: 44px; }
 }
 
 /* The size step resolves in the same viewport class as the workspace. */

@@ -11,7 +11,7 @@ import { useServerValue, type ServerValue, type Visit } from "@/lib/api/serverSt
 import { useRefreshStamp } from "@/lib/consumption/refresh";
 import { LIVE_SOURCE } from "@/lib/catalog/types";
 import { useRemoteGeneration } from "@/lib/native/admissionHooks";
-import { usePaneIsActive, usePaneIsVisible } from "@/lib/panes/paneRuntime";
+import { usePaneIsActive, usePaneIsPresented } from "@/lib/panes/paneRuntime";
 import { feedTargetKey, resolveFeedActionFacts, type FeedActionResolution, type FeedActionResult, type FeedTarget } from "@/lib/feeds/api";
 
 import { definePaneVisitDataKey } from "@/lib/workspace/paneReturnMemento";
@@ -32,7 +32,7 @@ export function useFeedActionFacts(input: {
   const stamp = useChangeStamp("Feeds", "Libraries");
   const admissionGeneration = useRemoteGeneration();
   const active = usePaneIsActive();
-  const visible = usePaneIsVisible();
+  const visible = usePaneIsPresented();
   const foreground = useRefreshStamp(active && visible, 0);
   const stale = JSON.stringify([stamp, input.refresh, foreground, admissionGeneration]);
   const targets = [...new Map(input.targets.map(target => [feedTargetKey(target), target])).entries()]

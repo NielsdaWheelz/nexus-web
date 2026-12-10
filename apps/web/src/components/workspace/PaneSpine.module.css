@@ -1,0 +1,133 @@
+/* A shelved pane, quiet: recessed below the page, muted ink until hovered or focused.
+   Its trailing hairline is the row's divider, as PaneShell's border is for a shown pane.
+   Every transition reads --duration-fast, which globals.css zeroes under reduced motion. */
+.spine {
+  container: spine / inline-size;
+  display: flex;
+  flex: 0 1 var(--pane-spine-width);
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  border-inline-end: var(--stroke-hairline) solid var(--edge-subtle);
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
+  transition:
+    background-color var(--duration-fast) var(--ease-glide),
+    color var(--duration-fast) var(--ease-glide);
+}
+
+.spine:is(:hover, :has(:focus-visible)) {
+  background: var(--surface-hover);
+  border-inline-end-color: var(--edge);
+  color: var(--ink);
+}
+
+.stand {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.stand:focus-visible {
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* The header band: a pane header's height and foot hairline, so the row's bands line up. */
+.glyph {
+  position: relative;
+  display: grid;
+  flex: none;
+  align-self: stretch;
+  place-items: center;
+  block-size: var(--pane-chrome-header-height);
+}
+
+.glyph::after {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: var(--stroke-hairline);
+  background: transparent;
+  content: "";
+}
+
+/* vertical-rl turns Latin a quarter clockwise, so it reads downward; CJK stands upright. */
+.name {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  margin-top: var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-tight);
+}
+
+/* The Solar names its spines in the header's display face, at the size its hairlines need. */
+:global([data-theme="elvish"]) .name {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+}
+
+.close {
+  --control-min-size: 0px;
+  --control-icon-size: var(--space-4);
+  --control-radius: 0;
+  flex: none;
+  inline-size: 100%;
+  block-size: var(--size-lg);
+  opacity: 0;
+}
+
+.spine:is(:hover, :has(:focus-visible)) .close {
+  opacity: 1;
+}
+
+.spine .close:hover {
+  background: var(--surface-active);
+}
+
+@media (any-pointer: coarse) {
+  .close {
+    block-size: var(--size-xl);
+    opacity: 1;
+  }
+}
+
+/* Too many: a sliver keeps its band, its button and its spoken name; Delete and a middle
+   press still close it. */
+@container spine (width < 20px) {
+  .glyph > *,
+  .name,
+  .close {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .glyph::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .stand:focus-visible {
+    outline-color: CanvasText;
+  }
+}

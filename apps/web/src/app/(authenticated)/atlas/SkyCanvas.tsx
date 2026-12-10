@@ -4,7 +4,7 @@
 // motion), draws only while its pane is on screen, lets a drag turn the dome and
 // turns a tap (< 4 px of travel) into a pick of the nearest star within 22 px.
 import { useEffect, useRef, type PointerEvent } from "react";
-import { usePaneIsVisible } from "@/lib/panes/paneRuntime";
+import { usePaneIsPresented } from "@/lib/panes/paneRuntime";
 import styles from "./atlas.module.css";
 import { drawSky, fitCanvas, nearestStar, type Scene, type Star } from "./sky";
 
@@ -20,7 +20,7 @@ export default function SkyCanvas({
   readonly onHover: (star: Star | null) => void;
   readonly onPick: (star: Star | null, event: PointerEvent<HTMLCanvasElement>) => void;
 }) {
-  const visible = usePaneIsVisible();
+  const visible = usePaneIsPresented();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef(scene);
   sceneRef.current = scene;

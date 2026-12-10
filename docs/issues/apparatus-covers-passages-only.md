@@ -24,8 +24,8 @@ as they are.
   refuses such a quote.
 
 impact: "pencil if and only if its row" holds for the librarian's passages in
-books and articles, not for these. how many discovery facts end at a span is
-unknown; the apparatus's step 0 census counts them.
+books and articles. the production census on 2026-12-10 counted 797 discovery
+facts that end at an evidence span.
 
 resolved when each is read and inked by the same rule, or the owner rules that
 it should not be.
