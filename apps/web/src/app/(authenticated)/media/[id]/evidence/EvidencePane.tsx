@@ -29,7 +29,8 @@ import type { MediaAnnotationsState } from "../annotations";
 import EvidenceRow, { type EvidenceActions, type EvidenceEntry, type EvidenceLead, type EvidenceOpenRequest } from "./EvidenceRow";
 import styles from "./EvidencePane.module.css";
 import { useMarginLayout, type MarginMeasurement, type MarginSource } from "@/lib/margin/useMarginLayout";
-import { evidenceRootKey, extentKey, facets, FILTER_ICONS, FILTER_LABELS, FILTERS, inViewportSpan, matches, passageAnchor, revealFacet, rootExtent, type Filter } from "./model";
+import { anchorKey } from "@/lib/documentReader/anchors";
+import { evidenceRootKey, facets, FILTER_ICONS, FILTER_LABELS, FILTERS, inViewportSpan, matches, passageAnchor, revealFacet, rootExtent, type Filter } from "./model";
 
 interface ConnectionsView {
   following: boolean;
@@ -174,7 +175,7 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
       if (!extent) return [];
       const at = extent.kind === "text" ? structure.fraction(extent.start)
         : positions.get(entry.kind === "remote" ? evidenceRootKey(entry.root) : entry.kind === "highlight" ? entry.annotation.id : entry.link.resource.ref) ?? Number.POSITIVE_INFINITY;
-      return [{entry, extent, at, key: extentKey(extent.anchor)}];
+      return [{entry, extent, at, key: anchorKey(extent.anchor)}];
     }).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key) || a.entry.key.localeCompare(b.entry.key));
     return {placed: ordered.map(({entry}) => entry), places: new Map(ordered.map(place => [place.entry.key, place]))};
   }, [document, entries, state.markers]);
@@ -194,9 +195,10 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
     if (!doc) return leads;
     let previous: string | null = null;
     for (const entry of admitted) {
-      if (!places.has(entry.key)) break;
+      const place = places.get(entry.key);
+      if (!place) break;
       const lead = entryLead(entry, doc, actions.mediaLanguage, aligned);
-      const key = lead ? extentKey(lead.anchor) : null;
+      const key = lead ? place.key : null;
       if (lead) leads.set(entry.key, { ...lead, repeated: key === previous });
       previous = key;
     }

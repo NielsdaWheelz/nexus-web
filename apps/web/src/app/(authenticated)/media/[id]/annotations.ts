@@ -24,7 +24,8 @@ import type { Decorations, Mark, MarkAnchor, NoteRef } from "@/lib/documentReade
 import { localPoint, structureOf, type ReaderDocument } from "@/lib/documentReader/model";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { localResourceLabel } from "@/lib/resources/localResource";
-import { evidenceRootKey, extentKey, factFacet, facets, markerFacet, passageAnchor, rootExtent, type EvidenceRoot, type Filter } from "./evidence/model";
+import { anchorKey } from "@/lib/documentReader/anchors";
+import { evidenceRootKey, factFacet, facets, markerFacet, passageAnchor, rootExtent, type EvidenceRoot, type Filter } from "./evidence/model";
 
 type WireDocumentMap = Schema<"ReaderDocumentMapOut">;
 type WireCaptureMap = Schema<"ReaderCaptureDocumentMapOut">;
@@ -300,7 +301,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
           && root.direct_facts.some(fact => fact.origin === "assistant" || factFacet(fact) === "citations")) {
           const anchor = passageAnchor(root.resolution, doc);
           if (anchor) {
-            const extent = extentKey(anchor);
+            const extent = anchorKey(anchor);
             const pencil = pencils.get(extent) ?? { anchor, entries: [] };
             pencil.entries.push({ id: key, facets: facets(root) });
             pencils.set(extent, pencil);
