@@ -14,6 +14,7 @@ import { remoteArtwork } from "@/components/ui/Artwork";
 import { isStaleBuild } from "@/lib/api/client";
 import type { Schema } from "@/lib/api/wire";
 import type { HereRow, MenuOrigin, Thing } from "@/lib/menus/subject";
+import { isOwnedAuthoredResource, useAuthoredThingReader } from "@/lib/menus/useAuthoredThing";
 import type { NexusRow } from "@/lib/nexus/model";
 import { rowPrimaryText } from "@/lib/nexus/rowText";
 import { NEXUS_COMMANDS } from "@/lib/nexus/query";
@@ -139,7 +140,9 @@ export function hasNexusMenu(row: NexusRow): boolean {
   const hasRef = row.secondary?.kind === "TargetMenu" && row.secondary.resourceRef !== null;
   const { item, actionOwner } = row;
   const body = item?.preview.body;
-  return Boolean(row.matchingPassage) || body?.kind === "passage" && body.capture_revision !== null
+  const local = row.localMatch?.resource;
+  return local !== undefined && isOwnedAuthoredResource(local)
+    || Boolean(row.matchingPassage) || body?.kind === "passage" && body.capture_revision !== null
     || row.action.kind === "Available" && (item !== undefined || hasRef || row.key.startsWith("Destination:"))
     || item !== undefined && (actionOwner != null || itemLinkSource(item) !== null);
 }
@@ -152,12 +155,14 @@ function sameActivation(opened: ResourceItem | undefined, current: ResourceItem 
 export function useNexusMenu(controller: NexusController, rows: readonly NexusRow[], {
   returnFocus, showExcerpt,
 }: { returnFocus?: MenuOrigin["returnFocus"]; showExcerpt?: (item: ResourceItem, opener: HTMLElement | null) => void } = {}) {
+  const readAuthored = useAuthoredThingReader();
   const live = useRef({ controller, rows });
   live.current = { controller, rows };
   return useThingMenu(opener => {
     const row = rows.find(row => row.key === opener.dataset.nexusControl);
     if (!row) return null;
     const { item, actionOwner } = row;
+    const authored = readAuthored(row.localMatch?.resource ?? null);
     const body = item?.preview.body;
     const summary = actionOwner?.kind === "Media" ? actionOwner.summary
       : body?.kind === "media" ? body.media_summary : null;
@@ -165,7 +170,7 @@ export function useNexusMenu(controller: NexusController, rows: readonly NexusRo
       ? actionOwner.library : null;
     const thing: Thing = summary ? { kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null }
       : library ? { kind: "Library", library }
-      : item && actionOwner?.kind === "Message" ? { kind: "Message", ref: item.action_ref, turn: actionOwner } : { kind: "Ref" };
+      : item && actionOwner?.kind === "Message" ? { kind: "Message", ref: item.action_ref, turn: actionOwner } : authored.thing();
 
     const stillShown = () => {
       const { controller: current, rows } = live.current;
@@ -206,7 +211,7 @@ export function useNexusMenu(controller: NexusController, rows: readonly NexusRo
       } },
       link: item ? itemLinkSource(item) : directLinkSource(ref, row.label),
       here,
-      revalidate: item ? () => controller.revalidateResource(item) : () => {},
+      revalidate: authored.owned ? authored.revalidate : item ? () => controller.revalidateResource(item) : () => {},
     };
   }, { returnFocus });
 }

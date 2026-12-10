@@ -1,13 +1,12 @@
-# nexus search lacks authored menu owner facts
+# signed authored nexus menu qualification
 
-desktop nexus now projects its menu from the rendered result. a local authored
-match carries its search evidence and activation, while the old contextual menu
-asked the authored reader for the action principal’s permissions and state when
-it opened. the shared menu offers a ref’s open and link rows until it has that
-authoritative record. this leaves local authored commands unavailable in nexus.
+nexus now binds the rendered local match to the same authored menu reader as
+search and work. focused chromium proved that the menu chooses the owner’s
+editor with the rendered note’s exact ref, and that opening wakes the local
+reader. the signed todo chooser and sync receipt remain to verify.
 
-create a local todo and find its title in desktop nexus. compare the result
-menu with the todo’s own menu. verify resolution on the integrated c, d and f
-stack when the result receives the same typed authored owner at render, opens
-with the same admitted verbs, and dispatches a retained status or editor choice
-through that owner without an actions read on open.
+create a todo in the real daily agenda and find it by title in phone nexus.
+resolve when the result offers the same status and due date rows, choosing
+status changes exactly that todo in the signed sync feed, and opening the
+menu produces no request to the resource actions endpoint. the staged
+`menus-f-local-authored-nexus.spec.ts` drives this journey.
