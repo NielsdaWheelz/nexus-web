@@ -55,6 +55,7 @@ export function deviceFor({ ctx, busy }: ReturnType<typeof useActionRuntime>, th
   const ref = thing.kind === "Feed" || thing.kind === "FeedRead" ? feedRef(thing.feed)
     : thing.kind === "Library" ? `library:${thing.library.id}`
     : thing.kind === "Message" || thing.kind === "Capture" ? thing.ref
+    : thing.kind === "Authored" ? thing.record.ref
     : thing.kind === "External" && id === "" ? `external:${thing.media.target}` : `media:${id}`;
   const keys = busyActionIds(activity, ref);
   const { state, queue } = ctx.player;

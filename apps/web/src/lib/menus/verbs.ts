@@ -5,6 +5,7 @@ import type { LecternControl } from "@/lib/lectern/lectern";
 import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import { pinOffers, pinSelection, type PinRef } from "@/lib/offline/pins";
 import type { QueueHeader } from "@/lib/player/queue";
+import { authoredChoices, type AuthoredChoice } from "./authored";
 import { SLOTS, verbDefinition, type Ask, type VerbId } from "./catalog";
 import { externalChoices, type ExternalChoice } from "./external";
 import { feedChoices, type FeedChoice } from "./feed";
@@ -14,7 +15,7 @@ import type { ResourceChoice, ResourceIntent } from "./perform/command";
 import type { MediaChoice, MediaIntent } from "./perform/media";
 import type { HereChoice, HereRow, MediaThing, MenuHead, OpenTarget, Subject } from "./subject";
 
-export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice | HereChoice
+export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice | AuthoredChoice | HereChoice
   | { readonly kind: "Go"; readonly target: OpenTarget; readonly disposition: "Follow" | "Fork" }
   | { readonly kind: "Link"; readonly source: ItemLinkSource };
 
@@ -43,7 +44,7 @@ export type Device = Readonly<{
 }>;
 
 export type AddRow = (verb: VerbId, choice: Choice, reason?: string, key?: string, word?: string) => void;
-type BlockRow = (verb: VerbId, reason: string, key?: string, word?: string) => void;
+export type BlockRow = (verb: VerbId, reason: string, key?: string, word?: string) => void;
 
 const offline = "needs a connection.";
 const ownerOnly = "only its owner can do this.";
@@ -99,6 +100,7 @@ export function verbs(subject: Subject, device: Device): Menu | null {
       break;
     }
     case "External": externalChoices(thing, device, add, block); break;
+    case "Authored": authoredChoices(thing, subject.head.title, device, add, block); break;
     case "Feed":
     case "FeedRead":
     case "Discovery": feedChoices(thing, device, add); break;

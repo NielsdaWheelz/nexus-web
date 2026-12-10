@@ -3,6 +3,7 @@ import { openExternalResource } from "@/lib/resources/activation";
 import { verbDefinition } from "../catalog";
 import type { MenuOrigin } from "../subject";
 import type { Row } from "../verbs";
+import { performAuthored } from "./authored";
 import { performResource, type Run } from "./command";
 import { performExternal } from "./external";
 import { performFeed } from "./feed";
@@ -21,6 +22,7 @@ export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: M
     case "External": return performExternal(choice, ctx, run, origin);
     case "Feed": return performFeed(choice, ctx, run, origin);
     case "Resource": return performResource(choice, ctx, run, origin);
+    case "Authored": return performAuthored(choice, ctx, run, origin, refresh);
     case "Go": {
       const disposition = { kind: choice.disposition };
       const { target } = choice;

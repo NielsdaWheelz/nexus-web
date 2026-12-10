@@ -1,5 +1,6 @@
 import * as Icon from "@/lib/ui/icons";
 import { MEDIA_REMOVAL_CONFIRMATION } from "@/lib/media/removalCopy";
+import type { TodoChoice } from "@/lib/notes/work";
 
 export const SLOTS = ["Go", "Here", "Use", "Keep", "Make", "About", "Danger"] as const;
 type Slot = typeof SLOTS[number];
@@ -20,12 +21,17 @@ export function quoted(title: string): string {
   return `“${chars.slice(0, 24).join("")}${chars.length > 24 ? "…" : ""}”`;
 }
 
-function destroy(word: string, consequence: string, slot: Slot = "Danger"): Verb {
+function destroy(word: string, consequence: string, slot: Slot = "Danger",
+  question = (title: string, act: string) => `${act} ${quoted(title)}?`): Verb {
   const act = word.slice(0, -1);
-  return { slot, class: "Destroy", word, ask: title => ({ question: `${act} ${quoted(title)}?`, consequence, act }) };
+  return { slot, class: "Destroy", word, ask: title => ({ question: question(title, act), consequence, act }) };
 }
 
 const cannotUndo = "this cannot be undone.";
+const deleteNamed = (title: string) => `delete ${quoted(title)}?`;
+const deleteThis = (noun: string) => (title: string) => `delete this ${noun} ${quoted(title)}?`;
+const deleteTracked = "deletes the note everywhere, including every page where it appears. sync ends jarvis access and cancels any reminder.";
+const acknowledged = (definition: Verb, done: string) => ({ ...definition, done });
 
 export const VERBS = {
   Open: verb("Go", "Navigate", "open"),
@@ -81,12 +87,12 @@ export const VERBS = {
   RetryMissing: verb("Keep", "Device", "retry missing content", Icon.Again),
   CancelDownload: verb("Keep", "Device", "cancel download", Icon.Stop),
   RemoveDownload: verb("Keep", "Device", "remove download", Icon.Remove),
-  StopTracking: verb("Keep", "Set", "stop tracking"),
-  ResumeTracking: verb("Keep", "Set", "resume tracking"),
-  StopReviewing: verb("Keep", "Set", "stop reviewing"),
-  ResumeReviewing: verb("Keep", "Set", "resume reviewing"),
-  MakeTodo: verb("Keep", "Set", "make todo"),
-  MakeHabit: verb("Keep", "Set", "repeat daily"),
+  StopTracking: acknowledged(verb("Keep", "Set", "stop tracking"), "tracking stopped."),
+  ResumeTracking: acknowledged(verb("Keep", "Set", "resume tracking"), "tracking resumed."),
+  StopReviewing: acknowledged(verb("Keep", "Set", "stop reviewing"), "reviewing stopped."),
+  ResumeReviewing: acknowledged(verb("Keep", "Set", "resume reviewing"), "reviewing resumed."),
+  MakeTodo: acknowledged(verb("Keep", "Set", "make todo"), "made a todo."),
+  MakeHabit: acknowledged(verb("Keep", "Set", "make daily habit"), "made a daily habit."),
   Chat: verb("Make", "Navigate", "ask the librarian"),
   Share: verb("Make", "Chooser", "share…", Icon.Share),
   LinkTo: verb("Make", "Chooser", "link to…", Icon.Link),
@@ -116,12 +122,12 @@ export const VERBS = {
   RemoveArticles: verb("Danger", "Chooser", "remove articles from libraries…"),
   LeaveLibrary: destroy("leave library…", "you will lose access to this library."),
   DeleteLibrary: destroy("delete library…", "this removes the library for everyone. its things stay in their other libraries."),
-  DeletePage: destroy("delete page…", cannotUndo),
-  DeleteNote: destroy("delete note…", cannotUndo),
-  DeleteTodo: destroy("delete todo…", cannotUndo),
-  DeleteHabit: destroy("delete habit…", cannotUndo),
-  DeleteCard: destroy("delete card…", cannotUndo),
-  DeleteHighlight: destroy("delete highlight…", cannotUndo),
+  DeletePage: acknowledged(destroy("delete page…", "its notes are kept.", "Danger", deleteNamed), "page deleted."),
+  DeleteNote: acknowledged(destroy("delete note…", "pages and notes linked to it are kept.", "Danger", deleteNamed), "note deleted."),
+  DeleteTodo: acknowledged(destroy("delete todo…", deleteTracked, "Danger", deleteThis("todo")), "todo deleted."),
+  DeleteHabit: acknowledged(destroy("delete habit…", deleteTracked, "Danger", deleteThis("habit")), "habit deleted."),
+  DeleteCard: acknowledged(destroy("delete card…", "deletes the note everywhere. its answer stays.", "Danger", deleteThis("card")), "card deleted."),
+  DeleteHighlight: acknowledged(destroy("delete highlight…", "its annotation is deleted too. this cannot be undone.", "Danger", deleteThis("highlight")), "highlight deleted."),
   DeleteTurn: destroy("delete turn…", "the question and answer will be removed."),
   RemoveUpload: destroy("remove upload…", "the upload will stop."),
   Dismiss: verb("Danger", "Device", "dismiss"),
@@ -187,4 +193,9 @@ export type VerbId = keyof typeof VERBS;
 
 export function verbDefinition(id: VerbId): Verb {
   return VERBS[id];
+}
+
+export function todoSaved(choice: TodoChoice): string {
+  if (choice.kind === "Status") return `status set to ${choice.lifecycle.state.replaceAll("_", " ")}.`;
+  return choice.date === null ? "due date cleared." : "due date set.";
 }

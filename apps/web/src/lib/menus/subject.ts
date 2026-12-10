@@ -9,6 +9,7 @@ import type { PlayerDescriptor } from "@/lib/player/playerRuntime";
 import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
 import type { WorkspaceTargetActivationRequest, WorkspaceTargetDisposition } from "@/lib/workspace/targetActivation";
+import type { AuthoredThing } from "./authored";
 import type { VerbId } from "./catalog";
 
 export type MediaThing = Readonly<{
@@ -37,7 +38,7 @@ export type DiscoveryThing = Readonly<{
   candidate: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;
   facts: UnresolvedFeedFacts;
 }>;
-export type Thing = MediaThing | LibraryThing | MessageThing | ExternalThing | FeedThing | FeedReadThing | DiscoveryThing
+export type Thing = MediaThing | LibraryThing | MessageThing | ExternalThing | FeedThing | FeedReadThing | DiscoveryThing | AuthoredThing
   | { readonly kind: "Capture"; readonly ref: `x_capture:${string}` } | { readonly kind: "Ref" };
 
 export function feedRef({ id, kind }: FeedIdentity): string {
