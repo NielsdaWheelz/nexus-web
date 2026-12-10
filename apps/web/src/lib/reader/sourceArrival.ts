@@ -224,6 +224,13 @@ export function useSourceArrival(input: {
     const controller = operation.current;
     const { signal } = controller;
     const pending: ArrivalStatus = { visitId, activationId: intent.activationId, sourceIdentity, pending: true, failure: null };
+    const refuse = (failure: NonNullable<ArrivalStatus["failure"]>) => {
+      spend(intent);
+      if (intent.purpose === "PaintAddress") {
+        remember({ ...intent, phase: "Retired" });
+        publishStatus(null);
+      } else publishStatus({ ...pending, pending: false, failure });
+    };
     if (!admitted) {
       publishStatus(pending);
       if (intent.purpose !== "PaintAddress") latest.current.input.onAttempt?.(signal, intent.target);
@@ -234,8 +241,7 @@ export function useSourceArrival(input: {
     if (intent.target.kind === "x_post" && sourceIdentity === null) return;
     if (!ready && intent.target.kind !== "invalid_destination") return;
     if (intent.target.kind === "invalid_destination") {
-      spend(intent);
-      publishStatus({ ...pending, pending: false, failure: { title: intent.target.reason === "location_too_long" ? "this link is too long to open." : "this link is broken.", error: null } });
+      refuse({ title: intent.target.reason === "location_too_long" ? "this link is too long to open." : "this link is broken.", error: null });
       return;
     }
     if (intent.target.kind === "reader_destination" && intent.target.destination.source_identity !== sourceIdentity) {
@@ -243,13 +249,11 @@ export function useSourceArrival(input: {
       const title = target.kind === "range" || target.kind === "pdf_find"
         ? sourceIdentity === null ? "couldn’t find that match here." : "that match is from another version of this document."
         : sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.";
-      spend(intent);
-      publishStatus({ ...pending, pending: false, failure: { title, error: null } });
+      refuse({ title, error: null });
       return;
     }
     if (intent.target.kind !== "x_post" && intent.sourceIdentity !== null && intent.sourceIdentity !== sourceIdentity) {
-      spend(intent);
-      publishStatus({ ...pending, pending: false, failure: { title: sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.", error: null } });
+      refuse({ title: sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.", error: null });
       return;
     }
     const pinnedIntent = { ...intent, sourceIdentity };
@@ -330,7 +334,7 @@ export function useSourceArrival(input: {
           },
         });
         if (!current()) return;
-        spend(intent);
+        if (outcome !== "Unavailable") spend(intent);
         if (outcome === "Applied" && (target?.kind === "resource" || target?.kind === "source" && target.source.location.kind === "resource")) {
           remember(null);
           publishStatus(null);
@@ -344,9 +348,9 @@ export function useSourceArrival(input: {
           case "Unavailable":
             controller.abort();
             remember({ ...pinnedIntent, phase: "Pending" });
-            publishStatus({ ...pending, pending: false, failure: { title: latest.current.input.resolveLocally ? "couldn’t locate this passage in this version."
+            refuse({ title: latest.current.input.resolveLocally ? "couldn’t locate this passage in this version."
               : intent.target.kind === "reader_destination" && (intent.target.destination.target.kind === "range" || intent.target.destination.target.kind === "pdf_find")
-                ? "couldn’t find that match here." : "couldn’t open that location.", error: null } });
+                ? "couldn’t find that match here." : "couldn’t open that location.", error: null });
             break;
           case "Cancelled":
           case "FailureHandled":
@@ -358,13 +362,12 @@ export function useSourceArrival(input: {
         }
       } catch (error) {
         if (!current() || handleUnauthenticatedApiError(error)) return;
-        spend(intent);
         if (!isApiError(error) || isSameSystemApiDefect(error)) { setDefect({ error }); return; }
         controller.abort();
-        publishStatus({ ...pending, pending: false, failure: {
+        refuse({
           title: "couldn’t open that location.",
           error: intent.target.kind === "message_citation" && error.code === "E_NOT_FOUND" ? null : error,
-        } });
+        });
       }
     };
     void run();

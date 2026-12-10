@@ -226,12 +226,13 @@ function createWorkspaceStore(
     pendingPaneFocus: null,
     pendingPaneEntryDeliveryByPaneId: new Map(initial.panes.flatMap((pane) => {
       const { href } = pane.current_visit;
-      const incoming = bootHref !== null && pane.id === initial.active_primary_pane_id;
+      const active = pane.id === initial.active_primary_pane_id;
+      const incoming = bootHref !== null && active;
       const reader = readerRoute(href);
-      const target = incoming || !reader ? sourceTargetFromHref(href) : null;
+      const target = active || !reader ? sourceTargetFromHref(href) : null;
       const entry: WorkspacePaneEntry | null = resolvePaneRouteModel(href).id === "dailyDate"
         ? {kind: "RevealDailyDate"} : target ? {kind: "InspectSource", target,
-          purpose: !incoming ? "RestoreVisit" : reader && browser.hasSourceOffer(bootHref) ? "PaintAddress" : "Open"} : null;
+          purpose: reader && (!incoming || browser.hasSourceOffer(bootHref)) ? "PaintAddress" : incoming ? "Open" : "RestoreVisit"} : null;
       return entry ? [[pane.id, {
         activationId: crypto.randomUUID(), paneId: pane.id, visitId: pane.current_visit.id, entry,
       }]] : [];
