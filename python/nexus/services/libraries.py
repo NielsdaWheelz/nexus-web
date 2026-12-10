@@ -49,16 +49,13 @@ class LibraryAccess:
     system_key: str | None
     order_revision: int
     role: LibraryRole
+    mutable: bool
     can_add_content: bool
     can_manage: bool
     can_delete: bool
     can_transfer_ownership: bool
     can_leave: bool
     add_content: Literal["allowed", "system", "owner_required", "admin_required"]
-
-    @property
-    def mutable(self) -> bool:
-        return not self.is_default and self.system_key is None
 
     def require_admin(self) -> None:
         if self.role != "admin":
@@ -102,6 +99,7 @@ class LibraryAccess:
             is_default=self.is_default,
             role=self.role,
             order_revision=str(self.order_revision),
+            mutable=self.mutable,
             can_add_content=self.can_add_content,
             can_manage=self.can_manage,
             can_delete=self.can_delete,
@@ -113,16 +111,20 @@ class LibraryAccess:
 def access(db: Session, viewer_id: UUID, library_id: UUID, *, lock: bool) -> LibraryAccess:
     """The library and the viewer's role; E_LIBRARY_NOT_FOUND for a non-member.
     `lock` takes the library row lock (READ COMMITTED writers only)."""
+    # an owner's delete capability is the role-independent mutability decision.
     row = (
         db.execute(
             text(f"""
                 SELECT l.id, l.name, l.owner_user_id, l.is_default, l.system_key,
-                       l.order_revision, m.role, caps.*
+                       l.order_revision, m.role, caps.*, owner_caps.can_delete AS mutable
                 FROM libraries l
                 JOIN memberships m ON m.library_id = l.id AND m.user_id = :viewer_id
                 CROSS JOIN LATERAL public.library_capabilities(
                     l.is_default, l.system_key IS NOT NULL, l.owner_user_id = :viewer_id, m.role = 'admin'
                 ) caps
+                CROSS JOIN LATERAL public.library_capabilities(
+                    l.is_default, l.system_key IS NOT NULL, is_owner => true, is_admin => true
+                ) owner_caps
                 WHERE l.id = :library_id {"FOR UPDATE OF l" if lock else ""}
             """),
             {"library_id": library_id, "viewer_id": viewer_id},
@@ -474,7 +476,14 @@ def join_system_library(db: Session, *, system_key: str, user_id: UUID) -> bool:
 def offline_index(db: Session, viewer_id: UUID) -> list[tuple[LibraryAccess, int]]:
     """The export's non-system library directory, ranked within the caller's snapshot."""
     rows = db.execute(
-        text("SELECT * FROM public.library_index(:viewer_id, false) ORDER BY ordinal"),
+        text("""
+            SELECT l.*, owner_caps.can_delete AS mutable
+            FROM public.library_index(:viewer_id, false) l
+            CROSS JOIN LATERAL public.library_capabilities(
+                l.is_default, l.system_key IS NOT NULL, is_owner => true, is_admin => true
+            ) owner_caps
+            ORDER BY l.ordinal
+        """),
         {"viewer_id": viewer_id},
     ).mappings()
     result = []

@@ -24,6 +24,8 @@ import { idbValue, mediaTransaction, openMediaDatabase } from "@/lib/offline/bro
 import { readBrowserAdmission } from "@/lib/authored/binding";
 import { indexReading } from "@/lib/panes/indexRows";
 
+const CATALOG_FORMAT_VERSION: OfflineCatalog["format_version"] = 6;
+
 interface State { readonly data: CatalogIndex | null; readonly loading: boolean; readonly status: CatalogStatus | null; readonly error: ApiError | null; readonly completed: number; readonly accepting: boolean }
 function createOwner(accountId: string, browserLifetime: string | undefined) {
   const local = installedApp || browserLifetime !== undefined;
@@ -64,7 +66,7 @@ function createOwner(accountId: string, browserLifetime: string | undefined) {
             return response.status === 204 ? null : await response.json();
           })();
         if (controller.signal.aborted || generation !== epoch || stopped) return;
-        if (envelope !== null && (envelope.data.account_id !== accountId || envelope.data.wire_revision !== WIRE_REVISION || envelope.data.format_version !== 5))
+        if (envelope !== null && (envelope.data.account_id !== accountId || envelope.data.wire_revision !== WIRE_REVISION || envelope.data.format_version !== CATALOG_FORMAT_VERSION))
           throw new ApiError(0, "E_CATALOG_INCOMPATIBLE", "saved catalog needs an online rebuild");
         const data = envelope === null ? null : indexCatalog(envelope.data);
         publish({ ...state, data, loading: false, error: null });
@@ -124,7 +126,7 @@ function createOwner(accountId: string, browserLifetime: string | undefined) {
             if (started === lifetime && before === pushes) adoptStatus(status);
           } else {
             const envelope = await apiFetch<{ data: OfflineCatalog }>("/api/offline-catalog", { signal: AbortSignal.timeout(30_000) });
-            if (envelope.data.account_id !== accountId || envelope.data.wire_revision !== WIRE_REVISION || envelope.data.format_version !== 5)
+            if (envelope.data.account_id !== accountId || envelope.data.wire_revision !== WIRE_REVISION || envelope.data.format_version !== CATALOG_FORMAT_VERSION)
               throw new ApiError(0, "E_CATALOG_INCOMPATIBLE", "saved catalog needs an online rebuild");
             if (stopped || started !== lifetime) return;
             await desktop(db => mediaTransaction(db, ["catalog"], "readwrite", async tx => {

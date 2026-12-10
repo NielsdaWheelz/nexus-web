@@ -44,7 +44,7 @@ from nexus.schemas.import_history import (
     SourceSucceeded,
     assume_safe_failure_code,
 )
-from nexus.schemas.imports import (
+from nexus.schemas.media_summary import (
     RepairSourceOffer,
     RetrySourceOffer,
     SourceRecoveryInput,

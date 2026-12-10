@@ -56,7 +56,6 @@ from nexus.schemas.acquisition import ExtensionSourceAdmission
 from nexus.schemas.extension_capture import CreateExtensionSourceRequest, XStatusSource
 from nexus.schemas.import_history import SourceRecoveryAccepted
 from nexus.schemas.import_refs import MediaImportRef, format_import_ref
-from nexus.schemas.imports import RepairSourceOffer, RetrySourceOffer
 from nexus.schemas.media_sources import (
     FromUrlOut,
     FromXCaptureOut,
@@ -64,6 +63,7 @@ from nexus.schemas.media_sources import (
     SourceAttemptOut,
     SourceRepairAdmission,
 )
+from nexus.schemas.media_summary import RepairSourceOffer, RetrySourceOffer
 from nexus.schemas.x_source import XAuthorThreadPayload, XCaptureInput
 from nexus.services import libraries, library_entries, media_locks, source_targets, users
 from nexus.services import source_attempts as sa
