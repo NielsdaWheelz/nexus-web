@@ -292,11 +292,12 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   const here: HereRow[] = admitted ? Object.values(feedDirectories).map(({ verb, href }) => ({
     kind: "Available", verb, run: () => { router.push(href); },
   })) : [];
+  if (importHere) here.unshift({ kind: "Available", verb: "ImportHere", run: ({ opener }) => importHere(opener) });
   usePaneChrome({
     displayTitle: library === null ? undefined : name,
     primaryAction: importHere === null ? undefined : { kind: "command", id: "ViewAction.Library.Import",
       label: verbDefinition("ImportHere").word, icon: <Icon.Upload aria-hidden="true" />,
-      onSelect: ({ triggerEl }) => importHere(triggerEl), narrowMenu: [{ kind: "Available", verb: "ImportHere", run: ({ opener }) => importHere(opener) }] },
+      onSelect: ({ triggerEl }) => importHere(triggerEl), narrow: { kind: "UseMenu" } },
     views: !admitted || library === null ? undefined : {
       label: "library view", value: projection ?? "", items: views,
       onSelect: value => change({ projection: value || null }),

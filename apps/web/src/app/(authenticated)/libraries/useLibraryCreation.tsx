@@ -172,10 +172,10 @@ export function useLibraryCreation() {
     label: "New library",
     icon: <Icon.Add aria-hidden="true" />,
     onSelect: ({ triggerEl, openIntent }) => show(triggerEl, openIntent),
-    narrowMenu: [
+    narrow: { kind: "AddRows", rows: [
       { kind: "Available", verb: "NewLibrary", run: ({ opener }) => show(opener, "default") },
       { kind: "Available", verb: "NewLibraryBeside", run: ({ opener }) => show(opener, "new_pane") },
-    ],
+    ] },
   };
   const draft = creation.kind === "Draft";
   const sending = creation.kind === "Sending";

@@ -27,7 +27,7 @@ export default function ImportsPaneBody() {
   const selected = state.selected ?? null;
   const openImport = (opener: HTMLElement | null) => requestNexusOpen({ kind: "Import", into: [] }, opener);
   usePaneChrome({ primaryAction: { kind: "command", id: "Import", label: "Import", icon: <Icon.Upload aria-hidden="true" />,
-    onSelect: ({ triggerEl }) => openImport(triggerEl), narrowMenu: [{ kind: "Available", verb: "ImportHere", run: ({ opener }) => openImport(opener) }] },
+    onSelect: ({ triggerEl }) => openImport(triggerEl), narrow: { kind: "AddRows", rows: [{ kind: "Available", verb: "ImportHere", run: ({ opener }) => openImport(opener) }] } },
     refresh: { kind: "Refreshable", sourceKey: "Imports.Register", execute: async () => { refresh(); return null; } } });
   usePaneCompanion(useMemo<PaneCompanion | null>(() => selected === null ? null : {
     groupId: "imports-inspector", defaultSurfaceId: "import-detail", surfaces: [{ id: "import-detail",

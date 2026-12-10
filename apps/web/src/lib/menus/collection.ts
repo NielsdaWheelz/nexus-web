@@ -1,4 +1,4 @@
-import type { ActionId } from "@/lib/actions/catalog";
+import type { ActionId } from "@/lib/actions/command";
 import type { CollectionTarget } from "@/lib/consumption/api";
 import type { VerbId } from "./catalog";
 import type { ResourceIntent } from "./perform/command";

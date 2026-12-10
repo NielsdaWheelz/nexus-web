@@ -86,7 +86,10 @@ export type PaneCompanionAction = Readonly<{
   toggle(opener: HTMLElement): void;
 }>;
 
-export type PanePrimaryAction = ActionDescriptor & { readonly narrowMenu?: readonly HereControl[] };
+export type PanePrimaryAction = ActionDescriptor & {
+  readonly narrow?: { readonly kind: "UseMenu" }
+    | { readonly kind: "AddRows"; readonly rows: readonly HereControl[] };
+};
 
 export interface PaneViews {
   readonly label: string;

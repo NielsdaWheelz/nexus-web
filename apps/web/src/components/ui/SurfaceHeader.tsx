@@ -141,7 +141,8 @@ export default function SurfaceHeader({
   }, [mobile, viewport, frameRef]);
   const recovery = mobile && visibility !== null ? RECOVERY[visibility] : null;
   const glyphs = headerGlyphs[menu.thing.kind];
-  const narrowMenu = narrow ? primaryAction?.action.narrowMenu : undefined;
+  const narrowAction = narrow ? primaryAction?.action.narrow : undefined;
+  const headerMenu = narrowAction?.kind === "AddRows" ? { ...menu, here: [...menu.here, ...narrowAction.rows] } : menu;
   const primary = primaryAction?.action;
 
   const scope = mobile ? "" : " in this pane";
@@ -208,7 +209,7 @@ export default function SurfaceHeader({
               <RadioGroup presentation="Segmented" legend="Hidden" label="drawing" value={drawing.value}
                 choices={drawingChoices} onChange={drawing.set} />
             </div> : null}
-            {!narrowMenu && primaryAction && primary ? (
+            {!narrowAction && primaryAction && primary ? (
               primary.kind === "link" ? (
                 <ButtonLink href={primary.href} iconOnly icon={primary.icon} className={styles.headerButton}
                   aria-label={primary.label} tooltip={{ text: primary.label }} data-action-id={primary.id}
@@ -219,7 +220,7 @@ export default function SurfaceHeader({
                   onClick={primaryAction.onActivate} onKeyDown={primaryAction.onActivate} />
               )
             ) : null}
-            <HeaderMenuButton subject={narrowMenu ? { ...menu, here: [...menu.here, ...narrowMenu] } : menu}
+            <HeaderMenuButton subject={headerMenu}
               triggerRef={setMore} returnFocus={returnFocus} chromeFocus={mobile || undefined}
               className={mobile ? styles.mobileOverflow : undefined} />
             {companion ? (

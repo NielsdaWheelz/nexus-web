@@ -22,7 +22,7 @@ import { presentFeed } from "@/lib/collections/presenters/feed";
 import { libraryReason } from "@/lib/libraries/errors";
 import { getLibrary, librariesIndex, type Library } from "@/lib/libraries/api";
 import { useServerValue, type Visit } from "@/lib/api/serverState";
-import { usePaneIsActive, usePaneRouter, usePaneSearchParams } from "@/lib/panes/paneRuntime";
+import { requirePaneRuntime, usePaneIsActive, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { admissionReason, BLOCKED_COPY } from "@/lib/actions/command";
 import { quoted, verbDefinition } from "@/lib/menus/catalog";
@@ -65,7 +65,7 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
   const browse = feedDirectories[kind];
   const filters = [{ value: "all", label: kind === "podcast" ? "all shows" : "all feeds" }, { value: "has_new", label: kind === "podcast" ? "new episodes" : "new articles" }, { value: "not_in_library", label: "unfiled" }];
   const speak = useActiveRegion();
-  const router = usePaneRouter();
+  const { router, paneId } = requirePaneRuntime(usePaneRuntime(), "FeedsPaneBody");
   const active = usePaneIsActive();
   const { ctx } = useActionRuntime();
   const params = usePaneSearchParams();
@@ -200,10 +200,12 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
   usePaneChrome({
     header: { kind: "Section", meta: headerMeta },
     primaryAction: { kind: "link", id: browse.verb, label: browseWord, href: browse.href, icon: <Icon.Browse aria-hidden="true" />,
-      narrowMenu: [{ kind: "Available", verb: browse.verb, run: () => { router.push(browse.href); } }] },
+      narrow: { kind: "UseMenu" } },
     headerMenu: {
       thing: { kind: "Ref" }, link: null, revalidate: () => rawList.revalidate({ passive: true }),
       here: [
+        { kind: "Destination", verb: browse.verb, target: { originPaneId: paneId, target: { href: browse.href } },
+          beside: { href: browse.href } },
         { kind: "Available", verb: oppositeDrawing === "wall" ? "ShowAsWall" : "ShowAsRows", run: () => setDrawing(oppositeDrawing) },
       ],
     },
