@@ -90,7 +90,7 @@ export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptVie
   useOverlay(open, {
     kind: "transient", workspaceNavigation: "allow", dismissOnNavigation: true,
     inside: () => [lift.current, trigger.current],
-    onDismiss: (reason, press) => {
+    onDismiss: (...[reason, press]) => {
       if (press) dropping.add(press);
       close(reason === "escape");
     },
