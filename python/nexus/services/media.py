@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
@@ -51,13 +51,12 @@ from nexus.schemas.media_summary import (
     MediaRecoveryOut,
     MediaRefreshAdmittedOut,
     MediaRefreshBlockedOut,
+    MediaRefreshOut,
     MediaShowOut,
     MediaSummaryOut,
     MediaVerbsOut,
     PublisherDateOut,
     PublisherTimestampOut,
-    RepairSearchOffer,
-    RepairSourceOffer,
     RetrySourceOffer,
 )
 from nexus.schemas.metadata_enrichment import MetadataEnrichmentView
@@ -66,7 +65,6 @@ from nexus.services import library_entries
 from nexus.services.capabilities import (
     SearchRecoveryAnswer,
     SourceRecoveryAnswer,
-    SourceRecoveryRestriction,
     media_file_exists_sql,
     publication_readable,
     reading_capabilities,
@@ -88,6 +86,7 @@ from nexus.services.source_attempts import (
     is_feed_linked_attempt,
     latest_attempt_observation_sql,
     source_recovery,
+    source_refresh_applicable,
     source_refresh_authorized,
     source_refreshable,
 )
@@ -244,9 +243,7 @@ def _summaries(
             duration = MediaDurationOut(modality="Read", estimate=estimates[media_id])
         state = states[media_id]
         article = articles.get(media_id)
-        source, search, refreshable, refresh_authorized = _recovery(
-            row, is_creator=row.is_creator, article_content=article
-        )
+        source, search, refresh = _recovery(row, is_creator=row.is_creator, article_content=article)
         creator_source, creator_search = (
             _recovery(row, is_creator=True, article_content=article)[:2]
             if source == "NotOwner" or search == "NotOwner"
@@ -304,13 +301,7 @@ def _summaries(
                 if row.kind in _TRANSCRIPT_KINDS
                 else None,
                 feed_entry=row.feed_entry,
-                refresh=None
-                if row.attempt_id is None
-                else MediaRefreshAdmittedOut(expected_attempt_id=row.attempt_id)
-                if refreshable
-                else MediaRefreshBlockedOut(
-                    reason="TemporarilyUnavailable" if refresh_authorized else "PermissionDenied"
-                ),
+                refresh=refresh,
                 recovery=recovery,
             ),
         )
@@ -395,12 +386,10 @@ def hydrate_compact_media_targets(
 
 def _recovery(
     row: Row[Any], *, is_creator: bool, article_content: XArticleContent | None
-) -> tuple[SourceRecoveryAnswer, SearchRecoveryAnswer, bool, bool]:
-    """Source/search recovery, refresh availability and separate refresh authority."""
+) -> tuple[SourceRecoveryAnswer, SearchRecoveryAnswer, MediaRefreshOut | None]:
     source: SourceRecoveryAnswer = None
     search: SearchRecoveryAnswer = None
-    refreshable = False
-    refresh_authorized = False
+    refresh: MediaRefreshOut | None = None
     if row.attempt_id is not None:
         facts = SourceRecoveryFacts(
             attempt_id=row.attempt_id,
@@ -420,8 +409,16 @@ def _recovery(
             article_content=article_content,
         )
         source = source_recovery(facts)
-        refresh_authorized = source_refresh_authorized(facts)
-        refreshable = source_refreshable(facts) and not row.source_pinned
+        if source_refresh_applicable(facts):
+            refresh = (
+                MediaRefreshAdmittedOut(expected_attempt_id=facts.attempt_id)
+                if source_refreshable(facts) and not row.source_pinned
+                else MediaRefreshBlockedOut(
+                    reason="TemporarilyUnavailable"
+                    if source_refresh_authorized(facts)
+                    else "PermissionDenied"
+                )
+            )
     # A piece inherits its source index; only the source's own media id can repair its job.
     if row.kind != "text_part" and not row.is_x_capture_source and row.index_revision is not None:
         search = search_recovery(
@@ -434,7 +431,7 @@ def _recovery(
                 ready_for_reading=row.persisted_status == "ready_for_reading",
             )
         )
-    return source, search, refreshable, refresh_authorized
+    return source, search, refresh
 
 
 def _pdf_readiness(db: Session, rows: dict[UUID, Row[Any]]) -> dict[UUID, bool]:
@@ -459,7 +456,7 @@ def _capabilities(
     can_read, can_highlight, can_quote = _reading(
         row, pdf_quote_text_ready=pdf_ready.get(row.id, False)
     )
-    source, _, _, _ = _recovery(row, is_creator=row.is_creator, article_content=article_content)
+    source, _, _ = _recovery(row, is_creator=row.is_creator, article_content=article_content)
     return CapabilitiesOut(
         can_read=can_read,
         can_highlight=can_highlight,
@@ -476,11 +473,8 @@ class MediaFacts:
     can_read: bool
     can_play: bool
     metadata: MetadataEnrichmentView
-    source_offer: RetrySourceOffer | RepairSourceOffer | None
-    source_restriction: SourceRecoveryRestriction | None
-    """Why the source owner offers this viewer nothing, when it says (Imports reads it)."""
-    search_offer: RepairSearchOffer | None
-    search_restriction: Literal["NotOwner"] | None
+    source: SourceRecoveryAnswer
+    search: SearchRecoveryAnswer
 
 
 def media_facts(
@@ -496,7 +490,7 @@ def media_facts(
     facts: dict[UUID, MediaFacts] = {}
     for media_id, row in rows.items():
         article_content = summaries[media_id].x_article_content
-        source, search, _, _ = _recovery(
+        source, search, _ = _recovery(
             row, is_creator=row.is_creator, article_content=article_content
         )
         facts[media_id] = MediaFacts(
@@ -505,10 +499,8 @@ def media_facts(
             can_play=row.external_playback_url is not None
             and (row.kind in _TRANSCRIPT_KINDS or row.persisted_status == "ready_for_reading"),
             metadata=metadata[media_id],
-            source_offer=None if isinstance(source, str) else source,
-            source_restriction=source if isinstance(source, str) else None,
-            search_offer=None if isinstance(search, str) else search,
-            search_restriction=search if isinstance(search, str) else None,
+            source=source,
+            search=search,
         )
     return facts
 
