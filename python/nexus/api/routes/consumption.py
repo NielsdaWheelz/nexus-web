@@ -148,7 +148,7 @@ def undo_finish(
 
 
 @router.post("/media/{media_id}/unread")
-def mark_unread(media_id: UUID, viewer: ViewerDep) -> Data[wire.ConsumptionOverrideOut]:
+def mark_unread(media_id: UUID, viewer: ViewerDep) -> Data[wire.UnreadOut]:
     return Data(data=state.mark_unread(viewer.user_id, media_id))
 
 

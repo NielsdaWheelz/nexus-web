@@ -129,7 +129,7 @@ def _orders(values: list[BaseModel]) -> None:
 
 
 class OfflineCatalogOut(Closed):
-    format_version: Literal[5]
+    format_version: Literal[6]
     wire_revision: int
     account_id: UUID
     snapshot_id: UUID

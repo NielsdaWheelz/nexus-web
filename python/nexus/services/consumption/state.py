@@ -165,16 +165,26 @@ def record_listening(
 
 
 def finish(viewer_id: UUID, media_id: UUID, body: wire.FinishIn) -> wire.Finish:
-    """Mark finished, record the first completion and optionally leave the Lectern. A resend
-    re-applies (the answer's undo then restores finished)."""
+    """Mark finished, record the first completion and optionally leave the lectern.
+
+    Shown Finished means a finished override, so finish checks the register directly.
+    Unread checks the projection because an item can be unread without an override.
+    """
 
     def run(db: Session) -> wire.Finish:
         _kind(db, viewer_id, media_id)
         prior = _override(db, viewer_id, media_id)
-        result = _finish(db, viewer_id, media_id, prior)
+        result = (
+            wire.Finish(
+                revision=prior.revision, prior_status="finished", completion_id=None, removed=None
+            )
+            if prior is not None and prior.status == "finished"
+            else _finish(db, viewer_id, media_id, prior)
+        )
         if body.leave_lectern:
             result.removed = lectern.remove_media_in_txn(db, viewer_id=viewer_id, media_id=media_id)
-        record_input_change(db, owners=(f"consumption:{viewer_id}:{media_id}",))
+        if result.prior_status != "finished" or result.removed is not None:
+            record_input_change(db, owners=(f"consumption:{viewer_id}:{media_id}",))
         return result
 
     return viewer_txn("finish", viewer_id, run)
@@ -182,22 +192,26 @@ def finish(viewer_id: UUID, media_id: UUID, body: wire.FinishIn) -> wire.Finish:
 
 def undo_finish(viewer_id: UUID, media_id: UUID, body: wire.Finish) -> wire.ConsumptionOverrideOut:
     """While the override still holds the finish's revision, put back its prior status, drop the
-    completion it recorded and the row it removed. A resend that already landed succeeds."""
+    completion it recorded and the row it removed. A prior status of finished is already held,
+    so only the row goes back. A resend that already landed succeeds."""
 
     def run(db: Session) -> wire.ConsumptionOverrideOut:
         kind = _kind(db, viewer_id, media_id)
         current = _override(db, viewer_id, media_id)
         params = {"viewer_id": viewer_id, "media_id": media_id, "id": body.completion_id}
         if current is not None and current.revision == body.revision:
-            revision = _set_override(db, viewer_id, media_id, body.prior_status)
-            db.execute(
-                text("""DELETE FROM consumption_completion_facts
-                        WHERE id = :id AND user_id = :viewer_id AND media_id = :media_id"""),
-                params,
-            )
-            _fence(db, viewer_id, media_id, kind)
+            revision = current.revision
+            if current.status != body.prior_status:
+                revision = _set_override(db, viewer_id, media_id, body.prior_status)
+                db.execute(
+                    text("""DELETE FROM consumption_completion_facts
+                            WHERE id = :id AND user_id = :viewer_id AND media_id = :media_id"""),
+                    params,
+                )
+                _fence(db, viewer_id, media_id, kind)
         elif (
             current is None
+            or body.prior_status == "finished"
             or current.revision != body.revision + 1
             or current.status != body.prior_status
             or db.scalar(
@@ -212,21 +226,29 @@ def undo_finish(viewer_id: UUID, media_id: UUID, body: wire.Finish) -> wire.Cons
             revision = current.revision
         if body.removed is not None:
             lectern.restore_in_txn(db, viewer_id=viewer_id, media_id=media_id, removed=body.removed)
-        record_input_change(db, owners=(f"consumption:{viewer_id}:{media_id}",))
+        if revision != body.revision or body.removed is not None:
+            record_input_change(db, owners=(f"consumption:{viewer_id}:{media_id}",))
         return wire.ConsumptionOverrideOut(override_revision=revision)
 
     return viewer_txn("undo_finish", viewer_id, run)
 
 
-def mark_unread(viewer_id: UUID, media_id: UUID) -> wire.ConsumptionOverrideOut:
-    """Unread, and retire every earlier cursor save and listening sample. A resend re-applies."""
+def mark_unread(viewer_id: UUID, media_id: UUID) -> wire.UnreadOut:
+    """Unread, and retire every earlier cursor save and listening sample. Already shown unread,
+    it writes nothing and answers the current revision, if any."""
 
-    def run(db: Session) -> wire.ConsumptionOverrideOut:
+    def run(db: Session) -> wire.UnreadOut:
         kind = _kind(db, viewer_id, media_id)
+        shown = projection.media_read_states(db, viewer_id=viewer_id, media_ids=[media_id])[
+            media_id
+        ]
+        if shown.state == "Unread":
+            current = _override(db, viewer_id, media_id)
+            return wire.UnreadOut(override_revision=None if current is None else current.revision)
         revision = _set_override(db, viewer_id, media_id, "unread")
         _fence(db, viewer_id, media_id, kind)
         record_input_change(db, owners=(f"consumption:{viewer_id}:{media_id}",))
-        return wire.ConsumptionOverrideOut(override_revision=revision)
+        return wire.UnreadOut(override_revision=revision)
 
     return viewer_txn("mark_unread", viewer_id, run)
 
