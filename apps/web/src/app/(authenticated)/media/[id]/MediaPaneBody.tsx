@@ -886,13 +886,20 @@ function MediaPane({ record, lease, overlay }: {
   arrivalRef.current = arrival;
   useArrivalFailure(arrival.failure);
   const { clear: clearArrival } = arrival;
+  const priorNavigationMode = useRef(navigationMode);
   useEffect(() => {
-    if (inspection?.activationId === "lemma" && navigationMode === "Reading") clearArrival();
+    const returned = priorNavigationMode.current !== "Reading" && navigationMode === "Reading";
+    priorNavigationMode.current = navigationMode;
+    if (returned) {
+      revealOwner.current.retire?.();
+      if (inspection) clearArrival();
+    }
   }, [clearArrival, inspection, navigationMode]);
 
   const openEvidence = useCallback((item: string | null) => {
     if (requestVisit.current !== runtime.visitId) return;
-    // Clear only a pending evidence arrival, including its initial map wait.
+    revealOwner.current.retire?.();
+    // Clear only a pending explicit evidence arrival, including its initial map wait.
     if (pendingEvidenceArrival.current && !pendingEvidenceArrival.current.aborted) clearArrival();
     if (item) {
       const remote = store.getState().remote;
@@ -970,6 +977,7 @@ function MediaPane({ record, lease, overlay }: {
         setInspection({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact", activationId: "lemma" });
     };
     const show = () => {
+      revealOwner.current.retire?.();
       if (companion !== "Column") {
         runtime.closeSecondaryPane({ restoreFocus: false });
         reader.focusSource();
@@ -978,6 +986,7 @@ function MediaPane({ record, lease, overlay }: {
       const geometry = reader.measurePassage({ identity: doc.identity, anchor });
       if (bounds && geometry && geometry.rect.bottom > bounds.top && geometry.rect.top < bounds.bottom) {
         reader.retireNavigationAttempt();
+        clearArrival();
         paint();
       } else void reader.inspect({ target }).then(outcome => {
         if (outcome.kind === "Arrived" || outcome.kind === "Unchanged") paint();
@@ -992,7 +1001,7 @@ function MediaPane({ record, lease, overlay }: {
         show();
       }
     }
-  }, [companion, doc, reader, runtime]);
+  }, [clearArrival, companion, doc, reader, runtime]);
   const { noteEdit, annotate, hover, closeNoteEdit, relocate } = verbs;
   const actions = useMemo<EvidenceActions>(
     () => ({
