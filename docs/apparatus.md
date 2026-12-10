@@ -146,6 +146,15 @@ incidence cannot resolve to media text or pdf quads. the production density is
 zero pencilled words per 1,000. the counts-only queries and verified results
 are in `~/.local/state/nexus-web/apparatus/census/`.
 
+**preflight results.** the production edge catalog has no endpoint-scheme
+check. a fresh macbook lab restored its seeded database and admitted the
+assistant edge again between the same two passages. the dotted rule painted in
+the android webview emulator. chromium, firefox and webkit painted it through
+the reader's own painter, preserving fill and find precedence. webkit required
+nonnegative highlight priorities for the line, so the same relative ordering
+is shifted for every engine. pressing `more` dismissed the actions menu, and
+pressing actions dismissed the lift.
+
 | # | journey | red today |
 | --- | --- | --- |
 | 1 | a sentence the librarian cited: pencil under it; its entry leads with the lemma; pointer on the entry paints the words. the same sentence cited five times: one pencil, one lemma, four `]` | no ink, no near words |
@@ -233,7 +242,7 @@ a second panel, for pr 3 and 4, found that near words are a slice of the page an
 
 the first draft also kept unit and server tests. the repository tracks none and runs none; that sentence is cut.
 
-unverified still: the restore check and webkit paint under step 0; that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
+unverified still: that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
 
 ## owner answers
 
