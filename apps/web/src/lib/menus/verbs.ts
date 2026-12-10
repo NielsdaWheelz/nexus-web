@@ -6,12 +6,13 @@ import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import { pinOffers, pinSelection, type PinRef } from "@/lib/offline/pins";
 import type { QueueHeader } from "@/lib/player/queue";
 import { authoredChoices, type AuthoredChoice } from "./authored";
+import { busyReason, resourceRows, undoRows } from "./collection";
 import { SLOTS, verbDefinition, type Ask, type VerbId } from "./catalog";
 import { externalChoices, type ExternalChoice } from "./external";
 import { feedChoices, type FeedChoice } from "./feed";
 import { lecternRow } from "./lectern";
 import { libraryChoices } from "./library";
-import type { ResourceChoice, ResourceIntent } from "./perform/command";
+import type { ResourceChoice } from "./perform/command";
 import type { MediaChoice, MediaIntent } from "./perform/media";
 import type { HereChoice, HereRow, MediaThing, MenuHead, OpenTarget, Subject } from "./subject";
 
@@ -49,7 +50,6 @@ export type BlockRow = (verb: VerbId, reason: string, key?: string, word?: strin
 
 const offline = "needs a connection.";
 const ownerOnly = "only its owner can do this.";
-const inProgress = "in progress.";
 
 function blockedRow(verb: VerbId, reason: string, key: string = verb, word = verbDefinition(verb).word): Row {
   return { kind: "Blocked", verb, word, key, reason };
@@ -103,7 +103,7 @@ export function verbs(subject: Subject, device: Device): Menu | null {
       const { title } = subject.head;
       if (turn.can_retry) add("RetryAnswer", { kind: "Resource", act: "RetryTurn", ref, title, questionId: turn.user_message_id }, device.admissionReason);
       if (turn.can_delete) add("DeleteTurn", { kind: "Resource", act: "DeleteTurn", ref, title, runId: turn.run_id },
-        device.busy.has("DeleteTurn") ? inProgress : device.admissionReason);
+        busyReason(device, "DeleteTurn", device.admissionReason));
       break;
     }
     case "External": externalChoices(thing, device, add, block); break;
@@ -125,8 +125,14 @@ export function verbs(subject: Subject, device: Device): Menu | null {
   return orderedMenu(subject.head, rows);
 }
 
-const documentMark = { Finished: "MarkUnread", InProgress: "MarkFinished", Unread: "MarkFinished" } as const;
-const episodeMark = { Finished: "MarkUnplayed", InProgress: "MarkPlayed", Unread: "MarkPlayed" } as const;
+const documentProgress = {
+  mark: { Finished: "MarkUnread", InProgress: "MarkFinished", Unread: "MarkFinished" },
+  undo: { finished: "UndoMarkFinished", unread: "UndoMarkFinished" },
+} as const;
+const episodeProgress = {
+  mark: { Finished: "MarkUnplayed", InProgress: "MarkPlayed", Unread: "MarkPlayed" },
+  undo: { finished: "UndoMarkPlayed", unread: "UndoMarkPlayed" },
+} as const;
 const refreshBlock = {
   PermissionDenied: ownerOnly,
   TemporarilyUnavailable: "available once this source finishes processing.",
@@ -140,27 +146,25 @@ function addPins(ref: PinRef, title: string, { online, busy, pins }: Device,
 
 function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: BlockRow) {
   const { summary } = thing;
-  const { online, busy, playback, queue } = device;
+  const { online, playback, queue } = device;
   const facts = summary.verbs;
   const episode = summary.media_kind === "podcast_episode";
   const remote = online ? undefined : offline;
   const control = (intent: MediaIntent, reason?: string) => add(intent.verb, { kind: "Media", thing, ...intent }, reason);
   const id = summary.media_id;
-  const resource = (verb: VerbId, intent: ResourceIntent, reason?: string, key?: string) =>
-    add(verb, { kind: "Resource", ref: `media:${id}`, title: summary.title, ...intent }, reason, key);
-  const tracked = (family: ActionId, reason: string | undefined) => busy.has(family) ? inProgress : reason;
-
-  const play = () => control({ verb: playback }, tracked("Playback", undefined));
+  const resource = resourceRows(add, `media:${id}`, summary.title);
+  const playbackReason = busyReason(device, "Playback", undefined);
+  const play = () => control({ verb: playback }, playbackReason);
   if (summary.can_play) {
     play();
-    if (thing.playbackSource) control({ verb: "PlayFromHere", source: thing.playbackSource }, tracked("Playback", undefined));
+    if (thing.playbackSource) control({ verb: "PlayFromHere", source: thing.playbackSource }, playbackReason);
     control({ verb: "PlayNext", queue }, device.queueReason);
     control({ verb: "AddToQueue", queue }, device.queueReason);
   } else if (playback !== "Play") play();
   if (facts.transcript) {
     const rows = {
       not_requested: { verb: "Transcribe", reason: remote },
-      failed_provider: { verb: "RetryTranscript", reason: tracked("Transcript", remote) },
+      failed_provider: { verb: "RetryTranscript", reason: busyReason(device, "Transcript", remote) },
       queued: { verb: "OpenTranscript", reason: "transcript queued." },
       running: { verb: "OpenTranscript", reason: "transcribing." },
       unavailable: { verb: "OpenTranscript", reason: "no transcript is available." },
@@ -173,16 +177,12 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
     control({ verb }, reason);
   }
 
-  const marks = episode ? episodeMark : documentMark;
-  control({ verb: marks[summary.consumption.state] }, tracked("Consumption", remote));
-  for (const undo of device.undo) {
-    if (undo.target.kind === "Media" && undo.target.mediaId === summary.media_id)
-      resource(episode ? "UndoMarkPlayed" : "UndoMarkFinished", { act: "Undo", key: undo.commandKey },
-        undo.phase === "Sending" ? inProgress : remote, undo.commandKey);
-  }
+  const progress = episode ? episodeProgress : documentProgress;
+  control({ verb: progress.mark[summary.consumption.state] }, busyReason(device, "Consumption", remote));
+  undoRows(device, "Media", id, progress.undo, resource, remote);
   lecternRow(device.lectern, (verb, control) => resource(verb, { act: "Lectern", id, control }), block);
   resource("Libraries", { act: "MediaLibraries", id }, remote);
-  if (facts.feed_entry === "NotInAll" && episode) control({ verb: "AddToAll" }, tracked("AddEpisodeToAll", remote));
+  if (facts.feed_entry === "NotInAll" && episode) control({ verb: "AddToAll" }, busyReason(device, "AddEpisodeToAll", remote));
 
   addPins(`media:${id}`, summary.title, device, facts.downloadable ? { selection: pinSelection(summary.media_kind), blocked: null } : null, add);
 
@@ -204,10 +204,10 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   }
   for (const recovery of facts.recovery) {
     const { offer } = recovery;
-    control({ verb: offer.kind, offer }, recovery.blocked ? ownerOnly : tracked(offer.kind, remote));
+    control({ verb: offer.kind, offer }, recovery.blocked ? ownerOnly : busyReason(device, offer.kind, remote));
   }
-  if (facts.progress_resettable) control({ verb: "ResetProgress" }, tracked("ResetProgress", remote));
+  if (facts.progress_resettable) control({ verb: "ResetProgress" }, busyReason(device, "ResetProgress", remote));
   if (facts.feed_entry === "InAll")
     resource("RemoveFromAll", { act: "Review", overlay: { kind: "RemoveFeedEntry", mediaId: id, title: summary.title } }, remote);
-  if (facts.feed_entry === "None") control({ verb: "RemoveFromNexus" }, facts.can_delete ? tracked("RemoveMedia", remote) : "only its owner can remove it.");
+  if (facts.feed_entry === "None") control({ verb: "RemoveFromNexus" }, facts.can_delete ? busyReason(device, "RemoveMedia", remote) : "only its owner can remove it.");
 }

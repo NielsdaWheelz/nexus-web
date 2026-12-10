@@ -6,7 +6,6 @@ import type { Row } from "../verbs";
 import { performAuthored } from "./authored";
 import { performResource, type Run } from "./command";
 import { performExternal } from "./external";
-import { performFeed } from "./feed";
 import { performMedia } from "./media";
 
 export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: MenuOrigin,
@@ -20,7 +19,7 @@ export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: M
   switch (choice.kind) {
     case "Media": return performMedia(choice, ctx, run, origin);
     case "External": return performExternal(choice, ctx, run, origin);
-    case "Feed": return performFeed(choice, ctx, run, origin);
+    case "Feed": return choice.retry();
     case "Resource": return performResource(choice, ctx, run, origin);
     case "Authored": return performAuthored(choice, ctx, run, origin, refresh);
     case "Go": {

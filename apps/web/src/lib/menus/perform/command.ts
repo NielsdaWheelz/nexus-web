@@ -7,6 +7,7 @@ import { admissionRefusal } from "@/lib/api/client";
 import { getLibrarianCommands, sayRefusal } from "@/lib/chat/commands";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
 import { createRandomId } from "@/lib/createRandomId";
+import { requestFeedRefresh } from "@/lib/feeds/api";
 import type { LecternChoice } from "@/lib/lectern/lectern";
 import { deleteLibrary, leaveLibrary } from "@/lib/libraries/api";
 import { installedApp, remoteReady } from "@/lib/native/admission";
@@ -40,13 +41,12 @@ type ChoiceOperands = {
   LibraryExit: { readonly libraryId: string; readonly verb: "DeleteLibrary" | "LeaveLibrary" };
   RetryTurn: { readonly questionId: string };
   DeleteTurn: { readonly runId: string };
+  RefreshFeed: { readonly feedId: string; readonly fact: string };
   Pin: { readonly ref: PinRef; readonly offer: PinOffer };
 };
 type Act = keyof ChoiceOperands;
-export type ResourceIntent = { [K in Act]: { readonly act: K } & ChoiceOperands[K] }[Act];
-export type ResourceChoice<A extends Act = Act> = {
-  [K in A]: Readonly<{ kind: "Resource"; ref: string; title: string; act: K }> & ChoiceOperands[K]
-}[A];
+export type ResourceIntent<A extends Act = Act> = { [K in A]: { readonly act: K } & ChoiceOperands[K] }[A];
+export type ResourceChoice<A extends Act = Act> = Readonly<{ kind: "Resource"; ref: string; title: string }> & ResourceIntent<A>;
 
 type Options = {
   readonly tracked?: boolean;
@@ -138,6 +138,11 @@ const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: Resour
     const opened = ctx.workspace().activateWorkspaceTarget({ originPaneId: paneId, target: { href: "/librarian" }, disposition: { kind: "Follow" } });
     if (opened.kind !== "Cancelled") sayRefusal(ctx.feedback, await owner.execute({ kind: "DeleteTurn", runId, viewId: opened.paneId }));
   }, { remote: true, tracked: true }),
+  RefreshFeed: ({ feedId, fact }, { command, ctx, say }) => command("RefreshFeed", async acknowledge => {
+    await requestFeedRefresh({ kind: "Feed", feed_id: feedId }, ctx.sessionSignal());
+    acknowledge();
+    say(fact);
+  }, { remote: true, tracked: true, rawWrite: true }),
   Pin: ({ ref, title, offer }, { command, ctx }) => command("Download", () => performPinMutation(ctx.pins.mutate, ctx.isActive,
     PIN_OPERATIONS[offer.kind], { ref, selection: offer.selection }, title, offer.intentId, "downloads aren’t available on this device."), { tracked: true }),
 };

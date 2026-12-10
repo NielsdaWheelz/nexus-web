@@ -12,16 +12,12 @@ export function performExternal(choice: ExternalChoice, ctx: ActionContext, run:
   const { command, focus } = menuCommands(ctx, run, origin, `external:${target}`);
   const remote = { remote: true };
   switch (choice.act) {
-    case "StartLectern": {
-      const id = admittedExternalMediaId(live());
-      if (id !== null) return performResource({ kind: "Resource", ref: `media:${id}`, title, act: "Lectern", id,
-        control: { kind: "Set", intent: "Ensure" } }, ctx, run, origin);
-      return command("LecternMembership", () => owner.start(media, { kind: "Lectern" }, null), remote);
-    }
     case "Lectern": {
-      const { id, control } = choice;
-      if (admittedExternalMediaId(live()) !== id) return;
-      return performResource({ kind: "Resource", ref: `media:${id}`, title, act: "Lectern", id, control }, ctx, run, origin);
+      const id = admittedExternalMediaId(live());
+      if (choice.id !== null && id !== choice.id) return;
+      if (id === null) return command("LecternMembership", () => owner.start(media, { kind: "Lectern" }, null), remote);
+      return performResource({ kind: "Resource", ref: `media:${id}`, title, act: "Lectern", id,
+        control: choice.control }, ctx, run, origin);
     }
     case "Libraries": return command("LibraryPlacement", () => owner.openLibraries(media, focus, choice.id), remote);
     case "Recover": {

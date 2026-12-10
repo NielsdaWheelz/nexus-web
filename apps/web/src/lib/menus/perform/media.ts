@@ -30,9 +30,8 @@ type MediaVerb = SimpleVerb | keyof Operands;
 export type MediaIntent<V extends MediaVerb = MediaVerb> = {
   [K in V]: { readonly verb: K } & (K extends keyof Operands ? Operands[K] : unknown)
 }[V];
-export type MediaChoice<V extends MediaVerb = MediaVerb> = {
-  [K in V]: { readonly kind: "Media"; readonly thing: MediaThing } & MediaIntent<K>
-}[V];
+export type MediaChoice<V extends MediaVerb = MediaVerb> =
+  Readonly<{ kind: "Media"; thing: MediaThing }> & MediaIntent<V>;
 
 type Runtime = ReturnType<typeof menuCommands> & {
   readonly ctx: ActionContext;
@@ -68,16 +67,10 @@ function queue(choice: MediaChoice<QueueVerb>, { command, ctx, id, say }: Runtim
   });
 }
 
-function finish({ command, ctx, id, title, say }: Runtime, fact: string) {
+function mark({ command, ctx, id, title, say }: Runtime, state: "Finished" | "Unread", fact: string) {
   return command("Consumption", async () => {
-    await ctx.consumption.finish(id, { title, leaveLectern: false });
-    say(fact);
-  }, { remote: true });
-}
-
-function unread({ command, ctx, id, say }: Runtime, fact: string) {
-  return command("Consumption", async () => {
-    await ctx.consumption.markUnread(id);
+    if (state === "Finished") await ctx.consumption.finish(id, { title, leaveLectern: false });
+    else await ctx.consumption.markUnread(id);
     say(fact);
   }, { remote: true });
 }
@@ -110,10 +103,10 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
     if (ctx.isActive()) publishImportsInvalidation();
     say("transcript queued.");
   }, { rawWrite: true, remote: true }),
-  MarkFinished: (_, runtime) => finish(runtime, "marked finished."),
-  MarkPlayed: (_, runtime) => finish(runtime, "marked played."),
-  MarkUnread: (_, runtime) => unread(runtime, "marked unread."),
-  MarkUnplayed: (_, runtime) => unread(runtime, "marked unplayed."),
+  MarkFinished: (_, runtime) => mark(runtime, "Finished", "marked finished."),
+  MarkPlayed: (_, runtime) => mark(runtime, "Finished", "marked played."),
+  MarkUnread: (_, runtime) => mark(runtime, "Unread", "marked unread."),
+  MarkUnplayed: (_, runtime) => mark(runtime, "Unread", "marked unplayed."),
   AddToAll: (_, { command, ctx, id, title, say }) => command("AddEpisodeToAll", () =>
     ctx.feeds.saveEpisodeInAll(id, title, ctx.feedback, ctx.sessionSignal(), ctx.isActive, () => say("added to all.")),
     { remote: true }),

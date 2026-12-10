@@ -1,14 +1,11 @@
-import type { CollectionTarget } from "@/lib/consumption/api";
 import type { FeedTarget } from "@/lib/feeds/api";
 import type { VerbId } from "./catalog";
+import { busyReason, collectionRows, documentCollectionWords, resourceRows, undoRows } from "./collection";
 import type { ResourceIntent } from "./perform/command";
 import { feedRef, type DiscoveryThing, type FeedReadThing, type FeedThing, type UnresolvedFeedFacts } from "./subject";
 import type { AddRow, Device } from "./verbs";
 
-export type FeedChoice = { readonly kind: "Feed" } & (
-  | { readonly act: "Refresh"; readonly ref: string; readonly title: string; readonly id: string; readonly fact: string }
-  | { readonly act: "RetryRead"; readonly retry: () => void }
-);
+export type FeedChoice = { readonly kind: "Feed"; readonly retry: () => void };
 
 const words = {
   podcast: {
@@ -17,8 +14,7 @@ const words = {
     refresh: "CheckEpisodes", checking: "checking for new episodes.", remove: "RemoveEpisodes",
   },
   article: {
-    finished: "MarkAllFinished", unread: "MarkAllUnread",
-    undo: { finished: "UndoMarkFinished", unread: "UndoMarkUnread" },
+    ...documentCollectionWords,
     refresh: "CheckArticles", checking: "checking for new articles.", remove: "RemoveArticles",
   },
 } as const;
@@ -28,12 +24,12 @@ const unavailable = {
   InvalidDiscoveryTarget: "this source link doesn’t work.",
 };
 
-function subscriptionReason(facts: UnresolvedFeedFacts, canonical: boolean) {
-  switch (facts.kind) {
-    case "Ready": return facts.resolution.kind === "Unavailable" ? unavailable[facts.resolution.reason] : undefined;
-    case "Failed": return "couldn’t check the subscription.";
-    case "Resolving": return canonical && facts.observedSubscribed !== null ? undefined : "checking the subscription.";
-  }
+function unresolvedSubscription(facts: UnresolvedFeedFacts, canonical: boolean) {
+  if (facts.kind === "Ready") return { subscribed: false,
+    reason: facts.resolution.kind === "Unavailable" ? unavailable[facts.resolution.reason] : undefined };
+  const observed = canonical ? facts.observedSubscribed : null;
+  return { subscribed: observed === true, reason: facts.kind === "Failed" ? "couldn’t check the subscription."
+    : observed === null ? "checking the subscription." : undefined };
 }
 
 function discoveryContext(metadata: DiscoveryThing["candidate"]) {
@@ -48,8 +44,7 @@ export function feedChoices(thing: FeedThing | FeedReadThing | DiscoveryThing, d
   };
   const { title, ref, target, feedKind } = context;
   const remote = device.admissionReason;
-  const choose = (verb: VerbId, intent: ResourceIntent, reason?: string, key?: string) =>
-    add(verb, { kind: "Resource", ref, title, ...intent }, reason, key);
+  const choose = resourceRows(add, ref, title);
   const review = (verb: VerbId, overlay: Extract<ResourceIntent, { act: "Review" }>["overlay"], reason = remote) =>
     choose(verb, { act: "Review", overlay }, reason);
   const link = (verb: "OpenSource" | "OpenFeed", href: string) =>
@@ -68,11 +63,13 @@ export function feedChoices(thing: FeedThing | FeedReadThing | DiscoveryThing, d
 
   if (thing.kind !== "Feed") {
     const { facts } = thing;
-    const reason = remote ?? subscriptionReason(facts, thing.kind === "FeedRead");
-    if (thing.kind === "FeedRead") libraries(reason);
-    subscription(thing.kind === "FeedRead" && facts.kind !== "Ready" && facts.observedSubscribed === true, reason);
+    const canonical = target.kind === "Canonical";
+    const { subscribed, reason: observation } = unresolvedSubscription(facts, canonical);
+    const reason = remote ?? observation;
+    if (canonical) libraries(reason);
+    subscription(subscribed, reason);
     if (facts.kind === "Failed")
-      add("RetryFeedFacts", { kind: "Feed", act: "RetryRead", retry: facts.retry }, facts.retrying ? "in progress." : undefined);
+      add("RetryFeedFacts", { kind: "Feed", retry: facts.retry }, facts.retrying ? "in progress." : undefined);
     if ("metadata" in context) {
       choose("Metadata", { act: "Metadata", subject: context.metadata, remote: false });
       links(context.kind_facts.website_href, context.kind_facts.feed_href);
@@ -82,17 +79,9 @@ export function feedChoices(thing: FeedThing | FeedReadThing | DiscoveryThing, d
 
   const { id, kind, verbs } = thing.feed;
   const word = words[kind];
-  const collection: Extract<CollectionTarget, { kind: "Feed" }> = { kind: "Feed", feed_id: id, feed_kind: kind };
-  const selection = { ...collection, state: "all" } as const;
-  review(word.finished, { kind: "CollectionConsumption", selection, desiredState: "finished", title });
-  review(word.unread, { kind: "CollectionConsumption", selection, desiredState: "unread", title });
-  review("AddUnfinishedToLectern", { kind: "CollectionLectern", target: collection, title });
+  collectionRows({ kind: "Feed", feed_id: id, feed_kind: kind }, title, word, choose, remote);
   libraries();
-  for (const undo of device.undo) {
-    if (undo.target.kind === "Feed" && undo.target.feed_id === id)
-      choose(word.undo[undo.appliedState], { act: "Undo", key: undo.commandKey },
-        undo.phase === "Sending" ? "in progress." : remote, undo.commandKey);
-  }
+  undoRows(device, "Feed", id, word.undo, choose, remote);
   subscription(verbs.subscribed);
   choose("Chat", { act: "Chat" }, remote);
   choose("Share", { act: "Share" }, remote);
@@ -102,6 +91,6 @@ export function feedChoices(thing: FeedThing | FeedReadThing | DiscoveryThing, d
     review("PlaybackDefaults", { kind: "PodcastSettings", podcastId: id });
   }
   links(verbs.website_url, verbs.feed_url);
-  add(word.refresh, { kind: "Feed", act: "Refresh", ref, title, id, fact: word.checking }, device.busy.has("RefreshFeed") ? "in progress." : remote);
+  choose(word.refresh, { act: "RefreshFeed", feedId: id, fact: word.checking }, busyReason(device, "RefreshFeed", remote));
   if (verbs.has_entries) review(word.remove, { kind: "RemoveFeedItems", feedId: id, feedKind: kind, title });
 }

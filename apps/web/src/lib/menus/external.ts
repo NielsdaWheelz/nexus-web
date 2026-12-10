@@ -22,11 +22,13 @@ export function externalThing(media: External, owner: Owner): ExternalThing {
 export const externalMediaId = (thing: ExternalThing): string | null => admittedExternalMediaId(thing.facts.operation);
 
 type Intent =
-  | { readonly act: "StartLectern" }
+  | ({ readonly act: "Lectern" } & (
+    | { readonly id: string; readonly control: LecternChoice }
+    | { readonly id: null; readonly control: { readonly kind: "Set"; readonly intent: "Ensure" } }
+  ))
   | { readonly act: "Libraries"; readonly id: string | null }
   | { readonly act: "Recover"; readonly intentId: string; readonly destination: Operation["destination"]["kind"];
-      readonly failure: NonNullable<Operation["failure"]> }
-  | { readonly act: "Lectern"; readonly id: string; readonly control: LecternChoice };
+      readonly failure: NonNullable<Operation["failure"]> };
 export type ExternalChoice = Readonly<{ kind: "External"; media: External }> & Intent;
 
 export function externalChoices(thing: ExternalThing, device: Device,
@@ -47,7 +49,8 @@ export function externalChoices(thing: ExternalThing, device: Device,
     return true;
   };
   if (id !== null) lecternRow(device.lectern, (verb, control) => choose(verb, { act: "Lectern", id, control }), block);
-  else if (!addRecovery("Lectern")) choose("AddToLectern", { act: "StartLectern" }, remote ?? held);
+  else if (!addRecovery("Lectern"))
+    choose("AddToLectern", { act: "Lectern", id, control: { kind: "Set", intent: "Ensure" } }, remote ?? held);
   if (!addRecovery("Library"))
     choose("Libraries", { act: "Libraries", id }, remote ?? (creation === "Unknown" ? undefined : held));
 }
