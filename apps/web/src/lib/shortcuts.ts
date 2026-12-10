@@ -80,26 +80,26 @@ export const SPINE_SHORTCUTS = [
   {
     id: "PaneSpine.Browse",
     title: "Browse shelved panes",
-    description: "Moves focus to the previous or next spine in the run.",
-    meta: "← / →",
-  },
-  {
-    id: "PaneSpine.Edge",
-    title: "First or last spine",
-    description: "Focuses the first or last spine in the run.",
-    meta: "Home / End",
+    description: "Moves focus along a run of spines without opening one.",
+    meta: "← / →, Home / End",
   },
   {
     id: "PaneSpine.Open",
-    title: "Open pane",
-    description: "Opens the focused spine's pane in place.",
+    title: "Open shelved pane",
+    description: "Opens the focused spine's pane where it stands. Shift+Enter opens its page in a new pane.",
     meta: "Enter",
   },
   {
     id: "PaneSpine.Close",
-    title: "Close pane",
-    description: "Closes the focused spine's pane.",
+    title: "Close shelved pane",
+    description: "Closes the focused spine's pane once per press. Focus moves to the next spine.",
     meta: "Delete",
+  },
+  {
+    id: "PaneSpine.MiddleClose",
+    title: "Close with a middle press",
+    description: "A middle press on a spine closes its pane without opening it.",
+    meta: "Middle-click",
   },
 ] as const;
 

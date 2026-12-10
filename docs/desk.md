@@ -73,7 +73,7 @@ the strip is a second drawing of the desk. every pane is on screen twice, or on 
 17. **keys (owner).** the app's chords carry `ctrl` (`⌘` on a mac) and are fixed, like every shortcut today.
     - `ctrl+shift+→` / `←`: the next or previous pane in the row, opened if shelved.
     - `ctrl+shift+↓` shelves the current pane. `ctrl+shift+↑` opens it alone. all four are dead while typing or under a menu or dialog.
-    - a run of spines is one tab stop (`lib/ui/rovingIndex.ts`). `←/→`, `home`, `end` move in it. `enter` opens. `delete` closes.
+    - a run of spines is one tab stop (`lib/ui/rovingIndex.ts`). `←/→`, `home`, `end` move in it. `enter` opens. `delete` or `backspace` closes.
 18. **verbs.** `shelve · open alone · close` join the header's menu on a desk. each shown pane's header carries a close: visible on the current pane, on hover or focus on the others.
 19. **focus.** after open, shelve, open alone or a close of a shown pane, focus is in the current pane. after a close from a spine, focus is on the next spine, else the one before, else the current pane.
 20. **motion.** the row re-divides in the frame of the press. a pane that newly shows fades in over 150 ms. nothing slides. reduced motion drops the fade.
@@ -156,8 +156,6 @@ paths are under `apps/web/src/`.
 export const FLOOR_PX = 320;
 /** a measured desk. null: a phone, or not yet measured. */
 export interface Desk { readonly widthPx: number; readonly spinePx: number; readonly shortPx: number }
-/** shortPx, plus COMPANION_MIN_WIDTH_PX when pane.secondary?.visibility === "visible". */
-export function need(pane: WorkspacePane, desk: Desk): number
 /** shown ids, last used first in every case. current, then stored-open panes by lastUsed
  *  while needs + spinePx for every other pane fit widthPx. always includes current.
  *  with no desk: every stored-open pane. */
@@ -170,7 +168,7 @@ export function used(state: WorkspaceState, lastUsed: readonly string[]): readon
 export function settle(before: WorkspaceState, proposal: WorkspaceState, lastUsedBefore: readonly string[], desk: Desk | null): WorkspaceState
 /** whole px per shown pane, summing to left = widthPx − spines × spinePx. proportional to
  *  weight (largest remainder), none under its floor (FLOOR_PX, + COMPANION_MIN_WIDTH_PX with a companion out).
- *  one shown pane and left < its floor: the floor, capped at widthPx. */
+ *  one shown pane: min(widthPx, max(FLOOR_PX, left)); under 600 its companion is a sheet. */
 export function slots(state: WorkspaceState, shown: readonly string[], desk: Desk, columnPx: number): ReadonlyMap<string, number>
 export interface Drawn { readonly primaryPx: number; readonly companionPx: number | null }
 export type Resize =
@@ -178,7 +176,8 @@ export type Resize =
   | { readonly kind: "Companion"; readonly paneId: string; readonly companionPx: number };
 /** what every shown pane draws after one drag, in whole px. every slot is as it is now, but
  *  for a Rule: left's is leftPx and right's takes the difference, both clamped to their floors.
- *  companionPx is null when none is out, else min(stored, slot − FLOOR_PX); for a Companion
+ *  companionPx is null when none is out or the slot is under 600 (a sheet keeps its stored
+ *  width), else min(stored, slot − FLOOR_PX); for a Companion
  *  drag, the pane's is the given width clamped to [COMPANION_MIN_WIDTH_PX, slot − FLOOR_PX].
  *  primaryPx is the slot less companionPx. */
 export function resized(now: ReadonlyMap<string, number>, state: WorkspaceState, change: Resize): ReadonlyMap<string, Drawn>
@@ -211,7 +210,7 @@ storing `Drawn` for every shown pane makes the weights equal the pixels, so the 
 - **measure.** one `useLayoutEffect` reads the row's width and calls `setDesk({ widthPx, spinePx, shortPx: shortMeasurePx(profile) })`, widths rounded; `spinePx` is the computed `--pane-spine-width`. a `ResizeObserver` repeats it, at most once a frame. it sets a desk only when `getBrowserViewportKind()`, read in the effect, says desktop; else `setDesk(null)`. the hook's value is "desktop" on every device until hydration ends (`lib/renderEnvironment/provider.tsx:57-61`), and the installed app's deep link commits in that window (`store.tsx:829-831,897`).
 - **row.** `WorkspacePaneCanvas` stays (it restores scroll offsets across keyed moves) and loses `maximized` and `onWheel`. each pane keeps one keyed wrap, in order. the wrap holds a `PaneSpine` if the pane is shelved, and always the slot: the element around `PaneShell`, `hidden` and `inert` when shelved.
 - **slot width.** `width: slots.get(id)`. before the desk is measured: `flex: <weight> 1 0`, `min-width: FLOOR_PX`, and `slotPx` null.
-- **presented.** `isPresented` is `shown.includes(id)`; on a phone, the current pane. it replaces the canvas's in-view set (`:376,386`).
+- **presented.** `isPresented` is `shown.includes(id)`; on a phone, and until the viewport is hydrated, the current pane. it replaces the canvas's in-view set (`:376,386`) and the old `isVisible`: a pane's body has one such fact, not two.
 - **activation.** today's `onPointerDown` and `onFocusCapture` (`:347-356`) go on the slot, never on the wrap or the spine. on the wrap, focusing a spine would open it.
 - **rules.** a `ResizeHandle` on the trailing edge of each shown pane that has a shown pane to its right, spines between or not. `onResize(px)` calls `resizePanes({ kind: "Rule", leftId, rightId, leftPx: px })`.
 - **drag.** the strip's `DndContext`, sensors and `DragOverlay` move here; `SortableContext` does not. the wrap is a `useDraggable` node that takes its listeners and never its attributes (they would make the wrap a second tab stop). the listeners run only from `[data-spine]` or the empty part of `[data-pane-header]` (the test at `usePaneCanvas.ts:350-351`). the insertion index is the count of other wraps whose midpoint is left of the pointer. siblings take no transform. the drop calls `movePane`.
@@ -230,7 +229,7 @@ interface PaneSpineProps {
 }
 ```
 
-two buttons: the stand (opens; `aria-keyshortcuts="Delete"`) and the close (`tabIndex={-1}`). `flex: 0 1 var(--pane-spine-width)`, `min-width: 0`; one container query at 20 px drops the name and the glyph.
+two buttons: the stand (opens; `data-spine-stand`, `aria-keyshortcuts="Delete"`) and the close (`tabIndex={-1}`). `flex: 0 1 var(--pane-spine-width)`, `min-width: 0`; one container query at 20 px drops the name and the glyph.
 
 **`components/workspace/PaneShell.tsx`:**
 - props lose `isMaximized`, `availableWidthPx`, `columnWidthPx`, `onChromeMouseDown`; gain `slotPx: number | null` (null on a phone and before the desk is measured).
@@ -244,7 +243,7 @@ two buttons: the stand (opens; `aria-keyshortcuts="Delete"`) and the close (`tab
 
 **palette.** `lib/nexus/model.ts`: `NexusPane.visibility` becomes `shelved: boolean`: not in `shown`. `lib/nexus/rows.ts`: the state word is `shelved`. `useNexusController.ts` reads `lastUsed` and deletes `mru`.
 
-**dead with the canvas, deleted:** `route.width`, `STANDARD_WIDTH`, `READER_WIDTH` (`lib/panes/paneRouteModel.ts:132-146,207,234`); `intrinsicWidthPx` (`lib/panes/paneChrome.tsx:146`) and its two publishers (`media/[id]/chrome.tsx:115`, `x/captures/[id]/CapturePaneBody.tsx:287`).
+**dead with the canvas, deleted:** the pdf's published width (`PdfState.widthPx` and its measurement); `Icon.Maximize`, `Icon.Restore`; `route.width`, `STANDARD_WIDTH`, `READER_WIDTH` (`lib/panes/paneRouteModel.ts:132-146,207,234`); `intrinsicWidthPx` (`lib/panes/paneChrome.tsx:146`) and its two publishers (`media/[id]/chrome.tsx:115`, `x/captures/[id]/CapturePaneBody.tsx:287`).
 
 ## content
 
@@ -252,12 +251,12 @@ a lexicographer owns the final words; every act keeps one row. casing follows th
 
 | where | words |
 | --- | --- |
-| header menu | `shelve` · `open alone` · `close` |
+| header menu | `Shelve` · `Open alone` · `Close`, cased like `Refresh` and `Share…` beside them |
 | blocked reason, feedback line | `the desk keeps one pane open.` |
 | spine, spoken | `{name}, shelved`; with a twin: `{name}, {detail}, pane {i} of {n}, shelved` |
 | spine close, header close, spoken | `Close {name}` |
 | rule, spoken | `Resize {left} and {right}` |
-| run of spines, spoken | `shelved panes` |
+| run of spines, spoken | `Shelved panes` |
 | settings | `Shelve pane`: "Shelves the current pane, except while typing or using a menu or dialog." `Open pane alone`: "Shelves every other pane, except while…" `Next pane`: "Moves to the next pane and opens it if shelved, except while…" |
 | palette state | `shelved` |
 
@@ -390,6 +389,13 @@ two adversarial reviewers (opus), each fresh, read the plan against the code at 
 | cut the header drag and the designer's table | not taken: a shown pane must move by hand, and the table is the owner's instruction |
 
 the text after the second pass has had no independent read.
+
+**the build**, 2026-12-10. each step was reviewed by fresh opus reviewers, one lens each, and every finding went to a skeptic told to refute it.
+
+| step | result |
+| --- | --- |
+| core and store | no blocker, no major. one reviewer rebuilt `ShownAt` and `Settle` from the model and compared them with `desk.ts` on every state of one to five panes, 33.9 million checks: equal. six minors fixed: a dead export (`need`, now only a word), rounding that belonged to the host, a redundant guard, two vacuous rows in the throwaway table, and the sheet case missing from this plan's `resized`. |
+| shell and palette | no blocker, no major. eighteen minors fixed, three refuted. the ones a hand would feel: a spine's close ignored the mac's delete key; a header close was invisible but live on a touch-only desk; pane bodies were admitted before the desk was measured. the rest were leftovers of the cut. |
 
 ## owner answers
 

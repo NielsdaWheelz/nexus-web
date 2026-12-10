@@ -721,7 +721,7 @@ function createWorkspaceStore(
       if (getSecondaryGroupForSurface(next.active_surface_id) !== next.group_id) return;
       const secondary = { ...next, width_px: companionWidthPx(next.width_px) };
       const state = updatePane(data.state, paneId, (p) => ({ ...p, secondary }));
-      commit(patch.width_px !== undefined && data.desk && data.slots.has(paneId)
+      commit(patch.width_px !== undefined && data.slots.has(paneId)
         ? withResizedPanes(state, { kind: "Companion", paneId, companionPx: secondary.width_px })
         : state);
     },

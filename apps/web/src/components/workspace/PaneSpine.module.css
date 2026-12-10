@@ -62,7 +62,7 @@
   inset-inline: 0;
   inset-block-end: 0;
   block-size: var(--stroke-hairline);
-  background: var(--pane-header-rule-ink, var(--edge-subtle));
+  background: var(--edge-subtle);
   content: "";
 }
 

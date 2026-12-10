@@ -23,10 +23,6 @@ function companionOut(pane: WorkspacePane) {
   return pane.secondary?.visibility === "visible" ? pane.secondary : null;
 }
 
-export function need(pane: WorkspacePane, desk: Desk): number {
-  return desk.shortPx + (companionOut(pane) ? COMPANION_MIN_WIDTH_PX : 0);
-}
-
 export function used(state: WorkspaceState, lastUsed: readonly string[]): readonly string[] {
   const ids = state.panes.map(pane => pane.id);
   const current = state.active_primary_pane_id;
@@ -53,7 +49,7 @@ export function shown(state: WorkspaceState, lastUsed: readonly string[], desk: 
     const pane = panes.get(id);
     if (!pane || (id !== state.active_primary_pane_id && pane.visibility !== "visible")) continue;
     candidates.push(id);
-    required += need(pane, desk) - desk.spinePx;
+    required += desk.shortPx + (companionOut(pane) ? COMPANION_MIN_WIDTH_PX : 0) - desk.spinePx;
     if (required <= desk.widthPx) count = candidates.length;
   }
   return candidates.slice(0, count);
@@ -104,11 +100,11 @@ export function slots(
     };
   }).sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
   const widths = new Map<string, number>();
-  const width = Math.round(desk.widthPx);
-  let left = width - (state.panes.length - shares.length) * Math.round(desk.spinePx);
+  const width = desk.widthPx;
+  let left = width - (state.panes.length - shares.length) * desk.spinePx;
   if (shares.length === 1) {
     const pane = shares[0]!;
-    widths.set(pane.id, Math.min(width, Math.max(pane.floor, left)));
+    widths.set(pane.id, Math.min(width, Math.max(FLOOR_PX, left)));
     return widths;
   }
 

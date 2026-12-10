@@ -15,7 +15,7 @@ import type { ApiJson } from "@/lib/api/wire";
 import { librarianSearchQuery } from "@/lib/panes/indexPaneQuery";
 import { truncatePaneSearchQuery, type PaneQuery } from "@/lib/panes/paneChrome";
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
-import { requirePaneRuntime, usePaneIsVisible, usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { requirePaneRuntime, usePaneIsPresented, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { emptySearchQuery, type SearchQuery } from "@/lib/search/query";
 import { fetchSearchResultPage } from "@/lib/search/searchApi";
 import { searchHref } from "@/lib/search/searchParams";
@@ -37,7 +37,7 @@ const QUERY_SETTLE_MS = 120;
 export function useLibrarianSearch(port: HTMLDivElement | null, onReaderDisplacement: () => void) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "LibrarianSearch");
   const { accountId } = useAuthenticatedAccount();
-  const active = usePaneIsVisible();
+  const active = usePaneIsPresented();
   const workspace = useLatestWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
   // The shell mounts the field after its body; the ref claims entry focus there.

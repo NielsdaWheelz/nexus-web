@@ -45,9 +45,7 @@ import {
   LocateFixed,
   Lock,
   Map as MapDrawing,
-  Maximize2,
   MessageSquare,
-  Minimize2,
   Minus,
   NotebookTabs,
   Palette,
@@ -106,8 +104,6 @@ export const Redo: Glyph = Redo2;                     // put it back
 export const Image: Glyph = ImageDrawing;             // the image inside a note
 export const Add: Glyph = Plus;                       // one more here
 export const Save: Glyph = SaveDrawing;               // keep this
-export const Maximize: Glyph = Maximize2;             // this alone
-export const Restore: Glyph = Minimize2;              // back among the others
 export const ZoomIn: Glyph = ZoomInDrawing;           // closer
 export const ZoomOut: Glyph = ZoomOutDrawing;         // further
 export const Copy: Glyph = CopyDrawing;               // duplicate to the clipboard

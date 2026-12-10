@@ -102,13 +102,11 @@ export type PaneHostCommands = Pick<
 
 const RuntimeContext = createContext<PaneRuntimeContextValue | null>(null);
 const ActiveContext = createContext<boolean | null>(null);
-const VisibleContext = createContext<boolean | null>(null);
 const PresentedContext = createContext<boolean | null>(null);
 
 export function PaneRuntimeProvider(props: {
   pane: WorkspacePane;
   isActive: boolean;
-  isVisible: boolean;
   isPresented: boolean;
   host: PaneHostCommands;
   children: ReactNode;
@@ -200,11 +198,9 @@ export function PaneRuntimeProvider(props: {
   return (
     <PaneReturnVisitScope paneId={pane.id} visitId={visitId} routeKey={route.routeKey}>
       <ActiveContext value={props.isActive}>
-        <VisibleContext value={props.isVisible}>
-          <PresentedContext value={props.isPresented}>
-            <RuntimeContext value={value}><NavigationIdentity value={`${pane.id}:${store.navigationKeys.panes.get(pane.id) ?? 0}`}>{props.children}</NavigationIdentity></RuntimeContext>
-          </PresentedContext>
-        </VisibleContext>
+        <PresentedContext value={props.isPresented}>
+          <RuntimeContext value={value}><NavigationIdentity value={`${pane.id}:${store.navigationKeys.panes.get(pane.id) ?? 0}`}>{props.children}</NavigationIdentity></RuntimeContext>
+        </PresentedContext>
       </ActiveContext>
     </PaneReturnVisitScope>
   );
@@ -229,14 +225,7 @@ export function usePaneIsActive(): boolean {
   return active;
 }
 
-/** Minimized panes stay mounted; this is whether the pane is on screen. */
-export function usePaneIsVisible(): boolean {
-  const visible = useContext(VisibleContext);
-  if (visible === null) throw new Error("usePaneIsVisible requires a pane runtime");
-  return visible;
-}
-
-/** Active or intersecting the canvas; retained editors stay mounted outside presentation. */
+/** Shown on the desk. On a phone or before viewport hydration, only the current pane. */
 export function usePaneIsPresented(): boolean {
   const presented = useContext(PresentedContext);
   if (presented === null) throw new Error("usePaneIsPresented requires a pane runtime");

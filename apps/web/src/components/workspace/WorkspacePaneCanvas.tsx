@@ -12,7 +12,7 @@ interface Props {
     readonly paneId: string;
     readonly visitId: string;
     readonly bodyKey: string;
-    readonly isVisible: boolean;
+    readonly isPresented: boolean;
   }[];
   readonly canvasRef: RefObject<HTMLDivElement | null>;
   readonly several: boolean;
@@ -49,7 +49,7 @@ export default class WorkspacePaneCanvas extends Component<
     if (previous.panes.length === panes.length && previous.panes.every((pane, index) => {
       const next = panes[index];
       return pane.paneId === next.paneId && pane.visitId === next.visitId &&
-        pane.bodyKey === next.bodyKey && pane.isVisible === next.isVisible;
+        pane.bodyKey === next.bodyKey && pane.isPresented === next.isPresented;
     })) return null;
 
     const canvas = this.props.canvasRef.current;
@@ -74,8 +74,8 @@ export default class WorkspacePaneCanvas extends Component<
         this.hidden.delete(pane.paneId);
         continue;
       }
-      if (pane.isVisible) {
-        if (next.isVisible && !orderChanged) continue;
+      if (pane.isPresented) {
+        if (next.isPresented && !orderChanged) continue;
         const offsets: ScrollSnapshot["offsets"][number][] = [];
         for (const element of root.querySelectorAll("*")) {
           if (!(element instanceof HTMLElement)) continue;
@@ -83,7 +83,7 @@ export default class WorkspacePaneCanvas extends Component<
           const left = element.scrollLeft;
           if (top !== 0 || left !== 0) offsets.push({ element, top, left });
         }
-        if (next.isVisible) restore.push({ root, offsets });
+        if (next.isPresented) restore.push({ root, offsets });
         else this.hidden.set(pane.paneId, { root, offsets, relocated: orderChanged });
         continue;
       }
@@ -94,7 +94,7 @@ export default class WorkspacePaneCanvas extends Component<
         continue;
       }
       if (orderChanged) held.relocated = true;
-      if (next.isVisible) {
+      if (next.isPresented) {
         this.hidden.delete(pane.paneId);
         if (held.relocated) restore.push(held);
       }

@@ -316,8 +316,10 @@
 .controlRow.viewRow > [role="tablist"], .controlRow.viewRow > nav { flex: 0 1 auto; max-inline-size: 100%; }
 .enterHint { color: var(--ink-muted); font-size: var(--text-xs); }
 
-.paneShell[data-active="false"]:not(:hover, :focus-within) [data-action-id="Pane.Close"] {
-  opacity: 0;
+@media (hover: hover) {
+  .paneShell[data-active="false"]:not(:hover, :focus-within) [data-action-id="Pane.Close"] {
+    opacity: 0;
+  }
 }
 
 /* The ribbon: the one mark of the current pane, hung from the top edge only where two or more

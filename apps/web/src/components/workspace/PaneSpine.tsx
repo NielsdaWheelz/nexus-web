@@ -19,7 +19,7 @@ export interface PaneSpineProps {
 /**
  * A shelved pane standing in the desk's row: its glyph in the header band, its name reading
  * downward, a close at the foot. Press or Enter opens (the host reads shift from the event);
- * Delete or a middle press closes, once per press. Focus alone does nothing. Arrows, Home and
+ * Delete, Backspace or a middle press closes, once per press. Focus alone does nothing. Arrows, Home and
  * End belong to the host's roving run.
  */
 export default function PaneSpine({ paneId, name, spokenName, glyph, tabStop, onOpen, onClose }: PaneSpineProps) {
@@ -38,16 +38,17 @@ export default function PaneSpine({ paneId, name, spokenName, glyph, tabStop, on
       {...help}
       type="button"
       className={styles.stand}
+      data-spine-stand=""
       tabIndex={tabStop ? 0 : -1}
       aria-label={`${spokenName}, shelved`}
-      aria-keyshortcuts="Delete"
+      aria-keyshortcuts="Delete Backspace"
       onClick={onOpen}
       onKeyDown={event => {
         if (event.repeat || event.nativeEvent.isComposing) return;
         if (event.key === "Enter") {
           event.preventDefault();
           onOpen(event);
-        } else if (event.key === "Delete") {
+        } else if (!event.shiftKey && (event.key === "Delete" || event.key === "Backspace")) {
           event.preventDefault();
           onClose();
         }

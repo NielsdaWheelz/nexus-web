@@ -104,7 +104,6 @@ interface PaneShellProps {
   readonly label: string;
   readonly isActive: boolean;
   readonly isMobile: boolean;
-  readonly isVisible: boolean;
   readonly isPresented: boolean;
   readonly slotPx: number | null;
   readonly children: ReactNode;
@@ -116,7 +115,7 @@ interface PaneShellProps {
  * Companion commands, and the shell every pane shares around the body.
  */
 export default function PaneShell(props: PaneShellProps) {
-  const { pane, bodyKey, isActive, isMobile, slotPx } = props;
+  const { pane, bodyKey, isActive, isMobile, isPresented, slotPx } = props;
   const { requestSecondarySurface, updateSecondaryPane } = useWorkspaceStore();
   const [body, setBody] = useState(() => ({
     key: bodyKey,
@@ -138,8 +137,8 @@ export default function PaneShell(props: PaneShellProps) {
   const companionMaxWidthPx = slotPx !== null
     ? Math.max(COMPANION_MIN_WIDTH_PX, Math.min(COMPANION_MAX_WIDTH_PX, slotPx - FLOOR_PX))
     : COMPANION_MAX_WIDTH_PX;
-  const latest = useRef({ secondary: pane.secondary, presentation, isVisible: props.isVisible });
-  latest.current = { secondary: pane.secondary, presentation, isVisible: props.isVisible };
+  const latest = useRef({ secondary: pane.secondary, presentation, isVisible: isPresented });
+  latest.current = { secondary: pane.secondary, presentation, isVisible: isPresented };
   const secondaryId = pane.secondary?.id;
   const controller = useMemo(
     () =>
@@ -154,7 +153,7 @@ export default function PaneShell(props: PaneShellProps) {
     [chrome, pane.id, secondaryId, requestSecondarySurface, updateSecondaryPane],
   );
   return (
-    <PaneRuntimeProvider pane={pane} isActive={isActive} isVisible={props.isVisible} isPresented={props.isPresented} host={controller}>
+    <PaneRuntimeProvider pane={pane} isActive={isActive} isPresented={isPresented} host={controller}>
 
         <PaneChromeContext value={chrome}>
           <CompanionPresentationContext value={presentation}>
@@ -173,7 +172,7 @@ function PaneView({
   label,
   isActive,
   isMobile,
-  isVisible,
+  isPresented,
   chrome,
   state,
   controller,
@@ -641,7 +640,7 @@ function PaneView({
         resourceTitle={header.title}
         paneId={paneId}
         presentation={presentation}
-        isVisible={isVisible}
+        isVisible={isPresented}
         maxWidthPx={companionMaxWidthPx}
         chrome={chrome}
         controller={controller}

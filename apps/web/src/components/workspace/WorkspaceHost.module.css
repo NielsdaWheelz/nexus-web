@@ -58,20 +58,6 @@
   display: none;
 }
 
-/* A pane that newly shows fades in. The animation restarts whenever the slot leaves
-   display: none, so no flag is needed. Nothing slides: no width or transform transitions. */
-.paneWrap:not([data-mobile="true"]) > .slot {
-  animation: pane-arrive var(--duration-fast) var(--ease-snap);
-}
-
-@keyframes pane-arrive {
-  from { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .paneWrap > .slot { animation: none; }
-}
-
 /* ── Pane route boundary ── */
 
 .paneErrorBoundaryShell {

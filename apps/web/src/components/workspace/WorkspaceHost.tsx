@@ -36,12 +36,11 @@ import { renderPane } from "@/lib/panes/paneRenderRegistry";
 import { paneMountKey, resolvePaneRouteModel, type PaneRouteId } from "@/lib/panes/paneRouteModel";
 import { COMPANION_MIN_WIDTH_PX } from "@/lib/panes/paneSecondaryModel";
 import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
-import { getBrowserViewportKind } from "@/lib/renderEnvironment/provider";
+import { getBrowserViewportKind, useViewportState } from "@/lib/renderEnvironment/provider";
 import { paneGlyph } from "@/lib/resources/type";
 import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { getInteractionGeneration, hasActiveInteractionOwner, hasWorkspaceNavigationBlocker, useInteractionOwner } from "@/lib/ui/overlay";
 import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
-import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { nextRovingIndexForKey } from "@/lib/ui/rovingIndex";
 import { FLOOR_PX } from "@/lib/workspace/desk";
 import { useDeskKeybindings } from "@/lib/workspace/deskKeybindings";
@@ -103,12 +102,19 @@ function PaneWrap({ paneId, mobile, shelved, ...props }: {
   mobile: boolean;
   shelved: boolean;
 } & Pick<ComponentProps<"div">, "id" | "style" | "onFocus" | "onKeyDown" | "children">) {
-  const { setNodeRef, listeners, isDragging } = useDraggable({ id: paneId, disabled: mobile });
+  const { node, setNodeRef, listeners, isDragging } = useDraggable({ id: paneId, disabled: mobile });
+  useLayoutEffect(() => {
+    if (shelved || mobile || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = node.current?.querySelector(`:scope > .${styles.slot}`)?.animate(
+      [{ opacity: 0 }, {}], { duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+    );
+    return () => animation?.cancel();
+  }, [mobile, node, shelved]);
   const canDrag = (event: MouseEvent<HTMLDivElement> | TouchEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || hasWorkspaceNavigationBlocker()) return false;
     const { target, currentTarget } = event;
     if (!(target instanceof Element) || !currentTarget.contains(target)) return false;
-    if (shelved) return target.closest("[data-spine]") !== null && !target.closest('button:not([aria-keyshortcuts="Delete"])');
+    if (shelved) return target.closest("[data-spine]") !== null && !target.closest("button:not([data-spine-stand])");
     return target.closest("[data-pane-header]") !== null &&
       !target.closest("button, a, input, select, textarea, [role='button'], [contenteditable]");
   };
@@ -134,7 +140,7 @@ export default function WorkspaceHost() {
   const { state, columnWidthPx, desk, setDesk, shown, slots } = store;
   const presentations = useWorkspacePresentations();
   const activeId = state.active_primary_pane_id;
-  const isMobile = useIsMobileViewport();
+  const { isMobile, hydrated } = useViewportState();
   const latestWorkspace = useLatestWorkspace();
   const interactionOwner = useInteractionOwner();
   const { say } = useOutcome();
@@ -182,11 +188,15 @@ export default function WorkspaceHost() {
     return { pane, label, detail, Glyph: paneGlyph(pane.current_visit.href, mediaKind), route: resolvePaneRouteModel(pane.current_visit.href) };
   }), [state.panes, presentations]);
   const active = panes.find(({ pane }) => pane.id === activeId)!;
-  const rendered = (isMobile ? [active] : panes).map(item => ({
-    ...item,
-    bodyKey: paneMountKey(item.route, item.pane.current_visit.id),
-    isPresented: isMobile || shown.includes(item.pane.id),
-  }));
+  const rendered = (isMobile ? [active] : panes).map(item => {
+    const isShown = shown.includes(item.pane.id);
+    return {
+      ...item,
+      bodyKey: paneMountKey(item.route, item.pane.current_visit.id),
+      shelved: !isMobile && !isShown,
+      isPresented: isMobile || !hydrated ? item.pane.id === activeId : isShown,
+    };
+  });
   const inView = useMemo(() => new Set(isMobile ? [activeId] : shown), [activeId, isMobile, shown]);
   useStageWorkspace({ inView, active: activeId, single: isMobile || shown.length === 1 });
 
@@ -321,19 +331,19 @@ export default function WorkspaceHost() {
   });
 
   const [spineStops, setSpineStops] = useState<readonly string[]>([]);
-  const spineFocus = useRef<string | null>(null);
+  const restoreFocus = useRef<string | null>(null);
   const spineStand = useCallback((paneId: string) => rowRef.current?.querySelector<HTMLButtonElement>(
-    `[data-spine][data-pane-id="${CSS.escape(paneId)}"] button[aria-keyshortcuts="Delete"]`,
+    `[data-spine][data-pane-id="${CSS.escape(paneId)}"] [data-spine-stand]`,
   ), []);
   useLayoutEffect(() => {
-    const paneId = spineFocus.current;
+    const paneId = restoreFocus.current;
     if (paneId === null) return;
-    spineFocus.current = null;
+    restoreFocus.current = null;
     if (hasWorkspaceNavigationBlocker()) return;
     const target = spineStand(paneId);
     if (target) target.focus({ preventScroll: true });
-    else if (!latestWorkspace().pendingPaneFocus) focusPane(activeId);
-  }, [state.panes, activeId, focusPane, latestWorkspace, spineStand]);
+    else if (!latestWorkspace().pendingPaneFocus) focusPane(paneId);
+  }, [state.panes, focusPane, latestWorkspace, spineStand]);
 
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [caret, setCaret] = useState<number | null>(null);
@@ -400,8 +410,9 @@ export default function WorkspaceHost() {
           const paneId = String(active.id);
           const drop = dropAt(paneId, activatorEvent, delta.x, delta.y);
           if (!drop || getBrowserViewportKind() !== "desktop" || hasWorkspaceNavigationBlocker()) return;
-          if (document.activeElement === spineStand(paneId)) spineFocus.current = paneId;
-          if (!store.movePane({ paneId, beforePaneId: drop.beforePaneId })) spineFocus.current = null;
+          const wrap = rowRef.current?.querySelector(`:scope > [data-pane-id="${CSS.escape(paneId)}"]`);
+          if (wrap?.contains(document.activeElement)) restoreFocus.current = paneId;
+          if (!store.movePane({ paneId, beforePaneId: drop.beforePaneId })) restoreFocus.current = null;
         }}
       >
         <div className={styles.canvasViewport} onPointerDownCapture={event => {
@@ -410,19 +421,18 @@ export default function WorkspaceHost() {
           <WorkspacePaneCanvas
             canvasRef={rowRef}
             panes={rendered.map(({ pane, bodyKey, isPresented }) => ({
-              paneId: pane.id, visitId: pane.current_visit.id, bodyKey, isVisible: isPresented,
+              paneId: pane.id, visitId: pane.current_visit.id, bodyKey, isPresented,
             }))}
             several={!isMobile && shown.length > 1}
           >
-            {rendered.flatMap(({ pane, route, label, detail, Glyph, bodyKey, isPresented }, index) => {
+            {rendered.flatMap(({ pane, route, label, detail, Glyph, bodyKey, shelved, isPresented }, index) => {
               const slotPx = isMobile ? null : slots.get(pane.id) ?? null;
-              const right = isPresented && slotPx !== null
-                ? rendered.slice(index + 1).find(item => item.isPresented) : undefined;
+              const right = !shelved && slotPx !== null
+                ? rendered.slice(index + 1).find(item => !item.shelved) : undefined;
               const rightPx = right ? slots.get(right.pane.id) : undefined;
-              const shelved = !isPresented;
-              const startsRun = shelved && (index === 0 || rendered[index - 1]!.isPresented);
+              const startsRun = shelved && (index === 0 || !rendered[index - 1]!.shelved);
               if (startsRun) {
-                const end = rendered.findIndex((item, at) => at > index && item.isPresented);
+                const end = rendered.findIndex((item, at) => at > index && !item.shelved);
                 run = rendered.slice(index, end === -1 ? undefined : end).map(item => item.pane.id);
               }
               const runIds = run;
@@ -471,11 +481,11 @@ export default function WorkspaceHost() {
                     }}
                     onClose={() => {
                       if (hasWorkspaceNavigationBlocker()) return;
-                      const next = rendered.slice(index + 1).find(item => !item.isPresented);
-                      const previous = rendered.slice(0, index).findLast(item => !item.isPresented);
+                      const next = rendered.slice(index + 1).find(item => item.shelved);
+                      const previous = rendered.slice(0, index).findLast(item => item.shelved);
                       // The store requests pane focus only for a close of a shown pane.
-                      spineFocus.current = next?.pane.id ?? previous?.pane.id ?? activeId;
-                      if (!store.closePane(pane.id)) spineFocus.current = null;
+                      restoreFocus.current = next?.pane.id ?? previous?.pane.id ?? activeId;
+                      if (!store.closePane(pane.id)) restoreFocus.current = null;
                     }}
                   /> : null}
                   <div className={styles.slot} hidden={shelved} inert={shelved || undefined}
@@ -491,13 +501,12 @@ export default function WorkspaceHost() {
                       visitId={pane.current_visit.id}
                       isActive={pane.id === activeId}
                       resetKey={`${pane.id}:${pane.current_visit.id}:${route.routeKey}`}
-                      slotMinWidth="100%"
                       onBack={pane.history.back.length ? intent => {
                         store.goBackPane(pane.id, { disposition: { kind: intent === "new_pane" ? "Fork" : "Follow" } });
                       } : null}
                     >
                       <PaneShell pane={pane} bodyKey={bodyKey} route={route} label={label}
-                        isActive={pane.id === activeId} isMobile={isMobile} isVisible={isPresented}
+                        isActive={pane.id === activeId} isMobile={isMobile}
                         isPresented={isPresented} slotPx={slotPx}
                       >
                         <PaneContent key={bodyKey} routeId={route.id} pathname={route.pathname} isPresented={isPresented} />
