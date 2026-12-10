@@ -249,7 +249,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     window.addEventListener("pointercancel", event => {
       if (inner.frame) send.current({ kind: "CancelPointer", id: inner.frame.state.id, pointer: event.pointerId });
     }, options);
-    window.addEventListener("blur", cancel, options);
+    window.addEventListener("blur", cancel, { signal: lifetime.signal });
     const resize = () => {
       if (!inner.frame?.sheet || !inner.frame.turn) return;
       const state = inner.interaction;
