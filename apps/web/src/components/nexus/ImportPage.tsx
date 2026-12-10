@@ -222,7 +222,7 @@ export default function ImportPage({ controller, page, mobile, scrollRef: import
     controller.openTarget({ kind: "InternalHref", ...target }, { disposition: { kind: disposition } });
   function press(line: IntakeLine, verb: ButtonVerb) {
     switch (verb.kind) {
-      case "Retry": return intake.retry(line.id);
+      case "Retry": return intake.retry(line);
       case "RetryWithout": return intake.retryWithout(line.id);
       case "ChooseAgain":
         again.current = line.id;
@@ -468,6 +468,9 @@ function IntakeCell({ line, view, tabIndex, dismissal, returnFocus, onClick, onO
       { kind: "Available", verb: "Open", run: () => onOpen(target, "Follow") },
       { kind: "Available", verb: "OpenBeside", run: () => onOpen(target, "Fork") },
     );
+    if (stage.kind === "Refused" && line.source.kind === "File" && verb?.kind === "Retry") {
+      here.push({ kind: "Available", verb: "RetryUpload", run: () => onVerb(verb) });
+    }
     if (dismissal) here.push({ kind: "Available", verb: dismissal.kind, run: dismissal.run });
     return {
       head: { title },

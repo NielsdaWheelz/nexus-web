@@ -158,7 +158,7 @@ function SharedImports({ links, share }: { links: readonly string[]; share: Shar
   if (intake.defect !== null) throw intake.defect.error;
   function press(line: IntakeLine, verb: ButtonVerb) {
     switch (verb.kind) {
-      case "Retry": return intake.retry(line.id);
+      case "Retry": return intake.retry(line);
       case "RetryWithout": return intake.retryWithout(line.id);
       case "ChooseAgain": throw new Error("an expired shared upload retains its file");
       case "SignIn": return signIn();

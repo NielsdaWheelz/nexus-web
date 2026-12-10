@@ -746,9 +746,9 @@ function createIntake(guard: WorkGuard, creation: ReturnType<typeof createDestin
       if (input.files.length > 0 || (input.unreadable?.length ?? 0) > 0) fieldLine = null;
       admitBatch(input);
     },
-    retry(id: string) {
+    retry({ id, stage }: IntakeLine) {
       const line = get(id);
-      if (line === null) return;
+      if (line?.stage !== stage) return;
       if (line.stage.kind === "Unknown") return enqueue([resent(line)]);
       if (line.stage.kind !== "Refused") return;
       const batch = entries.filter(other => other.batch === line.batch);
@@ -925,7 +925,7 @@ export function ImportIntakeHost({ openPage, children }: { openPage: () => void;
       case "SeeWhy": case "AllImports": return [{ label: verb.label, commandKey: `${key}:${verb.kind}`, run: intent => activate(verb.target, intent) }];
       case "OpenOriginal": return [{ label: verb.label, href: verb.href, target: "_blank" }];
       case "Retry": return [{ label: verb.label, commandKey: `${key}:retry`, run: () => {
-        for (const line of lines) if (lines.length === 1 || line.stage.kind === "Unknown") intake.retry(line.id);
+        for (const line of lines) if (lines.length === 1 || line.stage.kind === "Unknown") intake.retry(line);
       } }];
       case "RetryWithout": return [{ label: verb.label, commandKey: `${key}:without`, run: () => intake.retryWithout(lines[0]!.id) }];
       case "Reload": return verbsForTransport("Update", { signIn: null });
