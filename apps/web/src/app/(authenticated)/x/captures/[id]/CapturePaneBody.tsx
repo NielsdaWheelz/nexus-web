@@ -254,6 +254,8 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
   });
   const mapEvidence = useMemo(() => {
     if (!doc || map.status !== "ready" || map.data.identity !== doc.identity) return null;
+    const colors = new Map(map.data.evidence.roots.flatMap(root =>
+      root.content.kind === "Highlight" ? [[evidenceRootKey(root), root.content.color] as const] : []));
     const targets = new Map<string, Extract<ReaderDestination["target"], { kind: "range" | "point" }>>(map.data.evidence.roots.flatMap(root => {
       const target = root.resolution ? targetOfResolution(root.resolution, doc) : null;
       return target?.kind === "range" ? [[evidenceRootKey(root), target] as const] : [];
@@ -263,7 +265,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     }
     return {
       markers: map.data.markers.map(marker => ({ id: marker.item_id, position: marker.position, end: marker.end_position,
-        kind: marker.kind, tone: marker.tone, label: marker.label, preview: marker.preview })),
+        kind: marker.kind, tone: marker.tone, color: colors.get(marker.item_id) ?? null, label: marker.label, preview: marker.preview })),
       markerTarget: (markerId: string) => {
         const target = targets.get(markerId);
         if (!target) throw new Error("capture map marker has no text location");

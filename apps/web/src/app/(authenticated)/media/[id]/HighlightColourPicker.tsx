@@ -32,7 +32,10 @@ export function Colours({ selected, onSelect, disabledReason = null, persisted =
           aria-describedby={cx(help["aria-describedby"], reason ? reasonId : undefined) || undefined}
           aria-pressed={selected === color} aria-disabled={reason !== null || undefined}
           onClick={(event) => { if (reason) event.preventDefault(); else if (!persisted || selected !== color) onSelect(color); }}>
-          <span className={styles.colourFill} style={{ background: `var(--highlight-${color})` }} aria-hidden="true">
+          <span className={styles.colourFill} style={{
+            background: `var(--highlight-${color})`,
+            boxShadow: `inset 0 0 0 2px var(--highlight-${color}-ink)`,
+          }} aria-hidden="true">
             {selected === color ? <Icon.Check size={16} /> : null}
           </span>
         </button>
@@ -58,7 +61,7 @@ function HighlightButton({ selected, persisted, disabledReason, busy, onClick }:
       aria-describedby={reason ? id : undefined}
       tooltip={{ text: reason ? `${label}. ${reason}` : label }}
       onClick={event => { if (reason) event.preventDefault(); else if (!persisted) onClick(); }}
-      icon={<><Icon.Highlight /><span className={styles.highlightColour} style={{ background: `var(--highlight-${selected})` }} /></>} />
+      icon={<><Icon.Highlight /><span className={styles.highlightColour} style={{ background: `var(--highlight-${selected}-ink)` }} /></>} />
     {reason ? <span id={id} className="sr-only">{reason}</span> : null}
   </>;
 }
@@ -123,7 +126,7 @@ export default function HighlightColourPicker({ active, selected, persisted, dis
         aria-describedby={disabledReason ? `${id}-disclosure-reason` : undefined}
         tooltip={{ text: disabledReason ? `choose highlight colour. ${disabledReason}` : "choose highlight colour" }}
         onClick={() => { if (disabledReason === null) setOpen(!open); }}
-        icon={<><Icon.Choose />{primaryAction ? <span className={styles.highlightColour} style={{ background: `var(--highlight-${selected})` }} /> : null}</>}
+        icon={<><Icon.Choose />{primaryAction ? <span className={styles.highlightColour} style={{ background: `var(--highlight-${selected}-ink)` }} /> : null}</>}
     />
     {disabledReason ? <span id={`${id}-disclosure-reason`} className="sr-only">{disabledReason}</span> : null}
     {shown && container ? createPortal(

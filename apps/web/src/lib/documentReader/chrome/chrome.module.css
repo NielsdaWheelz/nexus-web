@@ -99,9 +99,11 @@
   left: 18px;
 }
 
-.tick[data-tone="highlight"] {
-  background: var(--highlight-yellow);
-}
+.tick[data-color="yellow"] { background: var(--highlight-yellow-ink); }
+.tick[data-color="green"] { background: var(--highlight-green-ink); }
+.tick[data-color="blue"] { background: var(--highlight-blue-ink); }
+.tick[data-color="pink"] { background: var(--highlight-pink-ink); }
+.tick[data-color="purple"] { background: var(--highlight-purple-ink); }
 
 .tick[data-tone="warning"] {
   background: var(--danger);
@@ -125,7 +127,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--reader-accent, var(--accent));
+  color: var(--accent);
   font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
@@ -180,13 +182,13 @@
 .tocLabel {
   display: block;
   padding: var(--space-1) var(--space-2);
-  color: var(--reader-text-muted, var(--ink-faint));
+  color: var(--ink-faint);
   font-size: var(--text-sm);
 }
 
 .toc :is(button, a)[aria-current] {
-  background: var(--reader-bg-secondary, var(--surface-2));
-  color: var(--reader-text, var(--ink));
+  background: var(--surface-2);
+  color: var(--ink);
   font-weight: var(--weight-semibold);
 }
 

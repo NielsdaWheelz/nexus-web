@@ -27,7 +27,7 @@ import DocumentReaderView, {
 } from "@/lib/documentReader/DocumentReader";
 import type { ReaderTarget } from "@/lib/documentReader/model";
 import { isAbortError } from "@/lib/errors";
-import { readerSurfaceStyle } from "@/lib/reader/typography";
+import { READER_FONT_STACKS, readerSurfaceStyle } from "@/lib/reader/typography";
 import type { ReaderProfile } from "@/lib/reader/ReaderContext";
 import { publicFetch, publicSource } from "./publicSource";
 import styles from "./publicShare.module.css";
@@ -48,7 +48,6 @@ const SHELL: Shell = { signIn: null };
 
 const TOKEN = /^#share=(nxshr1_[A-Za-z0-9_-]{43})$/;
 const PUBLIC_PROFILE: ReaderProfile = {
-  theme: "light",
   font_family: "serif",
   font_size_px: 18,
   line_height: 1.6,
@@ -286,7 +285,7 @@ function SharedDocument({
         <aside className={styles.callout} aria-label="Shared highlight">
           <span>Shared highlight</span>
           {highlight.quote !== null ? (
-            <blockquote>{highlight.quote}</blockquote>
+            <blockquote style={{ fontFamily: READER_FONT_STACKS.serif }}>{highlight.quote}</blockquote>
           ) : null}
         </aside>
       ) : null}

@@ -233,8 +233,8 @@
 
 .highlightColour {
   position: absolute;
-  inset-inline: var(--space-2);
-  bottom: var(--space-1);
+  inset-inline: 0;
+  bottom: calc(-1 * var(--space-1));
   height: 3px;
   border-radius: var(--radius-full);
 }
@@ -361,13 +361,11 @@
 
 /* Notes align with transcript prose; the shared section owns the header. */
 .transcriptChrome .showNotes {
-  --reader-accent-hover: var(--reader-accent, var(--accent-hover));
-  --reader-surface: var(--reader-bg-secondary, var(--surface-2));
   min-inline-size: 0;
   inline-size: calc(100% - 2 * var(--space-4));
   max-inline-size: calc(var(--reader-column-width-ch, 65ch) - 2 * var(--space-4));
   margin: var(--space-4) auto 0;
-  color: var(--reader-text, var(--ink));
+  color: var(--ink);
   font-family: var(--reader-font-family, var(--font-serif));
   font-size: var(--reader-font-size-px, var(--text-md));
 }
@@ -388,11 +386,11 @@
 }
 
 .showNotesBody .seek {
-  color: var(--reader-accent, var(--accent));
+  color: var(--accent);
 }
 
 .showNotesBody :focus-visible {
-  outline: var(--focus-ring-width) solid var(--reader-accent, var(--ring));
+  outline: var(--focus-ring-width) solid var(--ring);
   outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
