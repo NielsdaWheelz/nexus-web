@@ -95,7 +95,7 @@ class EdgeCreateInput(_Closed): kind: EdgeKind | None; rationale: str; source: E
   `edge_create` locks the account, lowers each quote with `prepare_citation` as `card_create` does, commits the captures in one `authored.server_command`, then `create_edge`. `_ASSISTANT_ENDPOINTS` gains `passage_anchor`. the receipt's subjects come from the result's `source_uri` and `target_uri` (`presentation.py:191-197`); quote text is never a stored target key. the input limit and the refusals become `card.create`'s. `edge_create` and its undo call `invalidate_evidence` for each near owner. a passage outlives an undone link, in search too, as a card's does.
 - **composition.** the map is the one read. the store turns roots into entries and marks. the host owns facets and filters marks. the reader paints. the pane draws entries. `Passage` draws quotes. no layer reads another's state.
 
-**models.** mark precedence and facet filtering are pure. the [arrival reveal](models/ApparatusReveal.tla) moves from inspection to an exact landing, then to an offered and settled reveal. an offer can open a column so its row can mount. a newer arrival, a closed pane, or a restored visit retires the offer. settlement can mark a row only for the current activation. the rewrite has [its own model](models/Rewrite.tla).
+**models.** mark precedence and facet filtering are pure. the [arrival reveal](models/ApparatusReveal.tla) moves from inspection to an exact landing, then to an offered and settled reveal. an offer can open a column so its row can mount. a newer arrival, a closed pane, or a restored visit retires the offer. settlement can mark a row only for the current activation. tlc checked 84 distinct states. allowing a retired reply to mark an entry or allowing a sheet to open each gave a counterexample. the rewrite has [its own model](models/Rewrite.tla).
 
 the [passage lift](models/PassageLift.tla) opens with the words in hand. a full read belongs to the lift that asked for it, and the press that dismisses a lift cannot follow another quote. tlc checked 4,615 distinct states. allowing a late answer into a new lift or allowing a dismissing press to follow produced a counterexample.
 
@@ -154,6 +154,11 @@ the reader's own painter, preserving fill and find precedence. webkit required
 nonnegative highlight priorities for the line, so the same relative ordering
 is shifted for every engine. pressing `more` dismissed the actions menu, and
 pressing actions dismissed the lift.
+
+the pencil's token contrast against the canvas is lc 74.8 in the press,
+86.8 in the study, 60.5 in the solar and 90.9 on white pdf paper, as
+magnitudes. the calculations are in
+`~/.local/state/nexus-web/apparatus/4-pencil/contrast/`.
 
 | # | journey | red today |
 | --- | --- | --- |
@@ -215,6 +220,8 @@ a half sheet. a hover card. a line from entry to words. folding footnotes: their
 
 ## records
 
+- [arrival through the position owner](issues/apparatus-arrival-position.md)
+  is the remaining integration for pr 5.
 - closed by their journeys: [connections quote fold deferred and highlight row reads excerpt twice (4), librarian passage reference opens without revealing (9), selection swallows in-pane link clicks (10)](#proof).
 - amended by pr 4: [forced colours flatten highlights](issues/forced-colours-flatten-highlights.md).
 - rust migration rows 49, 52 and 78 gain a line each when pr 7 lands: the link's passage capture, what librarian creation means, the nested ends of a receipt.
