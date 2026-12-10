@@ -36,6 +36,7 @@ from nexus.schemas.search import (
     PreviewPhase,
     SearchActionOwnerOut,
     SearchMediaActionOwnerOut,
+    SearchMessageActionOwnerOut,
     SearchOccurrenceOut,
     SearchPassagesResponse,
     SearchPhase,
@@ -47,6 +48,7 @@ from nexus.schemas.search import (
     SemanticStatus,
 )
 from nexus.schemas.search_types import SearchPageInfo
+from nexus.services.chat.reads import message_turns
 from nexus.services.contributors import resolve_contributor_ids_by_handles
 from nexus.services.embeddings import embed_texts_async, embedding_model
 from nexus.services.media import media_summaries
@@ -302,12 +304,30 @@ def _present(
             for key, ref in media_refs.items()
             if ref.id in media
         }
-        library_owners = navigation.library_action_owners(
-            db, viewer_id=viewer_id, items=[shown[key][0] for key in keys]
+        items = [shown[key][0] for key in keys]
+        library_owners = navigation.library_action_owners(db, viewer_id=viewer_id, items=items)
+        turns = message_turns(
+            db,
+            viewer_id=viewer_id,
+            message_ids={
+                assert_resource_ref(item.action_ref).id
+                for item in items
+                if not item.missing and item.action_ref.startswith("message:")
+            },
         )
+        ref_owners = library_owners | {
+            f"message:{identity}": SearchMessageActionOwnerOut(
+                kind="Message",
+                run_id=turn.run_id,
+                user_message_id=turn.user_message_id,
+                can_retry=turn.can_retry,
+                can_delete=turn.can_delete,
+            )
+            for identity, turn in turns.items()
+        }
 
         def action_owner(key: tuple[str, UUID | None]) -> SearchActionOwnerOut | None:
-            return media_by_occurrence.get(key) or library_owners.get(shown[key][0].action_ref)
+            return media_by_occurrence.get(key) or ref_owners.get(shown[key][0].action_ref)
 
         def occurrence(hit: DiscoveryHit, *, nested: bool = False) -> SearchOccurrenceOut:
             key = hit.ref.uri, hit.reading_media_id

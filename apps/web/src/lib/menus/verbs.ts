@@ -74,6 +74,14 @@ export function verbs(subject: Subject, device: Device): Menu | null {
   switch (thing.kind) {
     case "Media": mediaChoices(thing, device, add, block); break;
     case "Library": libraryChoices(thing, device, add); break;
+    case "Message": {
+      const { ref, turn } = thing;
+      const { title } = subject.head;
+      if (turn.can_retry) add("RetryAnswer", { kind: "Resource", act: "RetryTurn", ref, title, questionId: turn.user_message_id }, device.admissionReason);
+      if (turn.can_delete) add("DeleteTurn", { kind: "Resource", act: "DeleteTurn", ref, title, runId: turn.run_id },
+        device.busy.has("DeleteTurn") ? inProgress : device.admissionReason);
+      break;
+    }
     case "External": externalChoices(thing, device, add, block); break;
     case "Feed":
     case "FeedRead":

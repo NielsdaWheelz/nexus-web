@@ -103,16 +103,17 @@ export default function ResourceIndexRow({
   const ownerMedia = seededOwner === null ? summary : retainedOwner.resolve(seededOwner);
   const library = actionOwner?.kind === "Library" && !item.missing
     && item.action_ref === `library:${actionOwner.library.id}` ? actionOwner.library : null;
+  const message = actionOwner?.kind === "Message" && !item.missing ? actionOwner : null;
   const subject: Subject = {
     head: { title: ownerMedia?.title ?? library?.name ?? title, byline: (summary?.contributors ?? contributors).map(credit => credit.credited_name).join(", "),
       cover: remoteArtwork(summary?.show?.image_url ?? (body.kind === "named" ? body.image_url : null)) },
     thing: ownerMedia ? { kind: "Media", summary: ownerMedia, href: `/media/${ownerMedia.media_id}`,
       playbackSource: null, knownDescriptor: null }
-      : library ? { kind: "Library", library } : feed ?? { kind: "Ref" },
+      : library ? { kind: "Library", library } : message ? { kind: "Message", ref: item.action_ref, turn: message } : feed ?? { kind: "Ref" },
     open: pane && href ? { originPaneId: pane.paneId, target: { href, labelHint: item.label } } : null,
     link: itemLinkSource(item), here: [],
     revalidate: seededOwner ? retainedOwner.retry
-      : summary ? () => revalidate([summary.media_id]) : library ? revalidateSearch : feed ? revalidateFeeds : () => {},
+      : summary ? () => revalidate([summary.media_id]) : library || message ? revalidateSearch : feed ? revalidateFeeds : () => {},
   };
   const hasMenu = subject.thing.kind !== "Ref" || subject.open !== null || subject.link !== null;
   const { thing, more } = useThingMenu(() => subject, { returnFocus: () => returnFocus() ?? afterRemoval?.() ?? null });

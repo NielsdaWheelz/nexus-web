@@ -14318,10 +14318,32 @@ export interface components {
             kind: "Media";
             summary: components["schemas"]["MediaSummaryOut"];
         };
+        /** SearchMessageActionOwnerOut */
+        SearchMessageActionOwnerOut: {
+            /** Can Delete */
+            can_delete: boolean;
+            /** Can Retry */
+            can_retry: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Message";
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * User Message Id
+             * Format: uuid
+             */
+            user_message_id: string;
+        };
         /** SearchOccurrenceOut */
         SearchOccurrenceOut: {
             /** Action Owner */
-            action_owner: (components["schemas"]["SearchMediaActionOwnerOut"] | components["schemas"]["SearchLibraryActionOwnerOut"]) | null;
+            action_owner: (components["schemas"]["SearchMediaActionOwnerOut"] | components["schemas"]["SearchLibraryActionOwnerOut"] | components["schemas"]["SearchMessageActionOwnerOut"]) | null;
             item: components["schemas"]["ResourceItemOut"];
             match: components["schemas"]["SearchMatchOut"] | null;
             /**
@@ -14457,7 +14479,7 @@ export interface components {
         /** SearchResourceOut */
         SearchResourceOut: {
             /** Action Owner */
-            action_owner: (components["schemas"]["SearchMediaActionOwnerOut"] | components["schemas"]["SearchLibraryActionOwnerOut"]) | null;
+            action_owner: (components["schemas"]["SearchMediaActionOwnerOut"] | components["schemas"]["SearchLibraryActionOwnerOut"] | components["schemas"]["SearchMessageActionOwnerOut"]) | null;
             item: components["schemas"]["ResourceItemOut"];
             match: components["schemas"]["SearchMatchOut"] | null;
             /** Match Method */

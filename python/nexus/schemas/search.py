@@ -1,6 +1,7 @@
 """Browser discovery: resources with evidence, or individual passage occurrences."""
 
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field
 
@@ -38,8 +39,17 @@ class SearchLibraryActionOwnerOut(Closed):
     library: LibraryOut
 
 
+class SearchMessageActionOwnerOut(Closed):
+    kind: Literal["Message"]
+    run_id: UUID
+    user_message_id: UUID
+    can_retry: bool
+    can_delete: bool
+
+
 SearchActionOwnerOut = Annotated[
-    SearchMediaActionOwnerOut | SearchLibraryActionOwnerOut, Field(discriminator="kind")
+    SearchMediaActionOwnerOut | SearchLibraryActionOwnerOut | SearchMessageActionOwnerOut,
+    Field(discriminator="kind"),
 ]
 
 

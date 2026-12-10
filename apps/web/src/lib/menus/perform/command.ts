@@ -4,6 +4,7 @@ import type { ActionContext, Overlay } from "@/lib/actions/ResourceActionsProvid
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
 import type { MetadataSubject } from "@/lib/actions/subjects";
 import { admissionRefusal } from "@/lib/api/client";
+import { getLibrarianCommands, sayRefusal } from "@/lib/chat/commands";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
 import { createRandomId } from "@/lib/createRandomId";
 import type { LecternChoice } from "@/lib/lectern/lectern";
@@ -36,6 +37,8 @@ type ChoiceOperands = {
   Lectern: { readonly id: string; readonly control: LecternChoice };
   MediaLibraries: { readonly id: string };
   LibraryExit: { readonly libraryId: string; readonly verb: "DeleteLibrary" | "LeaveLibrary" };
+  RetryTurn: { readonly questionId: string };
+  DeleteTurn: { readonly runId: string };
 };
 type Act = keyof ChoiceOperands;
 export type ResourceIntent = { [K in Act]: { readonly act: K } & ChoiceOperands[K] }[Act];
@@ -127,6 +130,13 @@ const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: Resour
     acknowledge();
     if (ctx.isActive()) settleDeletedResourcePanes({ workspace: ctx.workspace(), deletedRef: ref, fallbackHref: "/libraries" });
   }, { remote: true, rawWrite: true, tracked: true, afterRemoval: focus.returnFocusFallback }),
+  RetryTurn: ({ questionId }, { navigate }) => navigate("RetryTurn", `/librarian?message=${questionId}`),
+  DeleteTurn: ({ runId }, { command, ctx, paneId }) => command("DeleteTurn", async () => {
+    const owner = getLibrarianCommands(ctx.accountId);
+    if (!ctx.isActive() || !owner.canExecute()) return;
+    const opened = ctx.workspace().activateWorkspaceTarget({ originPaneId: paneId, target: { href: "/librarian" }, disposition: { kind: "Follow" } });
+    if (opened.kind !== "Cancelled") sayRefusal(ctx.feedback, await owner.execute({ kind: "DeleteTurn", runId, viewId: opened.paneId }));
+  }, { remote: true, tracked: true }),
 };
 
 export function performResource<A extends Act>(choice: ResourceChoice<A>, ctx: ActionContext, run: Run, origin: MenuOrigin): ReturnType<Run> {

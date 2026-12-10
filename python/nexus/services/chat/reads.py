@@ -17,7 +17,7 @@ from uuid import UUID
 
 from pydantic import TypeAdapter
 from sqlalchemy import select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from nexus.db.models import AgyChatTurn, ChatRun, Message, MessageRetrieval, ResourceEdge, ToolCall
 from nexus.db.session import get_repeatable_read_db
@@ -82,6 +82,73 @@ def failure(run: ChatRun) -> ChatFailureOut | None:
 
 def can_retry(run: ChatRun) -> bool:
     return run.status in ("error", "cancelled")
+
+
+@dataclass(frozen=True, slots=True)
+class TurnActions:
+    run_id: UUID
+    user_message_id: UUID
+    can_retry: bool
+    can_delete: bool
+    needs_reconciliation: bool
+
+
+def _turn_actions(db: Session, runs: Sequence[ChatRun]) -> dict[UUID, TurnActions]:
+    if not runs:
+        return {}
+    native = {
+        turn.run_id: turn
+        for turn in db.scalars(
+            select(AgyChatTurn)
+            .options(load_only(AgyChatTurn.run_id, AgyChatTurn.state, AgyChatTurn.reconciled_at))
+            .where(AgyChatTurn.run_id.in_([run.id for run in runs]))
+        )
+    }
+    actions = {}
+    for run in runs:
+        turn = native.get(run.id)
+        unknown = turn is not None and turn.state == "unknown"
+        unresolved = turn is not None and unknown and turn.reconciled_at is None
+        actions[run.id] = TurnActions(
+            run.id,
+            run.user_message_id,
+            can_retry(run) and not unknown,
+            run.status in events.TERMINAL and not unresolved,
+            unresolved,
+        )
+    return actions
+
+
+def message_turns(
+    db: Session, *, viewer_id: UUID, message_ids: set[UUID]
+) -> dict[UUID, TurnActions]:
+    if not message_ids:
+        return {}
+    runs = list(
+        db.scalars(
+            select(ChatRun)
+            .options(
+                load_only(
+                    ChatRun.id,
+                    ChatRun.user_message_id,
+                    ChatRun.assistant_message_id,
+                    ChatRun.status,
+                )
+            )
+            .where(
+                ChatRun.owner_user_id == viewer_id,
+                ChatRun.user_message_id.in_(message_ids)
+                | ChatRun.assistant_message_id.in_(message_ids),
+            )
+        )
+    )
+    actions = _turn_actions(db, runs)
+    return {
+        identity: actions[run.id]
+        for run in runs
+        for identity in (run.user_message_id, run.assistant_message_id)
+        if identity in message_ids
+    }
 
 
 def spec(run: ChatRun) -> GenerationSpec:
@@ -290,12 +357,7 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
         )
         for message in messages
     }
-    agy_turns = {
-        turn.run_id: turn
-        for turn in db.scalars(
-            select(AgyChatTurn).where(AgyChatTurn.run_id.in_([run.id for run in runs]))
-        )
-    }
+    actions = _turn_actions(db, runs)
     return [
         ChatRunResponse(
             run_id=run.id,
@@ -304,19 +366,9 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
             retry_of_run_id=run.retry_of_run_id,
             execution=executions[run.id],
             can_cancel=run.status not in events.TERMINAL,
-            can_retry=can_retry(run)
-            and (run.id not in agy_turns or agy_turns[run.id].state != "unknown"),
-            can_delete=run.status in events.TERMINAL
-            and (
-                run.id not in agy_turns
-                or agy_turns[run.id].state != "unknown"
-                or agy_turns[run.id].reconciled_at is not None
-            ),
-            needs_reconciliation=(
-                run.id in agy_turns
-                and agy_turns[run.id].state == "unknown"
-                and agy_turns[run.id].reconciled_at is None
-            ),
+            can_retry=actions[run.id].can_retry,
+            can_delete=actions[run.id].can_delete,
+            needs_reconciliation=actions[run.id].needs_reconciliation,
         )
         for run in runs
     ]
