@@ -3,7 +3,7 @@
  * The foreground host requests every finite unit; this owner has no timer.
  * Scope hydration advances bounded pages beside writing replication. Its durable
  * staging and final fence never expand authored snapshot time or local readiness. */
-import { Normalizer, ready } from "../../../node_modules/@nexus/authored/src/rules.ts";
+import { Normalizer, ready } from "@nexus/authored/rules";
 import { changedResourceRefs } from "@nexus/authored/queries";
 import { mergeChanges } from "@nexus/authored/merge";
 import { emptyCorpus, FORMAT_REVISION, type CommandKey, type FeedChange } from "@nexus/authored/types";

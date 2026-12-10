@@ -1,5 +1,5 @@
 /** Immutable semantic bindings. Existing ids win; fresh ids use disjoint UUIDv5
- * names. Quote normalization serves matching and never rewrites literal capture. */
+ * names. */
 import { passage_id } from "./rules.ts";
 import { v5 } from "uuid";
 import type { LocalDate } from "./types.ts";
@@ -24,7 +24,7 @@ export function dailyId(account_id:string,local_date:string):string {
 export function linkId(account_id:string,a:string,b:string):string { return v5(`link:${linkKey(a,b)}`,account_id); }
 /** Permanent bindings preserve seeded ids. A previously unseen key has exactly
  * one derivation. Callers must include existing same-key bindings in the closure. */
-export async function validateBindings(account_id: string, states: import("./types.ts").Corpus, changes: readonly import("./types.ts").Change[]): Promise<void> {
+export function validateBindings(account_id: string, states: import("./types.ts").Corpus, changes: readonly import("./types.ts").Change[]): void {
   const days = new Map(states.resources.flatMap(r => r.kind === "page" && r.local_date !== null ? [[r.local_date, r.ref] as const] : []));
   const links = new Map(states.links.map(l => [linkKey(l.endpoint_a, l.endpoint_b), l.link_id]));
   const passages = new Map(states.passages.map(p => [JSON.stringify([p.source_ref, p.normalized_exact, p.prefix, p.suffix]), p.anchor_id]));

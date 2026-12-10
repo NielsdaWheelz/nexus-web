@@ -6,7 +6,7 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import ReaderExcerpt from "@/components/resources/ReaderExcerpt";
 import type {ExcerptView} from "@nexus/authored/excerpt";
-import {normalize} from "../../../../../node_modules/@nexus/authored/src/rules.ts";
+import {normalize} from "@nexus/authored/rules";
 import {matchLiteralScopeQuote} from "@nexus/authored/scope";
 import {Fact} from "@/components/feedback/Fact";
 import {useOutcome} from "@/components/feedback/Feedback";

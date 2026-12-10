@@ -2,7 +2,10 @@ import init, * as wasm from "../dist/text/nexus_text_wasm.js";
 
 let loading: Promise<unknown> | undefined;
 export function ready(bytes?: Uint8Array<ArrayBuffer>): Promise<unknown> {
-  return loading ??= bytes ? Promise.resolve(wasm.initSync({module: bytes})) : init();
+  return loading ??= init(bytes === undefined ? undefined : {module_or_path: bytes}).catch(error => {
+    loading = undefined;
+    throw error;
+  });
 }
 
 function scalarText(text: string): string {
@@ -40,29 +43,4 @@ export function quote_context(text: string, start: number, end: number) {
 
 export function passage_id(account: string, sourceRef: string, exact: string, prefix: string, suffix: string): string {
   return wasm.passage_id(account, scalarText(sourceRef), scalarText(exact), scalarText(prefix), scalarText(suffix));
-}
-
-export interface Span { fragment: number; start: number; end: number }
-export interface Source { text: string; fragment: number; base: number; start_cut: boolean; end_cut: boolean }
-export type Placed = {kind:"one"; span:Span} | {kind:"many"} | {kind:"none"} | {kind:"empty"};
-export function place(sources: readonly Source[], hint: Span | null, exact: string, prefix: string, suffix: string): Placed {
-  for (const source of sources) scalarText(source.text);
-  const result = wasm.place(JSON.stringify(sources),
-    hint === null ? undefined : Uint32Array.of(hint.fragment, hint.start, hint.end),
-    scalarText(exact), scalarText(prefix), scalarText(suffix));
-  switch (result[0]) {
-    case 0: return {kind:"one", span:{fragment:result[1]!, start:result[2]!, end:result[3]!}};
-    case 1: return {kind:"many"};
-    case 2: return {kind:"none"};
-    case 3: return {kind:"empty"};
-    default: throw new Error("Invalid placement result");
-  }
-}
-
-/** The tag and attribute names share a table. Event words carry the UTF-8
- * byte lengths of text, comments and attribute values in the buffer. */
-export function canonicalize(tags: string[], buffer: string, words: Uint32Array) {
-  const result = wasm.canonicalize(tags, scalarText(buffer), words);
-  try { return {text:result.text, bounds:result.bounds, runs:result.runs}; }
-  finally { result.free(); }
 }

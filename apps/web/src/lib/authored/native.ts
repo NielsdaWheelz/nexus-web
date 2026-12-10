@@ -545,7 +545,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
         sync.facts.saving = true; changed();
         try {
           const states = prepared?.snapshot.states ?? await changeStates([frame.change]);
-          await validateBindings(accountId, states, [frame.change]);
+          validateBindings(accountId, states, [frame.change]);
           const merged = prepared?.merged ?? mergeChanges(states, [frame.change]);
           const result = await commitNativeFrame(accountId, token, frame, merged);
           if (result.kind === "committed") {

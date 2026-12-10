@@ -286,7 +286,7 @@ async function main(): Promise<void> {
         credit = {ref: text(ref), at_ms};
       }
       const change = foldPageCredit(prepareChange(context, command, states), states, credit);
-      await validateBindings(account_id, states, [change]);
+      validateBindings(account_id, states, [change]);
       result = { change, states: mergeChanges(states, [change]) };
       break;
     }
@@ -296,7 +296,7 @@ async function main(): Promise<void> {
       const account_id = text(request.account_id), states = corpus(request.states);
       // justify-type-assertion: Python's closed Change decoder owns nested change shapes; shared merge validates semantic effects.
       const changes = request.changes as Change[];
-      await validateBindings(account_id, states, changes); result = mergeChanges(states, changes); break;
+      validateBindings(account_id, states, changes); result = mergeChanges(states, changes); break;
     }
     default: throw new TypeError("Unknown semantic operation");
   }

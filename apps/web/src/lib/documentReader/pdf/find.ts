@@ -2,7 +2,7 @@
 // normalization) and paints the text layer; the reader owns scope, the active
 // match and movement (pdf.js find never scrolls). The narrow scope is the page
 // at the reading position when the first query starts.
-import { Normalizer } from "../../../../node_modules/@nexus/authored/src/rules.ts";
+import { Normalizer } from "@nexus/authored/rules";
 import type { PassageState } from "@nexus/authored/types";
 import { ScopeQuoteScanner } from "@nexus/authored/scope";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -208,7 +208,7 @@ export function createPdfFind(
         if (signal.aborted || pdf !== document) return null;
         pages.push({ page, start: raw });
         raw += Array.from(text).length;
-        const normalized = normalizer.push(text, page === document.numPages);
+        const normalized = normalizer.push(text.toWellFormed(), page === document.numPages);
         edits.push(...normalized.edits);
         const window = tail + normalized.normalized_text;
         scanner.add({ fragment_id: "pdf", start_offset: 0, normalized_text: window,

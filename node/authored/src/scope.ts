@@ -186,44 +186,11 @@ export function scopeRawBoundary(edits: readonly (readonly [number, number])[], 
   while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (edits[mid]![0] <= at) lo = mid + 1; else hi = mid; }
   return at + (lo ? edits[lo - 1]![1] : 0);
 }
-/** Map a matched NFC interval back to the literal source. Equal NFD components
- * retain occurrence order. A discontiguous or partial-scalar hit must still
- * prove its entire source interval normalizes to the requested quotation. */
-function sourcePassageRange(text: string, nfc: string, start: number, end: number, exact: string): { startOffset: number; endOffset: number } | null {
-  const count = (value: string) => {
-    const counts = new Map<string, number>();
-    for (const component of value.normalize("NFD")) counts.set(component, (counts.get(component) ?? 0) + 1);
-    return counts;
-  };
-  const normalized = Array.from(nfc), raw = Array.from(text);
-  const remaining = count(normalized.slice(start, end).join(""));
-  const preceding = count(normalized.slice(0, start).join(""));
-  let from = raw.length, to = 0;
-  for (const [index, char] of raw.entries()) {
-    for (const component of char.normalize("NFD")) {
-      if (!remaining.has(component)) continue;
-      const before = preceding.get(component) ?? 0;
-      if (before > 0) preceding.set(component, before - 1);
-      else if ((remaining.get(component) ?? 0) > 0) {
-        remaining.set(component, remaining.get(component)! - 1);
-        from = Math.min(from, index); to = index + 1;
-      }
-    }
-  }
-  return normalize(raw.slice(from, to).join("")).text === exact ? { startOffset: from, endOffset: to } : null;
-}
-
 export function matchLiteralScopeQuote(text: string, id: string, exact: string, prefix: string, suffix: string) {
-  const nfc = text.normalize("NFC");
-  // A boundary inside reordered contributors needs the NFC-to-source mapping.
-  // Use it only when the runtime's NFC has the same spelling under the rule.
   const chunk = new Normalizer().push(text, true);
-  const projected = nfc === text ? null : new Normalizer().push(nfc, true);
-  const map = projected?.normalized_text === chunk.normalized_text ? projected : null;
   const match = matchScopeQuote([{ fragment_id: id, start_offset: 0, normalized_start_offset: 0,
-    normalized_text: chunk.normalized_text, edits: (map ?? chunk).edits, start_cut: false, end_cut: false }], exact, prefix, suffix);
+    normalized_text: chunk.normalized_text, edits: chunk.edits, start_cut: false, end_cut: false }], exact, prefix, suffix);
   if (match === null) return null;
-  if (map) return sourcePassageRange(text, nfc, match.start_offset, match.end_offset, exact);
   const {start_offset, end_offset} = match;
   return normalize(Array.from(text).slice(start_offset, end_offset).join("")).text === exact
     ? {startOffset: start_offset, endOffset: end_offset} : null;

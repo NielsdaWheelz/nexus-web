@@ -30,7 +30,7 @@ import type { HighlightColor } from "@/lib/documentReader/model";
 
 import { useWritingRuntime } from "@/lib/notes/hooks";
 import { LocalCommitError, isAuthoredStorageFailure } from "@/lib/notes/runtime";
-import { normalize } from "../../../../../node_modules/@nexus/authored/src/rules.ts";
+import { normalize } from "@nexus/authored/rules";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useShareController } from "@/lib/sharing/controller";
 import { anchoredShareOpenOptions } from "@/lib/sharing/openOptions";

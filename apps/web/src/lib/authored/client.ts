@@ -17,7 +17,7 @@ import { schedulePassiveOutlineReads, scheduleReplication } from "./schedule";
 import type { SyncStep } from "./sync";
 import { FORMAT_REVISION, type AuthoredStore, type SyncFailure, type SyncStatus, type SyncListener } from "@nexus/authored/types";
 import { invalidatesQuery } from "@nexus/authored/queries";
-import { ready } from "../../../node_modules/@nexus/authored/src/rules.ts";
+import { ready } from "@nexus/authored/rules";
 
 /** Existing host admission refusals are recoverable setup conditions. */
 export class AuthoredSetupError extends Error {
@@ -90,7 +90,10 @@ export async function openAuthoredStore(accountId: string): Promise<AuthoredStor
     let startReplication = () => {};
     const usable = new Promise<void>(resolve => { startReplication = resolve; });
     const opening = openStore(accountId, usable);
-    const promise = Promise.all([opening, ready()]).then(([store]) => {
+    const rule = ready().catch(cause => {
+      throw Object.assign(new Error("couldn’t load the reader text rule", {cause}), {code: "E_AUTHORED_LOCAL"});
+    });
+    const promise = Promise.all([opening, rule]).then(([store]) => {
       store.sync_status(observeSyncUpdate);
       return store;
     }, error => {

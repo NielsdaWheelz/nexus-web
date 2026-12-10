@@ -1,7 +1,7 @@
 /** User links belong to the local authored graph. Server-owned citation, machine
  * facts retain their existing query/removal owners. Unlink observes
  * only the selected edge's add vector and never deletes either endpoint. */
-import { normalize, passage_id } from "../../../node_modules/@nexus/authored/src/rules.ts";
+import { normalize, passage_id } from "@nexus/authored/rules";
 import { apiFetch } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import type { Line } from "@/components/feedback/stage";

@@ -9,7 +9,7 @@ import type { SourceArrivalApplyTarget, SourceArrivalContext, SourceArrivalOutco
 import { createHighlightIntent, type Intent } from "@nexus/authored/commands";
 import { emptyBody, type NoteBody, type BodyJson } from "@nexus/authored/body";
 import { captureExcerpt, createPlainExcerpt, excerptCanonicalProof, excerptClipped, type ExcerptBody, type ExcerptView } from "@nexus/authored/excerpt";
-import { Normalizer, normalize, passage_id, quote_context } from "../../../node_modules/@nexus/authored/src/rules.ts";
+import { Normalizer, normalize, passage_id, quote_context } from "@nexus/authored/rules";
 import type { AuthoredStore, HighlightColor, Locator, PassageState, QueryResult, SelectionCapture, SelectionLocation, ResourceProjection } from "@nexus/authored/types";
 import type { PreparedResource, PreparedResources } from "@/lib/resources/preparedResources";
 import type { LocalCommit, WritingRuntime } from "@/lib/notes/runtime";
