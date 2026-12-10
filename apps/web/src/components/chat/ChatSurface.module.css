@@ -146,7 +146,7 @@
 }
 .pendingRuling[data-lines="3"] {
   --ruling-lines: 3;
-  mask-image: linear-gradient(to bottom, black, #0003);
+  mask-image: linear-gradient(to bottom, black, color-mix(in srgb, black 20%, transparent));
 }
 .notice { margin-block-start: 6px; }
 .notice :is(button, a[href]):not(:disabled, [aria-disabled="true"]) { color: var(--accent); }
