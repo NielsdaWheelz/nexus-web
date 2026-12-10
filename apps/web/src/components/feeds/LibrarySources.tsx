@@ -10,8 +10,8 @@ import { admissionReason, BLOCKED_COPY } from "@/lib/actions/catalog";
 import Tooltip from "@/components/ui/Tooltip";
 import type { ServerValue } from "@/lib/api/serverState";
 import type { LibraryFeedIndex } from "@/lib/feeds/api";
+import { feedLibraryRemoval } from "@/lib/feeds/libraryRemoval";
 import type { Library } from "@/lib/libraries/api";
-import { quoted } from "@/lib/menus/catalog";
 import { feedRef, type HereRow } from "@/lib/menus/subject";
 import { remoteReady } from "@/lib/native/admission";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
@@ -110,15 +110,8 @@ function SourceCover({ show, library, source, blocked, afterRemoval }: {
   const { thing, more } = useThingMenu(() => {
     const here: HereRow[] = [];
     if (!library.is_default && source.source.kind === "live") {
-      const label = { verb: "RemoveFromLibrary", word: `remove from ${quoted(library.name)}…` } as const;
-      const reason = !ctx.online ? admissionReason() : blocked !== null ? BLOCKED_COPY[blocked]
-        : source.data.can_add_content ? null : "a library admin must remove this subscription.";
-      here.push(reason !== null ? { ...label, kind: "Blocked", reason } : {
-        ...label, kind: "Available", run: origin => ctx.overlays.open({
-          kind: "UnsubscribeFeed", feedId: feed.id, feedKind: feed.kind, title: feed.title,
-          libraryId: library.id, successFocus: afterRemoval,
-        }, { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus, positionRect: origin.menuRect }),
-      });
+      const reason = !ctx.online ? admissionReason() : blocked !== null ? BLOCKED_COPY[blocked] : undefined;
+      here.push(feedLibraryRemoval(ctx.overlays.open, feed, { ...library, canRemove: source.data.can_add_content }, reason, afterRemoval));
     }
     return {
       head: { title: feed.title, cover }, thing: { kind: "Feed", feed }, here,

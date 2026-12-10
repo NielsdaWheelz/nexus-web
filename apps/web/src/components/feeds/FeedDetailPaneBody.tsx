@@ -10,9 +10,9 @@ import { PlaybackSourceContext, captureSavedView, capturePlaybackSource } from "
 import CollectionView from "@/components/collections/CollectionView";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import IndexedMediaRow from "@/components/collections/IndexedMediaRow";
-import { libraryDisplayName } from "@/lib/collections/presenters/library";
+import { admissionReason, BLOCKED_COPY } from "@/lib/actions/catalog";
 import type { FeedActionSubject } from "@/lib/actions/inlineActions";
-import { projectCollectionConsumptionAction, projectPodcastTranscriptAction, projectFeedLibraryRemovalAction } from "@/lib/actions/project";
+import { projectCollectionConsumptionAction, projectPodcastTranscriptAction } from "@/lib/actions/project";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
 import { useOutcome } from "@/components/feedback/Feedback";
@@ -293,10 +293,8 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
             playbackSettings={ready.data.playback_settings}
             editPlayback={live && remoteReady() ? () => ctx.overlays.open({ kind: "PodcastSettings", podcastId: feedId }) : null}
             subject={subject}
-            removal={(destination, focus) => !live || destination.is_default ? null : projectFeedLibraryRemovalAction({
-              feedId, feedKind: kind, title: podcast.title, libraryId: destination.library_id, libraryName: libraryDisplayName(destination),
-              canRemove: destination.can_add_content, blocked, ctx, run, focus,
-            })}
+            removal={live ? { reason: !ctx.online ? admissionReason() : blocked === null ? undefined : BLOCKED_COPY[blocked] } : null}
+            revalidate={() => head.revalidate({ passive: true })}
             lines={{
               checks: live && (recurring?.state === "pending" || recurring?.state === "running" || recurring?.error_code !== null && recurring?.error_code !== undefined || recurring?.had_coverage_gaps || recurring?.history.work_in_flight || recurring?.history.had_coverage_gaps || recurring?.history.error_code) ? <>
                 {recurring?.state === "pending" || recurring?.state === "running" ? <div>checking for {noun}…</div> : null}
