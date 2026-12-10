@@ -140,8 +140,6 @@
   --mobile-header-height: 0px;
   --mobile-controls-top: 0px;
   --mobile-pane-content-offset: 0px;
-  --reader-content-inset-top: 0px;
-  --reader-occlusion-top: 0px;
   --mobile-content-bottom-clearance: var(--viewport-safe-bottom);
   --mobile-floor: var(--viewport-safe-bottom);
   --mobile-nexus-bottom-offset: var(--viewport-safe-bottom);

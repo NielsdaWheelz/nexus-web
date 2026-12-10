@@ -69,27 +69,24 @@ export function useScrollport(
     const readerFrame = indicator.parentElement!;
     /** The strip's reach above the port's bottom. */
     const syncFeedback = () => {
-      const write = (style: CSSStyleDeclaration, property: string, value: string) => {
-        if (style.getPropertyValue(property) !== value) style.setProperty(property, value);
-      };
       const overlay = port.style.getPropertyValue("--reader-content-inset-top") !== "";
       readerFrame.toggleAttribute("data-reader-overlay", overlay);
       const style = getComputedStyle(port);
       const floor = Number.parseFloat(style.getPropertyValue("--reader-floor-bottom")) || 0;
       const portBounds = port.getBoundingClientRect();
       const frameBounds = readerFrame.getBoundingClientRect();
-      write(feedback.style, "bottom", overlay ? `${frameBounds.bottom - portBounds.bottom + floor}px` : "");
-      write(feedback.style, "left", overlay ? `${portBounds.left + port.clientLeft - frameBounds.left}px` : "");
-      write(feedback.style, "right", overlay ? `${frameBounds.right - portBounds.left - port.clientLeft - port.clientWidth}px` : "");
+      feedback.style.bottom = overlay ? `${frameBounds.bottom - portBounds.bottom + floor}px` : "";
+      feedback.style.left = overlay ? `${portBounds.left + port.clientLeft - frameBounds.left}px` : "";
+      feedback.style.right = overlay ? `${frameBounds.right - portBounds.left - port.clientLeft - port.clientWidth}px` : "";
       if (overlay) {
         const seat = Number.parseFloat(style.getPropertyValue("--reader-seat")) || 0;
-        write(feedback.style, "--nexus-seat", `${Math.max(0, seat - (portBounds.right - feedback.getBoundingClientRect().right))}px`);
-      } else write(feedback.style, "--nexus-seat", "");
+        feedback.style.setProperty("--nexus-seat", `${Math.max(0, seat - (portBounds.right - feedback.getBoundingClientRect().right))}px`);
+      } else feedback.style.removeProperty("--nexus-seat");
       const bounds = feedback.getBoundingClientRect();
       const height = overlay ? bounds.height : 0;
       const previous = Number.parseFloat(port.style.getPropertyValue("--reader-feedback-height")) || 0;
-      write(port.style, "--reader-feedback-height", `${height}px`);
-      write(port.style, "--reader-feedback-occlusion-bottom", `${height > 0 ? Math.max(0, portBounds.bottom - bounds.top) : 0}px`);
+      port.style.setProperty("--reader-feedback-height", `${height}px`);
+      port.style.setProperty("--reader-feedback-occlusion-bottom", `${height > 0 ? Math.max(0, portBounds.bottom - bounds.top) : 0}px`);
       return height !== previous;
     };
     let idle: ReturnType<typeof setTimeout> | null = null;

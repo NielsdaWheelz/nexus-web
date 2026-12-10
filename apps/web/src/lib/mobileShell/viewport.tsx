@@ -64,11 +64,6 @@ const READER_PROPERTIES = [
 ] as const;
 type ReaderGeometry = Record<"width" | "height" | typeof READER_PROPERTIES[number], number>;
 
-function writePx(style: CSSStyleDeclaration, property: string, px: number) {
-  const value = `${px}px`;
-  if (style.getPropertyValue(property) !== value) style.setProperty(property, value);
-}
-
 /** Stationary frames with nonzero area participate in geometry. */
 function frameBox(frame: HTMLElement | undefined): DOMRect | null {
   const box = frame?.getBoundingClientRect();
@@ -116,11 +111,11 @@ function createMobileViewport() {
     const keyboardPx = keyboard.at(-1)?.px ?? 0;
     const root = document.documentElement.style;
     const headerBox = frameBox(surfaces.get("Header")?.frame);
-    writePx(root, "--mobile-header-height", headerBox?.height ?? 0);
+    root.setProperty("--mobile-header-height", `${headerBox?.height ?? 0}px`);
     const controls = surfaces.get("Controls");
     if (controls) {
       const origin = controls.frame.offsetParent?.getBoundingClientRect().top ?? 0;
-      writePx(controls.frame.style, "--mobile-controls-top", Math.max(0, (headerBox?.bottom ?? origin) - origin));
+      controls.frame.style.setProperty("--mobile-controls-top", `${Math.max(0, (headerBox?.bottom ?? origin) - origin)}px`);
     }
     const playerBox = frameBox(surfaces.get("Player")?.frame);
     const nexusBase = Math.max(safe, envelope(playerBox ? [playerBox] : [], viewport, "Bottom"));
@@ -129,13 +124,13 @@ function createMobileViewport() {
       const { grid, row, mobile } = outlineAccessory;
       const usableEdge = viewport.bottom - Math.max(nexusBase, stageKeyboardPx);
       // The grid's floor already accounts for pane padding and the in-flow player.
-      writePx(row.style, "margin-bottom", Math.max(0, grid.getBoundingClientRect().bottom - usableEdge));
+      row.style.marginBottom = `${Math.max(0, grid.getBoundingClientRect().bottom - usableEdge)}px`;
       const rowBox = mobile ? frameBox(row) : null;
       if (rowBox) nexusOffset = Math.max(nexusBase, envelope([rowBox], viewport, "Bottom"));
     }
-    writePx(root, "--mobile-nexus-bottom-offset", nexusOffset);
-    writePx(root, "--mobile-overlay-keyboard-inset", keyboardPx);
-    writePx(root, "--stage-keyboard-inset", stageKeyboardPx);
+    root.setProperty("--mobile-nexus-bottom-offset", `${nexusOffset}px`);
+    root.setProperty("--mobile-overlay-keyboard-inset", `${keyboardPx}px`);
+    root.setProperty("--stage-keyboard-inset", `${stageKeyboardPx}px`);
 
     // placement writes above precede these reads, including nexus and controls.
     const shownTop: DOMRect[] = [];
@@ -157,37 +152,33 @@ function createMobileViewport() {
     const floor = visibleBottom.filter(box => box !== disc && box.height > 0);
     const gap = disc ? Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nexus-gap")) : 0;
     const seatOf = (box: DOMRect) => disc ? Math.max(0, Math.ceil(box.right - disc.left + gap)) : 0;
-    writePx(root, "--mobile-content-bottom-clearance", envelope(visibleBottom, viewport, "Bottom"));
+    root.setProperty("--mobile-content-bottom-clearance", `${envelope(visibleBottom, viewport, "Bottom")}px`);
     for (const element of contents) {
       const box = element.getBoundingClientRect();
-      writePx(element.style, "--mobile-pane-content-offset", envelope(shownTop, box, "Top"));
-      writePx(element.style, "--mobile-content-bottom-clearance", envelope(visibleBottom, box, "Bottom"));
-      writePx(element.style, "--mobile-floor", envelope(floor, box, "Bottom"));
+      element.style.setProperty("--mobile-pane-content-offset", `${envelope(shownTop, box, "Top")}px`);
+      element.style.setProperty("--mobile-content-bottom-clearance", `${envelope(visibleBottom, box, "Bottom")}px`);
+      element.style.setProperty("--mobile-floor", `${envelope(floor, box, "Bottom")}px`);
     }
     for (const element of seats) {
-      writePx(element.style, "--nexus-seat", seatOf(element.getBoundingClientRect()));
+      element.style.setProperty("--nexus-seat", `${seatOf(element.getBoundingClientRect())}px`);
     }
     // the shown envelope, so retreating chrome never moves a slip. the keyboard stays out of
     // platformBand: there it would change content clearance.
     const stageBottom = [...shownBottom, new DOMRect(0, viewport.height - stageKeyboardPx, viewport.width, stageKeyboardPx)];
     for (const element of stageAnchors) {
-      writePx(element.style, "--stage-bottom-clearance", envelope(stageBottom, element.getBoundingClientRect(), "Bottom"));
+      element.style.setProperty("--stage-bottom-clearance", `${envelope(stageBottom, element.getBoundingClientRect(), "Bottom")}px`);
     }
 
     const changed: { notify: (reason: GeometryChange) => void; reason: GeometryChange }[] = [];
     for (const [element, reader] of readers) {
-      const port = frameBox(element);
-      const body = element.closest('[data-reader-composition="true"] [data-body-mode="document"]');
+      const box = element.getBoundingClientRect();
       const before = reader.geometry;
-      if (!body || !port) {
+      if (!element.closest('[data-reader-composition="true"]') || box.width <= 0 || box.height <= 0) {
         for (const property of READER_PROPERTIES) element.style.removeProperty(property);
         reader.geometry = null;
         if (before) changed.push({ notify: reader.geometryChanged, reason: "Layout" });
         continue;
       }
-      // the port fills to the pane's floor. its own trailing space can shift
-      // the flexed height across a pixel boundary while the pane stays put.
-      const box = new DOMRect(port.x, port.y, port.width, body.getBoundingClientRect().bottom - port.top);
       const next: ReaderGeometry = {
         width: box.width,
         height: box.height,
@@ -198,7 +189,7 @@ function createMobileViewport() {
         "--reader-floor-bottom": envelope(floor, box, "Bottom"),
         "--reader-seat": seatOf(box),
       };
-      for (const property of READER_PROPERTIES) writePx(element.style, property, next[property]);
+      for (const property of READER_PROPERTIES) element.style.setProperty(property, `${next[property]}px`);
       reader.geometry = next;
       const layout = !before || before.width !== next.width || before.height !== next.height
         || before["--reader-content-inset-top"] !== next["--reader-content-inset-top"]
