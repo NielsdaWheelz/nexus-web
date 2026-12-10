@@ -32,7 +32,6 @@ import {routeFor} from "@/lib/resources/localResource";
 import {useNativeKeyboardVisibility} from "@/lib/ui/useKeyboardInset";
 import {ClipboardWriteUnavailableError} from "@/lib/ui/copyText";
 import {useRenderEnvironment} from "@/lib/renderEnvironment/provider";
-import {useReaderProfile} from "@/lib/reader/ReaderProfileContext";
 import {readerType} from "@/lib/reader/typography";
 import {useWorkGuard} from "@/lib/unsavedWork";
 import {LocalCommitError, isAuthoredStorageFailure} from "@/lib/notes/runtime";
@@ -167,7 +166,6 @@ export function useLocalOutlineRoot({rootRef, rootMode, rootField, prelude = EMP
     else if (!controller || controller.releasePresentation()) setPresented(false);
   }, [attached, controller, revision]);
   const presentation = useAuthoredPaneRoot(controller, configuredField, rootPresentation);
-  const type = readerType(useReaderProfile());
   usePaneAnchorGeometry({scope: `outline:${occurrencePrefix}`, geometry: controller?.readLayout().geometry ?? null, ready: true});
   useLayoutEffect(() => {onControllerReady?.(controller); return () => onControllerReady?.(null);}, [controller, onControllerReady]);
   const rootAvailable = canonicalRoot === null || rootRead.resource !== null && controller?.rootDocument != null;
@@ -180,7 +178,7 @@ export function useLocalOutlineRoot({rootRef, rootMode, rootField, prelude = EMP
     rootRef={rootRef} rootField={configuredField} filter={filter} occurrencePrefix={occurrencePrefix} failure={failure} setFailure={setFailure}
     received={received} onReady={setEditor} quietOpening={quietOpening}/></div>
     // Before the session mounts, its ruling stands in the session's own type, whatever hosts the outline.
-    : presented && !quietOpening && canonicalRoot === null ? <div {...type}><Ruling/></div> : null;
+    : presented && !quietOpening && canonicalRoot === null ? <div {...readerType}><Ruling/></div> : null;
   if (current && rootAvailable && painted !== current.controller && editor === current.controller && current.controller.structureReady &&
     [...current.controller.requests.keys()].every(id => current.controller.windows.has(id) || current.controller.branchRead(id).error !== null)) setPainted(current.controller);
   const read = controller?.branchRead(input.root_id);
@@ -289,7 +287,6 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   // Caret movement can clear the controller's text without making a new occurrence.
   const announcementId = controller.announcementId;
   const announcement = useMemo(() => ({id: announcementId, text: controller.announcement}), [controller, announcementId]);
-  const type = readerType(useReaderProfile());
   const defect = [pendingError, failed, refusal].find(error => error !== null && !(error instanceof OutlineActionRefusal) && !(error instanceof WorkConversionError) && !(error instanceof WorkJoinError) && !(error instanceof WorkUnavailableError) && !isAuthoredStorageFailure(error));
   if (defect !== undefined) throw defect;
   // A retry keeps its slip, and the caret its danger, until the retry settles.
@@ -300,7 +297,7 @@ function MountedOutline({controller, pending, rootRef, rootField, filter, occurr
   }};
   return <WorkHistoryContext value={history}><SharedOutline value={controller}>
     <OpenOutlineScopes value={{filter: filterText, results: remote.results, remember, close, retry: remote.retry}}>
-    <div {...type} className={styles.session} data-outline-session={pending.value.input.root_id} data-pane-return-scope={`outline:${occurrencePrefix}`} onFocusCapture={event => {
+    <div {...readerType} className={styles.session} data-outline-session={pending.value.input.root_id} data-pane-return-scope={`outline:${occurrencePrefix}`} onFocusCapture={event => {
       if (event.target instanceof Element && event.target.matches('.ProseMirror') && event.target.closest("[data-reference-editor]")?.getAttribute("data-reference-editor") === `outline:${occurrencePrefix}`) controller.setFocused(true);
     }} onBlurCapture={event => {
       const next = event.relatedTarget;

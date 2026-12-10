@@ -9,7 +9,6 @@
 // place. A menu row never earns one; with no sign it keeps its blank slot. Size belongs
 // to the slot (`--control-icon-size`, `.menuItemIcon`); waiting belongs to `control.tsx`.
 import {
-  ALargeSmall,
   ArrowDown,
   ArrowUp,
   AudioLines,
@@ -167,7 +166,6 @@ export const Player: Glyph = Headphones;              // the player
 export const Inspector: Glyph = PanelRight;           // the side panel
 export const Settings: Glyph = SettingsDrawing;       // how it behaves
 export const Appearance: Glyph = Palette;             // how it looks
-export const ReaderSettings: Glyph = ALargeSmall;     // how text reads
 export const Keyboard: Glyph = KeyboardDrawing;       // the keys
 
 // Marks.

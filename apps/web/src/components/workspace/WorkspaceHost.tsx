@@ -35,7 +35,6 @@ import { requirePaneRuntime, usePaneIsActive, usePaneRuntime } from "@/lib/panes
 import { renderPane } from "@/lib/panes/paneRenderRegistry";
 import { paneMountKey, resolvePaneRouteModel, type PaneRouteId } from "@/lib/panes/paneRouteModel";
 import { COMPANION_MIN_WIDTH_PX } from "@/lib/panes/paneSecondaryModel";
-import { useReaderProfile } from "@/lib/reader/ReaderProfileContext";
 import { getBrowserViewportKind, useRenderEnvironment, useViewportState } from "@/lib/renderEnvironment/provider";
 import { paneGlyph } from "@/lib/resources/type";
 import { matchesShortcut, SHORTCUTS } from "@/lib/shortcuts";
@@ -49,7 +48,6 @@ import {
   findPaneLandmarkFocusTarget,
 } from "@/lib/workspace/paneDom";
 import { isFieldFocusDelivery } from "@/lib/workspace/targetActivation";
-import { estimatePrimaryWidthPx } from "@/lib/workspace/paneSizing";
 import { useWorkspacePresentations } from "@/lib/workspace/presentations";
 import {
   useLatestWorkspace,
@@ -77,7 +75,7 @@ const PaneContent = memo(function PaneContent(props: {
   useEffect(() => {
     if (active && needsStore) window.dispatchEvent(new Event("nexus:authored-needed"));
   }, [active, needsStore]);
-  const local = props.routeId === "unsupported" || ["downloads", "settingsAccount", "settingsAppearance", "settingsReader", "settingsKeybindings",
+  const local = props.routeId === "unsupported" || ["downloads", "settingsAccount", "settingsAppearance", "settingsKeybindings",
     "notes", "pageNew", "page", "dailyDate", "habits", "cards", "note", "highlight", "search"].includes(props.routeId);
   // Covered bodies own saved-data and coverage states; mounting grants no remote
   // capability. Other cold server panes still require credential admission.
@@ -139,8 +137,8 @@ export default function WorkspaceHost() {
   const interactionOwner = useInteractionOwner();
   const { say } = useOutcome();
   const rowRef = useRef<HTMLDivElement>(null);
-  const profile = useReaderProfile();
-  const shortPx = Math.max(FLOOR_PX, estimatePrimaryWidthPx({ ...profile, column_width_ch: Math.min(45, profile.column_width_ch) }));
+  // Take 45 characters' share of the opening measure: the 31em column holds about 65.
+  const shortPx = Math.max(FLOOR_PX, Math.ceil(columnWidthPx * 45 / 65));
   useLayoutEffect(() => {
     const row = rowRef.current!;
     const measure = () => {

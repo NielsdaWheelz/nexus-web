@@ -15,16 +15,16 @@ verify.
 
 ## impact
 
-on an iphone or ipad, tapping into a note at a profile size under 16px could zoom
+on an iphone or ipad, tapping into a note at step −2 in the phone layout could zoom
 the viewport and leave it zoomed. android does not do this. the owner's handset is
 android.
 
 ## evidence
 
 - the owner's ruling, 2026-11-17: "profile everywhere" for touch size.
-- reader profile sizes run 12 to 28 (`python/nexus/schemas/reader.py:109`).
+- step −2 sets 14px in the phone layout (`apps/web/src/app/globals.css`).
 
 ## resolved when
 
-an ios device shows no zoom at a 14px profile, or the touch size takes a 16px
+an ios device shows no zoom at step −2 in the phone layout, or the touch size takes a 16px
 floor, or the viewport forbids the zoom by an owner-approved means.

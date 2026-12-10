@@ -98,7 +98,7 @@ interface Data {
   readonly foregroundGeneration: number;
   /** Menu lifetimes follow real navigation, including query and fragment changes. */
   readonly navigationKeys: { shell: number; panes: ReadonlyMap<string, number> };
-  columnWidthPx: number;
+  readonly columnWidthPx: number;
   recentlyClosedPanes: readonly ClosedPane[];
   pendingPaneEntryDeliveryByPaneId: ReadonlyMap<string, PaneEntryDelivery>;
   /** A destination owns focus after its initiating overlay has closed.
@@ -235,9 +235,9 @@ function createWorkspaceStore(
 
   function set(patch: Partial<Data>): void {
     const next = { ...data, ...patch };
-    if (next.state !== data.state || next.desk !== data.desk || next.columnWidthPx !== data.columnWidthPx) {
+    if (next.state !== data.state || next.desk !== data.desk) {
       const visible = shown(next.state, next.lastUsed, next.desk);
-      data = { ...next, shown: visible, slots: next.desk ? slots(next.state, visible, next.desk, next.columnWidthPx) : new Map() };
+      data = { ...next, shown: visible, slots: next.desk ? slots(next.state, visible, next.desk, columnWidthPx) : new Map() };
     } else data = next;
     value = { ...data, ...commands };
     for (const listener of listeners) listener();
@@ -828,9 +828,6 @@ function createWorkspaceStore(
       return () => listeners.delete(listener);
     },
     value: () => value,
-    setColumnWidth(px: number): void {
-      if (px !== data.columnWidthPx) set({ columnWidthPx: px });
-    },
     /** After hydration: fold the location hash into the active pane, then own the address. */
     mount(): () => void {
       // Another path's entry never moves the active pane; the address goes
@@ -914,10 +911,6 @@ export function WorkspaceStoreProvider(props: {
     }),
   );
   useLayoutEffect(() => { zone.current = calendarTimeZone; }, [calendarTimeZone]);
-  useLayoutEffect(
-    () => store.setColumnWidth(props.columnWidthPx),
-    [store, props.columnWidthPx],
-  );
   // After every child's layout effect (the nexus url ingress runs first).
   useLayoutEffect(() => store.mount(), [store]);
   const sessionNotice = useWorkspaceSession(store, props.browserLifetime);

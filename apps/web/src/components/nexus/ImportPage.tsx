@@ -39,8 +39,6 @@ import { mediaKindLabel } from "@/lib/media/kind";
 import type { NexusPage } from "@/lib/nexus/model";
 import { flattenedPaste } from "@/lib/nexus/query";
 import { getPaneRouteIcon } from "@/lib/panes/paneRouteModel";
-import { useReaderContext } from "@/lib/reader/ReaderContext";
-import { readerSurfaceStyle } from "@/lib/reader/typography";
 import { useRenderEnvironment, useTouchCapable } from "@/lib/renderEnvironment/provider";
 import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 import { revealCollectionItem } from "@/lib/ui/collection";
@@ -87,7 +85,6 @@ export default function ImportPage({ controller, page, mobile, scrollRef: import
 }) {
   const intake = useImportIntake();
   const creation = useImportCreation();
-  const { profile } = useReaderContext();
   const display = useRenderEnvironment();
   const { displayTimeZone } = display;
   const coarse = useTouchCapable();
@@ -281,7 +278,7 @@ export default function ImportPage({ controller, page, mobile, scrollRef: import
     aria-label="back" tooltip={{ text: "back to palette" }} onClick={controller.back} />;
 
   return (
-    <section className={styles.page} data-import-page="" data-mobile={mobile || undefined} style={readerSurfaceStyle(profile)}>
+    <section className={styles.page} data-import-page="" data-mobile={mobile || undefined}>
       {copied.occurrence ? <Announcement text="copied" level="Polite" occurrence={copied.occurrence} /> : null}
       {mobile
         ? <header className={`${switchboard.header} ${styles.header}`}>{back}<h2 tabIndex={-1} data-switchboard-heading>import</h2></header>

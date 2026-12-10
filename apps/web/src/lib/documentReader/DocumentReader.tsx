@@ -1,6 +1,4 @@
 "use client";
-import { readerSurfaceStyle } from "@/lib/reader/typography";
-import type { ReaderProfile } from "@/lib/reader/ReaderContext";
 import type { CommandVerb, Line, Verb, Verbs } from "@/components/feedback/stage";
 import type { ExcerptBody } from "@nexus/authored/excerpt";
 
@@ -139,7 +137,6 @@ export interface DocumentReaderViewProps {
   readonly reader: Reader;
   /** Host-owned running head; absent means no row or reserved height. */
   readonly head?: { readonly label: string; readonly content: ReactNode };
-  readonly profile: ReaderProfile;
   readonly isMobile: boolean;
   /** Passive source position; never a reader navigation command. */
   readonly playback: { readonly identity: string; readonly unit: string; readonly warm: boolean } | null;
@@ -341,9 +338,7 @@ export default function DocumentReaderView(
       ref={frame}
       className={styles.frame}
       tabIndex={-1}
-      style={readerSurfaceStyle(props.profile)}
       data-reader-kind={publication.status === "ready" ? publication.doc.kind : undefined}
-      data-hyphenation={props.profile.hyphenation}
     >
       {props.head ? <div className={`${styles.head} ${compact.compact}`} role="group" aria-label={props.head.label}>
         <div className={styles.measure}>{props.head.content}</div>
@@ -455,8 +450,8 @@ function StatusStrip({ reader, speak, saveFailure, loadFailure, returnFocus }: {
 }
 
 /** A host's cold region before its reader mounts: the ruling at the reader's line pitch. */
-export function ReaderRuling({ profile }: { readonly profile: ReaderProfile }) {
-  return <div className={styles.readerPitch} style={readerSurfaceStyle(profile)}><Ruling /></div>;
+export function ReaderRuling() {
+  return <div className={styles.readerPitch}><Ruling /></div>;
 }
 
 /** A first deep link has no earlier cursor to return to. Adoption remains explicit. */

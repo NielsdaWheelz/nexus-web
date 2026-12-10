@@ -27,7 +27,6 @@ export const PANE_PATHS = {
   cards: "cards",
   settingsAccount: "settings/account",
   settingsLibrarian: "settings/librarian",
-  settingsReader: "settings/reader",
   settingsAppearance: "settings/appearance",
   settingsKeybindings: "settings/keybindings",
   atlas: "atlas",

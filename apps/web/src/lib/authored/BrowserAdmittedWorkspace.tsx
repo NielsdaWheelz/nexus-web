@@ -27,7 +27,7 @@ export default function BrowserAdmittedWorkspace({ binding, lifetime, note, libr
         <NoteViewEntryContext value={note}><LibraryViewEntryContext value={libraries}>
           <AuthenticatedShell account={{ accountId: account_id, calendarTimeZone: calendar_time_zone,
             cardsNewPerDay: cards_new_per_day ?? 10, cardsPacingPending }}
-            browserLifetime={lifetime ?? undefined} readerProfile={binding.reader_profile} renderEnvironment={renderEnvironment}
+            browserLifetime={lifetime ?? undefined} renderEnvironment={renderEnvironment}
             initialState={binding.workspace} locationLinkFailure={locationFailure} />
         </LibraryViewEntryContext></NoteViewEntryContext>
       </CatalogProvider>

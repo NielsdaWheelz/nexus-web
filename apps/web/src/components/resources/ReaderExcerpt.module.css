@@ -2,13 +2,12 @@
   min-width: 0;
   max-width: 100%;
   color: var(--ink-muted);
-  font-family: var(--reader-font-family, var(--font-serif));
-  /* the reader's size is inline on this element alone, so the companion's scale and cap meet it
-     here. 14 is the serif matching the companion's sans 13; unset tokens give the reader's size. */
-  font-size: min(var(--reader-font-size-px, var(--text-md)),
-    max(.875rem, calc(var(--reader-font-size-px, var(--text-md)) * var(--excerpt-scale, 1))),
+  font-family: var(--reader-font-family);
+  /* the companion scales and caps the inherited step here. the 14px floor matches its 13px sans. */
+  font-size: min(var(--reader-font-size-px),
+    max(.875rem, calc(var(--reader-font-size-px) * var(--excerpt-scale, 1))),
     var(--excerpt-max-size, 100rem));
-  line-height: var(--content-line-height, var(--reader-line-height, var(--leading-normal)));
+  line-height: var(--content-line-height, var(--reader-line-height));
   overflow-wrap: anywhere;
   white-space: normal;
   font-weight: var(--weight-regular);

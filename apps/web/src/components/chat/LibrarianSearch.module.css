@@ -34,10 +34,10 @@
 
 .searchExcerpt {
   color: var(--ink-machine);
-  font-family: var(--reader-font-family, var(--font-serif));
-  font-size: var(--reader-font-size-px, var(--text-md));
+  font-family: var(--reader-font-family);
+  font-size: var(--reader-font-size-px);
   font-weight: var(--weight-regular);
-  line-height: var(--reader-line-height, var(--leading-normal));
+  line-height: var(--reader-line-height);
   letter-spacing: normal;
 }
 .searchExcerpt[data-speaker="user"] {
