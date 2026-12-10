@@ -22,10 +22,8 @@
 .prose :is(ul, ol) { padding-inline-start: var(--space-6); }
 .prose li :is(p, ul, ol, blockquote) { margin-block: 0; }
 .prose li > * + * { margin-block-start: .5lh; }
-/* Empty text blocks keep their writing line after the caret leaves. */
 .prose :is(p, h3, h4, h5, h6, li, blockquote) { min-block-size: 1lh; }
-.prose:has(> hr[data-message-terminal-rule]),
-.prose :is(blockquote, li):has(> hr[data-message-terminal-rule]) { padding-block-end: 1lh; }
+
 .prose blockquote {
   padding-inline-start: var(--space-4);
   border-inline-start: var(--stroke-hairline) solid var(--edge-strong);
@@ -67,28 +65,22 @@
 .tableScroll th { color: var(--ink-muted); font-style: italic; font-weight: inherit; }
 
 .prose .citation { font-family: var(--reader-font-family); font-size: .64em; }
+.citationGroup { white-space: nowrap; }
 .citation a { padding-block: .4em; color: inherit; text-decoration: none; }
 .citation[data-citation-adjacent]::before { content: "," / ""; }
+.provisional { color: var(--ink-muted); cursor: inherit; }
+.provisional::after {
+  content: "0" / "";
+  -webkit-text-fill-color: transparent;
+  background: radial-gradient(circle, var(--ink-muted) 1px, transparent 1.25px);
+}
+@media (forced-colors: active) {
+  .provisional::after { forced-color-adjust: none; background: radial-gradient(circle, CanvasText 1px, transparent 1.25px); }
+}
 .citation[data-reference-corresponding],
 .citation[data-preview-open] { background: var(--surface-2); outline: var(--stroke-hairline) solid var(--accent); }
 .previewReference { min-inline-size: 0; }
 .previewFigure[data-reference-corresponding] { outline: var(--stroke-hairline) solid var(--edge-subtle); outline-offset: var(--space-1); }
-
-.caret { display: inline-block; inline-size: 0; line-height: 0; user-select: none; }
-.caret::after {
-  content: "";
-  display: inline-block;
-  inline-size: 2px;
-  block-size: 1em;
-  background: var(--accent);
-  vertical-align: -.125em;
-  animation: caret 1s step-end infinite;
-}
-.caretBlock { position: relative; display: block; block-size: 0; line-height: inherit; }
-.caretBlock::after { position: absolute; inset-inline-start: 0; inset-block-start: calc((1lh - 1em) / 2); }
-@keyframes caret { 50% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .caret::after { animation: none; } }
-@media (forced-colors: active) { .caret::after { background: CanvasText; } }
 
 .inlineCode {
   padding: 1px 5px;

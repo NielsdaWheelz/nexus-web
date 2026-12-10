@@ -137,12 +137,44 @@
 .footRight, .quiet { display: flex; align-items: center; flex: none; gap: var(--space-1); }
 .referenceButton { flex: none; white-space: nowrap; }
 .trailDisclosure { min-inline-size: 0; max-inline-size: 100%; text-align: start; }
-.signature, .liveAct { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
-.dot { flex: none; inline-size: 5px; block-size: 5px; border-radius: var(--radius-full); background: var(--accent); }
-.dot[data-running] { animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .35; } }
-.quiet { transition: opacity var(--duration-fast) var(--ease-glide); }
+.signature { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transcript :is(a, button, [role="button"]) { transition: none; }
+.pendingRuling {
+  composes: lines from "../feedback/Ruling.module.css";
+  --ruling-pitch: var(--reader-line);
+  --ruling-lines: 1;
+}
+.pendingRuling[data-lines="3"] {
+  --ruling-lines: 3;
+  mask-image: linear-gradient(to bottom, black, #0003);
+}
+.notice { margin-block-start: 6px; }
+.notice :is(button, a[href]):not(:disabled, [aria-disabled="true"]) { color: var(--accent); }
+.notice[data-weight]:not([data-weight="Plain"]) {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  column-gap: var(--space-1);
+}
+.noticeSign {
+  inline-size: 15px;
+  block-size: 15px;
+  margin-block-start: var(--space-2);
+  color: var(--ink-muted);
+}
+.noticeSign > svg { inline-size: 100%; block-size: 100%; }
+.permissionOptions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.pendingControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: var(--colloquy-time);
+  --control-font-size: var(--colloquy-time);
+}
+.pendingAct { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cancel { margin-inline-start: auto; }
 @media (hover: hover) and (pointer: fine) {
   .quiet { opacity: 0; }
   .leaf:hover .quiet, .leaf:focus-within .quiet, .quiet:has([aria-expanded="true"]) { opacity: 1; }
@@ -210,11 +242,9 @@
   :global(:root[data-size="4"]) .surface { --colloquy-size: 19; --colloquy-line: 28; }
   .composerSlot { display: flex; flex-direction: column; }
 }
-@media (prefers-reduced-motion: reduce) { .dot[data-running] { animation: none; } }
 @media (forced-colors: active) {
   .quiet { opacity: 1; }
   .question { background: Canvas; outline: 1px solid CanvasText; }
-  .dot { background: CanvasText; }
 }
 
 .references { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; overflow: auto; }

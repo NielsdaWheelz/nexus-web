@@ -21,11 +21,9 @@ type Shared = {
   actions: readonly MessageAction[];
   antigravity: boolean;
   imprint: string;
-  /** The original foot separates notices at this point with its receipts. */
-  beforeReceipts: number;
 };
 export type TurnFace = Shared & (
-  | { kind: "Pending"; act: string; spoken: string; running: boolean;
+  | { kind: "Pending"; act: string | null; spoken: string; ruling: 1 | 3 | null;
       cancel: "Offered" | "Requested" | "None"; notices: readonly PendingNotice[] }
   | { kind: "Settled"; notices: readonly (Told | Reconcile)[] }
   | { kind: "Cut"; retry: boolean; notices: readonly CutNotice[] }
@@ -36,12 +34,16 @@ export type TurnNotice = TurnFace["notices"][number];
 const FAILURE_REASON = {
   cancelled: "the turn was cancelled.",
   incomplete: "the model stopped before finishing.",
-  connection_uncertain: "connection lost. agy may have acted. check the recorded actions below.",
+  connection_uncertain: "the connection dropped and the librarian may have acted: check the recorded actions below.",
   assistant_unavailable: "the model wasn’t available.",
   context_too_large: "this turn exceeds the model’s context limit.",
   invalid_output: "the model’s reply was malformed.",
   operator_defect: "nexus hit a fault.",
 } as const;
+
+export function liveText(streamed: string): string {
+  return streamed.replace(/\[(?:[1-9]\d*)?$/, "");
+}
 
 export function imprintOf(turn: Turn): string {
   const shown = turn.assistant_message.trust_trail?.run.run_selection.display_at_dispatch;
@@ -60,7 +62,7 @@ export function retryLabel(turn: Turn, order: readonly { run_id: string; created
   return `retry of ${sameDay ? "" : `${day} `}${formats.time(then)}`;
 }
 
-export function turnFace(turn: Turn, live: Live | null, stop: Stop): TurnFace {
+export function turnFace(turn: Turn, live: Live | null, stop: Stop, retried: boolean): TurnFace {
   const message = turn.assistant_message;
   const run = message.trust_trail?.run;
   const selection = run?.run_selection;
@@ -75,25 +77,28 @@ export function turnFace(turn: Turn, live: Live | null, stop: Stop): TurnFace {
     const execution = live?.execution ?? turn.execution;
     const stopped = stop === "Sent" || turn.execution?.cancel_requested === true || live?.execution?.cancel_requested === true;
     const permission = stopped ? null : execution?.permission;
-    const spoken = stopped ? "stopping this turn."
-      : permission ? "waiting for approval"
-      : execution?.phase === "Suspended" ? "this turn needs a repair."
-      : execution?.waiting_for_viewer ? "queued until you return."
-      : execution?.phase === "Queued" ? "queued"
-      : execution?.phase === "Recovering" ? "recovering this turn."
-      : "answering";
-    const running = spoken === "answering" ? actions.findLast(action => action.status === "running") : undefined;
-    const act = running
-      ? [running.activity.verb, running.activity.subject === null ? null : truncateText(running.activity.subject, 80)].filter(Boolean).join(" · ")
-      : spoken === "answering" ? execution?.native_activity ?? spoken : spoken;
     const notices: PendingNotice[] = [];
+    if (permission) {
+      notices.push({ weight: "Held", line: { fact: permission.action, reason: permission.target ?? undefined },
+        permit: { id: permission.id, options: permission.options } });
+    } else if (execution?.phase === "Suspended") {
+      notices.push({ weight: "Held", line: { fact: "this turn needs a repair." } });
+    } else if (execution?.waiting_for_viewer) {
+      notices.push({ weight: "Held", line: { fact: "held until you return." } });
+    } else if (execution?.phase === "Recovering") {
+      notices.push({ weight: "Held", line: { fact: "picking this turn back up." } });
+    }
     if (live?.link.kind === "Failed") notices.push({ weight: "Held", failedRead: live.link.error });
     if (live?.link.kind === "Lost") notices.push({ weight: "Held", line: { fact: "live updates stopped." }, verbs: ["Check"] });
-    const beforeReceipts = notices.length;
-    if (permission) notices.push({ weight: "Held", line: { fact: permission.action, reason: permission.target ?? undefined },
-      permit: { id: permission.id, options: permission.options } });
-    return { ...shared, kind: "Pending", text: live?.text || message.content, act, spoken, notices: [...notices, ...reconcile], beforeReceipts,
-      running: execution?.phase === "Running" && !stopped,
+    notices.push(...reconcile);
+    const text = live?.text || message.content;
+    const running = notices.length === 0 ? actions.findLast(action => action.status === "running") : undefined;
+    const act = notices.length ? null : running
+      ? [running.activity.verb, running.activity.subject === null ? null : truncateText(running.activity.subject, 80)].filter(Boolean).join(" · ")
+      : execution?.native_activity ?? null;
+    const spoken = stopped ? "cancel requested." : execution?.phase === "Queued" ? "waiting to answer." : "answering.";
+    return { ...shared, kind: "Pending", text, act, spoken, notices,
+      ruling: notices.length ? null : liveText(text).trim() ? 1 : 3,
       cancel: !turn.can_cancel ? "None" : stopped || stop === "Sending" ? "Requested" : "Offered" };
   }
 
@@ -101,20 +106,27 @@ export function turnFace(turn: Turn, live: Live | null, stop: Stop): TurnFace {
     const warning: readonly Told[] = run?.publication_warning
       ? [{ weight: "Plain", line: { fact: "couldn’t attach citations.", reason: "the answer is complete." } }]
       : [];
-    return { ...shared, kind: "Settled", notices: [...warning, ...reconcile], beforeReceipts: warning.length };
+    return { ...shared, kind: "Settled", notices: [...warning, ...reconcile] };
   }
 
   const retry = turn.can_retry;
+  const canRetryHere = retry && !retried;
+  const uncertain = run?.failure?.code === "connection_uncertain";
   const line = {
-    fact: message.content.trim() ? "this answer is incomplete." : message.status === "cancelled" ? "cancelled." : "couldn’t answer.",
-    reason: [run?.failure ? FAILURE_REASON[run.failure.code] : null, run?.support_id ? `support id ${run.support_id}.` : null]
+    fact: uncertain || message.content.trim() ? "this answer is incomplete." : message.status === "cancelled" ? "cancelled." : "couldn’t answer.",
+    reason: [run?.failure ? FAILURE_REASON[run.failure.code] : null, !uncertain && run?.support_id ? `support id ${run.support_id}.` : null]
       .filter(Boolean).join(" ") || undefined,
   };
-  const failure: CutNotice = retry ? { weight: "Held", line, verbs: ["Retry"] } : { weight: "Plain", line };
-  if (message.status === "cancelled")
-    return { ...shared, kind: "Cut", retry, notices: [failure, ...reconcile], beforeReceipts: 1 };
+  if (message.status === "cancelled") {
+    // The old cut caption stands until the time's menu takes over retry.
+    const failure: CutNotice = retry ? { weight: "Held", line, verbs: ["Retry"] } : { weight: "Plain", line };
+    return { ...shared, kind: "Cut", retry, notices: [failure, ...reconcile] };
+  }
 
   const fresh = antigravity && !turn.needs_reconciliation;
-  const notice: FailedNotice = fresh ? { weight: "Held", line, verbs: retry ? ["Retry", "Fresh"] : ["Fresh"] } : failure;
-  return { ...shared, kind: "Failed", retry, notices: [notice, ...reconcile], beforeReceipts: 1 };
+  const verbs: FailedNotice["verbs"] = canRetryHere ? fresh ? ["Retry", "Fresh"] : ["Retry"]
+    : fresh ? ["Fresh"] : undefined;
+  const weight = uncertain ? "Risk" : "Held";
+  const notice: FailedNotice = verbs ? { weight, line, verbs } : { weight: uncertain ? "Risk" : "Plain", line };
+  return { ...shared, kind: "Failed", retry, notices: [notice, ...reconcile] };
 }

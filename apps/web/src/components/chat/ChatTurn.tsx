@@ -7,6 +7,8 @@ import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
 import * as Icon from "@/lib/ui/icons";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { useOutcome } from "@/components/feedback/Feedback";
+import { useActiveRegion, type Verbs } from "@/components/feedback/stage";
+import { isRefusal } from "@/lib/api/client";
 import Button from "@/components/ui/Button";
 import { MarkdownMessage, TextPreview } from "./MarkdownMessage";
 import type { CitationPassages } from "@/lib/chat/markdownPassages";
@@ -29,7 +31,7 @@ import inspection from "./messageInspection.module.css";
 
 /** Tailing paints one pending turn. A terminal read alone adopts its final text,
  * citations, trust trail and capabilities; stream loss never implies failure. */
-export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, retryBlocked, day, imprint, retry, time, inlineAttachments, citationPassages, onReadTurn, onRevealReferences }: {
+export default function ChatTurn({ turn, retried, passage, refresh, onInspect, onRetry, retryBlocked, day, imprint, retry, time, inlineAttachments, citationPassages, onReadTurn, onRevealReferences }: {
   turn: Turn;
   passage: { messageId: string; start: number; end: number } | null;
   day: { label: string; full: string } | null;
@@ -51,7 +53,7 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
   const [reconnect, setReconnect] = useState(0);
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
   const [stopState, setStop] = useState<Stop>("Idle");
-  const face = useMemo(() => turnFace(saved, live, stopState), [saved, live, stopState]);
+  const face = useMemo(() => turnFace(saved, live, stopState, retried), [saved, live, stopState, retried]);
   const message = saved.assistant_message;
   const pending = face.kind === "Pending";
   const citationCount = message.citations.filter(citation => citationPassages.has(String(citation.ordinal))).length;
@@ -76,8 +78,8 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
           void readTurn(saved.run_id).then(current => {
             if (!active) return;
             onReadTurn(current);
-            if (turnFace(current, null, "Idle").kind !== "Pending") refresh();
-            else setLive(previous => previous && ({ ...previous, link: { kind: "Lost" } }));
+            if (turnFace(current, null, "Idle", false).kind !== "Pending") refresh();
+            else setLive(previous => previous && ({ ...previous, execution: current.execution, link: { kind: "Lost" } }));
           }).catch(error => {
             if (!active) return;
             const failure = readFailureOf(error);
@@ -103,12 +105,14 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
   const detailsId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const slips = useOutcome();
+  const speak = useActiveRegion();
   const stop = async () => {
     setStop("Sending");
     try { await cancelTurn(saved.run_id); setStop("Sent"); }
     catch (error) {
-      setStop("Idle");
-      slips.fail(error, "couldn’t cancel this turn.", { label: "retry", commandKey: `cancel ${saved.run_id}`, run: stop });
+      const refused = isRefusal(error);
+      if (refused) setStop("Idle");
+      slips.fail(error, refused ? "couldn’t cancel this turn." : "couldn’t confirm cancellation.");
     }
   };
   const [permissionInFlight, setPermissionInFlight] = useState<string | null>(null);
@@ -135,22 +139,28 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
     }
   };
   const drawNotice = (notice: TurnNotice) => {
-    if (notice.failedRead)
-      return <Failed key="ReadFailed" error={notice.failedRead} noun="live updates" retry={{ run: check, busy: false }} />;
-    if (notice.permit) {
-      const permit = notice.permit;
-      return <div key={permit.id} role="group" aria-label="Antigravity permission">
-        <Fact line={notice.line} />
-        {permit.options.map(option => <Button key={option.id} disabled={permissionInFlight === permit.id} onClick={() => void choose(permit.id, option.id)}>{option.label}</Button>)}
-      </div>;
-    }
-    return <Fact key={notice.verbs?.[0] === "Release" ? "Reconcile" : face.kind} line={notice.line} verbs={
-      notice.verbs?.[0] === "Check" ? [{ label: "check", commandKey: `check ${saved.run_id}`, run: check }]
-        : notice.verbs?.[0] === "Retry" ? [{ label: "retry", commandKey: `retry ${saved.run_id}`, disabledReason: retryBlocked ?? undefined, run: onRetry }]
-        : notice.verbs?.[0] === "Release" ? [
-          { label: "continue queued chats", commandKey: `release ${saved.run_id}`, run: () => resolve("release") },
-          { label: "discard queued chats", commandKey: `discard ${saved.run_id}`, run: () => resolve("discard") },
-        ] : undefined} />;
+    const first = notice.verbs?.[0];
+    const permit = notice.permit;
+    const sign = notice.weight === "Held" ? "unsettled" : notice.weight === "Risk" ? "at risk" : null;
+    const retry = { label: "retry", commandKey: `retry ${saved.run_id}`, disabledReason: retryBlocked ?? undefined, run: onRetry };
+    const fresh = { label: "start a fresh antigravity session", commandKey: `fresh ${saved.run_id}`, run: () => resolve("fresh") };
+    const verbs: Verbs | undefined = first === "Check" ? [{ label: "check", commandKey: `check ${saved.run_id}`, run: check }]
+      : first === "Release" ? [
+        { label: "send the held turns", commandKey: `release ${saved.run_id}`, run: () => resolve("release") },
+        { label: "discard them", commandKey: `discard ${saved.run_id}`, run: () => resolve("discard") },
+      ] : first === "Fresh" ? [fresh] : first === "Retry" ? notice.verbs?.[1] === "Fresh" ? [retry, fresh] : [retry] : undefined;
+    return <div key={permit?.id ?? notice.line?.fact ?? "ReadFailed"} className={styles.notice} data-weight={notice.weight}>
+      {sign ? <span className={styles.noticeSign} role="img" aria-label={sign}>
+        {notice.weight === "Held" ? <Icon.Obelus aria-hidden="true" /> : <Icon.Diesis aria-hidden="true" />}
+      </span> : null}
+      {notice.failedRead ? <Failed error={notice.failedRead} noun="live updates" retry={{ run: check, busy: false }} />
+        : permit ? <div role="group" aria-label="Antigravity permission">
+          <Fact line={notice.line} speak={speak} />
+          <div className={styles.permissionOptions}>{permit.options.map(option =>
+            <Button key={option.id} disabled={permissionInFlight === permit.id} onClick={() => void choose(permit.id, option.id)}>{option.label}</Button>)}</div>
+        </div>
+        : <Fact line={notice.line} verbs={verbs} speak={speak} />}
+    </div>;
   };
   const { text, actions } = face;
   const longQuestion = saved.user_message.content.length > 280 || /\r?\n[ \t]*\r?\n/.test(saved.user_message.content);
@@ -181,24 +191,28 @@ export default function ChatTurn({ turn, passage, refresh, onInspect, onRetry, r
       </div> : null}
     </div>
     <div className={styles.message} data-message-id={message.id} data-role="assistant" role="group" aria-label="librarian answer">
-      {text || pending ? <div className={styles.answer} data-message-content="true"><MarkdownMessage content={text} citations={message.citations} live={pending} citationPreview={inlineAttachments}
-        citationPassages={citationPassages} passage={passage?.messageId === message.id ? passage : null} /></div> : null}
-      {face.notices.slice(0, face.beforeReceipts).map(drawNotice)}
-      <AssistantTrust messageId={message.id} actions={actions} undone={undone} onUndone={markUndone} />
-      {face.notices.slice(face.beforeReceipts).map(drawNotice)}
-      {face.kind === "Failed" && face.notices.some(notice => notice.verbs?.some(verb => verb === "Fresh"))
-        ? <Button onClick={() => void resolve("fresh")}>start a fresh antigravity session</Button> : null}
+      {text || pending ? <div className={styles.answer} data-message-content="true" aria-busy={pending || undefined}>
+        <MarkdownMessage content={text} citations={message.citations} live={pending} citationPreview={inlineAttachments}
+          citationPassages={citationPassages} passage={passage?.messageId === message.id ? passage : null} />
+      </div> : null}
+      {face.kind === "Pending" && face.ruling ? <div className={styles.pendingRuling} data-lines={face.ruling} aria-hidden="true" /> : null}
+      {face.notices.map(drawNotice)}
+      {face.kind === "Pending" ? <>
+        {face.act || face.cancel !== "None" ? <div className={styles.pendingControls}>
+          {face.act ? <span className={styles.pendingAct}>{face.act}</span> : null}
+          {face.cancel !== "None" ? <Button className={styles.cancel} tone="accent" disabled={face.cancel === "Requested"} onClick={() => void stop()}>cancel</Button> : null}
+        </div> : null}
+        <Announcement text={face.spoken} level={speak && face.notices.length === 0 ? "Polite" : "None"} />
+      </> : <AssistantTrust messageId={message.id} actions={actions} undone={undone} onUndone={markUndone} />}
       <div className={styles.foot} role="group" aria-label="answer actions">
         <div className={styles.footLeft}>
           {citationCount > 0 ? <Button className={styles.referenceButton} aria-label={`references · ${citationCount} for this answer`} onClick={event => onRevealReferences(message.id, event.currentTarget, event.detail === 0)}>references · {citationCount}</Button> : null}
-          {message.trust_trail ? <Button ref={trigger} className={styles.trailDisclosure} icon={<Icon.Disclose open={details} />} aria-expanded={details} aria-controls={detailsId}
+          {message.trust_trail ? <Button ref={trigger} className={styles.trailDisclosure} icon={<Icon.Disclose open={details} />} aria-label="how it was made" aria-expanded={details} aria-controls={detailsId}
             onClick={event => { onInspect(event.currentTarget); setDetails(!details); }}>
-            {pending ? <><span className={styles.live} aria-hidden="true"><span className={styles.dot} data-running={face.running || undefined} /><span className={styles.liveAct}>{face.act}</span></span><span className="sr-only">{face.spoken}</span></>
-              : <span className={styles.signature}>{face.imprint ? `${face.antigravity ? "antigravity subscription · " : ""}${face.imprint}` : null}</span>}
+            <span className={styles.signature}>{face.imprint ? `${face.antigravity ? "antigravity subscription · " : ""}${face.imprint}` : null}</span>
           </Button> : null}
         </div>
         <div className={styles.footRight}>
-          {face.kind === "Pending" && face.cancel !== "None" ? <Button disabled={face.cancel === "Requested"} onClick={() => void stop()}>cancel</Button> : null}
           <div className={styles.quiet}><MessageMenu pending={pending} messageId={message.id} content={text} question={saved.user_message} /></div>
         </div>
       </div>
