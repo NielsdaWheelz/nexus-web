@@ -31,8 +31,6 @@ export default function HighlightPaneBody() {
   const ref = `highlight:${id}`;
   const read = useAuthoredQuery({kind: "excerpt", ref, reading_ref: null});
   const resource = read.data?.rows[0]?.resource;
-  const body = resource?.body_text;
-  const bodySource = useMemo(() => body === undefined ? null : Sources.literal(body ?? ""), [body]);
   const capture = useRef<ExcerptView | null>(null);
   if (resource?.excerpt) capture.current = resource.excerpt;
   const [unresolved, setUnresolved] = useState<string | null>(null);
@@ -48,8 +46,8 @@ export default function HighlightPaneBody() {
     const text = resource.body_text ?? "";
     if (target.kind === "passage") {
       if (target.passage.source_ref !== ref) return "Unavailable";
-      const hit = bodySource?.place(null, target.passage.normalized_exact, target.passage.prefix, target.passage.suffix);
-      if (hit?.kind !== "one") return "Unavailable";
+      const hit = Sources.literal(text).place(null, target.passage.normalized_exact, target.passage.prefix, target.passage.suffix);
+      if (hit.kind !== "one") return "Unavailable";
       range = {startOffset:hit.span.start, endOffset:hit.span.end};
     } else if (target.kind === "source") {
       const location = target.source.location;
@@ -74,8 +72,9 @@ export default function HighlightPaneBody() {
         }
         else {
           const selector = locator.text_quote_selector;
-          const hit = bodySource?.place(null, selector.exact, selector.prefix ?? "", selector.suffix ?? "");
-          if (hit?.kind !== "one") {setUnresolved(selector.exact); return "Unavailable";}
+          const hint = {fragment: 0, start: locator.start_offset, end: locator.end_offset};
+          const hit = Sources.literal(text).place(hint, selector.exact, selector.prefix ?? "", selector.suffix ?? "");
+          if (hit.kind !== "one") {setUnresolved(selector.exact); return "Unavailable";}
           range = {startOffset:hit.span.start, endOffset:hit.span.end};
         }
       } else if (location.kind !== "resource") return "Unavailable";

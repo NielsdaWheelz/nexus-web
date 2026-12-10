@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 from uuid import UUID
 
+from nexus_text import Sources, Span
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
@@ -29,18 +30,11 @@ from nexus.services.text_quote import QuoteStatus
 
 @dataclass(frozen=True, slots=True)
 class PassageSelectorResolution:
-    """Live resolution of a passage-anchor quote within its owner.
-
-    ``prefix``/``suffix`` are the recomputed 64-normalized-scalar context windows and
-    ``locator`` a current locator-hint-shaped dict, both set only when the quote
-    resolves uniquely. Ambiguity/no-match is explicit. The text rule can prove
-    the carried span before comparing surrounding text.
-    """
+    """A uniquely resolved quote carries its span for callers that need context."""
 
     status: QuoteStatus
-    prefix: str
-    suffix: str
-    locator: dict[str, Any] | None
+    locator: dict[str, Any] | None = None
+    context_span: tuple[Sources, Span] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,7 +398,7 @@ def resolve_passage_selector(
     persisted. A list read supplies one ``source_reads`` batch for all its owners.
     """
     if not exact:
-        return PassageSelectorResolution(QuoteStatus.empty_exact, "", "", None)
+        return PassageSelectorResolution(QuoteStatus.empty_exact)
     hint: dict[str, Any] = locator_hint if isinstance(locator_hint, dict) else {}
     start, end = hint.get("start_offset"), hint.get("end_offset")
     span_hint = (
@@ -416,7 +410,7 @@ def resolve_passage_selector(
     if owner_scheme == "media":
         kind = reads.media_kinds.get(owner_id)
         if kind is None:
-            return PassageSelectorResolution(QuoteStatus.no_match, "", "", None)
+            return PassageSelectorResolution(QuoteStatus.no_match)
         if kind == "pdf":
             return _resolve_pdf_passage(
                 reads, media_id=owner_id, exact=exact, prefix=prefix, suffix=suffix, hint=hint
@@ -426,10 +420,10 @@ def resolve_passage_selector(
             reads.note_texts if owner_scheme == "note_block" else reads.annotation_texts
         ).get(owner_id)
         if sources is None:
-            return PassageSelectorResolution(QuoteStatus.no_match, "", "", None)
+            return PassageSelectorResolution(QuoteStatus.no_match)
         match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix, hint=span_hint)
         if match.status is not QuoteStatus.unique:
-            return PassageSelectorResolution(match.status, "", "", None)
+            return PassageSelectorResolution(match.status)
         locator: dict[str, Any] = {
             "kind": "text",
             "start_offset": match.raw_start,
@@ -441,13 +435,14 @@ def resolve_passage_selector(
                 "highlight_id": str(owner_id),
                 "body_sha256": hashlib.sha256(sources.entries[0].words.encode("utf-8")).hexdigest(),
             }
-        return PassageSelectorResolution(QuoteStatus.unique, match.prefix, match.suffix, locator)
-    sources = reads.sources.get(owner_id)
-    if sources is None:
-        sources = text_quote.OwnerSources([])
+        assert match.span is not None
+        return PassageSelectorResolution(
+            QuoteStatus.unique, locator, (sources.prepared, match.span)
+        )
+    sources = reads.sources.get(owner_id) or text_quote.OwnerSources([])
     match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix, hint=span_hint)
     if match.status is not QuoteStatus.unique:
-        return PassageSelectorResolution(match.status, "", "", None)
+        return PassageSelectorResolution(match.status)
     if hint.get("kind") == "time" and match.t_start_ms is not None:
         # Times are recomputed from the matched fragment, not trusted from the hint.
         locator = {"kind": "time", "t_start_ms": match.t_start_ms, "t_end_ms": match.t_end_ms}
@@ -458,7 +453,8 @@ def resolve_passage_selector(
             "start_offset": match.raw_start,
             "end_offset": match.raw_end,
         }
-    return PassageSelectorResolution(QuoteStatus.unique, match.prefix, match.suffix, locator)
+    assert match.span is not None
+    return PassageSelectorResolution(QuoteStatus.unique, locator, (sources.prepared, match.span))
 
 
 def _resolve_pdf_passage(
@@ -470,15 +466,11 @@ def _resolve_pdf_passage(
     suffix: str,
     hint: dict[str, Any],
 ) -> PassageSelectorResolution:
-    match = text_quote.place(
-        reads.pdf_texts[media_id],
-        exact=exact,
-        prefix=prefix,
-        suffix=suffix,
-    )
+    sources = reads.pdf_texts[media_id]
+    match = text_quote.place(sources, exact=exact, prefix=prefix, suffix=suffix)
     start_offset = match.raw_start
     if start_offset is None:
-        return PassageSelectorResolution(match.status, "", "", None)
+        return PassageSelectorResolution(match.status)
     page_number = next(
         (page for page, start, end in reads.pdf_pages[media_id] if start <= start_offset < end),
         None,
@@ -493,7 +485,8 @@ def _resolve_pdf_passage(
             and isinstance(hint.get("quads"), list)
         ):
             locator["quads"] = hint["quads"]
-    return PassageSelectorResolution(QuoteStatus.unique, match.prefix, match.suffix, locator)
+    assert match.span is not None
+    return PassageSelectorResolution(QuoteStatus.unique, locator, (sources.prepared, match.span))
 
 
 def evidence_resolution(

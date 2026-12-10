@@ -166,14 +166,14 @@ export function placeSelection(doc: ReaderDocument, mediaId: string,
     && locator.end_offset <= mounted.sourceStartOffset + mounted.length
     && locator.start_offset < locator.end_offset
     ? {fragment, start:locator.start_offset, end:locator.end_offset} : null;
-  const hintOnly = !capture && doc.part !== null;
-  if (hintOnly && hint === null) return null;
-  const found = offered.sources.place(hint, selection.quote_exact, selection.prefix ?? "", selection.suffix ?? "", hintOnly);
+  const inPart = !capture && doc.part !== null;
+  if (inPart && hint === null) return null;
+  const found = offered.sources.place(hint, selection.quote_exact, selection.prefix ?? "", selection.suffix ?? "");
   const generation = doc.part?.generation ?? doc.generation;
   const span: Span | null = found.kind === "one" ? found.span
     : found.kind === "empty" && !capture && generation !== null && publication?.kind === "reader"
       && publication.generation === generation ? hint : null;
-  if (span === null) return {kind:"unlocated"};
+  if (span === null || (inPart && (span.fragment !== hint?.fragment || span.start !== hint.start || span.end !== hint.end))) return {kind:"unlocated"};
   const unit = offered.units[span.fragment]!;
   return {kind:"placed", anchor:{kind:"text", unit:unit.id,
     start:span.start - unit.sourceStartOffset, end:span.end - unit.sourceStartOffset}};
@@ -184,7 +184,8 @@ function locatePassage(doc: ReaderDocument, mediaId: string, passage: PassageSta
 } | null {
   const {locator, publication} = passage.capture.value;
   const source = locator && "media_id" in locator ? mediaRef(locator.media_id) : canonicalSourceRef ?? passage.source_ref;
-  if (locator?.type !== "x_capture_offsets" && passage.source_ref !== mediaRef(mediaId) && !annotationSources(doc, mediaId).includes(source)) return null;
+  if (locator?.type !== "x_capture_offsets" && (!source.startsWith("media:")
+    || (passage.source_ref !== mediaRef(mediaId) && !annotationSources(doc, mediaId).includes(source)))) return null;
   const placed = placeSelection(doc, mediaId, {locator, publication, quote_exact:passage.normalized_exact,
     prefix:passage.prefix, suffix:passage.suffix, passage_ref:`passage_anchor:${passage.anchor_id}`},
     source.startsWith("media:") ? source.slice("media:".length) : mediaId);

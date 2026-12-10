@@ -122,29 +122,7 @@ pub fn normalize(text: &str) -> Norm {
 }
 
 pub fn quote_context(text: &str, start: u32, end: u32) -> (String, String) {
-    let mut prefix = std::collections::VecDeque::with_capacity(64);
-    let mut suffix = String::new();
-    let mut suffix_len = 0;
-    visit_trimmed(text, |ch, lo, hi| {
-        if hi <= start {
-            if prefix.len() == 64 {
-                prefix.pop_front();
-            }
-            prefix.push_back(ch);
-        }
-        if lo >= end && suffix_len < 64 {
-            suffix.push(ch);
-            suffix_len += 1;
-        }
-    });
-    trim_context(prefix.into_iter().collect(), suffix)
-}
-
-fn trim_context(prefix: String, suffix: String) -> (String, String) {
-    (
-        prefix.trim_matches(' ').into(),
-        suffix.trim_matches(' ').into(),
-    )
+    NormalizedSource::new(text).context(start, end)
 }
 
 #[cfg_attr(feature = "native", derive(uniffi::Record))]
@@ -252,13 +230,20 @@ impl NormalizedSource {
             .map(|&(byte, _, _)| at(byte))
             .collect();
         prefix.reverse();
-        let suffix = self.chars[after..]
+        let suffix: String = self.chars[after..]
             .iter()
             .filter(|&&(_, lo, _)| lo >= end)
             .take(64)
             .map(|&(byte, _, _)| at(byte))
             .collect();
-        trim_context(prefix.into_iter().collect(), suffix)
+        (
+            prefix
+                .into_iter()
+                .collect::<String>()
+                .trim_matches(' ')
+                .into(),
+            suffix.trim_matches(' ').into(),
+        )
     }
 }
 
@@ -286,14 +271,7 @@ impl Sources {
             .context(span.start - base, span.end - base)
     }
 
-    pub fn place(
-        &self,
-        hint: Option<Span>,
-        exact: &str,
-        prefix: &str,
-        suffix: &str,
-        hint_only: bool,
-    ) -> Placed {
+    pub fn place(&self, hint: Option<Span>, exact: &str, prefix: &str, suffix: &str) -> Placed {
         let exact = normalize(exact).text;
         if exact.is_empty() {
             return Placed::Empty;
@@ -306,9 +284,6 @@ impl Sources {
             })
         {
             return Placed::One(hint);
-        }
-        if hint_only {
-            return Placed::None;
         }
         let prefix = normalize(prefix).text;
         let suffix = normalize(suffix).text;

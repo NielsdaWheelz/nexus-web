@@ -8,10 +8,9 @@ from enum import Enum
 from uuid import UUID
 
 from nexus_text import Placed, Source, Sources, Span, normalize
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.db.models import NoteBlock
 from nexus.services.media_text_scope import text_scope_rows_sql
 
 
@@ -62,8 +61,7 @@ class OwnerQuoteMatch:
     fragment_id: UUID | None = None
     raw_start: int | None = None
     raw_end: int | None = None
-    prefix: str = ""
-    suffix: str = ""
+    span: Span | None = None
     t_start_ms: int | None = None
     t_end_ms: int | None = None
 
@@ -106,14 +104,12 @@ def place(
             if source.fragment_id == fragment
             and source.base <= span.start < span.end <= source.base + len(source.words)
         )
-        context = sources.prepared.context(span)
         return OwnerQuoteMatch(
             QuoteStatus.unique,
             fragment,
             span.start,
             span.end,
-            context.prefix,
-            context.suffix,
+            span,
             source.t_start_ms,
             source.t_end_ms,
         )
@@ -136,7 +132,7 @@ def place_anchor(sources: OwnerSources, selection: AnchorSelection) -> AnchorSpa
         found = sources.fragments[span.fragment]
         assert found is not None
         return found, span.start, span.end
-    return fragment, start, max(end, start + 1)
+    return fragment, start, end
 
 
 def load_media_sources(db: Session, *, media_id: UUID) -> OwnerSources:
@@ -154,22 +150,3 @@ def load_media_sources(db: Session, *, media_id: UUID) -> OwnerSources:
         OwnerSource(fragment, t_start, t_end, words[start:end], start, start > 0, end < len(words))
         for fragment, words, t_start, t_end, start, end in rows
     )
-
-
-def resolve_owner_quote(
-    db: Session,
-    *,
-    owner_scheme: str,
-    owner_id: UUID,
-    exact: str,
-    prefix: str = "",
-    suffix: str = "",
-) -> OwnerQuoteMatch:
-    if owner_scheme == "note_block":
-        body = db.execute(
-            select(NoteBlock.body_text).where(NoteBlock.id == owner_id, NoteBlock.authored_visible)
-        ).scalar_one_or_none()
-        sources = OwnerSources.literal(body) if body is not None else OwnerSources([])
-    else:
-        sources = load_media_sources(db, media_id=owner_id)
-    return place(sources, exact=exact, prefix=prefix, suffix=suffix)

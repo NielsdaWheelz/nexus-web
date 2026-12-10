@@ -117,18 +117,8 @@ impl Sources {
         ))
     }
 
-    pub fn place(
-        &self,
-        hint: Option<Span>,
-        exact: &str,
-        prefix: &str,
-        suffix: &str,
-        hint_only: bool,
-    ) -> Vec<u32> {
-        match self
-            .0
-            .place(hint.map(|h| h.0), exact, prefix, suffix, hint_only)
-        {
+    pub fn place(&self, hint: Option<Span>, exact: &str, prefix: &str, suffix: &str) -> Vec<u32> {
+        match self.0.place(hint.map(|h| h.0), exact, prefix, suffix) {
             quote::Placed::One(s) => vec![0, s.fragment, s.start, s.end],
             quote::Placed::Many => vec![1],
             quote::Placed::None => vec![2],

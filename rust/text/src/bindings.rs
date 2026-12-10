@@ -61,7 +61,7 @@ impl Sources {
         prefix: String,
         suffix: String,
     ) -> Placed {
-        self.0.place(hint, &exact, &prefix, &suffix, false)
+        self.0.place(hint, &exact, &prefix, &suffix)
     }
 
     pub fn context(&self, span: Span) -> Context {

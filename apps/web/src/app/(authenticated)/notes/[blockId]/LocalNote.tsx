@@ -28,8 +28,6 @@ export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: st
   const rootField = useMemo(() => ({label: "note body", inspection: inspection?.view ?? null}), [inspection]);
   const read = useLocalOutlineRoot({rootRef: ref, rootMode: "canonical-note", apiRef: outline, rootField, primaryWriting: true, initialRows: 1});
   const resource = read.rootRead.resource;
-  const body = resource?.body_text;
-  const bodySource = useMemo(() => body === undefined ? null : Sources.literal(body ?? ""), [body]);
   const {say} = useOutcome();
   const gone = read.rootRead.known && resource === null;
   const [defect, setDefect] = useState<{error: unknown} | null>(null);
@@ -68,8 +66,8 @@ export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: st
       if (arrival.kind === "passage") {
         const passage = arrival.passage;
         if (passage.source_ref !== ref) return "Unavailable";
-        const hit = bodySource?.place(null, passage.normalized_exact, passage.prefix, passage.suffix);
-        if (hit?.kind !== "one") return "Unavailable";
+        const hit = Sources.literal(text).place(null, passage.normalized_exact, passage.prefix, passage.suffix);
+        if (hit.kind !== "one") return "Unavailable";
         range = {startOffset:hit.span.start, endOffset:hit.span.end};
       } else {
         if (arrival.kind !== "source") return "Unavailable";
@@ -82,11 +80,14 @@ export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: st
           if (location.locator.kind !== "TextOffsets" || location.locator.end_offset > Array.from(text).length) return "Unavailable";
           range = { startOffset: location.locator.start_offset, endOffset: location.locator.end_offset };
         } else {
-        if (location.kind !== "located" || location.locator.type !== "note_block_offsets" || location.locator.block_id !== blockId) return "Unavailable";
-        const locator = location.locator;
-        const exact = locator.text_quote_selector?.exact;
-        if (typeof exact !== "string" || Array.from(text).slice(locator.start_offset, locator.end_offset).join("") !== exact) return "Unavailable";
-        range = { startOffset: locator.start_offset, endOffset: locator.end_offset };
+          if (location.kind !== "located" || location.locator.type !== "note_block_offsets" || location.locator.block_id !== blockId) return "Unavailable";
+          const locator = location.locator;
+          const selector = locator.text_quote_selector;
+          if (!selector) return "Unavailable";
+          const hint = {fragment: 0, start: locator.start_offset, end: locator.end_offset};
+          const hit = Sources.literal(text).place(hint, selector.exact, selector.prefix ?? "", selector.suffix ?? "");
+          if (hit.kind !== "one") return "Unavailable";
+          range = {startOffset:hit.span.start, endOffset:hit.span.end};
         }
       }
       if (context.signal.aborted) return "Unavailable";

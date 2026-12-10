@@ -74,10 +74,10 @@ export class Sources {
     return new Sources([{text, fragment:0, base:0, start_cut:false, end_cut:false}]);
   }
 
-  place(hint: Span | null, exact: string, prefix: string, suffix: string, hintOnly = false): Placed {
+  place(hint: Span | null, exact: string, prefix: string, suffix: string): Placed {
     const [kind, fragment, start, end] = this.prepared.place(
       hint === null ? undefined : new wasm.Span(hint.fragment, hint.start, hint.end),
-      scalarText(exact), scalarText(prefix), scalarText(suffix), hintOnly,
+      scalarText(exact), scalarText(prefix), scalarText(suffix),
     );
     switch (kind) {
       case 0: return {kind: "one", span: {fragment: fragment!, start: start!, end: end!}};

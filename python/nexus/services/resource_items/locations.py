@@ -21,7 +21,7 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from uuid import UUID
 
 from nexus_text import normalize, quote_context
@@ -57,9 +57,6 @@ from nexus.services.reader_excerpts import (
     scope_excerpts,
 )
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
-
-if TYPE_CHECKING:
-    from nexus.services.note_bodies import NoteRead
 
 # The index writer emits the same native occurrence in both rows.
 CHUNK_PRIMARY_SPAN_SQL = """s.id=c.primary_evidence_span_id AND s.owner_kind=c.owner_kind
@@ -1242,10 +1239,10 @@ class LocationReads:
     changed: set[UUID]
     identities: dict[UUID, str]
     fragments: list[Any]
-    pdfs: dict[UUID, Any]
+    pdfs: dict[UUID, tuple[int | None, text_quote.OwnerSources | None]]
     pages: list[Any]
-    notes: dict[UUID, NoteRead]
-    annotations: dict[UUID, Any]
+    notes: dict[UUID, tuple[str, text_quote.OwnerSources]]
+    annotations: dict[UUID, tuple[str, text_quote.OwnerSources]]
     messages: dict[UUID, Any]
     passages: locator_resolver.PassageSourceReads
 
@@ -1325,7 +1322,10 @@ def location_reads(
     ]
     pdfs = (
         {
-            row.id: row
+            row.id: (
+                row.page_count,
+                text_quote.OwnerSources.literal(row.plain_text) if row.plain_text else None,
+            )
             for row in db.execute(
                 text(
                     "SELECT id, page_count, CASE WHEN id=ANY(:relocate) THEN plain_text END AS plain_text FROM media WHERE id = ANY(:ids)"
@@ -1351,14 +1351,20 @@ def location_reads(
     )
     from nexus.services.note_bodies import read_notes
 
-    notes = read_notes(db, viewer_id=viewer_id, note_ids=note_ids)
+    notes = {
+        id_: (row.body_text, text_quote.OwnerSources.literal(row.body_text))
+        for id_, row in read_notes(db, viewer_id=viewer_id, note_ids=note_ids).items()
+    }
     from nexus.services.highlights import read_highlight_annotations
 
-    annotations = read_highlight_annotations(
-        db,
-        viewer_id=viewer_id,
-        highlight_ids=[ref.id for ref in owners if ref.scheme == "highlight"],
-    )
+    annotations = {
+        id_: (row.body_text, text_quote.OwnerSources.literal(row.body_text))
+        for id_, row in read_highlight_annotations(
+            db,
+            viewer_id=viewer_id,
+            highlight_ids=[ref.id for ref in owners if ref.scheme == "highlight"],
+        ).items()
+    }
 
     messages = (
         {
@@ -1492,7 +1498,7 @@ def current_locator(
             or exact is None
         ):
             return None
-        words = annotation.body_text
+        words, sources = annotation
         digest = hashlib.sha256(words.encode("utf-8")).hexdigest()
         start, end = raw["start_offset"], raw["end_offset"]
         if (
@@ -1502,7 +1508,7 @@ def current_locator(
         ):
             return raw
         match = text_quote.place(
-            text_quote.OwnerSources.literal(words),
+            sources,
             exact=exact,
             prefix=prefix,
             suffix=suffix,
@@ -1523,8 +1529,9 @@ def current_locator(
         note = reads.notes.get(owner.id)
         if note is None or exact is None:
             return None
+        words, sources = note
         match = text_quote.place(
-            text_quote.OwnerSources.literal(note.body_text),
+            sources,
             exact=exact,
             prefix=prefix,
             suffix=suffix,
@@ -1538,7 +1545,7 @@ def current_locator(
             "end_offset": match.raw_end,
             "body_version": None,
         }
-        return _with_words(located, note.body_text[match.raw_start : match.raw_end])
+        return _with_words(located, words[match.raw_start : match.raw_end])
     if kind == "message_offsets":
         message = reads.messages.get(UUID(raw["message_id"]))
         if (
@@ -1556,20 +1563,20 @@ def current_locator(
         media = reads.pdfs.get(owner.id)
         if media is None:
             return None
+        page_count, sources = media
         if (
             target.source_identity is not None
             and identity == target.source_identity
-            and media.page_count
-            and raw["page_number"] <= media.page_count
+            and page_count
+            and raw["page_number"] <= page_count
         ):
             return raw
-        if not exact:
+        if not exact or sources is None:
             return None
         # Historical geometry has no publication proof: a unique current quote can recover
         # its page, never the old boxes.
-        words = media.plain_text or ""
         hit = text_quote.place(
-            text_quote.OwnerSources.literal(words),
+            sources,
             exact=exact,
             prefix=prefix,
             suffix=suffix,
