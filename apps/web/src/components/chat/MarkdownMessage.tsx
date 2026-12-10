@@ -221,9 +221,33 @@ const components: Components = {
 
 function rehypeCitationAdjacency({ byIndex, live, passages }: CitationView) {
   return (tree: Root) => {
+    const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
     const marker = (child: Element): boolean => {
       const ordinal = child.properties["data-nexus-citation"];
       return typeof ordinal === "string" && (live || byIndex.has(ordinal) && passages.has(ordinal));
+    };
+    // Move only the final grapheme and any following space. Formatting is
+    // transparent to line breaking; links and code are not split or duplicated.
+    const keepEnd = (children: Root["children"], end: number, into: Element["children"]): boolean => {
+      for (let index = end - 1; index >= 0; index--) {
+        const child = children[index];
+        if (child.type === "text") {
+          const last = child.value.trimEnd().length;
+          const start = last === 0 ? 0 : graphemes.segment(child.value).containing(last - 1)!.index;
+          into.unshift({ ...child, value: child.value.slice(start) });
+          child.value = child.value.slice(0, start);
+          if (last > 0) return true;
+        } else if (child.type === "element" && (child.tagName === "em" || child.tagName === "strong" || child.tagName === "del"
+          || child.tagName === "span" && Object.hasOwn(child.properties, "data-verbatim"))) {
+          const suffix: Element["children"] = [];
+          const done = keepEnd(child.children, child.children.length, suffix);
+          if (suffix.length) into.unshift({ ...child, children: suffix });
+          if (done) return true;
+        } else {
+          return true;
+        }
+      }
+      return false;
     };
     const visit = (node: Root | Element) => {
       for (let index = 0; index < node.children.length; index++) {
@@ -240,15 +264,7 @@ function rehypeCitationAdjacency({ byIndex, live, passages }: CitationView) {
           node.children.splice(index + 1, 1);
           next = node.children[index + 1];
         }
-        // Keep the last word and its marks together without replacing its space
-        // with a nonbreaking character in the reading or clipboard text.
-        const previous = node.children[index - 1];
-        if (previous?.type === "text") {
-          let start = previous.value.trimEnd().length;
-          while (start > 0 && !/\s/.test(previous.value[start - 1])) start--;
-          group.children.unshift({ type: "text", value: previous.value.slice(start) });
-          previous.value = previous.value.slice(0, start);
-        }
+        keepEnd(node.children, index, group.children);
         node.children[index] = group;
       }
     };
