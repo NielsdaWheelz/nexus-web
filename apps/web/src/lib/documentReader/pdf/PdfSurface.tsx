@@ -146,7 +146,7 @@ export default function PdfSurface({
   const destinations = useRef(new WeakMap<HTMLAnchorElement, PdfLink>());
   const viewRef = useRef(view);
   viewRef.current = view;
-  const hovered = useRef("");
+  const hovered = useRef<string | null>(null);
   const [status, setStatus] = useState<
     { kind: "Opening" | "Open" } | { kind: "Failed"; retrying: boolean; error: unknown }
   >({ kind: "Opening" });
@@ -807,17 +807,21 @@ export default function PdfSurface({
           anchor.page === number &&
           anchor.quads.some((quad) => quadContains(quad, x, y)),
       );
-    const ids = marks.map((mark) => mark.id);
-    if (kind === "hover" && ids.join(" ") === hovered.current) return;
-    hovered.current = ids.join(" ");
     const onMarks = viewRef.current.onMarks;
-    if (onMarks && (kind === "hover" || shown)) {
-      if (kind === "activate" && marks.length) event.preventDefault();
-      onMarks(kind === "hover" ? { kind, ids } : {
-        kind, identity: doc.identity, marks,
-        input: event.detail === 0 ? "keyboard" : selectionInput.current,
-      });
+    if (!onMarks) return;
+    if (kind === "hover") {
+      const id = marks.find(({ ink }) => ink.kind === "fill")?.id ?? null;
+      if (id === hovered.current) return;
+      hovered.current = id;
+      onMarks({ kind, id });
+      return;
     }
+    if (!shown) return;
+    if (marks.length) event.preventDefault();
+    onMarks({
+      kind, identity: doc.identity, marks,
+      input: event.detail === 0 ? "keyboard" : selectionInput.current,
+    });
   }
 
   function openLink(event: TargetActivationEvent & { target: EventTarget | null; stopPropagation(): void }) {

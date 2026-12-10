@@ -130,7 +130,7 @@ export interface PassageGeometry {
   readonly bounds: DOMRect;
 }
 export type MarkEvent =
-  | { readonly kind: "hover"; readonly ids: readonly string[] }
+  | { readonly kind: "hover"; readonly id: string | null }
   | {
       readonly kind: "activate";
       readonly identity: string;

@@ -438,7 +438,7 @@ export function useAnnotationVerbs(input: {
       composer.select(next); setMenu(null);
     },
     onMarks(event) {
-      if (event.kind === "hover") return hover(event.ids[0] ?? null);
+      if (event.kind === "hover") return hover(event.id);
       if (!event.marks.length) {
         if (!currentBounds.current) composer.release();
         return;
