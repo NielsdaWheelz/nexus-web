@@ -79,7 +79,8 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.answer { min-inline-size: 0; overflow-wrap: anywhere; }
+/* Inline citation links need the answer's block to govern touch gestures. */
+.answer { min-inline-size: 0; overflow-wrap: anywhere; touch-action: manipulation; }
 
 .time, .imprint, .retry, .receipts, .openLatest, .absent, .latest {
   color: var(--ink-muted);
@@ -133,7 +134,7 @@
 .receiptTarget[data-undone] { text-decoration: line-through; }
 .receiptEnd { display: flex; align-items: center; min-inline-size: calc(6ch + 2 * var(--space-2)); min-block-size: var(--control-min-size); }
 
-.transcript :is(a, button, [role="button"]) { transition: none; }
+.transcript :is(a, button, [role="button"]) { touch-action: manipulation; transition: none; }
 .pendingRuling {
   composes: lines from "../feedback/Ruling.module.css";
   --ruling-pitch: var(--reader-line);

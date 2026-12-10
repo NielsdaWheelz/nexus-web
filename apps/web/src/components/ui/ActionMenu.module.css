@@ -58,10 +58,11 @@
 
 .sheetBody :is(button, a) {
   min-block-size: 48px;
+  touch-action: manipulation;
 }
 
 @media (any-pointer: coarse) {
-  :is(.menu, .sheetBody) button:is([data-action-id="Outline.ExpandBlock"], [data-action-id="Outline.CollapseBlock"]) {
+  .menu button:is([data-action-id="Outline.ExpandBlock"], [data-action-id="Outline.CollapseBlock"]) {
     touch-action: manipulation;
   }
 }

@@ -39,7 +39,7 @@
   font: var(--colloquy-time) / var(--leading-normal) var(--font-sans);
 }
 
-.send { white-space: nowrap; font-style: normal; }
+.send { white-space: nowrap; font-style: normal; touch-action: manipulation; }
 
 .row[data-librarian-composer="Open"] {
   grid-template-rows: auto 48px;
