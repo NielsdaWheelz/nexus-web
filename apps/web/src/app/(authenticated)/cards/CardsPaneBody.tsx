@@ -255,7 +255,7 @@ function SourceExcerpt({resource}: {resource: Resource}) {
   const href = resource.kind === "highlight" ? highlightSourceHref(resource) : localResourceHref(resource);
   const locator = resource.selection?.locator;
   return <>
-    <Passage excerpt={resource.excerpt} color={resource.color} density={{kind: "whole"}} door={href} />
+    <Passage excerpt={resource.excerpt} color={resource.color} density={{kind: "whole"}} door={href === null ? null : {target: {href}}} />
     <PassageSource sourceRef={resource.source_ref} page={locator?.type === "pdf_page_geometry" ? locator.page_number : null} href={href} />
   </>;
 }

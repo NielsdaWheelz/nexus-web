@@ -39,7 +39,7 @@ import {type ConnectionMutation, type ResolvedConnection} from "@/lib/resourceGr
 import {FactRemovalsContext, type FactRemovalCommand} from "@/lib/resourceGraph/useFactRemovals";
 import {hasAuthoredContent, parseResourceRef} from "@/lib/resourceGraph/resourceRef";
 import {resolveResourceItem} from "@/lib/resources/items";
-import {localResourceHref, localResourceLabel} from "@/lib/resources/localResource";
+import {localReadingHref, localResourceLabel} from "@/lib/resources/localResource";
 import {resourceMetadata, sourceBibliographyMetadata} from "@/lib/resources/metadata";
 import {itemMediaKind, resourceType, resourceTypeName} from "@/lib/resources/type";
 import {classifyOutlineOccurrence, enterOutlineOccurrence} from "@/lib/resources/outlineProjection";
@@ -197,7 +197,8 @@ function OutlinePassage({item, historical, alreadyRead = false}: {item: Item; hi
   const whole = useWholeSource(item, historical || alreadyRead);
   const body = item.preview.body;
   if (body.kind !== "passage") throw new TypeError("outline passage requires a passage");
-  return <Passage excerpt={body.excerpt} color={body.color} door={item.activation.href} density={{kind: "clamped", lines: 3, whole}}/>;
+  const href = item.activation.href;
+  return <Passage excerpt={body.excerpt} color={body.color} door={href === null ? null : {target: {href}}} density={{kind: "clamped", lines: 3, whole}}/>;
 }
 
 /** A server item's presentation; shared so a by-ref row keeps one Occurrence while its item arrives. */
@@ -252,7 +253,7 @@ function ReferenceRow(props: Shared & {subject: string}) {
   if(remote.status==="ready"&&remote.data.authored_by_viewer&&hasAuthoredContent(props.subject))return <LocalRow {...props} authoredByViewer/>;
   return <Occurrence {...props} presentation={remote.status === "ready" ? {...remotePresentation(remote.data, props), ref: props.subject} : {
     ref: props.subject, label,
-    href: stub ? localResourceHref(stub) : null, highlightId: null,
+    href: stub ? localReadingHref(stub) : null, highlightId: null,
     primary: label === null ? <span data-resource-primary className={styles.pending}/> : <span data-resource-primary className={factualStyles.named}>{label}</span>,
     status: remote.status === "failed" ? <Failed error={remote.error} noun="this item’s details" retry={{run: remote.refetch, busy: remote.retrying}}/> : null,
   }}/>;
@@ -270,7 +271,7 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
   const label = resource ? localResourceLabel(resource) : type;
   const terminal = classifyOutlineOccurrence({branch, targetRef: props.subject, edgeId: null}).kind === "reference";
   const editable = (props.editable ?? true) && !props.historical && !terminal;
-  const href = resource ? localResourceHref(resource, { activationRef: props.readingRef ?? null }) : null;
+  const href = resource ? localReadingHref(resource, props.readingRef) : null;
   const sourceLabel = heldSource ? prepared!.get(sourceRef!)?.resource : source.data?.rows[0]?.resource;
   const primary = !resource ? answered ? <Fact line={{fact: `this ${type} isn’t on this device.`}}/> : null
     : resource.kind === "note" ? editable ? <BoundNoteEditor noteRef={props.subject} label={`edit note: ${label}`} editable/>

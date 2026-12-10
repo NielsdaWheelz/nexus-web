@@ -148,7 +148,7 @@ function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["retu
 
 function NotePassage({resource, href}: {resource: ResourceProjection; href: string | null}) {
   const whole = useWholeSource(authoredItem(resource, null, href));
-  return <Passage excerpt={resource.excerpt!} color={resource.color} door={href} density={{kind: "clamped", lines: 4, whole}}/>;
+  return <Passage excerpt={resource.excerpt!} color={resource.color} door={href === null ? null : {target: {href}}} density={{kind: "clamped", lines: 4, whole}}/>;
 }
 
 export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history: OutlineHistory}) {

@@ -8,7 +8,7 @@ import { Ruling } from "@/components/feedback/Ruling";
 import { MediaTitle } from "@/components/media/MediaIdentity";
 import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
 import { useWholeSource } from "@/components/resources/ExcerptDisclosure";
-import { Passage } from "@/components/resources/Passage";
+import { Passage, type PassageDoor } from "@/components/resources/Passage";
 import ResourceBody from "@/components/resources/ResourceBody";
 import ResourceMetadata from "@/components/resources/ResourceMetadata";
 import { ResourceTypeIcon } from "@/components/resources/ResourceType";
@@ -43,7 +43,7 @@ export default function ReferenceFigure({ value, passages = [], marker = null, c
   const chosen = marker === null ? undefined : passages.find(passage => passage.markers.includes(marker));
   const ordered = chosen ? [chosen, ...passages.filter(passage => passage !== chosen)] : passages;
   return <figure {...attributes} tabIndex={tabIndex} className={cx(styles.figure, className)} onClickCapture={event => {
-    if (event.target instanceof Element && event.target.closest("a[href]")) suppressSelectionActivation(event);
+    suppressSelectionActivation(event);
     onClickCapture?.(event);
   }}>
     {"ordinal" in value ? <div className={styles.ordinal}><span className="sr-only">reference </span>{value.ordinal}</div> : null}
@@ -62,9 +62,10 @@ export default function ReferenceFigure({ value, passages = [], marker = null, c
 
 function ResourceReferenceContent({ value, reference }: { value: ResolvedReference; reference: Schema<"AttachmentOut">["reference"] }) {
   const { item } = value;
-  const link = useLiveReferenceLink({ reference, item });
+  const destination = useLiveReferenceLink({ reference, item });
+  const link = destination?.link;
   const status = referenceStatus({ reference, item, locationAvailable: value.location_available });
-  const door = item?.activation.kind === "route" ? link?.href ?? null : null;
+  const door = destination?.door ?? null;
   const frozen = reference.quote?.excerpt;
   const quote = frozen ? <Passage excerpt={excerptView(frozen, "compact", {kind: "capture"})} color={null} door={door}
     density={{kind: "clamped", lines: 4, whole: {kind: "held", excerpt: excerptView(frozen, "full", {kind: "capture"})}}}/> : null;
@@ -118,7 +119,7 @@ function ResourceReferenceContent({ value, reference }: { value: ResolvedReferen
   </>;
 }
 
-function ItemPassage({item, door}: {item: NonNullable<ResolvedReference["item"]>; door: string | null}) {
+function ItemPassage({item, door}: {item: NonNullable<ResolvedReference["item"]>; door: PassageDoor | null}) {
   const whole = useWholeSource(item);
   const body = item.preview.body;
   if (body.kind !== "passage") throw new TypeError("reference passage requires a passage");

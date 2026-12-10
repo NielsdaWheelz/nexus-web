@@ -9,6 +9,8 @@ import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
 import type { ResourceItem } from "@/lib/resources/items";
 import { useOverlay } from "@/lib/ui/overlay";
+import { selectionIntersects } from "@/lib/ui/targetActivation";
+import type { WorkspacePaneEntry, WorkspaceTarget } from "@/lib/workspace/targetActivation";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { Fact } from "@/components/feedback/Fact";
 import { useFullExcerpt } from "./ExcerptDisclosure";
@@ -17,6 +19,7 @@ import styles from "./Passage.module.css";
 
 export type Whole = { readonly kind: "read"; readonly item: ResourceItem } | { readonly kind: "held"; readonly excerpt: ExcerptView };
 export type Density = { readonly kind: "clamped"; readonly lines: 2 | 3 | 4; readonly whole: Whole } | { readonly kind: "whole" };
+export type PassageDoor = { readonly target: WorkspaceTarget; readonly entry?: WorkspacePaneEntry };
 
 export function lemma(text: string, locale: string | undefined, head: number, tail: number): { head: string; tail: string | null } {
   const label = text.trim().replace(/\s+/gu, " ");
@@ -44,34 +47,29 @@ function isTable(excerpt: ExcerptView): boolean {
 
 const dropping = new WeakSet<Event>();
 
-function selects(element: HTMLElement): boolean {
-  const selection = window.getSelection();
-  return selection?.isCollapsed === false && selection.containsNode(element, true);
-}
-
 function Words({ excerpt, color, door, full, covered, onFollow }: {
-  excerpt: ExcerptView; color: HighlightColor | null; door: string | null; full: boolean; covered?: boolean; onFollow?: () => void;
+  excerpt: ExcerptView; color: HighlightColor | null; door: PassageDoor | null; full: boolean; covered?: boolean; onFollow?: () => void;
 }) {
   const runtime = usePaneRuntime();
   const startedOnSelection = useRef(false);
   return <blockquote className={styles.text} dir={excerpt.kind === "content" ? excerpt.body.dir ?? "auto" : "auto"}
     aria-hidden={covered || undefined} data-passage-text="" data-door={door !== null ? "" : undefined}
     onPointerDown={door === null ? undefined : event => {
-      startedOnSelection.current = dropping.has(event.nativeEvent) || selects(event.currentTarget);
+      startedOnSelection.current = dropping.has(event.nativeEvent) || selectionIntersects(event.currentTarget);
     }}
     onMouseDown={door === null ? undefined : event => {
       if (event.button === 1 || event.button === 0 && event.shiftKey && !startedOnSelection.current) event.preventDefault();
     }}
     onClick={door === null ? undefined : event => {
-      if (event.button !== 0 || event.detail > 1 || startedOnSelection.current || selects(event.currentTarget)) return;
-      const result = activateTargetLink({ event, runtime, target: { href: door } });
+      if (event.button !== 0 || event.detail > 1 || startedOnSelection.current || selectionIntersects(event.currentTarget)) return;
+      const result = activateTargetLink({ event, runtime, ...door });
       if (result === "handled-default" || result === "handled-new-pane") onFollow?.();
     }}>
     <ReaderExcerpt excerpt={excerpt} color={color} full={full} />
   </blockquote>;
 }
 
-export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptView; color: HighlightColor | null; density: Density; door: string | null }) {
+export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptView; color: HighlightColor | null; density: Density; door: PassageDoor | null }) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const lift = useRef<HTMLDivElement>(null);
@@ -154,7 +152,7 @@ interface LiftProps {
   id: string;
   excerpt: ExcerptView;
   color: HighlightColor | null;
-  door: string | null;
+  door: PassageDoor | null;
   close(restore: boolean): void;
   notice?: ReactNode;
 }

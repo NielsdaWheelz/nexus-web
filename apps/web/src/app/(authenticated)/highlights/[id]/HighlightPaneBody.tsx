@@ -106,7 +106,7 @@ export default function HighlightPaneBody() {
   if (read.error !== null && !isAuthoredStorageFailure(read.error)) throw read.error;
   return <article className={styles.body}>
     {capture.current ? <>
-      <Passage excerpt={capture.current} color={resource?.color ?? null} density={{kind: "whole"}} door={source} />
+      <Passage excerpt={capture.current} color={resource?.color ?? null} density={{kind: "whole"}} door={source === null ? null : {target: {href: source}}} />
       <PassageSource sourceRef={resource?.source_ref ?? null} page={locator?.type === "pdf_page_geometry" ? locator.page_number : null} href={source} />
     </> : read.data === null && read.error === null ? <Ruling/> : null}
     {!resource && read.data?.scope_available ? <Fact line={{fact: "this highlight isn’t on this device."}}/> : null}
