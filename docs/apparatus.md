@@ -96,6 +96,8 @@ class EdgeCreateInput(_Closed): kind: EdgeKind | None; rationale: str; source: E
 
 **models.** mark precedence and facet filtering are pure. the [arrival reveal](models/ApparatusReveal.tla) moves from inspection to an exact landing, then to an offered and settled reveal. an offer can open a column so its row can mount. a newer arrival, a closed pane, or a restored visit retires the offer. settlement can mark a row only for the current activation. the rewrite has [its own model](models/Rewrite.tla).
 
+the [passage lift](models/PassageLift.tla) opens with the words in hand. a full read belongs to the lift that asked for it, and the press that dismisses a lift cannot follow another quote. tlc checked 4,615 distinct states. allowing a late answer into a new lift or allowing a dismissing press to follow produced a counterexample.
+
 ## boundaries
 
 | pr | owns | after |
