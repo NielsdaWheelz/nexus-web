@@ -207,6 +207,19 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
   const ranks = useMemo(() => new Map(order.map((entry, index) => [entry.key, index + 1])), [order]);
   const delivery = openKey?.isCurrent() && preparedRequest === openKey ? openKey : null;
   const arrival = delivery ? entries.find(entry => entryMatches(entry, delivery.id))?.key ?? null : null;
+  const arrivalRequest = useMemo<EvidenceOpenRequest | null>(() => {
+    if (delivery === null || arrival === null) return null;
+    return {
+      ...delivery,
+      onResolved(element) {
+        if (element !== null && delivery.isCurrent()) {
+          setActive(arrival);
+          updateBrowse(current => ({ ...current, active: arrival }));
+        }
+        delivery.onResolved(element);
+      },
+    };
+  }, [arrival, delivery, updateBrowse]);
   const marginSource = useMemo<MarginSource>(() => ({
     subscribeGeometry: reader.subscribeGeometry,
     measure(retained) {
@@ -339,8 +352,7 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
     const bounds = reader.measureBounds();
     const onScreen = passage && bounds && passage.rect.bottom > bounds.top && passage.rect.top < bounds.bottom;
     if (aligned && !onScreen) setFollowing(false);
-    setActive(target.key);
-    updateBrowse(current => ({ ...current, active: target.key, anchor: null }));
+    updateBrowse(current => ({ ...current, anchor: null }));
     setHidden((current) => {
       if ([...entryFacets(target)].some(facet => !current.has(facet))) return current;
       const type = target.kind === "remote" ? revealFacet(target.root, openKey.id, current) : [...entryFacets(target)][0]!;
@@ -413,7 +425,7 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
       notes={state.notes}
       className={styles.group} style={place ? { position: "absolute", top: place.kind === "placed" ? place.offset : 0, width: "100%" } : undefined}
       unresolvedText={doc?.kind === "text"}
-      openRequest={delivery && entryMatches(entry, delivery.id) ? delivery : null} reader={reader} revealInSidebar={revealInSidebar} onUnlink={unlink} /></IndexRowWindow>;
+      openRequest={entry.key === arrival ? arrivalRequest : null} reader={reader} revealInSidebar={revealInSidebar} onUnlink={unlink} /></IndexRowWindow>;
   };
   const mounted = new Set(rowWindow.rendered.map(slot => slot.key));
   const retained = entries.filter(entry => rowWindow.held.has(entry.key) && !mounted.has(entry.key) && (entry.key === focused || !undetermined(entry)));
