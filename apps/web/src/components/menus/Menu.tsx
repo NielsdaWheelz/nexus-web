@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Artwork from "@/components/ui/Artwork";
 import { readMobileCssLength } from "@/lib/mobileShell/viewport";
@@ -66,46 +66,71 @@ function StatusLine({ line }: { readonly line: NonNullable<MenuModel["line"]> })
   return <div className={styles.status} role="status">{useSyncExternalStore(line.subscribe, line.read, line.read)}</div>;
 }
 
-type Turn = { readonly ask: Ask; readonly rect: DOMRectReadOnly };
+export type Turn = {
+  readonly ask: Ask;
+  readonly anchor: HTMLElement;
+  readonly rect: DOMRectReadOnly;
+  cancelContact(): void;
+};
 
 function TurnedFace({ turn, sheet, id, surface }: {
   readonly turn: Turn; readonly sheet: boolean; readonly id: string; readonly surface: RowSurface;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { ask, rect } = turn;
+  const { ask } = turn;
   useLayoutEffect(() => {
     const panel = ref.current!;
     const keep = panel.querySelector<HTMLButtonElement>('[data-menu-kind="Keep"]')!;
     const copy = panel.firstElementChild as HTMLElement;
     const viewport = window.visualViewport;
-    const top = (viewport?.offsetTop ?? 0) + 8 + readMobileCssLength("var(--viewport-safe-top)");
-    const bottom = (viewport ? viewport.offsetTop + viewport.height : innerHeight) - 8
-      - readMobileCssLength("var(--viewport-safe-bottom)");
-    const panelTop = () => rect.top + panel.getBoundingClientRect().top - keep.getBoundingClientRect().top;
-    const style = getComputedStyle(panel);
-    const left = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
-    const right = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
-    panel.style.left = `${rect.left - left}px`;
-    panel.style.width = `${rect.width + left + right}px`;
-    copy.style.maxHeight = "";
-    for (const order of ["above", "split", "below"]) {
-      panel.dataset.order = order;
-      const y = panelTop();
-      if (y >= top && y + panel.offsetHeight <= bottom) {
-        panel.style.top = `${y}px`;
-        return;
+    const place = (rect: DOMRectReadOnly) => {
+      const top = (viewport?.offsetTop ?? 0) + 8 + readMobileCssLength("var(--viewport-safe-top)");
+      const bottom = (viewport ? viewport.offsetTop + viewport.height : innerHeight) - 8
+        - readMobileCssLength("var(--viewport-safe-bottom)");
+      const panelTop = () => rect.top + panel.getBoundingClientRect().top - keep.getBoundingClientRect().top;
+      const style = getComputedStyle(panel);
+      const left = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+      const right = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
+      panel.style.setProperty("--keep-height", `${rect.height}px`);
+      panel.style.left = `${rect.left - left}px`;
+      panel.style.width = `${rect.width + left + right}px`;
+      copy.style.maxHeight = "";
+      for (const order of ["above", "split", "below"]) {
+        panel.dataset.order = order;
+        const y = panelTop();
+        if (y >= top && y + panel.offsetHeight <= bottom) {
+          panel.style.top = `${y}px`;
+          return;
+        }
       }
-    }
-    const above = rect.top - top;
-    const below = bottom - rect.bottom;
-    panel.dataset.order = above > below ? "above" : "below";
-    copy.style.maxHeight = `${Math.max(0, copy.offsetHeight + Math.max(above, below) - panel.offsetHeight + rect.height)}px`;
-    panel.style.top = `${panelTop()}px`;
-  }, [rect]);
+      const above = rect.top - top;
+      const below = bottom - rect.bottom;
+      panel.dataset.order = above > below ? "above" : "below";
+      copy.style.maxHeight = `${Math.max(0, copy.offsetHeight + Math.max(above, below) - panel.offsetHeight + rect.height)}px`;
+      panel.style.top = `${panelTop()}px`;
+    };
+    place(turn.rect);
+    if (!sheet) return;
+    const lifetime = new AbortController();
+    const options = { signal: lifetime.signal };
+    let frame = 0;
+    const resize = () => {
+      turn.cancelContact();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        // A shorter viewport can leave the original row below its scrollport.
+        turn.anchor.scrollIntoView({ block: "nearest", inline: "nearest" });
+        place(turn.anchor.getBoundingClientRect());
+      });
+    };
+    window.addEventListener("resize", resize, options);
+    viewport?.addEventListener("resize", resize, options);
+    viewport?.addEventListener("scroll", resize, options);
+    return () => { lifetime.abort(); cancelAnimationFrame(frame); };
+  }, [turn, sheet]);
   return <div ref={ref} role={sheet ? "group" : "menu"} data-menu-face="Turned"
     aria-labelledby={`${id}-question`} aria-describedby={`${id}-consequence`}
-    className={cx(styles.panel, styles.turned, sheet && styles.turnedSheet)}
-    style={{ "--keep-height": `${rect.height}px` } as CSSProperties}>
+    className={cx(styles.panel, styles.turned, sheet && styles.turnedSheet)}>
     <div className={styles.copy}>
       <p id={`${id}-question`} className={styles.question}>{ask.question}</p>
       <p id={`${id}-consequence`} className={styles.consequence}>{ask.consequence}</p>
