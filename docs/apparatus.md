@@ -191,7 +191,7 @@ a half sheet. a hover card. a line from entry to words. folding footnotes: their
 
 ## records
 
-- closed by their journeys: [connections quote fold deferred](issues/connections-quote-fold-deferred.md) (4), [highlight row reads excerpt twice](issues/highlight-row-reads-excerpt-twice.md) (4), [librarian passage reference opens without revealing](issues/librarian-passage-reference-opens-without-revealing.md) (9), [selection swallows in-pane link clicks](issues/selection-swallows-in-pane-link-clicks.md) (10).
+- closed by their journeys: [connections quote fold deferred and highlight row reads excerpt twice](#proof) (4), [librarian passage reference opens without revealing](issues/librarian-passage-reference-opens-without-revealing.md) (9), [selection swallows in-pane link clicks](issues/selection-swallows-in-pane-link-clicks.md) (10).
 - amended by pr 4: [forced colours flatten highlights](issues/forced-colours-flatten-highlights.md).
 - rust migration rows 49, 52 and 78 gain a line each when pr 7 lands: the link's passage capture, what librarian creation means, the nested ends of a receipt.
 

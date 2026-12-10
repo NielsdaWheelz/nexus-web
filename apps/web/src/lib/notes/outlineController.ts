@@ -2911,7 +2911,7 @@ export class OutlineController {
     dom.addEventListener("pointerdown", event => {
       const target = event.target, row = this.rows.get(id);
       if (event.button !== 0 || !(target instanceof Element) || target.closest(".ProseMirror") !== this.view?.dom || target.closest("[data-outline-occurrence]") !== dom || !row || row.gap) return;
-      const control = target.closest("a[href], button, input, textarea, select, [role='button'], .note-object-embed, [data-outline-annotation]");
+      const control = target.closest("a[href], button, input, textarea, select, [role='button'], .note-object-embed, [data-outline-annotation], [data-passage-text][data-door]");
       // a task's sign is a button, and a press on a control is the control's. shift on it ranges to its row, as on the
       // row's words: by its click the text anchor would be gone. the drag refuses shift, so it loses no mouse-down.
       const sign = event.shiftKey && control !== null && leading.contains(control) && control.matches('[data-outline-bullet][role="checkbox"]');
@@ -2938,7 +2938,7 @@ export class OutlineController {
     dom.addEventListener("click", event => {
       const activating = press; press = null;
       if (!activating || !(event.target instanceof Element) || event.target.closest("[data-outline-occurrence]") !== dom ||
-        event.target.closest("a[href], button, input, textarea, select, [role='button'], .note-object-embed, [data-outline-annotation]") || window.getSelection()?.isCollapsed === false) return;
+        event.target.closest("a[href], button, input, textarea, select, [role='button'], .note-object-embed, [data-outline-annotation], [data-passage-text][data-door]") || window.getSelection()?.isCollapsed === false) return;
       this.activateReference(id);
     });
     head.addEventListener("keydown", event => {

@@ -1,8 +1,8 @@
 "use client";
 
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
-import { FullResourceBody } from "@/components/resources/ExcerptDisclosure";
-import { localResourceHref } from "@/lib/resources/localResource";
+import { useWholeSource } from "@/components/resources/ExcerptDisclosure";
+import { Passage } from "@/components/resources/Passage";
 import { authoredItem } from "@/lib/notes/presentation";
 import HighlightAnnotation from "@/components/notes/HighlightAnnotation";
 import type { ReaderAnnotation } from "../annotations";
@@ -21,8 +21,9 @@ export function PlacementNote({ kind }: { readonly kind: keyof typeof PLACEMENT_
 /** The literal captured quote, never the current source text. */
 export function AnnotationQuote({ annotation }: { readonly annotation: ReaderAnnotation }) {
   const projection = annotation.display?.projection ?? annotation.projection;
+  const whole = useWholeSource(authoredItem(projection, annotation.readingRef, null));
   return <>
-    <FullResourceBody item={authoredItem(projection, annotation.readingRef, localResourceHref(projection, { activationRef: annotation.readingRef }))} />
+    <Passage excerpt={projection.excerpt!} color={projection.color} density={{kind: "clamped", lines: 3, whole}} door={null} />
     {annotation.placement.kind === "unlocated" ? <PlacementNote kind="unlocated" /> : null}
   </>;
 }

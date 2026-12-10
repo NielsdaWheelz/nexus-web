@@ -4,7 +4,7 @@
  * has shown, a reread that fails in storage says nothing, while a defect still throws; an arrival
  * that can't land says so once. */
 import {useEffect, useMemo, useRef, useState} from "react";
-import ReaderExcerpt from "@/components/resources/ReaderExcerpt";
+import {Passage, PassageSource} from "@/components/resources/Passage";
 import type {ExcerptView} from "@nexus/authored/excerpt";
 import {normalize} from "@nexus/authored/rules";
 import {matchLiteralScopeQuote} from "@nexus/authored/scope";
@@ -96,6 +96,7 @@ export default function HighlightPaneBody() {
   const resourceRef = resource ? canonicalResourceRef({scheme: "highlight", id}) : undefined;
   usePaneChrome(useMemo(() => ({resourceRef}), [resourceRef]));
   const source = resource ? highlightSourceHref(resource) : null;
+  const locator = resource?.selection?.locator;
   const {say, fail} = useOutcome();
   useEffect(() => {
     const failure = arrival.failure;
@@ -104,11 +105,12 @@ export default function HighlightPaneBody() {
   }, [arrival.failure, say, fail]);
   if (read.error !== null && !isAuthoredStorageFailure(read.error)) throw read.error;
   return <article className={styles.body}>
-    {capture.current ? <ReaderExcerpt excerpt={capture.current} color={resource?.color ?? null} full />
-      : read.data === null && read.error === null ? <Ruling/> : null}
+    {capture.current ? <>
+      <Passage excerpt={capture.current} color={resource?.color ?? null} density={{kind: "whole"}} door={source} />
+      <PassageSource sourceRef={resource?.source_ref ?? null} page={locator?.type === "pdf_page_geometry" ? locator.page_number : null} href={source} />
+    </> : read.data === null && read.error === null ? <Ruling/> : null}
     {!resource && read.data?.scope_available ? <Fact line={{fact: "this highlight isn’t on this device."}}/> : null}
     {capture.current ? null : <AuthoredReadFailure {...read} noun="this highlight"/>}
-    {source ? <a href={source}>view in source</a> : null}
     {unresolved ? <blockquote aria-label="captured annotation passage">{unresolved}</blockquote> : null}
     {read.data ? <HighlightAnnotation highlightRef={ref} resource={resource ?? null} occurrenceKey={`detail:${ref}`} focusRequest={focus} inspection={inspection} onFocused={() => {pending.current = null;}} mayFocus={() => pending.current?.mayFocus() ?? true}/> : null}
     {connections}

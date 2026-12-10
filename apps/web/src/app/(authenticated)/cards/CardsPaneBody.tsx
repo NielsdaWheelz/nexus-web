@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Leaf } from "@/components/notes/Leaf";
 import { parseBody, type InlineNode } from "@nexus/authored/body";
-import { selectedExcerpt } from "@nexus/authored/excerpt";
 import { sortedEndpoints } from "@nexus/authored/identity";
 import { MAX_PAGE_WORK_AT_MS, type QueriedResourceProjection } from "@nexus/authored/types";
 import { useOutcome } from "@/components/feedback/Feedback";
@@ -11,7 +10,7 @@ import { Ruling } from "@/components/feedback/Ruling";
 import AccountCalendarUnavailable from "@/components/notes/AccountCalendarUnavailable";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
-import ReaderExcerpt from "@/components/resources/ReaderExcerpt";
+import { Passage, PassageSource } from "@/components/resources/Passage";
 import Button from "@/components/ui/Button";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { useAuthoredActions } from "@/lib/actions/useAuthoredActions";
@@ -254,6 +253,9 @@ function EmbeddedPassage({refId, label}: {refId: string; label: unknown}) {
 function SourceExcerpt({resource}: {resource: Resource}) {
   if (resource.excerpt === null) return <p>answer missing</p>;
   const href = resource.kind === "highlight" ? highlightSourceHref(resource) : localResourceHref(resource);
-  const excerpt = <ReaderExcerpt excerpt={selectedExcerpt(resource.excerpt)} color={resource.color} full/>;
-  return href === null ? excerpt : <a className={styles.excerpt} href={href}>{excerpt}</a>;
+  const locator = resource.selection?.locator;
+  return <>
+    <Passage excerpt={resource.excerpt} color={resource.color} density={{kind: "whole"}} door={href} />
+    <PassageSource sourceRef={resource.source_ref} page={locator?.type === "pdf_page_geometry" ? locator.page_number : null} href={href} />
+  </>;
 }
