@@ -20,17 +20,21 @@ export function useTranscriptBodies(timeline: Timeline | null, adopted: readonly
   const accepted = useMemo(() => new Map(adopted.map(turn => [turn.run_id, turn])), [adopted]);
   const active = useMemo(() => new Set(timeline?.order.map(key => key.run_id)), [timeline]);
   const wanted = JSON.stringify(demand);
+  const ids = useMemo(() => {
+    const requested: string[] = JSON.parse(wanted);
+    return new Set([...requested, ...accepted.keys()]);
+  }, [wanted, accepted]);
   const [state, setState] = useState<{ timeline: Timeline | null; wanted: string; ids: ReadonlySet<string>; rows: ReadonlyMap<string, Body> }>(() =>
-    ({ timeline, wanted, ids: new Set(demand), rows: new Map() }));
-  if (timeline !== state.timeline || wanted !== state.wanted) {
+    ({ timeline, wanted, ids, rows: new Map() }));
+  if (timeline !== state.timeline || ids !== state.ids) {
     const rows = new Map<string, Body>();
-    for (const id of demand) {
+    for (const id of ids) {
       const previous = state.rows.get(id);
       const seed = seeds.get(id);
       if (seed) rows.set(id, { observation: timeline, turn: acceptTurn(previous?.turn, seed) });
-      else if (previous && active.has(id)) rows.set(id, previous);
+      else if (previous && (active.has(id) || accepted.has(id))) rows.set(id, previous);
     }
-    setState({ timeline, wanted, ids: new Set(demand), rows });
+    setState({ timeline, wanted, ids, rows });
   }
   const [failed, setFailed] = useState<FailedRead | null>(null);
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
@@ -94,8 +98,10 @@ export function useTranscriptBodies(timeline: Timeline | null, adopted: readonly
     });
   }, []);
   const get = useCallback((id: string) => {
-    if (!active.has(id)) return accepted.get(id) ?? null;
-    return state.rows.get(id)?.turn ?? (state.rows.has(id) ? null : seeds.get(id) ?? null);
+    const observed = state.rows.get(id);
+    if (active.has(id)) return observed ? observed.turn : seeds.get(id) ?? null;
+    const receipt = accepted.get(id);
+    return receipt ? observed?.turn ? acceptTurn(receipt, observed.turn) : receipt : null;
   }, [active, accepted, state.rows, seeds]);
   if (defect) throw defect.error;
   return {
