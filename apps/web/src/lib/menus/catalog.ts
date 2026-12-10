@@ -5,9 +5,11 @@ export const SLOTS = ["Go", "Here", "Use", "Keep", "Make", "About", "Danger"] as
 type Slot = typeof SLOTS[number];
 type Class = "Navigate" | "Chooser" | "Set" | "Create" | "Device" | "Order";
 export type Ask = { readonly question: string; readonly consequence: string; readonly act: string };
-type Verb =
-  | { readonly slot: Slot; readonly class: Class; readonly word: string; readonly glyph?: Icon.Glyph }
-  | { readonly slot: Slot; readonly class: "Destroy"; readonly word: string; readonly glyph?: never; readonly ask: (title: string) => Ask };
+type Verb = { readonly slot: Slot; readonly word: string } & (
+  | { readonly class: Class; readonly glyph?: Icon.Glyph; readonly popup?: never }
+  | { readonly class: "Chooser"; readonly glyph?: Icon.Glyph; readonly popup: "dialog" }
+  | { readonly class: "Destroy"; readonly glyph?: never; readonly ask: (title: string) => Ask; readonly popup?: never }
+);
 
 function verb(slot: Slot, kind: Class, word: string, glyph?: Icon.Glyph): Verb {
   return { slot, class: kind, word, glyph };
@@ -145,6 +147,14 @@ export const VERBS = {
   MoveLater: verb("Here", "Order", "move later"),
   RemoveFromQueue: verb("Here", "Order", "remove from queue"),
   PlayFromHere: verb("Here", "Device", "play from here", Icon.Play),
+  PlayerPrevious: verb("Here", "Device", "previous"),
+  PlayerNext: verb("Here", "Device", "next"),
+  PlayerChapters: { slot: "Here", class: "Chooser", word: "chapters", popup: "dialog" },
+  PlayerQueue: { slot: "Here", class: "Chooser", word: "up next", popup: "dialog" },
+  StopPlayback: verb("Use", "Device", "stop playback"),
+  HidePlayer: verb("Use", "Device", "hide player"),
+  OpenEpisode: verb("Use", "Navigate", "open episode"),
+  OpenEpisodeBeside: verb("Use", "Navigate", "open episode beside"),
   HabitHistory: verb("Here", "Chooser", "habit history…"),
   RemoveFromLibrary: verb("Here", "Chooser", "remove subscription…"),
   ImportDetails: verb("Here", "Navigate", "import details"),

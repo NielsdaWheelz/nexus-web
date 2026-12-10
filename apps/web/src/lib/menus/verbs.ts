@@ -12,7 +12,7 @@ import { lecternRow } from "./lectern";
 import { libraryChoices } from "./library";
 import type { ResourceChoice, ResourceIntent } from "./perform/command";
 import type { MediaChoice, MediaIntent } from "./perform/media";
-import type { HereChoice, MediaThing, MenuHead, OpenTarget, Subject } from "./subject";
+import type { HereChoice, HereRow, MediaThing, MenuHead, OpenTarget, Subject } from "./subject";
 
 export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice | HereChoice
   | { readonly kind: "Go"; readonly target: OpenTarget; readonly disposition: "Follow" | "Fork" }
@@ -48,28 +48,42 @@ const offline = "needs a connection.";
 const ownerOnly = "only its owner can do this.";
 const inProgress = "in progress.";
 
+function blockedRow(verb: VerbId, reason: string, key: string = verb, word = verbDefinition(verb).word): Row {
+  return { kind: "Blocked", verb, word, key, reason };
+}
+
+function actionRow(title: string, verb: VerbId, choice: Choice, key: string = verb, word?: string): Row {
+  const definition = verbDefinition(verb);
+  const labels = { verb, word: word ?? definition.word, key };
+  return definition.class === "Destroy" ? { ...labels, kind: "Turn", choice, ask: definition.ask(title) }
+    : { ...labels, kind: "Act", choice };
+}
+
+function placeRows(title: string, here: readonly HereRow[]): Row[] {
+  return here.map(row => row.kind === "Blocked" ? blockedRow(row.verb, row.reason, row.key, row.word)
+    : actionRow(title, row.verb, { kind: "Here", run: row.run }, row.key, row.word));
+}
+
+function orderedMenu(head: MenuHead, rows: readonly Row[]): Menu | null {
+  const [first, ...rest] = SLOTS.flatMap(slot => rows.filter(row => verbDefinition(row.verb).slot === slot));
+  return first ? { head, rows: [first, ...rest] } : null;
+}
+
+export function placeMenu(head: MenuHead, rows: readonly HereRow[]): Menu | null {
+  return orderedMenu(head, placeRows(head.title, rows));
+}
+
 export function verbs(subject: Subject, device: Device): Menu | null {
   const rows: Row[] = [];
-  const block: BlockRow = (verb, reason, key = verb, word = verbDefinition(verb).word) =>
-    { rows.push({ kind: "Blocked", verb, word, key, reason }); };
-  const add: AddRow = (verb, choice, reason, key = verb, word = verbDefinition(verb).word) => {
-    const definition = verbDefinition(verb);
-    const labels = { verb, word, key };
-    rows.push(reason !== undefined ? { ...labels, kind: "Blocked", reason }
-      : definition.class === "Destroy" ? { ...labels, kind: "Turn", choice, ask: definition.ask(subject.head.title) }
-        : { ...labels, kind: "Act", choice });
+  const block: BlockRow = (verb, reason, key, word) => { rows.push(blockedRow(verb, reason, key, word)); };
+  const add: AddRow = (verb, choice, reason, key, word) => {
+    rows.push(reason !== undefined ? blockedRow(verb, reason, key, word) : actionRow(subject.head.title, verb, choice, key, word));
   };
   if (subject.open) {
     add("Open", { kind: "Go", target: subject.open, disposition: "Follow" });
     add("OpenBeside", { kind: "Go", target: subject.open, disposition: "Fork" });
   }
-  for (const here of subject.here) {
-    if (here.kind === "Blocked") {
-      block(here.verb, here.reason, here.key, here.word);
-    } else {
-      add(here.verb, { kind: "Here", run: here.run }, undefined, here.key, here.word);
-    }
-  }
+  rows.push(...placeRows(subject.head.title, subject.here));
   const thing = subject.thing;
   switch (thing.kind) {
     case "Media": mediaChoices(thing, device, add, block); break;
@@ -89,8 +103,7 @@ export function verbs(subject: Subject, device: Device): Menu | null {
     case "Ref": break;
   }
   if (subject.link) add("LinkTo", { kind: "Link", source: subject.link });
-  const [first, ...rest] = SLOTS.flatMap(slot => rows.filter(row => verbDefinition(row.verb).slot === slot));
-  return first ? { head: subject.head, rows: [first, ...rest] } : null;
+  return orderedMenu(subject.head, rows);
 }
 
 const documentMark = { Finished: "MarkUnread", InProgress: "MarkFinished", Unread: "MarkFinished" } as const;

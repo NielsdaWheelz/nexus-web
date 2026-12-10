@@ -248,9 +248,12 @@ function visible(element: HTMLElement): boolean {
   return visibility !== "hidden" && visibility !== "collapse";
 }
 
+export function canRestoreFocus(element: HTMLElement): boolean {
+  return visible(element) && !element.matches(":disabled");
+}
+
 export function focusableElements(root: Element): HTMLElement[] {
-  const focusable = (element: HTMLElement) => element.tabIndex >= 0 && visible(element)
-    && !element.closest("[inert]") && !element.matches(":disabled");
+  const focusable = (element: HTMLElement) => element.tabIndex >= 0 && canRestoreFocus(element) && !element.closest("[inert]");
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => {
     if (!focusable(element)) return false;
     if (!(element instanceof HTMLInputElement) || element.type !== "radio" || !element.name) return true;
@@ -303,9 +306,9 @@ const unfocused = () => {
 
 function focus(target: ReturnType<ReturnFocusTarget>): boolean {
   const element = target instanceof HTMLElement ? target : target?.element;
-  if (!element || !visible(element) || element.matches(":disabled")) return false;
+  if (!element || !canRestoreFocus(element)) return false;
   const attempt = () => {
-    if (visible(element) && !element.closest("[inert]") && !element.matches(":disabled")) {
+    if (canRestoreFocus(element) && !element.closest("[inert]")) {
       element.focus({ preventScroll: !(target instanceof HTMLElement) });
     }
     return document.activeElement === element;

@@ -40,7 +40,7 @@ function MenuRow({ row, index, description, lit, surface }: {
   const blocked = row.kind === "Blocked";
   return <button type="button" {...surface}
     className={styles.row} aria-label={row.word} aria-disabled={blocked}
-    aria-describedby={description}
+    aria-describedby={description} aria-haspopup={"verb" in row ? verbDefinition(row.verb).popup : undefined}
     data-menu-row={index} data-menu-kind={row.kind} data-lit={lit === index}>
     <span className={styles.word} dir="auto">{row.word}</span>
     {blocked && <span className={styles.reason} id={description}>{row.reason}</span>}

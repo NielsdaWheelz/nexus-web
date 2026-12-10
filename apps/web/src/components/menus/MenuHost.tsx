@@ -28,7 +28,7 @@ export type Start = OpeningInput<Extract<HostEvent, { kind: "Open" }>>;
 export type Source = Readonly<{
   opener: HTMLElement;
   returnFocus: MenuOrigin["returnFocus"];
-  build: () => Subject | null;
+  build: () => Subject | MenuData | null;
   retain: () => (() => void) | undefined;
   run: Run;
   rect: DOMRect;
@@ -190,12 +190,14 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
       if (toggle) return;
       const built = source.build();
       if (!built) return;
-      const menu = verbs(built, deviceFor(latest.current, built.thing));
+      const [menu, refresh] = "thing" in built
+        ? [verbs(built, deviceFor(latest.current, built.thing)), built.revalidate] as const
+        : [built, () => {}] as const;
       if (!menu) return;
       inner.remnant?.remove();
       inner.remnant = null;
       const id = ++inner.sequence;
-      const presentation = { invocation: source, menu, refresh: built.revalidate,
+      const presentation = { invocation: source, menu, refresh,
         release: source.retain(), sheet: getBrowserViewportKind() === "mobile" };
       if (source.position === "Control") source.opener.setAttribute("aria-expanded", "true");
       send.current(incoming.by === "Mouse" ? { ...incoming, id }

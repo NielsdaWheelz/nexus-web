@@ -69,12 +69,14 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   const clock = barClock(mode);
   const origin = usePlayerOrigin(playbackSubject);
   const [draft, setDraft] = useState<number | null>(null);
-  const [picker, setPicker] = useState<{ readonly subject: string; readonly kind: "Playback" | "Chapters" } | null>(null);
+  const [picker, setPicker] = useState<{
+    readonly subject: string; readonly kind: "Playback" | "Chapters"; readonly position: DOMRectReadOnly | null;
+  } | null>(null);
   const shownPicker = (isMobile || presentation.visible) && !modeChanged && state.kind === "Loaded" && picker !== null && picker.subject === playbackSubject ? picker.kind : null;
   const [opening, setOpening] = useState(0);
   const playbackId = useId();
   const chaptersId = useId();
-  const [queueOpen, setQueueOpen] = useState(false);
+  const [queuePanel, setQueuePanel] = useState<{ readonly position: DOMRectReadOnly | null } | null>(null);
   const { sheet } = presentation;
   const { announcement, deferred } = usePlayerAnnouncement(mode);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -127,7 +129,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
     focusedControl.current = null;
     setPicker(null);
     presentation.closeSheet();
-    setQueueOpen(false);
+    setQueuePanel(null);
   };
   /** A closing desktop picker returns focus unless it moved on to anything outside these dialogs. */
   const skipReturnFocus = (dialogs: string) => () => sourceOpened.current || (document.activeElement instanceof HTMLElement
@@ -146,9 +148,9 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   // Loaded replacement retains the sheet but retires its old disclosure.
   useLayoutEffect(() => { setPicker(null); }, [playbackSubject, isMobile, sheet]);
   useLayoutEffect(() => { if (sheetShown) sourceOpened.current = false; }, [sheetShown]);
-  useLayoutEffect(() => { priorMode.current = isMobile; setQueueOpen(false); }, [isMobile, accountId]);
+  useLayoutEffect(() => { priorMode.current = isMobile; setQueuePanel(null); }, [isMobile, accountId]);
   useLayoutEffect(() => {
-    if (!isMobile && !presentation.visible) { setPicker(null); setQueueOpen(false); }
+    if (!isMobile && !presentation.visible) { setPicker(null); setQueuePanel(null); }
   }, [isMobile, presentation.visible]);
 
   /** The first shown of `preferred`, then the disc, up next, the region and the pane. */
@@ -186,12 +188,12 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
   const toggle = (kind: "Playback" | "Chapters") => {
     if (shownPicker === kind) { setPicker(null); return; }
     if (kind === "Playback") { settings.save.reset(); setOpening(value => value + 1); }
-    if (playbackSubject !== null) setPicker({ subject: playbackSubject, kind });
+    if (playbackSubject !== null) setPicker({ subject: playbackSubject, kind, position: null });
   };
-  const openQueue = () => {
+  const openQueue = (position: DOMRectReadOnly | null = null) => {
     sourceOpened.current = false;
     if (isMobile) presentation.openSheet("Queue");
-    else setQueueOpen(value => !value);
+    else setQueuePanel(value => value === null ? { position } : null);
   };
   // a target the identity opens closes the player's overlays, as the queue's rows do.
   const open = (event: TargetActivationEvent, target: WorkspaceTarget) => {
@@ -202,11 +204,14 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
     availability={keys.get("speed") ?? null} status={settings.status} failed={settings.failed} busy={settings.save.busy} onToggle={() => toggle("Playback")} />;
   const chaptersKey = { chaptersExpanded: shownPicker === "Chapters", chaptersId, chaptersRef, onToggleChapters: () => toggle("Chapters") };
   const upNext = <Button ref={queueRef} size="comfortable" iconOnly icon={<Icon.UpNext />} aria-label="up next" className={styles.key}
-    aria-haspopup="dialog" aria-expanded={isMobile ? sheetShown : queueOpen} aria-disabled={keys.get("upNext") === "Disabled" || undefined}
+    aria-haspopup="dialog" aria-expanded={isMobile ? sheetShown : queuePanel !== null} aria-disabled={keys.get("upNext") === "Disabled" || undefined}
     aria-busy={queue.phase === "Preparing" || queue.phase === "Saving" || undefined}
-    aria-description={queue.phase === "Preparing" ? "preparing queue…" : queue.phase === "Saving" ? "saving queue…" : undefined} onClick={openQueue} />;
+    aria-description={queue.phase === "Preparing" ? "preparing queue…" : queue.phase === "Saving" ? "saving queue…" : undefined} onClick={() => openQueue()} />;
   const more = <PlayerMore keys={keys} shedRefs={{ previous: previousRef, next: nextRef, chapters: chaptersRef, upNext: queueRef }}
-    onChapters={() => toggle("Chapters")} onUpNext={openQueue} onOpened={opened} triggerRef={setMoreRef}
+    onChapters={position => {
+      const subject = currentSurface.current.playbackSubject;
+      if (subject !== null) setPicker({ subject, kind: "Chapters", position });
+    }} onUpNext={openQueue} onOpened={opened} triggerRef={setMoreRef}
     returnFocusTo={() => returnFocus([moreRef.current])} className={styles.key} />;
 
   const playbackPanel = (surface: "Popup" | "Embedded") => loaded === null || preferences === null || playbackSubject === null ? null
@@ -251,11 +256,11 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
       </PickerSurface>
       <PickerSurface active={!isMobile && presentation.visible && shownPicker === "Chapters"} onClose={() => { focusedControl.current = null; setPicker(null); }} title="chapters" panelId={chaptersId} heightLimit="available"
         anchor={() => returnFocus([chaptersRef.current, moreRef.current])} returnFocusFallback={() => returnFocus([])} skipReturnFocus={skipReturnFocus(PICKER_DIALOGS)}
-        placement="above" className={styles.picker} initialFocus={panel => panel.querySelector<HTMLButtonElement>('button[aria-current="true"]') ?? panel.querySelector<HTMLButtonElement>('ol button')}>
+        placement="above" positionRect={picker?.position} className={styles.picker} initialFocus={panel => panel.querySelector<HTMLButtonElement>('button[aria-current="true"]') ?? panel.querySelector<HTMLButtonElement>('ol button')}>
         {chapterPanel("Popup")}
       </PickerSurface>
-      <PickerSurface active={!isMobile && presentation.visible && queueOpen} onClose={() => setQueueOpen(false)} title="up next"
-        anchor={() => returnFocus([queueRef.current, moreRef.current])} returnFocusFallback={() => returnFocus([])} placement="above"
+      <PickerSurface active={!isMobile && presentation.visible && queuePanel !== null} onClose={() => setQueuePanel(null)} title="up next"
+        anchor={() => returnFocus([queueRef.current, moreRef.current])} returnFocusFallback={() => returnFocus([])} placement="above" positionRect={queuePanel?.position}
         skipReturnFocus={skipReturnFocus('[role="dialog"][aria-label="up next"]')}
         className={styles.queuePicker} initialFocus={panel => {
           const target = panel.querySelector<HTMLElement>('[data-queue-initial-target="true"] [data-row-focusable]') ?? panel.querySelector<HTMLHeadingElement>("h2");

@@ -5,7 +5,9 @@ import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { useIndexRowWindow } from "@/lib/collections/indexRowWindow";
 import type { Point } from "@/lib/menus/machine";
 import type { Subject, MenuOrigin } from "@/lib/menus/subject";
+import type { Menu } from "@/lib/menus/verbs";
 import { haptic } from "@/lib/native/client";
+import { canRestoreFocus } from "@/lib/ui/overlay";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { isMenuKey } from "@/lib/ui/usePress";
 import { MenuContext, type Source, type Start } from "./MenuHost";
@@ -17,7 +19,7 @@ type Options = Readonly<{
 }>;
 const pointAnchor = ({ x, y }: Point) => new DOMRect(x - 3, y - 12, 6, 24);
 
-export function useThingMenu(build: (opener: HTMLElement) => Subject | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
+export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
   const router = useContext(MenuContext);
   const { run } = useActionRuntime();
   const sheet = useIsMobileViewport();
@@ -26,12 +28,13 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | null, { t
   if (!router) throw new Error("useThingMenu requires MenuHost");
   latest.current = build;
   const start = (opener: HTMLElement, event: Start, position: Source["position"], rect = opener.getBoundingClientRect()) => {
+    if (position === "Control" && opener.getAttribute("aria-disabled") === "true") return;
     const focus = position === "Control" ? opener
       : opener.contains(document.activeElement) ? document.activeElement as HTMLElement
       : opener.querySelector<HTMLElement>("[data-row-focusable]") ?? opener;
     router.begin({ opener, build: () => latest.current(opener), run, rect, position,
       retain() { rowWindow?.interact(); return rowWindow?.pin(); },
-      returnFocus: () => focus.isConnected && focus.tabIndex >= 0
+      returnFocus: () => focus.tabIndex >= 0 && canRestoreFocus(focus)
         ? { element: focus, preventScroll: true } : returnFocus?.() ?? null }, event);
   };
   const openByKey = (opener: HTMLElement) => start(opener, { kind: "Open", by: "Key" }, "Thing");
