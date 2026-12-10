@@ -22,6 +22,7 @@ from nexus.schemas.chat import (
     ToolActivityOut,
     ToolProjectionOut,
 )
+from nexus.schemas.resource_evidence import ResourceField
 from nexus.schemas.resource_items import ResourceItemOut
 from nexus.services.resource_graph.refs import ResourceRef, parse_resource_ref
 from nexus.services.resource_items.items import excerpt
@@ -122,26 +123,30 @@ def _external(url: str | None) -> ExternalActivityTargetOut | None:
 
 
 def receipt_reference(
-    refs: Sequence[dict[str, Any]], result: Mapping[str, Any] | None
-) -> ResourceRef | None:
+    tool_id: str, refs: Sequence[dict[str, Any]], result: Mapping[str, Any] | None
+) -> tuple[ResourceRef, ResourceField] | None:
     """The first creation's displayed target, independent of tool activity."""
 
-    if not refs or refs[0]["field"] is not None:
+    if not refs:
         return None
     first = refs[0]
+    if first["field"] == "annotation":
+        assert first["kind"] == "highlight"
+        return ResourceRef("highlight", UUID(first["id"])), "annotation"
     match first["kind"]:
         case "entry":
-            return ResourceRef("library", UUID(first["library_id"]))
+            return ResourceRef("library", UUID(first["library_id"])), None
+        case "note_block" if tool_id == "nexus.note.create":
+            key, expected = "page_uri", "page"
         case "highlight" | "note_block" | "page" as scheme:
-            return ResourceRef(scheme, UUID(first["id"]))
+            return ResourceRef(scheme, UUID(first["id"])), None
         case "queue":
-            # The queue row has no door. Its receipt names the exact media in
-            # the saved result, not the activity's input.
-            uri = _text(_success(result), "media_uri")
-            ref = parse_resource_ref(uri) if uri is not None else None
-            return ref if isinstance(ref, ResourceRef) and ref.scheme == "media" else None
+            key, expected = "media_uri", "media"
         case _:
             return None
+    uri = _text(_success(result), key)
+    ref = parse_resource_ref(uri) if uri is not None else None
+    return (ref, None) if isinstance(ref, ResourceRef) and ref.scheme == expected else None
 
 
 def created_refs(refs: Sequence[dict[str, Any]]) -> list[CreatedRefOut]:
