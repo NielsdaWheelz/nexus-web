@@ -100,6 +100,13 @@ export function verbs(subject: Subject, device: Device): Menu | null {
       break;
     }
     case "External": externalChoices(thing, device, add, block); break;
+    case "Contributor": {
+      const ref = `contributor:${thing.id}`;
+      const { title } = subject.head;
+      add("Chat", { kind: "Resource", ref, title, act: "Chat" }, device.admissionReason);
+      add("Share", { kind: "Resource", ref, title, act: "Share" }, device.admissionReason);
+      break;
+    }
     case "Authored": authoredChoices(thing, subject.head.title, device, add, block); break;
     case "Feed":
     case "FeedRead":

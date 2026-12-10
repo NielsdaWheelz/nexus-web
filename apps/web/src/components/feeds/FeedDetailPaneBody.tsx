@@ -213,12 +213,11 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
     [feedId, kind],
   );
   const feedTitle = ready?.data.feed.title ?? null;
-  const connections = useMemo(
-    () => (
-      <ConnectionsSurface resourceRef={{ scheme, id: feedId }} resourceLabel={feedTitle} />
-    ),
-    [feedId, scheme, feedTitle],
-  );
+  const connections = useMemo(() => ready === null ? null :
+    <ConnectionsSurface resourceLabel={feedTitle}
+      owner={{ kind: "Server", thing: { kind: "Feed", feed: { id: feedId, kind, title: ready.data.feed.title, verbs: ready.data.verbs } },
+        revalidate: () => ready.revalidate({ passive: true }) }} />,
+  [feedId, kind, feedTitle, ready?.data, ready?.revalidate]);
   useResourceInspector({
     scheme,
     handle: ready !== null && headError?.status !== 404 && headError?.status !== 403 ? feedId : null,

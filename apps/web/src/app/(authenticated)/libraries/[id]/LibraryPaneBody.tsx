@@ -252,8 +252,9 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
     bodies: {
       members: members.shown ? <LibraryMembers state={members.shown} /> : undefined,
       linkedItems: useMemo(
-        () => <ConnectionsSurface resourceRef={{ scheme: "library", id }} resourceLabel={name || null} />,
-        [id, name],
+        () => library === null ? null : <ConnectionsSurface resourceLabel={name || null}
+          owner={{ kind: "Server", thing: { kind: "Library", library }, revalidate: () => detail.revalidate({ passive: true }) }} />,
+        [name, library, detail.revalidate],
       ),
     },
   });

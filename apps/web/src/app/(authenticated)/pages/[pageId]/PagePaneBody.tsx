@@ -165,7 +165,7 @@ function PageEditing({id, source, mayFocus}: {
 }
 
 function Inspector({pageId, label}: {pageId: string; label: string}) {
-  const connections = useMemo(() => <ConnectionsSurface resourceRef={{ scheme: "page", id: pageId }} resourceLabel={label} />, [pageId, label]);
+  const connections = useMemo(() => <ConnectionsSurface owner={{ kind: "Authored", scheme: "page", id: pageId }} resourceLabel={label} />, [pageId, label]);
   useResourceInspector({ scheme: "page", handle: pageId, bodies: { linkedItems: connections } });
   return null;
 }

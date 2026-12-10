@@ -236,10 +236,11 @@ function AuthorPane({ handle }: { readonly handle: string }) {
     () =>
       contributorId !== null ? (
         <ConnectionsSurface
-          resourceRef={{ scheme: "contributor", id: contributorId }} resourceLabel={contributorName}
+          resourceLabel={contributorName}
+          owner={{ kind: "Server", thing: { kind: "Contributor", id: contributorId }, revalidate: () => detail.revalidate({ passive: true }) }}
         />
       ) : null,
-    [contributorId, contributorName],
+    [contributorId, contributorName, detail.revalidate],
   );
   useResourceInspector({
     scheme: "contributor",

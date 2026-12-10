@@ -18,7 +18,8 @@ import LocalOutline from "@/components/notes/LocalOutline";
 import Button from "@/components/ui/Button";
 import ResourceOutlineList from "@/components/resources/ResourceOutlineList";
 import ResourceOutlineRow from "@/components/resources/ResourceOutlineRow";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
+import { useThingMenu } from "@/components/menus/useThingMenu";
+import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
@@ -34,11 +35,12 @@ import type { QueryResult } from "@nexus/authored/types";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
 import { useCapturedIndex } from "@/lib/notes/capturedIndex";
 import { useRankedAuthoredWindow } from "@/lib/notes/rankedAuthoredWindow";
+import type { Thing } from "@/lib/menus/subject";
+import { useAuthoredThing } from "@/lib/menus/useAuthoredThing";
 import { isAuthoredStorageFailure } from "@/lib/notes/runtime";
 import { directLinkSource } from "@/lib/resourceGraph/links";
 import { formatResourceRef, resourceTypeLabel, type ResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { CONNECTION_DISCOVERY_SOURCE_SCHEMES } from "@/lib/resources/resourceCapabilities";
-import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 import { useIntervalPoll } from "@/lib/useIntervalPoll";
 import { WORK_OBSERVATION_MS } from "@/lib/api/observationPolicy";
 import { useObservationDemand } from "@/lib/api/useObservationDemand";
@@ -49,11 +51,16 @@ import styles from "./ConnectionsSurface.module.css";
 
 type MentionDescription = Extract<NonNullable<QueryResult<"mentions">["mentions"]>, {kind: "description"}>;
 
-export default function ConnectionsSurface({ resourceRef, resourceLabel, refreshKey = 0 }: {
-  resourceRef: ResourceRef;
+export default function ConnectionsSurface({ owner, resourceLabel, refreshKey = 0 }: {
+  owner: { readonly kind: "Authored"; readonly id: string; readonly scheme: "page" | "note_block" | "highlight" }
+    | { readonly kind: "Server"; readonly thing: Extract<Thing, { kind: "Library" | "Feed" | "Contributor" }>; readonly revalidate: () => void };
   resourceLabel: string | null;
   refreshKey?: number;
 }) {
+  const resourceRef: ResourceRef = owner.kind === "Authored" ? owner
+    : owner.thing.kind === "Library" ? { scheme: "library", id: owner.thing.library.id }
+    : owner.thing.kind === "Feed" ? { scheme: owner.thing.feed.kind === "podcast" ? "podcast" : "feed", id: owner.thing.feed.id }
+    : { scheme: "contributor", id: owner.thing.id };
   const selfRef = formatResourceRef(resourceRef);
   const section = useRef<HTMLElement>(null);
   const attachments = useConnectionAttachments(selfRef);
@@ -61,6 +68,14 @@ export default function ConnectionsSurface({ resourceRef, resourceLabel, refresh
   const reload = useCallback(() => setRefreshTick((value) => value + 1), []);
   const remote = useRemoteConnections(selfRef, `${refreshKey}:${refreshTick}`);
   const self = useAuthoredQuery({ kind: "resource", ref: selfRef });
+  const record = self.data?.rows[0]?.resource ?? null;
+  const authored = useAuthoredThing(record);
+  const { more } = useThingMenu(() => {
+    const title = record?.title || resourceLabel || resourceTypeLabel(resourceRef.scheme);
+    return { head: { title }, link: directLinkSource(selfRef, title), open: null, here: [],
+      ...(owner.kind === "Authored" ? { thing: authored.thing(), revalidate: authored.revalidate }
+        : { thing: owner.thing, revalidate: owner.revalidate }) };
+  }, { returnFocus: () => section.current });
   const linked = useAuthoredQuery({ kind: "adjacency", ref: selfRef, cursor: null, limit: 1 });
   const mentionSource = useMemo(() => ({kind: "mentions" as const, ref: selfRef}), [selfRef]);
   const captured = useCapturedIndex(mentionSource);
@@ -72,7 +87,7 @@ export default function ConnectionsSurface({ resourceRef, resourceLabel, refresh
     error: mentionError, retry: captured.read.error ? captured.read.retry : captured.order.retry};
   const returnOrder = useMemo(() => !currentMentionSource || captured.shownOrder === null ? undefined
     : {...captured.shownOrder, prefix: []}, [captured.shownOrder, currentMentionSource]);
-  const embedded = self.data?.rows[0]?.resource.embedded_refs ?? [];
+  const embedded = record?.embedded_refs ?? [];
   const scannable = (CONNECTION_DISCOVERY_SOURCE_SCHEMES as readonly string[]).includes(resourceRef.scheme);
   const scan = useDiscoveryScan({ selfRef, enabled: scannable, onSettled: reload });
   const scanReasonId = useId();
@@ -91,8 +106,7 @@ export default function ConnectionsSurface({ resourceRef, resourceLabel, refresh
       <div className={styles.header}>
         <h2 className={styles.title}>Connections</h2>
         <div className={styles.headerActions}>
-          <ContextualActionMenu navigation={null} resourceRef={assumeCanonicalResourceRef(selfRef)}
-            linkSource={directLinkSource(selfRef, resourceLabel ?? resourceTypeLabel(resourceRef.scheme))} title="connections" subjectKey={`connections:${selfRef}`} label="more actions for connections" sections={[]} />
+          <OverflowMenuButton {...more} aria-label="more actions for connections" />
           {attachments.control}
           {scannable ? <Button type="button" iconOnly aria-label="Find connections" onClick={scan.start} aria-disabled={scan.blocked || undefined} aria-busy={scan.busy || undefined} aria-describedby={scan.reason ? scanReasonId : undefined} icon={<Icon.Search size={14} aria-hidden="true" />} /> : null}
         </div>

@@ -96,7 +96,7 @@ export default function LocalNote({ onUsable }: { onUsable(find: (occurrence: st
       return "Applied";
     },
   });
-  const connections = useMemo(() => <ConnectionsSurface resourceRef={{ scheme: "note_block", id: blockId }} resourceLabel={read.rootTitle} />, [blockId, read.rootTitle]);
+  const connections = useMemo(() => <ConnectionsSurface owner={{ kind: "Authored", scheme: "note_block", id: blockId }} resourceLabel={read.rootTitle} />, [blockId, read.rootTitle]);
   useResourceInspector({ scheme: "note_block", handle: resource ? blockId : null, bodies: { linkedItems: connections } });
   const resourceRef = resource ? canonicalResourceRef({ scheme: "note_block", id: blockId }) : undefined;
   usePaneChrome(resource ? {workHistory: read.controller?.history, resourceRef, displayTitle: read.rootTitle ?? undefined} : null);

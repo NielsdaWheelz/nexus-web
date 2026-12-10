@@ -39,7 +39,8 @@ export type DiscoveryThing = Readonly<{
   facts: UnresolvedFeedFacts;
 }>;
 export type Thing = MediaThing | LibraryThing | MessageThing | ExternalThing | FeedThing | FeedReadThing | DiscoveryThing | AuthoredThing
-  | { readonly kind: "Capture"; readonly ref: `x_capture:${string}` } | { readonly kind: "Ref" };
+  | { readonly kind: "Capture"; readonly ref: `x_capture:${string}` }
+  | { readonly kind: "Contributor"; readonly id: string } | { readonly kind: "Ref" };
 
 export function feedRef({ id, kind }: FeedIdentity): string {
   return `${kind === "podcast" ? "podcast" : "feed"}:${id}`;

@@ -91,7 +91,7 @@ export default function HighlightPaneBody() {
   }});
   usePaneReturnReady(read.data !== null || read.error !== null);
   const label = resource?.excerpt ? localResourceLabel(resource) : null;
-  const connections = useMemo(() => <ConnectionsSurface resourceRef={{scheme: "highlight", id}} resourceLabel={label}/>, [id, label]);
+  const connections = useMemo(() => <ConnectionsSurface owner={{kind: "Authored", scheme: "highlight", id}} resourceLabel={label}/>, [id, label]);
   useResourceInspector({scheme: "highlight", handle: resource ? id : null, bodies: {linkedItems: connections}});
   const resourceRef = resource ? canonicalResourceRef({scheme: "highlight", id}) : undefined;
   usePaneChrome(useMemo(() => ({resourceRef}), [resourceRef]));
