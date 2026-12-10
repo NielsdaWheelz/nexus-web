@@ -150,6 +150,12 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
     }
     for call in calls:
         refs.update({ref.uri: ref for ref in presentation.references(call.arguments, call.result)})
+    receipts = {
+        call.id: receipt
+        for call in calls
+        if (receipt := presentation.receipt_reference(call.created_refs, call.result)) is not None
+    }
+    refs.update({ref.uri: ref for ref in receipts.values()})
     items = {
         item.ref: item
         for item in resource_items_out(db, viewer_id=viewer_id, refs=list(refs.values()))
@@ -176,6 +182,8 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
     )
     tools: dict[UUID, list[TrustToolCallOut]] = defaultdict(list)
     for call in calls:
+        receipt = receipts.get(call.id)
+        item = items[receipt.uri] if receipt is not None else None
         projected = presentation.project(
             call.tool_id,
             arguments=call.arguments,
@@ -191,6 +199,13 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
                     "tool_call_index": call.position,
                     "status": call.status,
                     "created_refs": presentation.created_refs(call.created_refs),
+                    "receipt_destination": (
+                        item.activation
+                        if item is not None
+                        and not item.missing
+                        and item.activation.href is not None
+                        else None
+                    ),
                     "machine_authorships": assistant_writes.authorships(call),
                     "reverted_at": call.reverted_at,
                     "undo_allowed": assistant_writes.undo_eligible(

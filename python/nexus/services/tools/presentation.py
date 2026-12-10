@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from nexus.schemas.assistant_writes import CreatedRefOut
 from nexus.schemas.chat import (
@@ -118,6 +119,29 @@ def _external(url: str | None) -> ExternalActivityTargetOut | None:
     except ValueError:
         return None
     return ExternalActivityTargetOut(href=url)
+
+
+def receipt_reference(
+    refs: Sequence[dict[str, Any]], result: Mapping[str, Any] | None
+) -> ResourceRef | None:
+    """The first creation's displayed target, independent of tool activity."""
+
+    if not refs or refs[0]["field"] is not None:
+        return None
+    first = refs[0]
+    match first["kind"]:
+        case "entry":
+            return ResourceRef("library", UUID(first["library_id"]))
+        case "highlight" | "note_block" | "page" as scheme:
+            return ResourceRef(scheme, UUID(first["id"]))
+        case "queue":
+            # The queue row has no door. Its receipt names the exact media in
+            # the saved result, not the activity's input.
+            uri = _text(_success(result), "media_uri")
+            ref = parse_resource_ref(uri) if uri is not None else None
+            return ref if isinstance(ref, ResourceRef) and ref.scheme == "media" else None
+        case _:
+            return None
 
 
 def created_refs(refs: Sequence[dict[str, Any]]) -> list[CreatedRefOut]:

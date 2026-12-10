@@ -23,7 +23,7 @@ from nexus.schemas.live_reference import (
 )
 from nexus.schemas.llm import GenerationSelection, RunSelectionOut
 from nexus.schemas.media_summary import MediaSummaryOut
-from nexus.schemas.resource_items import ResourceItemOut
+from nexus.schemas.resource_items import ResourceActivationOut, ResourceItemOut
 from nexus.services.tools.contract import ERROR_TYPES
 
 MAX_MESSAGE_CONTENT_LENGTH = 20_000
@@ -320,6 +320,7 @@ class TrustRunOut(Out):
 
 
 class TrustToolCallOut(ToolProjectionOut):
+    receipt_destination: ResourceActivationOut | None
     undo_allowed: bool
     id: UUID
     tool_call_index: int
