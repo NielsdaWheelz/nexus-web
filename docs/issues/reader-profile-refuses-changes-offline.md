@@ -1,22 +1,9 @@
-# reader profile refuses changes offline
+# qualify the installed reader's size change offline
 
-problem: the installed app's refusal of reader-profile changes without remote
-admission is verified by code reading only. `ReaderProvider` publishes `editable`
-(`apps/web/src/lib/reader/ReaderContext.tsx:57`); `intend` refuses every change
-without admission with a fresh Neutral attention notice, "changing reader
-settings requires a connection" (`:105-119`), withdrawn when admission returns
-(`:129-133`). the media view menu's theme row disables with "requires a
-connection" (`app/(authenticated)/media/[id]/chrome.tsx:92-93`). the settings form shows the reason
-and disables its fieldset
-(`app/(authenticated)/settings/reader/SettingsReaderPaneBody.tsx:36-39`). the
-contract is `docs/modules/reader-implementation.md:199-205`. the plain web never
-reaches this path: admission is always ready there (`lib/native/admission.ts:6`).
+**problem.** the account reader profile no longer supplies client typography. the size step is a local cookie. firefox reopened offline at the saved step. an installed emulator also kept −2 across a native restart after the app was backgrounded, and its first reader frame set at 14px on 21px.
 
-impact: a native defect here would bring back silent no-ops offline. offline you
-still cannot darken the reader, while rooms (a cookie) change offline.
+**impact.** choosing a new step while the installed reader is offline remains unverified.
 
-decided (owner, 2026-10-25): refuse visibly; never write on reconnect
-(`lib/native/admission.ts:2`, "Ready transitions wake reads, never writes").
+**reproduction.** load an epub in the installed lab apk, cut the lab web transport and open its more-actions sheet. the step radio appeared, but the sheet dismissed before selection. the process stayed alive. [sheet reproduction](reader-settings-leave-the-document.md)
 
-resolved when, on a handset with admission not ready, the menu row and the settings
-form are disabled with the reason.
+**resolved when** the installed reader can change to a new step offline and the column takes that step while the sheet remains open.

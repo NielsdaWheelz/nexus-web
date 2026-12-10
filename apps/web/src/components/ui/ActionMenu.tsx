@@ -650,17 +650,17 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
         </div>
       </li>;
       const reason = option.disabled && option.disabledReason ? `${menuId}-reason-${index}` : undefined;
-      const choose = (value: string, closing: boolean) => {
+      const choose = (value: string, focus: HTMLButtonElement | null) => {
         const choice = latestOption(option.id);
         if (choice?.kind !== "choice" || !checks.current.stable()) {
           invalidate();
-          return false;
+          return;
         }
-        if (choice.disabled) return false;
+        if (choice.disabled) return;
         // Enter closes first, so focus is home before the value changes.
-        if (closing) flushSync(() => close(true));
+        if (focus === null) flushSync(() => close(true));
+        else focus.focus({ preventScroll: true });
         if (choice.value !== value) choice.onChange(value);
-        return true;
       };
       return <li role="none" key={option.id}>
         <div role="group" aria-label={option.label} data-menu-row={option.id}
@@ -673,13 +673,13 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
               // Click and Space's native click choose and keep the menu open.
               onClick={(event) => {
                 event.stopPropagation();
-                if (choose(entry.value, false)) event.currentTarget.focus();
+                choose(entry.value, event.currentTarget);
               }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
                 event.preventDefault();
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                choose(entry.value, true);
+                choose(entry.value, null);
               }}>
               {entry.glyph === undefined ? <span>{entry.label}</span> : <>
                 <span aria-hidden="true">{entry.glyph}</span><span className="sr-only">{entry.label}</span>

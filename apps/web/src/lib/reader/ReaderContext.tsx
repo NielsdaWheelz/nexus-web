@@ -35,8 +35,7 @@ export function ReaderProvider({children}: {children: ReactNode}) {
     if (!local) return;
     const store = local;
     const abort = new AbortController();
-    // Keep the cursor protocol shared with tabs that are still on the previous bundle.
-    const updates = new BroadcastChannel("nexus-reader-profile-" + accountId);
+    const updates = new BroadcastChannel("nexus-reader-position-" + accountId);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let sending = false, requested = false;
     function schedule(ms = 250) {
@@ -53,7 +52,7 @@ export function ReaderProvider({children}: {children: ReactNode}) {
       requested = false;
       let retry = false;
       try {
-        await navigator.locks.request("nexus-profile-sync-" + accountId, {signal: abort.signal},
+        await navigator.locks.request("nexus-reader-cursor-sync-" + accountId, {signal: abort.signal},
           () => drainCursors(store, abort.signal));
       } catch (error) {
         if (!abort.signal.aborted) {

@@ -4,7 +4,26 @@
 
 **impact.** chapters of about a megabyte and more on a desk; smaller ones on a phone, which is not yet measured. everything that restyles the column pays the same: a room switch, a pane resize, the open itself.
 
-**evidence.** 2026-12-09, desk chromium, a generated chapter of 1,184,402 characters and 2,203 paragraphs in one unit. with restored panes: 790, 533, 443, 479, 470 ms cold and 502, 482, 492, 438, 520 ms warm. with the book alone: 404, 359, 360, 359 ms, of which layout is about 175 ms and style recalculation about 125 ms.
+**evidence.** 2026-12-09, desk chromium, generated single-chapter epubs. the restored corpus was unavailable. the two megabyte runs use the same 1,184,402 characters and 2,203 paragraphs in one unit, with a saved 720px reader width. restored panes add a mounted journal and note. the old slider needs its settings pane in both cases.
+
+cold is the first 21→28px change after opening the book with its face loaded. warm is the reverse in the same session. both timings end at a frame with the new size and the same paragraph on the reading line.
+
+| control | chapter characters | panes | cold, ms | warm, ms |
+| --- | ---: | --- | --- | --- |
+| size step | 130,000 | book alone | 99, 88, 88, 87, 96 | 104, 85, 98, 100, 108 |
+| size step | 130,000 | restored panes | 120, 121, 111, 112, 123 | 111, 122, 118, 124, 124 |
+| size step | 260,000 | book alone | 128, 123, 133, 125, 119 | 138, 146, 126, 136, 125 |
+| size step | 260,000 | restored panes | 174, 221, 244, 174, 204 | 159, 187, 246, 158, 154 |
+| size step | 520,000 | book alone | 202, 184, 181, 179, 183 | 185, 192, 193, 193, 191 |
+| size step | 520,000 | restored panes | 213, 206, 207, 209, 212 | 207, 203, 202, 198, 206 |
+| old slider | 1,184,402 | book alone | 391, 356, 357, 383, 361 | 369, 355, 365, 403, 356 |
+| old slider | 1,184,402 | restored panes | 459, 438, 437, 478, 428 | 464, 497, 396, 529, 392 |
+| size step | 1,184,402 | book alone | 389, 394, 393, 389, 379 | 353, 354, 356, 358, 355 |
+| size step | 1,184,402 | restored panes | 386, 407, 393, 406, 407 | 381, 378, 385, 377, 380 |
+
+all twenty 260 kb desk samples held under 400 ms. on the megabyte chapter with restored panes, the step was faster than the slider on all five cold samples and all five warm samples. with the book alone, the cold medians were 389 and 361 ms respectively. two step samples exceeded the old cold maximum of 391.2 ms by at most 3 ms. all five warm step samples were within or below the slider's warm range.
+
+the earlier diagnostic measured about 175 ms of layout and 125 ms of style recalculation on the whole chapter. the final change keeps the existing position owner, skips forcing an already painted unit visible for a saved placement and focuses the segment before applying the step. the installed emulator's timing remains unverified because its mobile sheet dismissed before selection.
 
 **owner.** none yet: it needs a design, with reader-position, which owns the port. two shapes are open. blocks inside a unit skip their own layout off screen, by containment with a remembered size, and the port's owner holds the place while the estimates settle. or a long chapter is cut into several units, which changes addresses and what a selection may cross.
 

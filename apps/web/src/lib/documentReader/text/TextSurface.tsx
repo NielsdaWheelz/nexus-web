@@ -160,7 +160,12 @@ export default function TextSurface({
         };
         const anchor = "kind" in to && to.kind === "anchor";
         if (anchor && text.arrived(to)) return arrived();
-        let release = text.realize(to);
+        // A passage preserved through a resize is usually in an already-painted unit.
+        // Flipping its content visibility forces a second style pass over the chapter.
+        const unit = "offsetPx" in to && to.point.kind === "text"
+          ? column.current?.querySelector(`[data-reader-unit="${CSS.escape(to.point.unit)}"]`)
+          : null;
+        let release = unit?.checkVisibility({ contentVisibilityAuto: true }) ? null : text.realize(to);
         try {
           // A resize below the passage needs no correction. Waiting a frame
           // here would mistake continuing native inertia for a failed move.
@@ -177,7 +182,7 @@ export default function TextSurface({
               // destination under its normal content visibility.
               await nextFrame(signal);
               if (signal.aborted) return { kind: "Cancelled" };
-              release();
+              release?.();
               await nextFrame(signal);
               if (signal.aborted) return { kind: "Cancelled" };
               if (!text.arrived(to)) {
@@ -189,7 +194,7 @@ export default function TextSurface({
           }
           return { kind: "Unavailable", reason: "PositioningFailed" };
         } finally {
-          release();
+          release?.();
         }
       },
     };
