@@ -97,7 +97,7 @@ export const readerType = { "data-type-role": "reader" } as const;
 ```
 
 - **the reader role** keeps its rule: the margin's scale and cap, and leading as a number at every level. it reads `--reader-glyph` for its signs (16px from 20px of size); `data-type-scale` and its rule go, the margin's 14px override stays. `--reader-measure` is `calc(var(--reader-column) + var(--outline-text-start))`. the reading column alone sets `line-height: var(--reader-line)`; the frame's apparatus stays outside the role.
-- **the measure** is the column's content box. its padding and the pane's are outside it, so a pane's default is the measure plus both, taken when the pane opens. a step change re-sets the text inside an open pane and never resizes it. stored pane widths are kept.
+- **the measure** is the column's content box. its padding and the pane's are outside it, so a pane's default is the measure plus both. a step change re-sets the text inside an open pane and never resizes it. stored pane widths are kept. since the desk (`docs/desk.md`) a pane's width is its share of the row, and the default is the weight of a pane never sized: it is taken once, when the workspace opens, not per pane, so a step moves no pane and shelves none.
 - **the pane probe** measures `--reader-column` at the reader size. `estimatePrimaryWidthPx` goes; the probe already measures before paint.
 - **a unit's reserved height** is `--unit-lines` (its length over 65, set inline; one line at least. an image adds nothing to the estimate: a unit seen once keeps its rendered height) times `--reader-line`, in css.
 - **`ReaderContext.tsx`** keeps the pin-cursor observer, the cursor drain with its wake, retry and lock, and the cross-tab position relay. it exports no profile.

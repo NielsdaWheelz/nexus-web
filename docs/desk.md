@@ -2,7 +2,7 @@
 
 **promise.** the desk shows every pane you have, once, in one row, in your order. a shown pane shows its page. a shelved pane stands where it is as a spine with its name on it. press a spine and it opens where it stands, in the frame of the press. the desk never scrolls sideways, so the window's edge cuts no page. a pane leaves the desk only when you shelve or close it, or when you open something and the room is gone. then the pane you used longest ago is shelved, in place, where you can see it.
 
-**status.** built on 2026-12-10 on `feat/desk`, from main `a1940a88d`; not pushed, not merged. the plan was written against `821835309` and no owned file changed between them. model checked. owner answers of 2026-12-09 and 2026-12-10 are marked **(owner)**; the owner gave the go for code on 2026-12-10. the plan was held twice in review and the build was reviewed at every step ([review](#review)). what was not observed is in [records](#records). [prototype](https://claude.ai/artifact/H9Xd5XDhQvAJcBDardD4Vu) shows the look and the hands, not the store.
+**status.** built on 2026-12-10 on `feat/desk` and merged with main `35d3e03dc` (#1239, the reader's size steps), which landed during the build; not pushed, no pull request. the plan was written against `821835309`. model checked. owner answers of 2026-12-09 and 2026-12-10 are marked **(owner)**; the owner gave the go for code on 2026-12-10. the plan was held twice in review and the build was reviewed at every step ([review](#review)). what was not observed is in [records](#records). [prototype](https://claude.ai/artifact/H9Xd5XDhQvAJcBDardD4Vu) shows the look and the hands, not the store.
 
 **reading of the request.** "pane tabs" is the strip of pane chips above the desk. the view tabs inside a pane (`components/ui/Tabs.tsx`) stay.
 
@@ -35,7 +35,7 @@ the strip is a second drawing of the desk. every pane is on screen twice, or on 
 | spine | what a shelved pane draws: its kind, its name reading downward, a close. 28 px; 44 where any pointer is coarse. |
 | current | the one shown pane that holds the keys and the browser title. "active" leaves the copy. |
 | companion | a pane's inspector column (`WorkspaceSecondaryPane`), 280 to 720 px. |
-| short measure | 45 characters by the reader's estimate, about 440 px at an 18 px face. never under 320. |
+| short measure | 45 of the reader column's 65 characters, plus the column's 64 px of padding: 515 px at the default 21 px face, 472 at the smallest step and 665 at the largest. never under 320. read once, when the workspace opens (see [the reader's size](#decisions-and-their-costs)). |
 | need | what a shown pane must be able to have: the short measure, plus 280 if its companion is out. |
 | room | the desk has room for a set of panes when their needs and one spine for every other pane fit its width. |
 | slot | the width the desk gives a shown pane, companion included. |
@@ -46,7 +46,7 @@ the strip is a second drawing of the desk. every pane is on screen twice, or on 
 
 1. **one row, your order.** every pane is on the desk once: a slot or a spine.
 2. **always full, never sideways.** shown panes divide the width the spines leave, in proportion to their weights. a pane's weight is its stored width, or the reader's column if it has none, plus its companion's width if out. no slot is under 320 px, or 600 with a companion out. the pane's own rail (the reader's map, 32 px) comes out of its 320.
-3. **room.** with seven panes and no companion, a 1200 px desk has room for two, a 1680 desk for three, a 2320 desk for five.
+3. **room.** with seven panes and no companion, a 1200 px desk has room for two, a 1680 desk for three, a 2320 desk for four, at the default face. (the plan said five, at the 18 px face main had before its size steps.)
 4. **open.** press a spine, or arrive at a shelved pane any other way: a link that targets it, the palette, a fork, a deep link, the keys. it becomes current where it stands. while the desk lacks room, the shown pane used longest ago is shelved. the pane you came from is the most recent, so it stays wherever there is room for both.
 5. **a companion needs room too (owner).** a companion that comes out, by its control or by going back to a visit that had one, makes the least recent other panes yield until there is room. sending it back in opens nothing.
 6. **shelve.** the pane becomes a spine. the others take its width. nothing else opens. the desk keeps one pane shown: on the only shown pane the verb is dimmed with `the desk keeps one pane open.`, and the key says the same on the feedback line.
@@ -185,12 +185,12 @@ export function resized(now: ReadonlyMap<string, number>, state: WorkspaceState,
 
 storing `Drawn` for every shown pane makes the weights equal the pixels, so the next layout moves nothing. a lone companion patch would change its pane's weight and re-divide the desk.
 
-`lib/workspace/paneSizing.ts` keeps `estimatePrimaryWidthPx` and gains `shortMeasurePx(profile)`: the same estimate at `min(45, column_width_ch)`, never under `FLOOR_PX`. `primaryWidth` is deleted.
+`lib/workspace/paneSizing.ts` is deleted with `primaryWidth` and `estimatePrimaryWidthPx` (main's #1239 removed the profile they read). the host computes the short measure in one line from the store's `columnWidthPx`.
 
 `lib/workspace/model.ts`: `moveTo` keeps `primary_width_px` on every move. a width is now the pane's share of the desk, not a fit to a resource. the companion still survives only within one resource.
 
 **`lib/workspace/store.tsx`:**
-- `Data` gains `desk: Desk | null`, `lastUsed`, and the derived `shown` and `slots` (`slots` is empty with no desk), recomputed on a commit, `setDesk` and `setColumnWidth`. `lastUsed` starts as `used(state, [])`.
+- `Data` gains `desk: Desk | null`, `lastUsed`, and the derived `shown` and `slots` (`slots` is empty with no desk), recomputed on a commit and on `setDesk`. `columnWidthPx` is the width the store was created with and never changes: `setColumnWidth` is deleted. `lastUsed` starts as `used(state, [])`.
 - `commit` calls `settle`, then `used`.
 - commands:
 
@@ -207,7 +207,7 @@ storing `Drawn` for every shown pane makes the weights equal the pixels, so the 
 - `desktopMaximized` is deleted.
 
 **`components/workspace/WorkspaceHost.tsx`:**
-- **measure.** one `useLayoutEffect` reads the row's width and calls `setDesk({ widthPx, spinePx, shortPx: shortMeasurePx(profile) })`, widths rounded; `spinePx` is the computed `--pane-spine-width`. a `ResizeObserver` repeats it, at most once a frame. it sets a desk only when `getBrowserViewportKind()`, read in the effect, says desktop; else `setDesk(null)`. the hook's value is "desktop" on every device until hydration ends (`lib/renderEnvironment/provider.tsx:57-61`), and the installed app's deep link commits in that window (`store.tsx:829-831,897`).
+- **measure.** one `useLayoutEffect` reads the row's width and calls `setDesk({ widthPx, spinePx, shortPx })`, widths rounded, where `shortPx` is `max(FLOOR_PX, ceil((columnWidthPx − 64) × 45 / 65) + 64)`; `spinePx` is the computed `--pane-spine-width`. a `ResizeObserver` repeats it, at most once a frame. it sets a desk only when `getBrowserViewportKind()`, read in the effect, says desktop; else `setDesk(null)`. the hook's value is "desktop" on every device until hydration ends (`lib/renderEnvironment/provider.tsx:57-61`), and the installed app's deep link commits in that window (`store.tsx:829-831,897`).
 - **row.** `WorkspacePaneCanvas` stays (it restores scroll offsets across keyed moves) and loses `maximized` and `onWheel`. each pane keeps one keyed wrap, in order. the wrap holds a `PaneSpine` if the pane is shelved, and always the slot: the element around `PaneShell`, `hidden` and `inert` when shelved.
 - **slot width.** `width: slots.get(id)`. before the desk is measured: `flex: <weight> 1 0`, `min-width: FLOOR_PX`, and `slotPx` null.
 - **presented.** `isPresented` is `shown.includes(id)`; on a phone, and until the viewport is hydrated, the current pane. it replaces the canvas's in-view set (`:376,386`) and the old `isVisible`: a pane's body has one such fact, not two.
@@ -268,7 +268,7 @@ one pr, hard cut, three owners with no file in common. k's contracts above are f
 
 | owner | changes | deletes |
 | --- | --- | --- |
-| **k** core | new `lib/workspace/desk.ts`; `lib/workspace/{store.tsx,model.ts,paneSizing.ts}`; `lib/shortcuts.ts`; `lib/panes/{paneRouteModel.ts,paneChrome.tsx}` | `lib/workspace/paneControls.ts`; `lib/workspace/adjacentPaneKeybindings.ts`; `primaryWidth`; `desktopMaximized`, `maximizePane`, `restoreCanvas`, `minimizePane`, `resizePrimaryPane`; the strip constants; route widths |
+| **k** core | new `lib/workspace/desk.ts`; `lib/workspace/{store.tsx,model.ts}`; `lib/shortcuts.ts`; `lib/panes/{paneRouteModel.ts,paneChrome.tsx}` | `lib/workspace/paneControls.ts`; `lib/workspace/adjacentPaneKeybindings.ts`; `lib/workspace/paneSizing.ts`; `primaryWidth`; `desktopMaximized`, `maximizePane`, `restoreCanvas`, `minimizePane`, `resizePrimaryPane`; the strip constants; route widths |
 | **s** shell | `components/workspace/{WorkspaceHost.tsx,WorkspaceHost.module.css,WorkspacePaneCanvas.tsx,PaneShell.tsx,PaneShell.module.css,ResizeHandle.tsx,ResizeHandle.module.css,Companion.tsx,Companion.module.css}`; new `PaneSpine.{tsx,module.css}`; `components/ui/SurfaceHeader.tsx` (drops `onMouseDown`); `components/feedback/stage.ts` (a comment); `app/globals.css` (`--pane-spine-width` replaces `--pane-strip-height`); the two `intrinsicWidthPx` publishers | `components/workspace/WorkspacePaneStrip.{tsx,module.css}`; `components/workspace/usePaneCanvas.ts` |
 | **p** palette, settings | `lib/nexus/{model,rows}.ts`; `components/nexus/useNexusController.ts`; `app/(authenticated)/settings/keybindings/KeybindingsPaneBody.tsx` | the palette's `mru` |
 
@@ -308,6 +308,7 @@ a review of the cases found six rows sound, eleven weak and one wrong: an assert
 | 19 | – | focus a pane's search field; all four chords | the title, the shown panes and the spines do not change. the field keeps focus. |
 | 20 | – | 390 × 844; the header and its menu | no `Shelve`, no `Open alone`, no desk close. |
 | 21 | – | one library open twice, both shelved | each spine's spoken name carries its detail and `pane i of n`. |
+| 22 | – | a book beside another pane; step its size up twice and down once | the text changes size. no pane's width changes, to the pixel. the same panes show and the same spines stand. |
 
 ## proof and delivery
 
@@ -319,7 +320,9 @@ the lab runs in a second checkout at the revision under test, with its own synth
 3. **refactor.** apply the house rules. report the line budget. get an independent adversarial review of the diff.
 4. **finish.** delete the lab cases and the table test. update the records. the model and this doc remain.
 
-**as built.** red: nineteen cases on the base `86298d372`; eleven red at their first target-only assertion, seven guards passing, and 18 failing as a guard because the base's phone palette said `minimized` (it is a red row). green: the core, shell and palette were written without sight of the cases and passed them with one product change, 18's. the final commit `bee22e150` passed all twenty-two cases in two full runs, the fifth and seventh of seven, so not twice in a row as the bar above asks: four runs each lost one or two cases, different ones each time, in the fixture's page load, to `net::ERR_NETWORK_CHANGED` from other labs' docker networks on the shared host, and one run never logged in for the same cause. no run failed an assertion about the desk. before the last one-line change the tree passed twice in a row. press to first frame, seven samples each: a spine 64 to 163 ms and once 312 ms while the model checker ran beside it; a companion 40 to 109 ms. the model was re-run on the final tree: 63,856 states, no error. `./scripts/test` passes on it, with both packages built and the css token and icon checks. the cases and the table test are deleted. line budget against main: +1,131 −1,692 in `apps/web/src`, 47 files. step 0's reproduction of [pane-resize-clamped-anchor](issues/pane-resize-clamped-anchor.md) was not done: it needs firefox and a library of two hundred entries, and the lab is chromium; journey 12 guards the reader's first line instead. evidence is in `~/.local/state/nexus/desk/` on the build host, outside the repo.
+**as built.** red: nineteen cases on the base `86298d372`; eleven red at their first target-only assertion, seven guards passing, and 18 failing as a guard because the base's phone palette said `minimized` (it is a red row). green: the core, shell and palette were written without sight of the cases and passed them with one product change, 18's. the final commit `bee22e150` passed all twenty-two cases in two full runs, the fifth and seventh of seven, so not twice in a row as the bar above asks: four runs each lost one or two cases, different ones each time, in the fixture's page load, to `net::ERR_NETWORK_CHANGED` from other labs' docker networks on the shared host, and one run never logged in for the same cause. no run failed an assertion about the desk. before the last one-line change the tree passed twice in a row. press to first frame, seven samples each: a spine 64 to 163 ms and once 312 ms while the model checker ran beside it; a companion 40 to 109 ms. the model was re-run on the final tree: 63,856 states, no error. `./scripts/test` passes on it, with both packages built and the css token and icon checks. 
+
+**after main moved.** main's #1239 touched eight of the desk's files and four conflicted. the merge kept both: the desk's deletions, the reader's steps, and #1239's contract by the rule under [the reader's size](#decisions-and-their-costs). journey 11's link and journey 16's window were adapted to main's app, and journey 22 added. the merged tree passed all twenty-three cases twice in a row, and the final commit `832bd3807`, one line later, twice in a row again; over those runs a spine's press drew in 52 to 123 ms and a companion's in 49 to 117 ms. a reviewer feared the `hydrated` gate now blanked shown panes for a frame at load; measured over fourteen frames it does not, and a phone never holds more than one pane's body, so the gate stays. `./scripts/test` passes on the final tree. line budget against main: +1,130 −1,703 in `apps/web/src`, 47 files. the cases and the table test are deleted.  step 0's reproduction of [pane-resize-clamped-anchor](issues/pane-resize-clamped-anchor.md) was not done: it needs firefox and a library of two hundred entries, and the lab is chromium; journey 12 guards the reader's first line instead. evidence is in `~/.local/state/nexus/desk/` on the build host, outside the repo.
 
 ## decisions and their costs
 
@@ -347,6 +350,7 @@ the lab runs in a second checkout at the revision under test, with its own synth
 - **a spine has two acts and no menu.** open alone is one step further: open, then the key or the header's menu. a hold on a spine is free for the drag.
 - **no desk, no desk verbs.** a phone, and a desktop before its first measure, refuse shelve and open alone and derive nothing. the host asks the browser for its width class in the effect, because the hook says "desktop" on every device until hydration ends.
 - **too many spines narrow; they do not scroll or stack.** cost: past about thirty on a laptop a spine is a sliver with a tooltip. seen in the lab: thirty panes in an 800 px desk are twenty-nine blank slivers of 16 px, named only by hover, focus or the palette; in a 1,680 px desk all thirty keep their names. the one shown pane, at its 320 px floor, truncates its own title.
+- **the reader's size: the desk reads the column once.** main's #1239 landed during the build with the contract "an open pane keeps its width through a step change". on the desk a step could move panes two ways: through the weight of a pane never sized, and through the short measure, which decides how many panes show. so the store keeps the column width it was created with, and both read that. a step moves nothing; a reload takes the new measure. main's own device for this, a per-pane default width frozen at opening, went with the canvas. cost: after a step up, a pane at its need holds fewer than 45 characters until a reload (from the smallest face to the largest, about 29). a window that crosses the phone's width, or a tablet turned, keeps the measure of the class it opened in, about 13% short on the desk.
 - **the ribbon overlaps the back button's box by 12 px.** the header's gutter is narrower than a mark large enough to read as the current pane's. presses pass through it and the chevron stays clear. cost: the button's hover fill shows behind the ribbon's foot.
 - **no reorder key on the desk.** the palette's list keeps it.
 - **tests are deleted at finish.** the model is the durable proof of the rules. cost: nothing in the repo re-checks the shell.
@@ -413,6 +417,7 @@ the text after the second pass has had no independent read.
 | the look, from eleven lab stills | six defects fixed: a foot line under every spine that made the run a toolbar, a ribbon too small to be the mark, a hovered spine equal to its divider, no divider before the desk's verbs, a ghost fainter than a hovered spine, a close shown after a mouse press. one refused: the view tabs' brass underline is also an accent at rest, and changing it is app-wide. |
 | refactor | seventeen cuts proposed, each checked by a second reader; fifteen applied, two refused by the worker because they changed timing or a portal's focus. the desk's key hook was inlined into the host and `"NoDesk"` merged into `"NotShown"`. a load-time blink was found by reading and fixed: the fade ran on mount, so every server-painted pane dropped to nothing at hydration. |
 | the refactor commit | two readers compared it with its parent, one by 300,000 random states through the old and new `slots` and `resized`: no disagreement. one minor fixed: a widened phone no longer faded in its new panes. |
+| the merge with main | two readers compared it with both parents. nothing lost, nothing brought back. three minors: the short measure scaled the column's padding and held 43 characters, fixed; the plan's lines on the measure were stale, corrected; a feared blank frame at load, measured and refuted. the two costs of reading the column once are under decisions. |
 
 ## owner answers
 
