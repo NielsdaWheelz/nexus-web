@@ -9,9 +9,10 @@ import Artwork, { remoteArtwork } from "@/components/ui/Artwork";
 import ResourceRow from "@/components/ui/ResourceRow";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import type { FeedActionSubject } from "@/lib/actions/inlineActions";
+import type { Schema } from "@/lib/api/wire";
 import MediaIdentity, { MediaFacts } from "@/components/media/MediaIdentity";
 import { useMediaRevalidate, useMediaSummaries } from "@/lib/media/MediaSummaryProvider";
-import { useResolvedResourceItem, type MediaSummary } from "@/lib/media/mediaSummary";
+import { useResolvedResourceItem } from "@/lib/media/mediaSummary";
 import { canonicalFeedThing, type Subject } from "@/lib/menus/subject";
 import { resourceMetadata } from "@/lib/resources/metadata";
 import type { ResourceItem } from "@/lib/resources/items";
@@ -29,11 +30,12 @@ type MatchMethod = Parameters<typeof resourceMetadata>[0]["matchMethod"];
 
 export default function ResourceIndexRow({
   item: supplied, occurrenceKey, excerpt, match = null, matchMethod = null,
-  occurrenceLabel, podcastSubject, actionSummary: seededOwner, revalidateFeeds, afterRemoval,
+  occurrenceLabel, podcastSubject, actionOwner, revalidateFeeds, revalidateSearch, afterRemoval,
 }: {
   podcastSubject?: FeedActionSubject;
-  actionSummary: MediaSummary | null;
+  actionOwner: Schema<"SearchResourceOut">["action_owner"];
   revalidateFeeds: () => void;
+  revalidateSearch: () => void;
   afterRemoval?: () => HTMLElement | null;
   item: ResourceItem;
   occurrenceKey: string;
@@ -45,6 +47,7 @@ export default function ResourceIndexRow({
   const pane = usePaneRuntime();
   const revalidate = useMediaRevalidate();
   const item = useResolvedResourceItem(supplied);
+  const seededOwner = actionOwner?.kind === "Media" ? actionOwner.summary : null;
   const retainedOwner = useMediaSummaries(seededOwner ? [seededOwner] : []);
   const parsed = parseResourceRef(item.ref);
   // justify-defect: canonical row identity must satisfy the resource-ref grammar.
@@ -98,16 +101,18 @@ export default function ResourceIndexRow({
   const href = item.activation.href;
   const feed = podcastSubject ? canonicalFeedThing(podcastSubject) : null;
   const ownerMedia = seededOwner === null ? summary : retainedOwner.resolve(seededOwner);
+  const library = actionOwner?.kind === "Library" && !item.missing
+    && item.action_ref === `library:${actionOwner.library.id}` ? actionOwner.library : null;
   const subject: Subject = {
-    head: { title: ownerMedia?.title ?? title, byline: (summary?.contributors ?? contributors).map(credit => credit.credited_name).join(", "),
+    head: { title: ownerMedia?.title ?? library?.name ?? title, byline: (summary?.contributors ?? contributors).map(credit => credit.credited_name).join(", "),
       cover: remoteArtwork(summary?.show?.image_url ?? (body.kind === "named" ? body.image_url : null)) },
     thing: ownerMedia ? { kind: "Media", summary: ownerMedia, href: `/media/${ownerMedia.media_id}`,
       playbackSource: null, knownDescriptor: null }
-      : feed ?? { kind: "Ref" },
+      : library ? { kind: "Library", library } : feed ?? { kind: "Ref" },
     open: pane && href ? { originPaneId: pane.paneId, target: { href, labelHint: item.label } } : null,
     link: itemLinkSource(item), here: [],
     revalidate: seededOwner ? retainedOwner.retry
-      : summary ? () => revalidate([summary.media_id]) : feed ? revalidateFeeds : () => {},
+      : summary ? () => revalidate([summary.media_id]) : library ? revalidateSearch : feed ? revalidateFeeds : () => {},
   };
   const hasMenu = subject.thing.kind !== "Ref" || subject.open !== null || subject.link !== null;
   const { thing, more } = useThingMenu(() => subject, { returnFocus: () => returnFocus() ?? afterRemoval?.() ?? null });

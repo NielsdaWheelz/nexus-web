@@ -34,6 +34,8 @@ from nexus.logging import get_logger
 from nexus.schemas.search import (
     NameMatch,
     PreviewPhase,
+    SearchActionOwnerOut,
+    SearchMediaActionOwnerOut,
     SearchOccurrenceOut,
     SearchPassagesResponse,
     SearchPhase,
@@ -296,15 +298,23 @@ def _present(
             db, viewer_id=viewer_id, media_ids=sorted({ref.id for ref in media_refs.values()})
         )
         media_by_occurrence = {
-            key: media[ref.id] for key, ref in media_refs.items() if ref.id in media
+            key: SearchMediaActionOwnerOut(kind="Media", summary=media[ref.id])
+            for key, ref in media_refs.items()
+            if ref.id in media
         }
+        library_owners = navigation.library_action_owners(
+            db, viewer_id=viewer_id, items=[shown[key][0] for key in keys]
+        )
+
+        def action_owner(key: tuple[str, UUID | None]) -> SearchActionOwnerOut | None:
+            return media_by_occurrence.get(key) or library_owners.get(shown[key][0].action_ref)
 
         def occurrence(hit: DiscoveryHit, *, nested: bool = False) -> SearchOccurrenceOut:
             key = hit.ref.uri, hit.reading_media_id
             item, match = shown[key]
             return SearchOccurrenceOut(
                 item=item,
-                media_action_owner=None if nested else media_by_occurrence.get(key),
+                action_owner=None if nested else action_owner(key),
                 match=match,
                 match_method="lexical" if hit.lexical else "semantic",
                 matched_field="annotation"
@@ -322,7 +332,7 @@ def _present(
                 SearchResourceOut(
                     section=row.section,
                     item=item,
-                    media_action_owner=media_by_occurrence.get(key),
+                    action_owner=action_owner(key),
                     name_match=cast(
                         NameMatch | None, (None, "substring", "prefix", "exact")[row.own.name_tier]
                     )

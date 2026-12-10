@@ -1,11 +1,13 @@
 import type { ActionId } from "@/lib/actions/catalog";
 import { ResourceActionFailure, type ActionCommand } from "@/lib/actions/command";
 import type { ActionContext, Overlay } from "@/lib/actions/ResourceActionsProvider";
+import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
 import type { MetadataSubject } from "@/lib/actions/subjects";
 import { admissionRefusal } from "@/lib/api/client";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
 import { createRandomId } from "@/lib/createRandomId";
 import type { LecternChoice } from "@/lib/lectern/lectern";
+import { deleteLibrary, leaveLibrary } from "@/lib/libraries/api";
 import { installedApp, remoteReady } from "@/lib/native/admission";
 import { resourceShareTarget } from "@/lib/sharing/targets";
 import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
@@ -14,6 +16,7 @@ import type { MenuOrigin } from "../subject";
 export type Run = (command: ActionCommand) => Promise<void> | void;
 const reviewActions = {
   CollectionLectern: "AddUnfinishedToLectern",
+  LibrarySettings: "LibrarySettings",
   TranscribePodcastEpisodes: "TranscribePodcastEpisodes",
   PodcastSettings: "PodcastSettings",
   FeedLibraries: "FeedLibraries",
@@ -32,6 +35,7 @@ type ChoiceOperands = {
   Undo: { readonly key: string };
   Lectern: { readonly id: string; readonly control: LecternChoice };
   MediaLibraries: { readonly id: string };
+  LibraryExit: { readonly libraryId: string; readonly verb: "DeleteLibrary" | "LeaveLibrary" };
 };
 type Act = keyof ChoiceOperands;
 export type ResourceIntent = { [K in Act]: { readonly act: K } & ChoiceOperands[K] }[Act];
@@ -76,6 +80,7 @@ const membership = {
   Ensure: { write: "ensure", fact: "added to lectern." },
   Remove: { write: "remove", fact: "removed from lectern." },
 } as const;
+const leave = { DeleteLibrary: deleteLibrary, LeaveLibrary: leaveLibrary };
 
 const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: ResourceRuntime) => ReturnType<Run> } = {
   Review: ({ overlay }, { command, ctx, focus }) => {
@@ -118,6 +123,11 @@ const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: Resour
   },
   MediaLibraries: ({ id }, { command, ctx, focus }) => command("LibraryPlacement",
     () => ctx.openLibraryPlacement([{ kind: "Media", id }], focus), { remote: true }),
+  LibraryExit: ({ ref, libraryId, verb }, { command, ctx, focus }) => command(verb, async acknowledge => {
+    await leave[verb](libraryId);
+    acknowledge();
+    if (ctx.isActive()) settleDeletedResourcePanes({ workspace: ctx.workspace(), deletedRef: ref, fallbackHref: "/libraries" });
+  }, { remote: true, rawWrite: true, tracked: true, afterRemoval: focus.returnFocusFallback }),
 };
 
 export function performResource<A extends Act>(choice: ResourceChoice<A>, ctx: ActionContext, run: Run, origin: MenuOrigin): ReturnType<Run> {

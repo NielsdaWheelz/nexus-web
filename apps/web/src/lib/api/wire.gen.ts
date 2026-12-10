@@ -14287,6 +14287,15 @@ export interface components {
             /** Reading Ref */
             reading_ref: string;
         };
+        /** SearchLibraryActionOwnerOut */
+        SearchLibraryActionOwnerOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Library";
+            library: components["schemas"]["LibraryOut"];
+        };
         /** SearchMatchOut */
         SearchMatchOut: {
             excerpt: components["schemas"]["ExcerptOut"];
@@ -14300,8 +14309,19 @@ export interface components {
             /** Start */
             start: number;
         };
+        /** SearchMediaActionOwnerOut */
+        SearchMediaActionOwnerOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Media";
+            summary: components["schemas"]["MediaSummaryOut"];
+        };
         /** SearchOccurrenceOut */
         SearchOccurrenceOut: {
+            /** Action Owner */
+            action_owner: (components["schemas"]["SearchMediaActionOwnerOut"] | components["schemas"]["SearchLibraryActionOwnerOut"]) | null;
             item: components["schemas"]["ResourceItemOut"];
             match: components["schemas"]["SearchMatchOut"] | null;
             /**
@@ -14311,7 +14331,6 @@ export interface components {
             match_method: "lexical" | "semantic";
             /** Matched Field */
             matched_field: ("quote" | "annotation") | null;
-            media_action_owner: components["schemas"]["MediaSummaryOut"] | null;
         };
         /** SearchPageInfo */
         SearchPageInfo: {
@@ -14437,6 +14456,8 @@ export interface components {
         };
         /** SearchResourceOut */
         SearchResourceOut: {
+            /** Action Owner */
+            action_owner: (components["schemas"]["SearchMediaActionOwnerOut"] | components["schemas"]["SearchLibraryActionOwnerOut"]) | null;
             item: components["schemas"]["ResourceItemOut"];
             match: components["schemas"]["SearchMatchOut"] | null;
             /** Match Method */
@@ -14444,7 +14465,6 @@ export interface components {
             /** Matched Field */
             matched_field: ("quote" | "annotation") | null;
             matching_passage: components["schemas"]["SearchOccurrenceOut"] | null;
-            media_action_owner: components["schemas"]["MediaSummaryOut"] | null;
             /** Name Match */
             name_match: ("exact" | "prefix" | "substring") | null;
             /**

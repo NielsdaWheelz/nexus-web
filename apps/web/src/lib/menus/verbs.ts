@@ -9,6 +9,7 @@ import { SLOTS, verbDefinition, type Ask, type VerbId } from "./catalog";
 import { externalChoices, type ExternalChoice } from "./external";
 import { feedChoices, type FeedChoice } from "./feed";
 import { lecternRow } from "./lectern";
+import { libraryChoices } from "./library";
 import type { ResourceChoice, ResourceIntent } from "./perform/command";
 import type { MediaChoice, MediaIntent } from "./perform/media";
 import type { HereChoice, MediaThing, MenuHead, OpenTarget, Subject } from "./subject";
@@ -72,6 +73,7 @@ export function verbs(subject: Subject, device: Device): Menu | null {
   const thing = subject.thing;
   switch (thing.kind) {
     case "Media": mediaChoices(thing, device, add, block); break;
+    case "Library": libraryChoices(thing, device, add); break;
     case "External": externalChoices(thing, device, add, block); break;
     case "Feed":
     case "FeedRead":

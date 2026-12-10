@@ -15,6 +15,7 @@ from typing import Literal, assert_never
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.engine import MappingResult
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import can_read_media, can_restore_media
@@ -108,13 +109,12 @@ class LibraryAccess:
         )
 
 
-def access(db: Session, viewer_id: UUID, library_id: UUID, *, lock: bool) -> LibraryAccess:
-    """The library and the viewer's role; E_LIBRARY_NOT_FOUND for a non-member.
-    `lock` takes the library row lock (READ COMMITTED writers only)."""
+def _access_rows(
+    db: Session, viewer_id: UUID, library_ids: Sequence[UUID], *, lock: bool
+) -> MappingResult:
     # an owner's delete capability is the role-independent mutability decision.
-    row = (
-        db.execute(
-            text(f"""
+    return db.execute(
+        text(f"""
                 SELECT l.id, l.name, l.owner_user_id, l.is_default, l.system_key,
                        l.order_revision, m.role, caps.*, owner_caps.can_delete AS mutable
                 FROM libraries l
@@ -125,16 +125,31 @@ def access(db: Session, viewer_id: UUID, library_id: UUID, *, lock: bool) -> Lib
                 CROSS JOIN LATERAL public.library_capabilities(
                     l.is_default, l.system_key IS NOT NULL, is_owner => true, is_admin => true
                 ) owner_caps
-                WHERE l.id = :library_id {"FOR UPDATE OF l" if lock else ""}
+                WHERE l.id = ANY(:library_ids) {"FOR UPDATE OF l" if lock else ""}
             """),
-            {"library_id": library_id, "viewer_id": viewer_id},
-        )
-        .mappings()
-        .first()
-    )
+        {"library_ids": list(library_ids), "viewer_id": viewer_id},
+    ).mappings()
+
+
+def access(db: Session, viewer_id: UUID, library_id: UUID, *, lock: bool) -> LibraryAccess:
+    """The library and the viewer's role; E_LIBRARY_NOT_FOUND for a non-member.
+    `lock` takes the library row lock (READ COMMITTED writers only)."""
+    row = _access_rows(db, viewer_id, [library_id], lock=lock).first()
     if row is None:
         raise NotFoundError(ApiErrorCode.E_LIBRARY_NOT_FOUND, "Library not found")
     return LibraryAccess(**row)
+
+
+def library_summaries(
+    db: Session, *, viewer_id: UUID, library_ids: Sequence[UUID]
+) -> dict[UUID, LibraryOut]:
+    """Current viewer facts for the requested libraries they may see."""
+    if not library_ids:
+        return {}
+    return {
+        row["id"]: LibraryAccess(**row).out()
+        for row in _access_rows(db, viewer_id, library_ids, lock=False)
+    }
 
 
 def lock_library_rows_in_order(db: Session, library_ids: Sequence[UUID]) -> list[UUID]:

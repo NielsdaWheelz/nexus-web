@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from nexus.schemas.closed import Closed
+from nexus.schemas.library import LibraryOut
 from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.schemas.resource_items import ExcerptOut, ResourceItemOut
 from nexus.schemas.search_types import SearchPageInfo
@@ -27,9 +28,24 @@ class SearchMatchOut(Closed):
     ranges: list[SearchMatchRangeOut]
 
 
+class SearchMediaActionOwnerOut(Closed):
+    kind: Literal["Media"]
+    summary: MediaSummaryOut
+
+
+class SearchLibraryActionOwnerOut(Closed):
+    kind: Literal["Library"]
+    library: LibraryOut
+
+
+SearchActionOwnerOut = Annotated[
+    SearchMediaActionOwnerOut | SearchLibraryActionOwnerOut, Field(discriminator="kind")
+]
+
+
 class SearchOccurrenceOut(Closed):
     item: ResourceItemOut
-    media_action_owner: MediaSummaryOut | None
+    action_owner: SearchActionOwnerOut | None
     match: SearchMatchOut | None
     match_method: MatchMethod
     matched_field: Literal["quote", "annotation"] | None
@@ -38,7 +54,7 @@ class SearchOccurrenceOut(Closed):
 class SearchResourceOut(Closed):
     section: Literal["primary", "saved", "inside"]
     item: ResourceItemOut
-    media_action_owner: MediaSummaryOut | None
+    action_owner: SearchActionOwnerOut | None
     name_match: NameMatch | None
     match: SearchMatchOut | None
     match_method: MatchMethod | None

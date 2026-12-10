@@ -20,6 +20,8 @@ export type MediaThing = Readonly<{
   knownDescriptor: PlayerDescriptor | null;
 }>;
 
+export type LibraryThing = Readonly<{ kind: "Library"; library: Schema<"LibraryOut"> }>;
+
 type FeedIdentity = Readonly<{ id: string; kind: Schema<"FeedIndexItemOut">["kind"]; title: string }>;
 type CanonicalFeed = Extract<FeedActionResolution, { kind: "Canonical" }>;
 export type UnresolvedFeedFacts = Exclude<FeedActionFacts, { kind: "Ready" }>
@@ -31,7 +33,7 @@ export type DiscoveryThing = Readonly<{
   candidate: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;
   facts: UnresolvedFeedFacts;
 }>;
-export type Thing = MediaThing | ExternalThing | FeedThing | FeedReadThing | DiscoveryThing | { readonly kind: "Ref" };
+export type Thing = MediaThing | LibraryThing | ExternalThing | FeedThing | FeedReadThing | DiscoveryThing | { readonly kind: "Ref" };
 
 export function feedRef({ id, kind }: FeedIdentity): string {
   return `${kind === "podcast" ? "podcast" : "feed"}:${id}`;

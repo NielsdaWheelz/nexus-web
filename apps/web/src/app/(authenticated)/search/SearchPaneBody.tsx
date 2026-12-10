@@ -437,7 +437,8 @@ function SearchResults({ query, accountId, shown, inputRef, commit, collation }:
     return holdingWithdrawal
       ? <li key={id} data-collection-row-id={id} style={heldDiscoverySlotStyle(slotHeights.get(id) ?? null)} aria-hidden="true" />
       : <SearchResult key={id} row={row} selection={visit.selection} podcastSubject={stale ? undefined : podcastFor(row)}
-          revalidateFeeds={() => actionFacts.revalidate({ passive: true })} afterRemoval={afterRemoval(group, index)} />;
+          revalidateFeeds={() => actionFacts.revalidate({ passive: true })}
+          revalidateSearch={() => selected.revalidate({ passive: true })} afterRemoval={afterRemoval(group, index)} />;
   };
   return <PaneRefreshAnchor identity={visit.adopted?.key ?? key} value={refreshValue} ready={enabled && !stale}>
     <div ref={root} data-pane-return-scope="Search.Results" onPointerDownCapture={select} onFocusCapture={select} onKeyDownCapture={event => {
@@ -528,9 +529,9 @@ function LocalResult({ match, runtime }: { match: LocalMatch; runtime: ReturnTyp
 }
 
 /** A matching passage owns the single evidence slot and its exact destination. */
-function SearchResult({ row, selection, podcastSubject, revalidateFeeds, afterRemoval }: {
+function SearchResult({ row, selection, podcastSubject, revalidateFeeds, revalidateSearch, afterRemoval }: {
   row: Row; selection: Selection | null; podcastSubject?: FeedActionSubject;
-  revalidateFeeds: () => void; afterRemoval?: () => HTMLElement | null;
+  revalidateFeeds: () => void; revalidateSearch: () => void; afterRemoval?: () => HTMLElement | null;
 }) {
   const runtime = usePaneRuntime();
   const evidence = ("matching_passage" in row ? row.matching_passage : null) ?? row;
@@ -556,7 +557,8 @@ function SearchResult({ row, selection, podcastSubject, revalidateFeeds, afterRe
   const href = item.activation.href;
   const displayItem = row.item.ref === selection?.ref ? { ...row.item, activation: selection.activation } : row.item;
   return <ResourceIndexRow
-    item={displayItem} podcastSubject={podcastSubject} actionSummary={row.media_action_owner} revalidateFeeds={revalidateFeeds}
+    item={displayItem} podcastSubject={podcastSubject} actionOwner={row.action_owner}
+    revalidateFeeds={revalidateFeeds} revalidateSearch={revalidateSearch}
     afterRemoval={afterRemoval} occurrenceKey={`search:${row.item.ref}`} match={row.match} matchMethod={row.match_method}
     occurrenceLabel={evidence !== row ? ["matching passage", item.preview.source?.location_label].filter(Boolean).join(" · ") : undefined}
     excerpt={<>
