@@ -1,3 +1,6 @@
+@property --reader-content-inset-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --reader-occlusion-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
 .frame {
   position: relative;
   display: flex;
@@ -388,11 +391,11 @@
   scroll-padding-top: calc(var(--reader-content-inset-top, 0px) + var(--space-4));
 }
 
-/* The trailing space must not enlarge the box that measures its own inset. */
 :is(.scrollport, .pdfScrollport)::after {
+  --reader-content-inset-bottom: inherit;
   content: "";
   display: block;
-  block-size: calc(var(--reader-content-inset-bottom, 0px) + var(--reader-feedback-height, 0px));
+  block-size: calc(var(--reader-content-inset-bottom) + var(--reader-feedback-height, 0px));
 }
 
 /* Opening/failure content owns its scroll and clears the shown pane envelope. */
