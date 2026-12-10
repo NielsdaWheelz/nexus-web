@@ -226,10 +226,48 @@ function rehypeCitationAdjacency({ byIndex, live, passages }: CitationView) {
       const ordinal = child.properties["data-nexus-citation"];
       return typeof ordinal === "string" && (live || byIndex.has(ordinal) && passages.has(ordinal));
     };
-    // Move only the final grapheme and any following space. Formatting is
-    // transparent to line breaking; links and code are not split or duplicated.
-    const keepEnd = (children: Root["children"], end: number, into: Element["children"]): boolean => {
-      for (let index = end - 1; index >= 0; index--) {
+    const transparent = (node: Element) => node.tagName === "em" || node.tagName === "strong" || node.tagName === "del"
+      || node.tagName === "span" && Object.hasOwn(node.properties, "data-verbatim");
+    type Piece = { node: Element["children"][number]; mark?: Element };
+
+    // Expose markers in inline reading order. Only their transparent formatting
+    // ancestors split; the marker itself and opaque links and code stay intact.
+    const expose = (children: Element["children"]): Piece[] => {
+      const pieces: Piece[] = [];
+      for (const node of children) {
+        if (node.type === "element") {
+          if (marker(node)) { pieces.push({ node, mark: node }); continue; }
+          if (transparent(node)) {
+            const inner = expose(node.children);
+            if (inner.some(piece => piece.mark)) {
+              let run: Element | null = null;
+              for (const piece of inner) {
+                if (piece.mark) {
+                  pieces.push({ node: { ...node, children: [piece.node] }, mark: piece.mark });
+                  run = null;
+                } else {
+                  if (run === null) {
+                    run = { ...node, children: [] };
+                    pieces.push({ node: run });
+                  }
+                  run.children.push(piece.node);
+                }
+              }
+              continue;
+            }
+          } else {
+            visit(node);
+          }
+        }
+        pieces.push({ node });
+      }
+      return pieces;
+    };
+
+    // Move only the final grapheme and surrounding space into the unbreakable
+    // cluster. Leave the original printable characters and formatting intact.
+    const keepEnd = (children: Element["children"], into: Element["children"]): boolean => {
+      for (let index = children.length - 1; index >= 0; index--) {
         const child = children[index];
         if (child.type === "text") {
           const last = child.value.trimEnd().length;
@@ -237,10 +275,9 @@ function rehypeCitationAdjacency({ byIndex, live, passages }: CitationView) {
           into.unshift({ ...child, value: child.value.slice(start) });
           child.value = child.value.slice(0, start);
           if (last > 0) return true;
-        } else if (child.type === "element" && (child.tagName === "em" || child.tagName === "strong" || child.tagName === "del"
-          || child.tagName === "span" && Object.hasOwn(child.properties, "data-verbatim"))) {
+        } else if (child.type === "element" && transparent(child)) {
           const suffix: Element["children"] = [];
-          const done = keepEnd(child.children, child.children.length, suffix);
+          const done = keepEnd(child.children, suffix);
           if (suffix.length) into.unshift({ ...child, children: suffix });
           if (done) return true;
         } else {
@@ -249,26 +286,29 @@ function rehypeCitationAdjacency({ byIndex, live, passages }: CitationView) {
       }
       return false;
     };
-    const visit = (node: Root | Element) => {
-      for (let index = 0; index < node.children.length; index++) {
-        const child = node.children[index];
-        if (child.type !== "element" || !marker(child)) {
-          if (child.type === "element") visit(child);
-          continue;
+
+    const visit = (node: Element) => {
+      if (node.tagName === "a" || node.tagName === "code") return;
+      const pieces = expose(node.children);
+      if (!pieces.some(piece => piece.mark)) return;
+      const children: Element["children"] = [];
+      let group: Element | null = null;
+      for (const piece of pieces) {
+        if (!piece.mark) {
+          children.push(piece.node);
+          group = null;
+        } else if (group) {
+          piece.mark.properties["data-citation-adjacent"] = true;
+          group.children.push(piece.node);
+        } else {
+          group = { type: "element", tagName: "span", properties: { className: [styles.citationGroup] }, children: [piece.node] };
+          keepEnd(children, group.children);
+          children.push(group);
         }
-        const group: Element = { type: "element", tagName: "span", properties: { className: [styles.citationGroup] }, children: [child] };
-        let next = node.children[index + 1];
-        while (next?.type === "element" && marker(next)) {
-          next.properties["data-citation-adjacent"] = true;
-          group.children.push(next);
-          node.children.splice(index + 1, 1);
-          next = node.children[index + 1];
-        }
-        keepEnd(node.children, index, group.children);
-        node.children[index] = group;
       }
+      node.children = children;
     };
-    visit(tree);
+    for (const child of tree.children) if (child.type === "element") visit(child);
   };
 }
 
