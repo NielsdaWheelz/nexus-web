@@ -285,6 +285,7 @@ export default function OracleReadingPaneBody() {
                       <span className={styles.citation}>
                         <ReaderCitation
                           {...passage.citation}
+                          revalidate={() => detail.revalidate({ passive: true })}
                         />
                       </span>
                     )}

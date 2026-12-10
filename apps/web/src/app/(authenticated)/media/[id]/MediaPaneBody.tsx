@@ -1006,7 +1006,7 @@ function MediaPane({ record, lease, overlay }: {
         apparatusDestination={apparatusDestination}
         onSeekTime={transcript ? seek : undefined}
         renderPostActions={(unit) => unit.xPost ? <PostActions key={JSON.stringify([unit.id, unit.xPost.owner?.capture_id ?? null])} post={unit.xPost} hostMediaId={id} state={postSaves} /> : null}
-        renderCitation={citation => <ReaderCitation {...citation} />}
+        renderCitation={citation => <ReaderCitation {...citation} revalidate={() => record.revalidate({ passive: true })} />}
         renderEmbed={(occurrence) => {
           const embed = embeds.find((e) => e.occurrence_key === occurrence);
           return embed ? <EmbedCard embed={embed} reader={reader} /> : null;

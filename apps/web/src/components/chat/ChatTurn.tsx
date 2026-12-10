@@ -178,7 +178,7 @@ export default function ChatTurn({ turn, passage, refresh, revalidateMenu, onIns
     </div>
     <div className={styles.message} data-message-id={message.id} data-role="assistant" role="group" aria-label="librarian answer">
       {text || pending ? <div className={styles.answer} data-message-content="true"><MarkdownMessage content={text} citations={message.citations} live={pending} citationPreview={inlineAttachments}
-        citationPassages={citationPassages} passage={passage?.messageId === message.id ? passage : null} /></div> : null}
+        citationPassages={citationPassages} passage={passage?.messageId === message.id ? passage : null} revalidate={revalidateMenu} /></div> : null}
       {message.status === "cancelled" || message.status === "error" ? <Fact line={failedLine} verbs={saved.can_retry ? [{ label: "retry", commandKey: `retry ${saved.run_id}`, disabledReason: retryBlocked ?? undefined, run: onRetry }] : undefined} /> : null}
       {run?.publication_warning ? <Fact line={{ fact: "couldn’t attach citations.", reason: "the answer is complete." }} /> : null}
       {live?.link.kind === "Failed" ? <Failed error={live.link.error} noun="live updates" retry={{ run: check, busy: false }} /> : live?.link.kind === "Lost" ? <Fact line={{ fact: "live updates stopped." }} verbs={[{ label: "check", commandKey: `check ${saved.run_id}`, run: check }]} /> : null}

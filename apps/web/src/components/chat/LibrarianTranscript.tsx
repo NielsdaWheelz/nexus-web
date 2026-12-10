@@ -62,6 +62,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   }, []);
   const transcript = useRef<HTMLDivElement>(null);
   const timeline = history.status === "ready" ? history.data : null;
+  const revalidateMenu = useCallback(() => history.revalidate({ passive: true }), [history.revalidate]);
   const order = useMemo(() => {
     const canonical = timeline?.order ?? EMPTY_ORDER;
     const accepted = new Set(canonical.map(key => key.run_id));
@@ -259,7 +260,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
             {turn && formats
               ? <ChatTurn turn={turn} passage={passage}
                   day={newDay ? { label: newYear ? `${label} ${year}` : label, full: formats.full.format(date) } : null}
-                  time={formats.time.format(date)} refresh={history.revalidate} revalidateMenu={() => history.revalidate({ passive: true })}
+                  time={formats.time.format(date)} refresh={history.revalidate} revalidateMenu={revalidateMenu}
                   onInspect={scroll.handle.inspectDisclosure}
                   onRetry={() => onRetry(turn.run_id)} retryBlocked={retryBlocked} inlineAttachments={references.inlineAttachments}
                   citationPassages={references.passagesByMessage.get(turn.assistant_message.id) ?? EMPTY_CITATION_PASSAGES}
