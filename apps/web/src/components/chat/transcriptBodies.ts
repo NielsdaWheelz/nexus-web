@@ -24,20 +24,20 @@ export function useTranscriptBodies(timeline: Timeline | null, adopted: readonly
     const requested: string[] = JSON.parse(wanted);
     return new Set([...requested, ...accepted.keys()]);
   }, [wanted, accepted]);
-  const [state, setState] = useState<{ timeline: Timeline | null; wanted: string; ids: ReadonlySet<string>; rows: ReadonlyMap<string, Body> }>(() =>
-    ({ timeline, wanted, ids, rows: accepted }));
-  if (timeline !== state.timeline || ids !== state.ids) {
+  const reconcile = (cached: ReadonlyMap<string, Body>) => {
     const rows = new Map<string, Body>();
     for (const id of ids) {
-      const observed = state.rows.get(id);
+      const observed = cached.get(id);
       const receipt = accepted.get(id);
       const previous = observed?.turn && receipt ? { ...observed, turn: acceptTurn(receipt.turn, observed.turn) } : observed ?? receipt;
       const seed = seeds.get(id);
       if (seed) rows.set(id, { observation: timeline, turn: acceptTurn(previous?.turn, seed) });
       else if (previous && (active.has(id) || accepted.has(id))) rows.set(id, previous);
     }
-    setState({ timeline, wanted, ids, rows });
-  }
+    return { timeline, wanted, ids, rows };
+  };
+  const [state, setState] = useState(() => reconcile(new Map()));
+  if (timeline !== state.timeline || ids !== state.ids) setState(reconcile(state.rows));
   const [failed, setFailed] = useState<FailedRead | null>(null);
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
   const missing = demand.filter(id => active.has(id) && !seeds.has(id)
