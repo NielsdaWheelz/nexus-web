@@ -1,0 +1,27 @@
+FROM oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4 AS bun
+FROM rust:1.91.1-slim-bookworm@sha256:8514999d4786ef12efe89239e86b3d0a021b94b9d35108c8efe6c79ca7dc1a65 AS build
+
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add wasm32-unknown-unknown \
+    && curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+        https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.105/wasm-bindgen-0.2.105-x86_64-unknown-linux-musl.tar.gz \
+        -o /tmp/wasm-bindgen.tar.gz \
+    && echo 'b391448c4926ac4b11425a6752484d85164e72489d97804461d5e868c643b88a  /tmp/wasm-bindgen.tar.gz' | sha256sum --check --status \
+    && tar --strip-components=1 -xzf /tmp/wasm-bindgen.tar.gz -C /usr/local/bin wasm-bindgen-0.2.105-x86_64-unknown-linux-musl/wasm-bindgen \
+    && rm /tmp/wasm-bindgen.tar.gz
+
+WORKDIR /src
+COPY node/authored/package.json node/authored/bun.lock node/authored/
+RUN bun install --frozen-lockfile --cwd node/authored
+COPY rust/text rust/text
+RUN CARGO_BUILD_JOBS=4 rust/text/build-wasm/build node/authored/dist/text
+COPY node/authored/helper.ts node/authored/
+COPY node/authored/src node/authored/src
+COPY apps/web/scripts/gen-authored-helper.mjs apps/web/scripts/
+RUN bun apps/web/scripts/gen-authored-helper.mjs
+
+FROM scratch
+COPY --from=build /src/node/authored/helper.mjs /
