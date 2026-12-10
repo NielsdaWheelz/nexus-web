@@ -37,13 +37,13 @@
 :global([data-librarian-composer]) .trigger {
   min-inline-size: var(--control-min-size, var(--size-md));
   margin-inline-start: 0;
-  font: var(--colloquy-time) / var(--leading-normal) var(--font-sans);
+  font: inherit;
 }
 
 :global([data-librarian-composer]) .fixed {
   min-inline-size: 0;
   overflow: hidden;
-  font: var(--colloquy-time) / var(--leading-normal) var(--font-sans);
+  font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

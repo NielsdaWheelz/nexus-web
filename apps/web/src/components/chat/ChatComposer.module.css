@@ -4,7 +4,6 @@
   margin-inline: auto;
   padding-inline: var(--librarian-gutter);
   --control-font-family: var(--font-sans);
-  --control-font-size: var(--colloquy-time);
 }
 
 .row {
@@ -37,10 +36,10 @@
   align-items: center;
   gap: var(--space-2);
   min-inline-size: var(--control-min-size, var(--size-md));
+  font: var(--colloquy-time) / var(--leading-normal) var(--font-sans);
 }
 
 .send { white-space: nowrap; font-style: normal; }
-.hint { margin-inline-start: var(--space-2); color: var(--ink-faint); }
 
 .row[data-librarian-composer="Open"] {
   grid-template-rows: auto 48px;
