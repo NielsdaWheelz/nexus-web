@@ -26,7 +26,7 @@ import { usePaneIsActive, usePaneRouter, usePaneSearchParams } from "@/lib/panes
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { admissionReason, BLOCKED_COPY } from "@/lib/actions/catalog";
 import { quoted } from "@/lib/menus/catalog";
-import { installedApp, remoteReady } from "@/lib/native/admission";
+import { remoteReady } from "@/lib/native/admission";
 import {
   matchesPaneFilterQuery,
   usePaneFilterRows,
@@ -252,7 +252,7 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
         anchorKey={text}
         renderRow={library !== null && !library.is_default ? props => {
           const label = { verb: "RemoveFromLibrary", word: `remove from ${quoted(library.name)}…` } as const;
-          const reason = installedApp && !ctx.online ? admissionReason() : blocked !== null ? BLOCKED_COPY[blocked]
+          const reason = !ctx.online ? admissionReason() : blocked !== null ? BLOCKED_COPY[blocked]
             : library.can_add_content ? null : "a library admin must remove this subscription.";
           return <CollectionRow {...props} occurrenceActions={[reason !== null ? { ...label, kind: "Blocked", reason } : {
             ...label, kind: "Available", run: ({ opener, returnFocus }) => ctx.overlays.open({
