@@ -5,9 +5,9 @@ item ids. old and new item identities refresh together, including empty replacem
 Each upsert's JSON is bounded by 128 rows and 512 KiB, or one larger valid row.
 The byte envelope is max(512 KiB, the largest encoded row plus array brackets).
 The map reads bounded owner summaries and ordered target refs, never note bodies.
-An opened owner reads its complete targets under the caller's publication fence.
-Only that detail read binds copied HTML, using aliases across the publication;
-repair provenance stays in storage. Neither read changes content or progress.
+The note read binds complete targets under the caller's publication fence.
+It uses aliases across the publication. Repair provenance stays in storage.
+Neither read changes content or progress.
 """
 
 from __future__ import annotations
@@ -70,27 +70,24 @@ from nexus.services.media_text_scope import (
     MediaTextScope,
     text_scope_rows_sql,
 )
-from nexus.services.reader_document import AdmittedReading, admit_reading
+from nexus.services.reader_document import (
+    AdmittedReading,
+    admit_reading,
+    admitted_publication_identity,
+)
 from nexus.services.reader_locations import (
     locator_is_current_for_media,
     locator_json,
     order_key_from_locator,
 )
-from nexus.services.reader_publication import (
-    read_publication_generation,
-    read_ready_publication_generation,
-)
+from nexus.services.reader_publication import read_ready_publication_generation
 from nexus.services.resource_graph.cleanup import delete_edges_for_deleted_resources
 from nexus.services.resource_graph.refs import ResourceRef
-from nexus.services.resource_items.items import passage_link_revision, source_attributions
-from nexus.services.resource_items.locations import media_passages
-from nexus.services.resource_items.routing import (
-    activations_from_resolved_passages,
-    route_for_visible_apparatus_item,
-)
+from nexus.services.resource_items.routing import route_for_visible_apparatus_item
 from nexus.services.search import projection
 
 SUPPORTED_MEDIA_KINDS = frozenset({"web_article", "epub", "pdf"})
+NOTE_BATCH_LIMIT = 32
 _UPSERT_MAX_ROWS = 128
 _UPSERT_MAX_BYTES = 512 * 1024
 
@@ -98,6 +95,12 @@ _UPSERT_MAX_BYTES = 512 * 1024
 def _owner_items_cte(*, ordered_targets: bool) -> str:
     # The shared edge set is materialized. Summaries need only the endpoint ids.
     order_fields = ", edge.sort_key, edge.stable_key" if ordered_targets else ""
+    edge_scope = (
+        "AND (edge.from_item_id = ANY(:ids) OR edge.to_item_id = ANY(:ids))"
+        if ordered_targets
+        else ""
+    )
+    owner_scope = "AND item.id = ANY(:ids)" if ordered_targets else ""
     return f"""
     WITH forward_edges AS (
         SELECT edge.from_item_id, edge.to_item_id{order_fields}
@@ -105,14 +108,14 @@ def _owner_items_cte(*, ordered_targets: bool) -> str:
         WHERE edge.state_id = :state_id AND edge.relation IN (
             'points_to_note', 'points_to_endnote', 'points_to_sidenote',
             'points_to_margin_note', 'cites_bibliography_entry'
-        )
+        ) {edge_scope}
     ), owners AS (
         SELECT item.id FROM reader_apparatus_items item
         WHERE item.state_id = :state_id AND (
             right(item.kind, 4) = '_ref'
             OR item.id IN (SELECT from_item_id FROM forward_edges)
             OR item.id NOT IN (SELECT to_item_id FROM forward_edges)
-        )
+        ) {owner_scope}
     )
     """
 
@@ -383,7 +386,7 @@ def _media_apparatus(db: Session, *, state: _ApparatusState) -> Generator[Reader
             _owner_items_cte(ordered_targets=False)
             + """
             SELECT item.id, item.stable_key, item.kind, item.label,
-                   left(item.body_text, 601) AS body_text, NULL AS body_html_sanitized,
+                   NULL AS body_text, NULL AS body_html_sanitized,
                    item.locator, item.locator_status, item.confidence,
                    jsonb_build_object('marker_id', item.source_ref->'marker_id') AS source_ref,
                    item.sort_key
@@ -403,120 +406,98 @@ def _media_apparatus(db: Session, *, state: _ApparatusState) -> Generator[Reader
                 yield _item_from_row(row)
 
 
-def _item_from_row(row: RowMapping) -> ReaderApparatusItem:
+def _item_from_row(row: RowMapping | dict[str, Any]) -> ReaderApparatusItem:
     locator = retrieval_locator_json(_object_dict(row["locator"]) or None)
     return ReaderApparatusItem.model_validate({**row, "locator": locator})
 
 
-def get_reader_apparatus_detail(
+def note_mark(item: ReaderApparatusItem, media_kind: str) -> str | None:
+    label = item.label or ""
+    if media_kind == "pdf" and item.kind == "bibliography_ref":
+        # Native link text is the whole hit rectangle, which can include nearby prose.
+        marks = re.findall(r"\[([0-9]+)\]", label)
+        return marks[0] if len(marks) == 1 else None
+    return label.strip().removeprefix("[").rstrip("].):").strip() or None
+
+
+def get_reader_notes(
     db: Session,
     *,
     viewer_id: UUID,
     media_id: UUID,
-    item_id: UUID,
+    ids: Sequence[UUID],
     expected_identity: str,
-) -> ReaderApparatusDetailOut:
-    """Read one owner's ordered complete targets in a read-only publication snapshot."""
-    state = _read_state(db, admit_reading(db, viewer_id=viewer_id, media_id=media_id))
-    generation = read_publication_generation(db, media_id=media_id)
-    if generation is None:
+) -> list[ReaderApparatusDetailOut]:
+    """Read the selected owners' ordered targets in one publication snapshot."""
+    reading = admit_reading(db, viewer_id=viewer_id, media_id=media_id)
+    state = _read_state(db, reading)
+    if expected_identity != admitted_publication_identity(db, reading):
         raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Reader publication changed")
-    if expected_identity != f"g{generation}":
-        # Only web articles can add a viewer-specific X manifest to this generation.
-        if state.scope is not None or state.media_kind != "web_article":
-            raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Reader publication changed")
-        from nexus.services.reader_document import read_reader_document
-
-        if read_reader_document(db, viewer_id, media_id).identity != expected_identity:
-            raise ConflictError(ApiErrorCode.E_READER_CONTENT_CHANGED, "Reader publication changed")
-    if (
-        state.id is None
-        or state.status not in ("ready", "partial")
-        or (state.scope is not None and item_id not in state.scope.permitted_apparatus)
-    ):
-        raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Source reference not found")
-    owner = db.execute(
+    if state.id is None or state.status not in ("ready", "partial"):
+        return []
+    ids = tuple(dict.fromkeys(ids))
+    permitted = list(state.scope.permitted_apparatus) if state.scope is not None else None
+    owner_targets: dict[UUID, dict[UUID, None]] = {}
+    items: dict[UUID, ReaderApparatusItem] = {}
+    with db.execute(
         text(
             _owner_items_cte(ordered_targets=True)
             + """
-            SELECT item.kind, ARRAY(
-                SELECT to_item_id FROM forward_edges WHERE from_item_id = item.id
-                ORDER BY sort_key COLLATE "C", stable_key
-            ) AS target_ids
-            FROM reader_apparatus_items item JOIN owners ON owners.id = item.id
-            WHERE item.id = :item_id
-        """
-        ),
-        {"state_id": state.id, "item_id": item_id},
-    ).one_or_none()
-    if owner is None:
-        raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Source reference not found")
-    target_ids = list(dict.fromkeys(owner.target_ids))
-    if not target_ids and not owner.kind.endswith("_ref"):
-        target_ids = [item_id]
-    if state.scope is not None:
-        target_ids = [id for id in target_ids if id in state.scope.permitted_apparatus]
-    target_rows = db.execute(
-        text("""
-            SELECT id, stable_key, kind, label, body_text, body_html_sanitized,
-                   locator, locator_status, confidence,
+            SELECT owner.id AS owner_id, target.id, target.stable_key, target.kind,
+                   target.label, target.body_text, target.body_html_sanitized,
+                   target.locator, target.locator_status, target.confidence,
                    jsonb_build_object(
-                       'format', source_ref->'format',
-                       'package_href', source_ref->'package_href',
-                       'target_href', source_ref->'target_href',
-                       'target_id', source_ref->'target_id',
-                       'marker_id', source_ref->'marker_id',
-                       'fragment_idx', source_ref->'fragment_idx',
-                       'document_href', source_ref->'document_href'
+                       'format', target.source_ref->'format',
+                       'package_href', target.source_ref->'package_href',
+                       'target_href', target.source_ref->'target_href',
+                       'target_id', target.source_ref->'target_id',
+                       'marker_id', target.source_ref->'marker_id',
+                       'fragment_idx', target.source_ref->'fragment_idx',
+                       'document_href', target.source_ref->'document_href'
                    ) AS source_ref,
-                   sort_key
-            FROM reader_apparatus_items
-            WHERE state_id = :state_id AND id = ANY(CAST(:target_ids AS uuid[]))
-            ORDER BY array_position(CAST(:target_ids AS uuid[]), id)
-        """),
-        {"state_id": state.id, "target_ids": target_ids},
+                   target.sort_key
+            FROM reader_apparatus_items owner JOIN owners ON owners.id = owner.id
+            LEFT JOIN forward_edges edge ON edge.from_item_id = owner.id
+            LEFT JOIN LATERAL (
+                SELECT item.* FROM reader_apparatus_items item
+                WHERE item.state_id = :state_id
+                  AND item.id = COALESCE(edge.to_item_id,
+                            CASE WHEN right(owner.kind, 4) <> '_ref' THEN owner.id END)
+                  AND (CAST(:permitted AS uuid[]) IS NULL OR item.id = ANY(:permitted))
+                LIMIT 1
+            ) target ON TRUE
+            WHERE CAST(:permitted AS uuid[]) IS NULL OR owner.id = ANY(:permitted)
+            ORDER BY edge.sort_key COLLATE "C", edge.stable_key
+            """
+        ),
+        {"state_id": state.id, "ids": list(ids), "permitted": permitted},
         execution_options={"yield_per": 128},
-    ).mappings()
-    targets = [_item_from_row(row) for row in target_rows]
-    target_rows.close()
-    source_media_id = state.scope.source_media_id if state.scope is not None else media_id
+    ).mappings() as rows:
+        for row in rows:
+            requested = owner_targets.setdefault(row["owner_id"], {})
+            if (target_id := row["id"]) is not None:
+                requested[target_id] = None
+                if target_id not in items:
+                    item = dict(row)
+                    del item["owner_id"]
+                    items[target_id] = _item_from_row(item)
+    if not owner_targets:
+        return []
+    source_media_id = reading.source_media_id
+    targets = list(items.values())
+    fragments = _source_fragments(db, source_media_id)
     _source_body_html(
-        db, media_id=source_media_id, state_id=state.id, state_status=state.status, items=targets
+        db,
+        media_id=source_media_id,
+        state_id=state.id,
+        state_status=state.status,
+        fragments=fragments,
+        items=targets,
     )
     if state.scope is not None:
         _bound_scope_body_html(db, scope=state.scope, targets=targets)
-    reading_ref = ResourceRef("media", media_id)
-    refs = [ResourceRef("reader_apparatus_item", target.id) for target in targets]
-    passages = media_passages(
-        db,
-        viewer_id=viewer_id,
-        refs=refs,
-        reading_media_ids={ref.uri: media_id for ref in refs},
-        include_excerpts=False,
-    )
-    activations = activations_from_resolved_passages(
-        db,
-        viewer_id=viewer_id,
-        refs=refs,
-        missing_ref_uris=frozenset(),
-        passages=passages,
-    )
-    attribution = (
-        source_attributions(db, viewer_id=viewer_id, refs=[reading_ref]).get(reading_ref.uri)
-        if targets
-        else None
-    )
-    can_read_original = state.scope is None or (
-        bool(targets) and can_read_media(db, viewer_id, source_media_id)
-    )
-    fragment_indexes = {
-        str(row.id): int(row.idx)
-        for row in db.execute(
-            text("SELECT id, idx FROM fragments WHERE media_id = :media_id"),
-            {"media_id": source_media_id},
-        )
-    }
-    targets_out: list[ReaderEvidenceSourceTargetOut] = []
+    fragment_indexes = {str(row["id"]): int(row["idx"]) for row in fragments}
+    targets_out: dict[UUID, ReaderEvidenceSourceTargetOut] = {}
     for target in targets:
         content: SourceContent
         if target.body_html_sanitized is not None:
@@ -527,42 +508,27 @@ def get_reader_apparatus_detail(
             content = ReaderSourceTextOut(text=target.body_text)
         else:
             content = ReaderSourceUnavailableOut()
-        activation = activations[target.resource_ref]
-        passage = passages.get(target.resource_ref)
-        source = attribution if activation.resource_ref == reading_ref.uri else None
-        if source is not None and can_read_original and target.label:
-            source = source.model_copy(update={"location_label": target.label})
-        targets_out.append(
-            ReaderEvidenceSourceTargetOut(
-                item=ReaderEvidenceSourceItemOut(
-                    ref=target.resource_ref,
-                    action_ref=activation.resource_ref,
-                    label=target.label or target.kind.replace("_", " "),
-                    activation=activation,
-                    source=source,
-                    link_revision=passage_link_revision(
-                        passage.owner, passage.quote, passage.locator
-                    )
-                    if passage is not None
-                    else None,
-                ),
-                stable_key=target.stable_key,
-                apparatus_kind=target.kind,
-                content=content,
-                resolution=apparatus_resolution(
-                    target,
-                    media_id=source_media_id,
-                    fragment_indexes=fragment_indexes,
-                    page_count=state.page_count,
-                ),
-            )
+        targets_out[target.id] = ReaderEvidenceSourceTargetOut(
+            item=ReaderEvidenceSourceItemOut(ref=target.resource_ref),
+            mark=note_mark(target, state.media_kind),
+            content=content,
+            resolution=apparatus_resolution(
+                target,
+                media_id=source_media_id,
+                fragment_indexes=fragment_indexes,
+                page_count=state.page_count,
+            ),
         )
-    return ReaderApparatusDetailOut(
-        media_id=media_id,
-        identity=expected_identity,
-        reference_ref=f"reader_apparatus_item:{item_id}",
-        targets=targets_out,
-    )
+    return [
+        ReaderApparatusDetailOut(
+            media_id=media_id,
+            identity=expected_identity,
+            reference_ref=f"reader_apparatus_item:{owner_id}",
+            targets=[targets_out[target_id] for target_id in owner_targets[owner_id]],
+        )
+        for owner_id in ids
+        if owner_id in owner_targets
+    ]
 
 
 def read_scoped_apparatus_bodies(db: Session, scope: MediaTextScope) -> list[ReaderApparatusItem]:
@@ -586,6 +552,7 @@ def read_scoped_apparatus_bodies(db: Session, scope: MediaTextScope) -> list[Rea
         media_id=scope.source_media_id,
         state_id=state.id,
         state_status=state.status,
+        fragments=_source_fragments(db, scope.source_media_id),
         items=items,
     )
     _bound_scope_body_html(db, scope=scope, targets=items)
@@ -1452,12 +1419,28 @@ def _rewrite_apparatus_stamps(
                 )
 
 
+def _source_fragments(db: Session, media_id: UUID) -> Sequence[RowMapping]:
+    return (
+        db.execute(
+            text("""
+        SELECT f.id, f.idx, s.package_href FROM fragments f
+        LEFT JOIN epub_fragment_sources s ON s.fragment_id=f.id
+        WHERE f.media_id=:id
+    """),
+            {"id": media_id},
+        )
+        .mappings()
+        .all()
+    )
+
+
 def _source_body_html(
     db: Session,
     *,
     media_id: UUID,
     state_id: UUID,
     state_status: str,
+    fragments: Sequence[RowMapping],
     items: Sequence[ReaderApparatusItem],
 ) -> None:
     """Bind selected bodies against all publication aliases with the original raw gates."""
@@ -1470,18 +1453,6 @@ def _source_body_html(
                 unquote(urlsplit(str(link.get("href"))).fragment)
                 for link in parse_html_document(item.body_html_sanitized).xpath("//a[@href]")
             )
-    fragments = (
-        db.execute(
-            text("""
-        SELECT f.id, f.idx, s.package_href FROM fragments f
-        LEFT JOIN epub_fragment_sources s ON s.fragment_id=f.id
-        WHERE f.media_id=:id
-    """),
-            {"id": media_id},
-        )
-        .mappings()
-        .all()
-    )
     by_path = {str(row["package_href"]): row for row in fragments if row["package_href"]}
     by_index = {row["idx"]: row for row in fragments}
     fragment_ids_by_path = {path: row["id"] for path, row in by_path.items()}

@@ -136,8 +136,8 @@ export function useMarginLayout(input: {
           const mark = primary?.querySelector("mark");
           const content = mark ?? primary;
           const baseline = content ? content.getBoundingClientRect().top - rect.top : 0;
-          const quoteLine = mark?.getClientRects()[0];
-          const desired = line.top - originY - baseline + (line.height !== null && quoteLine ? (line.height - quoteLine.height) / 2 : 0);
+          const firstLine = mark ? mark.getClientRects()[0]?.height : primary ? parseFloat(getComputedStyle(primary).lineHeight) : undefined;
+          const desired = line.top - originY - baseline + (line.height !== null && firstLine ? (line.height - firstLine) / 2 : 0);
           rows.push({key, desired, height: rect.height, y: line.top});
         }
         return {rows, ring, unseen, pinnedKey};

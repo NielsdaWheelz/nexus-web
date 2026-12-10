@@ -113,21 +113,33 @@ def get_reader_document_map(
     )
 
 
-@router.get("/media/{media_id}/reader-apparatus/{item_id}")
-def get_reader_apparatus_detail(
+@router.get("/media/{media_id}/reader-notes")
+def get_reader_notes(
     media_id: UUID,
-    item_id: UUID,
     expected_identity: str,
+    ids: str,
     viewer: ViewerDep,
     db: RepeatableReadDbSession,
-) -> Data[ReaderApparatusDetailOut]:
-    """Complete source-note targets; no locator repair or reading-progress write."""
+) -> Data[list[ReaderApparatusDetailOut]]:
+    """Read complete source-note targets for 1 to 32 comma-separated owner ids."""
+    owners = ids.split(",")
+    if not 1 <= len(owners) <= reader_apparatus.NOTE_BATCH_LIMIT:
+        raise InvalidRequestError(
+            ApiErrorCode.E_INVALID_REQUEST,
+            f"Expected 1 to {reader_apparatus.NOTE_BATCH_LIMIT} note owners",
+        )
+    try:
+        owner_ids = [UUID(owner.strip()) for owner in owners]
+    except ValueError as error:
+        raise InvalidRequestError(
+            ApiErrorCode.E_INVALID_REQUEST, "Invalid note owner id"
+        ) from error
     return Data(
-        data=reader_apparatus.get_reader_apparatus_detail(
+        data=reader_apparatus.get_reader_notes(
             db,
             viewer_id=viewer.user_id,
             media_id=media_id,
-            item_id=item_id,
+            ids=owner_ids,
             expected_identity=expected_identity,
         )
     )

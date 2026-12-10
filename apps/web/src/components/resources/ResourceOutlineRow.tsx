@@ -40,7 +40,7 @@ import {FactRemovalsContext, type FactRemovalCommand} from "@/lib/resourceGraph/
 import {hasAuthoredContent, parseResourceRef} from "@/lib/resourceGraph/resourceRef";
 import {resolveResourceItem} from "@/lib/resources/items";
 import {localResourceHref, localResourceLabel} from "@/lib/resources/localResource";
-import {resourceMetadata, sourceBibliographyMetadata} from "@/lib/resources/metadata";
+import {resourceMetadata} from "@/lib/resources/metadata";
 import {itemMediaKind, resourceType, resourceTypeName} from "@/lib/resources/type";
 import {classifyOutlineOccurrence, enterOutlineOccurrence} from "@/lib/resources/outlineProjection";
 import {assumeCanonicalResourceRef} from "@/lib/sharing/targets";
@@ -55,6 +55,7 @@ import { FullResourceBody } from "./ExcerptDisclosure";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import { authoredItem } from "@/lib/notes/presentation";
 import ReaderExcerpt from "./ReaderExcerpt";
+import excerptStyles from "./ReaderExcerpt.module.css";
 import {ResourceTypeIcon} from "./ResourceType";
 import ResourceMetadata from "./ResourceMetadata";
 import {outlineRowFocusTarget, ResourceBranch, ResourceOutlineContext} from "./ResourceOutlineList";
@@ -80,7 +81,6 @@ type Shared = {
   inSource?: boolean;
   /** Occurrence verbs for the right menu; `omitResourceActions` drops any resource verb they replace. */
   rowActions?: ContextActionSection["actions"];
-  sourceContent?: ReactNode;
   resourceDetails?: ReactNode;
   details?: ReactNode;
   omitResourceActions?: readonly string[];
@@ -113,6 +113,7 @@ interface Presentation {
   /** null: nothing names it yet, so the row names its type, never its raw ref. */
   label: string | null;
   href: string | null;
+  marker?: string | null;
   primary: ReactNode;
   actionRef?: string;
   activation?: Item["activation"];
@@ -142,28 +143,16 @@ export default function ResourceOutlineRow({item, resourceRef, resource, ...shar
   return <LocalRow {...shared} subject={resourceRef!}/>;
 }
 
-/** A row whose host already holds the complete published source. */
-export function ResourceOutlineSourceRow({item, identity, children, ...props}: Shared & {
-  item: Schema<"ReaderEvidenceSourceItemOut">;
-  identity: string;
+export function ResourceOutlineNoteRow({reference, marker, href, children, ...props}: Shared & {
+  reference: Schema<"ReaderEvidenceSourceReferenceOut">;
+  marker: string | null;
+  href: string | null;
   children: ReactNode;
 }) {
-  const {ref, action_ref: actionRef, label, activation, source} = item;
-  const {href} = activation;
-  const bibliography = sourceBibliographyMetadata(source);
-  const location = href === null ? null : source?.location_label?.trim();
+  const {resource_ref: ref, action_ref: actionRef, label, activation} = reference;
   return <Occurrence {...props} presentation={{
-    ref, label, href, actionRef, activation, highlightId: null,
-    readingKey: JSON.stringify([identity, actionRef, source?.ref ?? null, activation]),
-    primary: <>
-      <div className={styles.reference}>
-        <PrimaryLink href={href} label={label}>{source?.title?.trim() || label}</PrimaryLink>
-        {bibliography.length ? <span className={factualStyles.bibliography}><span className={styles.separator} aria-hidden="true"> · </span>
-          <ResourceMetadata parts={bibliography} linkSource/></span> : null}
-      </div>
-      {children}
-    </>,
-    status: location ? <div className={styles.metadata}>{location}</div> : null,
+    ref, label, href, actionRef, activation: href === null ? undefined : {...activation, kind: "route", href, unavailable_reason: null},
+    marker, highlightId: null, primary: children, status: null,
   }}/>;
 }
 
@@ -295,7 +284,7 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
 }
 
 function Occurrence({presentation, occurrenceKey, incoming, connection, onChanged,
-  sourceContent, resourceDetails, details, rootProps, rowRef,
+  resourceDetails, details, rootProps, rowRef,
   historical = false, editable: _editable = true, annotationFocusRequest = null, onAnnotationClose, rowActions, inRow = false, ...props}: Shared & {presentation: Presentation}) {
   const {ref, href, actionRef, activation, missing, highlightId} = presentation;
   const parsed = parseResourceRef(ref);
@@ -304,7 +293,9 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const type = resourceType(parsed.scheme, presentation.mediaKind ?? null);
   const identity = resourceTypeName(type);
   const label = presentation.label ?? identity;
-  const marker = parsed.scheme === "note_block" ? "•" : <ResourceTypeIcon type={type}/>;
+  const hasMark = presentation.marker != null;
+  const marker = hasMark ? <span>{presentation.marker}</span> : parsed.scheme === "note_block" ? "•" : <ResourceTypeIcon type={type}/>;
+  const bulletStyle = cx(styles.control, styles.bullet, hasMark && styles.mark, hasMark && excerptStyles.excerpt);
   const runtime = usePaneRuntime();
   const touch = useTouchCapable();
   const writing = useWritingRuntime();
@@ -422,13 +413,13 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
       ? `/librarian?message=${made.message_id}`
       : `/settings/librarian?generation_id=${made.generation_id}&tool_call_id=${made.tool_call_id}#writes`});
   const bullet = (context: Partial<ActionMenuContextAnchorProps>) => href ? <a
-    {...context} data-outline-bullet="true" className={cx(styles.control, styles.bullet)} href={href}
+    {...context} data-outline-bullet="true" className={bulletStyle} href={href}
     aria-label={`open ${identity}: ${label}`} data-workspace-rich-target="true" data-row-focusable="true"
     onClick={event => activateTargetLink({event, runtime, target: {href, labelHint: label}})}
     onKeyDown={event => {context.onKeyDown?.(event); if (!event.defaultPrevented)
       activateTargetLink({event, runtime, target: {href, labelHint: label}});}}>{marker}</a>
     : <button {...context} type="button" disabled={commands.length === 0} data-outline-bullet="true"
-      className={cx(styles.control, styles.bullet)} aria-label={`actions for ${identity}: ${label}`} data-row-focusable="true">{marker}</button>;
+      className={bulletStyle} aria-label={`actions for ${identity}: ${label}`} data-row-focusable="true">{marker}</button>;
   const disclosure = terminal ? <button ref={attachDisclosure} type="button" className={styles.control}
     disabled={disclosureDisabled} aria-label={`show earlier occurrence of ${label}`}
     onClick={() => outline?.reveal(projection.target)} data-row-focusable="true"><Icon.Locate size={14}/></button>
@@ -453,7 +444,6 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
             rest={rested.current} occurrenceKey={occurrenceKey} editable={presentation.annotation.editable}
             focusRequest={annotationFocusRequest} onFocused={onAnnotationClose} outline={annotationOutline}
             onPrepareOutline={() => setAnnotationActive(true)}/> : null}
-          {sourceContent}
           {presentation.status}
           {resourceDetails}
           {connection?.rationale ? <div className={styles.details}><MachineText variant="inline" origin={{label: "librarian"}}>

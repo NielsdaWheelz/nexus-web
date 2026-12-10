@@ -14,11 +14,16 @@ export interface Memory {metrics: string; heights: Map<string, number>}
 interface Frame {top: number; bottom: number}
 /** The row the window holds still, by its top in the list's own coordinates: a scroll leaves `y` alone, layout above it does not. */
 interface ListAnchor {key: string; y: number}
-/** Rest: still; moving until the timer fires; due until the next frame publishes. */
-type Clock = {kind: "still"} | {kind: "moving"; timer: number} | {kind: "due"};
+/** The same clock admits note reads first and releases geometry reservations later. */
+type Milestone = "notes" | "layout";
+type Clock = {kind: "still"}
+  | {kind: "waiting"; next: Milestone; layoutAt: number; timer: number}
+  | {kind: "due"; next: Milestone; layoutAt: number};
 
-/** Window rest: this long since an offset last changed. It must outlast child reads. */
-const REST_MS = 1000;
+const NOTE_REST_MS = 150;
+/** Layout rest must outlast child reads. */
+const LAYOUT_REST_MS = 1000;
+const notesRested = (clock: Clock) => clock.kind === "still" || clock.next === "layout";
 
 /** #884's policy, shared by current boxes and the last committed layout. */
 function firstVisible<T>(items: Iterable<T>, top: number, bottom: number, bounds: (item: T) => {top: number; bottom: number} | null): T | null {
@@ -112,11 +117,23 @@ export function useEvidenceWindow(input: {
     setPins(current => new Map(current).set(token, key));
     return () => setPins(current => {const next = new Map(current); next.delete(token); return next;});
   }, []);
-  /** Restarts the rest clock. */
-  const restart = useCallback(() => {
-    if (clock.current.kind === "moving") clearTimeout(clock.current.timer);
-    clock.current = {kind: "moving", timer: window.setTimeout(() => {clock.current = {kind: "due"}; frames.current?.request();}, REST_MS)};
+  const waitFor = useCallback((next: Milestone, at: number, layoutAt: number) => {
+    const timer = window.setTimeout(() => {
+      clock.current = {kind: "due", next, layoutAt};
+      frames.current?.request();
+    }, Math.max(0, Math.ceil(at - performance.now())));
+    clock.current = {kind: "waiting", next, layoutAt, timer};
   }, []);
+  const restart = useCallback(() => {
+    const previous = clock.current, now = performance.now();
+    if (previous.kind === "waiting") clearTimeout(previous.timer);
+    waitFor("notes", now + NOTE_REST_MS, now + LAYOUT_REST_MS);
+    if (notesRested(previous)) setRevision(revision => revision + 1);
+  }, [waitFor]);
+  const rested = notesRested(clock.current);
+  // A row effect also checks offsets the scroll frame has not observed yet.
+  const canReadNotes = useCallback(() => rested && notesRested(clock.current) &&
+    port.current?.scrollTop === seen.current.port && outer.current?.scrollTop === seen.current.outer, [rested, port, outer]);
   const moving = useCallback(() => clock.current.kind !== "still", []);
   const measure = useCallback(() => {
     const before = committed.current, measured = [0];
@@ -268,8 +285,9 @@ export function useEvidenceWindow(input: {
         seen.current = {port: scroll.scrollTop, outer: outside.scrollTop};
         restart();
       } else if (clock.current.kind === "due") {
-        // Reservations drop in one publication, and the observer learns the truth.
-        clock.current = {kind: "still"};
+        const {next, layoutAt} = clock.current;
+        if (next === "notes") waitFor("layout", layoutAt, layoutAt);
+        else clock.current = {kind: "still"};
         publish = true;
       }
       measure();
@@ -301,10 +319,10 @@ export function useEvidenceWindow(input: {
       frames.current = null;
       resize.disconnect();
       observer.current = null;
-      if (clock.current.kind === "moving") clearTimeout(clock.current.timer);
+      if (clock.current.kind === "waiting") clearTimeout(clock.current.timer);
       clock.current = {kind: "still"};
     };
-  }, [hold, measure, outer, port, publishExtent, restart, root]);
+  }, [hold, measure, outer, port, publishExtent, restart, root, waitFor]);
 
   useLayoutEffect(() => {
     const changed = () => {
@@ -317,5 +335,5 @@ export function useEvidenceWindow(input: {
     document.addEventListener("selectionchange", changed);
     return () => document.removeEventListener("selectionchange", changed);
   }, [root]);
-  return {rendered, tail: gap, held, interact, pin, release, reserve, observeRow, moved: restart, moving};
+  return {rendered, tail: gap, held, interact, pin, release, reserve, observeRow, moved: restart, moving, canReadNotes};
 }
