@@ -19,6 +19,7 @@ import { FindResults } from "@/components/find/FindBar";
 import { observeScrollMotion, type ScrollMotion } from "@/lib/collections/scrollMotion";
 import { CompanionScrollMotion } from "@/lib/workspace/paneReturnMemento";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
+import HeaderMenuButton from "@/components/menus/HeaderMenuButton";
 import Button from "@/components/ui/Button";
 import MobileSheet from "@/components/ui/MobileSheet";
 import MobileFullScreenTask from "@/components/ui/MobileFullScreenTask";
@@ -42,6 +43,7 @@ import {
   type WorkspaceSecondarySurfaceId,
 } from "@/lib/panes/paneSecondaryModel";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
+import type { Subject } from "@/lib/menus/subject";
 import {
   hasActiveInteractionOwner,
   isTopmostInteractionOwner,
@@ -302,6 +304,7 @@ export default function Companion(props: {
   readonly secondary: WorkspaceSecondaryPane | null;
   readonly find: FindController | null;
   readonly resourceRef: CanonicalResourceRef | undefined;
+  readonly headerMenu: Subject | undefined;
   readonly resourceTitle: string;
 }): ReactNode {
   const { paneId, presentation, isVisible, chrome, controller, secondary, find } = props;
@@ -507,14 +510,14 @@ export default function Companion(props: {
     />
   ) : null;
   const header = (requestDismiss: () => void) => {
-    const resourceMenu = presentation !== "Column" && props.resourceRef ? (
-      <ContextualActionMenu navigation={null}
+    const resourceMenu = presentation === "Column" || !props.resourceRef ? null
+      : props.headerMenu ? <HeaderMenuButton subject={props.headerMenu} returnFocus={() => closeRef.current} />
+      : <ContextualActionMenu navigation={null}
         sections={[]}
         resourceRef={props.resourceRef}
         title={props.resourceTitle}
         subjectKey={`companion:${paneId}:${activeId}:${props.resourceRef}`}
-      />
-    ) : null;
+      />;
     const closeButton = (
       <Button
         ref={closeRef}

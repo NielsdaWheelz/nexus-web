@@ -30,9 +30,8 @@
   pointer-events: none;
 }
 
-.sheet { --sheet-handle-size: var(--size-sm); }
-.sheet .sizeGroup { padding: 0 var(--space-4) var(--space-2); }
-.sheet .sizeGroup legend {
+.picker { padding: var(--space-2) var(--space-4); }
+.picker legend {
   color: var(--ink);
   font-family: var(--font-sans);
   font-weight: var(--weight-regular);

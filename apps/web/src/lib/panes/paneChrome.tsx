@@ -22,6 +22,7 @@ import type { OutlineCommand, OutlineCommandState } from "@/lib/notes/editorType
 import type { FindSession } from "@/lib/find/useFind";
 import { FIND_QUERY_LIMIT } from "@/lib/find/find";
 import type { PaneHeaderPublication } from "@/lib/panes/paneHeaderModel";
+import type { MenuHead, Subject } from "@/lib/menus/subject";
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import type {
   WorkspaceSecondaryGroupId,
@@ -105,7 +106,10 @@ export interface PaneDrawing {
   readonly onChange: (value: string) => void;
 }
 
-export interface PaneChrome {
+/** The pane body owns the displayed noun and its passive read. The shell supplies its title and controls. */
+export type PaneMenu = Omit<Subject, "head" | "open"> & Pick<MenuHead, "cover">;
+
+interface PaneChromeBody {
   /** Source menus borrow their actual mounted writing history. */
   readonly workHistory?: OutlineHistory;
   /** Display title of the currently shown body; never canonical or writing evidence. */
@@ -116,14 +120,18 @@ export interface PaneChrome {
   readonly views?: PaneViews;
   readonly drawing?: PaneDrawing;
   readonly primaryAction?: PanePrimaryAction;
-  readonly resourceActions?: ResourceActionSubject;
-  readonly podcastMetadata?: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;
+  readonly resourceActions?: Extract<ResourceActionSubject, { kind: "Feed" }>;
   readonly query?: PaneQuery;
   /** The pane's resource; its canonical actions end the More menu. */
   readonly resourceRef?: CanonicalResourceRef;
-  readonly menuActions?: readonly MenuOption[];
   readonly refresh?: PaneRefresh;
 }
+
+export type PaneChrome = PaneChromeBody & (
+  | { readonly headerMenu: PaneMenu; readonly menuActions?: never; readonly podcastMetadata?: never }
+  | { readonly headerMenu?: never; readonly menuActions?: readonly MenuOption[];
+      readonly podcastMetadata?: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }> }
+);
 
 /**
  * The pane's Companion tabs in order, all of one group. The default shows

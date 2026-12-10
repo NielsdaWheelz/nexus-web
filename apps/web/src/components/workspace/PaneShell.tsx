@@ -1,6 +1,5 @@
 "use client";
 
-import * as Icon from "@/lib/ui/icons";
 import {
   createContext,
   useCallback,
@@ -25,6 +24,7 @@ import PaneFilterRowsStatus from "@/components/workspace/PaneFilterRowsStatus";
 import Button from "@/components/ui/Button";
 import ButtonLink from "@/components/ui/ButtonLink";
 import { litWords } from "@/lib/panes/collation";
+import type { HereRow } from "@/lib/menus/subject";
 import { publishPaneScroll } from "@/lib/panes/paneScroll";
 import { isEditableTarget } from "@/lib/ui/eventTarget";
 import { useOutcome } from "@/components/feedback/Feedback";
@@ -77,7 +77,7 @@ import { useRenderEnvironment, useTouchCapable } from "@/lib/renderEnvironment/p
 import { useSourceArrival } from "@/lib/reader/sourceArrival";
 import { useShareController } from "@/lib/sharing/controller";
 import { formatShortcut, matchesShortcut, SHORTCUTS } from "@/lib/shortcuts";
-import { prepareActionSelect, type ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import { prepareActionSelect } from "@/lib/ui/actionDescriptor";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import {
   hasActiveInteractionOwner,
@@ -384,8 +384,8 @@ function PaneView({
   const pointerTitle = body?.titleRole === "Pointer" ? pane.current_visit.title_hint : null;
   const header = resolvePaneHeaderModel({
     route: route.header,
-    title: pointerTitle ?? body?.displayTitle ?? (body?.resourceActions?.kind === "Media" && body.resourceActions.subject.kind === "Stored" ? body.resourceActions.subject.summary.title
-      : route.id === "media" && body?.header?.kind === "Resource" && body.header.resource.status === "Unavailable" ? "unavailable" : label),
+    title: pointerTitle ?? body?.displayTitle ??
+      (route.id === "media" && body?.header?.kind === "Resource" && body.header.resource.status === "Unavailable" ? "unavailable" : label),
     titleRole: pointerTitle === null ? "Title" : "Pointer",
     publication: body?.header,
   });
@@ -396,70 +396,37 @@ function PaneView({
         companionExpanded(state, pane.secondary),
       )
     : undefined;
-  const paneActions: ActionDescriptor[] = [];
+  const here: HereRow[] = [];
   const close = isMobile ? undefined : () => { closePane(paneId); };
-  if (close) {
-    if (desk) {
-      const onlyShown = shown.length === 1;
-      menuActions.push(
-        {
-          kind: "command", id: "Pane.Shelve", label: "Shelve", icon: null, separatorBefore: true,
-          disabled: onlyShown, disabledReason: onlyShown ? "the desk keeps one pane open." : undefined,
-          restoreFocusOnClose: false, onSelect: () => { shelvePane(paneId); },
-        },
-        {
-          kind: "command", id: "Pane.OpenAlone", label: "Open alone", icon: null,
-          restoreFocusOnClose: false, onSelect: () => { openPaneAlone(paneId); },
-        },
-      );
-    }
-    menuActions.push({
-      kind: "command", id: "Pane.Close", label: "Close", icon: <Icon.Dismiss aria-hidden />,
-      onSelect: close,
-    });
-  }
-  if (isMobile && words && !words.standing) paneActions.push({
-    kind: "command", id: "Pane.Search", label: `${words.label}…`, icon: <Icon.Search aria-hidden="true" />,
-    restoreFocusOnClose: false, onSelect: ({ triggerEl }) => { openQuery(triggerEl); },
+  if (isMobile && words && !words.standing) here.push({
+    kind: "Available", verb: "Filter", run: ({ opener }) => { openQuery(opener); },
   });
-  if (isMobile && query?.kind === "Find") {
-    const resolving = find === null;
-    paneActions.push({
-      kind: "command",
-      id: "Pane.Search",
-      label: "find in document…",
-      icon: <Icon.Search aria-hidden="true" />,
-      disabled: resolving || undefined,
-      disabledReason: resolving ? PANE_COMMAND_RESOLVING_REASON : undefined,
-      waiting: resolving || undefined,
-      restoreFocusOnClose: false,
-      onSelect: ({ triggerEl }) => { openQuery(triggerEl); },
-    });
+  if (isMobile && query?.kind === "Find") here.push(find === null
+    ? { kind: "Blocked", verb: "FindInDocument", reason: PANE_COMMAND_RESOLVING_REASON }
+    : { kind: "Available", verb: "FindInDocument", run: ({ opener }) => { openQuery(opener); } });
+  if (refresh.command) here.push(refresh.command);
+  if (installedApp) {
+    const reason = admission !== "Ready" ? admissionReason()
+      : catalog.accepting || catalog.status?.refreshing ? "the catalog is updating." : null;
+    here.push(reason === null ? { kind: "Available", verb: "SaveCatalog", run: catalog.refresh }
+      : { kind: "Blocked", verb: "SaveCatalog", reason });
   }
-  if (refresh.command) paneActions.push(refresh.command);
-  if (installedApp) paneActions.push({
-    kind: "command", id: "Catalog.Save", label: "Save catalog for offline",
-    icon: <Icon.Download aria-hidden="true" />,
-    disabled: admission !== "Ready" || catalog.accepting || catalog.status?.refreshing === true,
-    disabledReason: admission !== "Ready" ? admissionReason() : catalog.accepting || catalog.status?.refreshing ? "the catalog is updating." : undefined,
-    waiting: admission === "Ready" && (catalog.accepting || catalog.status?.refreshing === true) || undefined,
-    onSelect: () => { void catalog.refresh(); },
-  });
   const share = resolvePaneRouteShareIdentity(route, header.title);
-  if (share && !body?.resourceRef) {
-    paneActions.push({
-      kind: "command",
-      id: "RouteAction.Share",
-      label: "Share…",
-      icon: <Icon.Share aria-hidden="true" />,
-      onSelect: ({ triggerEl }) =>
-        openShare(share, {
-          returnFocusTo: () => triggerEl,
-          returnFocusFallback: (() =>
-            findPaneLandmarkFocusTarget(paneId)),
-        }),
-    });
-  }
+  if (share && !body?.resourceRef) here.push({ kind: "Available", verb: "SharePlace", run: ({ returnFocus }) =>
+    openShare(share, { returnFocusTo: returnFocus, returnFocusFallback: () => findPaneLandmarkFocusTarget(paneId) }) });
+  const deskRows: HereRow[] = [];
+  if (close && desk) deskRows.push(
+    shown.length === 1 ? { kind: "Blocked", verb: "ShelvePane", reason: "the desk keeps one pane open." }
+      : { kind: "Available", verb: "ShelvePane", run: () => { shelvePane(paneId); } },
+    { kind: "Available", verb: "OpenPaneAlone", run: () => { openPaneAlone(paneId); } },
+  );
+  if (close) deskRows.push({ kind: "Available", verb: "ClosePane", run: close });
+  const headerMenu = body?.headerMenu;
+  const byline = header.kind === "Resource" && header.resource.status === "Ready" ? header.resource.byline : undefined;
+  const menuHead = { title: header.title, cover: headerMenu?.cover,
+    byline: byline?.kind === "Authors" ? byline.authors.map(author => author.label).join(", ") : byline?.label };
+  const unconverted = !headerMenu && body &&
+    (body.resourceRef || body.resourceActions || body.drawing || body.menuActions?.length || primary && !primary.keepOnNarrowHeader);
   const presentations = useWorkspacePresentations();
   const adjacent = (visit: PaneVisit | undefined) => visit ? { title: presentations.forVisit(visit).name } : null;
   const statementWords = [...(views && currentView > 0 ? [views.items[currentView]!.label] : []), ...(collation ? litWords(collation) : [])];
@@ -482,8 +449,10 @@ function PaneView({
       podcastMetadata={body?.podcastMetadata}
       primaryAction={principal ? { action: principal, onActivate: activatePrincipal } : undefined}
       companionAction={inspector}
-      paneActions={paneActions}
-      menuActions={menuActions}
+      menu={unconverted ? { kind: "Existing", here, deskRows, menuActions } : { kind: "Subject", subject: {
+        thing: headerMenu?.thing ?? { kind: "Ref" }, link: headerMenu?.link ?? null, revalidate: headerMenu?.revalidate ?? (() => {}),
+        head: menuHead, open: null, here: [...here, ...(headerMenu?.here ?? []), ...deskRows],
+      } }}
       onClose={close}
       resourceRef={body?.resourceRef}
       navigation={{
@@ -647,6 +616,7 @@ function PaneView({
         secondary={pane.secondary}
         find={find}
         resourceRef={body?.resourceRef}
+        headerMenu={headerMenu && { ...headerMenu, head: menuHead, open: null, here: [] }}
       />
     </section>
   );
