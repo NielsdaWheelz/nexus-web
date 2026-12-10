@@ -80,7 +80,7 @@
 }
 .answer { min-inline-size: 0; overflow-wrap: anywhere; }
 
-.time, .imprint, .retry, .receipts, .foot, .openLatest, .absent, .latest, .attachmentReveal {
+.time, .imprint, .retry, .receipts, .openLatest, .absent, .latest {
   color: var(--ink-muted);
   font-family: var(--font-sans);
   font-size: var(--colloquy-time);
@@ -122,7 +122,6 @@
   margin-inline-start: var(--colloquy-axis);
 }
 .attachment { min-inline-size: 0; }
-.attachmentReveal { margin-block-start: var(--space-2); }
 
 .receipts { display: grid; gap: var(--space-1); margin-block-start: var(--space-3); }
 .receipt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-2); }
@@ -132,12 +131,6 @@
 .receiptTarget[data-undone] { text-decoration: line-through; }
 .receiptEnd { display: flex; align-items: center; min-inline-size: calc(6ch + 2 * var(--space-2)); min-block-size: var(--control-min-size); }
 
-.foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: var(--control-min-size); margin-block-start: var(--space-2); }
-.footLeft { display: flex; align-items: center; min-inline-size: 0; gap: var(--space-1); }
-.footRight, .quiet { display: flex; align-items: center; flex: none; gap: var(--space-1); }
-.referenceButton { flex: none; white-space: nowrap; }
-.trailDisclosure { min-inline-size: 0; max-inline-size: 100%; text-align: start; }
-.signature { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .transcript :is(a, button, [role="button"]) { transition: none; }
 .pendingRuling {
   composes: lines from "../feedback/Ruling.module.css";
@@ -175,10 +168,27 @@
 }
 .pendingAct { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cancel { margin-inline-start: auto; }
-@media (hover: hover) and (pointer: fine) {
-  .quiet { opacity: 0; }
-  .leaf:hover .quiet, .leaf:focus-within .quiet, .quiet:has([aria-expanded="true"]) { opacity: 1; }
+/* Negative margins return the larger hit target's excess to the question's baseline row. */
+.questionLine > .time { display: block; }
+.timeButton {
+  --time-hit: 24px;
+  display: inline-block;
+  min-inline-size: var(--time-hit);
+  margin-block: calc((1em - var(--time-hit)) / 2);
+  margin-inline-start: min(0px, calc(100% - var(--time-hit)));
+  padding: calc((var(--time-hit) - 1em) / 2) 0;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: inherit;
+  text-align: end;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
+.timeButton:hover, .timeButton[aria-expanded="true"] { color: var(--ink); }
+@media (any-pointer: coarse) { .timeButton { --time-hit: 44px; } }
+.cut:has(> :first-child > p:last-child) > :first-child > p:last-child::after,
+.cut:not(:has(> :first-child > p:last-child))::after { content: "—" / ""; color: var(--ink-machine); }
 
 .openLatest { align-self: flex-start; }
 .absent { margin-block: var(--space-3); }
@@ -223,7 +233,7 @@
   .latest { transform: translateY(calc(-1 * var(--pane-notice-clearance, 0px))); }
 }
 @media (any-pointer: coarse), (max-width: 768px) {
-  .receipts, .foot, .attachmentReveal, .openLatest, .latest { --control-min-size: var(--size-xl); }
+  .receipts, .openLatest, .latest { --control-min-size: var(--size-xl); }
 }
 @media (max-width: 768px), (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
   :global(:root) .surface {
@@ -243,7 +253,6 @@
   .composerSlot { display: flex; flex-direction: column; }
 }
 @media (forced-colors: active) {
-  .quiet { opacity: 1; }
   .question { background: Canvas; outline: 1px solid CanvasText; }
 }
 

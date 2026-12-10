@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Announcement } from "@/components/feedback/Announcement";
 import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
 import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
@@ -14,14 +14,14 @@ import { MarkdownMessage, TextPreview } from "./MarkdownMessage";
 import type { CitationPassages } from "@/lib/chat/markdownPassages";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
-import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { cancelTurn, chooseTurnPermission, readTurn, reconcileTurn, startFreshTurn } from "@/lib/chat/commands";
 import { openRunTail } from "@/lib/chat/stream";
 import { emptyLive, foldLive, type Live } from "@/lib/chat/runTail";
-import { turnFace, type Stop, type TurnNotice } from "@/lib/chat/turnFace";
+import { liveText, turnFace, type Stop, type TurnNotice } from "@/lib/chat/turnFace";
 import { readFailureOf, type Turn } from "@/lib/chat/wire";
 import { truncateText } from "@/lib/display/format";
+import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import AssistantTrust from "./AssistantTrust";
 import MessageDetails from "./MessageDetails";
@@ -56,7 +56,11 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
   const face = useMemo(() => turnFace(saved, live, stopState, retried), [saved, live, stopState, retried]);
   const message = saved.assistant_message;
   const pending = face.kind === "Pending";
-  const citationCount = message.citations.filter(citation => citationPassages.has(String(citation.ordinal))).length;
+  const question = saved.user_message;
+  const referenceMessage = message.citations.some(citation => citationPassages.has(String(citation.ordinal))) ? message.id : question.attachments.length ? question.id : null;
+  const [copyDefect, setCopyDefect] = useState<{ error: unknown } | null>(null);
+  const copyAnswer = useCopyFeedback(face.text);
+  const copyQuestion = useCopyFeedback(question.content);
   const isAntigravity = face.antigravity;
   useEffect(() => {
     if (!pending) { setLive(null); return; }
@@ -102,7 +106,6 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
   const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
   const markUndone = useCallback((id: string) => setUndone(previous => new Set(previous).add(id)), []);
   const [details, setDetails] = useState(false);
-  const detailsId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const slips = useOutcome();
   const speak = useActiveRegion();
@@ -167,6 +170,46 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
   const Question = longQuestion ? "p" : "h2";
   // A terminal index read can land in the same batch as a failed tail read.
   if (pending && defect) throw defect.error;
+  if (copyDefect) throw copyDefect.error;
+  const copy = async (answer: boolean) => {
+    try {
+      if (answer) await copyAnswer.copy(text);
+      else await copyQuestion.copy(question.content);
+    } catch (error) {
+      if (!(error instanceof ClipboardWriteUnavailableError)) { setCopyDefect({ error }); return; }
+      const id = answer ? message.id : question.id;
+      slips.say({ fact: answer ? "couldn’t copy the answer." : "couldn’t copy the question.", reason: "copying isn’t available here." }, [{
+        label: "select text", commandKey: `select ${id}`, run: () => {
+          const body = trigger.current?.closest("article")?.querySelector(`[data-message-id="${CSS.escape(id)}"] [data-message-content]`);
+          if (!body) return;
+          const range = document.createRange();
+          range.selectNodeContents(body);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+        },
+      }]);
+    }
+  };
+  const turnActions: ActionDescriptor[] = [];
+  if (pending ? liveText(text).trim() : text) turnActions.push({ kind: "command", id: "CopyAnswer", icon: null, label: "copy answer", onSelect: () => void copy(true) });
+  turnActions.push({ kind: "command", id: "CopyQuestion", icon: null, label: "copy question", onSelect: () => void copy(false) });
+  if (referenceMessage) turnActions.push({
+    kind: "command", id: "References", icon: null, label: "references", restoreFocusOnClose: false,
+    onSelect: ({ triggerEl }) => { if (triggerEl) onRevealReferences(referenceMessage, triggerEl, true); },
+  });
+  if (message.trust_trail) turnActions.push({
+    kind: "command", id: "HowMade", icon: null, label: "how it was made", state: { kind: "toggle", pressed: details },
+    onSelect: ({ triggerEl }) => {
+      if (triggerEl) onInspect(triggerEl);
+      setDetails(open => !open);
+    },
+  });
+  if ((face.kind === "Cut" || face.kind === "Failed") && face.retry) turnActions.push({
+    kind: "command", id: "Retry", icon: null, label: "retry", disabled: retryBlocked !== null,
+    disabledReason: retryBlocked ?? undefined, onSelect: onRetry,
+  });
+  const ref = canonicalResourceRef({ scheme: "message", id: message.id });
   return <article className={styles.leaf}>
     <div className={styles.message} data-message-id={saved.user_message.id} data-role="user" role="group" aria-label="your message">
       {day ? <div className={styles.day}>
@@ -180,20 +223,27 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
           ? <>{saved.user_message.content.slice(0, passage.start)}<mark className={inspection.literal} data-message-passage="true"
               data-message-source-start={passage.start} data-message-source-end={passage.end}>{saved.user_message.content.slice(passage.start, passage.end)}</mark>{saved.user_message.content.slice(passage.end)}</>
           : saved.user_message.content}</Question>
-        <time className={styles.time} dateTime={saved.user_message.created_at}>{time}</time>
+        <ContextualActionMenu className={styles.time} label={time} title="turn actions" subjectKey={ref} resourceRef={ref}
+          linkSource={pending ? null : directLinkSource(ref, truncateText(text, 120) || "librarian answer")} navigation={null}
+          omitResourceActions={["RetryTurn"]} sections={[{ id: "Occurrence", actions: turnActions }]}
+          triggerRef={node => { trigger.current = node; }} renderTrigger={binding => <button {...binding} className={styles.timeButton}>
+            <time dateTime={question.created_at}>{time}</time>
+          </button>} />
       </div>
-      {saved.user_message.attachments.length > 0 ? inlineAttachments ? <div className={styles.inlineReferences} data-type-role="margin">
+      {copyAnswer.occurrence ? <Announcement text="copied" level="Polite" occurrence={copyAnswer.occurrence} /> : null}
+      {copyQuestion.occurrence ? <Announcement text="copied" level="Polite" occurrence={copyQuestion.occurrence} /> : null}
+      {question.attachments.length > 0 && inlineAttachments ? <div className={styles.inlineReferences} data-type-role="margin">
         {saved.user_message.attachments.map((value, index) => <div className={styles.attachment} key={index} data-reference-key={`${saved.user_message.id}:attachment:${index}`}>
           <ReferenceFigure value={value} />
         </div>)}
-      </div> : <div className={styles.attachmentReveal}>
-        <Button aria-label={`references · ${saved.user_message.attachments.length} for your message`} onClick={event => onRevealReferences(saved.user_message.id, event.currentTarget, event.detail === 0)}>references · {saved.user_message.attachments.length}</Button>
       </div> : null}
+      {message.trust_trail ? <MessageDetails message={message} actions={actions} open={details} undone={undone} trigger={trigger} onInspect={onInspect} /> : null}
     </div>
     <div className={styles.message} data-message-id={message.id} data-role="assistant" role="group" aria-label="librarian answer">
-      {text || pending ? <div className={styles.answer} data-message-content="true" aria-busy={pending || undefined}>
-        <MarkdownMessage content={text} citations={message.citations} live={pending} citationPreview={inlineAttachments}
-          citationPassages={citationPassages} passage={passage?.messageId === message.id ? passage : null} />
+      {text || pending || face.kind === "Cut" ? <div className={face.kind === "Cut" ? `${styles.answer} ${styles.cut}` : styles.answer}
+        data-message-content={text || pending ? "true" : undefined} aria-busy={pending || undefined}>
+        {text || pending ? <MarkdownMessage content={text} citations={message.citations} live={pending} citationPreview={inlineAttachments}
+          citationPassages={citationPassages} passage={passage?.messageId === message.id ? passage : null} /> : null}
       </div> : null}
       {face.kind === "Pending" && face.ruling ? <div className={styles.pendingRuling} data-lines={face.ruling} aria-hidden="true" /> : null}
       {face.notices.map(drawNotice)}
@@ -204,47 +254,6 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
         </div> : null}
         <Announcement text={face.spoken} level={speak && face.notices.length === 0 ? "Polite" : "None"} />
       </> : <AssistantTrust messageId={message.id} actions={actions} undone={undone} onUndone={markUndone} />}
-      <div className={styles.foot} role="group" aria-label="answer actions">
-        <div className={styles.footLeft}>
-          {citationCount > 0 ? <Button className={styles.referenceButton} aria-label={`references · ${citationCount} for this answer`} onClick={event => onRevealReferences(message.id, event.currentTarget, event.detail === 0)}>references · {citationCount}</Button> : null}
-          {message.trust_trail ? <Button ref={trigger} className={styles.trailDisclosure} icon={<Icon.Disclose open={details} />} aria-label="how it was made" aria-expanded={details} aria-controls={detailsId}
-            onClick={event => { onInspect(event.currentTarget); setDetails(!details); }}>
-            <span className={styles.signature}>{face.imprint ? `${face.antigravity ? "antigravity subscription · " : ""}${face.imprint}` : null}</span>
-          </Button> : null}
-        </div>
-        <div className={styles.footRight}>
-          <div className={styles.quiet}><MessageMenu pending={pending} messageId={message.id} content={text} question={saved.user_message} /></div>
-        </div>
-      </div>
-      {message.trust_trail ? <MessageDetails id={detailsId} message={message} actions={actions} open={details} undone={undone} trigger={trigger} onInspect={onInspect} /> : null}
     </div>
   </article>;
-}
-
-function MessageMenu({ pending, messageId, content, question }: { pending: boolean; messageId: string; content: string; question: { id: string; content: string } }) {
-  const answerCopy = useCopyFeedback(content);
-  const questionCopy = useCopyFeedback(question.content);
-  const copyTrigger = useRef<HTMLButtonElement>(null);
-  const { say } = useOutcome();
-  const [defect, setDefect] = useState<{ error: unknown } | null>(null);
-  const copyText = (message: { id: string; content: string }, copy: (text: string) => Promise<void>) => copy(message.content).catch((error: unknown) => {
-    if (error instanceof ClipboardWriteUnavailableError) say({ fact: message.id === question.id ? "couldn’t copy the question." : "couldn’t copy the answer.", reason: "copying isn’t available here." }, [{ label: "select text", commandKey: `select ${message.id}`, run: () => {
-      const body = copyTrigger.current?.closest("article")?.querySelector(`[data-message-id="${CSS.escape(message.id)}"] [data-message-content]`);
-      if (!body) return;
-      const range = document.createRange(); range.selectNodeContents(body);
-      const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
-    } }]);
-    else setDefect({ error });
-  });
-  const ref = canonicalResourceRef({scheme: "message", id: messageId});
-  if (defect) throw defect.error;
-  return <><Button ref={copyTrigger} iconOnly icon={answerCopy.copied ? <Icon.Check /> : <Icon.Copy />} aria-label="copy answer" disabled={!content} onClick={() => void copyText({ id: messageId, content }, answerCopy.copy)} />
-    {answerCopy.occurrence ? <Announcement text="copied" level="Polite" occurrence={answerCopy.occurrence} /> : null}
-    {questionCopy.occurrence ? <Announcement text="copied" level="Polite" occurrence={questionCopy.occurrence} /> : null}
-    <ContextualActionMenu label="turn actions" title="turn actions" subjectKey={ref} resourceRef={ref}
-      linkSource={pending ? null : directLinkSource(ref, truncateText(content, 120) || "librarian answer")} navigation={null}
-      omitResourceActions={["RetryTurn"]} sections={[{id: "Occurrence", actions: [{
-        kind: "command", id: "CopyQuestion", label: "copy question", icon: null,
-        onSelect: () => void copyText(question, questionCopy.copy),
-      }]}]} renderTrigger={binding => <OverflowMenuButton {...binding} />} /></>;
 }

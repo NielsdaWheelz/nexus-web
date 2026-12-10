@@ -14,19 +14,17 @@ type PendingNotice = Told | Reconcile | Owed<"Held", readonly ["Check"]>
   | { weight: "Held"; failedRead: ApiError; line?: never; verbs?: never; permit?: never };
 type FailedNotice = Told | Reconcile
   | Owed<"Held" | "Risk", readonly ["Retry"] | readonly ["Fresh"] | readonly ["Retry", "Fresh"]>;
-type CutNotice = Told | Reconcile | Owed<"Held", readonly ["Retry"]>;
 
 type Shared = {
   text: string;
   actions: readonly MessageAction[];
   antigravity: boolean;
-  imprint: string;
 };
 export type TurnFace = Shared & (
   | { kind: "Pending"; act: string | null; spoken: string; ruling: 1 | 3 | null;
       cancel: "Offered" | "Requested" | "None"; notices: readonly PendingNotice[] }
   | { kind: "Settled"; notices: readonly (Told | Reconcile)[] }
-  | { kind: "Cut"; retry: boolean; notices: readonly CutNotice[] }
+  | { kind: "Cut"; retry: boolean; notices: readonly Reconcile[] }
   | { kind: "Failed"; retry: boolean; notices: readonly FailedNotice[] }
 );
 export type TurnNotice = TurnFace["notices"][number];
@@ -68,7 +66,7 @@ export function turnFace(turn: Turn, live: Live | null, stop: Stop, retried: boo
   const selection = run?.run_selection;
   const antigravity = selection?.selection.route === "AntigravityPersonal";
   const actions = messageActions(message, live);
-  const shared = { text: message.content, actions, antigravity, imprint: imprintOf(turn) };
+  const shared = { text: message.content, actions, antigravity };
   const reconcile: readonly Reconcile[] = turn.needs_reconciliation
     ? [{ weight: "Risk", line: { fact: "check what happened before continuing." }, verbs: ["Release", "Discard"] }]
     : [];
@@ -110,19 +108,15 @@ export function turnFace(turn: Turn, live: Live | null, stop: Stop, retried: boo
   }
 
   const retry = turn.can_retry;
+  if (message.status === "cancelled") return { ...shared, kind: "Cut", retry, notices: reconcile };
+
   const canRetryHere = retry && !retried;
   const uncertain = run?.failure?.code === "connection_uncertain";
   const line = {
-    fact: uncertain || message.content.trim() ? "this answer is incomplete." : message.status === "cancelled" ? "cancelled." : "couldn’t answer.",
+    fact: uncertain || message.content.trim() ? "this answer is incomplete." : "couldn’t answer.",
     reason: [run?.failure ? FAILURE_REASON[run.failure.code] : null, !uncertain && run?.support_id ? `support id ${run.support_id}.` : null]
       .filter(Boolean).join(" ") || undefined,
   };
-  if (message.status === "cancelled") {
-    // The old cut caption stands until the time's menu takes over retry.
-    const failure: CutNotice = retry ? { weight: "Held", line, verbs: ["Retry"] } : { weight: "Plain", line };
-    return { ...shared, kind: "Cut", retry, notices: [failure, ...reconcile] };
-  }
-
   const fresh = antigravity && !turn.needs_reconciliation;
   const verbs: FailedNotice["verbs"] = canRetryHere ? fresh ? ["Retry", "Fresh"] : ["Retry"]
     : fresh ? ["Fresh"] : undefined;
