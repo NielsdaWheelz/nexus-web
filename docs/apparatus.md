@@ -37,11 +37,11 @@
 3. **arrival points (owner).** when a followed link lands on words an entry is about, that entry is marked and its facet shown. where the pane presents as a column, the pane opens. as a sheet or full screen, it stays shut. a reload reveals nothing.
 4. **an entry leads with its near words.** a highlight's entry leads with its quote: a lemma in the margin view, clamped in `all`. a citation's or a librarian link's leads with a lemma in both views, then `]`, then its gloss. an entry whose extent equals the one above it prints `]` alone. no extent, no lemma.
 5. **a press on a lemma shows the words.** on screen: they are painted and nothing moves. off screen: a jump, as a map tick; the saved place holds.
-6. **ink follows the hand, and marks never compose** ([page](reader-page.md)). yours is the fill. pencil is drawn once per extent, for entries that hold a librarian's fact (its citation, its link) and whose near end is an extent and not a highlight. under your fill no pencil is drawn.
+6. **ink follows the hand, and marks never compose** ([page](reader-page.md)). yours is the fill. pencil is drawn once per extent, for entries that hold a librarian's fact (its citation, its link; a `discovery` is not the librarian's and draws none) and whose near end is an extent and not a highlight. under your fill no pencil is drawn.
 7. **pencil if and only if its row.** `citations` and `librarian links` hide their rows and their pencil together. an entry of several facets shows, with its pencil, while any is on. your fill is never switched. map ticks are unchanged.
 8. **an entry lights its words.** a fine pointer over an entry paints its words with the shipped hover paint, as a highlight's row does today. nothing answers from the page.
-9. **a press on pencil opens its entry.** the pane opens at the first entry on that extent; on a phone, full screen (owner). a press that hits your fill goes to your fill. pencil takes no tap in the phone's page-turn zone. in forced colours no pencil is registered and none takes a press; the rows stand.
-10. **one drawing, three densities.** `lemma`: near words. `clamped`: a highlight in `all`, a far end, a quote in a note or an answer. `whole`: a card, the highlight's pane, the lift.
+9. **a press on pencil opens its entry.** the pane opens at the first entry on that extent; on a phone, full screen (owner). a press that hits your fill goes to your fill. pencil takes no tap in the phone's page-turn zone, once [page](reader-page.md) pr 7 makes one: until then pencil takes every tap. in forced colours no pencil is registered and none takes a press; the rows stand.
+10. **one drawing, two densities, and the lemma.** `clamped`: a highlight in `all`, a far end, a quote in a note or an answer. `whole`: a card, the highlight's pane, the lift. the lemma is near words on the entry's own line: they are a slice of the page and not an excerpt, so the entry draws them, cut by the passage's `lemma()`.
 11. **the fold (owner).** a clamped passage is cut by lines and fades at the end of its last line: no `…`, `overflow: clip`. `more` is a sibling control on its own line, present only when more than that line's height is hidden: a passage one line over its clamp is drawn whole. a table excerpt whose whole can be read counts as cut. `more` lifts the passage whole, from its own first line, over what is below; with no room below, upward. nothing moves. `less`, escape, a press outside or a late answer after closing end it. reverses #883's `no line clamp`.
 12. **context is the door's.** a drawn passage is its selected words. surrounding words are not drawn; the press shows them in place.
 13. **the librarian links words (owner).** its link tool takes a quote as an end and saves a passage. it makes no highlight in order to link. `highlight.create` stays for a request to highlight. a quote in a pdf or an x capture is refused.
@@ -54,10 +54,10 @@ each designer fixes what good is, inside the schema, as one table of states × w
 
 | feature | designer | schema | what good is |
 | --- | --- | --- | --- |
-| **passage** | typographer | clamp lines, 2–4: far end 3, highlight in `all` 3, note 4, answer 4. lemma: `head` and `tail` in words by `Intl.Segmenter` in the excerpt's language, each side in `<bdi>`. | the margin excerpt's type rule ([page](reader-page.md) journey 3). a lemma never wraps at 280 px. on the 2026-11-01 fixture: mean row ≤ 59.9 px, 13 of 16 rows beside their passage, asserted at pr 3, when the margin view takes the lemma; pr 1 records its figures. |
-| **pencil** | typographer | `text-decoration` in `--ink-machine`; one new token, `--ink-machine-page`, for a pdf. differs from each shipped line (door 1 px accent, focus and arrival 2 px accent, find 3 px) in at least two of ink, weight, style, offset. | the page's floor for a mark against its canvas, by APCA, in each room ([page](reader-page.md), the floors). a ceiling, in pencilled words per thousand, stated before pr 4. photographed at 14 px on a phone beside a door and a find hit. |
-| **entry** | lexicographer | `lemma ] gloss`; then the far end: title, clamped quote. | one bracket. nothing the host says is repeated. names begin with the words: `…, show in text`. |
-| **gloss** | editor | the tool's `rationale`, now ≤ 280 characters. | one sentence naming the relation; it quotes neither end. deliverable: the tool's description and four worked examples. |
+| **passage** | typographer | clamp lines, 2–4: far end 3, highlight in `all` 3, note 4, answer 4. lemma: `head` and `tail` in words by `Intl.Segmenter` in the words' language, two a side, in one `<bdi>` that carries their direction (two isolates would leave the `…` to set it, and an arabic lemma would print tail first). | the margin excerpt's type rule ([page](reader-page.md) journey 3). a lemma never wraps at 280 px. on the 2026-11-01 fixture: 13 of 16 rows beside their passage and a mean row of 3.17 margin lines (59.9 px at that day's 14/18.9; 68.5 px at today's 16/21.6), asserted at pr 3, when the margin view takes the lemma; pr 1 records its figures. |
+| **pencil** | typographer | `text-decoration` in `--ink-machine`; one new token, `--ink-machine-page`, for a pdf. differs from each shipped line (door 1 px accent, focus and arrival 2 px accent, the coarse arrival's 2 px dotted accent, find 3 px) in at least two of ink, weight, style, offset: it is dotted, 1 px, at .28 em. | the page's floor for a mark against its canvas, by APCA, in each room ([page](reader-page.md), the floors). a ceiling: 100 pencilled words in any 1,000 consecutive words, a gate on the census and not a limit at run time. photographed at 14 px on a phone beside a door and a find hit. |
+| **entry** | lexicographer | `lemma ] gloss`; then the far end: title, clamped quote. | one bracket. nothing the host says is repeated. names begin with the words: `…, show in text`. a highlight's lemma wears its fill, takes `]` and no press. |
+| **gloss** | editor | the tool's `rationale`, now ≤ 280 characters. | one sentence naming the relation, about the pair and true read from either end; it quotes neither end and names neither title. deliverable: the tool's description and four worked examples. |
 | **lift** | interaction | inside its row, absolute; inline size of its quote; block size ≤ 60% of the pane, scrolling within. | focus enters; escape returns it to `more`. the states of the full read are drawn as the disclosure draws them: pending, refused with retry, reload, absent. |
 
 ## contracts
@@ -65,7 +65,7 @@ each designer fixes what good is, inside the schema, as one table of states × w
 ```ts
 // components/resources/Passage.tsx: the one drawing of saved words.
 export type Whole = { readonly kind: "read"; readonly item: ResourceItem } | { readonly kind: "held"; readonly excerpt: ExcerptView };
-export type Density = { readonly kind: "lemma" } | { readonly kind: "clamped"; readonly lines: 2 | 3 | 4; readonly whole: Whole } | { readonly kind: "whole" };
+export type Density = { readonly kind: "clamped"; readonly lines: 2 | 3 | 4; readonly whole: Whole } | { readonly kind: "whole" };
 export function Passage(props: { excerpt: ExcerptView; color: HighlightColor | null; density: Density; door: string | null }): ReactNode;
 export function lemma(text: string, locale: string | undefined, head: number, tail: number): { head: string; tail: string | null }; // pure
 
@@ -102,7 +102,7 @@ class EdgeCreateInput(_Closed): kind: EdgeKind | None; rationale: str; source: E
 | --- | --- | --- |
 | **1 passage** | new `components/resources/Passage.tsx` and css; `ExcerptDisclosure.tsx` (the swap); `ResourceOutlineRow.tsx` and `ResourceOutline.module.css`; `components/notes/OutlineEditorRow.tsx` and css; `components/chat/ReferenceFigure.tsx`; `cards/CardsPaneBody.tsx`; `highlights/[id]/HighlightPaneBody.tsx`; `lib/documentReader/chrome/ReaderAnnotation.tsx` (its quote) | — |
 | **2 doors** | `ResourceOutlineRow.tsx` (two lines), `lib/notes/outlineController.ts`, `lib/nexus/useNexusFind.ts`, `lib/ui/targetActivation.ts`, `components/chat/LiveReference.tsx` | 1 |
-| **3 entries** | `media/[id]/evidence/{EvidenceRow.tsx, EvidencePane.tsx, model.ts, EvidencePane.module.css}`, `MediaPaneBody.tsx` (facets), `ResourceOutlineRow.tsx` (`lead`) | 1; footnotes 1 to 3 |
+| **3 entries** | `media/[id]/evidence/{EvidenceRow.tsx, EvidencePane.tsx, model.ts, EvidencePane.module.css}`, `MediaPaneBody.tsx` (facets, the lemma's press), `ResourceOutlineRow.tsx` (`lead`) | 1; footnotes 1 to 3 |
 | **4 pencil** | `lib/documentReader/{DocumentReader.tsx, text/paint.ts, pdf/PdfSurface.tsx, documentReader.module.css, annotations.ts}`, `app/globals.css` (one token); `media/[id]/{annotations.ts, MediaPaneBody.tsx, useAnnotationVerbs.ts}`, `evidence/EvidenceRow.tsx`; `app/s/PublicShareReader.tsx`, `chrome/CompactAnnotations.tsx` | 3 |
 | **5 arrival** | `media/[id]/MediaPaneBody.tsx` | 4; position 2 and 3 |
 | **6 by work** | `resource_graph/connections.py`, `reader_evidence.py`, `reader_evidence_markers.py`, `reader_document_map.py`, `schemas/reader_document_map.py`, `api/edge.py` and the generated wire; `evidence/model.ts`, `media/[id]/annotations.ts`, `hostedReader.ts` (the key) | footnotes 2 and 3 |
@@ -162,6 +162,9 @@ red, green, refactor, delete, through `./scripts/lab`; five cold and five warm, 
 | arrival opens the pane (owner; advised shut) | the column narrows after you land, on every followed quote with an entry. under [the desk](desk.md), a companion that comes out can shelve the pane you used longest ago |
 | the old links are rewritten (owner; advised leaving them) | the one piece that deletes authored data. a touched highlight stays yellow; an offline edit revives one. if the census finds a handful, undoing them by hand from the librarian's writes is cheaper than pr 8 |
 | pencil is a line | the fifth line in the page. a floor and two differences are required; whether it reads as a note and not as a link is the designer's to prove |
+| pencil is dotted | the prototype's was solid. at 1 px the eye loses hue, and in the press and the solar the machine's ink is brighter than the door's: the dots are what make it quieter. a door inside pencilled words draws two lines, touching at 14 px |
+| a discovery draws no pencil | `librarian links` hides some rows that never had ink |
+| a lemma is two words a side | korean is often cut at 204 px; at 200% text a lemma can lose its end to the clip. a row sharing the words above prints `]` alone and has no press of its own |
 | pencil takes the press | an idle click on a pencilled sentence opens the pane |
 | citations accumulate | every sentence any answer cited stays pencilled until its switch is off |
 | your fill is not switched | the prototype's `highlights` switch cleared the page; this does not. rule 7 holds for pencil only |
@@ -181,7 +184,7 @@ red, green, refactor, delete, through `./scripts/lab`; five cold and five warm, 
 | near words are read from the page | no bytes on the wire. a time range and a page-only pdf locator get no lemma and no pencil |
 | passages only, `assistant` only | [evidence spans, your own links on bare words, a link orphaned by deleting its highlight, x captures](issues/apparatus-covers-passages-only.md) are not covered |
 | a contained work reads its source's passages | a passage of a part whose text has changed is not listed anywhere |
-| glosses are not clamped | an old reason of 750 characters runs twelve lines |
+| glosses are not clamped | an old reason of 750 characters runs about twenty-four margin lines. one written from one side reads wrong at the other |
 | one wire field | the revision moves; paired release |
 | eight prs | 5 waits on position; 3 and 6 on footnotes; 7 and 8 on releases |
 
@@ -213,6 +216,8 @@ three reviews, 2026-12-10, each by another model reading the code. the first dra
 - it made the rewrite wait for every replica to reach the head. the server cannot see one; the precondition is closed apps.
 
 a design panel for pr 1 followed, the same day: three designers, two critics, one sheet kept outside the repo. it found that `Passage`'s four props could not feed the full read (hence `whole`), that `more` must sit on its own line and wait for more than its own height, that a table excerpt needs `more` to be seen at all, and that the fixture's bar is the lemma's and not the clamp's. the supervisor cut the sheet's measuring of the `⋯` gap, its second placement rule and its freeze of the fold under focus.
+
+a second panel, for pr 3 and 4, found that near words are a slice of the page and not an excerpt (so the lemma is the entry's and not a density), that two isolates misorder an arabic lemma, that the fixture's figure was set in a type #1239 retired, that the phone has no turn zone yet, and that a gloss written from one end misreads at the other.
 
 unverified still: every claim under step 0; that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
 
