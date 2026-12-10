@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Announcement } from "@/components/feedback/Announcement";
 import { useCopyFeedback } from "@/components/ui/useCopyFeedback";
 import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
@@ -11,6 +11,10 @@ import { useActiveRegion, type Verbs } from "@/components/feedback/stage";
 import { isRefusal } from "@/lib/api/client";
 import Button from "@/components/ui/Button";
 import { MarkdownMessage, TextPreview } from "./MarkdownMessage";
+import type { Schema } from "@/lib/api/wire";
+import { sourceEntries, type SourceEntry } from "@/lib/chat/sources";
+import { suppressSelectionActivation } from "@/lib/ui/targetActivation";
+import { useLiveReferenceLink } from "./LiveReference";
 import type { CitationPassages } from "@/lib/chat/markdownPassages";
 import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {directLinkSource} from "@/lib/resourceGraph/links";
@@ -254,6 +258,27 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
         </div> : null}
         <Announcement text={face.spoken} level={speak && face.notices.length === 0 ? "Polite" : "None"} />
       </> : <AssistantTrust messageId={message.id} actions={actions} undone={undone} onUndone={markUndone} />}
+      {face.kind === "Settled" && message.citations.length ? <SourceLine citations={message.citations} /> : null}
     </div>
   </article>;
+}
+
+function SourceLine({ citations }: { citations: readonly Schema<"ChatCitationOut">[] }) {
+  return <p className={styles.sources} data-leaf="sources">
+    {sourceEntries(citations).map((entry, index) => {
+      const n = <span className={styles.sourceOrdinal}>{entry.ordinal}</span>;
+      return <Fragment key={entry.ordinal}>{index ? " " : null}<span className={styles.sourceEntry}>
+        {entry.kind === "Gone" ? <>{n} {entry.status}</>
+          : entry.kind === "Web" ? <a href={entry.url} onClick={suppressSelectionActivation}>{n} {entry.host}</a>
+          : <SourceDoor {...entry.door}>{n} {entry.ibid ? "ibid."
+              : <>{entry.author ? <><span className={styles.sourceAuthor}>{entry.author}</span>, </> : null}<i>{entry.title}</i></>}
+              {entry.place ? `, ${entry.place}` : null}</SourceDoor>}
+      </span></Fragment>;
+    })}
+  </p>;
+}
+
+function SourceDoor({ reference, item, children }: Extract<SourceEntry, { kind: "Work" }>["door"] & { children: React.ReactNode }) {
+  const link = useLiveReferenceLink({ reference, item });
+  return link ? <a {...link}>{children}</a> : <>{children}</>;
 }

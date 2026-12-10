@@ -19,6 +19,7 @@ import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { remarkCitations } from "@/lib/chat/markdownCitations";
+import { remarkVerbatim, verbatimRuns } from "@/lib/chat/verbatim";
 import { liveText } from "@/lib/chat/turnFace";
 import { markdownReadingText, rehypeMessagePassages, remarkMessagePassages, type CitationPassages, type CitedPassage, type MarkdownPassage } from "@/lib/chat/markdownPassages";
 import type { Schema } from "@/lib/api/wire";
@@ -274,6 +275,24 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   const active = usePaneIsActive();
   const fine = useSyncExternalStore(subscribePreviewInput, () => matchMedia("(hover: hover) and (pointer: fine)").matches, () => false);
   const byIndex = useMemo(() => new Map(citations.map(citation => [String(citation.ordinal), citation])), [citations]);
+  const verbatim = useMemo(() => {
+    const quotes = new Map<string, string>();
+    if (!live && content) {
+      for (const { ordinal, target } of citations) {
+        if (target.kind === "resource" && target.reference.quote?.exact)
+          quotes.set(String(ordinal), target.reference.quote.exact);
+      }
+    }
+    const matches = new Map<string, ReturnType<typeof verbatimRuns>>();
+    return () => remarkVerbatim(quotes, (text, passages) => {
+      const key = JSON.stringify([text, passages]);
+      const found = matches.get(key);
+      if (found) return found;
+      const ranges = verbatimRuns(text, passages);
+      matches.set(key, ranges);
+      return ranges;
+    });
+  }, [citations, content, live]);
   const cited = useMemo(() => ({
     live, byIndex, passages: citationPassages, preview: !live && citationPreview && active && fine,
   }), [live, byIndex, citationPreview, citationPassages, active, fine]);
@@ -281,7 +300,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
     <div className={styles.prose}>
       <CitationContext value={cited}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkCitations, [remarkMessagePassages, passage]]}
+          remarkPlugins={[remarkGfm, remarkCitations, [remarkMessagePassages, passage], verbatim]}
           rehypePlugins={[rehypeHighlight, rehypeMessagePassages, [rehypeCitationAdjacency, cited]]}
           components={components}
         >

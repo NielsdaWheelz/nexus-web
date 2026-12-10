@@ -123,11 +123,12 @@
 }
 .attachment { min-inline-size: 0; }
 
-.receipts { display: grid; gap: var(--space-1); margin-block-start: var(--space-3); }
+.receipts { display: grid; gap: 6px; margin-block-start: 6px; }
 .receipt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-2); }
 .receiptKicker, .receiptOutcome { color: inherit; }
 .receiptBody { min-inline-size: 0; overflow-wrap: anywhere; }
 .receiptTarget { color: var(--ink); }
+.receiptEnd button { color: var(--accent); }
 .receiptTarget[data-undone] { text-decoration: line-through; }
 .receiptEnd { display: flex; align-items: center; min-inline-size: calc(6ch + 2 * var(--space-2)); min-block-size: var(--control-min-size); }
 
@@ -265,3 +266,13 @@
 .referenceContext { display: grid; gap: var(--space-1); margin-bottom: var(--space-2); color: var(--ink-muted); font-size: var(--text-xs); }
 .referenceEmpty { color: var(--ink-muted); }
 .showMessage { margin-top: var(--space-1); font-size: var(--text-xs); }
+
+.sources {
+  margin: 6px 0 0;
+  color: var(--ink-muted);
+  font: var(--colloquy-margin) / var(--colloquy-margin-line) var(--reader-font-family);
+  overflow-wrap: anywhere;
+}
+.sourceEntry { display: inline-block; max-inline-size: 100%; }
+.sourceOrdinal { color: var(--accent); font-weight: 560; font-variant-numeric: tabular-nums lining-nums; }
+.sourceAuthor { font-variant-caps: small-caps; }
