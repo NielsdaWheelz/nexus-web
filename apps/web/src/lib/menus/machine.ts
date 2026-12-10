@@ -85,14 +85,19 @@ function pointerDown(state: OpenMenu, event: RowPointer): Transition {
   });
 }
 
+function retireContact(state: OpenMenu): OpenMenu {
+  const rest = state.face.kind === "Turned" ? 0 : null;
+  return { ...state, contact: null, lit: state.contact?.aim?.touchStart ? rest : state.lit };
+}
+
 function motion(state: OpenMenu, event: Pointer): OpenMenu {
   const { opening, contact } = state;
   const start = contact?.pointer === event.pointer ? contact.aim?.touchStart : null;
-  return {
+  const tracked = {
     ...state,
     opening: opening?.pointer === event.pointer && distance(opening.point, event.point) >= OPEN_SLOP_PX ? null : opening,
-    contact: start && distance(start, event.point) > HOLD_SLOP_PX ? null : contact,
   };
+  return start && distance(start, event.point) > HOLD_SLOP_PX ? retireContact(tracked) : tracked;
 }
 
 function pointerUp(state: OpenMenu, event: Extract<HostEvent, { kind: "PointerUp" }>): Transition {
@@ -114,7 +119,7 @@ function openMenu(state: OpenMenu, event: HostEvent): Transition {
     case "PointerUp": return pointerUp(state, event);
     case "PointerMove": return next(motion(state, event));
     case "CancelPointer":
-      return state.contact?.pointer === event.pointer ? next({ ...state, contact: null }) : next(state);
+      return state.contact?.pointer === event.pointer ? next(retireContact(state)) : next(state);
     case "Activate": return event.repeat ? next(state) : choose(state, event.target, event.now);
     case "Light":
       return event.row === state.lit || (state.face.kind === "Turned" && event.row === null) ? next(state)

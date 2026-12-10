@@ -574,7 +574,7 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 ## decisions and their costs
 
 - **budget: ≤ 300 decision points and ≤ 1,950 lines (owner).** the first ruling, 5x and 2x, could not hold the full catalog without dropping verbs. cost: a 3.8x branch cut, not 5x.
-- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. the kernel pilot's current count is 298 decisions and 1,536 lines inside the two menu directories. repeat the count on each adopted rank.
+- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. the kernel pilot's current count is 300 decisions and 1,540 lines inside the two menu directories. repeat the count on each adopted rank.
 - **the server owns facts and authority; the client owns verbs.** the 285-line python policy and the action union leave the wire. cost: blocked-reason logic is re-expressed in typescript once. the server still enforces every write.
 - **the subject carries the record the row rendered, and its reader.** there is no registry and no menu cache. cost: every surface changes to one hook call and passes its read's `revalidate`. a chip without a record offers `go` and `link to…` only.
 - **verbs are absolute; only media removal and order carry a premise.**
