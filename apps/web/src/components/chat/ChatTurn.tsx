@@ -61,7 +61,8 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
   const message = saved.assistant_message;
   const pending = face.kind === "Pending";
   const question = saved.user_message;
-  const referenceMessage = message.citations.some(citation => citationPassages.has(String(citation.ordinal))) ? message.id : question.attachments.length ? question.id : null;
+  const renderedCitations = message.citations.filter(citation => citationPassages.has(String(citation.ordinal)));
+  const referenceMessage = renderedCitations.length ? message.id : question.attachments.length ? question.id : null;
   const [copyDefect, setCopyDefect] = useState<{ error: unknown } | null>(null);
   const copyAnswer = useCopyFeedback(face.text);
   const copyQuestion = useCopyFeedback(question.content);
@@ -258,7 +259,7 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
         </div> : null}
         <Announcement text={face.spoken} level={speak && face.notices.length === 0 ? "Polite" : "None"} />
       </> : <AssistantTrust messageId={message.id} actions={actions} undone={undone} onUndone={markUndone} />}
-      {face.kind === "Settled" && message.citations.length ? <SourceLine citations={message.citations} /> : null}
+      {face.kind === "Settled" && renderedCitations.length ? <SourceLine citations={renderedCitations} /> : null}
     </div>
   </article>;
 }
