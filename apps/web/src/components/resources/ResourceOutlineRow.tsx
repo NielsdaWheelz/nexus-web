@@ -305,6 +305,7 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const passage = presentation.passage;
   const lang = passage?.kind === "content" ? passage.body.lang ?? undefined : undefined;
   const head = passage ? lemma(label, lang, 6, 2).head : null;
+  const controlName = head ?? label;
   const marker = parsed.scheme === "note_block" ? "•" : <ResourceTypeIcon type={type}/>;
   const runtime = usePaneRuntime();
   const touch = useTouchCapable();
@@ -429,18 +430,18 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
     onKeyDown={event => {context.onKeyDown?.(event); if (!event.defaultPrevented)
       activateTargetLink({event, runtime, target: {href, labelHint: label}});}}>{marker}</a>
     : <button {...context} type="button" disabled={commands.length === 0} data-outline-bullet="true"
-      className={cx(styles.control, styles.bullet)} aria-label={`actions for ${identity}: ${head ?? label}`} lang={lang} data-row-focusable="true">{marker}</button>;
+      className={cx(styles.control, styles.bullet)} aria-label={`actions for ${identity}: ${controlName}`} lang={lang} data-row-focusable="true">{marker}</button>;
   const disclosure = terminal ? <button ref={attachDisclosure} type="button" className={styles.control}
-    disabled={disclosureDisabled} aria-label={`show earlier occurrence of ${label}`}
+    disabled={disclosureDisabled} aria-label={`show earlier occurrence of ${controlName}`}
     onClick={() => outline?.reveal(projection.target)} data-row-focusable="true"><Icon.Locate size={14}/></button>
     : hasChildren ? <button ref={attachDisclosure} type="button" className={styles.control}
-      aria-label={`${open ? "collapse" : "expand"} linked resources for ${label}`} aria-expanded={open}
+      aria-label={`${open ? "collapse" : "expand"} linked resources for ${controlName}`} aria-expanded={open}
       aria-controls={open ? childrenId : undefined} disabled={missing === true || disclosureDisabled}
       onClick={toggle} data-row-focusable="true"><Icon.Disclose open={open} size={14}/></button>
     : null;
   const anchor = commands.length ? <ContextualActionMenu navigation={null} title={label} subjectKey={`relationship:${occurrenceKey}`}
     sections={[{id: "Occurrence", actions: commands}]}
-    label={`relationship actions for ${label}`} renderContextAnchor={bullet}/> : bullet({});
+    label={`relationship actions for ${controlName}`} renderContextAnchor={bullet}/> : bullet({});
   if (projection.kind === "omit") return null;
   return <ResourceBranch value={childrenBranch}>
     <li {...rootProps} ref={attachRow} className={cx(styles.row, props.inSource && styles.inSource, inRow && styles.inRow, rootProps?.className)}
@@ -470,7 +471,7 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
             fork: touch && runtime && activation.kind === "route" && activation.href !== null
               ? paneForkLink({ runtime, target: { href: activation.href, labelHint: label }, disabledReason: null }) : null,
           }} showSourceSubject={actionRef !== undefined && actionRef !== ref}
-          sections={rowActions ? [{id: "Occurrence", actions: rowActions}] : []} label={`more actions for ${label}`}/>
+          sections={rowActions ? [{id: "Occurrence", actions: rowActions}] : []} label={`more actions for ${controlName}`}/>
           {inRow ? anchor : null}{disclosure}</div>
       </div>
       {childrenStarted.current ? <div className={styles.children} data-outline-children="true"><section id={childrenId} aria-label="linked resources">

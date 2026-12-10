@@ -115,11 +115,9 @@ export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptVie
       const old = element.dataset.fold;
       element.dataset.fold = "measure";
       const box = text.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(text);
       const lh = getComputedStyle(text).lineHeight;
       const more = trigger.current?.getBoundingClientRect().height ?? 0;
-      const hidden = range.getBoundingClientRect().bottom - box.bottom;
+      const hidden = text.scrollHeight - box.height;
       element.dataset.fold = expandable && (table || hidden > Math.max(more, Number.parseFloat(lh)) + 0.5) ? "cut" : "whole";
       const next = text.getBoundingClientRect();
       if ((old && old !== element.dataset.fold) || next.width !== size.width || next.height !== size.height || lh !== lineHeight) {
