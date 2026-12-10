@@ -8,4 +8,6 @@ with the workspace fixed, rustc 1.91.1 on x86_64 gnu and musl linux at the same 
 
 the gate reports the helper stale on other host platforms, including a mac. regenerating there produces bytes ci rejects. use the pinned toolchain on x86_64 gnu linux to regenerate it.
 
+on 2026-12-10 the apparatus rehearsal also tried the pinned x86_64 gnu toolchain under docker desktop on macbook. emulated `rustc -vV` exited with sigsegv before compilation. the unchanged generator inputs reproduced the tracked helper on native x86_64 gnu linux. the platform check and the macbook repository check have separate receipts under `~/.local/state/nexus-web/apparatus/7-link/`.
+
 resolution requires either building and reading wasm beside the helper in every consumer, including the backend image, or generating the embedded wasm in one pinned container. verify by regenerating the helper on two host platforms and passing the byte gate on both. owner unassigned.
