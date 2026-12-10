@@ -106,7 +106,7 @@ export function useNexusController() {
   const workspace = useWorkspaceStore();
   const latestWorkspace = useLatestWorkspace();
   const subscribeWorkspace = useSubscribeWorkspace();
-  const { state, shown, lastUsed } = workspace;
+  const { state, desk, shown, lastUsed } = workspace;
   const presentations = useWorkspacePresentations();
   const recent = useRecent();
   const readRecent = recent.read;
@@ -227,11 +227,11 @@ export function useNexusController() {
         id: pane.id,
         href: pane.current_visit.href,
         resourceRef: presentations.resourceRefForVisit(pane.current_visit),
-        shelved: !shown.includes(pane.id),
+        shelved: desk !== null && !shown.includes(pane.id),
         presentation: presentations.forVisit(pane.current_visit),
         current: pane.id === state.active_primary_pane_id,
       })),
-    [presentations, state, shown],
+    [presentations, state, desk, shown],
   );
   const closedItems = useMemo<ClosedItem[]>(() => workspace.recentlyClosedPanes.map(({ pane }) => {
     const visit = pane.current_visit;
