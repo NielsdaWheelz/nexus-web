@@ -1,12 +1,3 @@
-@property --reader-content-inset-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --reader-content-inset-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --reader-occlusion-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --reader-occlusion-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --reader-floor-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --reader-seat { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --reader-feedback-height { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --reader-feedback-occlusion-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
-
 .frame {
   position: relative;
   display: flex;
@@ -92,8 +83,8 @@
   overflow: auto;
   scrollbar-gutter: stable;
   overscroll-behavior-y: contain;
-  padding-top: var(--reader-content-inset-top);
-  scroll-padding-top: calc(var(--reader-content-inset-top) + var(--space-12));
+  padding-top: var(--reader-content-inset-top, 0px);
+  scroll-padding-top: calc(var(--reader-content-inset-top, 0px) + var(--space-12));
 }
 
 :is(.scrollport, .pdfScrollport):focus-visible {
@@ -393,17 +384,15 @@
   position: absolute;
   inset: 0;
   overflow: auto;
-  padding-top: var(--reader-content-inset-top);
-  scroll-padding-top: calc(var(--reader-content-inset-top) + var(--space-4));
+  padding-top: var(--reader-content-inset-top, 0px);
+  scroll-padding-top: calc(var(--reader-content-inset-top, 0px) + var(--space-4));
 }
 
 /* The trailing space must not enlarge the box that measures its own inset. */
 :is(.scrollport, .pdfScrollport)::after {
-  --reader-content-inset-bottom: inherit;
-  --reader-feedback-height: inherit;
   content: "";
   display: block;
-  block-size: calc(var(--reader-content-inset-bottom) + var(--reader-feedback-height));
+  block-size: calc(var(--reader-content-inset-bottom, 0px) + var(--reader-feedback-height, 0px));
 }
 
 /* Opening/failure content owns its scroll and clears the shown pane envelope. */
@@ -461,7 +450,7 @@
   }
 
   .scrollport {
-    scroll-padding-top: calc(var(--reader-content-inset-top) + var(--space-4));
+    scroll-padding-top: calc(var(--reader-content-inset-top, 0px) + var(--space-4));
   }
 
   .readerState {
