@@ -11,13 +11,14 @@ import type { HereChoice } from "./subject";
 import type { AddRow, BlockRow, Device } from "./verbs";
 
 export type AuthoredResource = ResourceProjection & { readonly kind: "note" | "page" | "highlight"; readonly authored_by_viewer: true; readonly visible: true };
+export type AuthoredEditorBinding = Readonly<{ kind: "EditPageTitle" | "EditHighlightAnnotation"; open: HereChoice["run"] }>;
 export type AuthoredThing = Readonly<{
   kind: "Authored";
   record: AuthoredResource | WorkIndexItem;
   pending: boolean;
   today: LocalDate | null;
   history: OutlineHistory | null;
-  openAnnotation?: HereChoice["run"];
+  editor?: AuthoredEditorBinding;
 }>;
 
 type AuthoredEditor = Extract<WorkspacePaneEntry, { kind:
@@ -52,14 +53,13 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
   const blocked = (id: ActionId, reason?: string) => device.busy.has(id) ? "in progress." : pending ? authoredPending : reason;
   const href = "kind" in record ? localResourceHref(record) : routeFor(ref);
   const edit = (verb: VerbId, entry: AuthoredEditor, destination = href) => {
-    if (destination !== null) offer(verb, { act: "Edit", href: destination, entry });
+    if (thing.editor?.kind === entry.kind) add(verb, { kind: "Here", run: thing.editor.open });
+    else if (destination !== null) offer(verb, { act: "Edit", href: destination, entry });
   };
   const remove = (id: RemoveAction, verb: RemovalVerb = id) => offer(verb, { act: "Remove", id, done: VERBS[verb].done }, blocked(id));
   if ("kind" in record && record.kind === "highlight") {
     const source = highlightSourceHref(record);
-    const annotation = record.body_pm_json === null ? "Annotate" : "EditAnnotation";
-    if (thing.openAnnotation) add(annotation, { kind: "Here", run: thing.openAnnotation });
-    else edit(annotation, { kind: "EditHighlightAnnotation", highlightId: id });
+    edit(record.body_pm_json === null ? "Annotate" : "EditAnnotation", { kind: "EditHighlightAnnotation", highlightId: id });
     if (source?.startsWith("/media/")) {
       edit("ChangeColour", { kind: "EditHighlight", highlightId: id }, source);
       edit("AdjustSelection", { kind: "EditHighlightBounds", highlightId: id }, source);

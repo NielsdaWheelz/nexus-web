@@ -7,8 +7,8 @@ import { useWritingRuntime } from "@/lib/notes/hooks";
 import type { OutlineHistory } from "@/lib/notes/structure";
 import { useInvokingWorkHistory } from "@/lib/notes/work";
 import { usePaneWorkHistory } from "@/lib/panes/paneChrome";
-import type { AuthoredResource } from "./authored";
-import type { HereChoice, Thing } from "./subject";
+import type { AuthoredEditorBinding, AuthoredResource } from "./authored";
+import type { Thing } from "./subject";
 
 export function isOwnedAuthoredResource(record: ResourceProjection): record is AuthoredResource {
   return record.visible && record.authored_by_viewer && record.kind !== "source";
@@ -24,11 +24,11 @@ export function useAuthoredThingReader(history?: OutlineHistory) {
     const local = record !== null && ("label" in record || isOwnedAuthoredResource(record)) ? record : null;
     return {
       owned: local !== null,
-      thing(openAnnotation?: HereChoice["run"]): Thing {
+      thing(editor?: AuthoredEditorBinding): Thing {
         if (local === null) return { kind: "Ref" };
         const state = writing.snapshot();
         return { kind: "Authored", record: local, pending: state.error !== null && state.error_refs.includes(local.ref),
-          today, history: history ?? invoking ?? pane, openAnnotation };
+          today, history: history ?? invoking ?? pane, editor };
       },
       revalidate: () => store?.wake(),
     };

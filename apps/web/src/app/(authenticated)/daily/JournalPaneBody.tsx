@@ -5,16 +5,18 @@ import type { Intent } from "@nexus/authored/commands";
 import type { DailyIndexEntry, DailyIndexSource, QueryResult } from "@nexus/authored/types";
 import { Ruling, RulingRegion } from "@/components/feedback/Ruling";
 import { useOutcome } from "@/components/feedback/Feedback";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import { Leaf } from "@/components/notes/Leaf";
 import { useLocalOutlineRoot, type LocalOutlineHandle } from "@/components/notes/LocalOutline";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import Button from "@/components/ui/Button";
+import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import DayRecord from "@/components/work/DayRecord";
 import WorkSection from "@/components/work/WorkSection";
 import { useWorkRegister } from "@/components/work/workRegister";
 import { useAuthoredAccountId } from "@/lib/authored/provider";
 import { formatDay, isLocalDate } from "@/lib/localDate";
+import { useAuthoredThing } from "@/lib/menus/useAuthoredThing";
 import { useAccountToday } from "@/lib/notes/accountDay";
 import { dailyPage } from "@/lib/notes/api";
 import { useAuthoredQuery, useWritingRuntime } from "@/lib/notes/hooks";
@@ -29,9 +31,11 @@ import { usePaneChrome, usePaneTitleYield, type PaneChrome } from "@/lib/panes/p
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneEntryDelivery, usePaneParam, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useTypeKey } from "@/lib/theme/size";
-import { canonicalResourceRef } from "@/lib/sharing/targets";
 import { cx } from "@/lib/ui/cx";
+import { canRestoreFocus } from "@/lib/ui/overlay";
+import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import * as Icon from "@/lib/ui/icons";
+import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { PaneRefreshAnchor, usePaneAnchorGeometry, usePaneInputLease, usePaneReturnReady, usePaneRevealAnchor, usePaneScrollMotion } from "@/lib/workspace/paneReturnMemento";
 import { useWorkspaceStore, type WorkspaceNavigationResult } from "@/lib/workspace/store";
 import JournalDates from "./JournalDates";
@@ -215,10 +219,17 @@ function Journal({ arrival }: { arrival: string }) {
   const port = window.geometry.read()?.scrollport;
   const portBand = port && paneVisibleBand(port);
   const bandVisible = Boolean(today && bandBox && portBand && bandBox.bottom > portBand.top && bandBox.top < portBand.bottom);
+  const focusDay = (date: string) => {
+    const trigger = port?.querySelector<HTMLElement>(`[data-journal-menu-date="${date}"]`);
+    if (trigger && canRestoreFocus(trigger)) return trigger;
+    const day = window.geometry.element(date);
+    return day && canRestoreFocus(day) ? day : findPaneLandmarkFocusTarget(pane.paneId);
+  };
   return <WorkHistoryContext.Provider value={work.history}><Leaf>
     {today === null ? null : <div ref={setBand} tabIndex={-1} data-row-focusable="true" className={styles.band} data-pane-return-scope="journal-band" data-collection-row-id="band">
       <p className={cx(styles.bandDate, "reader-display")}><time dateTime={today}>{formatDay(today, today)}</time></p>
-      <JournalBandMenu key={today} date={today} refId={byDate.get(today)?.ref ?? null} visible={bandVisible} />
+      <JournalBandMenu key={today} date={today} refId={byDate.get(today)?.ref ?? null} visible={bandVisible}
+        returnFocus={() => focusDay(today)} />
     </div>}
     {work.history ? <WorkSection history={work.history} /> : null}
     <div data-leaf-prose=""><AuthoredReadFailure error={error} pending={index.pending} retry={retry} noun="your journal" /></div>
@@ -238,7 +249,7 @@ function Journal({ arrival }: { arrival: string }) {
           visible={visible.has(date)} headless={headless && date === today} menuInBand={bandVisible && date === today}
           headRef={!showBand && date === readingDate ? setTarget : undefined}
           forced={editingEntry && date === arrival || window.bodies.has(date)} mayArrive={mayArrive}
-          allowance={allowance} presentationAllowance={presentationAllowance} retain={retain}
+          allowance={allowance} presentationAllowance={presentationAllowance} retain={retain} returnFocus={() => focusDay(date)}
           newer={rank < 0 ? null : order.dateAt(rank - 1) ?? null} older={rank < 0 ? null : order.dateAt(rank + 1) ?? null} />;
       })}
     </div></PaneRefreshAnchor>
@@ -249,12 +260,13 @@ function Journal({ arrival }: { arrival: string }) {
 }
 
 function JournalDay({ day, date, arrival, today, window, rank, count, visible, attached, headless, menuInBand, forced, headRef,
-  allowance, presentationAllowance, retain, mayArrive, newer, older }: {
+  allowance, presentationAllowance, retain, returnFocus, mayArrive, newer, older }: {
   day: Day | null; date: string; arrival: string; today: string | null; window: ReturnType<typeof useJournalWindow>; rank: number; count: number;
   visible: boolean; attached: boolean; headless: boolean; menuInBand: boolean; forced: boolean;
   headRef: ((node: HTMLElement | null) => void) | undefined;
   allowance: OutlineHistoryAllowance; presentationAllowance: OutlinePresentationAllowance;
   retain(date: string, ref: string | null, keep: boolean): void;
+  returnFocus(): HTMLElement | null;
   mayArrive(activation: string): boolean | null; newer: string | null; older: string | null;
 }) {
   const heading = useId();
@@ -360,12 +372,13 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
       <div className={styles.natural} ref={natural}>
         <div ref={headRef} data-journal-heading={headless ? undefined : ""} className={cx(styles.heading, headless && "sr-only")}>
           <h2 id={heading}><time dateTime={date} className="reader-heading">{name}</time></h2>
-          {!headless && (!menuInBand || menuOpen) && value !== null ? <DayMenu date={date} name={name} refId={value.ref} onOpen={setMenuOpen} edit={() => setEditTitle(true)} /> : null}
+          {!headless && (!menuInBand || menuOpen) && value !== null ? <DayMenu date={date} name={name} binding={value}
+            onOpen={setMenuOpen} edit={() => setEditTitle(true)} returnFocus={returnFocus} /> : null}
         </div>
         {outlineStarted && value !== null ? <DayWriting binding={value} date={date} arrival={arrival} attached={started}
           allowance={allowance} presentationAllowance={presentationAllowance} mayArrive={mayArrive}
           onOpening={onOpening} retryRef={outlineRetry} onRetain={setProtectedSession} onController={setController}
-          editTitle={editTitle} onEditTitle={() => setEditTitle(false)} revealHostRoot={revealHostRoot} /> : null}
+          editTitle={editTitle} setEditTitle={setEditTitle} revealHostRoot={revealHostRoot} /> : null}
         <DayRecord date={date} work={completed} />
         <nav className={`${styles.continuation} sr-only`} aria-label="journal reading">
           {newer === null ? null : <Button onClick={() => reading(newer)}>newer day</Button>}
@@ -403,35 +416,45 @@ function useJournalBinding(date: string, refId: string | null, enabled: boolean)
   return { value, error: refId === null ? bound.error : null, pending: read && bound.pending, retry: () => setAttempt(value => value + 1) };
 }
 
-function JournalBandMenu({ date, refId, visible }: { date: string; refId: string | null; visible: boolean }) {
+function JournalBandMenu({ date, refId, visible, returnFocus }: {
+  date: string; refId: string | null; visible: boolean; returnFocus(): HTMLElement | null;
+}) {
   const pane = requirePaneRuntime(usePaneRuntime(), "JournalBandMenu");
   const [open, setOpen] = useState(false);
   const active = visible || open;
   const bound = useJournalBinding(date, refId, active);
   if (!active || bound.value === null) return null;
   const ref = bound.value.ref;
-  return <DayMenu date={date} name={formatDay(date, date)} refId={ref} onOpen={setOpen}
+  return <DayMenu date={date} name={formatDay(date, date)} binding={bound.value} onOpen={setOpen} returnFocus={returnFocus}
     edit={() => pane.router.push(`/daily/${date}`, { entry: { kind: "EditPageTitle", pageId: ref.slice(5) } })} />;
 }
 
-function DayMenu({ date, name, refId, onOpen, edit }: {
-  date: string; name: string; refId: string; onOpen(open: boolean): void; edit(): void;
+function DayMenu({ date, name, binding, onOpen, edit, returnFocus }: {
+  date: string; name: string; binding: Binding; onOpen(open: boolean): void; edit(): void; returnFocus(): HTMLElement | null;
 }) {
-  const pageId = refId.slice(5);
-  return <span className={styles.menu}><ContextualActionMenu title={name} subjectKey={`journal:${date}`}
-    linkSource={{ ref: refId, label: name, target: { kind: "resource", ref: refId }, journalDate: date }}
-    onOpenChange={onOpen} label={`actions for ${name}`} navigation={null}
-    resourceRef={canonicalResourceRef({ scheme: "page", id: pageId })}
-    omitResourceActions={["EditPageTitle"]} sections={[{ id: "View", actions: [
-      { kind: "link", id: "Journal.OpenPage", label: "Open page", icon: null, href: `/pages/${pageId}` },
-      { kind: "command", id: "Journal.EditTitle", label: "Edit title", icon: null, restoreFocusOnClose: false, onSelect: edit },
-    ] }]} /></span>;
+  const pane = requirePaneRuntime(usePaneRuntime(), "DayMenu");
+  const { ref, prelude } = binding;
+  const read = useAuthoredQuery({kind: "resource", ref});
+  const page = read.data?.rows[0]?.resource;
+  const authored = useAuthoredThing(page?.ref === ref && page.kind === "page" ? page : null);
+  const needsPage = prelude.length > 0 && !authored.owned;
+  const trigger = useRef<HTMLButtonElement>(null);
+  useActionFocusRecovery(trigger, returnFocus);
+  const { more } = useThingMenu(() => ({
+    head: {title: name}, thing: authored.thing({kind: "EditPageTitle", open: edit}),
+    open: needsPage ? null : {originPaneId: pane.paneId, target: {href: `/pages/${ref.slice(5)}`, labelHint: name}},
+    link: {ref, label: name, target: {kind: "resource", ref}, journalDate: date},
+    here: needsPage ? [{kind: "Available", verb: "EditTitle", run: edit}] : [],
+    revalidate: authored.revalidate,
+  }), {returnFocus, retain: () => { onOpen(true); return () => onOpen(false); }});
+  return <span className={styles.menu}><OverflowMenuButton {...more} ref={trigger} data-journal-menu-date={date}
+    aria-label={`actions for ${name}`} /></span>;
 }
 
-function DayWriting({ binding, date, arrival, attached, allowance, presentationAllowance, mayArrive, onOpening, onRetain, onController, editTitle, onEditTitle, retryRef, revealHostRoot }: {
+function DayWriting({ binding, date, arrival, attached, allowance, presentationAllowance, mayArrive, onOpening, onRetain, onController, editTitle, setEditTitle, retryRef, revealHostRoot }: {
   binding: Binding; date: string; arrival: string; attached: boolean; allowance: OutlineHistoryAllowance; presentationAllowance: OutlinePresentationAllowance;
   mayArrive(activation: string): boolean | null; onOpening(state: Opening, error: unknown | null): void; retryRef: React.RefObject<() => void>; onRetain(keep: boolean): void;
-  onController(controller: OutlineController | null): void; editTitle: boolean; onEditTitle(): void;
+  onController(controller: OutlineController | null): void; editTitle: boolean; setEditTitle(edit: boolean): void;
   revealHostRoot(): void;
 }) {
   const { delivery, claim } = usePaneEntryDelivery();
@@ -452,10 +475,9 @@ function DayWriting({ binding, date, arrival, attached, allowance, presentationA
   }, [say]);
   useEffect(() => {
     if (!editTitle || !rootReady || !api.current) return;
-    onEditTitle();
     showTitle();
-    void api.current.focusRoot().catch(failed);
-  }, [editTitle, rootReady, onEditTitle, showTitle, failed]);
+    void api.current.focusRoot().catch(failed).finally(() => setEditTitle(false));
+  }, [editTitle, rootReady, setEditTitle, showTitle, failed]);
   useEffect(() => {
     if (!delivery || date !== arrival || !rootReady || !api.current) return;
     const entry = delivery.entry;

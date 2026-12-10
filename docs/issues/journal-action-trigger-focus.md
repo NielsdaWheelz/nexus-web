@@ -10,3 +10,7 @@ focus the band action trigger without opening it and scroll until the band
 leaves view. repeat from the article trigger while scrolling back to the band.
 verify actual focus. resolved when yielding between these placements preserves
 a usable focus target without keeping an offscreen editor attached.
+
+the menu cutover's focused browser check transfers focus to the replacement
+when the band yields. qualification still needs the signed journal scroll
+through the real day window in both directions.

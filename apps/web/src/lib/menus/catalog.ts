@@ -46,7 +46,7 @@ export const VERBS = {
   RetryTranscript: verb("Use", "Create", "retry transcript"),
   OpenTranscript: verb("Use", "Navigate", "open transcript"),
   TranscribeAll: verb("Use", "Chooser", "transcribe all episodes…"),
-  EditTitle: verb("Use", "Navigate", "edit title"),
+  EditTitle: verb("Use", "Navigate", "rename"),
   EditNote: verb("Use", "Navigate", "edit note"),
   Status: verb("Use", "Chooser", "status…"),
   DueDate: verb("Use", "Chooser", "due date…"),

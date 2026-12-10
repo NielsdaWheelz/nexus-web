@@ -433,7 +433,8 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const hasMenu = here.length > 0 || authored.owned || summary !== null || destination !== null || link !== null;
   const {thing, more} = useThingMenu(() => hasMenu ? {
     head: {title: label}, open: destination, link, here,
-    thing: summary === null ? authored.thing(openAnnotation) : {kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null},
+    thing: summary === null ? authored.thing(openAnnotation && {kind: "EditHighlightAnnotation", open: openAnnotation})
+      : {kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null},
     revalidate: authored.owned ? authored.revalidate : summary !== null && seed === null ? media.retry
       : revalidate ?? (() => {if (mediaId !== null) revalidateMedia([mediaId]);}),
   } : null, {returnFocus: () => element.current ? outlineRowFocusTarget(element.current) : findPaneLandmarkFocusTarget(runtime?.paneId)});

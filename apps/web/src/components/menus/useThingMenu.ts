@@ -15,11 +15,12 @@ import { MenuContext, type Source, type Start } from "./MenuHost";
 type Options = Readonly<{
   touch?: "Hold" | "Select";
   dragContact?: (event: globalThis.PointerEvent) => boolean;
+  retain?: () => () => void;
   returnFocus?: MenuOrigin["returnFocus"];
 }>;
 const pointAnchor = ({ x, y }: Point) => new DOMRect(x - 3, y - 12, 6, 24);
 
-export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
+export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | null, { touch = "Hold", dragContact, retain, returnFocus }: Options = {}) {
   const router = useContext(MenuContext);
   const { run } = useActionRuntime();
   const sheet = useIsMobileViewport();
@@ -34,7 +35,7 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | nu
       : active instanceof HTMLElement && opener.contains(active) ? active
       : opener.querySelector<HTMLElement>("[data-row-focusable]") ?? opener;
     router.begin({ opener, build: () => latest.current(opener), run, rect, position,
-      retain() { rowWindow?.interact(); return rowWindow?.pin(); },
+      retain: retain ?? (() => { rowWindow?.interact(); return rowWindow?.pin(); }),
       returnFocus: () => (focus === active || focus.tabIndex >= 0) && canRestoreFocus(focus)
         ? { element: focus, preventScroll: true } : returnFocus?.() ?? null }, event);
   };
