@@ -2,7 +2,7 @@
 
 **promise.** a footnote in the connections pane is its number and its words, once each. press the number in the page and the pane shows the note. press the number on the note and the page shows where it was called. nothing else is printed, and a press waits on nothing.
 
-**status.** the owner approved the [specimen](https://claude.ai/artifact/BS3GxYp2mR9RzAULRG3gh1). the chip, read, row and scroll-rest repair are implemented locally on `feat/footnotes` at product commit `473083b6e`. macbook qualification uses integrated main `aac860eb2`. the [code budget](issues/footnotes-code-budget.md) remains open. owner answers are marked **(owner)**.
+**status.** the owner approved the [specimen](https://claude.ai/artifact/BS3GxYp2mR9RzAULRG3gh1) and requested landing after reviewing the open gates. macbook qualification used product commit `473083b6e` and integrated main `aac860eb2`. the [code budget](issues/footnotes-code-budget.md), [latency gates](issues/epub-full-note-latency.md) and [installed offline upgrade](issues/footnotes-offline-upgrade.md) remain open. owner answers are marked **(owner)**.
 
 **scope.** source-reference rows in the reader's connections pane (`media/[id]/evidence`), their chip, their wire and the read that feeds them. out: the public share reader's note dialog, the capture pane, note extraction, the menus rewrite, the fold.
 
@@ -282,7 +282,7 @@ unchecked by the review: all timing, the chip widths, and the model run (no runt
 
 ## qualification, 2026-12-10
 
-macbook lab `20261210-104628-3e0bebd2d86d` exercised product pin `4276c0dda` through the reader's normal entry points. temporary journeys live with the private evidence outside the checkout. the negative controls found duplicate note words, no body-home menu, a call-line error of 41.9 css px and passive reads during wheel motion. the finite model and seven mutations exercised the state machine independently of the browser.
+macbook lab `20261210-104628-3e0bebd2d86d` exercised product pin `4276c0dda` through the reader's normal entry points. the temporary journeys and their hashed evidence were stored outside the checkout for qualification. the negative controls found duplicate note words, no body-home menu, a call-line error of 41.9 css px and passive reads during wheel motion. the finite model and seven mutations exercised the state machine independently of the browser.
 
 the live specimen covers both rooms at 360, 552 and 720 px and the desk beside a page at 1440 px. it includes the predecessor at 552 px and records the resting, hover, focus and armed states and the mark on fine and coarse pointers. the no-link specimen uses a real imported note with a valid unanchorable map resolution supplied by the harness.
 
