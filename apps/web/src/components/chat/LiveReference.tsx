@@ -9,6 +9,7 @@ import { activateTargetLink, workspaceTargetHref } from "@/lib/panes/targetLinkA
 import { parseResourceRef, resourceTypeLabel } from "@/lib/resourceGraph/resourceRef";
 import { suppressSelectionActivation, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
+import styles from "@/components/ui/ReaderCitation.module.css";
 
 type Reference = Schema<"ReferenceAttachmentIn">["reference"] | Schema<"AttachmentOut">["reference"];
 type Trigger = Pick<ComponentProps<"a">, "onPointerEnter" | "onPointerLeave" | "onPointerDown" | "onFocus" | "onBlur" | "onKeyDown" | "aria-label" | "aria-haspopup">;
@@ -30,18 +31,20 @@ export function useLiveReferenceLink({ reference, item, revalidate }: {
     ? { originPaneId: runtime.paneId, target: { href: paneHref, labelHint: item.label }, entry }
     : href !== null && item?.activation.kind === "external" ? { kind: "External", href } : null;
   const menu = useReadingReferenceMenu(item, target, item?.label ?? "source", revalidate);
-  if (!item || href === null) return null;
+  if (!item || href === null) return { link: null, menu };
   const open = (event: TargetActivationEvent) => {
     if (routes) activateTargetLink({ event, runtime, target: { href, labelHint: item.label }, entry });
   };
-  return { ...menu, href, "data-workspace-rich-target": "true",
+  const link = { ...menu?.thing, href, "data-workspace-rich-target": "true",
+    "aria-haspopup": menu?.more["aria-haspopup"],
     onKeyDown(event: KeyboardEvent<HTMLAnchorElement>) {
-      menu?.onKeyDown?.(event);
+      menu?.thing.onKeyDown?.(event);
       if (!event.defaultPrevented) open(event);
     },
     onClick: (event: MouseEvent<HTMLAnchorElement>) => {
     if (!suppressSelectionActivation(event)) open(event);
   } };
+  return { link, menu };
 }
 
 function unavailableReferenceLabel(reference: Reference): string {
@@ -68,7 +71,7 @@ export default function LiveReference({ reference, item, locationAvailable = tru
   reference: Reference; item: Schema<"ResourceItemOut"> | null; locationAvailable?: boolean; label?: string; trigger?: Trigger;
   revalidate?: () => void;
 }) {
-  const link = useLiveReferenceLink({ reference, item, revalidate });
+  const { link, menu } = useLiveReferenceLink({ reference, item, revalidate });
   const unavailable = referenceStatus({ reference, item, locationAvailable });
   if (!item || item.missing) {
     return <span>{label ? <>{label}<span className="sr-only"> · {unavailable}</span></> : unavailable}</span>;
@@ -79,7 +82,13 @@ export default function LiveReference({ reference, item, locationAvailable = tru
   }} onKeyDown={event => {
     trigger?.onKeyDown?.(event);
     if (!event.defaultPrevented) link.onKeyDown(event);
-  }}>{label ?? item.label}</a> : <span>{label ?? item.label}</span>}
+  }} aria-haspopup={link["aria-haspopup"] ?? trigger?.["aria-haspopup"]}>{label ?? item.label}</a>
+    : menu ? <button type="button" className={`${styles.citation} ${styles.inline}`} {...menu.more} aria-label={trigger?.["aria-label"]}
+      onContextMenu={menu.thing.onContextMenu} onKeyDown={event => {
+        menu.thing.onKeyDown?.(event);
+        if (!event.defaultPrevented) menu.more.onKeyDown?.(event);
+      }}>{label ?? item.label}</button>
+    : <span>{label ?? item.label}</span>}
     {unavailable ? <span className={label ? "sr-only" : undefined}> · {unavailable}</span> : null}</span>;
 }
 

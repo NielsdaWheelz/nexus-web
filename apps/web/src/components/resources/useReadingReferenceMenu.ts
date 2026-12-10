@@ -11,7 +11,9 @@ export function useReadingReferenceMenu(item: Schema<"ResourceItemOut"> | null, 
   const target = item?.missing === false ? parseResourceRef(item.action_ref) : null;
   const mediaId = target?.scheme === "media" ? target.id : null;
   const sources = useMediaSummaryIds(mediaId === null ? [] : [mediaId]);
-  const summary = mediaId === null ? null : sources.resolve(mediaId);
+  const seed = item?.preview.body.kind === "media" ? item.preview.body.media_summary : null;
+  const summary = mediaId === null ? null : sources.resolve(mediaId) ??
+    (seed?.media_id === mediaId && sources.pending(mediaId) ? seed : null);
   const link = item === null ? null : itemLinkSource(item);
   const offered = open !== null || link !== null || summary !== null;
   const { thing, more } = useThingMenu(() => offered ? {
@@ -20,5 +22,5 @@ export function useReadingReferenceMenu(item: Schema<"ResourceItemOut"> | null, 
     open, link, here: [],
     revalidate() { if (mediaId !== null) sources.retry(); revalidate?.(); },
   } : null, { touch: "Select" });
-  return offered ? { ...thing, "aria-haspopup": more["aria-haspopup"] } : undefined;
+  return offered ? { thing, more } : null;
 }

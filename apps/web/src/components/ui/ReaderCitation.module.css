@@ -18,4 +18,6 @@
 .citation:focus-visible,
 .citation:has(:focus-visible) { outline: var(--focus-ring-width) solid var(--ring); outline-offset: var(--focus-ring-offset); }
 
+.citation.inline { color: inherit; font: inherit; vertical-align: baseline; }
+
 @media (forced-colors: active) { .citation { color: LinkText; } }

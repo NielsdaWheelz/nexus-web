@@ -28,24 +28,26 @@ export default function ReaderCitation({ ordinal, item, className, revalidate }:
   const menu = useReadingReferenceMenu(item, open, item.label, revalidate);
   const trigger = {
     ...hover.trigger,
-    ...menu,
+    ...menu?.thing,
     onPointerDown(event: PointerEvent<HTMLElement>) {
       hover.trigger.onPointerDown();
-      menu?.onPointerDown?.(event);
+      menu?.thing.onPointerDown?.(event);
     },
   };
   const key = (event: KeyboardEvent<HTMLElement>) => {
-    menu?.onKeyDown?.(event);
+    menu?.thing.onKeyDown?.(event);
     if (event.defaultPrevented || event.key !== "ArrowDown") return;
     event.preventDefault();
     hover.show(event.currentTarget, true);
   };
   const preview = hover.render(<ResourceQuotation item={item} />);
   return <>
-    {href ? <a className={cx(styles.citation, className)} href={href} aria-label={`open citation ${ordinal}`} aria-haspopup="dialog" data-workspace-rich-target="true" data-pane-find-exclude="true" {...trigger}
+    {href ? <a className={cx(styles.citation, className)} href={href} aria-label={`open citation ${ordinal}`}
+      aria-haspopup={menu?.more["aria-haspopup"] ?? "dialog"} data-workspace-rich-target="true" data-pane-find-exclude="true" {...trigger}
       onKeyDown={(event) => { key(event); if (!event.defaultPrevented) activateTargetLink({ event, runtime, target: { href, labelHint: item.label } }); }}
       onClick={(event) => activateTargetLink({ event, runtime, target: { href, labelHint: item.label } })}>{ordinal}</a>
-      : <button type="button" className={cx(styles.citation, className)} aria-label={`preview citation ${ordinal}`} aria-haspopup="dialog" data-pane-find-exclude="true" {...trigger}
+      : <button type="button" className={cx(styles.citation, className)} aria-label={`preview citation ${ordinal}`}
+        aria-haspopup="dialog" data-pane-find-exclude="true" {...trigger}
         onKeyDown={key}
         onClick={(event) => hover.show(event.currentTarget, true)}>{ordinal}</button>}
     {preview}

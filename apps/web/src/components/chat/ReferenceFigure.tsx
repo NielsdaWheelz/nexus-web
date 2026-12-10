@@ -61,7 +61,7 @@ export default function ReferenceFigure({ value, passages = [], marker = null, c
 
 function ResourceReferenceContent({ value, reference }: { value: ResolvedReference; reference: Schema<"AttachmentOut">["reference"] }) {
   const { item } = value;
-  const link = useLiveReferenceLink({ reference, item });
+  const { link } = useLiveReferenceLink({ reference, item });
   const status = referenceStatus({ reference, item, locationAvailable: value.location_available });
   const quote = reference.quote ? <ReaderExcerpt excerpt={excerptView(reference.quote.excerpt, "compact", { kind: "capture" })} color={null} /> : null;
   if (item === null || item.missing) return <>
