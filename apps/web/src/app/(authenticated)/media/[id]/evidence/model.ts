@@ -4,7 +4,7 @@ import * as Icon from "@/lib/ui/icons";
 import type { Schema } from "@/lib/api/wire";
 import { assertNever } from "@/lib/assertNever";
 import type { MarkAnchor, TextRange } from "@/lib/documentReader/DocumentReader";
-import type { ReaderDocument, ReaderPoint } from "@/lib/documentReader/model";
+import type { ReaderDocument, ReaderPoint, Structure, Viewport } from "@/lib/documentReader/model";
 import { targetOfResolution } from "../hostedReader";
 
 /** A server-derived root: source reference, assistant evidence or shared highlight. */
@@ -12,20 +12,19 @@ export type EvidenceRoot = Schema<"ReaderEvidenceRootOut"> & {
   readonly source: {
     readonly media_id: string;
     readonly identity: string;
-    readonly apparatus_source: Schema<"SourceAttributionOut"> | null;
   };
 };
 
-export type Filter = keyof Schema<"ReaderEvidenceCountsOut">;
-export const FILTERS: readonly Filter[] = ["highlights", "citations", "links", "machine_links"];
+export const FILTERS = ["highlights", "footnotes", "citations", "links", "machine_links"] as const;
+export type Filter = (typeof FILTERS)[number];
 export const FILTER_LABELS: Record<Filter, string> = {
-  highlights: "highlights", citations: "citations", links: "links", machine_links: "librarian links",
+  highlights: "highlights", footnotes: "footnotes", citations: "citations", links: "links", machine_links: "librarian links",
 };
 export const FILTER_ICONS: Record<Filter, Icon.Glyph | null> = {
-  highlights: Icon.Highlight, citations: Icon.SourceReference, links: Icon.Link, machine_links: null,
+  highlights: Icon.Highlight, footnotes: Icon.SourceReference, citations: Icon.Citation, links: Icon.Link, machine_links: null,
 };
 
-export function factFacet(fact: Schema<"ReaderDirectFactOut">): Filter {
+export function factFacet(fact: Schema<"ReaderDirectFactOut">): Exclude<Filter, "highlights" | "footnotes"> {
   if (fact.origin === "citation" && fact.ordinal !== null) return "citations";
   return fact.origin === "assistant" || fact.origin === "discovery" ? "machine_links" : "links";
 }
@@ -37,11 +36,11 @@ export function evidenceRootKey(root: Pick<Schema<"ReaderEvidenceRootOut">, "ref
 }
 
 export function facets(root: EvidenceRoot): ReadonlySet<Filter> {
-  const result = new Set(root.direct_facts.map(factFacet));
+  const result = new Set<Filter>(root.direct_facts.map(factFacet));
   const content = root.content;
   switch (content.kind) {
     case "Highlight": result.add("highlights"); break;
-    case "SourceReference": result.add("citations"); break;
+    case "SourceReference": result.add("footnotes"); break;
     case "Resource": break;
     default: assertNever(content);
   }
@@ -52,7 +51,7 @@ export function markerFacet(root: EvidenceRoot): Filter {
   const content = root.content;
   switch (content.kind) {
     case "Highlight": return "highlights";
-    case "SourceReference": return "citations";
+    case "SourceReference": return "footnotes";
     case "Resource": {
       const own = facets(root);
       return own.has("citations") ? "citations" : own.has("links") ? "links" : "machine_links";
@@ -72,31 +71,29 @@ export function revealFacet(root: EvidenceRoot, id: string, hidden: ReadonlySet<
   const fact = root.direct_facts.find((fact) => fact.edge_id === id);
   if (fact) return factFacet(fact);
   if (root.content.kind === "Highlight" && root.content.highlight_id === id) return "highlights";
-  if (root.content.kind === "SourceReference" && (root.content.stable_key === id || root.content.marker_anchor_id === id)) return "citations";
+  if (root.content.kind === "SourceReference" && (root.content.stable_key === id || root.content.marker_anchor_id === id)) return "footnotes";
   return FILTERS.find((facet) => facets(root).has(facet) && !hidden.has(facet)) ?? markerFacet(root);
-}
-
-export function rootItem(root: EvidenceRoot): Schema<"ResourceItemOut"> {
-  const content = root.content;
-  if (content.kind !== "SourceReference") return content.item;
-  return {
-    authored_by_viewer: false, ref: root.ref, action_ref: content.action_ref, label: content.label,
-    preview: {
-      body: { kind: "prose", excerpt: content.excerpt, message: null, format: "plain", image_count: 0 },
-      source: root.source.apparatus_source === null ? null : { ...root.source.apparatus_source, location_label: content.location_label },
-    },
-    activation: content.activation, missing: false,
-  };
-}
-
-export function rootCounts(roots: readonly EvidenceRoot[]): Schema<"ReaderEvidenceCountsOut"> {
-  const counts = { highlights: 0, citations: 0, links: 0, machine_links: 0 };
-  for (const root of roots) for (const facet of facets(root)) counts[facet]++;
-  return counts;
 }
 
 /** Text extents carry reading points; PDF anchors retain page-space quads.
  * Time ranges use intersecting units only. */
+export function inViewportSpan(at: number, viewport: Pick<Viewport, "start" | "end">): boolean {
+  const span = viewport.end - viewport.start;
+  return at >= viewport.start - span && at <= viewport.end + span;
+}
+
+export function near(roots: readonly EvidenceRoot[], doc: ReaderDocument, structure: Structure, viewport: Viewport): string[] {
+  const refs: string[] = [];
+  for (const root of roots) {
+    if (root.content.kind !== "SourceReference") continue;
+    const extent = rootExtent(root.resolution, doc);
+    if (!extent) continue;
+    const start = extent.kind === "text" ? extent.start : { kind: "pdf" as const, page: extent.anchor.page, y: 0 };
+    if (inViewportSpan(structure.fraction(start), viewport)) refs.push(root.ref);
+  }
+  return refs;
+}
+
 export function rootExtent(resolution: EvidenceRoot["resolution"], doc: ReaderDocument):
   | {
     readonly kind: "text";

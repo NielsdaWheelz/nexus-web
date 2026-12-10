@@ -2970,7 +2970,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/media/{media_id}/reader-apparatus/{item_id}": {
+    "/media/{media_id}/reader-notes": {
         parameters: {
             query?: never;
             header?: never;
@@ -2978,10 +2978,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Reader Apparatus Detail
-         * @description Complete source-note targets; no locator repair or reading-progress write.
+         * Get Reader Notes
+         * @description Read complete source-note targets for 1 to 32 comma-separated owner ids.
          */
-        get: operations["get_reader_apparatus_detail_media__media_id__reader_apparatus__item_id__get"];
+        get: operations["get_reader_notes_media__media_id__reader_notes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6177,6 +6177,11 @@ export interface components {
         Data_list_OracleReadingSummaryOut__: {
             /** Data */
             data: components["schemas"]["OracleReadingSummaryOut"][];
+        };
+        /** Data[list[ReaderApparatusDetailOut]] */
+        Data_list_ReaderApparatusDetailOut__: {
+            /** Data */
+            data: components["schemas"]["ReaderApparatusDetailOut"][];
         };
         /** Data[list[UserSearchOut]] */
         Data_list_UserSearchOut__: {
@@ -12523,17 +12528,6 @@ export interface components {
             /** Passage Anchor Id */
             passage_anchor_id: string | null;
         };
-        /** ReaderEvidenceCountsOut */
-        ReaderEvidenceCountsOut: {
-            /** Citations */
-            citations: number;
-            /** Highlights */
-            highlights: number;
-            /** Links */
-            links: number;
-            /** Machine Links */
-            machine_links: number;
-        };
         /** ReaderEvidenceHighlightOut */
         ReaderEvidenceHighlightOut: {
             /**
@@ -12578,8 +12572,6 @@ export interface components {
         };
         /** ReaderEvidenceOut */
         ReaderEvidenceOut: {
-            apparatus_source: components["schemas"]["SourceAttributionOut"] | null;
-            counts: components["schemas"]["ReaderEvidenceCountsOut"];
             /** Roots */
             roots: components["schemas"]["ReaderEvidenceRootOut"][];
         };
@@ -12621,20 +12613,12 @@ export interface components {
         };
         /** ReaderEvidenceSourceItemOut */
         ReaderEvidenceSourceItemOut: {
-            /** Action Ref */
-            action_ref: string;
-            activation: components["schemas"]["ResourceActivationOut"];
-            /** Label */
-            label: string;
-            /** Link Revision */
-            link_revision: string | null;
             /** Ref */
             ref: string;
-            source: components["schemas"]["SourceAttributionOut"] | null;
         };
         /**
          * ReaderEvidenceSourceReferenceOut
-         * @description A visible owner preview; its publication attribution is shared by Evidence.
+         * @description A note owner and its mark at the reader's own source position.
          */
         ReaderEvidenceSourceReferenceOut: {
             /** Action Ref */
@@ -12650,7 +12634,6 @@ export interface components {
              * @enum {string}
              */
             confidence: "exact" | "strong" | "probable";
-            excerpt: components["schemas"]["ExcerptOut"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -12660,8 +12643,8 @@ export interface components {
             label: string;
             /** Link Revision */
             link_revision: string | null;
-            /** Location Label */
-            location_label: string | null;
+            /** Mark */
+            mark: string | null;
             /** Marker Anchor Id */
             marker_anchor_id: string | null;
             /** Resource Ref */
@@ -12671,18 +12654,13 @@ export interface components {
         };
         /** ReaderEvidenceSourceTargetOut */
         ReaderEvidenceSourceTargetOut: {
-            /**
-             * Apparatus Kind
-             * @enum {string}
-             */
-            apparatus_kind: "footnote_ref" | "endnote_ref" | "bibliography_ref" | "sidenote_ref" | "margin_note_ref" | "footnote" | "endnote" | "bibliography_entry" | "sidenote" | "margin_note" | "reference_section";
             /** Content */
             content: components["schemas"]["ReaderSourceHtmlOut"] | components["schemas"]["ReaderSourceTextOut"] | components["schemas"]["ReaderSourceUnavailableOut"];
             item: components["schemas"]["ReaderEvidenceSourceItemOut"];
+            /** Mark */
+            mark: string | null;
             /** Resolution */
             resolution: components["schemas"]["ReaderEvidenceResolvedOut"] | components["schemas"]["ReaderEvidenceUnavailableOut"];
-            /** Stable Key */
-            stable_key: string;
         };
         /** ReaderEvidenceUnavailableOut */
         ReaderEvidenceUnavailableOut: {
@@ -22614,15 +22592,15 @@ export interface operations {
             };
         };
     };
-    get_reader_apparatus_detail_media__media_id__reader_apparatus__item_id__get: {
+    get_reader_notes_media__media_id__reader_notes_get: {
         parameters: {
             query: {
                 expected_identity: string;
+                ids: string;
             };
             header?: never;
             path: {
                 media_id: string;
-                item_id: string;
             };
             cookie?: never;
         };
@@ -22634,7 +22612,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Data_ReaderApparatusDetailOut_"];
+                    "application/json": components["schemas"]["Data_list_ReaderApparatusDetailOut__"];
                 };
             };
             /** @description Validation Error */

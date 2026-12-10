@@ -261,15 +261,8 @@ def read_reader_text_plan(
     generation = read_ready_publication_generation(db, media_id=media_id)
     if media.kind not in ("web_article", "epub") or generation is None:
         raise ApiError(ApiErrorCode.E_MEDIA_NOT_READY, "Media is not ready for reading")
-    native = (
-        _native_x_units(
-            db, media_id=media_id, viewer_id=viewer_id, source_projection=_CANONICAL_SOURCE
-        )
-        if media.kind == "web_article"
-        else None
-    )
-    if native is not None:
-        units, capture = native
+    units, capture = _canonical_text_units(db, viewer_id, media_id, media.kind)
+    if capture is not None:
         sections = [
             ReaderSectionOut(
                 id=unit.id,
@@ -284,24 +277,6 @@ def read_reader_text_plan(
         ]
         links = _x_article_source_links(db, media_id, units)
     else:
-        units = [
-            ReaderSourceUnit(
-                str(row.id),
-                index if media.kind == "epub" else row.idx,
-                row.id,
-                row.char_count,
-                None,
-            )
-            for index, row in enumerate(
-                db.execute(
-                    text(
-                        "SELECT f.id,f.idx,char_length(f.canonical_text) AS char_count "
-                        + _UNIT_ROWS_SQL
-                    ),
-                    {"media_id": media_id},
-                )
-            )
-        ]
         links = []
         if media.kind == "web_article":
             links = [
@@ -313,13 +288,6 @@ def read_reader_text_plan(
                     {"id": media_id},
                 )
             ]
-            units = _with_x_embeds(
-                db,
-                media_id=media_id,
-                units=units,
-                viewer_id=viewer_id,
-                source_projection=_CANONICAL_SOURCE,
-            )
         sections = []
         if include_sections:
             navigation = read_media_navigation(
@@ -335,8 +303,54 @@ def read_reader_text_plan(
                 )
                 for section in navigation.sections
             ]
-        capture = None
     return ReaderTextPlan(str(media.title), units, sections, capture, links)
+
+
+def _canonical_text_units(
+    db: Session, viewer_id: UUID, media_id: UUID, kind: str
+) -> tuple[list[ReaderSourceUnit], ReaderXCaptureOut | None]:
+    if kind == "web_article":
+        native = _native_x_units(
+            db, media_id=media_id, viewer_id=viewer_id, source_projection=_CANONICAL_SOURCE
+        )
+        if native is not None:
+            return native
+    units = [
+        ReaderSourceUnit(
+            str(row.id), index if kind == "epub" else row.idx, row.id, row.char_count, None
+        )
+        for index, row in enumerate(
+            db.execute(
+                text(
+                    "SELECT f.id,f.idx,char_length(f.canonical_text) AS char_count "
+                    + _UNIT_ROWS_SQL
+                ),
+                {"media_id": media_id},
+            )
+        )
+    ]
+    if kind == "web_article":
+        units = _with_x_embeds(
+            db,
+            media_id=media_id,
+            units=units,
+            viewer_id=viewer_id,
+            source_projection=_CANONICAL_SOURCE,
+        )
+    return units, None
+
+
+def admitted_publication_identity(db: Session, reading: AdmittedReading) -> str | None:
+    """Identity of an admitted reading in this snapshot, without loading bodies."""
+    if reading.scope is not None:
+        return f"g{reading.scope.body_generation}"
+    generation = read_ready_publication_generation(db, media_id=reading.media_id)
+    if generation is None:
+        return None
+    if reading.kind == "web_article":
+        units, _ = _canonical_text_units(db, reading.viewer_id, reading.media_id, reading.kind)
+        return x_document_identity(generation, units)
+    return f"g{generation}"
 
 
 def _x_article_source_links(

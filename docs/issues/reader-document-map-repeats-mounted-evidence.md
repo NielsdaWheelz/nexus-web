@@ -12,3 +12,6 @@ and `integration-current-main/repair-and-map-1ba95fbf2-r2/alter/main-map.json`.
 that change. chromium and firefox still draw the epub tick, open the complete
 source note, and hold the saved place. mounted epub ranges own source-reference ticks. the issue closes
 when the paired clients and api ship with these deletions.
+
+the footnote read removes the evidence counts from the media and capture maps.
+the footnote row drops the root excerpt, shared map attribution and target attribution, and replaces the root location label with its mark.

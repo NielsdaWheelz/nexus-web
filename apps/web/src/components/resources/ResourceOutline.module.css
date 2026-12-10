@@ -48,8 +48,8 @@
   cursor: pointer;
   border-radius: var(--radius-xs);
   text-decoration: none;
-  font: inherit;
 }
+.control:not(:where(.mark)) {font: inherit;}
 .control:hover {
   color: var(--ink);
   background: var(--surface-hover);
@@ -63,10 +63,18 @@
   cursor: default;
   color: var(--ink-faint);
 }
-.bullet {
+.bullet:not(:where(.mark)) {
   font-size: var(--text-lg);
   line-height: 1;
 }
+.bullet.mark {
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: var(--outline-content-top) 6px 0 0;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+.bullet.mark > span {flex: none;}
 .bullet:disabled {
   color: var(--ink-muted);
 }

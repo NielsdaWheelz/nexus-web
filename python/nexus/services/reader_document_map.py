@@ -22,6 +22,7 @@ from nexus.schemas.reader_document_map import (
     ReaderCaptureDocumentMapOut,
     ReaderDocumentMapOut,
     ReaderDocumentMapStatus,
+    ReaderEvidenceOut,
 )
 from nexus.services import (
     document_embeds,
@@ -212,26 +213,19 @@ def write_reader_document_map(
         identity=identity,
         status=status,
         embeds=embed_rows,
-        evidence=projection.evidence,
+        evidence=ReaderEvidenceOut(),
         markers=[],
     )
-    metadata = model.model_dump(mode="json", exclude={"markers": True, "evidence": {"roots"}})
+    metadata = model.model_dump(mode="json", exclude={"markers", "evidence"})
     if observe:
         observe(metadata)
-    evidence = metadata.pop("evidence")
     output.write(b'{"data":')
     output.write(
         json.dumps(metadata, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()[
             :-1
         ]
     )
-    output.write(b',"evidence":')
-    output.write(
-        json.dumps(evidence, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()[
-            :-1
-        ]
-    )
-    output.write(b',"roots":')
+    output.write(b',"evidence":{"roots":')
     _write_map_array(output, projection.roots, observe)
     output.write(b'},"markers":')
     _write_map_array(output, projection.markers, observe)
@@ -264,9 +258,7 @@ def get_capture_document_map(
     from nexus.schemas.reader_document_map import (
         ReaderDocumentMapMarkerOut,
         ReaderEvidenceAnchorOut,
-        ReaderEvidenceCountsOut,
         ReaderEvidenceHighlightOut,
-        ReaderEvidenceOut,
         ReaderEvidenceResolvedOut,
         ReaderEvidenceResourceOut,
         ReaderEvidenceRootOut,
@@ -355,21 +347,6 @@ def get_capture_document_map(
                 roots[key] = root
             reader_evidence.add_direct_fact(root, connection)
     values = list(roots.values())
-    counts = ReaderEvidenceCountsOut(
-        highlights=len(rows),
-        citations=sum(
-            any(f.origin == "citation" and f.ordinal is not None for f in root.direct_facts)
-            for root in values
-        ),
-        links=sum(
-            any(f.origin not in ("citation", "assistant", "discovery") for f in root.direct_facts)
-            for root in values
-        ),
-        machine_links=sum(
-            any(f.origin in ("assistant", "discovery") for f in root.direct_facts)
-            for root in values
-        ),
-    )
     markers: list[ReaderDocumentMapMarkerOut] = build_markers(
         media_id=capture_id,
         embeds=[],
@@ -398,6 +375,6 @@ def get_capture_document_map(
         identity=document.identity,
         status="ready" if values else "empty",
         embeds=[],
-        evidence=ReaderEvidenceOut(apparatus_source=None, roots=values, counts=counts),
+        evidence=ReaderEvidenceOut(roots=values),
         markers=markers,
     )

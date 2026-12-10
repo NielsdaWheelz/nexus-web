@@ -15,12 +15,7 @@ from nexus.schemas.reader_apparatus import (
     ReaderApparatusItemKind,
 )
 from nexus.schemas.resource_graph import EdgeOrigin
-from nexus.schemas.resource_items import (
-    ExcerptOut,
-    ResourceActivationOut,
-    ResourceItemOut,
-    SourceAttributionOut,
-)
+from nexus.schemas.resource_items import ResourceActivationOut, ResourceItemOut
 from nexus.schemas.retrieval import MediaRetrievalLocator
 
 ReaderDocumentMapStatus = Literal["ready", "empty", "partial"]
@@ -109,17 +104,11 @@ SourceContent = Annotated[
 
 class ReaderEvidenceSourceItemOut(_ReaderMapOut):
     ref: str
-    action_ref: str
-    label: str
-    activation: ResourceActivationOut
-    source: SourceAttributionOut | None
-    link_revision: str | None
 
 
 class ReaderEvidenceSourceTargetOut(_ReaderMapOut):
     item: ReaderEvidenceSourceItemOut
-    stable_key: str
-    apparatus_kind: ReaderApparatusItemKind
+    mark: str | None
     content: SourceContent
     resolution: ReaderEvidenceResolutionOut
 
@@ -140,15 +129,14 @@ class ReaderApparatusDetailOut(_ReaderMapOut):
 
 
 class ReaderEvidenceSourceReferenceOut(_ReaderMapOut):
-    """A visible owner preview; its publication attribution is shared by Evidence."""
+    """A note owner and its mark at the reader's own source position."""
 
     kind: Literal["SourceReference"] = "SourceReference"
     resource_ref: str
     action_ref: str
     label: str
-    excerpt: ExcerptOut
     activation: ResourceActivationOut
-    location_label: str | None
+    mark: str | None
     stable_key: str
     apparatus_kind: ReaderApparatusItemKind
     confidence: ReaderApparatusConfidence
@@ -197,17 +185,8 @@ class ReaderEvidenceRootOut(_ReaderMapOut):
         return self
 
 
-class ReaderEvidenceCountsOut(_ReaderMapOut):
-    highlights: int = Field(ge=0)
-    citations: int = Field(ge=0)
-    links: int = Field(ge=0)
-    machine_links: int = Field(ge=0)
-
-
 class ReaderEvidenceOut(_ReaderMapOut):
-    apparatus_source: SourceAttributionOut | None
     roots: list[ReaderEvidenceRootOut] = Field(default_factory=list)
-    counts: ReaderEvidenceCountsOut
 
 
 class ReaderDocumentMapMarkerOut(_ReaderMapOut):
