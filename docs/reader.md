@@ -116,7 +116,7 @@ a study loop. css multicolumn or paginated layout. reflowed pdf or a dark pdf pa
 2. **the wire.** the text rule ships now as a second shared rust rule. windowed delivery and identity across refresh become amendments to migration rows.
 3. **size.** one step, resolved per device class. step 0 is 21px on a desk and 18px on a phone; floors 19 and 14.
 4. **colour.** the page follows the room. the reader theme is deleted.
-5. **settings.** size only. one face; leading, measure and hyphenation are derived; focus dimming is deleted and the paragraph cursor replaces it.
+5. **settings.** size only. one face. leading and measure are derived. hyphenation is held. focus dimming is deleted and the paragraph cursor replaces it.
 6. **writing panes** follow the same step, floor included.
 7. **face.** literata.
 8. **phone paging.** a tap in the lower third turns the page; a tap elsewhere toggles chrome.

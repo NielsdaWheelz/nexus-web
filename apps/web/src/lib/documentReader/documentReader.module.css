@@ -322,10 +322,6 @@
    padding, which never collapses; margins are whole lines. */
 .frame[data-form] .unit > [data-reader-text] :is(h2, h3, h4, h5, h6):not([data-document-embed-ui] *) {
   margin-bottom: 0;
-  padding-block: 0;
-  text-indent: 0;
-  -webkit-hyphens: manual;
-  hyphens: manual;
   text-wrap: balance;
 }
 .frame[data-form] .unit > [data-reader-text] h2:not([data-document-embed-ui] *) {
@@ -383,8 +379,6 @@
   font-family: var(--font-mono);
   font-size: .85em;
   line-height: var(--reader-line);
-  -webkit-hyphens: manual;
-  hyphens: manual;
   tab-size: 4;
 }
 .frame[data-form] .unit > [data-reader-text] pre code:not([data-document-embed-ui] *) {
@@ -403,7 +397,7 @@
   display: block;
   margin-inline: auto;
 }
-.frame[data-form] .unit > [data-reader-text] figcaption:not([data-document-embed-ui] *) {
+.frame[data-form] .unit > [data-reader-text] figcaption:not([data-document-embed-ui] *, [data-nexus-document-embed-id] > *) {
   margin-top: calc(.5 * var(--reader-line));
   font-size: .85em;
   line-height: calc(.85 * var(--reader-line));
@@ -430,8 +424,6 @@
   line-height: var(--reader-line);
   vertical-align: baseline;
   text-align: start;
-  -webkit-hyphens: manual;
-  hyphens: manual;
 }
 .frame[data-form] .unit > [data-reader-text] :is(th, td):last-child:not([data-document-embed-ui] *) {
   padding-inline-end: 0;
@@ -440,13 +432,6 @@
   background: none;
   box-shadow: inset 0 -1px var(--edge);
 }
-/* an embed sets as itself: no indent, no hyphens from the document around it. */
-.frame[data-form] [data-document-embed-ui] {
-  text-indent: 0;
-  -webkit-hyphens: manual;
-  hyphens: manual;
-}
-
 /* book. paragraphs touch and indent. section openings and block boundaries are flush. */
 .frame[data-form="book"] .unit > [data-reader-text] p:not([data-document-embed-ui] *) {
   margin: 0;
@@ -473,7 +458,6 @@
 /* essay and talk. no indent, one line between paragraphs. */
 .frame:is([data-form="essay"], [data-form="talk"]) .unit > [data-reader-text] p:not([data-document-embed-ui] *) {
   margin: 0 0 var(--reader-line);
-  text-indent: 0;
 }
 
 .frame[data-form="talk"] .unit > [data-reader-text] p:last-child:not([data-document-embed-ui] *) {
