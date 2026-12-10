@@ -293,6 +293,7 @@ export default function TextSurface({
       if (isX) placeholder.setAttribute("data-reader-x-slot", "");
       const slot = document.createElement("div");
       slot.setAttribute("data-document-embed-ui", "");
+      slot.lang = "";
       placeholder.append(slot);
       return [id, slot] as const;
     });
@@ -409,7 +410,7 @@ export default function TextSurface({
     return <>{card}{renderCitations(citations, doc.title)}</>;
   }
 
-  function renderUnit(unit: TextUnit) {
+  function renderUnit(unit: TextUnit, lang?: string) {
     const playback = view.playback?.identity === identity && view.playback.unit === unit.id ? view.playback : null;
     const citations = doc.citationOccurrences.filter(({ at }) => at !== null && at.unit === unit.id && !doc.embeds.some(embed =>
       embed.locator.unit_id === at.unit && embed.locator.canonical_end_offset === at.offset));
@@ -465,11 +466,11 @@ export default function TextSurface({
                 )}
               </p>
             ) : null}
-            <div data-reader-text="" lang={view.lang}>
+            <div data-reader-text="" lang={lang}>
               <HtmlRenderer htmlSanitized={unit.html} headingLevelOffset={1} />
             </div>
             {doc.embeds.filter((embed) => embed.locator.unit_id === unit.id && !embeds.some(([id]) => id === embed.occurrence_key)).map((embed) =>
-              <div key={embed.occurrence_key} data-reader-metadata="" data-document-embed-ui="" className={styles.postMeta}>
+              <div key={embed.occurrence_key} data-reader-metadata="" data-document-embed-ui="" lang="" className={styles.postMeta}>
                 {renderEmbed(embed.occurrence_key)}
               </div>)}
             {renderCitations(citations, unit.xPost?.source_url ?? doc.title)}
@@ -483,7 +484,7 @@ export default function TextSurface({
                 {reference.availability === "unavailable" ? " · post unavailable on x" : reference.availability === "not_captured" ? " · not captured" : null}
               </p>)}
             </div> : null}
-            {unitTree.childrenOf(unit.id).filter((child) => child.xPost?.embed_occurrence_key === null).map(renderUnit)}
+            {unitTree.childrenOf(unit.id).filter((child) => child.xPost?.embed_occurrence_key === null).map((child) => renderUnit(child))}
           </section>
     );
   }
@@ -516,7 +517,7 @@ export default function TextSurface({
         {doc.xArticleContent ? <div className={styles.capture} data-reader-metadata="">
           <ArticleContentNotice content={doc.xArticleContent} />
         </div> : null}
-        {unitTree.childrenOf(null).map(renderUnit)}
+        {unitTree.childrenOf(null).map((unit) => renderUnit(unit, view.lang))}
         {doc.embeds.filter((embed) => embed.provider === "x" && embed.locator.unit_id === null && !embeds.some(([id]) => id === embed.occurrence_key))
           .map((embed) => <div key={embed.occurrence_key} className={styles.postMeta}>{renderEmbed(embed.occurrence_key)}</div>)}
         {renderCitations(doc.citationOccurrences.filter(occurrence => occurrence.at === null), doc.title)}
@@ -524,7 +525,7 @@ export default function TextSurface({
         {embeds.map(([id, slot]) => {
           const parent = slot.closest<HTMLElement>("[data-reader-unit]")?.dataset.readerUnit;
           const children = unitTree.byEmbed.get(id)?.filter((unit) => unit.xPost?.parent_unit_id === parent) ?? [];
-          return createPortal(<>{children.map(renderUnit)}{renderEmbed(id)}</>, slot, id);
+          return createPortal(<>{children.map((child) => renderUnit(child))}{renderEmbed(id)}</>, slot, id);
         })}
       </div>
     </div>

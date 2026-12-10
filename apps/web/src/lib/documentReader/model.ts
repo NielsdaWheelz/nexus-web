@@ -35,9 +35,12 @@ export interface SourceRange {
   readonly end: number;
   readonly position: number;
 }
-/** A media time as `m:ss`, or `h:mm:ss` from an hour. */
-export const clock = (ms: number) =>
-  new Date(ms).toISOString().slice(ms >= 3_600_000 ? 11 : 14, 19);
+/** A media time with an unpadded hour, when present. */
+export function clock(ms: number): string {
+  const minutesSeconds = new Date(ms).toISOString().slice(14, 19);
+  const hours = Math.floor(ms / 3_600_000);
+  return hours > 0 ? `${hours}:${minutesSeconds}` : minutesSeconds;
+}
 
 export interface TextPoint {
   readonly unit: string;
