@@ -59,7 +59,7 @@ const clean = (text: string) => text.replace(/\s+/gu, " ").trim();
 const categories: Record<RailMarker["kind"], string> = {
   Embed: "embedded item",
   Highlight: "highlight",
-  SourceReference: "citation",
+  SourceReference: "footnote",
   GeneratedCitation: "citation",
   Link: "link",
   MachineLink: "librarian link",

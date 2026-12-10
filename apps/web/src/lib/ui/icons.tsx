@@ -47,6 +47,7 @@ import {
   Map as MapDrawing,
   Maximize2,
   MessageSquare,
+  MessageSquareQuote,
   Minimize2,
   Minus,
   NotebookTabs,
@@ -154,6 +155,7 @@ export const Chat: Glyph = MessageSquare;             // a conversation
 export const Podcast: Glyph = PodcastDrawing;         // a show
 export const Feed: Glyph = Rss;                       // a feed
 export const SourceReference: Glyph = NotebookTabs;   // a reference in the source
+export const Citation: Glyph = MessageSquareQuote;    // a librarian citation
 export const Web: Glyph = Globe;                      // a saved web page
 export const Author: Glyph = User;                    // a person who wrote it
 export const Account: Glyph = CircleUser;             // you

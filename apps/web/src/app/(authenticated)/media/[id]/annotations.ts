@@ -23,7 +23,7 @@ import { createReaderAnnotations, type AnnotationsState, type ReaderAnnotation }
 import type { Decorations, Mark, MarkAnchor, NoteRef } from "@/lib/documentReader/DocumentReader";
 import { localPoint, structureOf, type ReaderDocument } from "@/lib/documentReader/model";
 import { localResourceLabel } from "@/lib/resources/localResource";
-import { evidenceRootKey, markerFacet, rootCounts, rootExtent, rootItem, type EvidenceRoot } from "./evidence/model";
+import { evidenceRootKey, markerFacet, rootExtent, rootItem, type EvidenceRoot } from "./evidence/model";
 
 type WireDocumentMap = Schema<"ReaderDocumentMapOut">;
 type WireCaptureMap = Schema<"ReaderCaptureDocumentMapOut">;
@@ -145,7 +145,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
     const roots = mergeRemoteRoots(occurrences);
     if (wire && (remoteReadSucceeded || remote.status !== "failed")) remote = { status: "ready", data: { ...wire,
       status: wire.status === "partial" || accepted?.captures.some(capture => capture.status === "partial") ? "partial" : roots.length || wire.embeds.length ? "ready" : wire.status,
-      evidence: { ...wire.evidence, roots, counts: rootCounts(roots) } } };
+      evidence: { ...wire.evidence, roots } } };
     const localState = local.getState();
     const noteRefs: NoteRef[] = [];
     const markers: RailMarker[] = [];
@@ -182,7 +182,8 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
         markers.push({ id: key, position: structure.fraction(extent.start), end: structure.fraction(extent.end),
           kind: root.content.kind === "Highlight" || root.content.kind === "SourceReference" ? root.content.kind
             : facet === "citations" ? "GeneratedCitation" : facet === "links" ? "Link" : "MachineLink",
-          tone: facet === "highlights" ? "Highlight" : facet === "citations" ? "Citation" : facet === "links" ? "Link" : "MachineLink",
+          tone: facet === "highlights" ? "Highlight" : facet === "footnotes" || facet === "citations" ? "Citation"
+            : facet === "links" ? "Link" : "MachineLink",
           color, label: item.label,
           preview: body.kind === "passage" ? (body.excerpt.kind === "content" ? excerptTextParts(body.excerpt.body).exact : "table excerpt") : body.kind === "prose" ? body.excerpt.text : null });
       }
