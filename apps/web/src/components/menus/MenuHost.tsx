@@ -192,7 +192,9 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     const view = inner.frame;
     if (!view?.turn || view.state.face.kind !== "Turned") return;
     const selector = `[data-menu-face="Verbs"] [data-menu-row="${view.state.face.row}"]`;
-    const rect = root.current?.querySelector(selector)?.getBoundingClientRect();
+    const row = root.current?.querySelector<HTMLElement>(selector);
+    row?.scrollIntoView({ block: "nearest" });
+    const rect = row?.getBoundingClientRect();
     if (rect) paint({ ...view, turn: { ...view.turn, rect } });
   };
   const [router] = useState<Router>(() => ({
