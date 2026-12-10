@@ -1,6 +1,5 @@
 "use client";
 
-import * as Icon from "@/lib/ui/icons";
 import { assertNever } from "@/lib/assertNever";
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 
@@ -8,12 +7,13 @@ import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
  * dispatch and unknown outcomes hold the loss guard; fresh opposite lists prove nothing.
  * Only acknowledgement, an observed desired state or an exact terminal fence settles it. */
 
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Failed, Fact } from "@/components/feedback/Fact";
 import { Hold, useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { Ruling } from "@/components/feedback/Ruling";
-import ActionMenu from "@/components/ui/ActionMenu";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import Button from "@/components/ui/Button";
+import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import Select from "@/components/ui/Select";
 import PeopleSearch, { personLabel, type Person } from "@/components/users/PeopleSearch";
 import { useServerValue, type ServerValue, type Visit } from "@/lib/api/serverState";
@@ -35,11 +35,14 @@ import { requirePaneRuntime, usePaneIsActive, usePaneRuntime } from "@/lib/panes
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import type { Schema } from "@/lib/api/wire";
+import type { HereRow } from "@/lib/menus/subject";
+import { placeMenu } from "@/lib/menus/verbs";
 import { remoteAdmission, remoteAttemptAllowed } from "@/lib/native/admission";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { useConnectivity } from "@/lib/renderEnvironment/connectivity";
 import { OverlayContext, type Layer } from "@/lib/ui/overlay";
+import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import { definePaneVisitDataKey } from "@/lib/workspace/paneReturnMemento";
 import PeopleIndex from "./PeopleIndex";
 import styles from "./LibraryMembers.module.css";
@@ -50,17 +53,6 @@ const memberKey = (row: Member) => `member:${row.user_id}`;
 const invitationKey = (row: Invitation) => `invitation:${row.id}`;
 const MEMBERS = definePaneVisitDataKey<Visit<Awaited<ReturnType<typeof libraryMembersIndex>>>>("Library.Members");
 const INVITATIONS = definePaneVisitDataKey<Visit<Awaited<ReturnType<typeof libraryInvitationsIndex>>>>("Library.Invitations");
-
-/** A row's pending confirmation: its question and the command it confirms. */
-interface Question {
-  readonly key: string;
-  readonly title: string;
-  readonly description: string;
-  readonly yes: string;
-  readonly yesLabel: string;
-  readonly cancelLabel: string;
-  readonly command: Command;
-}
 
 type Command = { readonly libraryId: string; readonly fact: string } & (
   | { readonly kind: "Invite"; readonly body: Schema<"CreateInvitationRequest"> }
@@ -162,30 +154,35 @@ export function useLibraryMembers(library: Library | null, open: boolean, reread
       resend: { label: "retry", commandKey: `${owner.owner}:${pending.key}:retry`, busy: pending.running,
         run: () => { void send(pending.command, pending.modal, pending); } } })} />;
   const blocked = opening || denied || pending !== null || admission === "Checking" || !remoteAttemptAllowed() || connectivity === "Offline";
-  return { held, shown: library?.can_manage ? { library, members, invitations, memberRows, invitationRows, opening, denied, blocked, running: pending?.running === true,
+  return { held, shown: library?.can_manage ? { library, members, invitations, memberRows, invitationRows, opening, denied, blocked,
     run: (command: Command, modal: Layer | null) => send(command, modal, null) } : null };
 }
 
 export type LibraryMembersState = NonNullable<ReturnType<typeof useLibraryMembers>["shown"]>;
 
+const governance = { Remove: "RemoveMember", Transfer: "TransferOwnership", Revoke: "RevokeInvitation" } as const;
+
+function PersonMenu({ name, label, rows, blocked, returnFocus }: {
+  name: string; label: string; rows: readonly HereRow[]; blocked: boolean; returnFocus: () => HTMLElement | null;
+}) {
+  const { more } = useThingMenu(() => placeMenu({ title: name }, rows), { returnFocus });
+  return <OverflowMenuButton {...more} aria-label={label} aria-disabled={blocked || undefined} />;
+}
+
 export default function LibraryMembers({ state }: { readonly state: LibraryMembersState }) {
-  const { library, members, invitations, memberRows, invitationRows, opening, denied, blocked, running, run } = state;
+  const { library, members, invitations, memberRows, invitationRows, opening, denied, blocked, run } = state;
   const modal = useContext(OverlayContext);
   const [person, setPerson] = useState<Person | null>(null);
   const [role, setRole] = useState<LibraryRole>("member");
-  const [question, setQuestion] = useState<Question | null>(null);
-  // Each row's own trigger, so a closed question returns focus to its row.
-  const triggers = useRef(new Map<string, HTMLElement>());
+  const root = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
-  const trigger = (key: string) => (node: HTMLElement | null) => {
-    if (node) triggers.current.set(key, node);
-    else triggers.current.delete(key);
-  };
-  const close = (key: string) => {
-    setQuestion(null);
-    requestAnimationFrame(() => (triggers.current.get(key) ?? heading.current)?.focus());
-  };
+  const returnFocus = () => heading.current;
+  useActionFocusRecovery(root, returnFocus);
+
+  const choose = (command: Extract<Command, { kind: keyof typeof governance }>): HereRow => ({
+    kind: "Available", verb: governance[command.kind], async run() { await run(command, modal); },
+  });
 
   const sendInvite = async () => {
     if (person === null) return;
@@ -196,44 +193,6 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
     if (sent) setPerson(null);
   };
 
-  const confirmation = (q: Question) => (
-    <div
-      className={styles.confirm}
-      role="alertdialog"
-      aria-label={q.title}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== "Escape" || running) return;
-        event.preventDefault();
-        event.stopPropagation();
-        close(q.key);
-      }}
-    >
-      <strong>{q.title}</strong>
-      <span>{q.description}</span>
-      <span className={styles.actions}>
-        <Button
-          autoFocus
-          disabled={running}
-          aria-label={q.cancelLabel}
-          onClick={() => close(q.key)}
-        >
-          Cancel
-        </Button>
-        <Button
-          emphasis="strong" tone="danger"
-          aria-label={q.yesLabel}
-          onClick={async () => {
-            if (await run(q.command, modal)) close(q.key);
-          }}
-          disabled={blocked}
-          aria-busy={running}
-        >
-          {q.yes}
-        </Button>
-      </span>
-    </div>
-  );
-
   const footer = (read: ServerValue<unknown>, noun: string) => {
     if (read.status === "loading") return <Ruling />;
     const error = read.error;
@@ -242,7 +201,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
   };
 
   return (
-    <section className={styles.surface} aria-labelledby={headingId}>
+    <section ref={root} className={styles.surface} aria-labelledby={headingId}>
       <div>
         <h3 id={headingId} ref={heading} tabIndex={-1}>
           Members
@@ -282,12 +241,10 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
 
       <div className={styles.section}>
         <h4>People</h4>
-        <PeopleIndex rows={memberRows} id={memberKey} pinned={question?.key ?? null} label="people" scope="library:people" render={member => {
-          const key = memberKey(member);
+        <PeopleIndex rows={memberRows} id={memberKey} pinned={null} label="people" scope="library:people" render={member => {
           const name = personLabel(member);
-          const ask = (q: Omit<Question, "key">) => () => setQuestion({ key, ...q });
           return (
-            <div key={key} className={styles.row}>
+            <div className={styles.row}>
               <span className={styles.identity}>
                 <strong>{name}</strong>
                 {member.display_name !== null && member.email !== null ? (
@@ -295,9 +252,7 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
                 ) : null}
                 {member.is_owner ? <span>Owner · Admin</span> : null}
               </span>
-              {question?.key === key ? (
-                confirmation(question)
-              ) : member.is_owner ? null : (
+              {member.is_owner ? null : (
                 <span className={styles.actions}>
                   <Select
                     size="sm"
@@ -313,47 +268,11 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
                     <option value="member">Role: Member</option>
                     <option value="admin">Role: Admin</option>
                   </Select>
-                  <ActionMenu
-                    label={`more actions for ${name}`}
-                    triggerRef={trigger(key)}
-                    triggerDisabled={blocked}
-                    source={{ kind: "Immediate", subjectKey: `library:${library.id}:${key}`, title: name, content: { sections: [{ id: "Member", label: null, options: [
-                      {
-                        kind: "command",
-                        id: `LibraryMember.Remove.${member.user_id}`,
-                        label: "Remove member…", icon: <Icon.Remove aria-hidden="true" />,
-                        tone: "danger",
-                        restoreFocusOnClose: false,
-                        onSelect: ask({
-                          title: "Remove member?",
-                          description: `Remove ${name} from this library? Other access they have is unchanged.`,
-                          yes: "Remove",
-                          yesLabel: `Remove ${name}`,
-                          cancelLabel: `Cancel removing ${name}`,
-                          command: { kind: "Remove", libraryId: library.id, userId: member.user_id, fact: `couldn’t remove ${name}.` },
-                        }),
-                      },
-                      ...(library.can_transfer_ownership
-                        ? [
-                            {
-                              kind: "command" as const,
-                              id: `LibraryMember.Transfer.${member.user_id}`,
-                              label: "Transfer ownership…", icon: null,
-                              tone: "danger" as const,
-                              restoreFocusOnClose: false,
-                              onSelect: ask({
-                                title: "Transfer library ownership?",
-                                description: `Make ${name} the owner? You stay an admin.`,
-                                yes: "Transfer",
-                                yesLabel: `Transfer Library ownership to ${name}`,
-                                cancelLabel: `Cancel transferring Library ownership to ${name}`,
-                                command: { kind: "Transfer", libraryId: library.id, userId: member.user_id, fact: `couldn’t make ${name} the owner.` },
-                              }),
-                            },
-                          ]
-                        : []),
-                    ] }] } }}
-                  />
+                  <PersonMenu name={name} label={`more actions for ${name}`} blocked={blocked} returnFocus={returnFocus} rows={[
+                    choose({ kind: "Remove", libraryId: library.id, userId: member.user_id, fact: `couldn’t remove ${name}.` }),
+                    ...(library.can_transfer_ownership ? [choose({ kind: "Transfer", libraryId: library.id, userId: member.user_id,
+                      fact: `couldn’t make ${name} the owner.` })] : []),
+                  ]} />
                 </span>
               )}
             </div>
@@ -365,40 +284,20 @@ export default function LibraryMembers({ state }: { readonly state: LibraryMembe
       <div className={styles.section}>
         <h4>Pending invitations</h4>
         {!opening && !denied && invitations.status === "ready" && invitations.error === null && invitationRows.length === 0 ? <Fact line={{ fact: "no pending invitations." }} /> : null}
-        <PeopleIndex rows={invitationRows} id={invitationKey} pinned={question?.key ?? null} label="pending invitations" scope="library:invitations" render={invitation => {
-          const key = invitationKey(invitation);
+        <PeopleIndex rows={invitationRows} id={invitationKey} pinned={null} label="pending invitations" scope="library:invitations" render={invitation => {
           const name = personLabel({
             display_name: invitation.invitee_display_name,
             email: invitation.invitee_email,
           });
           return (
-            <div key={key} className={styles.row}>
+            <div className={styles.row}>
               <span className={styles.identity}>
                 <strong>{name}</strong>
                 <span>Pending invitation · {invitation.role === "admin" ? "Admin" : "Member"}</span>
               </span>
-              {question?.key === key ? (
-                confirmation(question)
-              ) : (
-                <Button
-                  ref={trigger(key)}
-                  disabled={blocked}
-                  aria-label={`Revoke invitation for ${name}`}
-                  onClick={() =>
-                    setQuestion({
-                      key,
-                      title: "Revoke invitation?",
-                      description: `Revoke the pending invitation for ${name}?`,
-                      yes: "Revoke",
-                      yesLabel: `Revoke invitation for ${name}`,
-                      cancelLabel: `Cancel revoking invitation for ${name}`,
-                      command: { kind: "Revoke", libraryId: library.id, invitationId: invitation.id, fact: `couldn’t revoke ${name}’s invitation.` },
-                    })
-                  }
-                >
-                  Revoke
-                </Button>
-              )}
+              <PersonMenu name={name} label={`more actions for ${name}`} blocked={blocked} returnFocus={returnFocus} rows={[
+                choose({ kind: "Revoke", libraryId: library.id, invitationId: invitation.id, fact: `couldn’t revoke ${name}’s invitation.` }),
+              ]} />
             </div>
           );
         }}/>
