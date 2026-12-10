@@ -1,4 +1,5 @@
 .surface {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -216,17 +217,24 @@
   background: var(--surface-canvas);
 }
 .dock[data-has-messages] { max-block-size: 50%; }
-/* Admission feedback belongs to the dock, without moving the reading band. */
+/* The composer can occupy the whole scrollport while admission is pending. */
 .admission {
   composes: transcript;
   position: absolute;
-  inset-block-end: 100%;
+  z-index: 1;
+  inset-block-start: 0;
   inset-inline: 0;
+  max-block-size: 100%;
+  overflow: hidden;
   background: var(--surface-canvas);
-  pointer-events: none;
 }
 .admission .questionLine { margin-block-end: calc(.6 * var(--reader-line)); }
-.admission .question { max-block-size: calc(2lh + 6px); overflow: clip; }
+.admission .question {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .dockAction { position: relative; flex: none; height: 0; }
 .composerSlot { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 
@@ -262,6 +270,7 @@
   :global(:root[data-size="2"]) .surface { --colloquy-size: 16; --colloquy-line: 23; }
   :global(:root[data-size="3"]) .surface { --colloquy-size: 17; --colloquy-line: 25; }
   :global(:root[data-size="4"]) .surface { --colloquy-size: 19; --colloquy-line: 28; }
+  .admission { max-block-size: calc(100% - var(--mobile-floor, 0px)); }
   .composerSlot { display: flex; flex-direction: column; }
 }
 @media (forced-colors: active) {

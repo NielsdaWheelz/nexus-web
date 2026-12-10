@@ -178,9 +178,9 @@ export default function Librarian() {
     fallback={hold ?? <Fact line={{ fact: "this librarian action stopped unexpectedly." }} verbs={[{ label: "dismiss", commandKey: "dismiss librarian defect", run: commandOwner.clearDefect }]} />} /> : hold;
   const sending = command.kind === "Busy" && command.command.kind !== "DeleteTurn" ? command.command : null;
   const admissionText = sending !== null && sending.viewId === runtime.paneId && sending.visitId === visitId
-    && !timeline?.order.some(turn => turn.run_id === sending.runId)
-    && !draft.adopted.some(turn => turn.run_id === sending.runId)
-    ? sending.kind === "Send" ? sending.request.content : sending.question : null;
+    && !(latest && (timeline?.order.some(turn => turn.run_id === sending.runId)
+      || adopted.some(turn => turn.run_id === sending.runId)))
+    ? (sending.kind === "Send" ? sending.request.content : sending.question).trimStart() : null;
   const searching = reads.query.kind === "Search";
   const composer = composerEntry?.visitId === visitId ? composerEntry : null;
   return <div className={styles.surface}>
@@ -196,11 +196,6 @@ export default function Librarian() {
             </div> : null}
       </LibrarianVisit>
       <div className={styles.dock} data-pane-dock="" data-has-messages={searching || (timeline?.order.length ?? 0) > 0 || adopted.length > 0 || undefined}>
-        {admissionText !== null ? <div className={styles.admission} role="group" aria-label="question being sent">
-          <div className={styles.questionLine}><p className={styles.question}>{admissionText}</p></div>
-          <div className={styles.pendingRuling} data-lines={3} aria-hidden="true" />
-          <Announcement text="sending this question." level={active ? "Polite" : "None"} />
-        </div> : null}
         <div className={styles.dockAction} ref={setActionSlot} />
         <StageAnchor kind="Pane" paneId={runtime.paneId} below={actionSlot} />
         <div className={styles.composerSlot}>
@@ -213,6 +208,12 @@ export default function Librarian() {
         </div>
       </div>
     </div>
+    {admissionText !== null ? <div className={styles.admission} role="group" aria-label="question being sent"
+      onPointerDown={event => event.preventDefault()}>
+      <div className={styles.questionLine}><p className={styles.question}>{admissionText}</p></div>
+      <div className={styles.pendingRuling} data-lines={3} aria-hidden="true" />
+      <Announcement text="sending this question." level={active ? "Polite" : "None"} />
+    </div> : null}
   </div>;
 }
 
