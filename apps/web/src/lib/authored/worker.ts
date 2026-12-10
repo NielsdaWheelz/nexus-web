@@ -21,6 +21,8 @@ import { syncStatus } from "./status";
 
 interface WorkerScope { onconnect: ((event: MessageEvent) => void) | null; close(): void }
 const scope = self as unknown as WorkerScope;
+// Dispatch can retry a failed startup load.
+void ready().catch(() => undefined);
 const ports = new Set<MessagePort>();
 const admitted = new WeakSet<MessagePort>();
 const indexOrders = new WeakMap<MessagePort, Set<string>>();

@@ -2,7 +2,8 @@ import init, * as wasm from "../dist/text/nexus_text_wasm.js";
 
 let loading: Promise<unknown> | undefined;
 export function ready(bytes?: Uint8Array<ArrayBuffer>): Promise<unknown> {
-  return loading ??= init(bytes === undefined ? undefined : {module_or_path: bytes}).catch(error => {
+  if (bytes !== undefined) return loading ??= Promise.resolve(wasm.initSync({module: bytes}));
+  return loading ??= init().catch(error => {
     loading = undefined;
     throw error;
   });
