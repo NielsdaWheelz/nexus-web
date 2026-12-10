@@ -7,8 +7,8 @@ import type { Point } from "@/lib/menus/machine";
 import type { Subject, MenuOrigin } from "@/lib/menus/subject";
 import type { Menu } from "@/lib/menus/verbs";
 import { haptic } from "@/lib/native/client";
-import { isPointerClick } from "@/lib/ui/dragGesture";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
+import { isMenuKey } from "@/lib/ui/usePress";
 import { MenuContext, type Source, type Start } from "./MenuHost";
 
 type Options = Readonly<{
@@ -16,6 +16,7 @@ type Options = Readonly<{
   dragContact?: (event: globalThis.PointerEvent) => boolean;
   returnFocus?: MenuOrigin["returnFocus"];
 }>;
+const pointAnchor = ({ x, y }: Point) => new DOMRect(x - 3, y - 12, 6, 24);
 
 export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold", dragContact, returnFocus }: Options = {}) {
   const router = useContext(MenuContext);
@@ -25,13 +26,10 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
   const latest = useRef(build);
   if (!router) throw new Error("useThingMenu requires MenuHost");
   latest.current = build;
-  const start = (opener: HTMLElement, event: Start, position: Source["position"], at?: Point) => {
+  const start = (opener: HTMLElement, event: Start, position: Source["position"], rect = opener.getBoundingClientRect()) => {
     const focus = position === "Control" ? opener
       : opener.contains(document.activeElement) ? document.activeElement as HTMLElement
       : opener.querySelector<HTMLElement>("[data-row-focusable]") ?? opener;
-    const rect = at
-      ? new DOMRect(at.x - 3, at.y - 12, 6, 24)
-      : opener.getBoundingClientRect();
     router.begin({ opener, build: () => latest.current(), run, rect, position,
       retain() { rowWindow?.interact(); return rowWindow?.pin(); },
       returnFocus: () => focus.isConnected && focus.tabIndex >= 0
@@ -41,8 +39,7 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
     onContextMenu(event) {
       if (event.defaultPrevented) return;
       event.stopPropagation();
-      const native = event.nativeEvent;
-      const contact = router.contact(native);
+      const contact = router.contact(event.nativeEvent);
       if (contact?.pointerType === "touch") {
         if (touch !== "Select") event.preventDefault();
         return;
@@ -51,11 +48,10 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
       const point = { x: event.clientX, y: event.clientY };
       start(event.currentTarget, contact
         ? { kind: "Open", by: "Mouse", pointer: contact.pointerId, button: contact.button, point, now: event.timeStamp }
-        : { kind: "Open", by: "Tap" }, "Point", point);
+        : { kind: "Open", by: "Tap" }, "Point", pointAnchor(point));
     },
     onKeyDown(event) {
-      if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat
-          || !(event.key === "ContextMenu" || event.shiftKey && event.key === "F10")) return;
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || !isMenuKey(event)) return;
       event.preventDefault();
       event.stopPropagation();
       start(event.currentTarget, { kind: "Open", by: "Key" }, "Thing");
@@ -63,24 +59,20 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
     onPointerDown(event) {
       if (event.pointerType !== "touch") return;
       event.stopPropagation();
-      if (event.defaultPrevented) return;
       const target = event.target;
-      if (touch === "Select" || target instanceof Element && target.closest("[data-row-actions-control]")) return;
+      if (event.defaultPrevented || touch === "Select" || target instanceof Element && target.closest("[data-row-actions-control]")) return;
       router.hold(gesture => {
-        if (gesture.contact) start(gesture.contact.element, { kind: "Open", by: "Tap" }, "Point", gesture.contact);
+        if (gesture.contact) start(gesture.contact.element, { kind: "Open", by: "Tap" }, "Point", pointAnchor(gesture.contact));
       }, {
         releaseInPlace: touch === "Drag" || dragContact?.(event.nativeEvent),
         track(element, phase) {
-          switch (phase) {
-            case "Waiting": element.dataset.menuPressing = ""; break;
-            case "Held": haptic("Tick"); break;
-            case "Ended": delete element.dataset.menuPressing; break;
-          }
+          if (phase === "Held") haptic("Tick");
+          else element.toggleAttribute("data-menu-pressing", phase === "Waiting");
         },
       }).onPointerDown(event);
     },
   };
-  const tap = router.tap(opener => start(opener, { kind: "Open", by: "Tap" }, "Control"));
+  const tap = router.tap((opener, by) => start(opener, { kind: "Open", by }, "Control"));
   const more: ButtonHTMLAttributes<HTMLButtonElement> = {
     "aria-haspopup": sheet ? "dialog" : "menu",
     "aria-expanded": false,
@@ -99,7 +91,7 @@ export function useThingMenu(build: () => Subject | Menu | null, { touch = "Hold
     },
     onClick(event) {
       event.stopPropagation();
-      if (!isPointerClick(event.nativeEvent)) start(event.currentTarget, { kind: "Open", by: "Key" }, "Control");
+      tap.onClick(event);
     },
   };
   return { thing, more };

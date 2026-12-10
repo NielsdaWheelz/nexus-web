@@ -19,6 +19,9 @@ type Press = Contact & (
   | { kind: "Tap"; run(): void }
 );
 
+export const isMenuKey = ({ key, shiftKey }: Pick<KeyboardEvent, "key" | "shiftKey">) =>
+  key === "ContextMenu" || key === "F10" && shiftKey;
+
 function stopHoldClock(press: Extract<Press, { kind: "Hold" }>) {
   if (press.frame !== null) cancelAnimationFrame(press.frame);
   if (press.timer !== null) window.clearTimeout(press.timer);
@@ -153,21 +156,21 @@ export function usePress({ active, admits, resetOn }: {
       } else run({ by: "Tap" });
     },
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
-      if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
+      if (!isMenuKey(event)) return;
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat && !event.nativeEvent.isComposing && eligible(event.currentTarget)) run({ by: "Tap" });
     },
   });
-  const tap = (run: (element: HTMLElement) => void) => ({
+  const tap = (run: (element: HTMLElement, by: "Tap" | "Key") => void) => ({
     onPointerDown(event: PointerEvent<HTMLElement>) {
       const start = contact(event);
       if (!start) return;
       event.preventDefault(); // Keep the field and its candidate until the release is admitted.
       suppressPointerReleaseClick(start.pointer);
-      pending.current = { ...start, kind: "Tap", run: () => run(start.element) };
+      pending.current = { ...start, kind: "Tap", run: () => run(start.element, "Tap") };
     },
-    onClick(event: MouseEvent<HTMLElement>) { if (!isPointerClick(event.nativeEvent) && eligible(event.currentTarget)) run(event.currentTarget); },
+    onClick(event: MouseEvent<HTMLElement>) { if (!isPointerClick(event.nativeEvent) && eligible(event.currentTarget)) run(event.currentTarget, "Key"); },
     onContextMenu(event: MouseEvent<HTMLElement>) { event.preventDefault(); },
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if ((event.key === "Enter" || event.key === " ") && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
