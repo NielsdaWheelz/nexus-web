@@ -1038,7 +1038,7 @@ function MediaPane({ record, lease, overlay }: {
           ) : null
         }
       />
-      {stroke ? <InkStroke key={stroke.id} ink={stroke} reader={reader} theme={profile.theme} onComplete={completeInk} /> : null}
+      {stroke ? <InkStroke key={stroke.id} ink={stroke} reader={reader} onComplete={completeInk} /> : null}
       {media.kind === "pdf" ? prompt : null}
       {isMobile ? <PositionRibbon reader={reader} /> : null}
       <SelectionDock

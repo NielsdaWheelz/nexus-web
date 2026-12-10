@@ -19,7 +19,10 @@ export function Colours({ selected, onSelect, preview }: {
     {HIGHLIGHT_COLOURS.map(color => <button key={color} type="button" className={styles.colour}
       aria-label={`${color} highlight`} aria-pressed={selected === color}
       data-colour={color} data-preview={preview === color || undefined} onClick={() => onSelect(color)}>
-      <span className={styles.colourFill} style={{ background: `var(--highlight-${color})` }} aria-hidden="true">
+      <span className={styles.colourFill} style={{
+        background: `var(--highlight-${color})`,
+        boxShadow: `inset 0 0 0 2px var(--highlight-${color}-ink)`,
+      }} aria-hidden="true">
         {selected === color ? <Icon.Check size={16} /> : null}
       </span>
     </button>)}

@@ -427,8 +427,9 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
           const refused = sign.state === "Refused" ? sign.reason : null;
           const props = {
             className: styles.readerSign, "aria-label": label, "data-reader-sign": caption,
-            glyph: index === 0 ? <span className={styles.highlightGlyph} style={{ backgroundColor: `var(--highlight-${selectedColour})` }}>
-              <Glyph size={isMobile ? 20 : 16} aria-hidden="true" />
+            glyph: index === 0 ? <span className={styles.highlightGlyph} style={{ backgroundColor: `var(--highlight-${selectedColour})` }} aria-hidden="true">
+              <Glyph size={isMobile ? 20 : 16} />
+              <span className={styles.highlightColour} style={{ backgroundColor: `var(--highlight-${selectedColour}-ink)` }} />
             </span> : <Glyph size={isMobile ? 20 : 16} aria-hidden="true" />,
             caption: isMobile ? caption : undefined,
             lit: index > 0 && index < 4 ? sign.state === "Ready" && sign.lit : undefined,
@@ -487,7 +488,7 @@ export default function SelectionDock({ verbs, store, reader, readerScrollport, 
         {savedAnnotation}
       </div>
       {!noted && !firstNote && !matchingRequest && !lost && fieldOpen && quote
-        ? <div className={styles.passageSlip} style={{ borderColor: `var(--highlight-${selectedColour})` }}>{quote}</div> : null}
+        ? <div className={styles.passageSlip} style={{ borderColor: `var(--highlight-${selectedColour}-ink)` }}>{quote}</div> : null}
       {isMobile && confirming ? refinementControls : row}
       <div ref={isMobile && fieldOpen ? viewport.registerSeat : undefined} data-dock-foot={isMobile && fieldOpen || undefined}
         data-field-open={fieldOpen} inert={!fieldOpen} className={styles.selectionInput} data-passage-interaction data-passage-question

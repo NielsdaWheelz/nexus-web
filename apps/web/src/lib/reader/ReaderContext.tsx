@@ -11,7 +11,7 @@ import { usePins } from "@/lib/offline/PinProvider";
 import { drainCursors, observePinCursors } from "./deviceProgress";
 import { ReaderProfileProvider } from "./ReaderProfileContext";
 
-const FIELDS = ["theme", "font_family", "font_size_px", "line_height", "column_width_ch", "hyphenation"] as const;
+const FIELDS = ["font_family", "font_size_px", "line_height", "column_width_ch", "hyphenation"] as const;
 type Field = (typeof FIELDS)[number];
 export type ReaderProfile = Pick<Schema<"ReaderProfileOut">, Field>;
 type Value = ReaderProfile[Field];
@@ -31,7 +31,6 @@ export interface ReaderProfileCapability {
   readonly profile: ReaderProfile;
   readonly editable: boolean;
   readonly unavailableReason: string | null;
-  setTheme(value: ReaderProfile["theme"]): void;
   setFontFamily(value: ReaderProfile["font_family"]): void;
   setHyphenation(value: ReaderProfile["hyphenation"]): void;
   setFontSize(value: number): void;
@@ -214,7 +213,7 @@ export function ReaderProvider({initialProfile, children}: {initialProfile: Read
   };
   const profile = {...state.account, ...Object.fromEntries(Object.entries(state.edits).map(([name,edit]) => [name,edit.value])), ...optimistic};
   const value = {profile, editable: opened, unavailableReason: opened ? null : "opening settings on this device.",
-    setTheme: (v: ReaderProfile["theme"]) => change("theme",v), setFontFamily: (v: ReaderProfile["font_family"]) => change("font_family",v),
+    setFontFamily: (v: ReaderProfile["font_family"]) => change("font_family",v),
     setHyphenation: (v: ReaderProfile["hyphenation"]) => change("hyphenation",v),
     setFontSize: (v: number) => change("font_size_px",v), setLineHeight: (v: number) => change("line_height",v),
     setColumnWidth: (v: number) => change("column_width_ch",v)};

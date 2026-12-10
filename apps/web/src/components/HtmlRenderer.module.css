@@ -38,19 +38,6 @@
   font-weight: var(--weight-semibold);
 }
 
-/* Links */
-.renderer a {
-  color: var(--reader-accent, var(--accent));
-  text-decoration: underline;
-  text-decoration-color: var(--reader-border, var(--edge));
-  text-underline-offset: 2px;
-}
-
-.renderer a:hover {
-  color: var(--reader-accent-hover, var(--accent-hover));
-  text-decoration-color: var(--reader-accent, var(--accent));
-}
-
 /* Lists */
 .renderer ul,
 .renderer ol {
@@ -66,15 +53,15 @@
 .renderer blockquote {
   margin: 1em 0;
   padding: 0.5em 1em;
-  border-left: 3px solid var(--reader-accent, var(--accent));
-  background-color: var(--reader-bg-secondary, var(--surface-2));
-  color: var(--reader-text-secondary, var(--ink-muted));
+  border-left: 3px solid var(--accent);
+  background-color: var(--surface-2);
+  color: var(--ink-muted);
 }
 
 /* Code */
 .renderer code {
   padding: 0.125em 0.25em;
-  background-color: var(--reader-surface, var(--surface-2));
+  background-color: var(--surface-2);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 0.9em;
@@ -83,7 +70,7 @@
 .renderer pre {
   margin: 1em 0;
   padding: 1em;
-  background-color: var(--reader-bg-secondary, var(--surface-2));
+  background-color: var(--surface-2);
   border-radius: var(--radius-md);
   overflow-x: auto;
 }
@@ -111,12 +98,12 @@
 .renderer th,
 .renderer td {
   padding: 0.5em;
-  border: 1px solid var(--reader-border, var(--edge));
+  border: 1px solid var(--edge);
   text-align: left;
 }
 
 .renderer th {
-  background-color: var(--reader-bg-secondary, var(--surface-2));
+  background-color: var(--surface-2);
   font-weight: var(--weight-semibold);
 }
 
@@ -124,5 +111,5 @@
 .renderer hr {
   margin: 2em 0;
   border: none;
-  border-top: 1px solid var(--reader-border, var(--edge));
+  border-top: 1px solid var(--edge);
 }

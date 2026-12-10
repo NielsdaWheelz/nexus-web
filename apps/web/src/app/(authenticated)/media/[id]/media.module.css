@@ -130,7 +130,18 @@
 
 .legendRow .readerSign[data-reader-sign="highlight"] { touch-action: none; }
 .readerSign:has([data-legend-caption]) > :first-child { inline-size: 24px; block-size: 20px; flex: none; }
-.highlightGlyph { display: grid; place-items: center; border-radius: var(--radius-sm); }
+.highlightGlyph { position: relative; display: grid; place-items: center; border-radius: var(--radius-sm); }
+.readerSign:not([data-refused]) .highlightGlyph { color: var(--ink); }
+.highlightColour {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: calc(-1 * var(--space-1));
+  inline-size: 1rem;
+  block-size: 3px;
+  margin-inline: auto;
+  border-radius: var(--radius-full);
+  forced-color-adjust: none;
+}
 
 .legendRow .moreSign {
   display: flex;
@@ -229,7 +240,6 @@
   inline-size: 44px;
   block-size: 44px;
   padding: 0;
-  color: var(--ink);
   background: transparent;
   border: var(--stroke-hairline) solid transparent;
   border-radius: var(--radius-md);
@@ -240,6 +250,7 @@
   place-items: center;
   width: var(--size-sm);
   height: var(--size-sm);
+  color: var(--ink);
   border-radius: var(--radius-full);
 }
 .colour[aria-pressed="true"],
@@ -247,6 +258,7 @@
 .colour:focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: 2px; }
 
 @media (forced-colors: active) {
+  .highlightColour { outline: var(--stroke-hairline) solid ButtonText; outline-offset: calc(-1 * var(--stroke-hairline)); }
   .colourFan { color: CanvasText; background: Canvas; border-color: CanvasText; box-shadow: none; }
   .colour[aria-pressed="true"], .colour[data-preview] { border-color: Highlight; }
   .colourFill { forced-color-adjust: none; }
@@ -285,13 +297,11 @@
 
 /* Notes align with transcript prose; the shared section owns the header. */
 .transcriptChrome .showNotes {
-  --reader-accent-hover: var(--reader-accent, var(--accent-hover));
-  --reader-surface: var(--reader-bg-secondary, var(--surface-2));
   min-inline-size: 0;
   inline-size: calc(100% - 2 * var(--space-4));
   max-inline-size: calc(var(--reader-column-width-ch, 65ch) - 2 * var(--space-4));
   margin: var(--space-4) auto 0;
-  color: var(--reader-text, var(--ink));
+  color: var(--ink);
   font-family: var(--reader-font-family, var(--font-serif));
   font-size: var(--reader-font-size-px, var(--text-md));
 }
@@ -312,11 +322,11 @@
 }
 
 .showNotesBody .seek {
-  color: var(--reader-accent, var(--accent));
+  color: var(--accent);
 }
 
 .showNotesBody :focus-visible {
-  outline: var(--focus-ring-width) solid var(--reader-accent, var(--ring));
+  outline: var(--focus-ring-width) solid var(--ring);
   outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
@@ -388,7 +398,7 @@
   background: currentColor;
   animation: passageInk linear both;
 }
-.inkStroke[data-pdf] > span { mix-blend-mode: multiply; }
+.inkStroke[data-pdf] { mix-blend-mode: multiply; }
 @keyframes passageInk {
   from { transform: scaleX(var(--ink-start, 0)); }
   to { transform: scaleX(1); }

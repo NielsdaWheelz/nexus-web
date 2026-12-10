@@ -29,6 +29,7 @@ export default memo(function HtmlRenderer({
     : htmlSanitized;
   return (
     <div
+      data-rendered-html=""
       className={`${styles.renderer} ${className ?? ""}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />

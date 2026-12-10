@@ -47,10 +47,9 @@ function sameBox(a: DOMRectReadOnly, b: DOMRectReadOnly): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-export default function InkStroke({ ink, reader, theme, onComplete }: {
+export default function InkStroke({ ink, reader, onComplete }: {
   ink: Ink;
   reader: Reader;
-  theme: "light" | "dark";
   onComplete(id: string): void;
 }) {
   const finish = useCallback(() => flushSync(() => onComplete(ink.id)), [ink.id, onComplete]);
@@ -74,9 +73,10 @@ export default function InkStroke({ ink, reader, theme, onComplete }: {
 
   const total = ink.lines.reduce((sum, line) => sum + line.width, 0);
   let painted = 0;
-  return <div className={styles.inkStroke} aria-hidden="true" data-theme={theme}
-    data-pdf={ink.passage.anchor.kind === "pdf" || undefined}
-    style={{ left: ink.clip.x, top: ink.clip.y, width: ink.clip.width, height: ink.clip.height, color: `var(--highlight-${ink.color})` }}>
+  const pdf = ink.passage.anchor.kind === "pdf";
+  return <div className={styles.inkStroke} aria-hidden="true" data-pdf={pdf || undefined}
+    style={{ left: ink.clip.x, top: ink.clip.y, width: ink.clip.width, height: ink.clip.height,
+      color: `var(--highlight-${pdf ? "page-" : ""}${ink.color})` }}>
     {ink.lines.map((line, index) => {
       const start = painted;
       painted += line.width;
