@@ -479,9 +479,11 @@ nothing in core imports shell, and no store imports menus.
 
 ## boundaries
 
-ranks run in order. prs of one rank share no file, and every crossing is named. every pr leaves `./scripts/test` and the android bundle green and the product coherent. each merges as it passes, so main mixes old and new menus until z **(owner)**. each pr hard-cuts its own surfaces: no flag, and no old path left behind.
+ranks run in order. adoption changes of one rank share no file, and every crossing is named. each rank leaves `./scripts/test` and the android bundle green and the product coherent, with its own red, green, refactor and adversarial review evidence. each rank hard-cuts its own surfaces.
 
-| rank · pr | owns | output | net lines |
+s and k merge as they qualify. a through z stack on the merged kernel and land as one cutover after verification **(owner, 2026-12-10)**. main carries the kernel pilot until that cutover. record each adoption's raw delta and menu counts. the integrated diff from k must delete at least 3,007 client lines and 450 server lines, including the seven planned net-negative adoptions and the z cut. apply the same counting scope throughout.
+
+| rank · change | owns | output | planned net lines |
 | --- | --- | --- | --- |
 | 1 · **s** server | `python/nexus/schemas/{media_summary,library,feed}.py`, `services/media.py`, `services/consumption/state.py`, `services/libraries.py`, `services/feeds/queries.py`, their routes; generated `wire.gen.ts`, `wire_gen.rs`; client literals of the changed types, if typecheck finds any | facts and the finish/unread no-op. no menu changes. | ≤ +200 |
 | 2 · **k** kernel | new `lib/menus/{catalog,subject,verbs,machine}.ts`, `lib/menus/perform/`, `components/menus/{MenuHost,Menu,Glyphs}.tsx`, `Menu.module.css`, `useThingMenu.ts`. also `lib/ui/usePress.ts` and `hold.ts` (`HOLD_MS` 400), `lib/media/MediaSummaryProvider.tsx` (`useMediaRevalidate`), `lib/authored/{client,native}.ts` and the store type (`wake`), `AuthenticatedShell.tsx`, and `docs/legend.md` (the hold rule) | the host and ordinary stored-media collection rows. those rows exercise the kernel through the real library pane. every `usePress` hold (the legend fan, the switchboard) is 400 ms from here. | ≤ +2,000 |
@@ -508,12 +510,12 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 - kind-specific projections and commands land with their first reachable surface. the catalog and host are shared. c appends its two todo operations to the authored command contract.
 - k owns the ordinary media path in `CollectionRow.tsx` and the option for menu sheets to enter at their final position. a owns its remaining paths.
 - k shares the lectern receipt projection, busy-action index, and offline pin policy with existing controls. fixed menu placement uses a single measurement from the positioning owner. keyboard roving reveals its own chosen row and pointer roving keeps the scroll position.
-- two executors live side by side until z: `project.tsx` for unmoved surfaces, and `perform/` for moved ones. that is the cost of merging each pr as it passes.
+- two executors live side by side on the adoption stack until z: `project.tsx` for unmoved surfaces, and `perform/` for moved ones.
 
 **budget (owner: bound at the estimate, 2026-12-09).**
 - **baseline.** the 19 client files z deletes or prunes hold 1,142 decision points over 3,179 code lines at `821835309`. `ActionMenu` has 376, `project.tsx` 343.
 - **method.** a typescript AST count of `if`, `?:`, `case`, `&&`, `||` and `??`. code lines are non-blank and not comment-only. the pr carries the count script beside its cases and deletes it with them.
-- **bound (hard).** `lib/menus/**` and `components/menus/**`: ≤ 300 decision points and ≤ 1,950 code lines, catalog data included. that is a 3.8x and 1.6x reduction. the refactor step reports both counts; an excess fails the pr.
+- **bound (hard).** `lib/menus/**` and `components/menus/**`: ≤ 300 decision points and ≤ 1,950 code lines, catalog data included. that is a 3.8x and 1.6x reduction. the refactor step reports both counts. k and the integrated cutover must each satisfy both bounds.
 - **why not 5x and 2x.** the catalog above, with every verb kept, does not fit 228 and 1,590. the estimate:
 
   | part | decision points | code lines |
@@ -575,7 +577,7 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 ## decisions and their costs
 
 - **budget: ≤ 300 decision points and ≤ 1,950 lines (owner).** the first ruling, 5x and 2x, could not hold the full catalog without dropping verbs. cost: a 3.8x branch cut, not 5x.
-- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. the kernel pilot's current count is 300 decisions and 1,540 lines inside the two menu directories. repeat the count on each adopted rank.
+- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. the kernel pilot's current count is 300 decisions and 1,542 lines inside the two menu directories. repeat the count on each rank to trace what the final cutover must retire.
 - **the server owns facts and authority; the client owns verbs.** the 285-line python policy and the action union leave the wire. cost: blocked-reason logic is re-expressed in typescript once. the server still enforces every write.
 - **the subject carries the record the row rendered, and its reader.** there is no registry and no menu cache. cost: every surface changes to one hook call and passes its read's `revalidate`. a chip without a record offers `go` and `link to…` only.
 - **verbs are absolute; only media removal and order carry a premise.**
@@ -595,7 +597,7 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 - **one 400 ms hold (owner).** cost: `usePress` holds (the legend fan, the switchboard) slow by 100 ms at k; the old menu's 500 ms hold (`ActionMenuHost.tsx:273`) quickens by 100 ms as each surface moves; and until z, unmoved surfaces keep 500. the hold is the gesture, so the doherty clock for its menu starts when it completes.
 - **the popover does not fade in.** it is legible in its first frame; only scale animates. cost: a slightly harder entrance.
 - **menu sheets enter at their final position.** even short menus clear the first-paint and two-frame requirements. the shared sheet keeps swipe, back, keyboard geometry and its other consumers' entrance.
-- **merge each pr as it passes (owner).** cost: main mixes old and new menus and two executors until z.
+- **gate the integrated cutover (owner, 2026-12-10).** keep rank-level evidence. the final menu caps and line-deletion gate apply after z, when the legacy prepared-menu lifecycle can leave. cost: main receives a through z in one change.
 - **choosers for the todo (owner).** cost: one more tap to set a due date.
 - **destinations get the menu (owner).** cost: opening a destination beside takes one more tap.
 - **`subscribe…`, `unsubscribe…`, `remove items…`, `remove from all…` and a feed's `remove from “x”…` stay dialogs.** they ask real questions or load their own facts.
@@ -679,5 +681,5 @@ every finding below was checked against the code before it changed the plan.
 7. the house sheet predicate.
 8. one 400 ms hold.
 9. destinations get `open · open beside`.
-10. each pr merges as it passes.
+10. each pr merges as it passes. superseded for a through z by the integrated cutover ruling of 2026-12-10.
 11. the todo editor becomes choosers.
