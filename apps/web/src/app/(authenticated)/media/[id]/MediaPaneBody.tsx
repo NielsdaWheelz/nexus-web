@@ -4,7 +4,6 @@
 // over the media's publication and cursor, the annotations painted over it,
 // find, the chrome around it, and reading activity. Everything positional is
 // the reader's; this file only composes.
-import { normalize } from "@nexus/authored/rules";
 import {
   useCallback,
   useEffect,
@@ -51,7 +50,7 @@ import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneFreeServerValue, useSettled, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import type { ApiJson } from "@/lib/api/wire";
-import { localRange, readingPublicationIdentity, sourceTarget, sourceUnit, type CursorSnapshot, type ReaderTarget } from "@/lib/documentReader/model";
+import { sourceTarget, type CursorSnapshot, type ReaderTarget } from "@/lib/documentReader/model";
 import { PositionRibbon } from "@/lib/documentReader/chrome/MapRail";
 import {
   ReaderRuling,
@@ -113,14 +112,14 @@ import {
   hostedProgress,
   usePositionFeedback,
   hostedSource,
-  inspectionOfLocator,
-  targetOfLocator,
   targetOfSourcePoint, targetOfLiveLocation,
   useReaderVisit,
   useDevicePositionObservation,
   resolveEditionArrival,
   readerDestinationHref,
   destinationTarget,
+  locatedPassage,
+  resolvedArrivalTarget,
 } from "./hostedReader";
 import InkStroke, { measureInk, type Ink } from "./InkStroke";
 import SelectionDock from "./SelectionDock";
@@ -395,9 +394,10 @@ function MediaPane({ record, lease, overlay }: {
     fork.current.retract();
     fork.current.retract = fact === null ? () => {} : fork.current.outcome.say({ fact });
   }, []);
-  const [openingActivation] = useState(() => runtime.paneEntryDelivery?.activationId);
   const savedView = useReaderVisit(readerRef);
-  const entry = useMemo(() => ({ kind: "Visit" as const, visit: savedView }), [savedView]);
+  const entry = useMemo<ReaderOptions["entry"]>(() => ({
+    visit: savedView, link: doc => arrivalRef.current?.initialLink(doc) ?? null,
+  }), [savedView]);
   const chrome = useMobileChrome();
   const viewport = useMobileViewport();
   const readerScrollport = useRef<HTMLElement | null>(null);
@@ -647,6 +647,7 @@ function MediaPane({ record, lease, overlay }: {
         if (context.signal.aborted) abort(); else check();
       });
       if (context.signal.aborted || found === null) return "Cancelled";
+      if (context.restored) return "Applied";
       if (!found) return "Unavailable";
       const delivered = requestEvidence(itemId, context);
       requestSecondarySurface("resource-connections");
@@ -720,7 +721,6 @@ function MediaPane({ record, lease, overlay }: {
 
   /** A highlight arrives from local authored state: its placed passage, else its evidence row. */
   async function deliverHighlight(highlightId: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
-    if (context.restored) return "Applied";
     const annotation = await new Promise<ReaderAnnotation | null | undefined>((resolve) => {
       let unsubscribe = () => {};
       const settle = (value: ReaderAnnotation | null | undefined) => { unsubscribe(); context.signal.removeEventListener("abort", abort); resolve(value); };
@@ -734,14 +734,16 @@ function MediaPane({ record, lease, overlay }: {
     if (!annotation || !doc) return "Unavailable";
     if (annotation.placement.kind !== "placed") return deliverEvidence(annotation.id, doc.identity, context);
     const anchor = annotation.placement.anchor;
-    const outcome = await reader.inspect({ signal: context.signal, target: anchor.kind === "text"
-      ? { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end } : { kind: "quads", page: anchor.page, quads: anchor.quads } });
-    switch (outcome.kind) {
-      case "Unavailable": return "FailureHandled";
-      case "Cancelled": return "Cancelled";
-      case "Arrived":
-      case "Unchanged": break;
-      default: assertNever(outcome);
+    if (!context.restored) {
+      const outcome = await reader.follow(context.activationId, anchor.kind === "text"
+        ? { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end } : { kind: "quads", page: anchor.page, quads: anchor.quads }, context.signal);
+      switch (outcome.kind) {
+        case "Unavailable": return "FailureHandled";
+        case "Cancelled": return "Cancelled";
+        case "Arrived":
+        case "Unchanged": break;
+        default: assertNever(outcome);
+      }
     }
     paintLandedPassage({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" }, context);
     if (context.mayFocus()) reader.focusSource();
@@ -749,6 +751,10 @@ function MediaPane({ record, lease, overlay }: {
   }
   const arrival = useSourceArrival({
     resolveLocally: overlay && doc ? (target, signal) => resolveEditionArrival(overlay, doc, target, signal) : undefined,
+    reader: {
+      waitForLocalSource: overlay !== null,
+      locate: (target, supplied) => resolvedArrivalTarget(target, supplied, { kind: "media", id }, reader.getState().pdf?.pages ?? null),
+    },
     ready: restored || !readable,
     sourceIdentity: doc?.identity ?? null,
     restoreVisit: {
@@ -759,7 +765,8 @@ function MediaPane({ record, lease, overlay }: {
     },
     onAttempt: (_signal, target) => {
       if (target.kind === "reader_destination" && target.destination.target.kind === "pdf_find") findRef.current?.clear();
-      reader.retireNavigationAttempt();
+      const failure = reader.getState().navigation.failure;
+      if (failure) reader.dismissNavigationFailure(failure);
       forkMiss(null);
     },
     apply: async (result, context) => {
@@ -786,12 +793,10 @@ function MediaPane({ record, lease, overlay }: {
         if (destination?.target.kind === "evidence_item") {
           return deliverEvidence(destination.target.item_id, destination.source_identity, context);
         }
-        const target = sourcePoint ?? (destination !== null ? destinationTarget(destination, reader) : null);
+        const target = sourcePoint ?? (destination !== null ? destinationTarget(destination, doc, reader.getState().pdf?.pages ?? null) : null);
         if (!target) return "Unavailable";
         if (!context.restored) {
-          const outcome = await reader.inspect({ target, signal: context.signal,
-            opening: destination !== null && context.purpose === "Open" && context.activationId === openingActivation,
-          });
+          const outcome = await reader.follow(context.activationId, target, context.signal);
           switch (outcome.kind) {
             case "Unavailable": {
               if (target.kind !== "pdf_find") return "FailureHandled";
@@ -831,7 +836,7 @@ function MediaPane({ record, lease, overlay }: {
         const units = doc.units.filter(unit => unit.xPost?.relation === "primary" && unit.xPost.owner?.capture_id === captureId);
         if (units.length !== 1) return "Unavailable";
         if (!context.restored) {
-          const outcome = await reader.inspect({ target: { kind: "point", point: { kind: "text", unit: units[0].id, offset: 0 } }, signal: context.signal });
+          const outcome = await reader.follow(context.activationId, { kind: "point", point: { kind: "text", unit: units[0].id, offset: 0 } }, context.signal);
           if (outcome.kind === "Cancelled") return "Cancelled";
           if (outcome.kind === "Unavailable") return "FailureHandled";
         }
@@ -840,36 +845,12 @@ function MediaPane({ record, lease, overlay }: {
         return "Applied";
       }
       if (!doc || source.location.kind !== "located") return "Unavailable";
-      const { locator, precision, source_identity, apparatus_reference_id } = source.location;
-      if (locator.type === "x_capture_offsets") {
-        if (source_identity !== locator.capture_id || doc.kind !== "text") return "Unavailable";
-        const unit = doc.units.find(item => {
-          const owner = item.xPost?.owner;
-          return owner != null && owner.capture_id === locator.capture_id && owner.fragment_id === locator.fragment_id;
-        });
-        if (!unit || locator.end_offset > unit.length || locator.text_quote_selector && Array.from(unit.text).slice(locator.start_offset, locator.end_offset).join("") !== locator.text_quote_selector.exact) return "Unavailable";
-      } else if (source_identity === null || source_identity !== readingPublicationIdentity(doc)) return "Unavailable";
-      if (apparatus_reference_id !== null) {
-        return deliverEvidence(`reader_apparatus_item:${apparatus_reference_id}`, doc.identity, context);
-      }
-      if ((locator.type === "web_text_offsets" || locator.type === "epub_fragment_offsets") && doc.kind === "text") {
-        const unit = sourceUnit(doc, locator.fragment_id);
-        const range = localRange(unit, locator.start_offset, locator.end_offset);
-        if (!unit || !range) return "Unavailable";
-        if (locator.text_quote_selector) {
-          const selected = Array.from(unit.text).slice(range.start, range.end).join("");
-          if (normalize(selected).text !== normalize(locator.text_quote_selector.exact).text) return "Unavailable";
-        }
-      }
-      if (locator.type === "transcript_time_range" && doc.kind === "text" && locator.text_quote_selector) {
-        const actual = doc.units.filter((unit) => unit.time && unit.time.endMs > locator.t_start_ms && unit.time.startMs < locator.t_end_ms).map((unit) => unit.text).join("\n");
-        if (actual !== locator.text_quote_selector.exact) return "Unavailable";
-      }
-      const target = targetOfLocator(locator, doc);
-      const paint = inspectionOfLocator(locator, doc, precision);
-      if (!target || !paint) return "Unavailable";
+      const located = locatedPassage(doc, source.location);
+      if (located === null) return "Unavailable";
+      if (located.kind === "Evidence") return deliverEvidence(located.id, doc.identity, context);
+      const { target, paint } = located;
       if (!context.restored) {
-        const outcome = await reader.inspect({ target, signal: context.signal });
+        const outcome = await reader.follow(context.activationId, target, context.signal);
         switch (outcome.kind) {
           case "Unavailable": return "FailureHandled";
           case "Cancelled": return "Cancelled";
