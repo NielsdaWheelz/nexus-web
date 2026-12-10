@@ -1,8 +1,48 @@
+/* A boundary's one handle: 8px straddling the edge, lit in the accent on hover, drag and focus.
+   At rest the owner's own border is the hairline. */
 .handle {
   position: absolute;
-  top: 0;
-  right: 0;
-  width: var(--resize-handle-width);
-  height: 100%;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-end: calc(var(--resize-handle-width) / -2);
+  inline-size: var(--resize-handle-width);
   cursor: col-resize;
+  touch-action: none;
+}
+
+.handle[data-edge="leading"] {
+  inset-inline-end: auto;
+  inset-inline-start: calc(var(--resize-handle-width) / -2);
+}
+
+.handle::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 50%;
+  inline-size: var(--stroke-hairline);
+  transform: translateX(-50%);
+  content: "";
+  pointer-events: none;
+  transition: background-color var(--duration-fast) var(--ease-glide);
+}
+
+.handle:is(:hover, [data-dragging])::before {
+  background: var(--accent);
+}
+
+/* Focus is the lit line at ring width; an outline would be clipped by the row. */
+.handle:focus-visible {
+  outline: none;
+}
+
+.handle:focus-visible::before {
+  inline-size: var(--focus-ring-width);
+  background: var(--accent);
+}
+
+@media (forced-colors: active) {
+  .handle:is(:hover, :focus-visible, [data-dragging])::before {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
 }

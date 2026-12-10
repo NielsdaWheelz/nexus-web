@@ -16,7 +16,6 @@ interface Props {
   paneId: string;
   visitId: string;
   resetKey: string;
-  slotMinWidth: string;
   isActive: boolean;
   /** The pane's own Back, while it has history: a failed pane can still leave. */
   onBack: ((intent: OpenIntent) => void) | null;
@@ -94,7 +93,6 @@ export class PaneRouteErrorBoundary extends Component<Props, State, boolean> {
       ref={element => { this.shell = element; }}
       className={styles.paneErrorBoundaryShell}
       data-pane-error-boundary-shell="true"
-      style={{ minWidth: this.props.slotMinWidth }}
     >
       {failure ? <PaneFailure failure={failure} onBack={this.props.onBack} speak={this.props.isActive}
         bindRegion={element => { this.region = element; }} /> : <div className={styles.paneContent}>{this.props.children}</div>}

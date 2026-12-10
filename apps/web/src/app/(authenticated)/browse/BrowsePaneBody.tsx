@@ -50,7 +50,7 @@ import {
 import { presentBrowseCandidate } from "@/lib/collections/presenters/browse";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { useMediaSummaries } from "@/lib/media/MediaSummaryProvider";
-import { usePaneIsVisible, usePaneRouter, usePaneSearchParams, usePaneRuntime } from "@/lib/panes/paneRuntime";
+import { usePaneIsPresented, usePaneRouter, usePaneSearchParams, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import { parseWorkspaceHref } from "@/lib/workspace/workspaceHref";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
@@ -146,7 +146,7 @@ function BrowseSourceSection({ queryKey, text, section, scoped, quiet, onStatus 
   readonly quiet: boolean;
   readonly onStatus: (key: string, status: SectionStatus) => void;
 }) {
-  const active = usePaneIsVisible();
+  const active = usePaneIsPresented();
   const runtime = usePaneRuntime();
   const display = useRenderEnvironment();
   const headingId = useId();

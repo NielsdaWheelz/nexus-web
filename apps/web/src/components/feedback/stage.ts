@@ -45,7 +45,7 @@ export type World = {
   /** Panes with a registered anchor. */
   panes: ReadonlySet<string>;
   active: string | null;
-  /** Phone or maximized. */
+  /** Phone or one shown pane. */
   single: boolean;
   foot: boolean;
   docks: ReadonlySet<string>;

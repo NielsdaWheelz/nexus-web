@@ -36,7 +36,7 @@ import { useServerList, type ListSnapshot } from "@/lib/api/useServerList";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { useMediaQueryRevision } from "@/lib/media/MediaSummaryProvider";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
-import { usePaneIsActive, usePaneIsVisible, usePaneRouter, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
+import { usePaneIsActive, usePaneIsPresented, usePaneRouter, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { PASSAGE_KINDS } from "@/lib/search/kinds";
 import { effectiveSearchKinds, emptySearchQuery, searchHasSemanticFamily, type SearchQuery } from "@/lib/search/query";
 import { fetchSearchResultPage, type SearchPhase } from "@/lib/search/searchApi";
@@ -133,7 +133,7 @@ function SearchResults({ query, accountId, shown, inputRef, commit, collation }:
   collation: ReturnType<typeof useSearchCollation>;
 }) {
   const paneId = usePaneRuntime()?.paneId;
-  const visible = usePaneIsVisible();
+  const visible = usePaneIsPresented();
   const active = usePaneIsActive();
   const root = useRef<HTMLDivElement>(null);
   const remoteTail = useRef<HTMLDivElement>(null);
