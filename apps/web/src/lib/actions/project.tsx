@@ -19,22 +19,23 @@ import {
   type BlockedReason,
   type Confirmation,
 } from "@/lib/actions/catalog";
-import { ResourceActionFailure, ResourceActionUnknown, type ActionCommand } from "./command";
+import { ResourceActionFailure, type ActionCommand } from "./command";
 export { ResourceActionFailure, ResourceActionUnknown, type ActionCommand } from "./command";
 import type {
   ActionContext,
   Overlay,
 } from "@/lib/actions/ResourceActionsProvider";
+import { performPinMutation } from "@/lib/actions/pinMutation";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
 import { apiFetch, isStaleBuild } from "@/lib/api/client";
-import { staleBuild, UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
+import { staleBuild } from "@/lib/api/failure";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { getLibrarianCommands, readTurn, sayRefusal } from "@/lib/chat/commands";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
 import { createRandomId } from "@/lib/createRandomId";
 import { publishImportsInvalidation, recoverMedia } from "@/lib/imports/api";
 import { lecternControl } from "@/lib/lectern/lectern";
-import { deleteLibrary, leaveLibrary, placements } from "@/lib/libraries/api";
+import { deleteLibrary, leaveLibrary } from "@/lib/libraries/api";
 import {
   metadataResearchLabel,
   metadataRetryBlockedCopy,
@@ -43,7 +44,6 @@ import {
 } from "@/lib/media/mediaMetadataOperations";
 import { deletePage } from "@/lib/notes/api";
 import { getWritingRuntime } from "@/lib/notes/runtime";
-import { LocalMutationObservationError } from "@/lib/offline/localContent";
 import { PIN_OPERATIONS, pinOffers, pinSelection, type PinKey, type PinVerb } from "@/lib/offline/pins";
 import type { PlaybackSource } from "./playbackSource";
 import { playbackPhaseFor, queueBlock, type PlayerDescriptor } from "@/lib/player/playerRuntime";
@@ -580,16 +580,7 @@ export function projectResourceActions(
     LeaveLibrary: deleted(async acknowledged => { await leaveLibrary(id); acknowledged(); }, "/libraries", true),
     LibrarySettings: overlay({ kind: "LibrarySettings", libraryId: id }),
     PodcastSettings: overlay({ kind: "PodcastSettings", podcastId: id }),
-    AddEpisodeToAll: [async () => {
-      if (ctx.feeds.pending(`episode-save:${id}`) !== null) return;
-      const snapshot = await placements({ kind: "Media", id }, ctx.sessionSignal());
-      if (!ctx.isActive() || snapshot.all_membership.included) return;
-      await ctx.feeds.submit({ subject: `episode-save:${id}`, title: facts.label, library: null, outcome: ctx.feedback, command: {
-        kind: "EpisodeSave", mediaId: id, libraryId: snapshot.all_membership.library_id,
-        body: { included: true, expected_order_revision: snapshot.all_membership.order_revision,
-          expected_removal_revision: snapshot.removal_revision },
-      } });
-    }],
+    AddEpisodeToAll: [() => ctx.feeds.saveEpisodeInAll(id, facts.label, ctx.feedback, ctx.sessionSignal(), ctx.isActive)],
     RemoveFeedEntry: overlay({ kind: "RemoveFeedEntry", mediaId: id, title: facts.label }),
     RemoveFeedItems: overlay({ kind: "RemoveFeedItems", feedId: id, feedKind: resource.scheme === "podcast" ? "podcast" : "article", title: facts.label }),
     RefreshFeed: [async (_, acknowledged) => {
@@ -897,19 +888,8 @@ export function projectDownloadActions({ ref, title, ctx, busy, run, offer }: {
       icon: op === "unpin" ? null : <Icon.Download aria-hidden="true" />,
       tone: op === "unpin" ? "danger" : "default", disabled: reason !== undefined, disabledReason: reason,
       waiting, onSelect: () => run({ ref, id: "Download", label, feedbackLabel: label.toLowerCase(), title,
-        confirmation: null, tracked: true, execute: async () => {
-          try {
-            if (!mutate) throw new Error("Unsupported");
-            await mutate(op, { ref, selection }, title, intentId);
-          } catch (error) {
-            if (!ctx.isActive()) return;
-            if (error instanceof LocalMutationObservationError) {
-              if (error.observation.receipt !== null) return;
-              throw new ResourceActionUnknown({ fact: `not sure the download change for “${title}” saved.`, reason: UNKNOWN_OUTCOME_REASON });
-            }
-            throw new ResourceActionFailure({ fact: `couldn’t change the download of “${title}”.` });
-          }
-        } }),
+        confirmation: null, tracked: true,
+        execute: () => performPinMutation(mutate, ctx.isActive, op, { ref, selection }, title, intentId) }),
     };
   });
 }

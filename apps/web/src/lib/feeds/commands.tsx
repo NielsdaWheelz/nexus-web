@@ -25,7 +25,7 @@ import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoun
 import { isAbortError } from "@/lib/errors";
 import { admitFeed, changeFeedImport, getFeedImport, stopFeed, createOpmlImport, changeOpmlImport, removeFeedEntry } from "./api";
 import { feedRefusalReason } from "./paneState";
-import { setPlacement } from "@/lib/libraries/api";
+import { placements, setPlacement } from "@/lib/libraries/api";
 import { useWorkGuard, type WorkGuard } from "@/lib/unsavedWork";
 
 export type FeedCommand =
@@ -164,6 +164,19 @@ function createOwner(accountId: string, guard: WorkGuard, defect: (input: { erro
     return true;
   }
   const commands = {
+    /** One absolute save. Name the existing holding as an acknowledgement, and let the
+     * feed command lane keep any unanswered write with its original guard. */
+    async saveEpisodeInAll(mediaId: string, title: string, outcome: Outcome, signal: AbortSignal, isActive: () => boolean): Promise<boolean> {
+      const subject = `episode-save:${mediaId}`;
+      if (entries.has(subject)) return false;
+      const { all_membership: all, removal_revision } = await placements({ kind: "Media", id: mediaId }, signal);
+      if (!isActive()) return false;
+      if (all.included) return true;
+      return commands.submit({ subject, title, outcome, command: {
+        kind: "EpisodeSave", mediaId, libraryId: all.library_id,
+        body: { included: true, expected_order_revision: all.order_revision, expected_removal_revision: removal_revision },
+      } });
+    },
     /** `title` is the subject's own, never a composite; `library` names a non-default destination
      * and is absent for the default one, which goes unnamed. `shown` is true while the sender
      * stands to show a refusal and review it, and the sender calls `release` when it goes. */

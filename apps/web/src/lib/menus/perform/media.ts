@@ -1,15 +1,14 @@
 import { PIN_OPERATIONS, type PinSelection, type PinVerb } from "@/lib/offline/pins";
-import { ResourceActionFailure, ResourceActionUnknown } from "@/lib/actions/command";
+import { ResourceActionFailure } from "@/lib/actions/command";
 import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
+import { performPinMutation } from "@/lib/actions/pinMutation";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
 import { apiFetch, isApiError } from "@/lib/api/client";
-import { staleBuild, UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
+import { staleBuild } from "@/lib/api/failure";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { createRandomId } from "@/lib/createRandomId";
 import { publishImportsInvalidation, recoverMedia } from "@/lib/imports/api";
-import { placements } from "@/lib/libraries/api";
 import { deleteMedia } from "@/lib/media/mediaLibraries";
-import { LocalMutationObservationError } from "@/lib/offline/localContent";
 import { playbackPhaseFor } from "@/lib/player/playerRuntime";
 import type { QueueHeader } from "@/lib/player/queue";
 import type { MediaThing, MenuOrigin } from "../subject";
@@ -87,21 +86,9 @@ function unread({ command, ctx, id, say }: Runtime, fact: string) {
 }
 
 function pin(choice: MediaChoice<PinVerb>, { command, ctx, ref, title }: Runtime) {
-  return command("Download", async () => {
-    const { mutate } = ctx.pins;
-    const { selection, intentId } = choice.pin;
-    if (!mutate) throw new ResourceActionFailure({ fact: "downloads aren’t available on this device." });
-    try {
-      await mutate(PIN_OPERATIONS[choice.verb], { ref, selection }, title, intentId);
-    } catch (error) {
-      if (!ctx.isActive()) return;
-      if (error instanceof LocalMutationObservationError) {
-        if (error.observation.receipt !== null) return;
-        throw new ResourceActionUnknown({ fact: `not sure the download change for “${title}” saved.`, reason: UNKNOWN_OUTCOME_REASON });
-      }
-      throw new ResourceActionFailure({ fact: `couldn’t change the download of “${title}”.` });
-    }
-  });
+  const { selection, intentId } = choice.pin;
+  return command("Download", () => performPinMutation(ctx.pins.mutate, ctx.isActive,
+    PIN_OPERATIONS[choice.verb], { ref, selection }, title, intentId, "downloads aren’t available on this device."));
 }
 
 function recover(choice: MediaChoice<RecoveryVerb>, { command, id, say }: Runtime) {
@@ -137,18 +124,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   MarkUnread: (_, runtime) => unread(runtime, "marked unread."),
   MarkUnplayed: (_, runtime) => unread(runtime, "marked unplayed."),
   AddToAll: (_, { command, ctx, id, title, say }) => command("AddEpisodeToAll", async () => {
-    const subject = `episode-save:${id}`;
-    if (ctx.feeds.pending(subject) !== null) return;
-    const snapshot = await placements({ kind: "Media", id }, ctx.sessionSignal());
-    if (!ctx.isActive()) return;
-    if (!snapshot.all_membership.included && !await ctx.feeds.submit({
-      subject, title, library: null, outcome: ctx.feedback, command: {
-        kind: "EpisodeSave", mediaId: id, libraryId: snapshot.all_membership.library_id,
-        body: { included: true, expected_order_revision: snapshot.all_membership.order_revision,
-          expected_removal_revision: snapshot.removal_revision },
-      },
-    })) return;
-    say("added to all.");
+    if (await ctx.feeds.saveEpisodeInAll(id, title, ctx.feedback, ctx.sessionSignal(), ctx.isActive)) say("added to all.");
   }, { remote: true }),
   Download: pin,
   DownloadTranscript: pin,
