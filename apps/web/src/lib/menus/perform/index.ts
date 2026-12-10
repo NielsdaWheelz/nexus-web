@@ -1,4 +1,5 @@
 import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
+import { openExternalResource } from "@/lib/resources/activation";
 import { verbDefinition } from "../catalog";
 import type { MenuOrigin } from "../subject";
 import type { Row } from "../verbs";
@@ -23,8 +24,9 @@ export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: M
     case "Go": {
       const disposition = { kind: choice.disposition };
       const { target } = choice;
-      if ("activate" in target) target.activate(disposition);
-      else ctx.workspace().activateWorkspaceTarget({ ...target, disposition });
+      if (!("kind" in target)) ctx.workspace().activateWorkspaceTarget({ ...target, disposition });
+      else if (target.kind === "Nexus") target.activate(disposition);
+      else openExternalResource(target.href, disposition);
       break;
     }
     case "Link": ctx.overlays.open({ kind: "LinkItem", source: choice.source },

@@ -7,6 +7,11 @@ import type {
 
 export type ResourceActivation = Schema<"ResourceActivationOut">;
 
+export function openExternalResource(href: string, disposition: WorkspaceTargetDisposition): void {
+  if (disposition.kind === "Fork") window.open(href, "_blank", "noopener,noreferrer");
+  else window.location.assign(href);
+}
+
 /**
  * Open a resource where its activation points: a workspace route through
  * `activateTarget` with its canonical href, an outside url in the browser.
@@ -26,9 +31,7 @@ export function activateResource(
   const { href } = activation;
   if (!href) return false;
   if (activation.kind === "external") {
-    if (input.disposition.kind === "Fork")
-      window.open(href, "_blank", "noopener,noreferrer");
-    else window.location.assign(href);
+    openExternalResource(href, input.disposition);
     return true;
   }
   const labelHint = input.labelHint ? { labelHint: input.labelHint } : {};

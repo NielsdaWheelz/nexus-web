@@ -39,6 +39,11 @@ export interface TargetLinkActivationRuntime {
   }): WorkspaceTargetActivationResult | null | undefined;
 }
 
+export function workspaceTargetHref(href: string | null): string | null {
+  const route = href && !href.startsWith("#") ? normalizeWorkspaceHref(href) : null;
+  return route !== null && !BROWSER_OWNED_PATH.test(route) ? route : null;
+}
+
 export function activateTargetLink(input: {
   event: TargetActivationEvent;
   runtime: TargetLinkActivationRuntime | null;
@@ -49,11 +54,8 @@ export function activateTargetLink(input: {
   onDefault?: () => WorkspaceTargetActivationResult | null | void;
 }): TargetLinkActivationResult {
   const { event, runtime } = input;
-  const href =
-    input.target && !input.target.href.startsWith("#")
-      ? normalizeWorkspaceHref(input.target.href)
-      : null;
-  if (!runtime || !href || BROWSER_OWNED_PATH.test(href)) {
+  const href = workspaceTargetHref(input.target?.href ?? null);
+  if (!runtime || !href) {
     return "unhandled";
   }
   const activation = workspaceTargetActivationIntent(event);

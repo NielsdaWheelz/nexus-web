@@ -66,7 +66,8 @@ export function discoveryFeedThing(candidate: DiscoveryThing["candidate"], facts
 
 export type MenuHead = Readonly<{ title: string; byline?: string | null; cover?: ArtworkSource }>;
 export type OpenTarget = Omit<WorkspaceTargetActivationRequest, "disposition">
-  | { readonly kind: "Nexus"; readonly activate: (disposition: WorkspaceTargetDisposition) => void };
+  | { readonly kind: "Nexus"; readonly activate: (disposition: WorkspaceTargetDisposition) => void }
+  | { readonly kind: "External"; readonly href: string };
 export type MenuOrigin = Readonly<{
   opener: HTMLElement | null;
   returnFocus: ReturnFocusTarget;
